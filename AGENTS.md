@@ -92,8 +92,12 @@ and hardware changes were tested on a board, or you say clearly that they weren'
 
 - **CLI**: follow [docs/design/cli/](docs/design/cli/index.md): `noun verb` commands, global `--device`,
   `--format text|json|jsonl`, `--color`, `-v` / `-q`. stdout carries only data, diagnostics go to stderr. Exit codes
-  are a public contract (`src/exit.rs`): keep them stable and documented once shipped. Beyond this doc, follow the
-  CLI UX guide, `~/git/tpm/area/ops/cli-ux.md`; the rules above win where they are stricter.
+  are a public contract (`src/exit.rs`): keep them stable and documented once shipped. Beyond this doc, follow
+  the CLI UX guide, `~/git/vhrd_cli/docs/ux-guide.md`
+  (https://github.com/vhrdtech/vhrd_cli/blob/main/docs/ux-guide.md); the rules every UI shares are vhrd_egui's
+  guide section 2, "rules for every UI"
+  (https://github.com/vhrdtech/vhrd_egui/blob/main/docs/ux-guide.md#2-rules-for-every-ui). The rules above win
+  where they are stricter.
 - **Firmware API changes**: edit `DonguruApi` in `donguru_api/src/lib.rs`, implement it in `fw/donguru/src/ww.rs`,
   bump the `donguru_api` version, and follow WireWeaver's `docs/evolution/rules.md`. Update the CLI in the same
   piece of work, or add a FEATURES.md item for it.
