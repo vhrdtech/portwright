@@ -6,6 +6,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Changed
+
+- Firmware and mock: the rework guard items of `BoardInfo` (`GUARD`, `set_reworks`, `allow_unknown_reworks`, `clear_unknown_reworks_allowance`) are omitted, as `REWORKS` is: Donguru keeps no reworks list (ww_board_info STD-101).
+
 ## [0.20.34] - 2026-11-02
 
 ### Added

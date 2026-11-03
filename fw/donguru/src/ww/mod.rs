@@ -221,8 +221,10 @@ mod server_impl {
                 $($cells)*
                 const_model = "BOARD|IDS|INFO|BUILD_ID|DEFMT=fn",
                 // no I2C slave mode on Donguru (ww_i2c STD-35): the group answers Unimplemented, clients see it omitted;
-                // the board's reworks list (ww_board_info STD-24) isn't served yet
-                omit = ["device.board.REWORKS", "device.firmware.BUILD_RECORD", "i2c.slave"],
+                // the board's reworks list (ww_board_info STD-24) isn't served yet, so neither is the rework guard (STD-101)
+                omit = ["device.board.REWORKS", "device.board.set_reworks", "device.board.GUARD",
+                    "device.board.allow_unknown_reworks", "device.board.clear_unknown_reworks_allowance",
+                    "device.firmware.BUILD_RECORD", "i2c.slave"],
                 introspect = $introspect,
             );
         };

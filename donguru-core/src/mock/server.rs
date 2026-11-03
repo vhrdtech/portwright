@@ -1702,8 +1702,9 @@ pub mod api_impl {
         method_model = "_=immediate",
         property_model = "_=get_set",
         const_model = "BOARD|IDS|INFO=fn",
-        // as the firmware: no I2C slave mode (ww_i2c STD-35), its group answers Unimplemented; no board reworks list
-        omit = ["device.board.REWORKS", "i2c.slave"],
+        // as the firmware: no I2C slave mode (ww_i2c STD-35), its group answers Unimplemented; no board reworks list, no rework guard (STD-101)
+        omit = ["device.board.REWORKS", "device.board.set_reworks", "device.board.GUARD",
+            "device.board.allow_unknown_reworks", "device.board.clear_unknown_reworks_allowance", "i2c.slave"],
         introspect = "with_docs",
     );
 }
