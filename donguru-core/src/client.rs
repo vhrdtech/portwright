@@ -1,7 +1,7 @@
 //! The generated `donguru_api` client: one method per item of the API tree, built by `ww_codegen!` from
 //! `donguru_api/src/lib.rs`. The typed facade in [crate::levels] sits on top of it.
 
-use wire_weaver_client::{ClientConfig, Commander, WwClient};
+use wire_weaver_client::{ClientConfig, Commander, Error, WwClient};
 
 /// Generated client of `DonguruApi`: the root level, `client.plug().vbus_mode().read()` and friends.
 pub struct DonguruClient {
@@ -13,8 +13,8 @@ impl WwClient for DonguruClient {
         ClientConfig::default()
     }
 
-    fn from_cmd(cmd: Commander) -> Self {
-        Self { cmd }
+    fn try_from_cmd(cmd: Commander) -> Result<Self, Error> {
+        Ok(Self { cmd })
     }
 }
 
