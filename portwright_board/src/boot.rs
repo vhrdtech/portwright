@@ -16,7 +16,7 @@
 //! The MCU's USB sits behind hub U301. On rev A its RESET_N (PC13 after the rework) has a 10K pull-down, so every
 //! MCU reset would hold the hub in reset and the ROM would sit on a dead USB path: the firmware drives RESET_N from
 //! RTC_OUT1 instead ([rtc_cr_hub]), which the backup domain keeps through a system reset. Rev B gets a pull-up there
-//! (`hw/b153_typec_serial/change/change_b153b.md`) and needs none of it.
+//! (`hw/b153_portwright/change/change_b153b.md`) and needs none of it.
 
 /// TAMP_BKP4R, the last of the five TAMP backup registers (RM0444 §31.6.12): the [BootWord]. `bkp_cnt!` counters
 /// get the four below it (`BKPSRAM` in `fw/portwright/memory.x`).

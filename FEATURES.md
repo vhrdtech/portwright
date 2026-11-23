@@ -56,7 +56,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   never wrote, and a VID/PID readback logged right after configuring, using the crate's SMBus block-read framing
   (register address, then count + data) instead of the plain register read that used to come back as 0.
   Tested 14 Oct 2026 on B153A (J-Link via a dev PC): HUB-1 (config/attach) and HUB-5
-  (VID/PID readback, now `0424/2512` instead of 0) confirmed, `hw/b153_typec_serial/test/verify_b153a.md`.
+  (VID/PID readback, now `0424/2512` instead of 0) confirmed, `hw/b153_portwright/test/verify_b153a.md`.
   HUB-7 (the port swap itself, needs a device on the plug) not yet done — landing as is, HUB-7 later.
   21 Oct 2026 (FW-46): B129A on the plug enumerated at full speed behind the port 2 swap, so the swap is right on
   B153A (unswapped it comes up low-speed).
@@ -450,7 +450,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   CC drive on PD0/PD2 (FW-17, `src/swd.rs`; rev B: `TODO(FW-17)`, the debug-accessory Rp moves to the plug CC, its
   level not decided) and `device.board` revision "A" (else "B"). Not gated, the same on rev B: the hub reset on
   PC13 (rev B's schematic has it there too), the hub port swap (FW-6), the variant strap (FW-22). Source:
-  `hw/b153_typec_serial/doc/hw_b153a.md` §0, `change/change_b153b.md`. Both builds checked; the default one is
+  `hw/b153_portwright/doc/hw_b153a.md` §0, `change/change_b153b.md`. Both builds checked; the default one is
   the firmware as before.
 - 🐛 **FW-48 Panic in `DefaultHandler` during probe-rs attaches**: once in 5 RTC_CR pokes over the J-Link (each a
   separate `probe-rs write`, the core stalled long enough for ADC DMA overruns), 130 ms after a FW-18 recovery an
@@ -469,8 +469,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   the test points and a DUT drops off the hub ~1 s after the ROM starts, for the whole ~43 s update, and enumerates
   again once the firmware runs (the hub itself stays, FW-46). PA10 (SBU_TO_USB, U901 S) is USART1_RX there, in
   the same way. Nothing the firmware can do; for rev B: DATA_CUT (and SBU_TO_USB) on pins the ROM leaves alone
-  (AN2606, STM32G0B1 bootloader pins), `hw/b153_typec_serial/change/change_b153b.md`.
-- 📋 **FW-52 Hub in its default mode (rev B)**: rev B lets the hub boot by itself (`hw/b153_typec_serial/change/
+  (AN2606, STM32G0B1 bootloader pins), `hw/b153_portwright/change/change_b153b.md`.
+- 📋 **FW-52 Hub in its default mode (rev B)**: rev B lets the hub boot by itself (`hw/b153_portwright/change/
   change_b153b.md`, "Hub boots by itself"): straight D+/D- lanes, SCL pull-up switched by PA4 with a pull-down, so the
   hub latches CFG_SEL = 00 (default configuration, same as our SMBus config but the port swap) whenever the MCU does
   not drive PA4, and the ROM DFU reaches the host with the firmware dead. Firmware: early in boot (pre-init) hold

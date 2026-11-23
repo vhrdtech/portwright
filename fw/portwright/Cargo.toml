@@ -99,7 +99,7 @@ ignored = ["ww_date_time"]
 # build choice, not a removal: `just fw-lint` builds with all features, and one image can still take any of them
 # while it fits (`cargo build --release --features swd-host`, `just fw-size` shows the room).
 default = ["rev_a", "debug-button"]
-# B153A, the boards built so far: the workarounds for its known bugs (hw/b153_typec_serial/doc/hw_b153a.md §0,
+# B153A, the boards built so far: the workarounds for its known bugs (hw/b153_portwright/doc/hw_b153a.md §0,
 # change/change_b153b.md), FW-47. A release firmware for rev B is built without it; the first boards keep it for
 # testing and jigs. Without it the firmware follows rev B's schematic where it is known, `TODO(ID)` where not.
 rev_a = []

@@ -6,7 +6,7 @@ Portwright is a USB Type-C dongle (board B153, STM32G0B1CE) with a USB hub, USAR
 flip, I2C / GPIO / ADC, a power switch and a power meter, plus a scriptable CLI (`portwright` / `pw`) that drives it
 over USB with WireWeaver. Hardware is at rev A bring-up; rev B goes to first testers end of 2026, and v1.0 (dongle,
 Rust driver, Python, CLI, minimal GUI) is planned for a CrowdSupply launch. Board files live in the `hw` repo,
-`hw/b153_typec_serial`. Two people work here: keep to the conventions below so both can follow each other's work.
+`hw/b153_portwright`. Two people work here: keep to the conventions below so both can follow each other's work.
 
 The firmware has its own [fw/portwright/AGENTS.md](fw/portwright/AGENTS.md) from the embedded_bedrock firmware template:
 read it for the template layout, `bedrock_fw.json` and the template upgrade procedure. The design of record for the
@@ -100,7 +100,7 @@ and hardware changes were tested on a board, or you say clearly that they weren'
   survive a reset); watch flash and RAM with `just fw-size` (512K flash, Cortex-M0+: avoid pulling in 64-bit
   division and float formatting). `time-driver-tim4` is on purpose: TIM15 drives the PF1 LED.
 - **Electrical safety**: never switch power or data lines in a way that can damage the host or the device under
-  test (OVP, hot-switching). Check the schematic in `hw/b153_typec_serial` when in doubt and say what you assumed.
+  test (OVP, hot-switching). Check the schematic in `hw/b153_portwright` when in doubt and say what you assumed.
 - No `unwrap`/`expect` on data from the device, files or the user in host code.
 
 ## Tests

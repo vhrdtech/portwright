@@ -1,7 +1,7 @@
 //! SWD host over the plug SBU lines (FW-15), for probe-rs over CMSIS-DAP v2 (`src/cmsis_dap.rs` carries the USB
 //! side) and for the Hi-Z [`release`] used by bench power-cut tests (first use: the power-cut bench).
 //!
-//! Wiring (`hw/b153_typec_serial/doc/hw_b153a.md` §8, "SWD as host"): R211/R212, the 0 Ω bypass of the TXS0102
+//! Wiring (`hw/b153_portwright/doc/hw_b153a.md` §8, "SWD as host"): R211/R212, the 0 Ω bypass of the TXS0102
 //! level shifter, are not fitted on B153A (checked on the bench 12 Oct 2026: PB8/PB6 don't reach PA1/PA0), so
 //! the driver works on the SBU side of the shifter, the only MCU pins wired straight to the plug:
 //! * SBU1 net (PA1): SWCLK in [`Orientation::Normal`], SWDIO in [`Orientation::Swapped`].

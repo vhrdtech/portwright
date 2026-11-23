@@ -71,7 +71,7 @@ power-cut bench.
 
 ### Wiring
 
-Plug SBU1/SBU2 carry SWCLK/SWDIO (`hw/b153_typec_serial/doc/hw_b153a.md` §8). On a USB-C breakout, SBU1/SBU2 are
+Plug SBU1/SBU2 carry SWCLK/SWDIO (`hw/b153_portwright/doc/hw_b153a.md` §8). On a USB-C breakout, SBU1/SBU2 are
 usually labelled `SBU1`/`SBU2` or `A8`/`B8`; there is no dedicated SWD connector, so wire them directly to the
 CANnify Micro's SWCLK/SWDIO test points (plus GND, and VDD only if the DUT is not separately powered - check the
 breakout and the CANnify Micro schematic before connecting). There is no NRESET/NTRST wire on this path: a
