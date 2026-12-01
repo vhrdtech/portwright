@@ -6,6 +6,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-01
+
 ### Changed
 
 - Repository renamed `vhrdtech/typec_dongle` → `vhrdtech/portwright`; docs move to <https://vhrdtech.github.io/portwright/> (PKG-10).
