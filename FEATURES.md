@@ -104,14 +104,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   device still enumerated right after the jump. Belongs fixed in ww_stdlib.
   Fixed in ww_stdlib 8e5052f (TOOL-29: wait for the ROM to leave first), in `ww` from ww_tools 9dc1aab. Checked on
   B153A (1 Dec 2026): `--follow` reports the firmware back.
-- 🧪 **FW-70 SBU orientation detected at SWD connect**: with `plug.orientation` = `Auto`, each `DAP_Connect` drives the
+- ✅ **FW-70 SBU orientation detected at SWD connect**: with `plug.orientation` = `Auto`, each `DAP_Connect` drives the
   plug CC (FW-17), gives PA1/PA0 their pull-ups for 1 ms and reads them: the net the target pulls low carries its
   SWCLK (`portwright_board::sbu`, host-tested; `SwdHost::detect_orientation` in `fw/portwright/src/swd.rs`). B129A's
   SWCLK has a 10 kΩ pull-down (R28) and its SWDIO the MCU's pull-up, so no hardware change is needed there. Levels
   that tell nothing count `swd_orientation_unknown` and leave `Normal`. `swd.session` (API-17) now reports
   `Connected { clock, orientation }` with the orientation in use, and `pw swd orientation` prints it as `in use`.
   Needs a powered target: its mux and pull-up run from its 3.3 V. Tested on B153A + B129A (1 Dec 2026, m1-omarchy):
-  `Normal` detected and SWD works in it; `Swapped` not yet tested (needs the plug turned over).
+  `Normal` detected and SWD works in it; plug turned over, `Swapped` detected and `cnt run` flashed 135 KB (erase
+  2.5 s, program 5.7 s at SWCLK 970 kHz) and showed the defmt log and counters.
 - 🐛 **FW-71 A killed CMSIS-DAP host leaves the session and the plug CC drive on**: `probe-rs gdb` ended by SIGTERM
   sends no `DAP_Disconnect`, and the CMSIS-DAP endpoints stay enabled, so `swd.session` stays `Connected` and PD0/PD2
   stay driven high until the next connect or `sbu.release` (B153A, 1 Dec 2026). A driven CC can back-feed an
