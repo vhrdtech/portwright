@@ -40,6 +40,12 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<portwright_api::SwdSession, CommonError<'_>> {
-        Unimplemented.into()
+        Value(match swd::session() {
+            None => portwright_api::SwdSession::Idle,
+            Some((orientation, clock_hz)) => portwright_api::SwdSession::Connected {
+                clock: portwright_api::Hertz::base(clock_hz),
+                orientation,
+            },
+        })
     }
 }

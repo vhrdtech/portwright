@@ -88,9 +88,10 @@ connect/program cycle relies on the target's own power-on or a software reset, n
 3. **USB enumeration**: plug Portwright into the host, `ww list` should still show the WireWeaver interface; `lsusb -v`
    (Linux) or Device Manager (Windows) should show a second interface string containing `CMSIS-DAP`
    (`src/cmsis_dap.rs`'s `INTERFACE_STRING`).
-4. **Orientation, normal first**: with the breakout in its first orientation, try the `probe-rs` command below. If
-   it fails, flip the breakout (or send `plug.orientation = Swapped` once CLI-17 is wired up) and retry
-   before assuming a wiring fault.
+4. **Orientation**: with `pw swd orientation auto` (the default) the firmware detects it at each connect from the
+   target's SWCLK pull-down (FW-70); `pw swd orientation` shows `in use` while `probe-rs` is connected. A target
+   without that pull-down stays `normal`: set `pw swd orientation swapped` by hand for the other way round, and
+   try both before assuming a wiring fault.
 5. **Scope SWCLK/SWDIO**: confirm the waveform is clean at the default 400 kHz (`src/swd.rs::DEFAULT_FREQUENCY_HZ`)
    — no excessive ringing, correct levels (3.3 V, R211/R212 bypass the level shifter so OE must stay low, see the
    module doc) — before trusting a successful connect to mean the timing has real margin. Increase

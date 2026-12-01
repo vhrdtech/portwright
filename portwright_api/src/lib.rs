@@ -246,7 +246,8 @@ pub trait Plug {
     #[errors(CommonError(Refused))]
     property!(rw+observe data: DataPath);
     /// Cable orientation for everything on SBU (SWD, UART, I2C, GPIO). Takes effect on the next connect or
-    /// configure. `Auto` acts as `Normal` until CC detection (`cc`) works.
+    /// configure. `Auto` is resolved at each SWD connect from the SBU levels (`swd.session` shows the result) and
+    /// acts as `Normal` everywhere else.
     property!(rw+observe orientation: Orientation);
     /// Detected CC polarity and pull, `Unknown` until UCPD2 is used.
     property!(ro+observe cc: CcState);
@@ -452,7 +453,7 @@ pub enum DataPath {
 /// Cable orientation for everything on the plug SBU lines. Three by nature, no future variant.
 #[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Copy, Clone, Debug, PartialEq, Eq), ww_repr = nib, no_future_version)]
 pub enum Orientation {
-    /// From the CC polarity once detected (`Plug::cc`), `Normal` until then.
+    /// Detected: at an SWD connect from the SBU levels the target's pulls give, `Normal` where nothing is detected.
     Auto,
     /// SBU1 = SWCLK / TX, SBU2 = SWDIO / RX.
     Normal,

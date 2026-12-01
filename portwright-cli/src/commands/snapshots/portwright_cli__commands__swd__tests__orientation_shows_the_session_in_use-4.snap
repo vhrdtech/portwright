@@ -1,0 +1,5 @@
+---
+source: portwright-cli/src/commands/swd.rs
+expression: "render(Format::Json, &connected)"
+---
+{"in_use":"swapped","orientation":"auto","session_reported":true,"swclk_hz":1000000}

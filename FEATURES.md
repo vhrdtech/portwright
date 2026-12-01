@@ -97,11 +97,26 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   today's `ww` refuses a generation 1 firmware ("The device speaks API model generation 1, this host only API model
   generation 2"). The `ww` of the commit before (2d50b95e) gets no LinkSetup from `donguru_api` 0.7.0; a `ww` built
   from 99e9d06a, the revision that firmware was built with, does the reboot. Done this way on B153A, 1 Dec 2026.
-- 🐛 **FW-69 `ww dfu stm32 flash --follow` reports a refused boot that didn't happen**: after writing 9cd5f1d on
+- ✅ **FW-69 `ww dfu stm32 flash --follow` reports a refused boot that didn't happen**: after writing 9cd5f1d on
   B153A (1 Dec 2026) it printed "it refused to boot (blink code 1: an applied rework this image doesn't know) and is
   back in the bootloader", though the board has no board record. `ww info` a few seconds later showed the new
   firmware running. Likely cause: `follow.back` in ww_stdlib `ww_std_cli/src/stm32dfu.rs` matches the ROM's DFU
   device still enumerated right after the jump. Belongs fixed in ww_stdlib.
+  Fixed in ww_stdlib 8e5052f (TOOL-29: wait for the ROM to leave first), in `ww` from ww_tools 9dc1aab. Checked on
+  B153A (1 Dec 2026): `--follow` reports the firmware back.
+- 🧪 **FW-70 SBU orientation detected at SWD connect**: with `plug.orientation` = `Auto`, each `DAP_Connect` drives the
+  plug CC (FW-17), gives PA1/PA0 their pull-ups for 1 ms and reads them: the net the target pulls low carries its
+  SWCLK (`portwright_board::sbu`, host-tested; `SwdHost::detect_orientation` in `fw/portwright/src/swd.rs`). B129A's
+  SWCLK has a 10 kΩ pull-down (R28) and its SWDIO the MCU's pull-up, so no hardware change is needed there. Levels
+  that tell nothing count `swd_orientation_unknown` and leave `Normal`. `swd.session` (API-17) now reports
+  `Connected { clock, orientation }` with the orientation in use, and `pw swd orientation` prints it as `in use`.
+  Needs a powered target: its mux and pull-up run from its 3.3 V. Tested on B153A + B129A (1 Dec 2026, m1-omarchy):
+  `Normal` detected and SWD works in it; `Swapped` not yet tested (needs the plug turned over).
+- 🐛 **FW-71 A killed CMSIS-DAP host leaves the session and the plug CC drive on**: `probe-rs gdb` ended by SIGTERM
+  sends no `DAP_Disconnect`, and the CMSIS-DAP endpoints stay enabled, so `swd.session` stays `Connected` and PD0/PD2
+  stay driven high until the next connect or `sbu.release` (B153A, 1 Dec 2026). A driven CC can back-feed an
+  unpowered DUT (FW-17). A clean exit (`probe-rs read`) ends the session. Fix: end the session after a host
+  silence timeout, or when the host closes the interface.
 - 🧪 **FW-60 VBUS settle after a hard reset**: the PD source (API-30) waited its 50 ms VBUS settle only once per attach. After a hard reset VBUS came on again and Source_Capabilities went out 3 ms later, before U601's soft start was through, though PE_SRC_Transition_to_default goes on to PE_SRC_Startup only at vSafe5V (USB PD 3.2 §8.3.3.2.9) and rev A cannot read plug VBUS (FW-35). Now every switch-on in `wait_for_vbus` gets the settle. Seen and checked with rePort 027's `pd_probe --case hard-reset` (3 Nov 2026, a dev PC): Source_Capabilities 51 ms after VBUS on, was 3 ms. Built at opt-level z for the test: this branch at opt-level 3 overflows FLASH by 384 bytes (FW-53).
 - 🧪 **FW-66 USB on bedrock_usb**: the composite USB device (WireWeaver on EP1 OUT / EP2 IN double-buffered, CMSIS-DAP v2 on EP3, API-8) runs on embedded_bedrock's `bedrock_usb` (USBD-1..5) instead of embassy-usb, embassy-stm32's USB driver and `wire_weaver_usb_embassy`; none of the three is in `fw/portwright` any more, no feature switch, no second path (Roman, 8 Nov 2026). The device is a `const` in `fw/portwright/src/ww/mod.rs` (`DEVICE`, `bedrock_usb::descriptors!`): descriptors, endpoint registers and USB SRAM are fixed at build time, the same bytes as before (bedrock_usb's golden test `tests/portwright.rs`) except descriptor 0x40, which names the stack `bdus` instead of `wwue` (hosts don't read it). `UsbControl` serves the serial number and the WireWeaver interface string (API id with the label, API-19), and keeps HubWatch (a bus reset or lost configuration after the first configuration asks the hub for recovery, FW-18) and `boot::usb_configured` (FW-45). The WireWeaver server is `ww_device::Server` on `bedrock_usb::ww::Sender` / `Receiver`, same 1 ms accumulation window and 250 ms write timeout as before. `src/cmsis_dap.rs` is `cmsis_dap::FUNCTION` and `CmsisDap` on the typed bulk endpoints, `portwright_dap` unchanged; new: the CMSIS-DAP function has its own MS OS 2.0 function subset (WinUSB and the CMSIS-DAP v2 interface GUID `{CDB3B5AD-293B-4663-AA36-1AAE46463776}`), so Windows binds WinUSB to it without a driver. `examples/usb_serial.rs` (embassy-usb CDC ACM) is removed: bedrock_usb has no CDC class. Measured on release builds (9 Nov 2026, against main 5979815, full numbers in the CHANGELOG): text −9,920 B at opt-level z, RAM −952 B, USB code from DWARF 11,156 → 8,488 B at z; part of the text comes from the newer WireWeaver taken with it (API-64). Brings the ES0548 2.16.1 wait (CTR before the USB SRAM write is done) that embassy-stm32 skips on the G0 (embedded_bedrock check USB-5). Dev and release build, `just verify` passes, on embedded_bedrock 9f1a2c6 and wire_weaver e86f257. On B153A, Linux (v0.20.47, 9 Nov 2026): enumerates, `ww list` with the label, `pw` works; `ww usb-loopback` as fast as embassy-usb (1 KB 238 round trips/s, 64 B 595/s, 0 lost); `bedrock-usb-ch9` 19 of 20 pass, embassy-usb 17 (it also fails `wLength=0`), both fail bus-reset (FW-68). swd-host build with B129A on the plug: probe-rs reads it, `pw swd memtest` 144 KiB at 1 MHz passes. Still to check: Windows (WinUSB on both interfaces), the hub recovery after a brown-out and the healthy-boot mark.
 - ✅ **FW-68 Host bus reset no longer resets the hub**: a bus reset after the first configuration (`bedrock-usb-ch9` bus-reset, `usbreset`, a driver's error recovery) used to make `UsbControl::reset` ask for a hub recovery (FW-18), which reset U301 and dropped the dongle and the DUT. Now `watchdog_task` (`fw/portwright/src/hub.rs`) reads the hub back first (`Hub::check`, decision in `portwright_board::hub::recovery_step`, unit-tested): config kept → nothing, `cnt!(usb_reset_hub_kept)`; no answer → 3×20 ms retries; else recover as before. +154 B flash. Tested 10 Nov 2026 on B153A, Linux: `bedrock-usb-ch9` 20/20 with the bus-reset loop ×20 (was failing at loop 0, also on embassy-usb); 3 hub resets over SWD (PC13 through RTC_CR, as FW-18) each recovered within 1 s. A real brown-out (VBUS_SW inrush) not done.
@@ -665,7 +680,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 📋 **API-15 GPIO banks**: plug (SBU1, SBU2, A2, B2) and header (IO7..IO10) as `ww_gpio::Bank` with pin events.
   With FW-10. ^v1.0
 - 📋 **API-16 I2C buses**: plug SBU (I2C1) and header (I2C3) as `ww_i2c::I2c`. With FW-10. ^v1.0
-- 📋 **API-17 Hub and SWD state**: observable hub state and recoveries, `hub.recover`, observable SWD session; FW-18's
+- 📋 **API-17 Hub and SWD state**: observable hub state and recoveries, `hub.recover`, observable SWD session (🧪 served
+  since FW-70: `swd.session` with the clock and the orientation in use); FW-18's
   spurious recoveries after a cold boot fixed. ^revB
 - 🧪 **API-18 Bring-up API**: MCU pins by port and number (refused list, no memory write), boot-time pin snapshot,
   Feature `debug-api`, off in the default build since FW-53.

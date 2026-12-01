@@ -12,10 +12,20 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Tested on B153A, firmware 9cd5f1d: a Google Pixel gets a 5 V PD contract and enumerates through the hub (API-30).
 - Tested on B153A, firmware 9cd5f1d: `portwright_api` 0.8.0 and the Portwright USB strings work with `pw` (API-66, PKG-10).
 
+### Added
+
+- Firmware: `plug.orientation` `Auto` detects the SBU orientation at each SWD connect from the target's pulls (FW-70).
+- Firmware: `swd.session` reports the connected session's SWCLK and orientation in use; `portwright_api` 0.8.1, 0.8.0 hosts work (API-17).
+- CLI: `swd orientation` prints `in use` while a session is connected; JSON gains `in_use`, `swclk_hz`, `session_reported` (FW-70).
+
+### Fixed
+
+- `ww dfu stm32 flash --follow` no longer reports a refused boot after a good update; fixed in `ww` 9dc1aab (FW-69).
+
 ### Known bugs
 
 - Firmware with API model generation 1 reaches DFU only with a `ww` from wire_weaver 99e9d06a (FW-55).
-- `ww dfu stm32 flash --follow` can report a refused boot while the new firmware starts fine (FW-69).
+- A killed CMSIS-DAP host leaves the SWD session and the plug CC drive on until the next connect (FW-71).
 
 ## [0.20.52] - 2026-11-20
 

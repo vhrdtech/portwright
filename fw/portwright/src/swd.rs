@@ -18,10 +18,12 @@
 //! (PC15, the switched 3K3 pull-ups) is always driven low; the bit-bang driver supplies its own weak pull during
 //! SWD turnaround and goes fully floating on [`release`].
 //!
-//! Orientation is a plain setting (`plug.orientation`; `Auto` acts as `Normal`: no auto-detect yet, that would
-//! need UCPD2 CC polarity on the plug, not wired up by any module today). It is a global, not part of the pin
-//! driver's state, so [`set_orientation`] can take effect without reaching into the `dap_rs::Dap` state machine,
-//! which owns the pins while a CMSIS-DAP host is connected.
+//! Orientation is a setting (`plug.orientation`). `Normal` and `Swapped` are used as set. `Auto` is resolved at
+//! each `DAP_Connect` once the plug CC is driven (FW-70): PA1/PA0 get their pull-ups for [`SBU_SETTLE`], and the
+//! net the target pulls low carries its SWCLK (`portwright_board::sbu`). Levels that tell nothing (no target, an
+//! unpowered one) count `swd_orientation_unknown` and leave `Normal`. Setting and resolution are globals, not part
+//! of the pin driver's state, so [`set_orientation`] can take effect without reaching into the `dap_rs::Dap` state
+//! machine, which owns the pins while a CMSIS-DAP host is connected.
 //!
 //! `dap_rs` is used for CMSIS-DAP command processing (request parsing, transfer retries, ack/parity handling) but
 //! not its `usb` module: that targets the separate `usb-device` crate, not the bedrock_usb stack used here.
@@ -44,7 +46,7 @@
 
 use core::arch::asm;
 use core::ptr::write_volatile;
-use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
 use cnt::cnt;
 use cortex_m::asm::delay as cycle_delay;
@@ -60,7 +62,7 @@ use embassy_stm32::pac::spi::vals as spi_vals;
 use embassy_stm32::peripherals::SPI2;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
-use embassy_time::Delay;
+use embassy_time::{Delay, Duration, Timer};
 use portwright_api::{Orientation, SwdMode};
 use portwright_dap::swclk::{Halves, KernelCost, spi_prescaler};
 
@@ -108,9 +110,40 @@ pub fn orientation() -> Orientation {
     }
 }
 
-/// The SBU lines are swapped: [`Orientation::Swapped`]. `Auto` acts as `Normal` until CC detection is used.
+/// What `Auto` resolved to at the last `DAP_Connect`, coded as [ORIENTATION]: 1 = `Normal`, 2 = `Swapped`; 0 = not
+/// resolved (no session, or levels that told nothing), which acts as `Normal`.
+static RESOLVED: AtomicU8 = AtomicU8::new(0);
+
+/// A CMSIS-DAP session is connected (`swd.session`).
+static SESSION: AtomicBool = AtomicBool::new(false);
+
+/// SWCLK the bit-bang kernels reach for the clock the host asked for last, in Hz (`swd.session`).
+static CLOCK_HZ: AtomicU32 = AtomicU32::new(0);
+
+/// How long the SBU pull-ups and the target's mux get before the levels are read. The mux follows the CC drive
+/// through comparators and a gate (microseconds); a 40 kΩ pull-up charges the line in a few more.
+const SBU_SETTLE: Duration = Duration::from_millis(1);
+
+/// The SBU lines are swapped: set so, or `Auto` resolved so.
 fn swapped() -> bool {
-    ORIENTATION.load(Ordering::Relaxed) == 2
+    match ORIENTATION.load(Ordering::Relaxed) {
+        2 => true,
+        0 => RESOLVED.load(Ordering::Relaxed) == 2,
+        _ => false,
+    }
+}
+
+/// The CMSIS-DAP session, for `swd.session`: the orientation in use is never `Auto`.
+pub fn session() -> Option<(Orientation, u32)> {
+    if !SESSION.load(Ordering::Relaxed) {
+        return None;
+    }
+    let orientation = if swapped() {
+        Orientation::Swapped
+    } else {
+        Orientation::Normal
+    };
+    Some((orientation, CLOCK_HZ.load(Ordering::Relaxed)))
 }
 
 static RELEASE_REQUEST: Signal<CriticalSectionRawMutex, ()> = Signal::new();
@@ -604,6 +637,7 @@ impl SwdPins {
         pins.high_impedance_mode();
         pins.cal = Calibration::measure();
         pins.timing = pins.cal.timing(DEFAULT_FREQUENCY_HZ);
+        CLOCK_HZ.store(pins.timing.real_hz, Ordering::Relaxed);
         let top = pins.cal.timing(MAX_FREQUENCY_HZ).real_hz;
         let Calibration { out, inp } = pins.cal;
         defmt::info!(
@@ -955,6 +989,8 @@ impl swj::Dependencies<Self, Self> for SwdPins {
     fn process_swj_clock(&mut self, max_frequency: u32) -> bool {
         self.timing = self.cal.timing(max_frequency);
         self.spi_br = spi_prescaler(PCLK_HZ, max_frequency.min(SPI_MAX_HZ));
+        CLOCK_HZ.store(self.timing.real_hz, Ordering::Relaxed);
+        crate::ww::OBSERVE.mark_changed_swd_session();
         if self.shifted {
             // between transfers, SPI2 idle
             if let Some(br) = self.spi_br {
@@ -1130,16 +1166,66 @@ impl SwdHost {
     }
 
     /// A `DAP_Connect` went through: the session holds the SBU pins in the claim table (`src/pins.rs`, API-18), and
-    /// the plug CC lines too unless a UCPD2 role holds them; only then are they driven ([drive_cc](Self::drive_cc)).
-    pub fn connected(&mut self) {
+    /// the plug CC lines too unless a UCPD2 role holds them; only then are they driven ([drive_cc](Self::drive_cc))
+    /// and, with `Auto`, the orientation read from the SBU levels ([detect_orientation](Self::detect_orientation)).
+    pub async fn connected(&mut self) {
         if let Err(by) = pins::claim(Holder::Swd) {
             cnt!(swd_claim_refused: u32, warn);
             defmt::warn!("SWD session: pins held by {}", by);
         }
+        RESOLVED.store(0, Ordering::Relaxed);
         match pins::claim(Holder::SwdCc) {
-            Ok(()) => self.drive_cc(),
+            Ok(()) => {
+                self.drive_cc();
+                if orientation() == Orientation::Auto && cfg!(feature = "rev_a") {
+                    self.detect_orientation().await;
+                }
+            }
             Err(_) => {
                 cnt!(swd_cc_held: u32);
+            }
+        }
+        SESSION.store(true, Ordering::Relaxed);
+        crate::ww::OBSERVE.mark_changed_swd_session();
+    }
+
+    /// Resolves `Auto` from the SBU idle levels with the plug CC driven (FW-70, see the module doc). PA1/PA0 are
+    /// inputs here (released before every connect, and `DAP_Connect` drives nothing); they get their weak
+    /// pull-ups only for the read and float again after it.
+    async fn detect_orientation(&mut self) {
+        let gpio = pac::GPIOA;
+        let (a, b) = (PIN_A as usize, PIN_B as usize);
+        critical_section::with(|_| {
+            gpio.pupdr().modify(|w| {
+                w.set_pupdr(a, vals::Pupdr::PullUp);
+                w.set_pupdr(b, vals::Pupdr::PullUp);
+            });
+        });
+        Timer::after(SBU_SETTLE).await;
+        let idr = gpio.idr().read();
+        let (sbu1_high, sbu2_high) = (idr.idr(a) == vals::Idr::High, idr.idr(b) == vals::Idr::High);
+        critical_section::with(|_| {
+            gpio.pupdr().modify(|w| {
+                w.set_pupdr(a, vals::Pupdr::Floating);
+                w.set_pupdr(b, vals::Pupdr::Floating);
+            });
+        });
+        match portwright_board::sbu::orientation_from_levels(sbu1_high, sbu2_high) {
+            Some(Orientation::Swapped) => {
+                RESOLVED.store(2, Ordering::Relaxed);
+                defmt::info!("swd: orientation auto -> swapped");
+            }
+            Some(_) => {
+                RESOLVED.store(1, Ordering::Relaxed);
+                defmt::info!("swd: orientation auto -> normal");
+            }
+            None => {
+                cnt!(swd_orientation_unknown: u32);
+                defmt::warn!(
+                    "swd: orientation auto, SBU1 {} SBU2 {}: unknown, normal",
+                    sbu1_high,
+                    sbu2_high
+                );
             }
         }
     }
@@ -1157,5 +1243,10 @@ impl SwdHost {
         }
         pins::release(Holder::SwdCc);
         pins::release(Holder::Swd);
+        if SESSION.load(Ordering::Relaxed) {
+            SESSION.store(false, Ordering::Relaxed);
+            crate::ww::OBSERVE.mark_changed_swd_session();
+        }
+        RESOLVED.store(0, Ordering::Relaxed);
     }
 }

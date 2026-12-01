@@ -16,7 +16,7 @@ use std::io::{self, Write};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum Orientation {
-    /// From the CC polarity once detected, normal until then
+    /// Detected at each SWD connect from the SBU levels, normal where nothing is detected
     Auto,
     /// SBU1 = SWCLK, SBU2 = SWDIO
     Normal,
@@ -44,9 +44,13 @@ fn fmt_orientation(o: api::Orientation) -> &'static str {
 
 #[derive(Debug, Subcommand)]
 pub enum Swd {
-    /// Show or set the cable orientation used for SWD-over-SBU
+    /// Show or set the cable orientation used for SWD-over-SBU, and the one a connected session uses
     ///
     /// Takes effect on the next CMSIS-DAP `DAP_Connect`; does not affect an already connected probe-rs session.
+    /// With `auto` the firmware detects it at each connect from the SBU levels of a target like B129A; `in use`
+    /// shows the result while a session is connected.
+    ///
+    /// Examples: `pw swd orientation`, `pw swd orientation auto`, `pw swd orientation --format json`.
     Orientation {
         /// New orientation; omit to show the current one
         #[arg(value_enum)]
@@ -145,10 +149,14 @@ pub fn run(ctx: &Context, cmd: Swd) -> anyhow::Result<ExitCode> {
 
 /// Shows, or sets and reads back, `plug.orientation`: the one orientation of everything on the plug SBU lines.
 fn orientation_cmd(ctx: &Context, wanted: Option<Orientation>) -> anyhow::Result<ExitCode> {
-    let now = super::with_dongle(ctx, async |dongle| orientation_on(dongle, wanted).await)?;
-    Output::stdout(ctx).emit(&KeyValue("orientation", fmt_orientation(now)))?;
+    let report = super::with_dongle(ctx, async |dongle| {
+        let setting = orientation_on(dongle, wanted).await?;
+        let session = super::optional(dongle.swd().session().await)?;
+        Ok(OrientationReport { setting, session })
+    })?;
+    Output::stdout(ctx).emit(&report)?;
     Ok(match wanted {
-        Some(w) if api::Orientation::from(w) != now => ExitCode::Failure,
+        Some(w) if api::Orientation::from(w) != report.setting => ExitCode::Failure,
         _ => ExitCode::Success,
     })
 }
@@ -161,6 +169,73 @@ async fn orientation_on(
         dongle.plug().set_orientation(wanted.into()).await?;
     }
     dongle.plug().orientation().await
+}
+
+/// `swd orientation`: the setting, and the orientation a connected session uses (`swd.session`). `session` is
+/// `None` for a firmware that doesn't report it.
+struct OrientationReport {
+    setting: api::Orientation,
+    session: Option<api::SwdSession>,
+}
+
+impl OrientationReport {
+    /// The orientation in use and SWCLK in Hz, while a session is connected.
+    fn in_use(&self) -> Option<(api::Orientation, f64)> {
+        match &self.session {
+            Some(api::SwdSession::Connected { clock, orientation }) => {
+                Some((*orientation, clock.to_f64()))
+            }
+            _ => None,
+        }
+    }
+}
+
+impl Render for OrientationReport {
+    fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+        writeln!(
+            out,
+            "{}: {}",
+            th.key("orientation"),
+            th.value(fmt_orientation(self.setting))
+        )?;
+        match (self.in_use(), &self.session) {
+            (Some((o, hz)), _) => writeln!(
+                out,
+                "{}: {} {}",
+                th.key("in use"),
+                th.value(fmt_orientation(o)),
+                th.dim(format!("(SWD session, SWCLK {:.0} kHz)", hz / 1000.0))
+            ),
+            (None, Some(_)) => writeln!(
+                out,
+                "{}: {}",
+                th.key("in use"),
+                th.dim("none, no SWD session")
+            ),
+            (None, None) => writeln!(
+                out,
+                "{}: {}",
+                th.key("in use"),
+                th.dim("unknown, the firmware does not report the SWD session")
+            ),
+        }
+    }
+
+    fn json(&self) -> serde_json::Value {
+        let (in_use, swclk_hz) = match self.in_use() {
+            Some((o, hz)) => (
+                serde_json::json!(fmt_orientation(o)),
+                serde_json::json!(hz.round() as u64),
+            ),
+            None => (serde_json::Value::Null, serde_json::Value::Null),
+        };
+        serde_json::json!({
+            "orientation": fmt_orientation(self.setting),
+            "in_use": in_use,
+            "swclk_hz": swclk_hz,
+            "session_reported": self.session.is_some(),
+        })
+    }
 }
 
 async fn release_on(dongle: &Dongle) -> portwright_core::Result<api::SbuFunction> {
@@ -529,6 +604,37 @@ mod tests {
         // release puts SBU to Hi-Z, also while another function holds it
         mock.with(|s| s.sbu_function = api::SbuFunction::Swd).await;
         assert_eq!(release_on(&dongle).await.unwrap(), api::SbuFunction::Off);
+        dongle.close().await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn orientation_shows_the_session_in_use() {
+        let mock = MockDevice::start("cli/swd_orientation_session");
+        let dongle = mock.open().await.unwrap();
+        let idle = OrientationReport {
+            setting: orientation_on(&dongle, None).await.unwrap(),
+            session: Some(dongle.swd().session().await.unwrap()),
+        };
+        insta::assert_snapshot!(render(Format::Text, &idle));
+        insta::assert_snapshot!(render(Format::Json, &idle));
+        mock.with(|s| {
+            s.swd_session = api::SwdSession::Connected {
+                clock: api::Hertz::base(1_000_000u32),
+                orientation: api::Orientation::Swapped,
+            }
+        })
+        .await;
+        let connected = OrientationReport {
+            setting: orientation_on(&dongle, None).await.unwrap(),
+            session: Some(dongle.swd().session().await.unwrap()),
+        };
+        insta::assert_snapshot!(render(Format::Text, &connected));
+        insta::assert_snapshot!(render(Format::Json, &connected));
+        let old_firmware = OrientationReport {
+            setting: api::Orientation::Auto,
+            session: None,
+        };
+        insta::assert_snapshot!(render(Format::Text, &old_firmware));
         dongle.close().await.unwrap();
     }
 

@@ -1,0 +1,6 @@
+---
+source: portwright-cli/src/commands/swd.rs
+expression: "render(Format::Text, &idle)"
+---
+orientation: auto
+in use: none, no SWD session

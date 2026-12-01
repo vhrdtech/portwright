@@ -1,0 +1,6 @@
+---
+source: portwright-cli/src/commands/swd.rs
+expression: "render(Format::Text, &connected)"
+---
+orientation: auto
+in use: swapped (SWD session, SWCLK 1000 kHz)

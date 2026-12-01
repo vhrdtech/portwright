@@ -1943,7 +1943,7 @@ dependencies = [
 
 [[package]]
 name = "portwright_api"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "wire_weaver_evolution",
  "ww_adc",

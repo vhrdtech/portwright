@@ -200,7 +200,9 @@ pub async fn dap_task(mut class: CmsisDap, mut host: SwdHost) {
             // command bytes rather than a real connect/disconnect callback through `dap_rs`. `response[1]` is
             // `ConnectPortResponse`, 0 = Failed.
             match command {
-                Ok(Command::DAP_Connect) if n_out >= 2 && response[1] != 0 => host.connected(),
+                Ok(Command::DAP_Connect) if n_out >= 2 && response[1] != 0 => {
+                    host.connected().await
+                }
                 Ok(Command::DAP_Disconnect) => host.release(),
                 _ => {}
             }

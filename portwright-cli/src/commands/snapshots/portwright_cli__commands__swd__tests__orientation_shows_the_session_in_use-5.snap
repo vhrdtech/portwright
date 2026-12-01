@@ -1,0 +1,6 @@
+---
+source: portwright-cli/src/commands/swd.rs
+expression: "render(Format::Text, &old_firmware)"
+---
+orientation: auto
+in use: unknown, the firmware does not report the SWD session
