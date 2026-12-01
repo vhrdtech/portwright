@@ -1,3 +1,10 @@
+# `just jobs=N <recipe>` caps build and test parallelism for that run (verify, test, lint, check and anything
+# else that builds); unset leaves CARGO_BUILD_JOBS and the test thread counts as they are.
+jobs := ""
+export CARGO_BUILD_JOBS := if jobs != "" { jobs } else { env_var_or_default('CARGO_BUILD_JOBS', num_cpus()) }
+export NEXTEST_TEST_THREADS := if jobs != "" { jobs } else { env_var_or_default('NEXTEST_TEST_THREADS', 'num-cpus') }
+export RUST_TEST_THREADS := if jobs != "" { jobs } else { env_var_or_default('RUST_TEST_THREADS', num_cpus()) }
+
 alias ci := verify
 alias cheat := cheatsheet
 alias fmt := format
