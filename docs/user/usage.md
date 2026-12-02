@@ -36,7 +36,8 @@ pw power watch --on-change -f jsonl >> power.log
 pw power watch --samples -f jsonl > trace.jsonl
 
 # live charts of current and power, each axis in µA, mA or A as the data needs; VBUS as a number
-# (v adds the VBUS chart, space pauses, + and - zoom the time window, q quits)
+# (s / S step the rate from 1 s to every sample, v adds the VBUS chart, space pauses,
+#  + and - zoom the time window, q quits)
 pw power plot
 pw power plot --window 5m --interval 1s
 

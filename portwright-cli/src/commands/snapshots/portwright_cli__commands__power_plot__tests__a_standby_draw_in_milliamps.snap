@@ -1,6 +1,6 @@
 ---
 source: portwright-cli/src/commands/power_plot.rs
-assertion_line: 566
+assertion_line: 703
 expression: hidden
 ---
 power plot  VBUS 5.011 V  min 5.010 V  max 5.012 V                                                  
@@ -32,4 +32,4 @@ power plot  VBUS 5.011 V  min 5.010 V  max 5.012 V
 │     └────────────────────────────────────────────────────────────────────────────────────────────│
 │  -10s                                            -5s                                          now│
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
-every 200ms  window 10s  50 points    v VBUS chart  space pause  +/- zoom  q quit
+every 200ms  window 10s  50 points    s/S speed  v VBUS chart  space pause  +/- zoom  q quit

@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 
 use portwright_core::Dongle;
 use portwright_core::api::{MeterReading, Second};
-use portwright_core::client::observe::{BatchedOwned, ObserveEvent, Observed, PowerMeterUpdate};
+use portwright_core::client::observe::{
+    BatchedOwned, ObserveEvent, Observed, Observer, PowerMeterUpdate,
+};
 use portwright_core::meter_trace::{self, ClockMap, MeterTrace, Point, Quantity};
 use ratatui::Frame;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -30,6 +32,22 @@ pub(super) const WINDOW_MIN: Duration = Duration::from_secs(1);
 pub(super) const WINDOW_MAX: Duration = Duration::from_secs(3600);
 /// Most y-axis ticks of one chart.
 const TICKS_MAX: usize = 6;
+/// The reading intervals `s` and `S` step through, slowest first; those shorter than the device's meter window
+/// are left out, as they would only repeat a reading.
+const SPEEDS: [Duration; 10] = [
+    Duration::from_secs(1),
+    Duration::from_millis(500),
+    Duration::from_millis(200),
+    Duration::from_millis(100),
+    Duration::from_millis(50),
+    Duration::from_millis(20),
+    Duration::from_millis(10),
+    Duration::from_millis(5),
+    Duration::from_millis(2),
+    Duration::from_millis(1),
+];
+/// How old a batch of samples may get once `s` reaches every sample: about a frame.
+const SAMPLES_BATCH_AGE: Duration = Duration::from_millis(50);
 
 /// What the meter is asked for: `power watch` and `power plot` share it.
 #[derive(Debug, Clone, Copy)]
@@ -71,7 +89,12 @@ pub(super) fn run(ctx: &Context, source: Source, window: Duration) -> anyhow::Re
     super::runtime()?.block_on(async {
         let dongle = Dongle::open(selector.as_ref()).await?;
         let mut observer = super::power::observe_meter(&dongle, source).await?;
+        let meter_window = super::optional(dongle.device().settings().meter_window().await)?;
         let mut plot = Plot::new(source, window, palette, Instant::now());
+        plot.speeds = Speeds::new(meter_window.map(|w| w.to_f64()));
+        if matches!(source, Source::Samples(_)) {
+            plot.speeds.samples = Some(true);
+        }
         let result = {
             let mut terminal = ratatui::try_init()?;
             let _restore = RestoreOnDrop;
@@ -99,6 +122,9 @@ pub(super) fn run(ctx: &Context, source: Source, window: Duration) -> anyhow::Re
                         if quit {
                             break Ok(());
                         }
+                        if let Err(e) = switch_source(&mut plot, &dongle, &mut observer).await {
+                            break Err(e);
+                        }
                         // Every frame: the time axis follows the clock, not the readings.
                         plot.tick(Instant::now());
                         terminal.draw(|frame| plot.draw(frame))?;
@@ -110,6 +136,100 @@ pub(super) fn run(ctx: &Context, source: Source, window: Duration) -> anyhow::Re
         result
     })?;
     Ok(ExitCode::Success)
+}
+
+/// Subscribe to the source a key asked for, if any, in place of `observer`. Every sample on a firmware without
+/// them is noted and skipped from then on; any other failure ends the plot.
+async fn switch_source(
+    plot: &mut Plot,
+    dongle: &Dongle,
+    observer: &mut Observer<PowerMeterUpdate>,
+) -> anyhow::Result<()> {
+    let Some(wanted) = plot.wanted.take() else {
+        return Ok(());
+    };
+    match super::power::observe_meter(dongle, wanted).await {
+        Ok(new) => {
+            *observer = new;
+            plot.source = wanted;
+            plot.note = None;
+            if matches!(wanted, Source::Samples(_)) {
+                plot.speeds.samples = Some(true);
+            }
+            Ok(())
+        }
+        Err(e) if e.is_unimplemented() && matches!(wanted, Source::Samples(_)) => {
+            plot.speeds.samples = Some(false);
+            plot.note = Some("no every-sample: firmware lacks meter-samples".to_owned());
+            Ok(())
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// The reading rates the dongle can give: intervals down to its meter window, then every sample where the
+/// firmware has them.
+#[derive(Debug, Clone)]
+struct Speeds {
+    /// Intervals from [SPEEDS] no shorter than the meter window, slowest first; never empty.
+    every: Vec<Duration>,
+    /// Every sample: `None` until tried, then whether the firmware has them.
+    samples: Option<bool>,
+}
+
+impl Speeds {
+    /// The rates for a meter window of `window_s` seconds (all of [SPEEDS] when unknown).
+    fn new(window_s: Option<f64>) -> Self {
+        let every: Vec<Duration> = SPEEDS
+            .iter()
+            .copied()
+            .filter(|d| window_s.is_none_or(|w| d.as_secs_f64() >= w - 1e-9))
+            .collect();
+        let every = if every.is_empty() {
+            vec![SPEEDS[0]]
+        } else {
+            every
+        };
+        Self {
+            every,
+            samples: None,
+        }
+    }
+
+    fn slowest(&self) -> Duration {
+        self.every.first().copied().unwrap_or(SPEEDS[0])
+    }
+
+    fn fastest(&self) -> Duration {
+        self.every.last().copied().unwrap_or(SPEEDS[0])
+    }
+
+    /// The next faster rate after `source`: every sample after the fastest interval (unless the firmware has
+    /// none), back to the slowest after that.
+    fn faster(&self, source: Source) -> Source {
+        match source {
+            Source::Every(i) | Source::OnChange(i) => match self.every.iter().find(|d| **d < i) {
+                Some(d) => Source::Every(*d),
+                None if self.samples != Some(false) => Source::Samples(SAMPLES_BATCH_AGE),
+                None => Source::Every(self.slowest()),
+            },
+            Source::Samples(_) => Source::Every(self.slowest()),
+        }
+    }
+
+    /// The next slower rate before `source`, wrapping from the slowest to the fastest.
+    fn slower(&self, source: Source) -> Source {
+        match source {
+            Source::Every(i) | Source::OnChange(i) => {
+                match self.every.iter().rev().find(|d| **d > i) {
+                    Some(d) => Source::Every(*d),
+                    None if self.samples != Some(false) => Source::Samples(SAMPLES_BATCH_AGE),
+                    None => Source::Every(self.fastest()),
+                }
+            }
+            Source::Samples(_) => Source::Every(self.fastest()),
+        }
+    }
 }
 
 /// Gives the terminal back (main screen, cooked mode) however the plot ends.
@@ -180,6 +300,12 @@ struct Plot {
     missed: u64,
     dropped: u64,
     malformed: u64,
+    /// What `s` and `S` step through.
+    speeds: Speeds,
+    /// The source a key asked for, until the loop subscribes to it.
+    wanted: Option<Source>,
+    /// Why the last step didn't happen.
+    note: Option<String>,
 }
 
 impl Plot {
@@ -197,6 +323,9 @@ impl Plot {
             missed: 0,
             dropped: 0,
             malformed: 0,
+            speeds: Speeds::new(None),
+            wanted: None,
+            note: None,
         }
     }
 
@@ -271,6 +400,8 @@ impl Plot {
             KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => return true,
             KeyCode::Char(' ') => self.paused = !self.paused,
             KeyCode::Char('v' | 'V') => self.show_voltage = !self.show_voltage,
+            KeyCode::Char('s') => self.wanted = Some(self.speeds.faster(self.source)),
+            KeyCode::Char('S') => self.wanted = Some(self.speeds.slower(self.source)),
             KeyCode::Char('+' | '=') => {
                 let w = (self.trace.window() / 2).max(WINDOW_MIN);
                 self.trace.set_window(w);
@@ -331,6 +462,9 @@ impl Plot {
         if self.paused {
             spans.push(Span::styled("  paused", self.palette.warn));
         }
+        if let Some(note) = &self.note {
+            spans.push(Span::styled(format!("  {note}"), self.palette.warn));
+        }
         if !self.link_up {
             spans.push(Span::styled("  link down", self.palette.warn));
         }
@@ -360,7 +494,7 @@ impl Plot {
         };
         Line::from(Span::styled(
             format!(
-                "{source}  window {}  {} points    {volts}  space pause  +/- zoom  q quit",
+                "{source}  window {}  {} points    s/S speed  {volts}  space pause  +/- zoom  q quit",
                 humantime::format_duration(self.trace.window()),
                 self.trace.points().len(),
             ),
@@ -690,6 +824,105 @@ mod tests {
             times.iter().all(|t| *t >= -0.1 && *t <= now),
             "{now}: {times:?}"
         );
+        dongle.close().await.unwrap();
+    }
+
+    #[test]
+    fn s_steps_from_a_second_to_every_sample_and_round() {
+        let speeds = Speeds::new(Some(0.010));
+        let mut source = Source::Every(Duration::from_secs(1));
+        let mut seen = vec![];
+        for _ in 0..9 {
+            source = speeds.faster(source);
+            seen.push(match source {
+                Source::Every(d) => humantime::format_duration(d).to_string(),
+                Source::Samples(_) => "samples".to_owned(),
+                Source::OnChange(_) => "on change".to_owned(),
+            });
+        }
+        assert_eq!(
+            seen,
+            [
+                "500ms", "200ms", "100ms", "50ms", "20ms", "10ms", "samples", "1s", "500ms"
+            ]
+        );
+        // S goes back down; from the slowest it wraps to every sample.
+        assert!(
+            matches!(speeds.slower(Source::Every(Duration::from_millis(20))), Source::Every(d) if d == Duration::from_millis(50))
+        );
+        assert!(matches!(
+            speeds.slower(Source::Every(Duration::from_secs(1))),
+            Source::Samples(_)
+        ));
+        assert!(
+            matches!(speeds.slower(Source::Samples(SAMPLES_BATCH_AGE)), Source::Every(d) if d == Duration::from_millis(10))
+        );
+        // An interval off the ladder steps to the next one on it.
+        assert!(
+            matches!(speeds.faster(Source::Every(Duration::from_millis(300))), Source::Every(d) if d == Duration::from_millis(200))
+        );
+        assert!(
+            matches!(speeds.faster(Source::OnChange(Duration::from_millis(100))), Source::Every(d) if d == Duration::from_millis(50))
+        );
+    }
+
+    #[test]
+    fn without_samples_the_fastest_wraps_to_the_slowest() {
+        let mut speeds = Speeds::new(Some(0.020));
+        speeds.samples = Some(false);
+        assert!(
+            matches!(speeds.faster(Source::Every(Duration::from_millis(20))), Source::Every(d) if d == Duration::from_secs(1))
+        );
+        assert!(
+            matches!(speeds.slower(Source::Every(Duration::from_secs(1))), Source::Every(d) if d == Duration::from_millis(20))
+        );
+        assert_eq!(
+            Speeds::new(Some(5.0)).every,
+            [Duration::from_secs(1)],
+            "never empty"
+        );
+        assert_eq!(Speeds::new(None).every.len(), SPEEDS.len());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn s_switches_the_mock_to_every_sample_and_back() {
+        let mock = portwright_core::mock::MockDevice::start("cli/power_plot_speed");
+        let dongle = mock.open().await.unwrap();
+        let start = Source::Every(Duration::from_millis(10));
+        let mut observer = crate::commands::power::observe_meter(&dongle, start)
+            .await
+            .unwrap();
+        let mut plot = plain_plot(30);
+        plot.source = start;
+        plot.speeds = Speeds::new(Some(0.010));
+        let s = KeyEvent::new(KeyCode::Char('s'), KeyModifiers::NONE);
+        plot.on_key(s);
+        switch_source(&mut plot, &dongle, &mut observer)
+            .await
+            .unwrap();
+        assert!(
+            matches!(plot.source, Source::Samples(_)),
+            "{:?}",
+            plot.source
+        );
+        assert_eq!(plot.speeds.samples, Some(true));
+        let samples = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let ObserveEvent::Update(u) = observer.recv_event().await.unwrap()
+                    && matches!(u.value.reading, Some(BatchedOwned::Samples(_)))
+                {
+                    break;
+                }
+            }
+        })
+        .await;
+        assert!(samples.is_ok(), "a batch of samples within 5 s");
+        plot.on_key(s);
+        switch_source(&mut plot, &dongle, &mut observer)
+            .await
+            .unwrap();
+        assert!(matches!(plot.source, Source::Every(d) if d == Duration::from_secs(1)));
+        assert!(plot.note.is_none());
         dongle.close().await.unwrap();
     }
 

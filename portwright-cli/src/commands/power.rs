@@ -263,8 +263,9 @@ pub enum Power {
     },
     /// Live charts of current and power in the terminal, each axis in the unit that suits it (µA, mA, A)
     ///
-    /// VBUS shows as a number on the top line; v adds its chart. Keys: space pauses, + and - zoom the time window,
-    /// q quits.
+    /// VBUS shows as a number on the top line; v adds its chart. Keys: s and S step the reading rate from 1s down to
+    /// the meter window, then every sample (firmware with meter-samples); space pauses, + and - zoom the time
+    /// window, q quits.
     #[command(
         after_help = "Examples:\n  pw power plot\n  pw power plot --window 5m --interval 1s\n  pw power plot --samples --window 2s"
     )]

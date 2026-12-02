@@ -1,6 +1,6 @@
 ---
 source: portwright-cli/src/commands/power_plot.rs
-assertion_line: 568
+assertion_line: 705
 expression: "screen(&plot, 100, 30)"
 ---
 power plot                                                                                          
@@ -32,4 +32,4 @@ power plot
 │      └───────────────────────────────────────────────────────────────────────────────────────────│
 │   -10s                                            -5s                                         now│
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
-every 200ms  window 10s  50 points    v hide VBUS  space pause  +/- zoom  q quit
+every 200ms  window 10s  50 points    s/S speed  v hide VBUS  space pause  +/- zoom  q quit

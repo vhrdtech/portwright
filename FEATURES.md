@@ -1188,14 +1188,17 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   instead of each dot jittering with USB delivery. Every y axis fits the window's data with 1-2-5
   ticks and picks its prefix from the range, so a 15 mA standby reads in mA and a 2 A load in A; a minimum span
   per quantity (50 mV, 2 mA, 10 mW) keeps the last digit's noise from filling the chart. `--window` (1 s to 1 h,
-  default 30 s), `--interval` (default 100 ms), `--on-change` and `--samples` as `power watch`; keys: `v` VBUS
-  chart, space pauses, `+` / `-` halve or double the window, `q` / Esc / Ctrl-C quit. The header line counts missed, dropped and
+  default 30 s), `--interval` (default 100 ms), `--on-change` and `--samples` as `power watch`; keys: `s` / `S`
+  step the rate faster / slower through 1 s, 500, 200, 100, 50, 20, 10 ms (no shorter than the device's
+  `meter_window`, read at start), then every sample, wrapping round (a firmware without `meter-samples` says so on
+  the top line and the step is skipped from then on), `v` VBUS chart, space pauses, `+` / `-` halve or double the window, `q` / Esc / Ctrl-C quit. The header line counts missed, dropped and
   malformed updates and shows a link drop. Long windows of samples are drawn as a min / max envelope per column,
   so spikes stay visible. Refuses a stdout that is not a terminal and `--format json|jsonl` (pointing to `power
   watch --format jsonl`). The model (`MeterTrace`, `Axis`, `format_value`) is in core for the GUI's meter tab.
   Unit tests, screen snapshots on ratatui's test backend, mock tests (readings and samples) and binary tests.
   Tested on B153A (2 Dec 2026, firmware 486aacb, an rM2 as DUT): 10 s window at 100 ms showing 106-108 mA steps
-  and a 269 mA spike, `q` exits and restores the terminal. `--samples` not on a board: the default firmware lacks
+  and a 269 mA spike, `q` exits and restores the terminal; `s` stepped 100 → 50 → 20 → 10 ms with nothing missed,
+  then noted the missing samples and wrapped to 1 s. `--samples` not on a board: the default firmware lacks
   `meter-samples` (FW-65) and the command says so before drawing, exit 4. ^v1.0
 
 ## GUI (`GUI`)
