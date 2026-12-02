@@ -1185,7 +1185,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   titled with the last value and the window's min / max / mean; VBUS is a number on the top line until `v` adds its
   chart. The time axis follows the host clock in whole braille dots, and readings sit at the device's timestamps
   put on the host clock (`ClockMap`: the least-delayed of the last 64 updates), so the trace scrolls evenly
-  instead of each dot jittering with USB delivery. Every y axis fits the window's data with 1-2-5
+  instead of each dot jittering with USB delivery. All charts pad their y labels to one width, so they share one dot
+  grid and step together. Every y axis fits the window's data with 1-2-5
   ticks and picks its prefix from the range, so a 15 mA standby reads in mA and a 2 A load in A; a minimum span
   per quantity (50 mV, 2 mA, 10 mW) keeps the last digit's noise from filling the chart. `--window` (100 ms to 1 h,
   default 30 s), `--interval` (default 100 ms), `--on-change` and `--samples` as `power watch`; keys: `s` / `S`

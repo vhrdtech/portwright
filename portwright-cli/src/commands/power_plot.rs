@@ -444,8 +444,34 @@ impl Plot {
         frame.render_widget(Paragraph::new(self.header_line()), header);
         frame.render_widget(Paragraph::new(self.footer_line()), footer);
         let areas = Layout::vertical(charts.iter().map(|_| Constraint::Fill(1))).split(body);
-        for (i, (quantity, area)) in charts.iter().zip(areas.iter()).enumerate() {
-            self.draw_chart(frame, *quantity, *area, i + 1 == charts.len());
+        let fitted: Vec<_> = charts
+            .iter()
+            .zip(areas.iter())
+            .enumerate()
+            .map(|(i, (quantity, area))| {
+                let x_labels = i + 1 == charts.len();
+                // Less the borders and, on the bottom chart, the x axis and its labels.
+                let rows = usize::from(area.height.saturating_sub(if x_labels { 4 } else { 2 }));
+                let (min, max) = self
+                    .trace
+                    .stats(*quantity)
+                    .map_or((0.0, 0.0), |s| (s.min, s.max));
+                let axis = fit_axis(*quantity, min, max, rows);
+                let labels = y_labels(&axis, rows);
+                (*quantity, *area, x_labels, axis, labels)
+            })
+            .collect();
+        // One label width for all charts: the same plot width, so one dot grid and every chart steps at once.
+        let first_x_label = format!("-{}", short_duration(self.trace.window()));
+        let left = fitted
+            .iter()
+            .flat_map(|(.., labels)| labels.iter().map(|l| Span::raw(l.as_str()).width()))
+            .chain([Span::raw(first_x_label.as_str()).width().saturating_sub(1)])
+            .max()
+            .unwrap_or(0);
+        for (quantity, area, x_labels, axis, labels) in fitted {
+            let labels = labels.into_iter().map(|l| format!("{l:>left$}")).collect();
+            self.draw_chart(frame, quantity, area, x_labels, &axis, labels, left);
         }
     }
 
@@ -516,7 +542,20 @@ impl Plot {
         ))
     }
 
-    fn draw_chart(&self, frame: &mut Frame, quantity: Quantity, area: Rect, x_labels: bool) {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the pieces draw() fits across all charts"
+    )]
+    fn draw_chart(
+        &self,
+        frame: &mut Frame,
+        quantity: Quantity,
+        area: Rect,
+        x_labels: bool,
+        axis: &meter_trace::Axis,
+        y_labels: Vec<String>,
+        left: usize,
+    ) {
         let style = self.palette.of(quantity);
         let stats = self.trace.stats(quantity);
         let unit = quantity.unit();
@@ -543,18 +582,9 @@ impl Plot {
             None => title.push(Span::styled("waiting for readings ", self.palette.dim)),
         }
 
-        // Less the borders and, on the bottom chart, the x axis and its labels.
-        let rows = usize::from(area.height.saturating_sub(if x_labels { 4 } else { 2 }));
-        let (min, max) = stats.map_or((0.0, 0.0), |s| (s.min, s.max));
-        let axis = fit_axis(quantity, min, max, rows);
-        let y_labels = y_labels(&axis, rows);
         let window = self.trace.window();
         let first_x_label = format!("-{}", short_duration(window));
-        let (lo, hi, slices) = self.time_range(
-            area.width,
-            &y_labels,
-            x_labels.then_some(first_x_label.as_str()),
-        );
+        let (lo, hi, slices) = self.time_range(area.width, left);
         let data = self.trace.envelope(quantity, lo, hi, slices);
 
         let x_axis = Axis::default().bounds([lo, hi]).style(self.palette.dim);
@@ -594,20 +624,9 @@ impl Plot {
     /// `now` rounded down to a whole dot, so as time goes on every point moves by whole dots and a dot stays a dot
     /// instead of flickering between neighbours. ratatui maps x to dot `round((x - lo) * (dots - 1) / (hi - lo))`,
     /// and lays out the y labels (and the first x label, less one) left of the axis, at most a third of the width.
-    fn time_range(
-        &self,
-        width: u16,
-        y_labels: &[String],
-        first_x_label: Option<&str>,
-    ) -> (f64, f64, usize) {
+    fn time_range(&self, width: u16, left: usize) -> (f64, f64, usize) {
         let inner = usize::from(width.saturating_sub(2));
-        let y_width = y_labels
-            .iter()
-            .map(|l| Span::raw(l.as_str()).width())
-            .max()
-            .unwrap_or(0);
-        let x_width = first_x_label.map_or(0, |l| Span::raw(l).width().saturating_sub(1));
-        let left = y_width.max(x_width).min(inner / 3);
+        let left = left.min(inner / 3);
         let dots = inner.saturating_sub(left + 1) * 2;
         let window_s = self.trace.window().as_secs_f64();
         if dots < 2 {
@@ -735,13 +754,37 @@ mod tests {
     }
 
     #[test]
+    fn all_charts_share_one_plot_width() {
+        let mut plot = plain_plot(10);
+        plot.show_voltage = true;
+        for i in 0..100 {
+            // Labels of 1.5 A, 7.5 W and 5.00 V differ in width.
+            plot.on_reading(f64::from(i) * 0.1, &reading(5_000, 1_000 + i * 10));
+        }
+        plot.now_s = 9.9;
+        let s = screen(&plot, 100, 30);
+        let axis_columns: std::collections::BTreeSet<usize> = s
+            .lines()
+            .filter(|l| l.starts_with('│'))
+            .filter_map(|l| l.chars().skip(1).position(|c| c == '│' || c == '└'))
+            // The right border is not the axis.
+            .filter(|column| *column < 50)
+            .collect();
+        assert_eq!(
+            axis_columns.len(),
+            1,
+            "one y axis column: {axis_columns:?}\n{s}"
+        );
+    }
+
+    #[test]
     fn time_steps_under_a_dot_draw_the_same_screen() {
         let mut plot = plain_plot(10);
         for i in 0..400 {
             plot.on_reading(f64::from(i) * 0.05, &reading(5_000, 10 + (i * 7) % 13));
         }
         plot.now_s = 20.0;
-        let (_, _, slices) = plot.time_range(100, &["10 mA".to_owned()], None);
+        let (_, _, slices) = plot.time_range(100, 5);
         #[expect(clippy::cast_precision_loss, reason = "a test")]
         let dot = 10.0 / slices as f64;
         // Somewhere inside one dot, then a whole dot later.
