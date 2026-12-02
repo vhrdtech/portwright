@@ -230,9 +230,9 @@ async fn boot(spawner: embassy_executor::Spawner, start: boot::Start) {
     spawner.spawn(unwrap!(boot::healthy_task()));
 
     spawner.spawn(unwrap!(led::led_task(r.leds)));
-    // the bedrock looks: running, all good, and alive
-    led::set(led::Led::Power, bedrock_led::look::OK.mode);
-    led::set(led::Led::Status, bedrock_led::look::HEARTBEAT.mode);
+    // red: plug VBUS (`power`, off from boot on); green: running, all good
+    led::set(led::Led::Power, led::Mode::Off);
+    led::set(led::Led::Status, bedrock_led::look::OK.mode);
 
     // Before the ADC task, which feeds its guard: plug and header VBUS off, data connected, relay open (API-11)
     power::init(r.pwr);

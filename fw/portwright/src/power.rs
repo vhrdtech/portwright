@@ -26,7 +26,7 @@ use portwright_board::power::{CycleError, ModeError, Sample, Switch};
 use wire_weaver::ReplyTo;
 use ww_si::Second;
 
-use crate::{PwrResources, adc, swd};
+use crate::{PwrResources, adc, led, swd};
 
 /// Which VBUS switch.
 #[derive(Clone, Copy, PartialEq, Eq, defmt::Format)]
@@ -48,6 +48,21 @@ struct Power {
     data_cut: Output<'static>,
     /// RELAY_EN, U101 LED through R106: high = RL1-RL2 closed.
     relay: Output<'static>,
+    /// What the red LED shows of plug VBUS now ([`plug_led`]).
+    red: led::Mode,
+}
+
+/// The red (power) LED for a plug VBUS state: on while VBUS is on, off while it is off, a fast blink after a fault
+/// or a guard trip.
+fn plug_led(state: VbusState) -> led::Mode {
+    match state {
+        VbusState::On => led::Mode::On,
+        VbusState::Off => led::Mode::Off,
+        _ => led::Mode::Blink {
+            on_ms: bedrock_led::look::ALERT_BLINK_MS,
+            off_ms: bedrock_led::look::ALERT_BLINK_MS,
+        },
+    }
 }
 
 impl Power {
@@ -62,6 +77,11 @@ impl Power {
     fn apply(&mut self) {
         self.plug_en.set_level(Level::from(self.plug.enabled()));
         self.header_en.set_level(Level::from(self.header.enabled()));
+        let red = plug_led(self.plug.state());
+        if red != self.red {
+            led::set(led::Led::Power, red);
+            self.red = red;
+        }
     }
 }
 
@@ -100,6 +120,7 @@ pub fn init(r: PwrResources) {
         header_en: Output::new(r.pd1, Level::Low, Speed::Low),
         data_cut: Output::new(r.pa9, Level::Low, Speed::Low),
         relay: Output::new(r.pa5, Level::Low, Speed::Low),
+        red: led::Mode::Off,
     };
     POWER.lock(|p| p.replace(Some(power)));
 }
