@@ -758,6 +758,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "doctest-file"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2db04e74f0a9a93103b50e90b96024c9b2bdca8bce6a632ec71b88736d3d359"
+
+[[package]]
 name = "document-features"
 version = "0.2.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1252,6 +1258,21 @@ dependencies = [
  "serde",
  "similar",
  "tempfile",
+]
+
+[[package]]
+name = "interprocess"
+version = "2.4.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3224ab05fe77e9d2dc7bb73963d0f6fdcac2df6cbc2f40d4fae55920193a7e3b"
+dependencies = [
+ "doctest-file",
+ "futures-core",
+ "libc",
+ "recvmsg",
+ "tokio",
+ "widestring",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1971,6 +1992,7 @@ dependencies = [
  "portwright_api",
  "shrink_wrap",
  "usb251xb",
+ "ww_gpio",
  "ww_si",
 ]
 
@@ -1992,7 +2014,6 @@ checksum = "b86561c00e5b857b2807ff4c41059666d8168aea45c180d02dceaa3d6df32f02"
 dependencies = [
  "anyhow",
  "async-io",
- "ww_gpio",
  "bincode",
  "bitfield",
  "bitvec",
@@ -2155,6 +2176,12 @@ name = "radium"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dc33ff2d4973d518d823d61aa239014831e521c75da58e3df4840d3f47749d09"
+
+[[package]]
+name = "recvmsg"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d3edd4d5d42c92f0a659926464d4cce56b562761267ecf0f469d85b7de384175"
 
 [[package]]
 name = "redox_syscall"
@@ -2530,6 +2557,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "socket2"
+version = "0.6.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2742,6 +2779,7 @@ dependencies = [
  "mio",
  "pin-project-lite",
  "signal-hook-registry",
+ "socket2",
  "tokio-macros",
  "windows-sys 0.61.2",
 ]
@@ -3119,6 +3157,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "widestring"
+version = "1.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72069c3113ab32ab29e5584db3c6ec55d416895e60715417b5b883a357c3e471"
+
+[[package]]
 name = "windows-core"
 version = "0.62.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3305,6 +3349,7 @@ dependencies = [
  "exact_units",
  "futures-lite",
  "hex",
+ "interprocess",
  "libc",
  "nusb",
  "picoboot_host",
@@ -3325,6 +3370,7 @@ dependencies = [
  "ww_error",
  "ww_framer",
  "ww_global",
+ "ww_hub_api",
  "ww_keyed",
  "ww_link",
  "ww_local_socket",
@@ -3547,6 +3593,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ww_hub_api"
+version = "0.1.0"
+source = "git+https://github.com/vhrdtech/wire_weaver#03c85d047460a675acabad90e6c901a74095f3e0"
+dependencies = [
+ "ww_api",
+ "ww_si",
+ "ww_timebase",
+]
+
+[[package]]
 name = "ww_i2c"
 version = "0.1.0"
 source = "git+https://github.com/vhrdtech/ww_stdlib#4e4bf631bae4eaa23204c6ad22d14f308c5efb5b"
@@ -3589,7 +3645,12 @@ name = "ww_local_socket"
 version = "0.5.0"
 source = "git+https://github.com/vhrdtech/wire_weaver#03c85d047460a675acabad90e6c901a74095f3e0"
 dependencies = [
+ "interprocess",
  "libc",
+ "tokio",
+ "tracing",
+ "widestring",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

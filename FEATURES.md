@@ -840,6 +840,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 
 ## Host library (`CORE`)
 
+- 🧪 **CORE-15 Programs share the dongle through the ww hub**: `wire_weaver_client`'s `hub` feature is on, so a `pw`
+  run in a loop (`watch pw swd orientation`) goes through the ww hub from its third open within a minute, and other
+  `pw` calls share the dongle instead of failing as busy ("already open by another WireWeaver program").
+
 - ✅ **CORE-1 Device enumeration and selection** (`portwright-core/src/device.rs`): `list()` from the USB descriptors
   without opening (VID:PID `c0de:cafe` and API id `portwright_api`, sorted by path), `Selector` by index, serial (any
   case, unique prefix), USB path (`5-1.2`) or user label (`label:L`, or plain text no serial matches; any case),

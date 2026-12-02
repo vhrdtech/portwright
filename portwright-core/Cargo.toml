@@ -17,7 +17,8 @@ portwright_board = { path = "../portwright_board" }
 tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
 # local checkout next to this repo (~/git/wire_weaver), like portwright_api
 wire_weaver = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"] }
-wire_weaver_client = { git = "https://github.com/vhrdtech/wire_weaver", features = ["stm32_dfu"] }
+# hub: a pw run in a loop (watch) shares the dongle through the ww hub with other programs
+wire_weaver_client = { git = "https://github.com/vhrdtech/wire_weaver", features = ["stm32_dfu", "hub"] }
 ww_device = { git = "https://github.com/vhrdtech/wire_weaver", optional = true }
 # the generated client names its observe types (BatchedOwned of `+batched` properties)
 ww_client_server = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"] }

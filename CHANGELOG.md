@@ -14,6 +14,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Changed
 
 - Firmware: the red LED shows plug VBUS (on, off, blinking after a fault); the green LED breathes (FW-72).
+- `pw` runs in a loop share the dongle through the ww hub instead of failing as busy (CORE-15).
 - `portwright_api` stays 0.8.1: `gpio[0]` items were declared and answered `Unimplemented` before.
 
 ## [0.21.0] - 2026-12-01
