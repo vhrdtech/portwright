@@ -3,7 +3,7 @@ resolver = "3"
 members = ["portwright-cli", "portwright-core", "portwright-py", "portwright_api", "portwright_board", "portwright_dap", "xtask"]
 
 [workspace.package]
-version = "0.21.0"
+version = "0.22.0"
 edition = "2024"
 license = "TBD"
 

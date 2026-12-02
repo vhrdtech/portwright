@@ -6,6 +6,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-02
+
 ### Added
 
 - Firmware: GPIO on the plug's SBU1, SBU2, A2 and B2 contacts, `gpio[0]` (API-15); refused during an SWD session.
