@@ -377,10 +377,16 @@ async fn set_mode(dongle: &Dongle, pin: Pin, mode: Mode, pull: Option<Pull>) -> 
     report(dongle, pin).await
 }
 
-async fn toggle(dongle: &Dongle, pin: Pin) -> Result<PinReport> {
+/// `gpio toggle`: flips an output; `Err(mode)` leaves a pin that isn't one alone, its output register included.
+async fn toggle(dongle: &Dongle, pin: Pin) -> Result<std::result::Result<PinReport, WwMode>> {
     let (side, index) = pin.at();
-    dongle.gpio(side).toggle(index).await?;
-    report(dongle, pin).await
+    let gpio = dongle.gpio(side);
+    let mode = gpio.mode(index).await?;
+    if !matches!(mode, WwMode::PushPullOutput | WwMode::OpenDrainOutput) {
+        return Ok(Err(mode));
+    }
+    gpio.toggle(index).await?;
+    report(dongle, pin).await.map(Ok)
 }
 
 async fn status(dongle: &Dongle) -> Result<Vec<PinReport>> {
@@ -436,9 +442,17 @@ pub fn run(ctx: &Context, cmd: Gpio) -> anyhow::Result<ExitCode> {
                 write_pin(dongle, pin, level).await
             })?]
         }
-        Gpio::Toggle { pin } => vec![super::with_dongle(ctx, async |dongle| {
-            toggle(dongle, pin).await
-        })?],
+        Gpio::Toggle { pin } => {
+            match super::with_dongle(ctx, async |dongle| toggle(dongle, pin).await)? {
+                Ok(report) => vec![report],
+                Err(mode) => anyhow::bail!(
+                    "{} is {}, not an output: `pw gpio write {} high|low` makes it one",
+                    pin.name(),
+                    mode_name(mode),
+                    pin.name()
+                ),
+            }
+        }
         Gpio::Mode { pin, mode, pull } => {
             vec![super::with_dongle(ctx, async |dongle| {
                 set_mode(dongle, pin, mode, pull).await
@@ -476,8 +490,10 @@ mod tests {
             (high.mode, high.input),
             (WwMode::PushPullOutput, WwLevel::High)
         );
-        let flipped = toggle(&dongle, Pin::Sbu1).await.unwrap();
+        let flipped = toggle(&dongle, Pin::Sbu1).await.unwrap().unwrap();
         assert_eq!(flipped.output, WwLevel::Low);
+        // a pin that is not an output is left alone
+        assert_eq!(toggle(&dongle, Pin::B2).await.unwrap(), Err(WwMode::Analog));
         let pulled = set_mode(&dongle, Pin::Sbu2, Mode::Input, Some(Pull::Up))
             .await
             .unwrap();
