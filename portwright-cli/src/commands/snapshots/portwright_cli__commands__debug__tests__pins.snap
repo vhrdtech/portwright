@@ -42,7 +42,7 @@ PC15  SBU_PU_EN      analog                           reads low
 PD0   PD2_CC1        analog                           reads low
 PD1   5V_EN          analog                           reads low
 PD2   PD2_CC2        analog                           reads low
-PD3   VSBU_SEL       analog                           reads low
+PD3   VSBU_SEL       output high                      reads low
 PF0   LED_RED        analog                           reads low
 PF1   LED_GREEN      analog                           reads low
 PF2   ~HUB_RESET     analog                           reads low

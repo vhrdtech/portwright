@@ -689,7 +689,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   of analog mode is held (`Holder::PlugSbu` PA1 / PA0, `Holder::PlugIo` PB13 / PB5), so an SWD session and the
   bank refuse each other: the bank answers `InUse`, and while it holds SBU every CMSIS-DAP command that moves the
   pins gets its failure answer (`portwright_dap::refusal`). Every change passes the board's pin rules. Still to come: the header bank
-  `gpio[1]` and the pin events (both `Unimplemented`).
+  `gpio[1]` and the pin events (both `Unimplemented`). Plug bank tested on B153A with a B129A on the plug: SBU1
+  and SBU2 drive and read back, `cnt read` and `probe-rs info` refused while the bank holds SBU2, SWD works again
+  after `gpio mode sbu2 off`.
 - 📋 **API-16 I2C buses**: plug SBU (I2C1) and header (I2C3) as `ww_i2c::I2c`. With FW-10. ^v1.0
 - 📋 **API-17 Hub and SWD state**: observable hub state and recoveries, `hub.recover`, observable SWD session (🧪 served
   since FW-70: `swd.session` with the clock and the orientation in use); FW-18's
@@ -843,7 +845,13 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 
 - 🧪 **CORE-15 Programs share the dongle through the ww hub**: `wire_weaver_client`'s `hub` feature is on, so a `pw`
   run in a loop (`watch pw swd orientation`) goes through the ww hub from its third open within a minute, and other
-  `pw` calls share the dongle instead of failing as busy ("already open by another WireWeaver program").
+  `pw` calls share the dongle instead of failing as busy ("already open by another WireWeaver program"). `pw` declares
+  itself `ClientKind::Cli` (`set_client_kind`): under `watch` the shell execs it, and the guessed kind `Unknown`
+  refused the hub's handover. Tested on gpd beside two `watch pw swd orientation` loops: 0 errors in 60 runs.
+- 🐛 **CORE-16 First call after a reflash can fail through the hub**: `pw fw update` once failed with "link to the
+  device failed: FirmwareInfo::FIRMWARE: Submitted a command requiring active connection, when there was none",
+  right after the previous update rebooted the dongle while a `watch` loop had it through the ww hub. Not
+  reproduced in 40 later runs; mechanism unknown, suspected in the hub's reconnect after re-enumeration.
 
 - ✅ **CORE-1 Device enumeration and selection** (`portwright-core/src/device.rs`): `list()` from the USB descriptors
   without opening (VID:PID `c0de:cafe` and API id `portwright_api`, sorted by path), `Selector` by index, serial (any
@@ -939,9 +947,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `portwright help` lists the plugins found. Host-only, tested with fake plugins.
 - 🧪 **CLI-5 `gpio status / read / write / toggle / mode / watch`** (`portwright-cli/src/commands/gpio.rs`): pins
   `sbu1 sbu2 a2 b2` (plug, API-15) and `io7..io10` (header, refused as not implemented until the firmware serves
-  it). `write` makes a pin a push-pull output at that level unless it is an output already; `mode PIN
-  input|output|open-drain|off [--pull up|down|none]`; `watch` samples inputs and prints changes. Tested against the
-  mock (snapshots).
+  it). `write` makes a pin a push-pull output at that level unless it is an output already; `toggle` refuses a pin
+  that is not an output; `mode PIN input|output|open-drain|off [--pull up|down|none]`; `watch` samples inputs and
+  prints changes. Tested against the mock (snapshots) and on B153A (status, read, write, toggle, mode, json).
 - 🧪 **CLI-6 `usb status / connect / disconnect`**: the plug's USB data switch (U701) over `plug.data`
   (`portwright-cli/src/commands/usb.rs`); exit code reflects the data path actually ending up where asked, not just
   that the call succeeded. Replaces the earlier `usb list / attach / detach / power / data` sketch (no per-port hub

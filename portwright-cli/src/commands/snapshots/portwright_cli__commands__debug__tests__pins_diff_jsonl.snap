@@ -3,3 +3,4 @@ source: portwright-cli/src/commands/debug.rs
 expression: "text(|o| print_pins(Format::Jsonl, &now.ports, true, o))"
 ---
 {"af":0,"input":true,"mode":"output high","moder":1,"net":"RELAY_EN","open_drain":false,"output":true,"pin":"PA5","pull":0,"reset":"analog","speed":0}
+{"af":0,"input":false,"mode":"output high","moder":1,"net":"VSBU_SEL","open_drain":false,"output":true,"pin":"PD3","pull":0,"reset":"analog","speed":0}

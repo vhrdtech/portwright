@@ -413,9 +413,11 @@ async fn io_levels_unimplemented() {
     for side in [Side::Plug, Side::Header] {
         unimplemented(dongle.uart(side).capabilities().await);
         unimplemented(dongle.i2c(side).scan().await);
-        unimplemented(dongle.gpio(side).name().await);
-        unimplemented(dongle.gpio(side).input_level(0).await);
     }
+    // the plug GPIO bank is served (API-15), the header's not yet
+    assert_eq!(dongle.gpio(Side::Plug).name().await.unwrap(), "plug");
+    unimplemented(dongle.gpio(Side::Header).name().await);
+    unimplemented(dongle.gpio(Side::Header).input_level(0).await);
     unimplemented(dongle.adc().read(0).await);
     unimplemented(dongle.adc().capabilities().await);
     let e = dongle.i2c(Side::Plug).scan().await.unwrap_err();
@@ -458,6 +460,13 @@ async fn debug() {
         port: GpioPort::A,
         pin: 0,
     };
+    // V_SBU at 3.3 V (PD3 output high), as the firmware runs: PA0 may push-pull
+    debug
+        .pin_set(sbu, PinMode::PushPull, Some(Level::Low))
+        .await
+        .unwrap();
+    debug.pin_set(sbu, PinMode::Analog, None).await.unwrap();
+    mock.with(|s| s.pins[3][3].moder = 3).await;
     let e = debug
         .pin_set(sbu, PinMode::PushPull, None)
         .await
