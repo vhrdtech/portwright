@@ -11,6 +11,7 @@ pub mod device;
 pub mod error;
 pub mod levels;
 pub mod log;
+pub mod meter_trace;
 #[cfg(feature = "mock")]
 pub mod mock;
 pub mod nets;
