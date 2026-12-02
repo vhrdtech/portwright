@@ -12,6 +12,10 @@ default_install_hook_types:
 default_stages:
   - pre-commit
 
+# Files written by tools or recorded byte for byte, never by hand: insta snapshots, the API snapshots the
+# evolution check saves, and the serial captures the firmware replays (CR LF line ends on purpose).
+exclude: '(\.snap$|^portwright_api/api_snapshots/|^fw/portwright/replay/)'
+
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0

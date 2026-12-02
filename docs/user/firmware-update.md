@@ -17,7 +17,7 @@ usb 001-1.1.3.1 c0de:cafe  portwright  204B319B5431  portwright_api@0.5.1  portw
 ```
 
 The serial number is the same in the firmware and in the ROM bootloader, so `ww` follows the dongle through the whole
-update. 
+update.
 ## With `pw fw update`
 
 ```sh
