@@ -497,8 +497,8 @@ impl Plot {
     /// The bottom line: how readings come, the window and the keys.
     fn footer_line(&self) -> Line<'_> {
         let source = match self.source {
-            Source::Every(i) => format!("every {}", humantime::format_duration(i)),
-            Source::OnChange(i) => format!("on change, {}", humantime::format_duration(i)),
+            Source::Every(i) => format!("every {}", short_duration(i)),
+            Source::OnChange(i) => format!("on change, {}", short_duration(i)),
             Source::Samples(_) => "every sample".to_owned(),
         };
         let volts = if self.show_voltage {
@@ -509,7 +509,7 @@ impl Plot {
         Line::from(Span::styled(
             format!(
                 "{source}  window {}  {} points    s/S speed  {volts}  space pause  +/- zoom  q quit",
-                humantime::format_duration(self.trace.window()),
+                short_duration(self.trace.window()),
                 self.trace.points().len(),
             ),
             self.palette.dim,
@@ -549,7 +549,7 @@ impl Plot {
         let axis = fit_axis(quantity, min, max, rows);
         let y_labels = y_labels(&axis, rows);
         let window = self.trace.window();
-        let first_x_label = format!("-{}", humantime::format_duration(window));
+        let first_x_label = format!("-{}", short_duration(window));
         let (lo, hi, slices) = self.time_range(
             area.width,
             &y_labels,
@@ -561,7 +561,7 @@ impl Plot {
         let x_axis = if x_labels {
             x_axis.labels([
                 first_x_label,
-                format!("-{}", humantime::format_duration(window / 2)),
+                format!("-{}", short_duration(window / 2)),
                 "now".to_owned(),
             ])
         } else {
@@ -617,6 +617,24 @@ impl Plot {
         let dot_s = window_s / (dots - 1) as f64;
         let hi = (self.now_s / dot_s).floor() * dot_s;
         (hi - window_s, hi, dots - 1)
+    }
+}
+
+/// `d` in one unit, as short as it reads: `5m`, `1.5s`, `500ms`, `625µs`.
+fn short_duration(d: Duration) -> String {
+    let trim = |v: f64| {
+        let s = format!("{v:.3}");
+        s.trim_end_matches('0').trim_end_matches('.').to_owned()
+    };
+    let secs = d.as_secs_f64();
+    if secs >= 60.0 && d.as_secs().is_multiple_of(60) && d.subsec_nanos() == 0 {
+        format!("{}m", d.as_secs() / 60)
+    } else if secs >= 1.0 {
+        format!("{}s", trim(secs))
+    } else if secs >= 1e-3 {
+        format!("{}ms", trim(secs * 1e3))
+    } else {
+        format!("{}µs", trim(secs * 1e6))
     }
 }
 
@@ -839,6 +857,18 @@ mod tests {
             "{now}: {times:?}"
         );
         dongle.close().await.unwrap();
+    }
+
+    #[test]
+    fn durations_read_short() {
+        let ms = Duration::from_millis;
+        assert_eq!(short_duration(ms(1_500)), "1.5s");
+        assert_eq!(short_duration(ms(1_875)), "1.875s");
+        assert_eq!(short_duration(ms(500)), "500ms");
+        assert_eq!(short_duration(ms(300_000)), "5m");
+        assert_eq!(short_duration(ms(90_000)), "90s");
+        assert_eq!(short_duration(Duration::from_micros(625)), "625µs");
+        assert_eq!(short_duration(ms(30_000)), "30s");
     }
 
     #[test]
