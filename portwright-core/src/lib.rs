@@ -20,9 +20,10 @@ pub mod udev;
 pub mod update;
 pub mod vbus;
 
-pub use device::{DeviceEntry, Dongle, Selector};
+pub use device::{DeviceEntry, Dongle, Selector, set_client_kind};
 pub use error::{DeviceError, DeviceErrorKind, Error, Result};
 pub use portwright_api as api;
+pub use wire_weaver_client::ClientKind;
 pub use ww_gpio;
 pub use ww_indication;
 

@@ -6,8 +6,9 @@
 
 use std::fmt;
 use std::str::FromStr;
+use std::sync::OnceLock;
 
-use wire_weaver_client::DeviceInfo;
+use wire_weaver_client::{ClientKind, ClientMeta, DeviceInfo};
 
 use crate::client::PortwrightClient;
 use crate::{Error, Result};
@@ -283,6 +284,17 @@ fn describe(entries: &[DeviceEntry]) -> String {
         .collect()
 }
 
+/// The kind of program this process is, set once by it: what wire_weaver_client sends to the dongle and the ww hub
+/// on [Dongle::open]. Unset, it guesses `Cli` only under an interactive shell, so under `watch` (whose shell execs
+/// the command) a `pw` would refuse to hand the dongle to the hub when another program asks for it.
+static CLIENT_KIND: OnceLock<ClientKind> = OnceLock::new();
+
+/// Sets this process's [ClientKind] for every dongle it opens; the first call wins. `pw` sets `Cli`, so it hands a
+/// dongle it holds to the ww hub when another program asks for it.
+pub fn set_client_kind(kind: ClientKind) {
+    CLIENT_KIND.get_or_init(|| kind);
+}
+
 /// A connected dongle: the levels of the API tree through [Dongle::plug], [Dongle::meter], ... (see
 /// [crate::levels]), the generated client through [Dongle::client].
 pub struct Dongle {
@@ -300,11 +312,16 @@ impl Dongle {
 
     /// Opens a listed dongle. Checks the firmware's `portwright_api` version: before 1.0 major and minor must match.
     pub async fn open_entry(entry: DeviceEntry) -> Result<Dongle> {
+        let kind = CLIENT_KIND.get().copied();
         let connection = match &entry.connect {
             ConnectTo::Usb { bus_id, port_chain } => {
                 let (bus_id, port_chain) = (bus_id.clone(), port_chain.clone());
                 PortwrightClient::config(move |c| {
-                    c.usb_port_chain(bus_id.clone(), port_chain.clone())
+                    let c = c.usb_port_chain(bus_id.clone(), port_chain.clone());
+                    match kind {
+                        Some(kind) => c.client_meta(ClientMeta::new().kind(kind)),
+                        None => c,
+                    }
                 })
             }
             #[cfg(feature = "mock")]

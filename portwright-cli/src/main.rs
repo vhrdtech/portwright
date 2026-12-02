@@ -2,6 +2,8 @@ use portwright_cli::{cli, commands, completion, context, exit, output};
 
 fn main() -> std::process::ExitCode {
     completion::complete_if_asked();
+    // also under `watch` or a script: a pw that holds the dongle hands it to the ww hub when another program asks
+    portwright_core::set_client_kind(portwright_core::ClientKind::Cli);
     let cli = cli::Cli::parse_styled();
     let ctx = context::Context::from_cli(&cli);
 
