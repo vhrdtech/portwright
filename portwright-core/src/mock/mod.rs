@@ -49,7 +49,7 @@ use ww_si::{Ampere, Baud, Coulomb, Fixed, Joule, Point, Prefix, Second, Volt};
 
 use portwright_board::pins::{
     Change, Claims, Denied, Holder, MODE_ANALOG, MODE_INPUT, MODE_OUTPUT, PORTS, Port, Ports,
-    bonded, check, port_index, reset_state,
+    bonded, check_by, port_index, reset_state,
 };
 use portwright_board::ucpd::{self, role_fields};
 
@@ -232,7 +232,7 @@ impl Default for MockState {
             },
             swd_mode: SwdMode::BitBang,
             swd_session: SwdSession::Idle,
-            pins: pins_of(&reset_state()),
+            pins: pins_of(&running_state()),
             claims: Claims::boot(),
             hub_regs: (0..=255).collect(),
             ucpd_role: [CcRole::Off, CcRole::Off],
@@ -318,8 +318,54 @@ impl MockState {
         pin: McuPin,
         change: Change,
     ) -> core::result::Result<PinState, Denied> {
+        self.pin_change_by(pin, change, None)
+    }
+
+    /// `gpio[0]`'s change of plug pin `index`, as the firmware's `pins::set_held`: the bank holds the pin's pair
+    /// while one of them is out of analog mode.
+    fn plug_gpio_change(
+        &mut self,
+        index: u32,
+        mode: ww_gpio::Mode,
+        pull: ww_gpio::Pull,
+        level: Option<bool>,
+    ) -> core::result::Result<PinState, CommonError<'static>> {
+        let Some(p) = portwright_board::gpio::plug(index) else {
+            return Err(common_error(Denied::Invalid {
+                arg: 0,
+                reason: "pin 0..=3",
+            }));
+        };
+        let Some(mode) = portwright_board::gpio::pin_mode(mode, pull) else {
+            return Err(CommonError::Unsupported);
+        };
+        let held_before = self.claims.holder(p.mcu) == Some(p.holder);
+        let in_use = |h: Holder| common_error(Denied::InUse(h));
+        self.claims_now().claim(p.holder).map_err(in_use)?;
+        self.claims.claim(p.holder).map_err(in_use)?;
+        let result = self.pin_change_by(p.mcu, Change::Mode { mode, level }, Some(p.holder));
+        if portwright_board::gpio::idle(p.holder, &self.ports())
+            || (!held_before && result.is_err())
+        {
+            self.claims.release(p.holder);
+        }
+        result.map_err(common_error)
+    }
+
+    /// The plug pin `index`'s registers in the rules' form, `None` past the bank.
+    fn plug_gpio(&self, index: u32) -> Option<(Port, u8)> {
+        let p = portwright_board::gpio::plug(index)?;
+        Some((self.ports()[port_index(p.mcu.port)], p.mcu.pin))
+    }
+
+    fn pin_change_by(
+        &mut self,
+        pin: McuPin,
+        change: Change,
+        by: Option<Holder>,
+    ) -> core::result::Result<PinState, Denied> {
         let mut ports = self.ports();
-        let write = check(pin, change, &self.claims_now(), &ports)?;
+        let write = check_by(pin, change, &self.claims_now(), &ports, by)?;
         let port = port_index(pin.port);
         write.apply(pin.pin, &mut ports[port]);
         let input = self.pins[port].map(|p| p.input);
@@ -445,7 +491,12 @@ impl MockState {
 
 /// The API error of a refused change, as the firmware answers it.
 fn denied(d: Denied) -> wire_weaver::Error<'static, DebugError> {
-    wire_weaver::Error::Common(match d {
+    wire_weaver::Error::Common(common_error(d))
+}
+
+/// The common error of a refused pin change, also `gpio[]`'s.
+fn common_error(d: Denied) -> CommonError<'static> {
+    match d {
         Denied::Invalid { arg, reason } => CommonError::InvalidArgument {
             arg: ww_si::Index::new(arg),
             reason: MaxLen::new_unchecked(reason),
@@ -456,7 +507,16 @@ fn denied(d: Denied) -> wire_weaver::Error<'static, DebugError> {
         Denied::InUse(holder) => CommonError::InUse {
             by: MaxLen::new_unchecked(holder.name()),
         },
-    })
+    }
+}
+
+/// The pins as the firmware runs them: the reset state with V_SBU selected to 3.3 V (PD3 output high).
+fn running_state() -> Ports {
+    let mut ports = reset_state();
+    let d = &mut ports[port_index(GpioPort::D)];
+    d.moder = (d.moder & !(3 << 6)) | (1 << 6);
+    d.odr |= 1 << 3;
+    ports
 }
 
 /// Pins of the rules' register view, IDR 0.

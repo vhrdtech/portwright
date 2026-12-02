@@ -1,0 +1,5 @@
+---
+source: portwright-cli/src/commands/gpio.rs
+expression: "render(Format::Json, &all)"
+---
+[{"input":"low","mode":"output","output":"low","pin":"sbu1","pull":"none"},{"input":"high","mode":"input","output":"low","pin":"sbu2","pull":"up"},{"input":"low","mode":"open-drain","output":"low","pin":"a2","pull":"up"},{"input":"low","mode":"off","output":"low","pin":"b2","pull":"none"}]

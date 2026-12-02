@@ -66,7 +66,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   plug data (U701) and the relay through API-11 (`fw/portwright/src/power.rs`), all off / connected / open at boot.
   Tested 15 Oct 2026 on B153A (API-11). Open: the Plus variant's hub port 3 / 4 (no per-port hub control in v1). ^revB
 - 📋 **FW-9 Power meter calibration**: offsets and gain per board, stored in the config page. ^v1.0
-- 📋 **FW-10 GPIO and I2C** on the external pins. ^v1.0
+- 🚧 **FW-10 GPIO and I2C** on the external pins. ^v1.0 GPIO on the plug's SBU1, SBU2, A2, B2 is served (API-15);
+  the header's IO7..IO10 and I2C are still to come.
 - ✅ **FW-11 `fw_info` / `hw_info`** (embedded_bedrock device contract): served as `device.firmware`
   (`ww_firmware_info::FirmwareInfo`: name, version, git SHA, build time, profile, GNU build id kept in flash by
   `memory.x`) and `device.board` (`ww_board_info`: "Portwright B153" rev A assumed, variant from the PA10 strap, UID as
@@ -678,8 +679,13 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   2 or 8 KiB credit alike): one `tx` item of at most 256 B (`ww_uart::UART_TX_MAX`) per message, ~470 messages/s over
   USB. Several items per USB transfer (WireWeaver) or bigger items would lift it towards the ~620 kB/s USB carries.
   Enough for typed commands; a fast DUT input path needs it.
-- 📋 **API-15 GPIO banks**: plug (SBU1, SBU2, A2, B2) and header (IO7..IO10) as `ww_gpio::Bank` with pin events.
-  With FW-10. ^v1.0
+- 🚧 **API-15 GPIO banks**: plug (SBU1, SBU2, A2, B2) and header (IO7..IO10) as `ww_gpio::Bank` with pin events.
+  With FW-10. ^v1.0 🧪 `gpio[0]`, the plug, is served (`fw/portwright/src/ww/gpio.rs`, `portwright_board::gpio`, also
+  in the mock): modes push-pull, open drain, input, analog; pulls none / up / down; output and input levels, toggle,
+  speed; one IO level, 3.3 V. The pins are the plug's own contacts, `plug.orientation` doesn't move them. A pin out
+  of analog mode is held (`Holder::PlugSbu` PA1 / PA0, `Holder::PlugIo` PB13 / PB5), so an SWD session and the
+  bank refuse each other (`InUse`); every change passes the board's pin rules. Still to come: the header bank
+  `gpio[1]` and the pin events (both `Unimplemented`).
 - 📋 **API-16 I2C buses**: plug SBU (I2C1) and header (I2C3) as `ww_i2c::I2c`. With FW-10. ^v1.0
 - 📋 **API-17 Hub and SWD state**: observable hub state and recoveries, `hub.recover`, observable SWD session (🧪 served
   since FW-70: `swd.session` with the clock and the orientation in use); FW-18's
@@ -923,8 +929,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `PATH` (exec on Unix, exit status passes through), with `PORTWRIGHT_DEVICE` and `PORTWRIGHT_OUTPUT` set from the resolved
   context (the design doc's names); an unknown name exits 2 with a "did you mean" hint over built-ins and plugins;
   `portwright help` lists the plugins found. Host-only, tested with fake plugins.
-- ⬜ **CLI-5 `gpio read / write / configure / watch`**: arguments parsed, prints "not implemented". Needs FW-10,
-  API-3, CORE-1.
+- 🧪 **CLI-5 `gpio status / read / write / toggle / mode / watch`** (`portwright-cli/src/commands/gpio.rs`): pins
+  `sbu1 sbu2 a2 b2` (plug, API-15) and `io7..io10` (header, refused as not implemented until the firmware serves
+  it). `write` makes a pin a push-pull output at that level unless it is an output already; `mode PIN
+  input|output|open-drain|off [--pull up|down|none]`; `watch` samples inputs and prints changes. Tested against the
+  mock (snapshots).
 - 🧪 **CLI-6 `usb status / connect / disconnect`**: the plug's USB data switch (U701) over `plug.data`
   (`portwright-cli/src/commands/usb.rs`); exit code reflects the data path actually ending up where asked, not just
   that the call succeeded. Replaces the earlier `usb list / attach / detach / power / data` sketch (no per-port hub

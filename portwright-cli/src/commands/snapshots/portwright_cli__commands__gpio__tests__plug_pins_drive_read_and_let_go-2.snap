@@ -1,0 +1,8 @@
+---
+source: portwright-cli/src/commands/gpio.rs
+expression: "render(Format::Text, &all)"
+---
+sbu1  output     pull none  drives low   reads low
+sbu2  input      pull up                 reads high
+a2    open-drain pull up    drives low   reads low
+b2    off        pull none               reads low

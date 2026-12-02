@@ -6,6 +6,15 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Added
+
+- Firmware: GPIO on the plug's SBU1, SBU2, A2 and B2 contacts, `gpio[0]` (API-15); refused during an SWD session.
+- CLI: `gpio status / read / write / toggle / mode / watch` on the plug pins (CLI-5).
+
+### Changed
+
+- `portwright_api` stays 0.8.1: `gpio[0]` items were declared and answered `Unimplemented` before.
+
 ## [0.21.0] - 2026-12-01
 
 ### Changed

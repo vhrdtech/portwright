@@ -199,10 +199,14 @@ pub enum Holder {
     Ucpd2,
     /// The PD source on the plug (`plug.pd`, API-30): the plug CC pins, as [`Holder::Ucpd2`].
     PdSource,
+    /// `gpio[0]` with SBU1 or SBU2 out of analog mode: PA1 and PA0 (API-15).
+    PlugSbu,
+    /// `gpio[0]` with A2 or B2 out of analog mode: PB13 and PB5 (API-15).
+    PlugIo,
 }
 
 impl Holder {
-    const ALL: [Holder; 10] = [
+    const ALL: [Holder; 12] = [
         Holder::Leds,
         Holder::Meter,
         Holder::Button,
@@ -213,6 +217,8 @@ impl Holder {
         Holder::Ucpd1,
         Holder::Ucpd2,
         Holder::PdSource,
+        Holder::PlugSbu,
+        Holder::PlugIo,
     ];
 
     /// The name in `InUse { by }` (32 bytes at most).
@@ -228,6 +234,8 @@ impl Holder {
             Holder::Ucpd1 => "UCPD1 (ucpd_role)",
             Holder::Ucpd2 => "UCPD2 (ucpd_role)",
             Holder::PdSource => "the PD source (plug.pd)",
+            Holder::PlugSbu => "gpio on SBU1 / SBU2",
+            Holder::PlugIo => "gpio on A2 / B2",
         }
     }
 
@@ -251,6 +259,8 @@ impl Holder {
         const SWD_CC: &[McuPin] = &[pin(D, 0), pin(D, 2)];
         const UCPD1: &[McuPin] = &[pin(A, 8), pin(B, 15)];
         const UCPD2: &[McuPin] = &[pin(D, 0), pin(D, 2)];
+        const PLUG_SBU: &[McuPin] = &[pin(A, 1), pin(A, 0)];
+        const PLUG_IO: &[McuPin] = &[pin(B, 13), pin(B, 5)];
         match self {
             Holder::Leds => LEDS,
             Holder::Meter => METER,
@@ -261,6 +271,8 @@ impl Holder {
             Holder::SwdCc => SWD_CC,
             Holder::Ucpd1 => UCPD1,
             Holder::Ucpd2 | Holder::PdSource => UCPD2,
+            Holder::PlugSbu => PLUG_SBU,
+            Holder::PlugIo => PLUG_IO,
         }
     }
 
@@ -533,6 +545,17 @@ pub fn plan(change: Change, now: &Port, pin: u8) -> Result<PinWrite, Denied> {
 /// Whether `change` of pin `p` may be made with the pins as `now` and the functions holding what `claims` says,
 /// and the write it takes. See the module doc for the rules.
 pub fn check(p: McuPin, change: Change, claims: &Claims, now: &Ports) -> Result<PinWrite, Denied> {
+    check_by(p, change, claims, now, None)
+}
+
+/// [`check`] for a change `by` a function: a pin that function holds is not in use for it.
+pub fn check_by(
+    p: McuPin,
+    change: Change,
+    claims: &Claims,
+    now: &Ports,
+    by: Option<Holder>,
+) -> Result<PinWrite, Denied> {
     if p.pin > 15 {
         return Err(Denied::Invalid {
             arg: 0,
@@ -548,7 +571,9 @@ pub fn check(p: McuPin, change: Change, claims: &Claims, now: &Ports) -> Result<
     if let Some(reason) = refused(p) {
         return Err(Denied::Refused(reason));
     }
-    if let Some(holder) = claims.holder(p) {
+    if let Some(holder) = claims.holder(p)
+        && Some(holder) != by
+    {
         return Err(Denied::InUse(holder));
     }
     let port = port_index(p.port);

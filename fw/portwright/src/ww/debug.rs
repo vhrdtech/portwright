@@ -34,7 +34,12 @@ impl DebugState {
 
 /// The API error of a refused change.
 fn denied(d: Denied) -> wire_weaver::Error<'static, DebugError> {
-    wire_weaver::Error::Common(match d {
+    wire_weaver::Error::Common(common_error(d))
+}
+
+/// The common error of a refused pin change, also `gpio[]`'s.
+pub(super) fn common_error(d: Denied) -> CommonError<'static> {
+    match d {
         Denied::Invalid { arg, reason } => CommonError::InvalidArgument {
             arg: ww_si::Index::new(arg),
             reason: MaxLen::new_unchecked(reason),
@@ -45,7 +50,7 @@ fn denied(d: Denied) -> wire_weaver::Error<'static, DebugError> {
         Denied::InUse(holder) => CommonError::InUse {
             by: MaxLen::new_unchecked(holder.name()),
         },
-    })
+    }
 }
 
 fn smbus_error(e: hub::SmbusError) -> wire_weaver::Error<'static, DebugError> {

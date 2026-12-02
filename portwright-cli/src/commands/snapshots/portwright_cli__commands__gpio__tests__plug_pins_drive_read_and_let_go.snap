@@ -1,0 +1,8 @@
+---
+source: portwright-cli/src/commands/gpio.rs
+expression: "render(Format::Text, &Reports(status(&dongle).await.unwrap()))"
+---
+sbu1  off        pull none               reads low
+sbu2  off        pull none               reads low
+a2    off        pull none               reads low
+b2    off        pull none               reads low

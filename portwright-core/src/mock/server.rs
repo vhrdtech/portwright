@@ -1293,6 +1293,7 @@ impl MockServer {
     }
 
     // ---- ww_gpio::Bank at gpio[] ----
+    // gpio[0], the plug, as the firmware serves it (`portwright_board::gpio`); gpio[1] answers Unimplemented.
 
     fn valid_indices_root_gpio_pin(
         &mut self,
@@ -1304,26 +1305,59 @@ impl MockServer {
     async fn gpio_capabilities(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 1],
+        index_chain: [ww_client_server::ResourceIndex; 1],
     ) -> RpcResult<ww_gpio::BankCapabilities<'_>> {
-        Unimplemented.into()
+        if index_chain[0].get().0 != 0 {
+            return Unimplemented.into();
+        }
+        Ready(ww_gpio::BankCapabilities {
+            io_levels: MaxLen::new_unchecked(RefVec::Slice {
+                slice: &const {
+                    [ww_gpio::IoLevel::new(
+                        portwright_board::gpio::PLUG_IO_LEVEL_MV,
+                    )]
+                },
+            }),
+            io_level_min: None,
+            io_level_max: None,
+            push_pull: true,
+            open_drain: true,
+            input: true,
+            individually_configurable_pins: true,
+            custom_mode: RefVec::Slice { slice: &[] },
+            custom_pull: RefVec::Slice { slice: &[] },
+            custom_speed: RefVec::Slice { slice: &[] },
+        })
     }
 
     async fn gpio_configure(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 1],
-        _config: ww_gpio::BankConfig,
+        index_chain: [ww_client_server::ResourceIndex; 1],
+        config: ww_gpio::BankConfig,
     ) -> RpcResult<Result<ww_gpio::BankConfig, wire_weaver::Error<'_, ww_gpio::GpioError>>> {
-        Unimplemented.into()
+        if index_chain[0].get().0 != 0 {
+            return Unimplemented.into();
+        }
+        let level = ww_gpio::IoLevel::new(portwright_board::gpio::PLUG_IO_LEVEL_MV);
+        Ready(match config.io_level {
+            None => Ok(ww_gpio::BankConfig {
+                io_level: Some(level),
+            }),
+            Some(asked) if asked.get() == level.get() => Ok(config),
+            Some(_) => Err(wire_weaver::Error::Common(CommonError::Unsupported)),
+        })
     }
 
     async fn gpio_name(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 1],
+        index_chain: [ww_client_server::ResourceIndex; 1],
     ) -> RpcResult<&'_ str> {
-        Unimplemented.into()
+        if index_chain[0].get().0 != 0 {
+            return Unimplemented.into();
+        }
+        Ready("plug")
     }
 
     // ---- ww_gpio::Pin at gpio[].pin[] ----
@@ -1331,34 +1365,41 @@ impl MockServer {
     async fn gpio_pin_set_output_level(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 2],
-        _level: ww_gpio::Level,
-    ) -> RpcResult<()> {
-        Unimplemented.into()
+        index_chain: [ww_client_server::ResourceIndex; 2],
+        level: ww_gpio::Level,
+    ) -> RpcResult<Result<(), CommonError<'_>>> {
+        self.plug_output(index_chain, |_| level.is_high())
     }
 
     async fn gpio_pin_toggle(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 2],
-    ) -> RpcResult<()> {
-        Unimplemented.into()
+        index_chain: [ww_client_server::ResourceIndex; 2],
+    ) -> RpcResult<Result<(), CommonError<'_>>> {
+        self.plug_output(index_chain, |was| !was)
     }
 
     async fn gpio_pin_output_level(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 2],
+        index_chain: [ww_client_server::ResourceIndex; 2],
     ) -> RpcResult<ww_gpio::Level> {
-        Unimplemented.into()
+        let Some((port, pin)) = plug_index(index_chain).and_then(|i| self.state.plug_gpio(i))
+        else {
+            return Unimplemented.into();
+        };
+        Ready(gpio_level(port.output(pin)))
     }
 
     async fn gpio_pin_input_level(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 2],
+        index_chain: [ww_client_server::ResourceIndex; 2],
     ) -> RpcResult<ww_gpio::Level> {
-        Unimplemented.into()
+        let Some(p) = plug_index(index_chain).and_then(portwright_board::gpio::plug) else {
+            return Unimplemented.into();
+        };
+        Ready(gpio_level(self.state.pin(p.mcu).input))
     }
 
     async fn gpio_pin_event(
@@ -1387,36 +1428,73 @@ impl MockServer {
     async fn gpio_pin_set_mode(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 2],
-        _mode: ww_gpio::Mode,
-        _initial: Option<ww_gpio::Level>,
+        index_chain: [ww_client_server::ResourceIndex; 2],
+        mode: ww_gpio::Mode,
+        initial: Option<ww_gpio::Level>,
     ) -> RpcResult<Result<(), wire_weaver::Error<'_, ww_gpio::GpioError>>> {
-        Unimplemented.into()
+        let Some(index) = plug_index(index_chain) else {
+            return Unimplemented.into();
+        };
+        let Some((port, pin)) = self.state.plug_gpio(index) else {
+            return Unimplemented.into();
+        };
+        // the pull stays where the new mode can keep it, as on the firmware
+        let pull = portwright_board::gpio::pull(&port, pin);
+        let pull = if portwright_board::gpio::pin_mode(mode, pull).is_some() {
+            pull
+        } else {
+            ww_gpio::Pull::None
+        };
+        let initial = initial.map(|l| l.is_high());
+        Ready(
+            self.state
+                .plug_gpio_change(index, mode, pull, initial)
+                .map(|_| ())
+                .map_err(wire_weaver::Error::Common),
+        )
     }
 
     async fn gpio_pin_mode(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 2],
+        index_chain: [ww_client_server::ResourceIndex; 2],
     ) -> RpcResult<ww_gpio::Mode> {
-        Unimplemented.into()
+        let Some((port, pin)) = plug_index(index_chain).and_then(|i| self.state.plug_gpio(i))
+        else {
+            return Unimplemented.into();
+        };
+        Ready(portwright_board::gpio::mode(&port, pin))
     }
 
     async fn set_gpio_pin_pull(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 2],
-        _value: ww_gpio::Pull,
+        index_chain: [ww_client_server::ResourceIndex; 2],
+        value: ww_gpio::Pull,
     ) -> SetResult<wire_weaver::Error<'_, ww_gpio::GpioError>> {
-        Unimplemented.into()
+        let Some(index) = plug_index(index_chain) else {
+            return Unimplemented.into();
+        };
+        let Some((port, pin)) = self.state.plug_gpio(index) else {
+            return Unimplemented.into();
+        };
+        let mode = portwright_board::gpio::mode(&port, pin);
+        match self.state.plug_gpio_change(index, mode, value, None) {
+            Ok(_) => SetResult::Set,
+            Err(e) => SetResult::SetError(wire_weaver::Error::Common(e)),
+        }
     }
 
     async fn get_gpio_pin_pull(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 2],
+        index_chain: [ww_client_server::ResourceIndex; 2],
     ) -> GetResult<ww_gpio::Pull, wire_weaver::Error<'_, ww_gpio::GpioError>> {
-        Unimplemented.into()
+        let Some((port, pin)) = plug_index(index_chain).and_then(|i| self.state.plug_gpio(i))
+        else {
+            return Unimplemented.into();
+        };
+        GetResult::Value(portwright_board::gpio::pull(&port, pin))
     }
 
     async fn set_gpio_pin_speed(
@@ -1431,17 +1509,43 @@ impl MockServer {
     async fn get_gpio_pin_speed(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 2],
+        index_chain: [ww_client_server::ResourceIndex; 2],
     ) -> GetResult<ww_gpio::Speed, wire_weaver::Error<'_, ww_gpio::GpioError>> {
-        Unimplemented.into()
+        let Some((port, pin)) = plug_index(index_chain).and_then(|i| self.state.plug_gpio(i))
+        else {
+            return Unimplemented.into();
+        };
+        GetResult::Value(portwright_board::gpio::speed(&port, pin))
     }
 
     async fn gpio_pin_capabilities(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 2],
+        index_chain: [ww_client_server::ResourceIndex; 2],
     ) -> RpcResult<ww_gpio::PinCapabilities<'_>> {
-        Unimplemented.into()
+        let Some(p) = plug_index(index_chain).and_then(portwright_board::gpio::plug) else {
+            return Unimplemented.into();
+        };
+        use ww_gpio::{Mode, Pull, Speed};
+        Ready(ww_gpio::PinCapabilities {
+            modes: MaxLen::new_unchecked(RefVec::Slice {
+                slice: &[
+                    Mode::PushPullOutput,
+                    Mode::OpenDrainOutput,
+                    Mode::Input,
+                    Mode::HighZ,
+                    Mode::Analog,
+                ],
+            }),
+            pulls: MaxLen::new_unchecked(RefVec::Slice {
+                slice: &[Pull::None, Pull::Up, Pull::Down],
+            }),
+            speeds: MaxLen::new_unchecked(RefVec::Slice {
+                slice: &[Speed::Slow, Speed::Medium, Speed::Fast, Speed::VeryFast],
+            }),
+            events: false,
+            name: MaxLen::new_unchecked(p.name),
+        })
     }
 
     // ---- ww_adc::Adc at adc ----
@@ -1740,4 +1844,46 @@ pub mod api_impl {
         omit = ["device.board.REWORKS", "device.board.set_reworks", "i2c.slave"],
         introspect = "with_docs",
     );
+}
+
+/// The plug bank's pin index at `chain`, `None` for the header bank.
+fn plug_index(chain: [ww_client_server::ResourceIndex; 2]) -> Option<u32> {
+    (chain[0].get().0 == 0).then(|| chain[1].get().0)
+}
+
+fn gpio_level(high: bool) -> ww_gpio::Level {
+    if high {
+        ww_gpio::Level::High
+    } else {
+        ww_gpio::Level::Low
+    }
+}
+
+impl MockServer {
+    /// `set_output_level` / `toggle` of a plug pin: its output register to `to(was)`, in its current mode.
+    fn plug_output(
+        &mut self,
+        chain: [ww_client_server::ResourceIndex; 2],
+        to: impl FnOnce(bool) -> bool,
+    ) -> RpcResult<Result<(), CommonError<'static>>> {
+        let Some(index) = plug_index(chain) else {
+            return Unimplemented.into();
+        };
+        let Some((port, pin)) = self.state.plug_gpio(index) else {
+            return Unimplemented.into();
+        };
+        let mode = portwright_board::gpio::mode(&port, pin);
+        if matches!(mode, ww_gpio::Mode::Custom(_)) {
+            return Ready(Err(CommonError::Refused {
+                reason: MaxLen::new_unchecked("the pin is on an alternate function"),
+            }));
+        }
+        let pull = portwright_board::gpio::pull(&port, pin);
+        let high = to(port.output(pin));
+        Ready(
+            self.state
+                .plug_gpio_change(index, mode, pull, Some(high))
+                .map(|_| ()),
+        )
+    }
 }

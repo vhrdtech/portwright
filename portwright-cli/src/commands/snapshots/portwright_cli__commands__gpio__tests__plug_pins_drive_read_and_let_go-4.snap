@@ -1,0 +1,5 @@
+---
+source: portwright-cli/src/commands/gpio.rs
+expression: "render(Format::Text, &levels)"
+---
+sbu1 low  sbu2 high

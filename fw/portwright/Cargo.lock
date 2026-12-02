@@ -1349,18 +1349,19 @@ dependencies = [
 
 [[package]]
 name = "portwright_board"
-version = "0.20.52"
+version = "0.21.0"
 dependencies = [
  "defmt 1.2.0",
  "portwright_api",
  "shrink_wrap",
  "usb251xb",
+ "ww_gpio",
  "ww_si",
 ]
 
 [[package]]
 name = "portwright_dap"
-version = "0.20.52"
+version = "0.21.0"
 
 [[package]]
 name = "proc-bitfield"

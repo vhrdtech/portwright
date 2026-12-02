@@ -875,6 +875,32 @@ impl<'a> Gpio<'a> {
         call::<_, ww_gpio::GpioError>("Pin::set_mode", p).await
     }
 
+    /// The output register's level (what the pin drives when it is an output).
+    pub async fn output_level(&self, pin: u32) -> Result<ww_gpio::Level> {
+        call_plain("Pin::output_level", self.raw().pin(pin).output_level()).await
+    }
+
+    pub async fn mode(&self, pin: u32) -> Result<ww_gpio::Mode> {
+        call_plain("Pin::mode", self.raw().pin(pin).mode()).await
+    }
+
+    pub async fn pull(&self, pin: u32) -> Result<ww_gpio::Pull> {
+        read("Pin::pull", self.raw().pin(pin).read_pull()).await
+    }
+
+    pub async fn set_pull(&self, pin: u32, pull: ww_gpio::Pull) -> Result<()> {
+        write::<ww_gpio::GpioError>("Pin::pull", self.raw().pin(pin).write_pull(pull)).await
+    }
+
+    pub async fn toggle(&self, pin: u32) -> Result<()> {
+        call_plain("Pin::toggle", self.raw().pin(pin).toggle()).await
+    }
+
+    /// What one pin can do, with its name.
+    pub async fn pin_capabilities(&self, pin: u32) -> Result<ww_gpio::PinCapabilitiesOwned> {
+        call_plain("Pin::capabilities", self.raw().pin(pin).capabilities()).await
+    }
+
     /// The generated client of this bank: pins, events, port reads and writes.
     pub fn raw(&self) -> generated::ww_gpio_bank::WwGpioBankClient<'a> {
         self.c.gpio(self.side.index())

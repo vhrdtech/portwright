@@ -43,11 +43,6 @@ pub fn dispatch(ctx: &Context, command: Command) -> anyhow::Result<ExitCode> {
     }
 }
 
-pub(crate) fn stub(what: &str, exit_code: ExitCode) -> anyhow::Result<ExitCode> {
-    eprintln!("portwright: `{what}` is not implemented yet");
-    Ok(exit_code)
-}
-
 /// The async runtime of one command: the WireWeaver client runs its event loop on it.
 pub(crate) fn runtime() -> anyhow::Result<tokio::runtime::Runtime> {
     Ok(tokio::runtime::Builder::new_multi_thread()

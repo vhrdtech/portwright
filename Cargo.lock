@@ -1992,6 +1992,7 @@ checksum = "b86561c00e5b857b2807ff4c41059666d8168aea45c180d02dceaa3d6df32f02"
 dependencies = [
  "anyhow",
  "async-io",
+ "ww_gpio",
  "bincode",
  "bitfield",
  "bitvec",

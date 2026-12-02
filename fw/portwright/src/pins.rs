@@ -13,7 +13,9 @@ use embassy_stm32::pac::gpio::Gpio;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use portwright_api::{GpioPort, McuPin, PinState, PortRegs};
-use portwright_board::pins::{self as rules, Change, Claims, Denied, Holder, PORTS, Port, Ports};
+use portwright_board::pins::{
+    self as rules, Change, Claims, Denied, Holder, PORTS, PinWrite, Port, Ports,
+};
 
 /// Who holds which pin now: what runs from boot, and an SWD session or a UCPD role while it runs.
 static CLAIMS: Mutex<CriticalSectionRawMutex, RefCell<Claims>> =
@@ -114,8 +116,65 @@ pub fn set(p: McuPin, change: Change) -> Result<PinState, Denied> {
     CLAIMS.lock(|claims| {
         let now = dump();
         let write = rules::check(p, change, &claims.borrow(), &rule_ports(&now))?;
-        let r = regs(p.port);
-        let pin = p.pin as usize;
+        apply(p, write);
+        Ok(pin_state(&read_port(p.port), p.pin))
+    })
+}
+
+/// Makes `change` on `p`, one of `holder`'s pins, for that function: it takes its pins for a change out of analog
+/// mode, and lets go of them once every one of them is analog again. Same rules as [set], but the pins `holder`
+/// holds are its own.
+pub fn set_held(p: McuPin, change: Change, holder: Holder) -> Result<PinState, Denied> {
+    CLAIMS.lock(|claims| {
+        let mut claims = claims.borrow_mut();
+        let held_before = holder_holds(&claims, holder);
+        claims.claim(holder).map_err(Denied::InUse)?;
+        let result = rules::check_by(p, change, &claims, &rule_ports(&dump()), Some(holder));
+        if let Ok(write) = result {
+            apply(p, write);
+        }
+        if portwright_board::gpio::idle(holder, &rule_ports(&dump()))
+            || (!held_before && result.is_err())
+        {
+            claims.release(holder);
+        }
+        result.map(|_| pin_state(&read_port(p.port), p.pin))
+    })
+}
+
+/// Sets `p`'s drive strength (OSPEEDR 0..=3) for `holder`: refused while another function holds the pin.
+pub fn set_speed(p: McuPin, speed: u8, holder: Holder) -> Result<PinState, Denied> {
+    CLAIMS.lock(|claims| {
+        if let Some(other) = claims.borrow().holder(p)
+            && other != holder
+        {
+            return Err(Denied::InUse(other));
+        }
+        let pin = p.pin as u32 & 15;
+        regs(p.port)
+            .ospeedr()
+            .modify(|w| w.0 = (w.0 & !(3 << (2 * pin))) | ((speed as u32 & 3) << (2 * pin)));
+        Ok(pin_state(&read_port(p.port), p.pin))
+    })
+}
+
+/// A port's registers in the form of the board rules.
+pub fn rule_port(port: GpioPort) -> Port {
+    rule_ports(&dump())[rules::port_index(port)]
+}
+
+fn holder_holds(claims: &Claims, holder: Holder) -> bool {
+    holder
+        .pins()
+        .first()
+        .is_some_and(|p| claims.holder(*p) == Some(holder))
+}
+
+/// Writes a checked change to `p`'s registers, inside the claim table's lock.
+fn apply(p: McuPin, write: PinWrite) {
+    let r = regs(p.port);
+    let pin = p.pin as usize;
+    {
         // in the order of PinWrite's doc: ODR, OTYPER, PUPDR, AFR, MODER
         if let Some(high) = write.output {
             r.bsrr().write(|w| {
@@ -137,8 +196,7 @@ pub fn set(p: McuPin, change: Change) -> Result<PinState, Denied> {
         }
         r.moder()
             .modify(|w| w.0 = (w.0 & !(3 << (2 * pin))) | ((write.mode as u32 & 3) << (2 * pin)));
-        Ok(pin_state(&read_port(p.port), p.pin))
-    })
+    }
 }
 
 /// `holder` takes its pins, or names the function that holds one of them.
@@ -153,12 +211,7 @@ pub fn release(holder: Holder) {
 
 /// Whether `holder` holds its pins now.
 pub fn holds(holder: Holder) -> bool {
-    CLAIMS.lock(|c| {
-        holder
-            .pins()
-            .first()
-            .is_some_and(|p| c.borrow().holder(*p) == Some(holder))
-    })
+    CLAIMS.lock(|c| holder_holds(&c.borrow(), holder))
 }
 
 /// Puts `pins` in analog mode (a UCPD role's CC pins: the CC PHY takes them over).
