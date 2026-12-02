@@ -6,6 +6,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-02
+
 ### Added
 
 - CLI: `power plot` draws live current and power charts, axes in µA, mA or A as needed (CLI-56).
