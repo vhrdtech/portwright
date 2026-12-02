@@ -952,7 +952,13 @@ impl SwdPins {
 impl swj::Dependencies<Self, Self> for SwdPins {
     fn high_impedance_mode(&mut self) {
         self.release_shifter();
-        // analog: the plug GPIO bank's idle state too (`portwright_board::gpio::idle`), so it can take the pins
+        // analog without pulls: the plug GPIO bank's idle state too (`portwright_board::gpio::idle`)
+        critical_section::with(|_| {
+            pac::GPIOA.pupdr().modify(|w| {
+                w.set_pupdr(PIN_A as usize, vals::Pupdr::Floating);
+                w.set_pupdr(PIN_B as usize, vals::Pupdr::Floating);
+            });
+        });
         self.a.set_as_analog();
         self.b.set_as_analog();
     }
@@ -1244,11 +1250,38 @@ impl SwdHost {
         }
     }
 
+    /// Before a `DAP_Connect`: `false` while another function holds the SBU pins (the plug GPIO bank, API-15), so
+    /// the connect fails and the pins stay as that function set them. Else the connect starts from released pins,
+    /// undoing what `debug.pin_set` left on the SBU lines (API-18).
+    pub fn prepare_connect(&mut self) -> bool {
+        if !self.claim_pins() {
+            return false;
+        }
+        self.release();
+        true
+    }
+
+    /// Before any other command that moves the SWD pins: takes them in the claim table, `false` while another
+    /// function holds the SBU pins. A command after `swd release` takes them back, as it drives them again.
+    pub fn claim_pins(&mut self) -> bool {
+        match pins::claim(Holder::Swd) {
+            Ok(()) => true,
+            Err(by) => {
+                cnt!(swd_pins_refused: u32, warn);
+                defmt::warn!("SWD command refused: pins held by {}", by);
+                false
+            }
+        }
+    }
+
     /// Hi-Z the SWD-host pins and the plug CC lines, independent of any CMSIS-DAP session, and give them back in
-    /// the claim table. Idempotent.
+    /// the claim table. The SBU pins stay as they are while another function holds them (the plug GPIO bank,
+    /// API-15): a host's `DAP_Disconnect` after a refused connect must not undo its levels. Idempotent.
     pub fn release(&mut self) {
-        // `suspend` ends in `high_impedance_mode`: SBU_OE low first, then all SWD pins Hi-Z
-        self.dap.suspend();
+        if pins::claim(Holder::Swd).is_ok() {
+            // `suspend` ends in `high_impedance_mode`: SBU_OE low first, then all SWD pins Hi-Z
+            self.dap.suspend();
+        }
         self.pu_en.set_low();
         // the plug CC lines only when this session drove them: else a UCPD2 role holds them
         if pins::holds(Holder::SwdCc) {

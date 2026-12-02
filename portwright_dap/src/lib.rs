@@ -350,6 +350,31 @@ pub fn response_needs_zlp(len: usize, max_packet: usize, dap_packet: usize) -> b
     len > 0 && len < dap_packet && len.is_multiple_of(max_packet)
 }
 
+/// `DAP_Transfer` / `DAP_TransferBlock` response bit: SWD protocol error.
+const TRANSFER_PROTOCOL_ERROR: u8 = 0x08;
+/// A command's status byte: failed.
+const DAP_ERROR: u8 = 0xFF;
+
+/// The response to a command that needs the SWD pins, sent instead of running it while another function holds the
+/// SBU pins (the plug GPIO bank): the command's own failure form, starting at the command byte. `None` for a
+/// command that leaves the pins alone. dap_rs runs pin commands with or without a `DAP_Connect`, so each one is
+/// gated, not only the connect; its `DAP_Disconnect` sets the pins Hi-Z, and is answered OK without a session.
+pub fn refusal(command: u8) -> Option<&'static [u8]> {
+    Some(match command {
+        0x02 => &[0x02, 0x00],                          // DAP_Connect: port 0, Failed
+        0x03 => &[0x03, 0x00], // DAP_Disconnect: OK, there is no session to end
+        0x05 => &[0x05, 0x00, TRANSFER_PROTOCOL_ERROR], // DAP_Transfer: none done
+        0x06 => &[0x06, 0x00, 0x00, TRANSFER_PROTOCOL_ERROR], // DAP_TransferBlock: none done
+        0x08 => &[0x08, DAP_ERROR], // DAP_WriteABORT
+        0x10 => &[0x10, 0x00], // DAP_SWJ_Pins: the inputs, no status byte
+        0x12 => &[0x12, DAP_ERROR], // DAP_SWJ_Sequence
+        0x14 => &[0x14, DAP_ERROR], // DAP_JTAG_Sequence
+        0x16 => &[0x16, DAP_ERROR, 0, 0, 0, 0], // DAP_JTAG_IDCODE
+        0x1D => &[0x1D, DAP_ERROR], // DAP_SWD_Sequence
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
@@ -704,5 +729,39 @@ mod tests {
         assert!(response_needs_zlp(448, MPS, DAP_PACKET_SIZE));
         assert!(!response_needs_zlp(512, MPS, DAP_PACKET_SIZE));
         assert!(!response_needs_zlp(0, MPS, DAP_PACKET_SIZE));
+    }
+
+    #[test]
+    fn pin_commands_are_refused_in_their_own_failure_form() {
+        for command in [0x02, 0x03, 0x05, 0x06, 0x08, 0x10, 0x12, 0x14, 0x16, 0x1D] {
+            let r = refusal(command).unwrap();
+            assert_eq!(r[0], command, "{command:#04x} answers as itself");
+            assert!(r.len() <= SMALL_RESPONSE);
+        }
+        assert_eq!(
+            refusal(0x02),
+            Some(&[0x02, 0x00][..]),
+            "connect: port 0 = failed"
+        );
+        assert_eq!(refusal(0x03), Some(&[0x03, 0x00][..]), "disconnect: OK");
+        assert_eq!(refusal(0x05).map(|r| r[1]), Some(0), "transfer: none done");
+        assert_eq!(
+            refusal(0x06).map(|r| (r[1], r[2])),
+            Some((0, 0)),
+            "transfer block: none done"
+        );
+        assert_eq!(refusal(0x12).map(|r| r[1]), Some(DAP_ERROR));
+    }
+
+    #[test]
+    fn commands_that_leave_the_pins_alone_pass() {
+        // info, host status, transfer configure / abort, delay, reset target (no-op in dap_rs), SWJ
+        // clock, SWD / JTAG configure, SWO, queue / execute (no-ops in dap_rs)
+        for command in [
+            0x00, 0x01, 0x04, 0x07, 0x09, 0x0A, 0x11, 0x13, 0x15, 0x17, 0x18, 0x19, 0x1A, 0x1B,
+            0x1C, 0x1E, 0x7E, 0x7F,
+        ] {
+            assert_eq!(refusal(command), None, "{command:#04x}");
+        }
     }
 }

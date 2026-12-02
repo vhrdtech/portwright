@@ -687,7 +687,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   in the mock): modes push-pull, open drain, input, analog; pulls none / up / down; output and input levels, toggle,
   speed; one IO level, 3.3 V. The pins are the plug's own contacts, `plug.orientation` doesn't move them. A pin out
   of analog mode is held (`Holder::PlugSbu` PA1 / PA0, `Holder::PlugIo` PB13 / PB5), so an SWD session and the
-  bank refuse each other (`InUse`); every change passes the board's pin rules. Still to come: the header bank
+  bank refuse each other: the bank answers `InUse`, and while it holds SBU every CMSIS-DAP command that moves the
+  pins gets its failure answer (`portwright_dap::refusal`). Every change passes the board's pin rules. Still to come: the header bank
   `gpio[1]` and the pin events (both `Unimplemented`).
 - 📋 **API-16 I2C buses**: plug SBU (I2C1) and header (I2C3) as `ww_i2c::I2c`. With FW-10. ^v1.0
 - 📋 **API-17 Hub and SWD state**: observable hub state and recoveries, `hub.recover`, observable SWD session (🧪 served

@@ -189,13 +189,23 @@ pub async fn dap_task(mut class: CmsisDap, mut host: SwdHost) {
                 }
             };
             let command = Command::try_from(request[0]);
-            // A connect starts from released pins: it undoes what `debug.pin_set` left on the SBU lines (API-18)
-            if let Ok(Command::DAP_Connect) = command {
-                host.release();
-            }
-            let n_out = host
-                .dap
-                .process_command(&request[..n], &mut response, DapVersion::V2);
+            // a command that moves the SWD pins runs only while no other function holds the SBU pins (API-15)
+            let refused = portwright_dap::refusal(request[0]).filter(|_| match command {
+                Ok(Command::DAP_Connect) => !host.prepare_connect(),
+                _ => !host.claim_pins(),
+            });
+            let n_out = if let Some(answer) = refused {
+                match response.get_mut(..answer.len()) {
+                    Some(out) => {
+                        out.copy_from_slice(answer);
+                        answer.len()
+                    }
+                    None => 0,
+                }
+            } else {
+                host.dap
+                    .process_command(&request[..n], &mut response, DapVersion::V2)
+            };
             // Stopgap plug CC drive (FW-17, see `src/swd.rs` module doc): hardcoded to these two
             // command bytes rather than a real connect/disconnect callback through `dap_rs`. `response[1]` is
             // `ConnectPortResponse`, 0 = Failed.
