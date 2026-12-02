@@ -42,9 +42,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   shared with rePort); `src/led.rs` sets up TIM14 / TIM15, `ww/leds.rs` takes the identify bookkeeping and the
   brightness peaks from `bedrock_led::indication`. What they show: the red power LED (PF0) plug VBUS (FW-72), the
   green status LED (PF1) the common bedrock `OK` breath (`bedrock_led::look`, DEV-15).
-- 🧪 **FW-72 Red LED shows plug VBUS**: on while plug VBUS is on, off while it is off, a 250 ms blink after a fault
+- ✅ **FW-72 Red LED shows plug VBUS**: on while plug VBUS is on, off while it is off, a 250 ms blink after a fault
   or a guard trip, set where the enable pin is driven (`Power::apply`, `src/power.rs`). A host's `debug.led_set` or
-  `leds.identify` shows until the next VBUS change. The green LED breathes (`OK`) instead of the heartbeat.
+  `leds.identify` shows until the next VBUS change. The green LED breathes (`OK`) instead of the heartbeat. Tested on B153A.
 - ✅ **FW-3 ADC sampling**: continuous ADC1 into a DMA ring buffer with hardware oversampling and calibration;
   VDDA, die temperature, input voltage, input current, button / switch input, optionally P0 / P2 / P3
   (`src/adc.rs`, `adc::latest()`). B153A. Current sign: positive = charging the DUT (computer to DUT), negative =
