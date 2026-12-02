@@ -323,8 +323,8 @@ fn in_bits(bus: Bus, h: Halves, nbits: u32) -> u32 {
 }
 
 /// What the two kernels cost on this chip and build, measured once at boot with SysTick (free: embassy's time
-/// driver runs on TIM4). Done with SWCLK/SWDIO as inputs: the kernels then only change GPIOA's output data bits
-/// for PA0/PA1, which reach no pin while the mode is input, so the plug sees nothing. Interrupts are off for the
+/// driver runs on TIM4). Done with SWCLK/SWDIO analog: the kernels then only change GPIOA's output data bits
+/// for PA0/PA1, which reach no pin in that mode, so the plug sees nothing. Interrupts are off for the
 /// few microseconds it takes. Per kernel, bits are timed in two batch sizes (the difference drops the call and
 /// SysTick read overhead) with two spin counts per half (the difference is the spin cost); the arithmetic is
 /// `portwright_dap::swclk`, unit-tested on the host.
@@ -633,7 +633,7 @@ impl SwdPins {
                 real_hz: 0,
             },
         };
-        // Inputs first: the calibration toggles the output data bits, which must not reach the plug.
+        // Hi-Z first: the calibration toggles the output data bits, which must not reach the plug.
         pins.high_impedance_mode();
         pins.cal = Calibration::measure();
         pins.timing = pins.cal.timing(DEFAULT_FREQUENCY_HZ);
@@ -721,7 +721,11 @@ impl SwdPins {
                 w.set_pupdr(c, vals::Pupdr::Floating);
                 w.set_pupdr(d, vals::Pupdr::PullUp);
             });
-            gpio.moder().modify(|w| w.set_moder(c, vals::Moder::Output));
+            // SWDIO an input from the start: its pull-up does nothing while the pin is analog
+            gpio.moder().modify(|w| {
+                w.set_moder(c, vals::Moder::Output);
+                w.set_moder(d, vals::Moder::Input);
+            });
         });
         Bus {
             port: gpio,
@@ -736,8 +740,8 @@ impl SwdPins {
     fn engage_shifter(&mut self) -> Bus {
         let gpio = pac::GPIOB;
         if !self.shifted {
-            self.a.set_as_input(Pull::None);
-            self.b.set_as_input(Pull::None);
+            self.a.set_as_analog();
+            self.b.set_as_analog();
             let spi = pac::SPI2;
             spi.cr1().write(|w| {
                 w.set_mstr(spi_vals::Mstr::Master);
@@ -948,8 +952,9 @@ impl SwdPins {
 impl swj::Dependencies<Self, Self> for SwdPins {
     fn high_impedance_mode(&mut self) {
         self.release_shifter();
-        self.a.set_as_input(Pull::None);
-        self.b.set_as_input(Pull::None);
+        // analog: the plug GPIO bank's idle state too (`portwright_board::gpio::idle`), so it can take the pins
+        self.a.set_as_analog();
+        self.b.set_as_analog();
     }
 
     fn process_swj_pins(&mut self, output: swj::Pins, mask: swj::Pins, wait_us: u32) -> swj::Pins {
@@ -1195,10 +1200,15 @@ impl SwdHost {
     async fn detect_orientation(&mut self) {
         let gpio = pac::GPIOA;
         let (a, b) = (PIN_A as usize, PIN_B as usize);
+        // inputs while reading: an analog pin reads low and drops its pull
         critical_section::with(|_| {
             gpio.pupdr().modify(|w| {
                 w.set_pupdr(a, vals::Pupdr::PullUp);
                 w.set_pupdr(b, vals::Pupdr::PullUp);
+            });
+            gpio.moder().modify(|w| {
+                w.set_moder(a, vals::Moder::Input);
+                w.set_moder(b, vals::Moder::Input);
             });
         });
         Timer::after(SBU_SETTLE).await;
@@ -1208,6 +1218,10 @@ impl SwdHost {
             gpio.pupdr().modify(|w| {
                 w.set_pupdr(a, vals::Pupdr::Floating);
                 w.set_pupdr(b, vals::Pupdr::Floating);
+            });
+            gpio.moder().modify(|w| {
+                w.set_moder(a, vals::Moder::Analog);
+                w.set_moder(b, vals::Moder::Analog);
             });
         });
         match portwright_board::sbu::orientation_from_levels(sbu1_high, sbu2_high) {
