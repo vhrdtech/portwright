@@ -8,6 +8,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Fixed
 
+- The .deb and .rpm ship the `pw` zsh completion as `_pw`, not the stale `_dg` that broke packaging.
 - Building from source fetches `pd_log` over public https; no ssh key or private repo access needed.
 
 ## [0.23.0] - 2026-12-02
