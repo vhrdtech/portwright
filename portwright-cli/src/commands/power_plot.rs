@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use portwright_core::Dongle;
 use portwright_core::api::{MeterReading, Second};
 use portwright_core::client::observe::{BatchedOwned, ObserveEvent, Observed, PowerMeterUpdate};
-use portwright_core::meter_trace::{self, MeterTrace, Point, Quantity};
+use portwright_core::meter_trace::{self, ClockMap, MeterTrace, Point, Quantity};
 use ratatui::Frame;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -71,24 +71,19 @@ pub(super) fn run(ctx: &Context, source: Source, window: Duration) -> anyhow::Re
     super::runtime()?.block_on(async {
         let dongle = Dongle::open(selector.as_ref()).await?;
         let mut observer = super::power::observe_meter(&dongle, source).await?;
-        let mut plot = Plot::new(source, window, palette);
+        let mut plot = Plot::new(source, window, palette, Instant::now());
         let result = {
             let mut terminal = ratatui::try_init()?;
             let _restore = RestoreOnDrop;
-            let started = Instant::now();
             let mut frames = tokio::time::interval(FRAME_INTERVAL);
             frames.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            let mut dirty = true;
             loop {
                 tokio::select! {
                     event = observer.recv_event() => match event {
-                        Ok(ObserveEvent::Update(u)) => {
-                            plot.on_update(u, started.elapsed());
-                            dirty = true;
-                        }
-                        Ok(ObserveEvent::Disconnected) => { plot.link_up = false; dirty = true; }
-                        Ok(ObserveEvent::Resumed) => { plot.link_up = true; dirty = true; }
-                        Ok(ObserveEvent::Dropped { events }) => { plot.dropped += events; dirty = true; }
+                        Ok(ObserveEvent::Update(u)) => plot.on_update(u),
+                        Ok(ObserveEvent::Disconnected) => plot.link_up = false,
+                        Ok(ObserveEvent::Resumed) => plot.link_up = true,
+                        Ok(ObserveEvent::Dropped { events }) => plot.dropped += events,
                         Ok(ObserveEvent::Ended) => {
                             break Err(anyhow::anyhow!("the device ended the observation"));
                         }
@@ -97,22 +92,16 @@ pub(super) fn run(ctx: &Context, source: Source, window: Duration) -> anyhow::Re
                     _ = frames.tick() => {
                         let mut quit = false;
                         while event::poll(Duration::ZERO)? {
-                            match event::read()? {
-                                Event::Key(key) => {
-                                    quit |= plot.on_key(key);
-                                    dirty = true;
-                                }
-                                Event::Resize(..) => dirty = true,
-                                _ => {}
+                            if let Event::Key(key) = event::read()? {
+                                quit |= plot.on_key(key);
                             }
                         }
                         if quit {
                             break Ok(());
                         }
-                        if dirty {
-                            terminal.draw(|frame| plot.draw(frame))?;
-                            dirty = false;
-                        }
+                        // Every frame: the time axis follows the clock, not the readings.
+                        plot.tick(Instant::now());
+                        terminal.draw(|frame| plot.draw(frame))?;
                     }
                 }
             }
@@ -175,11 +164,17 @@ impl Palette {
     }
 }
 
-/// The plot's state: the trace and what the header line says.
+/// The plot's state: the trace and what the header line says. Times are host seconds since `started`; readings
+/// the device stamped are put on that clock by `clock`.
 struct Plot {
     trace: MeterTrace,
+    clock: ClockMap,
+    started: Instant,
+    /// The right edge of the charts, host seconds; held while paused.
+    now_s: f64,
     source: Source,
     palette: Palette,
+    show_voltage: bool,
     paused: bool,
     link_up: bool,
     missed: u64,
@@ -188,11 +183,15 @@ struct Plot {
 }
 
 impl Plot {
-    fn new(source: Source, window: Duration, palette: Palette) -> Self {
+    fn new(source: Source, window: Duration, palette: Palette, started: Instant) -> Self {
         Self {
             trace: MeterTrace::new(window),
+            clock: ClockMap::new(),
+            started,
+            now_s: 0.0,
             source,
             palette,
+            show_voltage: false,
             paused: false,
             link_up: true,
             missed: 0,
@@ -201,25 +200,58 @@ impl Plot {
         }
     }
 
-    /// Add the readings of one update: samples at their device time, a single reading at `elapsed`.
-    fn on_update(&mut self, u: Observed<PowerMeterUpdate>, elapsed: Duration) {
+    /// Add the readings of one update at their device time put on the host's clock, or at its arrival when the
+    /// device didn't stamp it.
+    fn on_update(&mut self, u: Observed<PowerMeterUpdate>) {
         self.missed += u64::from(u.missed);
+        let received_s = u
+            .received
+            .saturating_duration_since(self.started)
+            .as_secs_f64();
         match u.value.reading {
             Some(BatchedOwned::Samples(series)) => {
-                match BatchedOwned::Samples(series).into_samples(u.t, u.sample_times.as_deref()) {
-                    Ok(rows) => {
-                        for (reading, t) in rows {
-                            match t.as_ref().map(Second::to_f64) {
-                                Some(t_s) => self.on_reading(t_s, &reading),
-                                None => self.malformed += 1,
-                            }
+                let Ok(rows) =
+                    BatchedOwned::Samples(series).into_samples(u.t, u.sample_times.as_deref())
+                else {
+                    self.malformed += 1;
+                    return;
+                };
+                let rows: Vec<_> = rows
+                    .into_iter()
+                    .filter_map(|(r, t)| match t.as_ref().map(Second::to_f64) {
+                        Some(t_s) => Some((t_s, r)),
+                        None => {
+                            self.malformed += 1;
+                            None
                         }
-                    }
-                    Err(_) => self.malformed += 1,
+                    })
+                    .collect();
+                if let Some(newest) = rows.iter().map(|(t, _)| *t).reduce(f64::max) {
+                    self.clock.observe(newest, received_s);
+                }
+                for (t_s, reading) in rows {
+                    let host_s = self.clock.to_host(t_s).unwrap_or(received_s);
+                    self.on_reading(host_s, &reading);
                 }
             }
-            Some(BatchedOwned::One(reading)) => self.on_reading(elapsed.as_secs_f64(), &reading),
+            Some(BatchedOwned::One(reading)) => {
+                let host_s = match u.t.as_ref().map(Second::to_f64) {
+                    Some(t_s) => {
+                        self.clock.observe(t_s, received_s);
+                        self.clock.to_host(t_s).unwrap_or(received_s)
+                    }
+                    None => received_s,
+                };
+                self.on_reading(host_s, &reading);
+            }
             None => {}
+        }
+    }
+
+    /// Move the charts' right edge to `now`, unless paused.
+    fn tick(&mut self, now: Instant) {
+        if !self.paused {
+            self.now_s = now.saturating_duration_since(self.started).as_secs_f64();
         }
     }
 
@@ -238,6 +270,7 @@ impl Plot {
             KeyCode::Char('q') | KeyCode::Esc => return true,
             KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => return true,
             KeyCode::Char(' ') => self.paused = !self.paused,
+            KeyCode::Char('v' | 'V') => self.show_voltage = !self.show_voltage,
             KeyCode::Char('+' | '=') => {
                 let w = (self.trace.window() / 2).max(WINDOW_MIN);
                 self.trace.set_window(w);
@@ -252,38 +285,49 @@ impl Plot {
     }
 
     fn draw(&self, frame: &mut Frame) {
-        let [header, voltage, current, power] = Layout::vertical([
+        let charts: &[Quantity] = if self.show_voltage {
+            &Quantity::ALL
+        } else {
+            &[Quantity::Current, Quantity::Power]
+        };
+        let [header, body, footer] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Fill(1),
-            Constraint::Fill(1),
-            Constraint::Fill(1),
+            Constraint::Length(1),
         ])
         .areas(frame.area());
         frame.render_widget(Paragraph::new(self.header_line()), header);
-        self.draw_chart(frame, Quantity::Voltage, voltage, false);
-        self.draw_chart(frame, Quantity::Current, current, false);
-        self.draw_chart(frame, Quantity::Power, power, true);
+        frame.render_widget(Paragraph::new(self.footer_line()), footer);
+        let areas = Layout::vertical(charts.iter().map(|_| Constraint::Fill(1))).split(body);
+        for (i, (quantity, area)) in charts.iter().zip(areas.iter()).enumerate() {
+            self.draw_chart(frame, *quantity, *area, i + 1 == charts.len());
+        }
     }
 
+    /// The top line: what this is, VBUS while its chart is hidden, and anything wrong.
     fn header_line(&self) -> Line<'_> {
-        let dim = self.palette.dim;
-        let source = match self.source {
-            Source::Every(i) => format!("every {}", humantime::format_duration(i)),
-            Source::OnChange(i) => format!("on change, {}", humantime::format_duration(i)),
-            Source::Samples(_) => "every sample".to_owned(),
-        };
-        let mut spans = vec![
-            Span::styled("power plot", Style::new().add_modifier(Modifier::BOLD)),
-            Span::styled(format!("  {source}"), dim),
-            Span::styled(
+        let mut spans = vec![Span::styled(
+            "power plot",
+            Style::new().add_modifier(Modifier::BOLD),
+        )];
+        if !self.show_voltage
+            && let Some(v) = self.trace.stats(Quantity::Voltage)
+        {
+            let style = self.palette.of(Quantity::Voltage);
+            spans.push(Span::styled("  VBUS ", style.add_modifier(Modifier::BOLD)));
+            spans.push(Span::styled(
+                meter_trace::format_value(v.last, "V"),
+                Style::new().add_modifier(Modifier::BOLD),
+            ));
+            spans.push(Span::styled(
                 format!(
-                    "  window {}",
-                    humantime::format_duration(self.trace.window())
+                    "  min {}  max {}",
+                    meter_trace::format_value(v.min, "V"),
+                    meter_trace::format_value(v.max, "V")
                 ),
-                dim,
-            ),
-            Span::styled(format!("  {} points", self.trace.points().len()), dim),
-        ];
+                self.palette.dim,
+            ));
+        }
         if self.paused {
             spans.push(Span::styled("  paused", self.palette.warn));
         }
@@ -299,8 +343,29 @@ impl Plot {
                 spans.push(Span::styled(format!("  {count} {what}"), self.palette.warn));
             }
         }
-        spans.push(Span::styled("   space pause  +/- zoom  q quit", dim));
         Line::from(spans)
+    }
+
+    /// The bottom line: how readings come, the window and the keys.
+    fn footer_line(&self) -> Line<'_> {
+        let source = match self.source {
+            Source::Every(i) => format!("every {}", humantime::format_duration(i)),
+            Source::OnChange(i) => format!("on change, {}", humantime::format_duration(i)),
+            Source::Samples(_) => "every sample".to_owned(),
+        };
+        let volts = if self.show_voltage {
+            "v hide VBUS"
+        } else {
+            "v VBUS chart"
+        };
+        Line::from(Span::styled(
+            format!(
+                "{source}  window {}  {} points    {volts}  space pause  +/- zoom  q quit",
+                humantime::format_duration(self.trace.window()),
+                self.trace.points().len(),
+            ),
+            self.palette.dim,
+        ))
     }
 
     fn draw_chart(&self, frame: &mut Frame, quantity: Quantity, area: Rect, x_labels: bool) {
@@ -335,19 +400,20 @@ impl Plot {
         let (min, max) = stats.map_or((0.0, 0.0), |s| (s.min, s.max));
         let axis = fit_axis(quantity, min, max, rows);
         let y_labels = y_labels(&axis, rows);
-        let label_width = y_labels.iter().map(String::len).max().unwrap_or(0);
-        let columns = usize::from(area.width.saturating_sub(4)).saturating_sub(label_width);
-        let data = self.trace.envelope(quantity, columns * 2);
+        let window = self.trace.window();
+        let first_x_label = format!("-{}", humantime::format_duration(window));
+        let (lo, hi, slices) = self.time_range(
+            area.width,
+            &y_labels,
+            x_labels.then_some(first_x_label.as_str()),
+        );
+        let data = self.trace.envelope(quantity, lo, hi, slices);
 
-        let window_s = self.trace.window().as_secs_f64();
-        let x_axis = Axis::default()
-            .bounds([-window_s, 0.0])
-            .style(self.palette.dim);
+        let x_axis = Axis::default().bounds([lo, hi]).style(self.palette.dim);
         let x_axis = if x_labels {
-            let half = self.trace.window() / 2;
             x_axis.labels([
-                format!("-{}", humantime::format_duration(self.trace.window())),
-                format!("-{}", humantime::format_duration(half)),
+                first_x_label,
+                format!("-{}", humantime::format_duration(window / 2)),
                 "now".to_owned(),
             ])
         } else {
@@ -372,6 +438,37 @@ impl Plot {
         .x_axis(x_axis)
         .y_axis(y_axis);
         frame.render_widget(chart, area);
+    }
+}
+
+impl Plot {
+    /// The time range of a chart `width` cells wide and how many dot columns it has less one: the right edge is
+    /// `now` rounded down to a whole dot, so as time goes on every point moves by whole dots and a dot stays a dot
+    /// instead of flickering between neighbours. ratatui maps x to dot `round((x - lo) * (dots - 1) / (hi - lo))`,
+    /// and lays out the y labels (and the first x label, less one) left of the axis, at most a third of the width.
+    fn time_range(
+        &self,
+        width: u16,
+        y_labels: &[String],
+        first_x_label: Option<&str>,
+    ) -> (f64, f64, usize) {
+        let inner = usize::from(width.saturating_sub(2));
+        let y_width = y_labels
+            .iter()
+            .map(|l| Span::raw(l.as_str()).width())
+            .max()
+            .unwrap_or(0);
+        let x_width = first_x_label.map_or(0, |l| Span::raw(l).width().saturating_sub(1));
+        let left = y_width.max(x_width).min(inner / 3);
+        let dots = inner.saturating_sub(left + 1) * 2;
+        let window_s = self.trace.window().as_secs_f64();
+        if dots < 2 {
+            return (self.now_s - window_s, self.now_s, 0);
+        }
+        #[expect(clippy::cast_precision_loss, reason = "a terminal's width")]
+        let dot_s = window_s / (dots - 1) as f64;
+        let hi = (self.now_s / dot_s).floor() * dot_s;
+        (hi - window_s, hi, dots - 1)
     }
 }
 
@@ -444,6 +541,7 @@ mod tests {
             Source::Every(Duration::from_millis(200)),
             Duration::from_secs(window_s),
             Palette::new(false, false),
+            Instant::now(),
         )
     }
 
@@ -455,7 +553,38 @@ mod tests {
             let ma = if i < 25 { 15 } else { 17 };
             plot.on_reading(f64::from(i) * 0.2, &reading(5_010 + i % 3, ma));
         }
+        plot.now_s = 9.8;
+        let hidden = screen(&plot, 100, 30);
+        assert!(
+            hidden.contains("VBUS 5.011 V  min 5.010 V  max 5.012 V"),
+            "{hidden}"
+        );
+        assert!(
+            !hidden.contains("┌ VBUS"),
+            "no voltage chart by default: {hidden}"
+        );
+        insta::assert_snapshot!(hidden);
+        plot.on_key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE));
         insta::assert_snapshot!(screen(&plot, 100, 30));
+    }
+
+    #[test]
+    fn time_steps_under_a_dot_draw_the_same_screen() {
+        let mut plot = plain_plot(10);
+        for i in 0..400 {
+            plot.on_reading(f64::from(i) * 0.05, &reading(5_000, 10 + (i * 7) % 13));
+        }
+        plot.now_s = 20.0;
+        let (_, _, slices) = plot.time_range(100, &["10 mA".to_owned()], None);
+        #[expect(clippy::cast_precision_loss, reason = "a test")]
+        let dot = 10.0 / slices as f64;
+        // Somewhere inside one dot, then a whole dot later.
+        plot.now_s = 20.0 - (20.0 % dot) + dot * 0.1;
+        let a = screen(&plot, 100, 24);
+        plot.now_s += dot * 0.8;
+        assert_eq!(a, screen(&plot, 100, 24), "under a dot: nothing moves");
+        plot.now_s += dot * 0.2;
+        assert_ne!(a, screen(&plot, 100, 24), "a dot later: the trace moved");
     }
 
     #[test]
@@ -464,6 +593,7 @@ mod tests {
         for i in 0..40 {
             plot.on_reading(f64::from(i) * 0.1, &reading(4_900, 100 + i * 45));
         }
+        plot.now_s = 3.9;
         plot.paused = true;
         plot.link_up = false;
         plot.missed = 3;
@@ -545,8 +675,7 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(5), async {
             while plot.trace.points().len() < 20 {
                 if let ObserveEvent::Update(u) = observer.recv_event().await.unwrap() {
-                    // A host time far from the device's: samples must not use it.
-                    plot.on_update(u, Duration::from_secs(1_000));
+                    plot.on_update(u);
                 }
             }
         })
@@ -555,9 +684,11 @@ mod tests {
         assert_eq!(plot.malformed, 0);
         let times: Vec<f64> = plot.trace.points().map(|p| p.t_s).collect();
         assert!(times.windows(2).all(|w| w[0] < w[1]), "{times:?}");
+        // Device times put on the host's clock: since the plot started, no later than now.
+        let now = plot.started.elapsed().as_secs_f64();
         assert!(
-            times.iter().all(|t| *t < 1_000.0),
-            "device times: {times:?}"
+            times.iter().all(|t| *t >= -0.1 && *t <= now),
+            "{now}: {times:?}"
         );
         dongle.close().await.unwrap();
     }
@@ -571,16 +702,17 @@ mod tests {
             .await
             .unwrap();
         let mut plot = plain_plot(30);
-        for i in 0..3u32 {
+        for _ in 0..3 {
             let event = tokio::time::timeout(Duration::from_secs(5), observer.recv_event())
                 .await
                 .expect("an update within 5 s")
                 .unwrap();
             if let ObserveEvent::Update(u) = event {
-                plot.on_update(u, Duration::from_millis(u64::from(i) * 20));
+                plot.on_update(u);
             }
         }
         assert!(plot.trace.points().len() >= 1, "readings went in");
+        plot.tick(Instant::now());
         let s = screen(&plot, 100, 24);
         assert!(!s.contains("waiting for readings"), "{s}");
         dongle.close().await.unwrap();

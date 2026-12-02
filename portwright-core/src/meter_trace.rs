@@ -149,55 +149,51 @@ impl MeterTrace {
         self.points.back()
     }
 
-    /// `(seconds before the newest point, value in base units)` of `quantity`, oldest first: x runs from
-    /// `-window` to 0.
-    pub fn series(&self, quantity: Quantity) -> Vec<(f64, f64)> {
-        let newest = self.last().map_or(0.0, |p| p.t_s);
-        self.points
+    /// `(t_s, value in base units)` of `quantity` for the points from `lo` to `hi` (seconds on the trace's clock),
+    /// at most two per slice of `slices` equal slices from `lo`: each slice gives its minimum and maximum in time
+    /// order, so a chart with a slice per dot column still shows every spike. With `lo` on a multiple of the slice
+    /// width, a point stays in its slice as the chart scrolls. Without slices, every point in the range comes.
+    pub fn envelope(&self, quantity: Quantity, lo: f64, hi: f64, slices: usize) -> Vec<(f64, f64)> {
+        let in_range = self
+            .points
             .iter()
-            .map(|p| (p.t_s - newest, p.value(quantity)))
-            .collect()
-    }
-
-    /// [Self::series] cut to at most `columns` x 2 points: each of `columns` equal slices of the window gives its
-    /// minimum and maximum, in time order, so a plot one column per slice still shows every spike. A series that
-    /// already fits comes whole.
-    pub fn envelope(&self, quantity: Quantity, columns: usize) -> Vec<(f64, f64)> {
-        let series = self.series(quantity);
-        if columns == 0 || series.len() <= columns * 2 {
-            return series;
+            .filter(|p| p.t_s >= lo && p.t_s <= hi)
+            .map(|p| (p.t_s, p.value(quantity)));
+        if slices == 0 || hi <= lo {
+            return in_range.collect();
         }
-        let window = self.window.as_secs_f64();
         #[expect(clippy::cast_precision_loss, reason = "a terminal's width")]
-        let slice = window / columns as f64;
-        let mut out = Vec::with_capacity(columns * 2);
+        let slice = (hi - lo) / slices as f64;
+        // A point's slice follows from its own time only, so rounding can't move it as `lo` moves.
+        let first = (lo / slice).round();
+        let mut out = Vec::with_capacity(slices * 2);
         let mut bucket: Option<Bucket> = None;
-        for (x, y) in series {
+        for (x, y) in in_range {
             #[expect(
                 clippy::cast_possible_truncation,
                 clippy::cast_sign_loss,
-                reason = "x is in -window..=0, so the index is in 0..=columns"
+                reason = "x is from lo to hi, so the index is in 0..=slices"
             )]
-            let index = ((x + window) / slice).max(0.0) as usize;
+            let index = ((x / slice).floor() - first).max(0.0) as usize;
             match &mut bucket {
-                Some((i, lo, hi)) if *i == index => {
-                    if y < lo.1 {
-                        *lo = (x, y);
+                Some((i, low, high)) if *i == index => {
+                    if y < low.1 {
+                        *low = (x, y);
                     }
-                    if y > hi.1 {
-                        *hi = (x, y);
+                    if y > high.1 {
+                        *high = (x, y);
                     }
                 }
                 _ => {
-                    if let Some((_, lo, hi)) = bucket.take() {
-                        push_ordered(&mut out, lo, hi);
+                    if let Some((_, low, high)) = bucket.take() {
+                        push_ordered(&mut out, low, high);
                     }
                     bucket = Some((index, (x, y), (x, y)));
                 }
             }
         }
-        if let Some((_, lo, hi)) = bucket {
-            push_ordered(&mut out, lo, hi);
+        if let Some((_, low, high)) = bucket {
+            push_ordered(&mut out, low, high);
         }
         out
     }
@@ -222,6 +218,45 @@ impl MeterTrace {
             max,
             mean,
         })
+    }
+}
+
+/// How many recent updates [ClockMap] takes its offset from: enough to catch one delivered without delay, few
+/// enough that the two clocks' drift doesn't add up.
+pub const CLOCK_UPDATES: usize = 64;
+
+/// Puts the device's timestamps on the host's clock. The offset is the smallest `received - device time` of the
+/// last [CLOCK_UPDATES] updates, the one that waited least in transit, so points keep the device's even spacing
+/// instead of the jitter of USB delivery.
+#[derive(Debug, Clone, Default)]
+pub struct ClockMap {
+    offsets: VecDeque<f64>,
+    device_last_s: Option<f64>,
+}
+
+impl ClockMap {
+    /// No updates seen yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Note an update the device stamped `device_s` that arrived at `received_s` on the host's clock. A device
+    /// time below the last one (the device's count started over) forgets the old offsets.
+    pub fn observe(&mut self, device_s: f64, received_s: f64) {
+        if self.device_last_s.is_some_and(|last| device_s < last) {
+            self.offsets.clear();
+        }
+        self.device_last_s = Some(device_s);
+        self.offsets.push_back(received_s - device_s);
+        while self.offsets.len() > CLOCK_UPDATES {
+            self.offsets.pop_front();
+        }
+    }
+
+    /// `device_s` on the host's clock, `None` before the first update.
+    pub fn to_host(&self, device_s: f64) -> Option<f64> {
+        let offset = self.offsets.iter().copied().reduce(f64::min)?;
+        Some(device_s + offset)
     }
 }
 
@@ -428,9 +463,9 @@ mod tests {
         let s = trace.stats(Quantity::Current).unwrap();
         assert!((s.last - 0.049).abs() < 1e-9);
         assert!((s.min - 0.029).abs() < 1e-9);
-        let series = trace.series(Quantity::Voltage);
-        assert!((series.first().unwrap().0 + 2.0).abs() < 1e-9);
-        assert_eq!(series.last().unwrap().0, 0.0);
+        let series = trace.envelope(Quantity::Voltage, 3.0, 4.9, 0);
+        assert!((series.first().unwrap().0 - 3.0).abs() < 1e-9);
+        assert!((series.last().unwrap().0 - 4.9).abs() < 1e-9);
         trace.set_window(Duration::from_secs(1));
         assert_eq!(trace.points().len(), 11);
     }
@@ -442,7 +477,7 @@ mod tests {
             let ma = if i == 5_000 { 900 } else { 10 };
             trace.push(Point::new(f64::from(i) * 0.001, &reading(5_000, ma)));
         }
-        let env = trace.envelope(Quantity::Current, 100);
+        let env = trace.envelope(Quantity::Current, 0.0, 10.0, 100);
         assert!(env.len() <= 200 + 2, "{}", env.len());
         assert!(
             env.iter().any(|(_, y)| (*y - 0.9).abs() < 1e-9),
@@ -450,7 +485,48 @@ mod tests {
         );
         assert!(env.windows(2).all(|w| w[0].0 <= w[1].0), "time order");
         let small = MeterTrace::new(Duration::from_secs(1));
-        assert!(small.envelope(Quantity::Voltage, 10).is_empty());
+        assert!(small.envelope(Quantity::Voltage, 0.0, 1.0, 10).is_empty());
+    }
+
+    #[test]
+    fn a_point_keeps_its_slice_as_the_range_scrolls() {
+        let mut trace = MeterTrace::new(Duration::from_secs(10));
+        for i in 0..1_000 {
+            trace.push(Point::new(f64::from(i) * 0.01, &reading(5_000, i % 7)));
+        }
+        let slice = 0.05;
+        // Scrolled by whole slices, the same points come out, shifted by whole slices.
+        let a = trace.envelope(Quantity::Current, 2.0, 7.0, 100);
+        let b = trace.envelope(Quantity::Current, 2.0 + slice * 3.0, 7.0 + slice * 3.0, 100);
+        // The overlap, less its first slice: the range's own edge cuts that one.
+        let shared = |(x, _): &&(f64, f64)| *x >= 2.2 && *x < 7.0;
+        let a_shared: Vec<_> = a.iter().filter(shared).collect();
+        let b_shared: Vec<_> = b.iter().filter(shared).collect();
+        assert!(a_shared.len() > 100);
+        assert_eq!(a_shared, b_shared);
+    }
+
+    #[test]
+    fn device_times_map_with_the_shortest_delay() {
+        let mut clock = ClockMap::new();
+        assert!(clock.to_host(1.0).is_none());
+        // Host = device + 100 s, delivered 1 to 9 ms late.
+        for (i, delay) in [0.009, 0.001, 0.005, 0.003].iter().enumerate() {
+            let device = f64::from(u8::try_from(i).unwrap()) * 0.1;
+            clock.observe(device, device + 100.0 + delay);
+        }
+        let host = clock.to_host(0.25).unwrap();
+        assert!((host - 100.251).abs() < 1e-9, "{host}");
+        // The device restarted its count: the old offsets go.
+        clock.observe(0.0, 200.0);
+        assert!((clock.to_host(1.0).unwrap() - 201.0).abs() < 1e-9);
+        for i in 0..200 {
+            clock.observe(1.0 + f64::from(i), 201.5 + f64::from(i));
+        }
+        assert!(
+            (clock.to_host(300.0).unwrap() - 500.5).abs() < 1e-9,
+            "old offsets age out"
+        );
     }
 
     #[test]

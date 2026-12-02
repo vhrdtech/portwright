@@ -35,8 +35,8 @@ pw power watch --on-change -f jsonl >> power.log
 # every ADC sequence (~1.6 kHz, not averaged), each with the dongle's own time: a current trace of the DUT
 pw power watch --samples -f jsonl > trace.jsonl
 
-# live charts of VBUS, current and power: each axis in µA, mA or A as the data needs
-# (space pauses, + and - zoom the time window, q quits)
+# live charts of current and power, each axis in µA, mA or A as the data needs; VBUS as a number
+# (v adds the VBUS chart, space pauses, + and - zoom the time window, q quits)
 pw power plot
 pw power plot --window 5m --interval 1s
 

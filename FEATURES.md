@@ -1181,12 +1181,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   ZY12PDN decoded `Source_Capabilities` retries live and wrote a file `pd-log print` reads back; `pd-log merge` of
   that file with a synthetic rePort-style log lines both up by host time. Not yet: `CLI-44`'s scenarios.
 - ✅ **CLI-56 `pw power plot`, live charts in the terminal** (`portwright-cli/src/commands/power_plot.rs`,
-  `portwright-core/src/meter_trace.rs`): VBUS, current and power stacked as braille line charts (ratatui), each
-  titled with the last value and the window's min / max / mean. Every y axis fits the window's data with 1-2-5
+  `portwright-core/src/meter_trace.rs`): current and power stacked as braille line charts (ratatui), each
+  titled with the last value and the window's min / max / mean; VBUS is a number on the top line until `v` adds its
+  chart. The time axis follows the host clock in whole braille dots, and readings sit at the device's timestamps
+  put on the host clock (`ClockMap`: the least-delayed of the last 64 updates), so the trace scrolls evenly
+  instead of each dot jittering with USB delivery. Every y axis fits the window's data with 1-2-5
   ticks and picks its prefix from the range, so a 15 mA standby reads in mA and a 2 A load in A; a minimum span
   per quantity (50 mV, 2 mA, 10 mW) keeps the last digit's noise from filling the chart. `--window` (1 s to 1 h,
-  default 30 s), `--interval` (default 100 ms), `--on-change` and `--samples` as `power watch`; keys: space
-  pauses, `+` / `-` halve or double the window, `q` / Esc / Ctrl-C quit. The header line counts missed, dropped and
+  default 30 s), `--interval` (default 100 ms), `--on-change` and `--samples` as `power watch`; keys: `v` VBUS
+  chart, space pauses, `+` / `-` halve or double the window, `q` / Esc / Ctrl-C quit. The header line counts missed, dropped and
   malformed updates and shows a link drop. Long windows of samples are drawn as a min / max envelope per column,
   so spikes stay visible. Refuses a stdout that is not a terminal and `--format json|jsonl` (pointing to `power
   watch --format jsonl`). The model (`MeterTrace`, `Axis`, `format_value`) is in core for the GUI's meter tab.
