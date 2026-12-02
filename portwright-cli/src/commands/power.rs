@@ -15,11 +15,18 @@ use portwright_core::api::{
     DataPath, GuardTrip, MeterReading, MeterTotals, Second, VbusMode, VbusState,
 };
 use portwright_core::client::observe::{
-    BatchedOwned, ObserveEvent, PowerMeterObserve, on_change as on_change_mode, periodic,
+    BatchedOwned, ObserveEvent, Observer, PowerMeterObserve, PowerMeterUpdate,
+    on_change as on_change_mode, periodic,
 };
+
+use super::power_plot::{Source, WINDOW_MAX, WINDOW_MIN};
 
 /// Default delay between two samples of `power watch`.
 const DEFAULT_WATCH_INTERVAL: &str = "200ms";
+/// Default delay between two readings of `power plot`.
+const DEFAULT_PLOT_INTERVAL: &str = "100ms";
+/// Default time window of `power plot`.
+const DEFAULT_PLOT_WINDOW: &str = "30s";
 /// Default off time of `power cycle`.
 const DEFAULT_CYCLE_OFF: &str = "500ms";
 
@@ -30,6 +37,15 @@ fn parse_interval(duration: &str) -> Result<Duration, String> {
         return Err("interval must be greater than zero".to_string());
     }
     Ok(interval)
+}
+
+/// A `power plot` window: a duration from 1 s to 1 h.
+fn parse_window(duration: &str) -> Result<Duration, String> {
+    let window = parse_interval(duration)?;
+    if !(WINDOW_MIN..=WINDOW_MAX).contains(&window) {
+        return Err("the window must be from 1s to 1h".to_owned());
+    }
+    Ok(window)
 }
 
 /// A volt or an ampere value, as a plain number with an optional unit suffix (`20`, `20V`, `2A`).
@@ -245,6 +261,34 @@ pub enum Power {
         #[arg(long)]
         samples: bool,
     },
+    /// Live charts of VBUS, current and power in the terminal, each axis in the unit that suits it (µA, mA, A)
+    ///
+    /// Keys: space pauses, + and - zoom the time window, q quits.
+    #[command(
+        after_help = "Examples:\n  pw power plot\n  pw power plot --window 5m --interval 1s\n  pw power plot --samples --window 2s"
+    )]
+    Plot {
+        /// Delay between two readings, the on-change debounce with `--on-change`, or how old a batch of samples
+        /// may get with `--samples`
+        #[arg(
+            short,
+            long,
+            value_name = "DURATION",
+            env = "PORTWRIGHT_POWER_INTERVAL",
+            default_value = DEFAULT_PLOT_INTERVAL,
+            value_parser = parse_interval,
+        )]
+        interval: Duration,
+        /// How much time the charts show, 1s to 1h (+ and - change it while running)
+        #[arg(short, long, value_name = "DURATION", default_value = DEFAULT_PLOT_WINDOW, value_parser = parse_window)]
+        window: Duration,
+        /// Plot only when the reading moves beyond the meter's deadband
+        #[arg(long, conflicts_with = "samples")]
+        on_change: bool,
+        /// Every ADC sequence (~1.6 kHz, not averaged over the meter window), at its device time
+        #[arg(long)]
+        samples: bool,
+    },
     /// Charge and energy totals since boot or the last reset
     Totals {
         /// Zero the totals first
@@ -265,6 +309,12 @@ pub fn run(ctx: &Context, command: Power) -> anyhow::Result<ExitCode> {
             on_change,
             samples,
         } => watch(ctx, interval, on_change, samples),
+        Power::Plot {
+            interval,
+            window,
+            on_change,
+            samples,
+        } => super::power_plot::run(ctx, Source::new(interval, on_change, samples), window),
         Power::Totals { reset } => totals(ctx, reset),
     }
 }
@@ -500,19 +550,8 @@ fn watch(
     let selector = super::selector(ctx)?;
     super::runtime()?.block_on(async {
         let dongle = portwright_core::Dongle::open(selector.as_ref()).await?;
-        let mut observer = if sampled {
-            dongle.meter().observe_samples(interval).await?
-        } else {
-            let mode = if on_change {
-                on_change_mode(interval)
-            } else {
-                periodic(interval)
-            };
-            dongle
-                .meter()
-                .observe(PowerMeterObserve::default().reading(mode))
-                .await?
-        };
+        let mut observer =
+            observe_meter(&dongle, Source::new(interval, on_change, sampled)).await?;
         let started = std::time::Instant::now();
         loop {
             tokio::select! {
@@ -561,6 +600,22 @@ fn watch(
         Ok::<(), anyhow::Error>(())
     })?;
     Ok(ExitCode::Success)
+}
+
+/// Observe `meter.reading` as `source` asks: `power watch` and `power plot`.
+pub(crate) async fn observe_meter(
+    dongle: &portwright_core::Dongle,
+    source: Source,
+) -> portwright_core::Result<Observer<PowerMeterUpdate>> {
+    let mode = match source {
+        Source::Samples(max_age) => return dongle.meter().observe_samples(max_age).await,
+        Source::Every(interval) => periodic(interval),
+        Source::OnChange(debounce) => on_change_mode(debounce),
+    };
+    dongle
+        .meter()
+        .observe(PowerMeterObserve::default().reading(mode))
+        .await
 }
 
 /// One sample of `--samples`: its device time (seconds since the dongle started) and the reading.

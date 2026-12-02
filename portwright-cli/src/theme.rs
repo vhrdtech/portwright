@@ -157,6 +157,11 @@ impl Theme {
         self.colour
     }
 
+    /// Colour in 24 bits, not the 16-colour fallback.
+    pub const fn truecolor(&self) -> bool {
+        self.truecolor
+    }
+
     fn palette(&self) -> &'static Palette {
         if self.truecolor {
             &DEFAULT_PALETTE

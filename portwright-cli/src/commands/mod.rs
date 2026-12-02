@@ -10,6 +10,7 @@ pub mod info;
 pub mod led;
 pub mod pd;
 pub mod power;
+mod power_plot;
 pub mod settings;
 pub mod swd;
 pub mod uart;

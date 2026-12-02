@@ -21,6 +21,7 @@ clap.workspace = true
 clap_complete.workspace = true
 serde_json.workspace = true
 humantime.workspace = true
+ratatui.workspace = true
 indicatif = "0.18.6"
 # `device select` persists the device key in ./portwright.toml (CLI-7)
 toml = "0.9"
@@ -29,8 +30,8 @@ ww_firmware_info = { git = "https://github.com/vhrdtech/ww_stdlib", features = [
 # `pw settings set uart_plug` / `meter_deadband`: the baud rate, framing and quantity constructors (CLI-47)
 ww_si = { git = "https://github.com/vhrdtech/ww_base", features = ["std", "time", "electrical"] }
 ww_uart = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
-# runs the WireWeaver client's event loop; "signal" for Ctrl-C in `power watch`
-tokio = { version = "1", features = ["rt-multi-thread", "signal"] }
+# runs the WireWeaver client's event loop; "signal" for Ctrl-C in `power watch`, "time" for `power plot`'s frames
+tokio = { version = "1", features = ["rt-multi-thread", "signal", "time"] }
 # `pw pd log`'s JSON lines and screen decode (pd_bench LOG-1), the same types `portwright-core::pd` builds
 pd_log = { git = "ssh://git@github.com/romixlab/pd_bench", features = ["std"] }
 

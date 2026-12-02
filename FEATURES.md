@@ -1082,7 +1082,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 💡 **CLI-28 Power direction**: `pw power meter` / `watch` show `→ DUT` / `← DUT` next to the signed current, json
   gets `"direction"`. Lab `who-feeds-whom`.
 - 💡 **CLI-29 `pw power log | plot | record`**: `log FILE --interval --for` (append, backfill from FW-29 after a
-  sleep, `--summary`), `plot FILE -o PNG` (V / I / P over time, a summary line), `record --rate --for --trigger`
+  sleep, `--summary`), `plot FILE -o PNG` (a log file drawn to an image; the live view is CLI-56), `record --rate --for --trigger`
   (API-26). Labs `overnight-log`, `inrush`.
 - 💡 **CLI-30 `pw power zero` and `meter --average DURATION`** with min / max and the error (API-25). Labs
   `standby-current`, `cable-check`.
@@ -1167,7 +1167,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   jsonl when piped: `| cat` shows no spinner), `pw swd memtest` (spinner per pattern as before).
 - 🐛 **CLI-54 Argument checks inside commands exit 1, not 2**: clap's usage errors exit 2 (`bad_args`), but a
   value a command checks itself (`settings set ... auto` without `--trip`, `power watch -f json`, a bad `uart_plug`
-  value) bails with a plain anyhow error and exits 1 (`failure`). A typed usage error mapped to `ExitCode::BadArgs`
+  value, `power plot` outside a terminal) bails with a plain anyhow error and exits 1 (`failure`). A typed usage error mapped to `ExitCode::BadArgs`
   would fix it; it changes those exit codes, so it needs a CHANGELOG entry. `docs/user/scripting.md` says so for now.
 - ✅ **CLI-55 `pw pd log` as `pd_log` JSON lines (LOG-1, API-30)**: `pd log [--follow] [-o FILE] [--restart]
   [--for S]` turns `plug.pd.messages` into `pd_log::Record`s (source `portwright`, direction, SOP, device time µs,
@@ -1180,6 +1180,20 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   Tested on B153A (2 Nov 2026, a dev PC, firmware a388fa4): `pw pd log --for 5 -o portwright.jsonl` against the
   ZY12PDN decoded `Source_Capabilities` retries live and wrote a file `pd-log print` reads back; `pd-log merge` of
   that file with a synthetic rePort-style log lines both up by host time. Not yet: `CLI-44`'s scenarios.
+- ✅ **CLI-56 `pw power plot`, live charts in the terminal** (`portwright-cli/src/commands/power_plot.rs`,
+  `portwright-core/src/meter_trace.rs`): VBUS, current and power stacked as braille line charts (ratatui), each
+  titled with the last value and the window's min / max / mean. Every y axis fits the window's data with 1-2-5
+  ticks and picks its prefix from the range, so a 15 mA standby reads in mA and a 2 A load in A; a minimum span
+  per quantity (50 mV, 2 mA, 10 mW) keeps the last digit's noise from filling the chart. `--window` (1 s to 1 h,
+  default 30 s), `--interval` (default 100 ms), `--on-change` and `--samples` as `power watch`; keys: space
+  pauses, `+` / `-` halve or double the window, `q` / Esc / Ctrl-C quit. The header line counts missed, dropped and
+  malformed updates and shows a link drop. Long windows of samples are drawn as a min / max envelope per column,
+  so spikes stay visible. Refuses a stdout that is not a terminal and `--format json|jsonl` (pointing to `power
+  watch --format jsonl`). The model (`MeterTrace`, `Axis`, `format_value`) is in core for the GUI's meter tab.
+  Unit tests, screen snapshots on ratatui's test backend, mock tests (readings and samples) and binary tests.
+  Tested on B153A (2 Dec 2026, firmware 486aacb, an rM2 as DUT): 10 s window at 100 ms showing 106-108 mA steps
+  and a 269 mA spike, `q` exits and restores the terminal. `--samples` not on a board: the default firmware lacks
+  `meter-samples` (FW-65) and the command says so before drawing, exit 4. ^v1.0
 
 ## GUI (`GUI`)
 

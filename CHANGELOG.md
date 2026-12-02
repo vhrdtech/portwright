@@ -6,6 +6,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Added
+
+- CLI: `power plot` draws live VBUS, current and power charts, axes in µA, mA or A as needed (CLI-56).
+
 ## [0.22.0] - 2026-12-02
 
 ### Added
