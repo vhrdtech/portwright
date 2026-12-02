@@ -1187,11 +1187,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   put on the host clock (`ClockMap`: the least-delayed of the last 64 updates), so the trace scrolls evenly
   instead of each dot jittering with USB delivery. Every y axis fits the window's data with 1-2-5
   ticks and picks its prefix from the range, so a 15 mA standby reads in mA and a 2 A load in A; a minimum span
-  per quantity (50 mV, 2 mA, 10 mW) keeps the last digit's noise from filling the chart. `--window` (1 s to 1 h,
+  per quantity (50 mV, 2 mA, 10 mW) keeps the last digit's noise from filling the chart. `--window` (100 ms to 1 h,
   default 30 s), `--interval` (default 100 ms), `--on-change` and `--samples` as `power watch`; keys: `s` / `S`
   step the rate faster / slower through 1 s, 500, 200, 100, 50, 20, 10 ms (no shorter than the device's
   `meter_window`, read at start), then every sample, wrapping round (a firmware without `meter-samples` says so on
-  the top line and the step is skipped from then on), `v` VBUS chart, space pauses, `+` / `-` halve or double the window, `q` / Esc / Ctrl-C quit. The header line counts missed, dropped and
+  the top line and the step is skipped from then on); each step scales the window by the same factor, so the
+  screen keeps about as many readings (30 s at 100 ms becomes 3 s at 10 ms), `v` VBUS chart, space pauses, `+` / `-` halve or double the window, `q` / Esc / Ctrl-C quit. The header line counts missed, dropped and
   malformed updates and shows a link drop. Long windows of samples are drawn as a min / max envelope per column,
   so spikes stay visible. Refuses a stdout that is not a terminal and `--format json|jsonl` (pointing to `power
   watch --format jsonl`). The model (`MeterTrace`, `Axis`, `format_value`) is in core for the GUI's meter tab.

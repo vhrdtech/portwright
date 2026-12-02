@@ -27,7 +27,7 @@ use crate::theme::Theme;
 /// How often the screen is redrawn and the keys are read.
 const FRAME_INTERVAL: Duration = Duration::from_millis(50);
 /// The shortest window `+` zooms to.
-pub(super) const WINDOW_MIN: Duration = Duration::from_secs(1);
+pub(super) const WINDOW_MIN: Duration = Duration::from_millis(100);
 /// The longest window `-` zooms to.
 pub(super) const WINDOW_MAX: Duration = Duration::from_secs(3600);
 /// Most y-axis ticks of one chart.
@@ -46,6 +46,8 @@ const SPEEDS: [Duration; 10] = [
     Duration::from_millis(2),
     Duration::from_millis(1),
 ];
+/// About one ADC sequence of the meter: the time per reading of every sample, for scaling the window.
+const SAMPLE_PERIOD: Duration = Duration::from_micros(625);
 /// How old a batch of samples may get once `s` reaches every sample: about a frame.
 const SAMPLES_BATCH_AGE: Duration = Duration::from_millis(50);
 
@@ -61,6 +63,14 @@ pub(crate) enum Source {
 }
 
 impl Source {
+    /// About how long one reading of this source takes.
+    pub(crate) const fn period(self) -> Duration {
+        match self {
+            Self::Every(i) | Self::OnChange(i) => i,
+            Self::Samples(_) => SAMPLE_PERIOD,
+        }
+    }
+
     /// The source the `--interval`, `--on-change` and `--samples` flags ask for.
     pub(crate) const fn new(interval: Duration, on_change: bool, samples: bool) -> Self {
         if samples {
@@ -151,6 +161,10 @@ async fn switch_source(
     match super::power::observe_meter(dongle, wanted).await {
         Ok(new) => {
             *observer = new;
+            // The window follows the rate, so the screen holds about as many readings as before.
+            let ratio = wanted.period().as_secs_f64() / plot.source.period().as_secs_f64();
+            let window = Duration::from_secs_f64(plot.trace.window().as_secs_f64() * ratio);
+            plot.trace.set_window(window.clamp(WINDOW_MIN, WINDOW_MAX));
             plot.source = wanted;
             plot.note = None;
             if matches!(wanted, Source::Samples(_)) {
@@ -906,6 +920,8 @@ mod tests {
             plot.source
         );
         assert_eq!(plot.speeds.samples, Some(true));
+        // 30 s of 10 ms readings is 3,000 readings: as many samples take 1.875 s.
+        assert_eq!(plot.trace.window(), Duration::from_millis(1_875));
         let samples = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 if let ObserveEvent::Update(u) = observer.recv_event().await.unwrap()
@@ -922,6 +938,11 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(plot.source, Source::Every(d) if d == Duration::from_secs(1)));
+        assert_eq!(
+            plot.trace.window(),
+            Duration::from_secs(3_000),
+            "as many 1 s readings take 50 min"
+        );
         assert!(plot.note.is_none());
         dongle.close().await.unwrap();
     }

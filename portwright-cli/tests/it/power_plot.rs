@@ -22,11 +22,11 @@ fn refuses_json() {
 
 #[test]
 fn window_out_of_range_is_a_usage_error() {
-    for window in ["500ms", "2h"] {
+    for window in ["50ms", "2h"] {
         let out = portwright(&["power", "plot", "--window", window]);
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(2), "{window}: {stderr}");
-        assert!(stderr.contains("from 1s to 1h"), "{stderr}");
+        assert!(stderr.contains("from 100ms to 1h"), "{stderr}");
     }
 }
 

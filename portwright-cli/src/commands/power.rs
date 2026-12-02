@@ -39,11 +39,11 @@ fn parse_interval(duration: &str) -> Result<Duration, String> {
     Ok(interval)
 }
 
-/// A `power plot` window: a duration from 1 s to 1 h.
+/// A `power plot` window: a duration from 100 ms to 1 h.
 fn parse_window(duration: &str) -> Result<Duration, String> {
     let window = parse_interval(duration)?;
     if !(WINDOW_MIN..=WINDOW_MAX).contains(&window) {
-        return Err("the window must be from 1s to 1h".to_owned());
+        return Err("the window must be from 100ms to 1h".to_owned());
     }
     Ok(window)
 }
@@ -264,8 +264,8 @@ pub enum Power {
     /// Live charts of current and power in the terminal, each axis in the unit that suits it (µA, mA, A)
     ///
     /// VBUS shows as a number on the top line; v adds its chart. Keys: s and S step the reading rate from 1s down to
-    /// the meter window, then every sample (firmware with meter-samples); space pauses, + and - zoom the time
-    /// window, q quits.
+    /// the meter window, then every sample (firmware with meter-samples), scaling the time window with it; space
+    /// pauses, + and - zoom the time window, q quits.
     #[command(
         after_help = "Examples:\n  pw power plot\n  pw power plot --window 5m --interval 1s\n  pw power plot --samples --window 2s"
     )]
@@ -281,7 +281,7 @@ pub enum Power {
             value_parser = parse_interval,
         )]
         interval: Duration,
-        /// How much time the charts show, 1s to 1h (+ and - change it while running)
+        /// How much time the charts show, 100ms to 1h (+ and - zoom it, s and S scale it with the rate)
         #[arg(short, long, value_name = "DURATION", default_value = DEFAULT_PLOT_WINDOW, value_parser = parse_window)]
         window: Duration,
         /// Plot only when the reading moves beyond the meter's deadband
