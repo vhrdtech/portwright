@@ -1958,7 +1958,7 @@ dependencies = [
 [[package]]
 name = "pd_log"
 version = "0.3.1"
-source = "git+ssh://git@github.com/romixlab/pd_bench#20124c5775ba0a15b6e94a4da4e46d2ab78e9ca2"
+source = "git+https://github.com/romixlab/pd_bench#20124c5775ba0a15b6e94a4da4e46d2ab78e9ca2"
 dependencies = [
  "anstream",
  "anstyle",

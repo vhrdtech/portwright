@@ -61,5 +61,5 @@ incremental = true
 # ww_user_info = { path = "../ww_stdlib/ww_user_info" }
 # [patch."https://github.com/romixlab/shrink_wrap"]
 # shrink_wrap = { path = "../shrink_wrap/shrink_wrap" }
-# [patch."ssh://git@github.com/romixlab/pd_bench"]
+# [patch."https://github.com/romixlab/pd_bench"]
 # pd_log = { path = "../pd_bench/pd_log" }

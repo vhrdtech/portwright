@@ -44,7 +44,7 @@ ww_user_info = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std
 probe-rs = { version = "0.32", optional = true, default-features = false, features = ["builtin-targets"] }
 # PD message record, decode and JSON lines, shared with rePort's sink log (pd_bench LOG-1); local checkout next to
 # this repo (~/git/pd_bench), like wire_weaver
-pd_log = { git = "ssh://git@github.com/romixlab/pd_bench", features = ["std"] }
+pd_log = { git = "https://github.com/romixlab/pd_bench", features = ["std"] }
 # `device.counters` and `device.log` decoded with the firmware's ELF, found by its build id (CLI-19)
 cnt_core = "0.5.1"
 # a crash record's call chain as file:line frames (CLT-59), src/crash.rs
