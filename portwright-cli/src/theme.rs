@@ -132,9 +132,9 @@ pub struct Theme {
 
 impl Theme {
     /// Colour per `--color`, `NO_COLOR` and whether stdout is a terminal (see [colour_enabled]).
-    pub fn for_stdout(mode: ColorMode) -> Self {
-        use std::io::IsTerminal;
-        Self::new(colour_enabled(mode, std::io::stdout().is_terminal()))
+    /// The theme for `sink` (CLI-57): colour only on a terminal, unless `mode` says always or never.
+    pub fn for_sink(mode: ColorMode, sink: &crate::host::Sink) -> Self {
+        Self::new(colour_enabled(mode, sink.is_terminal()))
     }
 
     /// `colour` on or off; the palette (24-bit or 16 colours) follows the terminal.

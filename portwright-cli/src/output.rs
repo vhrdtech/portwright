@@ -39,14 +39,14 @@ pub struct Output<W: Write> {
     spinner: Option<ProgressBar>,
 }
 
-impl Output<io::StdoutLock<'static>> {
-    /// stdout in the format and colour of `--format` / `--color`.
+impl Output<Box<dyn Write + Send>> {
+    /// The host's stdout in the format and colour of `--format` / `--color`.
     pub fn stdout(ctx: &Context) -> Self {
         let theme = match ctx.format {
-            Format::Text => Theme::for_stdout(ctx.color),
+            Format::Text => Theme::for_sink(ctx.color, &ctx.host.stdout),
             Format::Json | Format::Jsonl => Theme::plain(),
         };
-        Output::new(ctx.format, theme, io::stdout().lock())
+        Output::new(ctx.format, theme, ctx.host.stdout.writer())
     }
 }
 

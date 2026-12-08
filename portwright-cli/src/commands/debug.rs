@@ -250,7 +250,7 @@ pub enum Debug {
 }
 
 pub fn run(ctx: &Context, cmd: Debug) -> anyhow::Result<ExitCode> {
-    let out = &mut std::io::stdout().lock();
+    let out = &mut ctx.host.stdout.writer();
     match cmd {
         Debug::Pin(DebugPin::Get(PinArg { pin })) => {
             let state = super::with_dongle(ctx, async |d| d.debug().pin_get(pin).await)?;

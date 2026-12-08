@@ -1,6 +1,8 @@
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::cli::{Cli, ColorMode, Format};
+use crate::host::Host;
 use clap::ValueEnum;
 use portwright_core::config::{self, Entry, Layer, Settings};
 
@@ -20,6 +22,8 @@ pub struct Context {
     pub quiet: bool,
     /// Every configurable key with its effective value and the layer it came from (`config show`).
     pub config: Vec<Entry>,
+    /// Where output goes and which devices there are (CLI-57).
+    pub host: Host,
 }
 
 /// The config files that exist, as layers (lowest priority first). A file that cannot be read or has an unknown key
@@ -95,17 +99,23 @@ impl<T: ValueEnum> ValueEnumName for T {
 }
 
 impl Context {
-    pub fn from_cli(cli: &Cli) -> Self {
+    /// The context of `cli` on `host`: config files and the environment count only where the host reads them.
+    pub fn from_cli(cli: &Cli, host: &Host) -> Self {
         let quiet = cli.globals.quiet;
-        let entries = config::resolve(&layers(cli, |w| {
-            if !quiet {
-                eprintln!("portwright: warning: {w}");
-            }
-        }));
-        Self::from_entries(cli, entries)
+        let layers = if host.reads_config {
+            let mut stderr = host.stderr.writer();
+            layers(cli, |w| {
+                if !quiet {
+                    _ = writeln!(stderr, "portwright: warning: {w}");
+                }
+            })
+        } else {
+            vec![(Layer::Flags, flag_layer(cli))]
+        };
+        Self::from_entries(cli, config::resolve(&layers), host.clone())
     }
 
-    fn from_entries(cli: &Cli, config: Vec<Entry>) -> Self {
+    fn from_entries(cli: &Cli, config: Vec<Entry>, host: Host) -> Self {
         let value = |key: &str| {
             config
                 .iter()
@@ -126,6 +136,7 @@ impl Context {
             verbosity: cli.globals.verbosity,
             quiet: cli.globals.quiet,
             config,
+            host,
         }
     }
 }

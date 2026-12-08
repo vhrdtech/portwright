@@ -14,6 +14,10 @@ path = "src/lib.rs"
 name = "portwright"
 path = "src/main.rs"
 
+[features]
+# `PORTWRIGHT_MOCK=SCENE` lists a mock dongle with that bench scene instead of USB devices (CLI-57)
+mock = ["portwright-core/mock"]
+
 [dependencies]
 portwright-core = { workspace = true, features = ["probe-rs"] }
 anyhow.workspace = true

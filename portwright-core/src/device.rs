@@ -191,8 +191,13 @@ impl fmt::Display for Selector {
     }
 }
 
-/// Connected dongles, sorted by USB path, without opening them.
+/// Connected dongles, sorted by USB path, without opening them. In a build with the `mock` feature,
+/// `PORTWRIGHT_MOCK=SCENE` lists a mock with that scene instead ([crate::mock::scene::Scene], CORE-17).
 pub async fn list() -> Result<Vec<DeviceEntry>> {
+    #[cfg(feature = "mock")]
+    if let Some(entry) = env_scene().await? {
+        return Ok(vec![entry]);
+    }
     let devices = wire_weaver_client::list_usb_devices()
         .await
         .map_err(|e| Error::Link(format!("listing USB devices: {e}")))?;
@@ -215,6 +220,25 @@ fn path_key(c: &ConnectTo) -> (String, Vec<u8>) {
         #[cfg(feature = "mock")]
         ConnectTo::InProcess(path) => (path.clone(), vec![]),
     }
+}
+
+/// The mock `PORTWRIGHT_MOCK` names, as a dongle on a bench; `None` without the variable.
+#[cfg(feature = "mock")]
+async fn env_scene() -> Result<Option<DeviceEntry>> {
+    use crate::mock::{MockDevice, scene::Scene};
+    // one mock per process, so every command of a run (and a reopen) reaches the same scene
+    static MOCK: OnceLock<MockDevice> = OnceLock::new();
+    let Some(name) = std::env::var_os("PORTWRIGHT_MOCK").filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    let scene: Scene =
+        name.to_string_lossy()
+            .parse()
+            .map_err(|e: crate::mock::scene::UnknownScene| {
+                Error::NoDevice(format!("PORTWRIGHT_MOCK: {e}"))
+            })?;
+    let mock = MOCK.get_or_init(|| MockDevice::start_scene("env/portwright_mock", scene));
+    Ok(Some(mock.bench_entry().await))
 }
 
 /// The entry `selector` picks from `entries`; without a selector the only one.

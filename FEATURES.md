@@ -1218,6 +1218,14 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   and a 269 mA spike, `q` exits and restores the terminal; `s` stepped 100 → 50 → 20 → 10 ms with nothing missed,
   then noted the missing samples and wrapped to 1 s. `--samples` not on a board: the default firmware lacks
   `meter-samples` (FW-65) and the command says so before drawing, exit 4. ^v1.0
+- 🧪 **CLI-57 `pw` in-process and on a mock scene** (`portwright-cli/src/host.rs`, `portwright_cli::run`): the
+  binary runs `run(args, &Host::process())`; a test runs several command lines on `Host::isolated(devices)`, with
+  stdout and stderr in buffers, no config files or environment, against one mock, so state carries from line to
+  line. A build with `--features mock` lists a scene mock for `PORTWRIGHT_MOCK=phone|booting-board|i2c-sensor`
+  (CORE-17); an unknown name exits 3 with the list. Mock only, no board needed.
+- 🧪 **CLI-58 `pw power watch --count N`**: stops after N readings (or samples with `--samples`). Each line is
+  stamped with the device's time since the first reading, the host clock only for a firmware that sends none.
+  Not yet run on a board.
 
 ## GUI (`GUI`)
 

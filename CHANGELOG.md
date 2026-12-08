@@ -12,9 +12,12 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `hw/b153_portwright/doc/notes_b153b.md`: the design notes the rev B schematic cites ("See N3").
 - Mock bench scenes: a charging phone, a booting board with a UART log, an I2C temperature sensor (CORE-17).
 - `I2c::read` in portwright-core: a plain or register read of an I2C device (CORE-17).
+- `PORTWRIGHT_MOCK=SCENE` runs `pw` against a mock scene, in builds with the `mock` feature (CLI-57).
+- `pw power watch --count N` stops after N readings (CLI-58).
 
 ### Changed
 
+- `pw power watch` stamps each line with the device's time since the first reading, not the host's (CLI-58).
 - License set: MIT OR Apache-2.0 for the firmware, libraries, Python module and CLI (PKG-4).
 - `--version` names the commit's time (`commit 8 Dec 2026 14:32 UTC`), not the build's; rebuilds of one commit stamp the same.
 - `just install` puts portwright on PATH through binkeep when it is installed (`deploy/binkeep.toml`), else `cargo install`.

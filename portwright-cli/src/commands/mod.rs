@@ -61,6 +61,30 @@ pub(crate) fn selector(ctx: &Context) -> anyhow::Result<Option<Selector>> {
         .transpose()?)
 }
 
+/// Opens the dongle `selector` picks among the host's devices (CLI-57).
+pub(crate) async fn open(
+    ctx: &Context,
+    selector: Option<&Selector>,
+) -> portwright_core::Result<portwright_core::Dongle> {
+    match &ctx.host.devices {
+        Some(devices) => {
+            let entry = portwright_core::device::select(devices, selector)?;
+            portwright_core::Dongle::open_entry(entry.clone()).await
+        }
+        None => portwright_core::Dongle::open(selector).await,
+    }
+}
+
+/// The host's devices: USB (and `PORTWRIGHT_MOCK`), or the list a test gave.
+pub(crate) async fn list(
+    ctx: &Context,
+) -> portwright_core::Result<Vec<portwright_core::DeviceEntry>> {
+    match &ctx.host.devices {
+        Some(devices) => Ok(devices.clone()),
+        None => portwright_core::device::list().await,
+    }
+}
+
 /// Opens the selected dongle, runs `f` on it, closes the link and tears down the runtime: the shape every
 /// `power` / `usb` / `header` command needs.
 pub(crate) fn with_dongle<T>(
@@ -69,7 +93,7 @@ pub(crate) fn with_dongle<T>(
 ) -> anyhow::Result<T> {
     let selector = selector(ctx)?;
     let result: portwright_core::Result<T> = runtime()?.block_on(async {
-        let dongle = portwright_core::Dongle::open(selector.as_ref()).await?;
+        let dongle = open(ctx, selector.as_ref()).await?;
         let result = f(&dongle).await;
         dongle.close().await?;
         result

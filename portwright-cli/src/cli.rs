@@ -6,6 +6,7 @@
 use std::ffi::OsString;
 
 use crate::completion;
+use crate::host::Host;
 use crate::theme;
 use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use clap_complete::engine::ArgValueCandidates;
@@ -55,12 +56,14 @@ pub struct Explicit {
 impl Cli {
     /// Apply the CLI color theme before and parse arguments.
     ///
+    /// Parses `args` (the program name first). Help for plugins on PATH is added for the process's own host only.
+    ///
     /// As we want to downgrade the color theme depending on the terminal's capabilities,
     /// we manually apply the style rather than using `#[command(styles = ...)]` which
     /// requires a `const` and is applied "statically".
-    pub fn parse_styled() -> Self {
+    pub fn try_parse_styled_from(args: &[OsString], host: &Host) -> Result<Self, clap::Error> {
         let mut command = Self::command();
-        if asks_for_help(std::env::args_os().skip(1)) {
+        if host.reads_config && asks_for_help(args.iter().skip(1).cloned()) {
             let plugins = crate::commands::external::help_section(
                 &std::env::var_os("PATH").unwrap_or_default(),
             );
@@ -70,15 +73,13 @@ impl Cli {
         }
         let matches = command
             .styles(theme::select_style())
-            .color(theme::choice_from_args(std::env::args()))
-            .get_matches();
-        match Self::from_arg_matches(&matches) {
-            Ok(mut cli) => {
-                cli.explicit = Explicit::from_matches(&matches);
-                cli
-            }
-            Err(err) => err.exit(),
-        }
+            .color(theme::choice_from_args(
+                args.iter().map(|a| a.to_string_lossy().into_owned()),
+            ))
+            .try_get_matches_from(args)?;
+        let mut cli = Self::from_arg_matches(&matches)?;
+        cli.explicit = Explicit::from_matches(&matches);
+        Ok(cli)
     }
 }
 
