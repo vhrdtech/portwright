@@ -9,6 +9,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Added
 
 - `hw/`: the CERN-OHL-S-2.0 licence text and a README for the published schematic and board drawings of B153 rev B.
+- `hw/b153_portwright/doc/notes_b153b.md`: the design notes the rev B schematic cites ("See N3").
 
 ### Changed
 

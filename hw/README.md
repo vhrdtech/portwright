@@ -6,11 +6,12 @@ Board B153, the Portwright USB-C debug dongle. Copyright (c) 2025-2026 VHRD.TECH
 |---|---|
 | [b153_portwright/pdf/sch_b153b_8dec2026.pdf](b153_portwright/pdf/sch_b153b_8dec2026.pdf) | Schematic of revision B |
 | [b153_portwright/pdf/pcb_b153b_8dec2026.pdf](b153_portwright/pdf/pcb_b153b_8dec2026.pdf) | Board drawings of revision B |
+| [b153_portwright/doc/notes_b153b.md](b153_portwright/doc/notes_b153b.md) | Design notes of revision B: why it is wired as it is |
 
 Revision B is the board sent to pilot production in December 2026. The KiCad project, with the layout and the bill of
 materials, is not in this folder yet.
 
-The schematic cites design notes by number ("See N3"). The notes are not published yet.
+The schematic cites the design notes by number ("See N3").
 
 ## License
 
