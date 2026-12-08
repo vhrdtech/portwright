@@ -92,8 +92,9 @@ check:
 # The tests. `just test`: all of them (test-all), the gate run before merging. `just test --changed`: only the
 # workspace crates changed against main and the crates that depend on them, what to run before opening a PR
 # (uses our internal tooling when available, otherwise falls back to the full suite).
+# WW_OFFLINE: WireWeaver clients look API snapshots up offline, so no test fetches over the network or waits on it
 test *flags:
-    {{ if flags == "--changed" { "changedtests run" } else { just_executable() + " test-all " + flags } }}
+    WW_OFFLINE=1 {{ if flags == "--changed" { "changedtests run" } else { just_executable() + " test-all " + flags } }}
 
 # Run all tests
 [group: 'rust']

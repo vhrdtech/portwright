@@ -368,8 +368,16 @@ impl Dongle {
             }
             #[cfg(feature = "mock")]
             ConnectTo::InProcess(path) => {
+                // the mock is built from this workspace: its snapshots are embedded, so no cache in the home
+                // folder and no fetch over the network, which takes seconds in a fresh home
+                static EMBEDDED: OnceLock<wire_weaver_client::snapshots::Resolver> =
+                    OnceLock::new();
+                let resolver = EMBEDDED
+                    .get_or_init(|| wire_weaver_client::snapshots::Resolver::new().with_embedded());
                 let path = path.clone();
-                PortwrightClient::config(move |c| c.in_process_path(path.clone()))
+                PortwrightClient::config(move |c| {
+                    c.in_process_path(path.clone()).resolver(resolver)
+                })
             }
         };
         let client = connection
