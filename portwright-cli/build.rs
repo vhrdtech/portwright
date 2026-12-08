@@ -1,10 +1,10 @@
-//! Stamps `--version` with the git commit and the build time, without extra crates.
+//! Stamps `--version` with the git commit and its time, without extra crates.
 //!
-//! `PORTWRIGHT_GIT` is the short SHA with `-dirty` for uncommitted changes (`unknown` without git), `PORTWRIGHT_BUILT`
-//! the build time in UTC, e.g. `21 Oct 2026 18:20 UTC` (`SOURCE_DATE_EPOCH` when set, for reproducible builds).
+//! `PORTWRIGHT_GIT` is the short SHA with `-dirty` for uncommitted changes (`unknown` without git),
+//! `PORTWRIGHT_COMMIT_TIME` the commit's own time in UTC, e.g. `21 Oct 2026 18:20 UTC` (`SOURCE_DATE_EPOCH` when
+//! set; `unknown` without either). The clock is never read, so a rebuild of the same commit stamps the same.
 
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 fn git(args: &[&str]) -> Option<String> {
     let out = Command::new("git").args(args).output().ok()?;
@@ -48,7 +48,7 @@ fn civil(days: i64) -> (i64, u32, u32) {
     (year, month, day)
 }
 
-fn built(secs: i64) -> String {
+fn stamp_time(secs: i64) -> String {
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
@@ -66,14 +66,13 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH");
     rerun_on_git_changes();
-    let secs = std::env::var("SOURCE_DATE_EPOCH")
+    let secs: Option<i64> = std::env::var("SOURCE_DATE_EPOCH")
         .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or_else(|| {
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs() as i64)
-        });
+        .or_else(|| git(&["log", "-1", "--format=%ct"]))
+        .and_then(|s| s.parse().ok());
     println!("cargo:rustc-env=PORTWRIGHT_GIT={}", describe());
-    println!("cargo:rustc-env=PORTWRIGHT_BUILT={}", built(secs));
+    println!(
+        "cargo:rustc-env=PORTWRIGHT_COMMIT_TIME={}",
+        secs.map_or_else(|| "unknown".into(), stamp_time)
+    );
 }

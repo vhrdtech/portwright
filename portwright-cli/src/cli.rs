@@ -10,13 +10,13 @@ use crate::theme;
 use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use clap_complete::engine::ArgValueCandidates;
 
-/// `--version`: `0.20.20 (a1b2c3d-dirty, built 21 Oct 2026 18:20 UTC)`, stamped by `build.rs`.
+/// `--version`: `0.20.20 (a1b2c3d-dirty, commit 21 Oct 2026 18:20 UTC)`, stamped by `build.rs`.
 pub const VERSION: &str = concat!(
     env!("CARGO_PKG_VERSION"),
     " (",
     env!("PORTWRIGHT_GIT"),
-    ", built ",
-    env!("PORTWRIGHT_BUILT"),
+    ", commit ",
+    env!("PORTWRIGHT_COMMIT_TIME"),
     ")"
 );
 

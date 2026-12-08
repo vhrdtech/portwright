@@ -29,7 +29,7 @@ just hooks-install
 ```bash
 just install    # portwright, pw (a link to the same executable) and the shell completions
 just deploy     # pull main, update the sibling checkouts, install, check the version
-portwright --version   # portwright 0.20.20 (a1b2c3d, built 21 Oct 2026 18:20 UTC)
+portwright --version   # portwright 0.20.20 (a1b2c3d, commit 21 Oct 2026 18:20 UTC)
 ```
 
 `-dirty` after the commit means the build had uncommitted changes. Completions are live: Tab after `--device` lists
