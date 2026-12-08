@@ -50,6 +50,13 @@ use ww_stream::tx::Counted;
 use ww_uid::{UidKind, UidSource, UniqueId};
 
 /// Longest WireWeaver message the device accepts and can reply with (reported to the host)
+/// Every observed update carries the device time it was taken at, so a host stamps readings with the meter's own
+/// clock instead of the USB arrival time (CLI-58).
+const OBSERVE_LIMITS: ObserveLimits = ObserveLimits {
+    timestamps: true,
+    ..ObserveLimits::DEFAULT
+};
+
 const MAX_MESSAGE_LEN: usize = 1024;
 
 /// USB endpoint registers, fixed so they don't move when an interface is added or cut by a feature (API-8, endpoint
@@ -147,7 +154,7 @@ impl ServerState {
         meter::init_deadband(&user.get().meter_deadband);
         let observe = ObserveState::init(
             OBSERVE_STATE.uninit(),
-            ObserveLimits::DEFAULT,
+            OBSERVE_LIMITS,
             #[cfg(feature = "meter-samples")]
             server_impl::ObserveBatches::init(
                 OBSERVE_BATCHES.uninit(),

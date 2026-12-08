@@ -14,6 +14,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `I2c::read` in portwright-core: a plain or register read of an I2C device (CORE-17).
 - `PORTWRIGHT_MOCK=SCENE` runs `pw` against a mock scene, in builds with the `mock` feature (CLI-57).
 - `pw power watch --count N` stops after N readings (CLI-58).
+- Firmware: every observed update carries its device time; API unchanged, old CLIs still work (FW-75).
 
 ### Changed
 

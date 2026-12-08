@@ -72,7 +72,11 @@ impl MockServer {
             i2c_read_buf: vec![],
             i2c_found: vec![],
             observe: api_impl::ObserveState::new(
-                ww_stream::observe::ObserveLimits::DEFAULT,
+                // device times in every update, as the firmware sends them (CLI-58)
+                ww_stream::observe::ObserveLimits {
+                    timestamps: true,
+                    ..ww_stream::observe::ObserveLimits::DEFAULT
+                },
                 api_impl::ObserveBatches::new(ww_stream::batch::DEFAULT_POLICY),
             ),
             dump: vec![],
