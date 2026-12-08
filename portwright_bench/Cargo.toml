@@ -1,0 +1,19 @@
+[package]
+name = "portwright_bench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Test harness: runs pw command lines in-process against one mock bench scene"
+publish = false
+
+[dependencies]
+# the mock is what this crate is for
+portwright-core = { workspace = true, features = ["mock"] }
+portwright-cli.workspace = true
+shlex.workspace = true
+# drives the mock's async calls between command lines
+tokio = { workspace = true, features = ["rt"] }
+
+[dev-dependencies]
+insta.workspace = true
+serde_json.workspace = true

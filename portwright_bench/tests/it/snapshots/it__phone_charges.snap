@@ -1,0 +1,36 @@
+---
+source: portwright_bench/tests/it/main.rs
+expression: transcript
+---
+$ pw device list
+INDEX SERIAL                   PATH API     LABEL
+0     0035002B3133510A37363436 3-2  0.8.1   
+$ pw device info
+path        3-2
+serial      0035002B3133510A37363436
+variant     Main
+board       Portwright B153 rev B
+firmware    portwright 0.1.1
+api         0.8.1
+uid         0035002B3133510A37363436
+label       
+last reset  PowerOn
+$ pw power status
+plug    vbus   on
+        mode   on, max 5.50 V
+        data   connected
+header  vbus   off
+        mode   off
+        relay  open
+meter   4.961 V   1396.1 mA   6926.2 mW
+$ pw power meter
+4.958 V   1417.6 mA   7029.1 mW
+$ pw power totals
+14.31 mAh   70.98 mWh   peak 1449.5 mA   since 38s
+$ pw power watch --interval 500ms --count 4
++   0.000s  4.962 V   1406.2 mA   6977.7 mW
++   0.500s  4.964 V   1389.4 mA   6896.7 mW
++   1.000s  4.960 V   1420.9 mA   7048.2 mW
++   1.500s  4.963 V   1389.0 mA   6893.5 mW
+$ pw power totals
+16.46 mAh   81.64 mWh   peak 1449.5 mA   since 43s 501ms

@@ -680,10 +680,15 @@ impl MockDevice {
                             let observed = backend.server.observe.budget_in_use() > 0;
                             if server.is_up() && (observed || backend.server.uart_rx.is_attached()) {
                                 let now_us = backend.server.tick();
-                                backend.server.send_due_log(&mut server.sink()).await;
+                                let mut sink = server.sink();
+                                let mut out = Noting { inner: &mut sink, sent: false };
+                                backend.server.send_due_log(&mut out).await;
                                 if observed {
                                     backend.server.sample_meter(now_us);
-                                    _ = backend.server.poll_properties(&mut server.sink(), (), now_us, &mut observe_buf, &mut observe_scratch).await;
+                                    _ = backend.server.poll_properties(&mut out, (), now_us, &mut observe_buf, &mut observe_scratch).await;
+                                }
+                                if out.sent {
+                                    backend.server.state.scene_shown();
                                 }
                             }
                         }
@@ -720,6 +725,14 @@ impl MockDevice {
         self.with(move |s| s.scene_advance(us)).await;
     }
 
+    /// The scene clock and when the host last got a reading or a log line from it, in µs; `None` without a scene.
+    /// A test starts its next command line at a time it picks from these, not from where the clock stopped: the
+    /// clock runs on while a host still observes after its last reading, for as long as the host takes to stop.
+    pub async fn scene_clock(&self) -> Option<(u64, u64)> {
+        self.with(|s| s.scene.as_ref().map(|sc| (sc.now_us, sc.shown_us)))
+            .await
+    }
+
     /// Opens the mock as a [Dongle].
     pub async fn open(&self) -> Result<Dongle> {
         Dongle::open_entry(self.entry()).await
@@ -754,6 +767,22 @@ impl MockDevice {
     /// From now on ignore every request without an answer, as a stuck device.
     pub fn drop_requests(&self, drop: bool) {
         self.drop_requests.store(drop, Ordering::Relaxed);
+    }
+}
+
+/// Passes events on and notes whether any went out.
+struct Noting<'a, E> {
+    inner: &'a mut E,
+    sent: bool,
+}
+
+impl<E: wire_weaver::EventOut> wire_weaver::EventOut for Noting<'_, E> {
+    async fn send_with<F>(&mut self, ser: F) -> core::result::Result<(), wire_weaver::SendError>
+    where
+        F: FnOnce(&mut [u8]) -> core::result::Result<usize, ShrinkWrapError>,
+    {
+        self.sent = true;
+        self.inner.send_with(ser).await
     }
 }
 

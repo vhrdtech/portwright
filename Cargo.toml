@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["portwright-cli", "portwright-core", "portwright-py", "portwright_api", "portwright_board", "portwright_dap", "xtask"]
+members = ["portwright-cli", "portwright-core", "portwright-py", "portwright_api", "portwright_bench", "portwright_board", "portwright_dap", "xtask"]
 
 [workspace.package]
 version = "0.23.0"
@@ -8,6 +8,7 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
+portwright-cli = { path = "portwright-cli" }
 portwright-core = { path = "portwright-core" }
 portwright_api = { path = "portwright_api", features = ["std"] }
 
@@ -20,6 +21,10 @@ humantime = "2"
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# splits a test's `pw` command line as a shell would (portwright_bench)
+shlex = "1"
+tokio = "1"
+insta = "1"
 
 # just install: release, but incremental so a rebuild after a small change is quick
 [profile.deploy]
