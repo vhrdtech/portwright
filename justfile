@@ -208,9 +208,10 @@ install:
     #!/usr/bin/env bash
     set -euo pipefail
     cargo build --profile deploy --locked -p portwright-cli
-    # With tpm on PATH: tpm install (kept-releases stack, one copy on PATH); otherwise: cargo install
-    if command -v tpm >/dev/null; then
-        tpm install target/deploy/portwright
+    # With binkeep on PATH: the set portwright of deploy/binkeep.toml (kept releases, one copy on PATH); otherwise: cargo install
+    if command -v binkeep >/dev/null; then
+        binkeep list put portwright "$PWD/deploy/binkeep.toml"
+        binkeep install portwright "$PWD/target/deploy"
         bin="$HOME/.local/bin"
     else
         cargo install --path portwright-cli --locked

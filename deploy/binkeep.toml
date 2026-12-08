@@ -1,0 +1,7 @@
+# portwright's binkeep set, in a user's scope: `just install` puts this file as the drop-in portwright.toml
+# (`binkeep list put portwright`) and installs the set from target/deploy. No --self-check yet, so binkeep's
+# check runs `--version`.
+
+[[set.portwright.bin]]
+name = "portwright"
+kind = "cli"

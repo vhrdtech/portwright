@@ -9,6 +9,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Changed
 
 - License set: MIT OR Apache-2.0 for the firmware, libraries, Python module and CLI (PKG-4).
+- `just install` puts portwright on PATH through binkeep when it is installed (`deploy/binkeep.toml`), else `cargo install`.
 
 ### Fixed
 
