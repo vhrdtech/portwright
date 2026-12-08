@@ -23,4 +23,5 @@ The firmware, the Rust libraries, the Python module and the command-line tool ar
 - Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
 - MIT license ([LICENSE-MIT](LICENSE-MIT))
 
-at your option. The hardware is licensed separately, under CERN-OHL-S-2.0.
+at your option. The hardware in [hw](hw/README.md) is licensed separately, under CERN-OHL-S-2.0
+([hw/LICENSE](hw/LICENSE)).

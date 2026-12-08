@@ -6,6 +6,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Added
+
+- `hw/`: the CERN-OHL-S-2.0 licence text and a README for the published schematic and board drawings of B153 rev B.
+
 ### Changed
 
 - License set: MIT OR Apache-2.0 for the firmware, libraries, Python module and CLI (PKG-4).
