@@ -10,6 +10,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - `hw/`: the CERN-OHL-S-2.0 licence text and a README for the published schematic and board drawings of B153 rev B.
 - `hw/b153_portwright/doc/notes_b153b.md`: the design notes the rev B schematic cites ("See N3").
+- Mock bench scenes: a charging phone, a booting board with a UART log, an I2C temperature sensor (CORE-17).
+- `I2c::read` in portwright-core: a plain or register read of an I2C device (CORE-17).
 
 ### Changed
 

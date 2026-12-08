@@ -33,6 +33,7 @@
 //! - the rest of `uart[]`, `i2c[]`, `gpio[]`, `adc` and the streams answer `Unimplemented`, as the firmware does until their
 //!   pieces land; the arrays have their shape (`uart[0..2]`, `gpio[0..2].pin[0..4]`).
 
+pub mod scene;
 mod server;
 
 use std::sync::Arc;
@@ -108,6 +109,14 @@ pub struct MockState {
     /// The chip UID; [serial](MockState::serial) is its hex.
     pub uid: [u8; 12],
     pub serial: String,
+    /// `device.board`'s revision: `A` at boot, `B` in a [scene::Scene].
+    pub board_revision: String,
+    /// `device.firmware`: the mock's own name at boot, a release `portwright` in a [scene::Scene].
+    pub firmware_name: String,
+    /// `device.firmware`'s version: major, minor, patch.
+    pub firmware_version: [u32; 3],
+    /// `device.firmware` is a release build; a debug build otherwise.
+    pub firmware_release: bool,
     pub label: String,
     pub label_notes: String,
     /// `device.last_reset`: cause, message and boots-since-crash a test can set, `clear()` resets them (API-9).
@@ -164,6 +173,8 @@ pub struct MockState {
     /// `CommonError::Fault { code }` instead of applying, as the real settings store does on a flash failure (1),
     /// a newer firmware's record (2) or a record too big (3).
     pub settings_fault: Option<u32>,
+    /// The bench scene on the receptacle, `None` for a bare dongle whose meter reads what the test puts in.
+    pub scene: Option<scene::SceneState>,
 }
 
 impl Default for MockState {
@@ -176,6 +187,10 @@ impl Default for MockState {
             variant: BoardVariant::Main,
             uid,
             serial: uid.iter().map(|b| format!("{b:02X}")).collect(),
+            board_revision: "A".to_owned(),
+            firmware_name: "portwright-mock".to_owned(),
+            firmware_version: [0, 2, 0],
+            firmware_release: false,
             label: String::new(),
             label_notes: String::new(),
             last_reset_cause: ResetCause::PowerOn,
@@ -238,6 +253,7 @@ impl Default for MockState {
             ucpd_role: [CcRole::Off, CcRole::Off],
             leds: [LedMode::Off, LedMode::Off],
             settings_fault: None,
+            scene: None,
         }
     }
 }
@@ -600,6 +616,11 @@ impl MockDevice {
         MockDevice::start_as(path, state, server::api_impl::image_facts())
     }
 
+    /// Starts a mock with `scene` on its receptacle ([scene::Scene::state]).
+    pub fn start_scene(path: &str, scene: scene::Scene) -> MockDevice {
+        MockDevice::start_with(path, scene.state())
+    }
+
     /// Starts a mock that says what a firmware built without the feature `meter-samples` says when a host connects.
     pub fn start_without_samples(path: &str) -> MockDevice {
         let facts = wire_weaver::ww_version::ImageFacts {
@@ -643,7 +664,6 @@ impl MockDevice {
                     ww_client_server::COMPACT_VERSION,
                 );
                 let clock = TokioClock::new();
-                let started = tokio::time::Instant::now();
                 let mut server =
                     ww_device::Server::new(config, tx, rx, clock, &mut scratch, &mut event_scratch);
                 let mut tick = tokio::time::interval(std::time::Duration::from_millis(1));
@@ -656,10 +676,15 @@ impl MockDevice {
                             }
                         }
                         _ = tick.tick() => {
-                            if server.is_up() && backend.server.observe.budget_in_use() > 0 {
-                                let now_us = started.elapsed().as_micros() as u64;
-                                backend.server.sample_meter(now_us);
-                                _ = backend.server.poll_properties(&mut server.sink(), (), now_us, &mut observe_buf, &mut observe_scratch).await;
+                            // the clock moves only while a host watches, so what it sees depends on nothing else
+                            let observed = backend.server.observe.budget_in_use() > 0;
+                            if server.is_up() && (observed || backend.server.uart_rx.is_attached()) {
+                                let now_us = backend.server.tick();
+                                backend.server.send_due_log(&mut server.sink()).await;
+                                if observed {
+                                    backend.server.sample_meter(now_us);
+                                    _ = backend.server.poll_properties(&mut server.sink(), (), now_us, &mut observe_buf, &mut observe_scratch).await;
+                                }
                             }
                         }
                         job = job_rx.recv() => match job {
@@ -682,6 +707,19 @@ impl MockDevice {
         DeviceEntry::in_process(&self.path)
     }
 
+    /// The entry as `pw device list` shows a dongle on a bench: its serial, a USB path and the API version, still
+    /// reaching this mock.
+    pub async fn bench_entry(&self) -> DeviceEntry {
+        let state = self.state().await;
+        DeviceEntry::bench(&self.path, &state.serial, &state.label)
+    }
+
+    /// Moves the scene clock on by `by` (nothing without a scene), as if the bench sat that long.
+    pub async fn advance(&self, by: std::time::Duration) {
+        let us = u64::try_from(by.as_micros()).unwrap_or(u64::MAX);
+        self.with(move |s| s.scene_advance(us)).await;
+    }
+
     /// Opens the mock as a [Dongle].
     pub async fn open(&self) -> Result<Dongle> {
         Dongle::open_entry(self.entry()).await
@@ -696,6 +734,7 @@ impl MockDevice {
         let (done, result) = oneshot::channel();
         let job: Job = Box::new(move |server| {
             let r = f(&mut server.state);
+            server.state.scene_refresh();
             server.mark_all_changed();
             _ = done.send(r);
         });

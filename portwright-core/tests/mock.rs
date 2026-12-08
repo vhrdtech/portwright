@@ -807,3 +807,117 @@ async fn header_uart_loops_back_and_survives_reconnects() {
     // nothing but the in-flight echoes of a drop can be missing
     assert!(lost <= 3 * 2048, "lost {lost}");
 }
+
+/// A phone scene (CORE-17): a rev B board with a release firmware, charging current that follows the scene clock, and
+/// totals that integrate it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scene_phone_charges() {
+    use portwright_core::mock::scene::Scene;
+    let mock = MockDevice::start_scene("core/scene_phone", Scene::Phone);
+    let dongle = mock.open().await.unwrap();
+    let board = dongle.device().board().await.unwrap();
+    assert_eq!(board.revision.as_str(), "B");
+    let firmware = dongle.device().firmware().await.unwrap();
+    assert_eq!(firmware.name.as_str(), "portwright");
+    assert_eq!(
+        firmware.profile,
+        ww_firmware_info::BuildProfileOwned::Release
+    );
+
+    let meter = dongle.meter();
+    let current = meter.reading().await.unwrap().current.to_f64();
+    assert!((1.35..1.47).contains(&current), "{current}");
+    let before = meter.totals().await.unwrap();
+    assert_eq!(before.since, ms(30_000));
+    mock.advance(Duration::from_secs(10)).await;
+    let after = meter.totals().await.unwrap();
+    assert_eq!(after.since, ms(40_000));
+    let charged = after.charge.to_f64() - before.charge.to_f64();
+    assert!((13.5..14.6).contains(&charged), "{charged}");
+
+    meter.reset_totals().await.unwrap();
+    assert_eq!(meter.totals().await.unwrap().since, ms(0));
+    dongle
+        .plug()
+        .set_vbus_mode(VbusMode::ForceOff)
+        .await
+        .unwrap();
+    assert_eq!(meter.reading().await.unwrap().current.to_f64(), 0.0);
+}
+
+/// The booting board prints its boot log on the header UART once VBUS goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scene_board_boots_and_prints() {
+    use portwright_core::mock::scene::Scene;
+    use wire_weaver_client::StreamEvent;
+    let mock = MockDevice::start_scene("core/scene_board", Scene::BootingBoard);
+    let dongle = mock.open().await.unwrap();
+    assert_eq!(
+        dongle.meter().reading().await.unwrap().current.to_f64(),
+        0.0
+    );
+    let mut rx = dongle.client().uart(1).rx().call().await.unwrap();
+    dongle
+        .plug()
+        .set_vbus_mode(VbusMode::ForceOn {
+            max_voltage: mv(5_500),
+        })
+        .await
+        .unwrap();
+    let mut log = String::new();
+    while !log.ends_with("LED heartbeat 1 Hz\r\n") {
+        let event = tokio::time::timeout(Duration::from_secs(10), rx.recv_event())
+            .await
+            .expect("the board prints its boot log")
+            .unwrap();
+        if let StreamEvent::Item { value, .. } = event {
+            log.push_str(&String::from_utf8_lossy(&value.bytes.into_inner()));
+        }
+    }
+    assert!(log.starts_with("\r\nbootrom v1.2"), "{log}");
+    assert_eq!(log.lines().count(), 9, "{log}");
+}
+
+/// The sensor board answers at 0x48 on the plug I2C bus while powered, and not after VBUS goes off.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scene_i2c_sensor() {
+    use portwright_core::mock::scene::Scene;
+    let mock = MockDevice::start_scene("core/scene_sensor", Scene::I2cSensor);
+    let dongle = mock.open().await.unwrap();
+    let i2c = dongle.i2c(Side::Plug);
+    assert!(i2c.capabilities().await.unwrap().master_supported);
+    let sensor = ww_i2c::I2cAddress::seven(0x48).unwrap();
+    // not configured yet
+    let e = i2c.scan().await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::WrongState);
+    i2c.configure(ww_i2c::I2cConfig {
+        mode: ww_i2c::I2cMode::Master {
+            speed: ww_si::Hertz::kilo(400u16),
+            monitor: false,
+            stretch_timeout: None,
+        },
+        io_level: None,
+    })
+    .await
+    .unwrap();
+    assert_eq!(i2c.scan().await.unwrap(), vec![sensor]);
+    let raw = i2c.read(sensor, &[0x00], 2).await.unwrap();
+    let celsius = f64::from(i16::from_be_bytes([raw[0], raw[1]]) >> 4) * 0.0625;
+    assert!((23.0..24.5).contains(&celsius), "{celsius}");
+    assert_eq!(
+        i2c.read(sensor, &[0x01], 2).await.unwrap(),
+        vec![0x60, 0xA0]
+    );
+
+    dongle
+        .plug()
+        .set_vbus_mode(VbusMode::ForceOff)
+        .await
+        .unwrap();
+    assert_eq!(i2c.scan().await.unwrap(), vec![]);
+    let e = i2c.read(sensor, &[0x00], 2).await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::Specific);
+    // a bare mock answers like the firmware without I2C
+    let (_bare, bare) = start("core/scene_bare_i2c").await;
+    unimplemented(bare.i2c(Side::Plug).scan().await);
+}

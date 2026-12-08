@@ -33,6 +33,13 @@ pub struct MockServer {
     pub uart_rx: ww_stream::tx::Counted,
     /// Sessions of counted and reliable streams opened so far
     pub stream_sessions: u32,
+    /// The mock's clock: 1 ms per [MockServer::tick], so what a host sees depends on nothing but its requests
+    pub clock_us: u64,
+    /// `i2c[0]` SCL frequency, 0 while the bus is not configured (served in a scene only)
+    i2c_speed_hz: f64,
+    /// Backing store of `i2c[0]` replies
+    i2c_read_buf: Vec<u8>,
+    i2c_found: Vec<ww_i2c::I2cAddress>,
     /// Observed properties: what the host observes and when it is due, see `poll_properties`; `meter.reading`
     /// samples (API-39) taken every tick of the mock's loop, see [MockServer::sample_meter]
     pub observe: api_impl::ObserveState<api_impl::ObserveBatches>,
@@ -60,6 +67,10 @@ impl MockServer {
             ],
             uart_rx: ww_stream::tx::Counted::new(),
             stream_sessions: 0,
+            clock_us: 0,
+            i2c_speed_hz: 0.0,
+            i2c_read_buf: vec![],
+            i2c_found: vec![],
             observe: api_impl::ObserveState::new(
                 ww_stream::observe::ObserveLimits::DEFAULT,
                 api_impl::ObserveBatches::new(ww_stream::batch::DEFAULT_POLICY),
@@ -82,6 +93,43 @@ impl MockServer {
             Second::micro(now_us),
             api_impl::PowerMeterSamples { reading },
         );
+    }
+
+    /// One tick of the mock's loop while a host observes something: the clock and the scene move on by 1 ms.
+    /// Answers the clock.
+    pub fn tick(&mut self) -> u64 {
+        self.clock_us += 1_000;
+        if self.state.scene.is_some() {
+            self.state.scene_advance(1_000);
+            self.mark_changed_meter_reading();
+            self.mark_changed_meter_totals();
+        }
+        self.clock_us
+    }
+
+    /// Sends the scene's boot log lines that are due on `uart[1].rx`; lines due while no host holds the stream are
+    /// lost, as on a real UART.
+    pub async fn send_due_log(&mut self, out: &mut impl EventOut) {
+        let Some(scene) = &mut self.state.scene else {
+            return;
+        };
+        let due = scene.log_due();
+        scene.log_sent += due.len();
+        if !self.uart_rx.is_attached() {
+            return;
+        }
+        let t = Second::micro(self.clock_us);
+        for (_, line) in due {
+            let chunk = ww_uart::RxChunk {
+                end: None,
+                flags: None,
+                bytes: MaxLen::new_unchecked(RefVec::new_bytes(line.as_bytes())),
+            };
+            _ = api_impl::stream_data_ser()
+                .uart(1)
+                .rx_send(&mut self.uart_rx, &chunk, line.len() as u64, Some(t), out)
+                .await;
+        }
     }
 
     /// Marks every observed property changed, after [super::MockDevice::with] changed the state from outside.
@@ -626,6 +674,7 @@ impl MockServer {
 
     async fn meter_reset_totals(&mut self, _cx: &mut Context<'_, impl EventOut>) -> RpcResult<()> {
         self.state.totals = MockState::zero_totals();
+        self.state.scene_reset_totals();
         self.mark_changed_meter_totals();
         Ready(())
     }
@@ -694,8 +743,10 @@ impl MockServer {
             Err(e) => return SetError(e),
         }
         self.state.plug_vbus_mode = value;
+        self.state.scene_refresh();
         self.mark_changed_plug_vbus_mode();
         self.mark_changed_plug_vbus();
+        self.mark_changed_meter_reading();
         Set
     }
 
@@ -740,7 +791,9 @@ impl MockServer {
         }
         self.state.vbus_cycles += 1;
         self.state.plug_vbus = VbusState::On;
+        self.state.scene_power_cycled();
         self.mark_changed_plug_vbus();
+        self.mark_changed_meter_reading();
         Ready(Ok(VbusState::On))
     }
 
@@ -1189,49 +1242,130 @@ impl MockServer {
     async fn i2c_i2c_capabilities(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 1],
+        index_chain: [ww_client_server::ResourceIndex; 1],
     ) -> RpcResult<ww_i2c::I2cCapabilities<'_>> {
-        Unimplemented.into()
+        if !self.i2c_served(index_chain) {
+            return Unimplemented.into();
+        }
+        Ready(ww_i2c::I2cCapabilities {
+            driver_name: MaxLen::new_unchecked("STM32 I2C2 (mock)"),
+            master_supported: true,
+            monitor_supported: false,
+            io_levels: MaxLen::new_unchecked(RefVec::Slice { slice: &[] }),
+            io_level_min: None,
+            io_level_max: None,
+            pullups: false,
+            min_freq: ww_si::Hertz::kilo(10u8),
+            max_freq: ww_si::Hertz::kilo(1000u16),
+            speeds: MaxLen::new_unchecked(RefVec::Slice { slice: &[] }),
+            stretch_timeout: None,
+            max_write_len: ww_si::Bytes::<u16, _>::bounded(256),
+            max_read_len: ww_si::Bytes::<u16, _>::bounded(256),
+            max_write_read_len: ww_si::Bytes::<u8, _>::bounded(32),
+            max_ops: ww_si::Count::<_, u8, _>::bounded(8),
+            ten_bit_addresses: false,
+            zero_length_write: true,
+            bus_recovery: false,
+        })
     }
 
     async fn i2c_i2c_configure(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 1],
-        _config: ww_i2c::I2cConfig,
+        index_chain: [ww_client_server::ResourceIndex; 1],
+        config: ww_i2c::I2cConfig,
     ) -> RpcResult<Result<ww_i2c::I2cConfig, wire_weaver::Error<'_, ww_i2c::I2cError>>> {
-        Unimplemented.into()
+        if !self.i2c_served(index_chain) {
+            return Unimplemented.into();
+        }
+        let mode = match config.mode {
+            ww_i2c::I2cMode::Master { speed, .. } => {
+                let hz = speed.to_f64();
+                if !(10e3..=1e6).contains(&hz) {
+                    return Ready(Err(wire_weaver::Error::Common(
+                        CommonError::InvalidArgument {
+                            arg: ww_si::Index::new(0),
+                            reason: MaxLen::new_unchecked("speed: 10 kHz to 1 MHz"),
+                        },
+                    )));
+                }
+                self.i2c_speed_hz = hz;
+                ww_i2c::I2cMode::Master {
+                    speed,
+                    monitor: false,
+                    stretch_timeout: Some(Second::milli(25u8)),
+                }
+            }
+            ww_i2c::I2cMode::Disabled => {
+                self.i2c_speed_hz = 0.0;
+                ww_i2c::I2cMode::Disabled
+            }
+            ww_i2c::I2cMode::MonitorOnly | ww_i2c::I2cMode::Unknown(_) => {
+                return Ready(Err(wire_weaver::Error::Common(CommonError::Unsupported)));
+            }
+        };
+        Ready(Ok(ww_i2c::I2cConfig {
+            mode,
+            io_level: None,
+        }))
     }
 
     async fn i2c_i2c_write(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 1],
-        _addr: ww_i2c::I2cAddress,
-        _data: wire_weaver::shrink_wrap::MaxLen<wire_weaver::shrink_wrap::RefVec<'_, u8>, 512>,
+        index_chain: [ww_client_server::ResourceIndex; 1],
+        addr: ww_i2c::I2cAddress,
+        data: wire_weaver::shrink_wrap::MaxLen<wire_weaver::shrink_wrap::RefVec<'_, u8>, 512>,
         _delay_after: Option<ww_si::Second>,
     ) -> RpcResult<Result<ww_i2c::I2cTransactionTimeRange, wire_weaver::Error<'_, ww_i2c::I2cError>>>
     {
-        Unimplemented.into()
+        if !self.i2c_served(index_chain) {
+            return Unimplemented.into();
+        }
+        let bytes: Vec<u8> = data.iter().map(|b| b.unwrap_or_default()).collect();
+        Ready(
+            self.i2c_run(addr, &[I2cStep::Write(&bytes)])
+                .map(|(range, _)| range),
+        )
     }
 
     async fn i2c_i2c_read(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 1],
-        _addr: ww_i2c::I2cAddress,
-        _kind: ww_i2c::I2cReadKind<'_>,
-        _len: ww_si::Bytes<u16>,
+        index_chain: [ww_client_server::ResourceIndex; 1],
+        addr: ww_i2c::I2cAddress,
+        kind: ww_i2c::I2cReadKind<'_>,
+        len: ww_si::Bytes<u16>,
         _delay_after: Option<ww_si::Second>,
     ) -> RpcResult<Result<ww_i2c::I2cReadEnvelope<'_>, wire_weaver::Error<'_, ww_i2c::I2cError>>>
     {
-        Unimplemented.into()
+        if !self.i2c_served(index_chain) {
+            return Unimplemented.into();
+        }
+        let write: Vec<u8> = match &kind {
+            ww_i2c::I2cReadKind::Plain | ww_i2c::I2cReadKind::Unknown(_) => vec![],
+            ww_i2c::I2cReadKind::RepeatedStart { write } => {
+                write.iter().map(|b| b.unwrap_or_default()).collect()
+            }
+        };
+        let mut steps = vec![];
+        if matches!(kind, ww_i2c::I2cReadKind::RepeatedStart { .. }) {
+            steps.push(I2cStep::Write(&write));
+        }
+        steps.push(I2cStep::Read(len.get()));
+        Ready(self.i2c_run(addr, &steps).map(|(duration, read)| {
+            self.i2c_read_buf = read;
+            ww_i2c::I2cReadEnvelope {
+                duration,
+                data: MaxLen::new_unchecked(RefVec::new_bytes(&self.i2c_read_buf)),
+            }
+        }))
     }
 
     async fn i2c_i2c_scan(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 1],
+        index_chain: [ww_client_server::ResourceIndex; 1],
     ) -> RpcResult<
         Result<
             wire_weaver::shrink_wrap::MaxLen<
@@ -1241,21 +1375,76 @@ impl MockServer {
             wire_weaver::Error<'_, ww_i2c::I2cError>,
         >,
     > {
-        Unimplemented.into()
+        if !self.i2c_served(index_chain) {
+            return Unimplemented.into();
+        }
+        if self.i2c_speed_hz == 0.0 {
+            return Ready(Err(not_configured()));
+        }
+        self.i2c_found = self
+            .state
+            .scene
+            .as_ref()
+            .filter(|scene| scene.sensor_present())
+            .and_then(|_| ww_i2c::I2cAddress::seven(super::scene::SENSOR_ADDRESS))
+            .into_iter()
+            .collect();
+        Ready(Ok(MaxLen::new_unchecked(RefVec::Slice {
+            slice: &self.i2c_found,
+        })))
     }
 
     async fn i2c_i2c_transaction(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 1],
-        _addr: ww_i2c::I2cAddress,
-        _ops: wire_weaver::shrink_wrap::MaxLen<
+        index_chain: [ww_client_server::ResourceIndex; 1],
+        addr: ww_i2c::I2cAddress,
+        ops: wire_weaver::shrink_wrap::MaxLen<
             wire_weaver::shrink_wrap::RefVec<'_, ww_i2c::I2cOp<'_>>,
             16,
         >,
     ) -> RpcResult<Result<ww_i2c::I2cTransactionResult<'_>, wire_weaver::Error<'_, ww_i2c::I2cError>>>
     {
-        Unimplemented.into()
+        if !self.i2c_served(index_chain) {
+            return Unimplemented.into();
+        }
+        let mut writes: Vec<Vec<u8>> = vec![];
+        let mut reads: Vec<Option<u16>> = vec![];
+        for op in ops.iter() {
+            match op {
+                Ok(ww_i2c::I2cOp::Write(data)) => {
+                    writes.push(data.iter().map(|b| b.unwrap_or_default()).collect());
+                    reads.push(None);
+                }
+                Ok(ww_i2c::I2cOp::Read(len)) => {
+                    writes.push(vec![]);
+                    reads.push(Some(len.get()));
+                }
+                Ok(ww_i2c::I2cOp::Unknown(_)) | Err(_) => {
+                    return Ready(Err(wire_weaver::Error::Common(
+                        CommonError::InvalidArgument {
+                            arg: ww_si::Index::new(1),
+                            reason: MaxLen::new_unchecked("malformed operation"),
+                        },
+                    )));
+                }
+            }
+        }
+        let steps: Vec<I2cStep<'_>> = writes
+            .iter()
+            .zip(&reads)
+            .map(|(w, r)| match r {
+                Some(len) => I2cStep::Read(*len),
+                None => I2cStep::Write(w),
+            })
+            .collect();
+        Ready(self.i2c_run(addr, &steps).map(|(duration, read)| {
+            self.i2c_read_buf = read;
+            ww_i2c::I2cTransactionResult {
+                duration,
+                read: MaxLen::new_unchecked(RefVec::new_bytes(&self.i2c_read_buf)),
+            }
+        }))
     }
 
     async fn i2c_i2c_lines_state(
@@ -1769,15 +1958,96 @@ impl MockServer {
     }
 }
 
-/// Values of the `const` items. `FIRMWARE` names the mock, so a host can tell it from a real dongle.
+/// One operation on the mock's I2C bus.
+enum I2cStep<'a> {
+    Write(&'a [u8]),
+    Read(u16),
+}
+
+fn not_configured() -> wire_weaver::Error<'static, ww_i2c::I2cError> {
+    wire_weaver::Error::Common(CommonError::WrongState {
+        reason: MaxLen::new_unchecked("i2c is not configured"),
+    })
+}
+
+impl MockServer {
+    /// `i2c[]` is served on the plug side in a scene; a bare mock answers `Unimplemented`, as the firmware does.
+    fn i2c_served(&self, index_chain: [ww_client_server::ResourceIndex; 1]) -> bool {
+        index_chain[0].get().0 == 0 && self.state.scene.is_some()
+    }
+
+    /// Runs `steps` against the device at `addr`: the scene's sensor, or nobody (`Nack` on the address). Answers the
+    /// transfer's time on the mock's clock and the bytes read.
+    fn i2c_run(
+        &mut self,
+        addr: ww_i2c::I2cAddress,
+        steps: &[I2cStep<'_>],
+    ) -> Result<
+        (ww_i2c::I2cTransactionTimeRange, Vec<u8>),
+        wire_weaver::Error<'static, ww_i2c::I2cError>,
+    > {
+        if self.i2c_speed_hz == 0.0 {
+            return Err(not_configured());
+        }
+        let present = ww_i2c::I2cAddress::seven(super::scene::SENSOR_ADDRESS) == Some(addr)
+            && self
+                .state
+                .scene
+                .as_ref()
+                .is_some_and(|scene| scene.sensor_present());
+        if !present {
+            return Err(ww_i2c::I2cError::Nack {
+                op: ww_si::Index::new(0),
+                at: Some(ww_si::Index::new(0)),
+            }
+            .into());
+        }
+        let mut read = vec![];
+        let mut bits = 0u64;
+        for step in steps {
+            let Some(scene) = self.state.scene.as_mut() else {
+                return Err(not_configured());
+            };
+            match step {
+                I2cStep::Write(data) => {
+                    scene.sensor_write(data);
+                    bits += 9 * (1 + data.len() as u64);
+                }
+                I2cStep::Read(len) => {
+                    read.extend(scene.sensor_read(usize::from(*len)));
+                    bits += 9 * (1 + u64::from(*len));
+                }
+            }
+        }
+        let duration_us = (bits as f64 * 1e6 / self.i2c_speed_hz).round() as u64;
+        let range = ww_i2c::I2cTransactionTimeRange {
+            start: Second::micro(self.clock_us),
+            end: Second::micro(self.clock_us + duration_us),
+        };
+        Ok((range, read))
+    }
+}
+
+/// Values of the `const` items. `FIRMWARE` names the mock, so a host can tell it from a real dongle, except in a
+/// scene, which presents a release firmware.
 impl api_impl::PortwrightApiConsts for MockServer {
-    const DEVICE_FIRMWARE_FIRMWARE: FirmwareSummary<'static> = FirmwareSummary {
-        name: MaxLen::new_unchecked("portwright-mock"),
-        version: Version::new(0, 2, 0),
-        git: None,
-        built: None,
-        profile: BuildProfile::Debug,
-    };
+    fn device_firmware_firmware(&self) -> FirmwareSummary<'_> {
+        FirmwareSummary {
+            name: MaxLen::new_unchecked(self.state.firmware_name.as_str()),
+            version: Version::new(
+                self.state.firmware_version[0],
+                self.state.firmware_version[1],
+                self.state.firmware_version[2],
+            ),
+            git: None,
+            built: None,
+            profile: if self.state.firmware_release {
+                BuildProfile::Release
+            } else {
+                BuildProfile::Debug
+            },
+        }
+    }
 
     const DEVICE_FIRMWARE_BUILD_ID: MaxLen<RefVec<'static, u8>, 32> =
         MaxLen::new_unchecked(RefVec::new_bytes(&[]));
@@ -1788,7 +2058,7 @@ impl api_impl::PortwrightApiConsts for MockServer {
     fn device_board_board(&self) -> BoardSummary<'_> {
         BoardSummary {
             name: MaxLen::new_unchecked("Portwright B153"),
-            revision: MaxLen::new_unchecked("A"),
+            revision: MaxLen::new_unchecked(self.state.board_revision.as_str()),
             revision_source: RevisionSource::Assumed,
             variant: MaxLen::new_unchecked(match self.state.variant {
                 BoardVariant::Main => "Main",
@@ -1839,7 +2109,7 @@ pub mod api_impl {
         server = true, no_alloc = true, use_async = true,
         method_model = "_=immediate",
         property_model = "_=get_set",
-        const_model = "BOARD|IDS|INFO=fn",
+        const_model = "BOARD|IDS|INFO|FIRMWARE=fn",
         // as the firmware: no I2C slave mode (ww_i2c STD-35), its group answers Unimplemented; no board reworks list
         omit = ["device.board.REWORKS", "device.board.set_reworks", "i2c.slave"],
         introspect = "with_docs",
