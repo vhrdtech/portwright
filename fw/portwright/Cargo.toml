@@ -2,6 +2,7 @@
 name = "portwright"
 version = "0.1.1"
 edition = "2024"
+license = "MIT OR Apache-2.0"
 
 # standalone crate: keeps an enclosing Cargo workspace from claiming it
 [workspace]

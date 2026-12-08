@@ -6,6 +6,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Changed
+
+- License set: MIT OR Apache-2.0 for the firmware, libraries, Python module and CLI (PKG-4).
+
 ### Fixed
 
 - The .deb and .rpm ship the `pw` zsh completion as `_pw`, not the stale `_dg` that broke packaging.

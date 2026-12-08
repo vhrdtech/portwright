@@ -15,3 +15,12 @@
 <p align="center">
   <b><a href="https://vhrdtech.github.io/portwright/">Documentation</a></b> — quickstart, usage, scripting and design docs.
 </p>
+
+## License
+
+The firmware, the Rust libraries, the Python module and the command-line tool are licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT license ([LICENSE-MIT](LICENSE-MIT))
+
+at your option. The hardware is licensed separately, under CERN-OHL-S-2.0.

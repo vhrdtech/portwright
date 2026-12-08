@@ -54,4 +54,9 @@ wherever it is needed.
 
 ## License
 
-License terms are not finalised yet *(TBD)*, though it will be open source.
+The firmware, the Rust libraries, the Python module and the command-line tool are licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](https://github.com/vhrdtech/portwright/blob/main/LICENSE-APACHE))
+- MIT license ([LICENSE-MIT](https://github.com/vhrdtech/portwright/blob/main/LICENSE-MIT))
+
+at your option. The hardware is licensed separately, under CERN-OHL-S-2.0.

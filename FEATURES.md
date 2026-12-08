@@ -1249,12 +1249,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   their status read from FEATURES.md, and the book ends with a feature map, missing first. Most features they use
   are 💡 items added for them. Missing: photos, real output from a rev B board, publishing (docs CI needs Typst and
   the vhrd package). Catalog and findings in our internal design notes.
-- 📋 **PKG-4 License**: the workspace says `license = "TBD"`. Still genuinely undecided (Roman's call, not
-  written on his behalf), but now wired through consistently: `portwright-cli` and `portwright-core` were missing
-  `license.workspace = true` (every other crate had it), so both PKG-3's packages read `TBD` straight from the
-  workspace with no separate copy anywhere. No `LICENSE` file: cargo-deb's auto-generated `copyright` just says
-  "Copyright information missing" with `License: TBD`, which is honest rather than a text claiming terms that
-  don't exist yet. Decision recorded in our internal design notes ("pkg"). ^v1.0
+- ✅ **PKG-4 License**: `MIT OR Apache-2.0` for the firmware, the libraries, the Python module and the CLI: the
+  workspace's `license`, `fw/portwright/Cargo.toml`, `LICENSE-MIT` and `LICENSE-APACHE` at the root. The packages of
+  PKG-3 read it from the workspace. The hardware is licensed separately (CERN-OHL-S-2.0).
 - 💡 **PKG-6 SBU breakout**: a small USB-C receptacle board with SBU1, SBU2, CC, VBUS, GND (and D+/D-) on 2.54 mm
   pins and labels, for wiring Portwright's SBU functions (UART, I2C, SWD, GPIO) to a board without Portwright's SBU
   convention; sold with it or as an accessory. Labs `serial-console`, `i2c-on-the-plug`.

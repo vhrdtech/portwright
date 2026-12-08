@@ -46,8 +46,9 @@ deploy mode and installs the shell completions for your user (see
 
 ## License
 
-The license is still **TBD** (PKG-4), Roman's decision to make, not written into the repository
-ahead of it: there is no `LICENSE` file. Both packages still carry `License: TBD` (the `.deb`'s
-auto-generated `usr/share/doc/portwright-cli/copyright`, the `.rpm` header), read straight from the
-workspace's own `license = "TBD"` rather than a separate copy. This will be replaced before the
-v1.0 CrowdSupply launch.
+The firmware, the Rust libraries, the Python module and the command-line tool are licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](https://github.com/vhrdtech/portwright/blob/main/LICENSE-APACHE))
+- MIT license ([LICENSE-MIT](https://github.com/vhrdtech/portwright/blob/main/LICENSE-MIT))
+
+at your option. Both packages carry `License: MIT OR Apache-2.0`, read from the workspace manifest.
