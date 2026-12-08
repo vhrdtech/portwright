@@ -19,15 +19,30 @@ default:
 cheatsheet:
     uv run python -m webbrowser -t https://cheatography.com/linux-china/cheat-sheets/justfile/
 
-# Build the documentation
-[group: 'docs']
-build-docs:
-    uv run --with zensical zensical build --clean
+# The book kit: cards, glossary, abbreviations, lexers, figures, the footer stamp and the `vz` command, with its
+# tested Zensical pinned as an extra, so this one pin covers both
+kit := "vhrd-zensical[zensical]==0.5.0"
 
-# Build and Serve the documentation
+# Build the book into site/, warnings are errors: a link to a missing page, anchor or figure fails
 [group: 'docs']
-serve-docs:
-    uv run --with zensical zensical serve
+build-docs: book-check book-review
+    uv run --with "{{ kit }}" vz build --name portwright -- --strict
+
+# Serve the book at http://localhost:8000 and rebuild it on every change
+[group: 'docs']
+serve-docs: book-review
+    uv run --with "{{ kit }}" vz serve --name portwright
+
+# The book's frame (book_checks.toml): the nav in level order, a level on every page, no page twice, no bare `rust`
+# fence, no generated file that no page includes, figures drawn with the kit's classes (also in `just test`)
+[group: 'docs']
+book-check:
+    uv run --with "{{ kit }}" vz check
+
+# What is proofread, for the read badge and review marks; without glossator the book shows none
+[group: 'docs']
+book-review:
+    if command -v glossator >/dev/null; then mkdir -p target/vz && glossator book export > target/vz/review.json; fi
 
 # Typst flags of the lab book: the vhrd package's fonts and the build stamp on every page
 labs-fonts := env("HOME") / ".local/share/typst/packages/local/vhrd/0.9.2/fonts"
@@ -100,6 +115,7 @@ test *flags:
 test-all:
     cargo test --workspace --all-features --locked
     {{just_executable()}} py-test
+    {{just_executable()}} book-check
 
 # Compare portwright_api with its snapshots (api_snapshots/): fails without the current version's snapshot, or on a
 # change without the version bump it needs (docs/evolution/checker_tool.md in wire_weaver)

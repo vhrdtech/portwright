@@ -1,4 +1,4 @@
-//! The project config file, `./portwright.toml` (see [docs/design/cli](../../../docs/design/cli/index.md)).
+//! The project config file, `./portwright.toml` (see [design/cli](../../../design/cli/index.md)).
 //!
 //! Full layering (defaults, system, user, project, env, flags) is CLI-9, still a stub. This piece only persists
 //! the `device` key `device select` writes (CLI-7), read back as the lowest-priority fallback for `--device`.

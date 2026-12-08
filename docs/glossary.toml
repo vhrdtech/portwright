@@ -1,0 +1,4 @@
+# The book's glossary, one entry per term, read by vhrd_zensical.glossary.
+# `[[term]]` in a page links the term to its entry on glossary.md and shows `short` on hover; `forms` are the other
+# words the term takes in prose; `long` is an abbreviation's long form; `chapter` is the page that explains the term,
+# e.g. "../basic/serial_console/". The chapter that introduces a term adds its entry.

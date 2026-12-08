@@ -2,7 +2,7 @@
 
 This file is the single source of truth for what Portwright's firmware, host library and CLI do, what is broken and
 what is planned, for humans and AI agents alike. [CHANGELOG.md](CHANGELOG.md) records what changed and when; the
-[design docs](docs/design/index.md) say how things should work; this file records the current state.
+[design docs](design/index.md) say how things should work; this file records the current state.
 
 Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the design docs, `developer-notes.md`,
 `bedrock_fw.json` and the B153A bring-up notes in our internal tracker.
@@ -1023,7 +1023,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 📋 **CLI-12 `i2c scan / read / write` and `uart`**: in the design doc, not in the command tree yet.
 - ✅ **CLI-13 Exit codes settled** (`portwright-cli/src/exit.rs`, `ExitCode::code` / `name`, a test pins them): 0
   success, 1 failure, 2 bad args, 3 no device, 4 device error, 5 timeout, as `docs/user` already promised;
-  `developer-notes.md` and `docs/design/cli/index.md` ("Exit codes") follow it. A broken link is 1; a transport code
+  `developer-notes.md` and `design/cli/index.md` ("Exit codes") follow it. A broken link is 1; a transport code
   would be 6 if scripts need it.
 - ✅ **CLI-14 `--version` with git SHA and build time** (`portwright-cli/build.rs`, no extra crates): `portwright 0.20.20
   (554cf91-dirty, built 21 Oct 2026 18:53 UTC)`; `SOURCE_DATE_EPOCH` honoured, `unknown` without git. Shows `portwright`
@@ -1166,7 +1166,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - ✅ **CLI-52 Errors under `--format json`** (`portwright-cli/src/output.rs`, `report_error` / `error_json`): text keeps
   `portwright: error: ...`; json and jsonl write `{"error":{"exit","code","message","kind?"}}` as one line on stderr
   (stdout stays data), `exit` the exit code's name (CLI-13), `kind` the dongle's error kind. Documented in
-  `docs/user/scripting.md` and `docs/design/cli/index.md` ("Errors under json"). Unit-tested; no hardware involved.
+  `docs/user/scripting.md` and `design/cli/index.md` ("Errors under json"). Unit-tested; no hardware involved.
 - 🧪 **CLI-53 Progress for the other slow commands** (`output::Spinner`, on stderr, hidden with `-q` or when stderr
   is not a terminal; `Output::with_spinner` clears it around each record and counts them): `power cycle --off` of
   1 s or more counts down ("plug VBUS off, back on in 3.2 s"), `device log --follow` ("following the device log, 12
@@ -1226,11 +1226,13 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 
 ## Packaging and docs (`PKG`)
 
-- ✅ **PKG-1 Documentation site**: Zensical, quickstart / usage / scripting / design pages, published by
-  `.github/workflows/docs.yml`. User pages are mostly placeholders until commands work.
+- 🚧 **PKG-1 Documentation site**: a book on the `vhrd-zensical` kit (`zensical.toml`, `book_checks.toml`), parts
+  Introduction, Basic, Advanced, Nomicon, then Reference and Labs shelves; `just build-docs` is strict, `vz check` is
+  part of `just test`, published by `.github/workflows/docs.yml`. The chapters are one-line stubs; the old user pages
+  stay under Reference, "Earlier pages", until the chapters replace them. Design notes are in `design/`.
 - ✅ **PKG-2 CI and hooks**: `just verify` in GitHub Actions, prek pre-commit / pre-push hooks.
 - 🧪 **PKG-3 Packages**: `.deb` / `.rpm` first, then Homebrew and Chocolatey; man pages, completions and the udev rule
-  installed by the package (`docs/design/packaging/`, `docs/user/installation.md`). `just package` builds both:
+  installed by the package (`design/packaging/`, `docs/user/installation.md`). `just package` builds both:
   `xtask` (man pages via `clap_mangen`, completions via `portwright_cli::completion` directly, no shelling out to the
   built binary) feeds `cargo-deb` / `cargo-generate-rpm`, driven by `[package.metadata.deb]` /
   `[package.metadata.generate-rpm]` in `portwright-cli/Cargo.toml`; `packaging/` holds the udev rule and deb

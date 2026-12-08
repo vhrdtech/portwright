@@ -1,4 +1,5 @@
 ---
+level: basic
 icon: lucide/download
 ---
 
@@ -9,7 +10,7 @@ icon: lucide/download
     `.deb` and `.rpm` packages are built on every CI run as downloadable artifacts of the
     `package` job (PKG-3). There is no apt/dnf repository and no GitHub Release upload yet, so
     for now you fetch the package from a CI run's artifact list rather than a package manager.
-    See the [packaging and distribution plan](../design/packaging/index.md) for where this is
+    See the [packaging and distribution plan](https://github.com/vhrdtech/portwright/blob/main/design/packaging/index.md) for where this is
     headed (Homebrew, Chocolatey, standalone binaries).
 
 ## Linux: `.deb` and `.rpm`

@@ -1,0 +1,2 @@
+# Left out of review coverage: data and generated files, not text to read
+ignore = ["Cargo.lock", "fw/portwright/Cargo.lock", "*.svg", "*.snap", "portwright_api/api_snapshots/"]

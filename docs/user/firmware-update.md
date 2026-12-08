@@ -1,3 +1,7 @@
+---
+level: basic
+---
+
 # Firmware update
 
 Portwright's firmware is updated over its own USB connection, no debug probe needed. The firmware reboots into the

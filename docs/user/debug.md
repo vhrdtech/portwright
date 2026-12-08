@@ -1,4 +1,5 @@
 ---
+level: advanced
 icon: lucide/bug
 ---
 

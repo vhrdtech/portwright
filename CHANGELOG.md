@@ -8,14 +8,21 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
+- Book frame: Introduction, Basic, Advanced, Nomicon, Reference, and Labs, chapters still stubs (PKG-1).
 - `hw/`: the CERN-OHL-S-2.0 licence text and a README for the published schematic and board drawings of B153 rev B.
 - `hw/b153_portwright/doc/notes_b153b.md`: the design notes the rev B schematic cites ("See N3").
 
 ### Changed
 
+- Docs use the VHRD look; `just build-docs` is strict and `just test` checks the book (PKG-1).
+- CLI and packaging design notes moved from `docs/design/` to `design/`.
 - License set: MIT OR Apache-2.0 for the firmware, libraries, Python module and CLI (PKG-4).
 - `--version` names the commit's time (`commit 8 Dec 2026 14:32 UTC`), not the build's; rebuilds of one commit stamp the same.
 - `just install` puts portwright on PATH through binkeep when it is installed (`deploy/binkeep.toml`), else `cargo install`.
+
+### Removed
+
+- Zensical and Markdown template pages, empty quickstart and documentation overview pages.
 
 ### Fixed
 

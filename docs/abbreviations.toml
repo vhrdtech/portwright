@@ -1,0 +1,15 @@
+# The book's abbreviations, one long form per key, read by vhrd_zensical.abbreviations: every use of a key in a page's
+# prose shows its long form on hover. Abbreviations every reader knows (USB, API, CPU, JSON) are not listed.
+ADC = "analog-to-digital converter"
+DUT = "device under test"
+FDCAN = "CAN with flexible data rate, a fieldbus"
+GPIO = "general-purpose input/output"
+I2C = "Inter-Integrated Circuit, a two-wire bus"
+OVP = "overvoltage protection"
+PD = "USB Power Delivery"
+PWM = "pulse-width modulation"
+SBU = "sideband use, two spare lines of the USB Type-C connector"
+SPI = "Serial Peripheral Interface, a bus"
+SWD = "Serial Wire Debug, the two-wire debug port of Arm microcontrollers"
+UART = "universal asynchronous receiver-transmitter, a serial port"
+VBUS = "the power line of a USB cable"

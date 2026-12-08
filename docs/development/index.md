@@ -1,4 +1,5 @@
 ---
+level: nomicon
 icon: lucide/wrench
 ---
 
@@ -47,7 +48,7 @@ In order to get a list of all available taks just run:
 
 ## Working on the documentation
 
-The documentation site is built with [Zensical](../reference/zensical.md).
+The documentation site is built with [Zensical](https://zensical.org/) and the `vhrd-zensical` kit.
 Common tasks are exposed through the `justfile`:
 
 ```bash
@@ -57,9 +58,6 @@ just build-docs
 # Serve the docs locally with live reload
 just serve-docs
 ```
-
-See the [Reference](../reference/zensical.md) section for details on
-authoring content.
 
 ## Hardware: testing SWD-host (FW-15)
 

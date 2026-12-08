@@ -18,7 +18,7 @@ other Unix tools.
 
 ## Goals
 
-The CLI is the primary way a user interacts with a [Portwright](../../index.md)
+The CLI is the primary way a user interacts with a [Portwright](../../docs/index.md)
 dongle from a host computer. It must be:
 
 - **Unix-native** — line-oriented, pipeable, and scriptable. It reads from

@@ -1,4 +1,5 @@
 ---
+level: basic
 icon: lucide/home
 hide:
   - navigation
@@ -17,8 +18,8 @@ Plus a fast, scriptable command-line interface to drive it all.
 { style="text-align:center" }
 
 <div style="text-align:center" markdown>
-[Get started](user/quickstart.md){ .md-button .md-button--primary }
-[Explore the CLI](user/usage.md){ .md-button }
+[Get started](intro/first_hour.md){ .md-button .md-button--primary }
+[Explore the commands](reference/cli.md){ .md-button }
 </div>
 
 ---
@@ -76,16 +77,15 @@ Plus a fast, scriptable command-line interface to drive it all.
     Quickstart and everyday usage of the `portwright` (`pw`) CLI from an end-user
     point of view.
 
-    [:octicons-arrow-right-24: Start here](user/quickstart.md)
+    [:octicons-arrow-right-24: Start here](intro/first_hour.md)
 
 -   :lucide-terminal: __CLI__
 
     ---
 
-    Understand the `portwright` (`pw`) command-line interface: design, command tree and
-    it's unixi archtitecture.
+    Look up the commands of the `portwright` (`pw`) command-line interface.
 
-    [:octicons-arrow-right-24: Read the design](design/cli/index.md)
+    [:octicons-arrow-right-24: Read the reference](reference/cli.md)
 
 -   :material-language-python: __Scripting__
 
@@ -93,7 +93,7 @@ Plus a fast, scriptable command-line interface to drive it all.
 
     Take full control of the hardware through Rust or Python.
 
-    [:octicons-arrow-right-24: Learn more](user/scripting.md)
+    [:octicons-arrow-right-24: Learn more](basic/output_and_exit_codes.md)
 
 -   :lucide-wrench: __Development__
 
@@ -101,15 +101,7 @@ Plus a fast, scriptable command-line interface to drive it all.
 
     Set up your environment and build everything yourself.
 
-    [:octicons-arrow-right-24: Start building](development/index.md)
-
--   :lucide-drafting-compass: __Design__
-
-    ---
-
-    Design documents, the library evaluations etc. to understand our decisions and desings.
-
-    [:octicons-arrow-right-24: Browse designs](design/index.md)
+    [:octicons-arrow-right-24: Start building](nomicon/building.md)
 
 -   :lucide-info: __About__
 
@@ -117,6 +109,6 @@ Plus a fast, scriptable command-line interface to drive it all.
 
     What Portwright is, its feature set, and where to go next.
 
-    [:octicons-arrow-right-24: Learn more](about/index.md)
+    [:octicons-arrow-right-24: Learn more](intro/tour.md)
 
 </div>

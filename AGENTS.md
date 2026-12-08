@@ -10,7 +10,7 @@ Rust driver, Python, CLI, minimal GUI) is planned for a CrowdSupply launch. Boar
 
 The firmware has its own [fw/portwright/AGENTS.md](fw/portwright/AGENTS.md) from the embedded_bedrock firmware template:
 read it for the template layout, `bedrock_fw.json` and the template upgrade procedure. The design of record for the
-CLI and packaging is in [docs/design/](docs/design/index.md).
+CLI and packaging is in [design/](design/index.md).
 
 ## FEATURES.md is the source of truth
 
@@ -61,8 +61,8 @@ Our internal tooling reads this file to log progress, so a missing entry means w
     and config), `power` (VBUS modes and the guard).
 - `fw/portwright/` — firmware (embassy, thumbv6m), a separate Cargo project with its own `Cargo.lock` and toolchain:
   `src/main.rs` (clocks, tasks, fault handlers), `led.rs`, `adc.rs`, `button.rs`, `ww.rs` (API server), `init.rs`.
-- `docs/` — documentation site (Zensical), published to vhrdtech.github.io/portwright. `developer-notes.md` —
-  CLI implementation notes.
+- `docs/` — the book (Zensical with the `vhrd-zensical` kit), published to vhrdtech.github.io/portwright;
+  `design/` — design notes, not part of the book. `developer-notes.md` — CLI implementation notes.
 
 Logic belongs in `portwright-core`, not in the CLI: commands parse arguments, call core and render the result, so the
 GUI and Python bindings can reuse the same code.
@@ -77,7 +77,8 @@ just verify              # fmt check, clippy (-D warnings), tests: what CI runs
 just fmt
 just install             # portwright, pw and completions onto PATH; works anywhere, uses a release-management tool's stack if present
 just hooks-install       # once after cloning: prek pre-commit / pre-push hooks
-just serve-docs          # docs site with live reload
+just serve-docs          # the book with live reload
+just build-docs          # the book, strict; just book-check is its frame check, also in just test
 just fw-size             # firmware release build, FLASH / RAM use, biggest symbols, counters
 
 cd fw/portwright && cargo run              # flash and run with probe-rs, defmt logs over RTT
@@ -90,7 +91,7 @@ and hardware changes were tested on a board, or you say clearly that they weren'
 
 ## Conventions
 
-- **CLI**: follow [docs/design/cli/](docs/design/cli/index.md): `noun verb` commands, global `--device`,
+- **CLI**: follow [design/cli/](design/cli/index.md): `noun verb` commands, global `--device`,
   `--format text|json|jsonl`, `--color`, `-v` / `-q`. stdout carries only data, diagnostics go to stderr. Exit codes
   are a public contract (`src/exit.rs`): keep them stable and documented once shipped. Beyond this doc, follow
   the CLI UX guide, `~/git/vhrd_cli/docs/ux-guide.md`

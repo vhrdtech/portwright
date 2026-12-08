@@ -1,4 +1,5 @@
 ---
+level: basic
 icon: lucide/info
 ---
 

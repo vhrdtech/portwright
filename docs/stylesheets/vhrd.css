@@ -1,0 +1,151 @@
+/* VHRD brand look of the book, the same as the WireWeaver book: colours from vhrd_brand web/tokens.css (palette
+   0.5.0), IBM Plex type. Red is the accent (buttons, active navigation, hover), text stays black; dark mode uses the
+   brand dark palette. */
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Serif:wght@500;600&display=swap");
+
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #c8141c;
+  --md-primary-fg-color--light: #e0484e;
+  --md-primary-fg-color--dark: #9e1016;
+  --md-primary-bg-color: #ffffff;
+  --md-primary-bg-color--light: #ffffffb3;
+  --md-accent-fg-color: #c8141c;
+  --md-accent-fg-color--transparent: #c8141c1a;
+  --md-accent-bg-color: #ffffff;
+  --md-default-fg-color: #1a1a1a;
+  --md-default-bg-color: #ffffff;
+  --md-code-bg-color: #f6f6f6;
+  --md-typeset-a-color: #1a1a1a;
+  --md-footer-bg-color: #1a1a1a;
+  --md-footer-bg-color--dark: #0f0f10;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #f24c44;
+  --md-primary-fg-color--light: #f6766f;
+  --md-primary-fg-color--dark: #c8141c;
+  --md-primary-bg-color: #0f0f10;
+  --md-primary-bg-color--light: #0f0f10b3;
+  --md-accent-fg-color: #f24c44;
+  --md-accent-fg-color--transparent: #f24c441a;
+  --md-accent-bg-color: #0f0f10;
+  --md-default-fg-color: #ececec;
+  --md-default-bg-color: #0f0f10;
+  --md-code-bg-color: #161617;
+  --md-typeset-a-color: #ececec;
+  --md-footer-bg-color: #161617;
+  --md-footer-bg-color--dark: #0f0f10;
+}
+
+/* Serif headings, as on the brand web pages */
+.md-typeset h1,
+.md-typeset h2,
+.md-typeset h3 {
+  font-family: "IBM Plex Serif", Georgia, serif;
+  font-weight: 500;
+  color: var(--md-default-fg-color);
+}
+/* Links as on the brand web pages: text colour, a quiet underline that turns red on hover */
+.md-typeset a {
+  text-decoration: underline;
+  text-decoration-color: var(--md-default-fg-color--lighter);
+  text-underline-offset: 3px;
+}
+.md-typeset a:hover,
+.md-typeset a:focus {
+  color: var(--md-accent-fg-color);
+  text-decoration-color: var(--md-accent-fg-color);
+}
+.md-typeset a.md-button {
+  text-decoration: none;
+}
+
+
+/* Reading level badge above a page title (overrides/partials/level.html, docs/intro/levels.md), copied with the kit's read
+   badge above "On this page" (so not scoped to .md-typeset): graphite for Basic, red for Advanced, solid graphite for
+   Nomicon; the signal bars of the icon fill up with the level */
+.ww-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  margin: 0 0 0.6rem;
+  padding: 0.15em 0.65em 0.15em 0.5em;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.6;
+  text-transform: uppercase;
+  text-decoration: none;
+}
+.ww-level + h1 {
+  margin-top: 0;
+}
+.ww-level__icon {
+  width: 1.05em;
+  height: 0.9em;
+  fill: currentColor;
+}
+.ww-level__icon .ww-level__off {
+  opacity: 0.25;
+}
+.ww-level:hover,
+.ww-level:focus {
+  text-decoration: none;
+}
+
+[data-md-color-scheme="default"] .ww-level--basic {
+  color: #4a4a4c;
+  border-color: #4a4a4c59;
+}
+[data-md-color-scheme="default"] .ww-level--advanced {
+  color: #c8141c;
+  border-color: #c8141c66;
+  background-color: #c8141c0d;
+}
+[data-md-color-scheme="default"] .ww-level--nomicon {
+  color: #ffffff;
+  border-color: #4a4a4c;
+  background-color: #4a4a4c;
+}
+[data-md-color-scheme="default"] .ww-level--nomicon .ww-level__icon {
+  color: #f6766f;
+}
+
+[data-md-color-scheme="slate"] .ww-level--basic {
+  color: #c4c4c6;
+  border-color: #c4c4c659;
+}
+[data-md-color-scheme="slate"] .ww-level--advanced {
+  color: #f24c44;
+  border-color: #f24c4466;
+  background-color: #f24c4414;
+}
+[data-md-color-scheme="slate"] .ww-level--nomicon {
+  color: #ececec;
+  border-color: #4a4a4c;
+  background-color: #4a4a4c;
+}
+[data-md-color-scheme="slate"] .ww-level--nomicon .ww-level__icon {
+  color: #f24c44;
+}
+.ww-level:hover {
+  border-color: var(--md-accent-fg-color);
+}
+
+/* The three levels side by side on docs/intro/levels.md */
+@media screen and (min-width: 60em) {
+  .md-typeset .grid.ww-level-cards {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+.ww-level-cards .ww-level {
+  margin-bottom: 0.2rem;
+}
+
+/* Figures (vz-figures.css): the accent is the brand red, as the theme's */
+:root {
+  --vz-fig-accent-light: #c8141c;
+  --vz-fig-accent-dark: #f24c44;
+}
