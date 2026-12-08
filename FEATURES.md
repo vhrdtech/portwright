@@ -924,12 +924,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `cnt_core = "0.5"` temporarily `[patch.crates-io]`d to the branch's local path, since `cnt` 0.5.1 isn't
   published yet; reverted after, nothing committed with it — once `cnt` lands this works with a plain
   `cargo update -p cnt_core`.
-- 🚧 **CORE-17 Mock bench scenes** (`portwright-core/src/mock/scene.rs`): `MockDevice::start_scene` puts a device
+- ✅ **CORE-17 Mock bench scenes** (`portwright-core/src/mock/scene.rs`): `MockDevice::start_scene` puts a device
   under test on the mock's receptacle: `phone` (charging at about 1.4 A), `booting-board` (boots when VBUS goes on,
   prints its boot log on `uart[1]`), `i2c-sensor` (a temperature sensor at 0x48 on `i2c[0]`, served only in scenes).
   A scene presents a rev B board with a release `portwright` firmware. Readings and totals follow a virtual clock
   (1 ms per mock tick while a host observes, `MockDevice::advance`) and a fixed noise seed, so outputs are the same
-  on every run. `portwright-core/tests/mock.rs` drives each scene over the wire. `pw` and Python reach scenes next.
+  on every run. `portwright-core/tests/mock.rs` drives each scene over the wire. `pw` reaches a scene through
+  `PORTWRIGHT_MOCK` and `portwright_bench` (CLI-57); Python through `MockDevice(scene=...)`, `MockDevice.scenes()` and
+  `advance(seconds)` (`portwright-py/tests/test_mock.py`). The UART log and the sensor have no `pw` command yet
+  (CLI-20, CLI-12) and no Python level; only portwright-core reads them. Mock only, no board needed.
 - 💡 **CORE-8 Dongle lock**: a host-side lock per dongle serial (a lock file / advisory lock taken by portwright-core),
   so two CI jobs don't drive the same dongle (exclusive functions are API-33's leases once
   CORE-12 lets several processes share it); `pw device lock --wait`, held for a command or a

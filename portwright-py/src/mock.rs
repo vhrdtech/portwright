@@ -1,8 +1,12 @@
 //! `portwright.mock.MockDevice`: portwright-core's in-process mock (CORE-3) from Python, so scripts and their tests run
 //! without a dongle. It answers with the firmware's rules (VBUS guard, settings, ...); the meter shows what the
-//! test sets.
+//! test sets, or what a bench scene's device under test draws (CORE-17).
 
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use portwright_core::mock::scene::{Scene, UnknownScene};
+use pyo3::exceptions::PyValueError;
 
 use portwright_core::api::{DataPath, MeterReading, MeterTotals};
 use portwright_core::mock;
@@ -36,15 +40,47 @@ impl MockDevice {
 
 #[pymethods]
 impl MockDevice {
-    /// Starts a mock dongle in its state at boot; `path` names it (each mock needs its own, one is made up).
+    /// Starts a mock dongle in its state at boot, or with `scene` on its receptacle (`MockDevice.scenes()`: a
+    /// charging phone, a booting board, an I2C sensor) as a rev B board with a release firmware. `path` names it
+    /// (each mock needs its own, one is made up).
     #[new]
-    #[pyo3(signature = (path=None))]
-    fn py_new(path: Option<String>) -> Self {
+    #[pyo3(signature = (path=None, scene=None))]
+    fn py_new(path: Option<String>, scene: Option<&str>) -> PyResult<Self> {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let path = path.unwrap_or_else(|| format!("py/{}", NEXT.fetch_add(1, Ordering::Relaxed)));
-        MockDevice {
-            inner: mock::MockDevice::start(&path),
-        }
+        let inner = match scene {
+            Some(name) => {
+                let scene: Scene = name
+                    .parse()
+                    .map_err(|e: UnknownScene| PyValueError::new_err(e.to_string()))?;
+                mock::MockDevice::start_scene(&path, scene)
+            }
+            None => mock::MockDevice::start(&path),
+        };
+        Ok(MockDevice { inner })
+    }
+
+    /// The names of the bench scenes.
+    #[staticmethod]
+    fn scenes() -> Vec<&'static str> {
+        Scene::ALL.iter().map(|s| s.name()).collect()
+    }
+
+    /// The scene on the receptacle, `None` for a mock without one.
+    #[getter]
+    fn scene(&self, py: Python<'_>) -> PyResult<Option<&'static str>> {
+        self.with(py, |s| s.scene.as_ref().map(|sc| sc.scene.name()))
+    }
+
+    /// Moves the scene on by `seconds`, as if the bench sat that long: the device under test draws, the totals
+    /// count, a board boots. The scene clock moves only so, or while a host observes; a mock without a scene stays.
+    fn advance(&self, py: Python<'_>, seconds: f64) -> PyResult<()> {
+        let by = Duration::try_from_secs_f64(seconds)
+            .map_err(|e| PyValueError::new_err(format!("seconds: {e}")))?;
+        block_on(py, async {
+            self.inner.advance(by).await;
+            Ok(())
+        })
     }
 
     /// A `Dongle` on this mock; it keeps the mock running while it is open.

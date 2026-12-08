@@ -12,6 +12,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `hw/b153_portwright/doc/notes_b153b.md`: the design notes the rev B schematic cites ("See N3").
 - Mock bench scenes: a charging phone, a booting board with a UART log, an I2C temperature sensor (CORE-17).
 - `I2c::read` in portwright-core: a plain or register read of an I2C device (CORE-17).
+- Python: `MockDevice(scene=...)`, `MockDevice.scenes()` and `advance(seconds)` run the bench scenes (CORE-17).
 - `PORTWRIGHT_MOCK=SCENE` runs `pw` against a mock scene, in builds with the `mock` feature (CLI-57).
 - `pw power watch --count N` stops after N readings (CLI-58).
 - Firmware: every observed update carries its device time; API unchanged, old CLIs still work (FW-75).

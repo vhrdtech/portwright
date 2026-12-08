@@ -222,3 +222,47 @@ def test_dongle_keeps_its_mock():
     pw = MockDevice().open()
     gc.collect()
     assert pw.meter.read().voltage == pytest.approx(5.0)
+
+
+def test_scenes():
+    assert MockDevice.scenes() == ["phone", "booting-board", "i2c-sensor"]
+    assert MockDevice().scene is None
+    with pytest.raises(ValueError, match="phone"):
+        MockDevice(scene="toaster")
+
+
+def test_phone_charges_while_the_bench_sits():
+    mock = MockDevice(scene="phone")
+    assert mock.scene == "phone"
+    with mock.open() as pw:
+        assert pw.info().board == "Portwright B153 rev B"
+        assert 1.3 < pw.meter.read().current < 1.5
+        before = pw.meter.totals().charge
+        mock.advance(10.0)
+        # about 1.4 A for 10 s
+        assert 13.0 < pw.meter.totals().charge - before < 15.0
+        pw.power.off()
+        mock.advance(1.0)
+        assert pw.meter.read().current < 0.01
+
+
+def test_booting_board_draws_its_inrush():
+    mock = MockDevice(scene="booting-board")
+    with mock.open() as pw:
+        pw.power.on()
+        mock.advance(2.0)
+        totals = pw.meter.totals()
+        assert totals.peak_current > 0.3
+        assert 0.0 < pw.meter.read().current < 0.1
+
+
+def test_scenes_repeat():
+    def run():
+        mock = MockDevice(scene="i2c-sensor")
+        with mock.open() as pw:
+            mock.advance(3.5)
+            reading = pw.meter.read()
+            totals = pw.meter.totals()
+            return (reading.voltage, reading.current, totals.charge, totals.energy, totals.peak_current)
+
+    assert run() == run()
