@@ -1349,7 +1349,7 @@ dependencies = [
 
 [[package]]
 name = "portwright_board"
-version = "0.21.0"
+version = "0.23.0"
 dependencies = [
  "defmt 1.2.0",
  "portwright_api",
@@ -1361,7 +1361,7 @@ dependencies = [
 
 [[package]]
 name = "portwright_dap"
-version = "0.21.0"
+version = "0.23.0"
 
 [[package]]
 name = "proc-bitfield"
