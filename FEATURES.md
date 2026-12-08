@@ -933,6 +933,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `PORTWRIGHT_MOCK` and `portwright_bench` (CLI-57); Python through `MockDevice(scene=...)`, `MockDevice.scenes()` and
   `advance(seconds)` (`portwright-py/tests/test_mock.py`). The UART log and the sensor have no `pw` command yet
   (CLI-20, CLI-12) and no Python level; only portwright-core reads them. Mock only, no board needed.
+- 🐛 **CORE-18 First connect fetches API snapshots**: `Dongle::open` on USB uses WireWeaver's global resolver, which
+  fetches snapshots missing from `~/.wire_weaver` over the network. In a fresh home the first `pw` command took 11 s
+  on the mock before in-process connections moved to the embedded sets; a USB dongle still goes through the fetch.
+  `WW_OFFLINE=1` skips it. Fix: resolve the API from the embedded sets first and fetch only what they lack.
 - 💡 **CORE-8 Dongle lock**: a host-side lock per dongle serial (a lock file / advisory lock taken by portwright-core),
   so two CI jobs don't drive the same dongle (exclusive functions are API-33's leases once
   CORE-12 lets several processes share it); `pw device lock --wait`, held for a command or a
