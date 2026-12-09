@@ -1,6 +1,6 @@
 ## `portwright adc`
 
-```text
+```help
 Read the analog channels by name: VBUS, current, supply, temperature, header
 pins
 
@@ -50,7 +50,7 @@ Options:
 
 ### `portwright adc read`
 
-```text
+```help
 Read analog channels: value with unit and the converter's raw code
 
 Without a channel, every channel except sbu1 and sbu2. A channel is a name
@@ -107,7 +107,7 @@ Examples:
 
 ### `portwright adc list`
 
-```text
+```help
 List the channels with their units and converter resolution
 
 Usage: portwright adc list [OPTIONS]
