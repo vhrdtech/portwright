@@ -228,18 +228,25 @@ Options:
           Plug: drive SBU while the device has no VBUS from the dongle (it has
           its own supply)
 
-  -v, --verbosity...
-          Increase diagnostic detail on stderr (repeatable)
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
 
       --link <PATH>
           Also make the pty reachable at this path (a symbolic link, removed at
           the end)
 
-  -q, --quiet
-          Suppress non-essential stderr output
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
 
       --for <DURATION>
           End after this long
+
+  -q, --quiet
+          Suppress non-essential stderr output
 
   -h, --help
           Print help (see a summary with '-h')
