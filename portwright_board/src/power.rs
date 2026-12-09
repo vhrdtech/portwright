@@ -21,6 +21,15 @@ pub const FAULT_SAMPLES: u8 = 2;
 /// Longest `vbus_cycle` off time, ms: a longer one is an `InvalidArgument` (most likely a unit mistake).
 pub const MAX_CYCLE_OFF_MS: u32 = 60_000;
 
+/// Shortest `vbus_pulse` off time, us: the interrupt latency of the edges is a few microseconds.
+pub const PULSE_OFF_US_MIN: u32 = 10;
+
+/// Longest `vbus_pulse` off time, us: a longer dropout is a `vbus_cycle`.
+pub const PULSE_OFF_US_MAX: u32 = 1_000_000;
+
+/// Longest `after` of `vbus_cycle` and `vbus_pulse`, us.
+pub const AFTER_US_MAX: u32 = 60_000_000;
+
 /// One measurement the guard checks: the worst values of one ADC update.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sample {
@@ -112,8 +121,51 @@ pub enum CycleError {
     WrongState,
     /// Another cycle is running.
     Busy,
-    /// The off time isn't a non-negative time up to [`MAX_CYCLE_OFF_MS`].
+    /// The off time is out of its range.
     Invalid,
+    /// `after` is out of its range, 0 to [`AFTER_US_MAX`].
+    InvalidAfter,
+}
+
+/// When the edges of a timed cycle (`vbus_cycle`, `vbus_pulse`) come: off `after_us` from the call, on again
+/// `off_us` later. Both together stay far below the 32-bit microsecond timer's wrap (71 min).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Timed {
+    pub after_us: u32,
+    pub off_us: u32,
+}
+
+impl Timed {
+    /// The edges of `vbus_cycle`: an off time up to [`MAX_CYCLE_OFF_MS`] at millisecond resolution, `after` up to
+    /// [`AFTER_US_MAX`].
+    pub fn cycle(off: &Second, after: Option<&Second>) -> Result<Self, CycleError> {
+        Ok(Timed {
+            after_us: after_us(after)?,
+            off_us: cycle_off_ms(off)? * 1000,
+        })
+    }
+
+    /// The edges of `vbus_pulse`: an off time from [`PULSE_OFF_US_MIN`] to [`PULSE_OFF_US_MAX`], `after` up to
+    /// [`AFTER_US_MAX`].
+    pub fn pulse(off: &Second, after: Option<&Second>) -> Result<Self, CycleError> {
+        let off_us = micro(off.prefix, &off.value)
+            .filter(|us| (PULSE_OFF_US_MIN..=PULSE_OFF_US_MAX).contains(us))
+            .ok_or(CycleError::Invalid)?;
+        Ok(Timed {
+            after_us: after_us(after)?,
+            off_us,
+        })
+    }
+}
+
+/// The delay of a timed cycle's off edge: none, or a non-negative time up to [`AFTER_US_MAX`].
+fn after_us(after: Option<&Second>) -> Result<u32, CycleError> {
+    match after {
+        None => Ok(0),
+        Some(a) => micro(a.prefix, &a.value)
+            .filter(|us| *us <= AFTER_US_MAX)
+            .ok_or(CycleError::InvalidAfter),
+    }
 }
 
 /// One VBUS switch: mode, state, guard.
@@ -220,6 +272,14 @@ impl Switch {
     /// ms and a token for `cycle_end`.
     pub fn cycle_start(&mut self, off: &Second) -> Result<(u32, u32), CycleError> {
         let off_ms = cycle_off_ms(off)?;
+        let token = self.cycle_arm()?;
+        self.cycle_off(token);
+        Ok((off_ms, token))
+    }
+
+    /// Arms a timed cycle: the switch counts as cycling from now on (another cycle is `Busy`, a mode write ends it)
+    /// and stays as it is until [`Switch::cycle_off`]. Returns the token for `cycle_off` and `cycle_end`.
+    pub fn cycle_arm(&mut self) -> Result<u32, CycleError> {
         if self.cycling {
             return Err(CycleError::Busy);
         }
@@ -227,9 +287,18 @@ impl Switch {
             return Err(CycleError::WrongState);
         }
         self.cycling = true;
+        Ok(self.generation)
+    }
+
+    /// The off edge of the cycle armed with `token`: off, also from a trip or a fault, which the end of the cycle
+    /// then re-arms. `false` when a mode write ended the cycle meanwhile; nothing changes then.
+    pub fn cycle_off(&mut self, token: u32) -> bool {
+        if token != self.generation || !self.cycling {
+            return false;
+        }
         self.state = VbusState::Off;
         self.fault_samples = 0;
-        Ok((off_ms, self.generation))
+        true
     }
 
     /// Ends the cycle started with `token`: back to the mode, through the guard as a mode write is. When the mode
@@ -376,6 +445,32 @@ pub fn milli(prefix: Prefix, value: &NumericValue) -> Option<i32> {
         Prefix::Micro => Some(v / 1000),
         _ => None,
     }
+}
+
+/// `value` x 10^prefix in microseconds, integer maths only; `None` for a negative value, a number type or prefix it
+/// doesn't read, or when it doesn't fit in `u32` (71 min).
+pub fn micro(prefix: Prefix, value: &NumericValue) -> Option<u32> {
+    let v: u32 = match *value {
+        NumericValue::U8(v) => v.into(),
+        NumericValue::U16(v) => v.into(),
+        NumericValue::U32(v) => v,
+        NumericValue::I32(v) => u32::try_from(v).ok()?,
+        #[allow(unreachable_patterns)] // more number types on the host
+        _ => return None,
+    };
+    match prefix {
+        Prefix::Unit => v.checked_mul(1_000_000),
+        Prefix::Deci => v.checked_mul(100_000),
+        Prefix::Centi => v.checked_mul(10_000),
+        Prefix::Milli => v.checked_mul(1000),
+        Prefix::Micro => Some(v),
+        _ => None,
+    }
+}
+
+/// `us` as a [`Second`] in microseconds, for answers.
+pub fn second_us(us: u32) -> Second {
+    Second::new(Prefix::Micro, NumericValue::U32(us))
 }
 
 /// `mv` as a [`Volt`] in mV, for answers.
@@ -559,6 +654,103 @@ mod tests {
         assert!(!sw.on_sample(s(9000, 0), true));
         assert_eq!(sw.cycle_end(token, s(5000, 0)), Ok(VbusState::On));
         assert!(sw.enabled());
+    }
+
+    fn us(v: u32) -> Second {
+        Second::new(Prefix::Micro, NumericValue::U32(v))
+    }
+
+    #[test]
+    fn armed_cycle_stays_on_until_its_off_edge() {
+        let mut sw = Switch::new(true);
+        assert_eq!(sw.cycle_arm(), Err(CycleError::WrongState));
+        sw.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        let token = sw.cycle_arm().unwrap();
+        assert!(sw.enabled(), "armed, before the off edge");
+        assert!(sw.cycling());
+        assert_eq!(sw.cycle_arm(), Err(CycleError::Busy));
+        // the guard still watches the switch while it waits
+        assert!(sw.on_sample(s(6000, 0), false));
+        assert!(sw.cycle_off(token));
+        assert!(!sw.enabled());
+        assert_eq!(sw.cycle_end(token, s(5000, 0)), Ok(VbusState::On));
+    }
+
+    #[test]
+    fn mode_write_before_the_off_edge_cancels_it() {
+        let mut sw = Switch::new(true);
+        sw.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        let token = sw.cycle_arm().unwrap();
+        sw.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        assert!(!sw.cycle_off(token));
+        assert!(sw.enabled());
+        assert_eq!(sw.cycle_end(token, s(5000, 0)), Ok(VbusState::On));
+        assert!(!sw.cycling());
+    }
+
+    #[test]
+    fn timed_edges_checked() {
+        let ms = |v| Second::new(Prefix::Milli, NumericValue::U16(v));
+        assert_eq!(
+            Timed::cycle(&ms(500), None),
+            Ok(Timed {
+                after_us: 0,
+                off_us: 500_000
+            })
+        );
+        assert_eq!(
+            Timed::cycle(&ms(500), Some(&ms(1500))),
+            Ok(Timed {
+                after_us: 1_500_000,
+                off_us: 500_000
+            })
+        );
+        assert_eq!(
+            Timed::cycle(
+                &ms(500),
+                Some(&Second::new(Prefix::Unit, NumericValue::U8(61)))
+            ),
+            Err(CycleError::InvalidAfter)
+        );
+        assert_eq!(
+            Timed::cycle(
+                &ms(500),
+                Some(&Second::new(Prefix::Milli, NumericValue::I32(-1)))
+            ),
+            Err(CycleError::InvalidAfter)
+        );
+        assert_eq!(
+            Timed::pulse(&us(150), Some(&us(20))),
+            Ok(Timed {
+                after_us: 20,
+                off_us: 150
+            })
+        );
+        assert_eq!(
+            Timed::pulse(&us(PULSE_OFF_US_MIN - 1), None),
+            Err(CycleError::Invalid)
+        );
+        assert_eq!(
+            Timed::pulse(&Second::new(Prefix::Unit, NumericValue::U8(1)), None),
+            Ok(Timed {
+                after_us: 0,
+                off_us: PULSE_OFF_US_MAX
+            })
+        );
+        assert_eq!(
+            Timed::pulse(&us(PULSE_OFF_US_MAX + 1), None),
+            Err(CycleError::Invalid)
+        );
+    }
+
+    #[test]
+    fn micro_units() {
+        assert_eq!(micro(Prefix::Unit, &NumericValue::U8(2)), Some(2_000_000));
+        assert_eq!(micro(Prefix::Milli, &NumericValue::I32(15)), Some(15_000));
+        assert_eq!(micro(Prefix::Micro, &NumericValue::U16(100)), Some(100));
+        assert_eq!(micro(Prefix::Micro, &NumericValue::I32(-5)), None);
+        assert_eq!(micro(Prefix::Unit, &NumericValue::U32(5000)), None);
+        assert_eq!(micro(Prefix::Kilo, &NumericValue::U8(1)), None);
     }
 
     #[test]
