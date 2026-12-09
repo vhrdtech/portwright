@@ -4,14 +4,14 @@ expression: transcript
 ---
 $ pw device list
 INDEX SERIAL                   PATH API     LABEL
-0     0035002B3133510A37363436 3-2  0.8.2   
+0     0035002B3133510A37363436 3-2  0.8.3   
 $ pw device info
 path        3-2
 serial      0035002B3133510A37363436
 variant     Main
 board       Portwright B153 rev B
 firmware    portwright 0.1.1
-api         0.8.2
+api         0.8.3
 uid         0035002B3133510A37363436
 label       
 last reset  PowerOn

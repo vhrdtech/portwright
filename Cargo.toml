@@ -61,6 +61,7 @@ incremental = true
 # [patch."https://github.com/vhrdtech/ww_stdlib"]
 # ww_adc = { path = "../ww_stdlib/ww_adc" }
 # ww_board_info = { path = "../ww_stdlib/ww_board_info" }
+# ww_boot_rom = { path = "../ww_stdlib/ww_boot_rom" }
 # ww_counters = { path = "../ww_stdlib/ww_counters" }
 # ww_dfu = { path = "../ww_stdlib/ww_dfu" }
 # ww_firmware_info = { path = "../ww_stdlib/ww_firmware_info" }
