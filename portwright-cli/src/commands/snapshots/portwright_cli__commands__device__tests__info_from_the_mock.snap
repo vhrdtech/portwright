@@ -3,7 +3,7 @@ source: portwright-cli/src/commands/device.rs
 expression: "String::from_utf8(text).unwrap()"
 ---
 path        cli/device_info
-serial      
+serial
 variant     Main
 board       Portwright B153 rev A
 firmware    portwright-mock 0.2.0

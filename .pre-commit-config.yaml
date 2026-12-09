@@ -24,10 +24,15 @@ repos:
       - id: check-toml
       - id: check-yaml
       - id: end-of-file-fixer
+        # recorded device output: bytes as the device sent them (CR LF, no final newline)
+        exclude: ^docs/generated/basic/serial_console/open\.txt$
       - id: mixed-line-ending
         args: [--fix=lf]
+        exclude: ^docs/generated/basic/serial_console/open\.txt$
       - id: trailing-whitespace
         args: [--markdown-linebreak-ext=md]
+        # device output may carry spaces (a prompt); the stale test checks these files byte for byte
+        exclude: ^docs/generated/
 
   # These hooks delegate to the `just` targets/actions so the actual
   # invocations live in exactly one place: the justfile.
