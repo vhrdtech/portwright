@@ -2453,6 +2453,8 @@ pub mod api_impl {
         // as the firmware: no I2C slave mode (ww_i2c STD-35), its group answers Unimplemented; no board reworks list
         omit = ["device.board.REWORKS", "device.board.set_reworks", "i2c.slave"],
         introspect = "with_docs",
+        // as the firmware (FW-78): the bundle is kept as LZ4 blocks, the client decompresses (WireWeaver INT-16)
+        introspect_compression = "lz4",
     );
 }
 

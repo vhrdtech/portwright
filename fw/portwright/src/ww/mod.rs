@@ -241,6 +241,9 @@ mod server_impl {
                 // `adc` group is omitted the same way.
                 omit = $omit,
                 introspect = $introspect,
+                // the bundle is kept as LZ4 blocks made at build time, no decoder on the device (WireWeaver INT-16);
+                // clients tell the formats apart and decompress, the API hashes stay those of the plain bundle
+                introspect_compression = "lz4",
             );
         };
     }

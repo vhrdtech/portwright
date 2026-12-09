@@ -1408,3 +1408,22 @@ async fn pty_round_trip_through_the_header_loopback() {
     drop(port);
     dongle.close().await.unwrap();
 }
+
+/// The mock keeps its introspection data compressed, as the firmware does (FW-78, WireWeaver INT-16): a client
+/// still reads the whole tree, names and all.
+#[tokio::test]
+async fn introspection_of_a_compressed_bundle_is_read() {
+    let (_mock, dongle) = start("core/introspect_lz4").await;
+    let bundle = dongle
+        .client()
+        .cmd
+        .introspect()
+        .download()
+        .await
+        .expect("download the introspection data")
+        .expect("the mock has introspection on");
+    let text = format!("{bundle:?}");
+    for name in ["vbus_cycle", "reset_totals", "vbus_pulse"] {
+        assert!(text.contains(name), "{name} is not in the tree");
+    }
+}
