@@ -194,3 +194,5 @@ debug/
 /docs/stylesheets/vz-*.css
 /docs/javascripts/vz-*.js
 /overrides/partials/vz-stamp.html
+/overrides/partials/header.html
+/overrides/partials/nav.html
