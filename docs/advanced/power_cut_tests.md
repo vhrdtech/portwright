@@ -77,19 +77,33 @@ signature, though: firmware that hangs at the same current as its idle loop pass
 If the board prints a message when it starts, record its [serial console](../basic/serial_console.md) during the run
 as well. Then compare the number of start messages with the number of rounds.
 
-## Cutting only the USB data
+## Hotplug tests
 
-A hotplug test checks that a device and its host survive the USB connection going away and coming back. Portwright can
-cut the USB data lines of its [[plug]] while the power stays on:
+A hotplug test checks that a device and its host survive the USB connection going away and coming back. A driver that
+leaks a resource on each disconnect, or firmware that misses a bus reset, fails after some rounds. Portwright cuts the
+USB data lines of its [[plug]] while the power stays on, so the test needs no person to pull the cable.
 
-```console
---8<-- "docs/generated/advanced/power_cut_tests/usb.txt"
+The command `pw usb cycle` cuts the data lines, connects them again, and with `--wait` waits until the computer lists
+the device again, as [disconnecting USB data](../basic/usb_data.md) shows. The following script repeats it and stops at
+the first round in which the device does not come back:
+
+```bash
+--8<-- "portwright_bench/scripts/hotplug.sh"
 ```
 
-The phone keeps drawing 1.4 A while its data lines are cut, because VBUS stays on. After `pw usb connect`, the computer
-finds the device again, as if it had been plugged in. A hotplug test repeats the two commands, or `pw.usb.disconnect()`
-and `pw.usb.connect()` in Python. After each round, it checks that the device appears again, for example in the output
-of `lsusb`.
+With the board powered (`pw power on`), five rounds take a few seconds:
+
+```console
+--8<-- "docs/generated/advanced/power_cut_tests/hotplug.txt"
+```
+
+Each time counts from the moment the data lines connect. It is the time that the computer and the board need to
+enumerate. A time that grows from round to round points at a leak on one of the two sides. When the device does not
+come back within 5 s, `pw usb cycle` exits with 5, and the script exits with 1.
+
+Some faults survive a data reconnect, because the device keeps its power and with it its state. With `--with-power`,
+`pw usb cycle` turns the VBUS of the [[plug]] off as well, as a real unplug does. In Python, the same round is
+`pw.usb.cycle(off=1.0, wait_for="1209:0001")`, which returns the time in seconds.
 
 ## Try it
 

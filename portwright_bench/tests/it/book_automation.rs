@@ -58,7 +58,7 @@ fn ci_workflow_runs_the_tested_script() {
     }
 }
 
-/// The power-cut page: a power cut of the phone, then its USB data cut while its power stays on.
+/// The power-cut page: a power cut of the phone.
 #[test]
 fn book_output_power_cut_tests() {
     check_transcript(
@@ -69,16 +69,42 @@ fn book_output_power_cut_tests() {
             "pw power watch --interval 250ms --count 4",
         ],
     );
-    check_transcript(
-        "advanced/power_cut_tests/usb.txt",
-        Scene::Phone,
-        &[
-            "pw usb disconnect",
-            "pw power meter",
-            "pw usb status --format json",
-            "pw usb connect",
-        ],
-    );
+}
+
+/// The hot-plug script after `pw power on` and the board's boot: the transcript of `./hotplug.sh` with `args`, after a
+/// second bench printed the same.
+fn hotplug_transcript(args: &[&str]) -> String {
+    let (stand_in, file) = script_paths("hotplug.sh");
+    let shown = std::iter::once("./hotplug.sh")
+        .chain(args.iter().copied())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let run = || {
+        let bench = Bench::new(Scene::BootingBoard).with_pause(Duration::from_millis(200));
+        bench.run("pw power on");
+        bench.wait(Duration::from_secs(2));
+        bench.script(stand_in, &shown, &file, args)
+    };
+    let transcript = run();
+    assert_eq!(transcript, run(), "two benches print the same");
+    transcript
+}
+
+/// The hot-plug section: the board's USB device comes back after each of five cuts of its data lines.
+#[test]
+fn book_output_hotplug() {
+    let out = hotplug_transcript(&["1209:0001", "5"]);
+    assert!(out.ends_with("1209:0001 came back 5 times\n"), "{out}");
+    assert_eq!(out.matches("listed again after").count(), 5, "{out}");
+    book_outputs::check("advanced/power_cut_tests/hotplug.txt", &out);
+}
+
+/// The hot-plug script stops at the first round whose device does not come back, with exit code 1.
+#[test]
+fn hotplug_script_fails_when_the_device_does_not_come_back() {
+    let out = hotplug_transcript(&["1209:0002", "3"]);
+    assert!(out.contains("round 1: 1209:0002 did not come back within 5 s"), "{out}");
+    assert!(out.ends_with("[exit 1]\n"), "{out}");
 }
 
 /// The energy page: the totals around one start-up of the board.
