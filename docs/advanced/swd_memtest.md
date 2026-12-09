@@ -1,5 +1,6 @@
 ---
 level: advanced
+icon: lucide/memory-stick
 ---
 
 # Testing the debug link

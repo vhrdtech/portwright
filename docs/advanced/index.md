@@ -1,5 +1,6 @@
 ---
 level: advanced
+icon: lucide/graduation-cap
 ---
 
 # Advanced

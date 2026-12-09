@@ -1,5 +1,6 @@
 ---
 level: basic
+icon: lucide/usb
 ---
 
 # Disconnecting USB data

@@ -1,5 +1,6 @@
 ---
 level: basic
+icon: lucide/file-code
 ---
 
 # First steps in Python

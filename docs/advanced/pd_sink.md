@@ -1,5 +1,6 @@
 ---
 level: advanced
+icon: lucide/battery-plus
 ---
 
 # Portwright as a power sink

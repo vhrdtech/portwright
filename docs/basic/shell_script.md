@@ -1,5 +1,6 @@
 ---
 level: basic
+icon: lucide/square-terminal
 ---
 
 # A shell script

@@ -14,7 +14,6 @@ edit_uri = "edit/main/docs/"
 # The reading ramp: Introduction, Basic, Advanced and Nomicon, each part one reading level, so next never steps down
 # (docs/intro/levels.md); then the Reference and Labs shelves, whose pages keep their own level. `vz check`
 # (`just book-check`, book_checks.toml) fails a nav that steps down, a page without a level and a page listed twice.
-# "Earlier pages" holds the pages of the old book until the chapters that replace them are written.
 nav = [
     { "Introduction" = [
             "index.md",
@@ -122,18 +121,6 @@ nav = [
             "glossary.md",
             { "Features and roadmap" = "https://github.com/vhrdtech/portwright/blob/main/FEATURES.md" },
             { "Changelog" = "https://github.com/vhrdtech/portwright/blob/main/CHANGELOG.md" },
-            { "Earlier pages" = [
-                    "about/index.md",
-                    "user/installation.md",
-                    "user/usage.md",
-                    "user/power.md",
-                    "user/scripting.md",
-                    "user/python.md",
-                    "user/firmware-update.md",
-                    "user/debug.md",
-                    "development/index.md"
-                ]
-            }
         ]
     },
     { "Labs" = [

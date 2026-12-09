@@ -1,5 +1,6 @@
 ---
 level: advanced
+icon: lucide/package
 ---
 
 # The Rust library

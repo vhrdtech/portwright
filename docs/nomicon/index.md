@@ -1,5 +1,6 @@
 ---
 level: nomicon
+icon: lucide/scroll-text
 ---
 
 # Nomicon

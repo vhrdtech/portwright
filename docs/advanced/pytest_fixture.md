@@ -1,5 +1,6 @@
 ---
 level: advanced
+icon: lucide/flask-conical
 ---
 
 # A pytest fixture

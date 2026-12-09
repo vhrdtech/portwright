@@ -1,5 +1,6 @@
 ---
 level: nomicon
+icon: lucide/puzzle
 ---
 
 # Your own API method

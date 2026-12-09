@@ -1,5 +1,6 @@
 ---
 level: advanced
+icon: lucide/battery-charging
 ---
 
 # Energy per operation

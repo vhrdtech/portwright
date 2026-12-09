@@ -10,6 +10,11 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - Book transcripts come from tests against mock scenes; `just book-outputs` rewrites them, a stale one fails `just test` (PKG-11).
 - The Reference has a page per `pw` command with every option, generated from the clap tree by a test (PKG-12).
+- Every page of Basic, Advanced, the Nomicon, the glossary and the labs carries a lucide icon.
+
+### Removed
+
+- The "Earlier pages" shelf and its pages `user/`, `about/`, `development/`; their text stays in git history.
 
 ## [0.24.0] - 2026-12-09
 

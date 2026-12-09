@@ -1,5 +1,6 @@
 ---
 level: advanced
+icon: lucide/bug-play
 ---
 
 # SWD over USB-C

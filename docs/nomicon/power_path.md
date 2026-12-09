@@ -1,5 +1,6 @@
 ---
 level: nomicon
+icon: lucide/route
 ---
 
 # The power path

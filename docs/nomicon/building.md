@@ -1,5 +1,6 @@
 ---
 level: nomicon
+icon: lucide/hammer
 ---
 
 # Building from source

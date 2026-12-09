@@ -1,5 +1,6 @@
 ---
 level: basic
+icon: lucide/cable
 ---
 
 # I2C on the plug

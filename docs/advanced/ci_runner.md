@@ -1,5 +1,6 @@
 ---
 level: advanced
+icon: lucide/server-cog
 ---
 
 # A continuous integration runner
