@@ -586,6 +586,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   when the receptacle VBUS goes above the limit (API-11); `Auto` is refused, its current isn't measured (the shunt is
   on the plug path only). Tested 15 Oct 2026 on B153A at 5.2 V (cut on a later rise above a lowered limit, PD1 seen
   high); not with a PD charger above 5.5 V, so 🧪. The receptacle voltage with the state is the meter's (API-12). ^revB
+- 💡 **FW-77 Header VBUS_SW off on a PD contract change**: the datasheet promises that the firmware turns VBUS_SW off
+  when the receptacle's PD contract changes, so a renegotiation within an `--allow-voltage` limit still cuts it. Not
+  built: today only the voltage limit cuts it (FW-14). `docs/basic/header_power.md` doesn't promise it yet.
 - ✅ **API-1 WireWeaver over USB**: `PortwrightApi` served by `fw/portwright/src/ww/` (USB FS, VID:PID `c0de:cafe`, API
   id in a string descriptor for `ww list`). Fixed endpoint registers: EP1 OUT / EP2 IN WireWeaver (double-buffered),
   EP3 CMSIS-DAP (API-8). Tested 15 Oct 2026 on B153A with `ww list` / `ww introspect`.
@@ -1271,8 +1274,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   Introduction, Basic, Advanced, Nomicon, then Reference and Labs shelves; `just build-docs` is strict, `vz check` is
   part of `just test`, published by `.github/workflows/docs.yml`. Written: the Introduction (`docs/index.md`,
   `docs/intro/`: board tour, first hour with a phone, limits and safety, how to read the book), with figures in
-  `docs/figures/` and transcripts from `book_output_index`, `book_output_first_hour` and `book_output_limits`. The
-  other chapters are one-line stubs. Design notes are in `design/`.
+  `docs/figures/` and transcripts from `book_output_index`, `book_output_first_hour` and `book_output_limits`. Basic,
+  power and USB data: switching power, measuring current, header power and the relay, disconnecting USB data, the hub
+  (`docs/basic/`, transcripts from `portwright_bench/tests/it/basic_power.rs`). The other chapters are one-line stubs. Design notes are in `design/`.
 - ✅ **PKG-2 CI and hooks**: `just verify` in GitHub Actions, prek pre-commit / pre-push hooks.
 - 🧪 **PKG-3 Packages**: `.deb` / `.rpm` first, then Homebrew and Chocolatey; man pages, completions and the udev rule
   installed by the package (`design/packaging/`, `docs/reference/installation.md`). `just package` builds both:

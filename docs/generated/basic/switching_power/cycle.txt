@@ -1,0 +1,4 @@
+$ pw power cycle --off 2s
+plug vbus: on
+$ pw power meter
+5.075 V   51.7 mA   262.3 mW

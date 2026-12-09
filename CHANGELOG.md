@@ -15,6 +15,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Every page of Basic, Advanced, the Nomicon, the glossary and the labs carries a lucide icon.
 - Reference pages: Python API (generated from the package), exit codes (generated), LED and button, pinout and specifications, installation (PKG-13).
 - Every reference page has an icon (PKG-13).
+- Book, Basic: switching power, measuring current, header power and relay, disconnecting USB data, the USB hub (PKG-1).
 
 ### Fixed
 
