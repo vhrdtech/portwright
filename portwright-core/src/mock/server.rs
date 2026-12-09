@@ -11,6 +11,11 @@ use ww_firmware_info::{BuildProfile, FirmwareSummary, Version};
 use super::{MockSettings, MockState, PlugUart, check_mode, check_window, denied, max_voltage};
 use portwright_board::pins::{Change, Denied, HUB_REG_STATUS_COMMAND, Holder, check_reg_read};
 
+/// `plug.vbus_mode` and `vbus_cycle` while the PD source runs, as the firmware answers them.
+const PD_HOLDS_VBUS: CommonError<'static> = CommonError::Refused {
+    reason: MaxLen::new_unchecked("the PD source drives plug VBUS (plug.pd)"),
+};
+
 /// Bytes the mock's `uart[1].tx` accepts ahead, as the firmware's
 const UART_TX_BUF: u32 = 2048;
 /// Bytes the mock's `uart[0].tx` accepts ahead, as the firmware's (`fw/portwright/src/sbu_uart.rs`)
@@ -35,6 +40,8 @@ pub struct MockServer {
     pub uart_tx_credit: [ww_stream::sink::SinkCredit; 2],
     /// `uart[1].rx`
     pub uart_rx: ww_stream::tx::Counted,
+    /// The root `pd_log`
+    pub pd_log: ww_stream::tx::Counted,
     /// `uart[0].rx`
     pub plug_rx: ww_stream::tx::Counted,
     /// `uart[0].monitor`
@@ -77,6 +84,7 @@ impl MockServer {
                 ),
             ],
             uart_rx: ww_stream::tx::Counted::new(),
+            pd_log: ww_stream::tx::Counted::new(),
             plug_rx: ww_stream::tx::Counted::new(),
             plug_monitor: ww_stream::tx::Counted::new(),
             stream_sessions: 0,
@@ -115,14 +123,27 @@ impl MockServer {
     /// One tick of the mock's loop while a host observes something: the clock and the scene move on by 1 ms.
     /// Answers the clock.
     pub fn tick(&mut self) -> u64 {
-        self.clock_us += 1_000;
+        self.tick_by(1_000)
+    }
+
+    /// A tick of `step_us`.
+    pub fn tick_by(&mut self, step_us: u64) -> u64 {
+        self.clock_us += step_us;
         if self.state.scene.is_some() {
             let plug_vbus = self.state.plug_vbus;
-            self.state.scene_advance(1_000);
+            let plug_vbus_mode = self.state.plug_vbus_mode.clone();
+            let pd_phase = self.state.pd_phase();
+            self.state.scene_advance(step_us);
             self.mark_changed_meter_reading();
             self.mark_changed_meter_totals();
             if self.state.plug_vbus != plug_vbus {
                 self.mark_changed_plug_vbus();
+            }
+            if self.state.plug_vbus_mode != plug_vbus_mode {
+                self.mark_changed_plug_vbus_mode();
+            }
+            if self.state.pd_phase() != pd_phase {
+                self.mark_changed_plug_pd_state();
             }
         }
         self.clock_us
@@ -820,6 +841,9 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::VbusMode,
     ) -> SetResult<wire_weaver::CommonError<'_>> {
+        if self.state.pd_holds_vbus() {
+            return SetError(PD_HOLDS_VBUS);
+        }
         if let Err(e) = check_mode(&value) {
             return SetError(e);
         }
@@ -978,14 +1002,21 @@ impl MockServer {
         Value(self.state.cc)
     }
 
-    // ---- portwright_api::PlugPd at plug.pd (API-30): the setting and its state, no sink attaches ----
+    // ---- portwright_api::PlugPd at plug.pd (API-30): the source, and the phone scene's sink (pd_sink) ----
 
     async fn set_plug_pd_source(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::PdSource,
     ) -> SetResult<wire_weaver::CommonError<'_>> {
-        self.state.pd_source = value;
+        if let Err(e) = self.state.pd_set(value) {
+            return SetError(e);
+        }
+        self.mark_changed_plug_pd_source();
+        self.mark_changed_plug_pd_state();
+        self.mark_changed_plug_vbus_mode();
+        self.mark_changed_plug_vbus();
+        self.mark_changed_meter_reading();
         Set
     }
 
@@ -1000,22 +1031,20 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<portwright_api::PdState, CommonError<'_>> {
-        Value(match self.state.pd_source {
-            portwright_api::PdSource::Off => portwright_api::PdState::Off,
-            _ => portwright_api::PdState::Unattached,
-        })
+        Value(self.state.pd_phase().to_api())
     }
 
-    // ---- pd_log at the root (FW-58): no PD traffic on the mock ----
+    // ---- pd_log at the root (FW-58): the phone scene's negotiation on the plug ----
 
     async fn pd_log(&mut self, _cx: &mut Context<'_, impl EventOut>) -> RpcResult<()> {
-        RpcResult::Unimplemented
+        self.pd_open();
+        RpcResult::Ready(())
     }
 
     async fn close_pd_log(&mut self, _cx: &mut Context<'_, impl EventOut>) {}
 
     async fn stream_pd_log(&mut self) -> &mut ww_stream::tx::Counted {
-        &mut self.unopened
+        &mut self.pd_log
     }
 
     // ---- portwright_api::Header at header ----
@@ -2582,6 +2611,9 @@ impl MockServer {
         t: portwright_board::power::Timed,
         release_sbu: bool,
     ) -> Result<(), wire_weaver::Error<'static, portwright_api::PowerError>> {
+        if self.state.pd_holds_vbus() {
+            return Err(wire_weaver::Error::Common(PD_HOLDS_VBUS));
+        }
         if matches!(self.state.plug_vbus_mode, VbusMode::ForceOff) {
             return Err(cycle_refused(
                 portwright_board::power::CycleError::WrongState,

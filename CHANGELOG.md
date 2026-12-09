@@ -8,11 +8,20 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
+- CLI: `pw uart pty [--link PATH]` bridges a UART to a pseudo-terminal for picocom or pyserial; Unix only (CLI-63).
+- Core: `console::pty` and `console::TextLines`; mock round trip test through the header loopback (CLI-63, CLI-20).
+- CLI: `pw uart open --format jsonl` prints one `{"dir","text"}` record per received line (CLI-20).
+- Book page The serial console: SBU, `uart open`, jsonl, `uart pty`, `sbu release`, transcripts from bench tests (CLI-20).
+- The mock phone scene is a PD sink: `pw pd status` and `pw pd log` show a negotiation (CORE-17).
+- Mock scenes can put the computer's VBUS above 5 V, so over-voltage trips show (CORE-17).
+- Book Advanced pages on USB PD: Portwright as a power source with a negotiation figure, trip limits and higher voltages (PKG-1).
+- Book Advanced pages on Python in full and the Rust library, with tested trip-finder examples in both (PKG-1).
 - `portwright_api` 0.10.0, wire line w3.0: root `pd_log` stream of both ports; old hosts refuse this firmware (FW-58).
 - PD log records name their port, debug SOPs and received Cable Resets (FW-58).
 
 ### Changed
 
+- CLI: `pw uart open --format json` is refused with exit code 1 (a console has no end); `text` and `jsonl` work (CLI-20).
 - `pw pd log` reads the root `pd_log`; records are labelled `portwright.plug` or `portwright.host` (FW-58, CLI-55).
 - Firmware PD source runs on its own UCPD driver; SOP' and SOP'' messages are logged, never answered (FW-58).
 - `plug.pd.source` is refused while the receptacle VBUS cannot carry the offer (FW-58).
@@ -26,6 +35,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
+- GitHub Action `vhrdtech/portwright/action`: installs `pw`, holds the dongle's lock for a command, uploads the recording (PKG-7).
+- The book's CI runner page and `hil.yml` use the action; tested with the mock, not on a self-hosted runner (PKG-7).
 - `pw device lock -- CMD` holds a dongle for a job; `--lock-wait DURATION` makes other `pw` calls wait instead of failing (CORE-8).
 - Exit code 6 `locked`, Python `portwright.Locked`: another job holds the dongle, the message names the holder (CORE-8).
 - Python `portwright.lock()` context manager and `open(lock_wait=...)`; no API change (CORE-8).

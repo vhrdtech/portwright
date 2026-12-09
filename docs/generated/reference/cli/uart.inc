@@ -9,6 +9,8 @@ Usage: portwright uart [OPTIONS] <COMMAND>
 Commands:
   open       A terminal on a UART: stdin goes out on TX, what arrives on RX goes
              to stdout
+  pty        A pseudo-terminal bridged to a UART, for tools that want a tty
+             (picocom, pyserial, minicom)
   monitor    Listen on both plug SBU lines without driving either, each text
              line tagged A (SBU1) or B (SBU2)
   break      Hold TX low for a while (a break), after what was sent before it;
@@ -156,6 +158,95 @@ Options:
           - crlf: `\r\n`
 
           [default: lf]
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+### `portwright uart pty`
+
+```help
+A pseudo-terminal bridged to a UART, for tools that want a tty (picocom,
+pyserial, minicom)
+
+Prints the path of the pty (`/dev/pts/N`) and runs until Ctrl-C or `--for`: what
+a program writes there goes out on TX, what arrives on RX can be read there. The
+pty is raw; the line is set here with `--baud` and `--framing`, not by the
+program. With `--format jsonl` the first record names the pty. Unix only.
+
+Examples: `pw uart pty --link /tmp/dut`, then `picocom /tmp/dut`; `pw uart pty
+--port header --baud 921600`.
+
+Usage: portwright uart pty [OPTIONS]
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index, USB path or label)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+      --port <PORT>
+          Which UART
+
+          Possible values:
+          - header: Header J101: IO7 (pin 1) TX, IO8 (pin 2) RX
+          - plug:   The plug SBU lines (SBU1 / SBU2, TX and RX follow the cable
+            orientation)
+
+          [default: plug]
+
+      --baud <BAUD>
+          Baud rate; the plug UART takes `settings.uart_plug` when omitted, the
+          header 115200
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+      --framing <FRAMING>
+          Data bits, parity, stop bits, e.g. `8N1` or `7E2`; the plug UART takes
+          `settings.uart_plug` when omitted
+
+      --allow-back-feed
+          Plug: drive SBU while the device has no VBUS from the dongle (it has
+          its own supply)
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
+      --link <PATH>
+          Also make the pty reachable at this path (a symbolic link, removed at
+          the end)
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+      --for <DURATION>
+          End after this long
+
+  -q, --quiet
+          Suppress non-essential stderr output
 
   -h, --help
           Print help (see a summary with '-h')

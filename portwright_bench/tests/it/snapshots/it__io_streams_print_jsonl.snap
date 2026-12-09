@@ -1,0 +1,7 @@
+---
+source: portwright_bench/tests/it/main.rs
+expression: version.stdout
+---
+{"dir":"rx","text":"version"}
+{"dir":"rx","text":"demo-board firmware 2.4.1"}
+{"dir":"rx","text":"> "}

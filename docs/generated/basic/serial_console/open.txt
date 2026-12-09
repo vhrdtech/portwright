@@ -1,0 +1,4 @@
+$ echo version | pw uart open --until '> '
+version
+demo-board firmware 2.4.1
+> 

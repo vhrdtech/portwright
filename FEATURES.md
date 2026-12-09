@@ -870,7 +870,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   cannot read plug VBUS, so vSafe0V is waited for, FW-35). `sender_response` stretches usbpd's 30 ms timers
   (SenderResponseTimer and tPSHardReset) as a logged, out-of-spec test knob for a slow sink. Host: `portwright pd source
   on|off`, `pd status` and `pd log [--follow] [-o FILE] [--restart] [--for S]` as `pd_log` JSON lines, decode and the
-  sender-response override noted on start (CLI-55); the mock models the setting and the state, no sink.
+  sender-response override noted on start (CLI-55); in the mock the phone scene is a PD sink with the Pixel's timings
+  below, other scenes have none (CORE-17).
   Tested on B153A (2 Nov 2026, a dev PC, firmware a388fa4) with the ZY12PDN's FUSB302B as the sink, no load on its
   output: Rd reads as `Low` on CC1; a hand-driven sink over rePort 027's I2C (F030 in reset) got a contract at the
   spec's timers, Request 7-9 ms after the GoodCRC of Source_Capabilities, Accept 1.3 ms and PS_RDY 2.5 ms after the
@@ -986,7 +987,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   on every run. `portwright-core/tests/mock.rs` drives each scene over the wire. `pw` reaches a scene through
   `PORTWRIGHT_MOCK` and `portwright_bench` (CLI-57); Python through `MockDevice(scene=...)`, `MockDevice.scenes()` and
   `advance(seconds)` (`portwright-py/tests/test_mock.py`). The sensor has no `pw` command yet (CLI-12); the UART log
-  and shell have no Python level yet (`portwright_core::console` reads them). Mock only, no board needed.
+  and shell have no Python level yet (`portwright_core::console` reads them). The phone is a PD sink
+  (`portwright-core/src/mock/pd_sink.rs`): with the PD source on (API-30) it attaches, requests the offer up to 3 A
+  with the timings measured on a Pixel, and draws no more than its contract; `pw pd status` and `pw pd log` show it.
+  `MockDevice::set_host_vbus` (and `Bench::set_host_vbus`) puts the computer's VBUS at another voltage, so the guard's
+  over-voltage trip and `--allow-voltage` can be shown. Mock only, no board needed.
 - 🐛 **CORE-18 First connect fetches API snapshots**: `Dongle::open` on USB uses WireWeaver's global resolver, which
   fetches snapshots missing from `~/.wire_weaver` over the network. In a fresh home the first `pw` command took 11 s
   on the mock before in-process connections moved to the embedded sets; a USB dongle still goes through the fetch.
@@ -997,6 +1002,16 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (`Tripped(OverCurrent)` and the others), loses power and stays off until the next mode write; observers of
   `plug.vbus` get the change. `pw power on --trip 1A` on the phone scene shows a real trip for the book. Unit tests
   in `scene.rs`; mock only, no board needed.
+- 🐛 **CORE-21 Calls to the in-process mock time out under load**: a call on a `MockDevice` dongle has the client's
+  real-time request timeout, though the mock runs in the same process. When the test machine is starved (two full
+  test suites at once), `book_output_rust_trip_finder` failed with `find_trip: timed out: PowerMeter::reset_totals:
+  Timeout` after 36 s; alone it passes. Fix: give in-process connections a timeout that real time cannot reach, so
+  only the scene clock decides an outcome.
+- 🐛 **CORE-20 Mock scene clock runs on after a watch**: the scene clock ticks while a host observes the meter, and it
+  keeps ticking in real time until the host's unsubscribe arrives. A second `meter.watch()` after a first one, in
+  Python or Rust, therefore starts at a scene time that depends on host load: its readings differ from run to run
+  (`booting-board`, `power.on` then two watches). Single-watch transcripts are unaffected. Fix: stop the clock at the
+  last reading a host consumed, or tick only on the host's demand.
 - 🧪 **CORE-8 Dongle lock** (`portwright-core/src/lock.rs`): an advisory file lock per dongle serial in the system's
   temporary folder (`PORTWRIGHT_LOCK_DIR`), shared by all users of the PC, so two CI jobs don't drive the same dongle.
   A job takes it exclusively: `pw device lock -- CMD` (`portwright-cli/src/commands/device/lock.rs`) or Python
@@ -1150,7 +1165,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   API-14): `sbu status / release / orientation`; `uart open [--port plug|header] [--baud] [--framing] [--until]
   [--linger] [--eol] [--allow-back-feed]` is a terminal that also works in pipes (`echo help | pw uart open`), the plug
   line from `settings.uart_plug` with the back-feed guard; `uart monitor` prints both SBU lines tagged A / B (jsonl
-  with the dongle's time); `uart break [--for 250ms]`; `uart configure BAUD [8N1]`. `uart pty` is CLI-63. Mock-tested
+  with the dongle's time); `uart break [--for 250ms]`; `uart configure BAUD [8N1]`. `uart pty` is CLI-63. `uart open --format jsonl` prints one record per received line, `--format json` is refused (bench `io_streams_print_jsonl`); the book page is `docs/basic/serial_console.md`. Mock-tested
   (`portwright_bench` `booting_board_console`, `sbu::tests`, `uart::tests`). ^revB On B153A check with a board on
   the plug: `echo version | pw uart open --until '> '` in both cable orientations; Ctrl-C ends an interactive
   session and the terminal stays usable; a 1 MB pipe at 1 Mbaud through a SBU1-SBU2 jumper comes back whole;
@@ -1333,8 +1348,13 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   A Tokio 1.x context was found, but it is being shutdown.`; the exit code stays 0 and the dongle updated. Likely a
   runtime dropped while a timer is pending after the download. Also seen once: `pw fw version` right after in a
   network-less namespace exited 5 `timed out: FirmwareInfo::FIRMWARE`, 3 repeats were fine.
-- 📋 **CLI-63 `pw uart pty`**: the plug or header UART as a local pseudo-terminal for tools that want a tty
-  (picocom, pyserial), from CLI-20's console bridge (`portwright_core::console`).
+- 🧪 **CLI-63 `pw uart pty`** (`portwright-cli/src/commands/uart.rs`, `portwright-core/src/console/pty.rs`): the plug
+  or header UART as a raw pseudo-terminal for tools that want a tty (picocom, pyserial); prints the path (or the
+  `--link` symlink), runs until Ctrl-C or `--for`, counts bytes dropped while nothing reads the pty. Unix only.
+  Mock-tested (`pty_round_trip_through_the_header_loopback`, bench `uart_pty_names_its_path`). ^revB On B153A check:
+  `pw uart pty --link /tmp/dut` and `picocom /tmp/dut` against a board's shell on the plug, both orientations; a
+  1 MB file written to the pty through a SBU1-SBU2 jumper comes back whole; closing and reopening picocom keeps
+  the pty.
 - 🧪 **CLI-60 `fw update` from the latest release** (`portwright-core/src/release.rs`,
   `portwright-cli/src/commands/fw.rs`): `fw update` without ELF asks GitHub for the latest release of
   `vhrdtech/portwright`, downloads `portwright-fw-X.Y.Z.elf` and its `.sha256` (PKG-14), and writes nothing unless
@@ -1382,8 +1402,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (`portwright-py/examples/first_steps.py`). Advanced, automation: `docs/advanced/ci_runner.md`, `pytest_fixture.md`,
   `power_cut_tests.md` and `energy_per_operation.md`, with transcripts from `portwright_bench/tests/it/book_automation.rs`
   (`portwright_bench/scripts/hil.sh`, `hil.yml` and `hotplug.sh`) and `portwright-py/tests/test_book_adv_automation.py`
-  (`portwright-py/examples/hil/`, `power_cuts.py`, `energy_per_boot.py`). The other chapters are one-line stubs.
-  Design notes are in `design/`.
+  (`portwright-py/examples/hil/`, `power_cuts.py`, `energy_per_boot.py`). Advanced, USB PD: `docs/advanced/pd_source.md`
+  and `pd_limits.md`, with transcripts from `portwright_bench/tests/it/book_advanced.rs` on the mock phone's PD sink
+  and the booting board. Advanced, libraries: `docs/advanced/python_in_full.md` (examples
+  `portwright-py/examples/trip_finder.py` and `errors.py`, outputs from `portwright-py/tests/test_book_advanced_python.py`)
+  and `rust_library.md` (example `portwright-core/examples/trip_finder.rs`, run on the mock by
+  `book_output_rust_trip_finder`). The other chapters are one-line stubs. Design notes are in `design/`.
 - ✅ **PKG-2 CI and hooks**: `just verify` in GitHub Actions, prek pre-commit / pre-push hooks.
 - 🧪 **PKG-3 Packages**: `.deb` / `.rpm` first, then Homebrew and Chocolatey; man pages, completions and the udev rule
   installed by the package (`design/packaging/`, `docs/reference/installation.md`). `just package` builds both:
@@ -1411,8 +1435,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 💡 **PKG-6 SBU breakout**: a small USB-C receptacle board with SBU1, SBU2, CC, VBUS, GND (and D+/D-) on 2.54 mm
   pins and labels, for wiring Portwright's SBU functions (UART, I2C, SWD, GPIO) to a board without Portwright's SBU
   convention; sold with it or as an accessory. Labs `serial-console`, `i2c-on-the-plug`.
-- 💡 **PKG-7 GitHub Action** (`vhrdtech/portwright-action`): installs `pw` on a self-hosted runner, takes the dongle's
-  lock (CORE-8) for the job, uploads the console and power numbers as artifacts. Lab `ci-runner`.
+- 🧪 **PKG-7 GitHub Action** (`action/action.yml`, used as `vhrdtech/portwright/action@REF`, in this repository): a
+  composite action that installs `pw` from its own version when the runner has none, runs `run` under
+  `pw device lock` (CORE-8; `device`, `lock-wait`) and uploads `artifacts` (current and totals files). Used by
+  `portwright_bench/scripts/hil.yml` and the book's ci_runner page. Tests: `.github/workflows/action.yml` runs it with
+  the mock on a hosted runner; bench tests check the inputs. Not run on a self-hosted runner with a dongle. Lab
+  `ci-runner`.
 - 💡 **PKG-8 SBU convention for DUT boards**: a docs page and a reference design (mux, CC debug-accessory detection,
   ESD, KiCad snippet) for products that want SWD and a UART on their USB-C port with Portwright as the other end;
   generalizes B129A's SWD_SEL circuit. Lab `sbu-convention`.

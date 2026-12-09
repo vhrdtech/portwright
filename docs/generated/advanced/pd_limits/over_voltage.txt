@@ -1,0 +1,13 @@
+$ pw power status
+plug    vbus   tripped (over-voltage)
+        mode   on, max 5.50 V
+        data   connected
+header  vbus   off
+        mode   off
+        relay  open
+meter   8.998 V   0.0 mA   0.0 mW
+$ pw power status --format json
+{"header":{"mode":{"mode":"force_off"},"relay":false,"vbus":"off"},"meter":{"current_ma":0.0,"power_mw":0.0,"vbus_in_v":9.000553},"plug":{"data":"connected","mode":{"max_voltage_v":5.5,"mode":"force_on"},"vbus":{"tripped":"over_voltage"}}}
+$ pw power on
+portwright: error: Plug::vbus_mode: Refused: VBUS is over max_voltage
+[exit 4]

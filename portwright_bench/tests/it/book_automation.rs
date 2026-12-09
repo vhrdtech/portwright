@@ -46,16 +46,40 @@ fn hil_script_fails_on_a_trip() {
     assert!(out.ends_with("FAIL\n[exit 1]\n"), "{out}");
 }
 
-/// The workflow on the page runs the script this crate tests, with the limits the page names.
+/// The workflow on the page runs the script this crate tests through the action, with the limits the page names.
 #[test]
 fn ci_workflow_runs_the_tested_script() {
     let (_, workflow) = script_paths("hil.yml");
     let workflow = std::fs::read_to_string(workflow).expect("the workflow is readable");
+    assert!(
+        workflow.contains("uses: vhrdtech/portwright/action@"),
+        "{workflow}"
+    );
     assert!(workflow.contains("run: ci/hil.sh 800 50"), "{workflow}");
-    assert!(workflow.contains("PORTWRIGHT_DEVICE: board"), "{workflow}");
+    assert!(workflow.contains("device: board"), "{workflow}");
     for kept in ["current.jsonl", "totals.json"] {
         assert!(workflow.contains(kept), "the workflow keeps {kept}");
     }
+}
+
+/// The action's inputs are the ones the page's workflow passes, and its steps install, lock and upload in order.
+#[test]
+fn action_has_the_inputs_the_workflow_uses() {
+    let action = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../action/action.yml");
+    let action = std::fs::read_to_string(action).expect("the action is readable");
+    for input in ["run:", "device:", "lock-wait:", "artifacts:", "install:"] {
+        assert!(action.contains(&format!("\n  {input}")), "input {input}");
+    }
+    let steps = [
+        "cargo install --locked",
+        "pw device lock --",
+        "actions/upload-artifact",
+    ];
+    let at: Vec<_> = steps.iter().map(|s| action.find(s).expect(s)).collect();
+    assert!(
+        at.is_sorted(),
+        "install, lock, upload in this order: {at:?}"
+    );
 }
 
 /// The power-cut page: a power cut of the phone.

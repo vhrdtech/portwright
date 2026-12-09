@@ -70,7 +70,7 @@ fn book_output_exit_codes() {
 /// Runs `setup` unrecorded on a fresh bench with `scene`, then each part's lines in turn on the same bench, and
 /// checks each part's transcript against `docs/generated/<name>`, after a second bench printed the same. A page that
 /// shows one session in several blocks takes one part per block.
-fn check_session(scene: Scene, setup: &[&str], parts: &[(&str, &[&str])]) {
+pub(super) fn check_session(scene: Scene, setup: &[&str], parts: &[(&str, &[&str])]) {
     let session = || {
         let bench = Bench::new(scene);
         for line in setup {
@@ -225,5 +225,32 @@ fn book_output_hub() {
         "basic/hub/status.txt",
         Scene::Phone,
         &["pw hub status", "pw hub recover", "pw hub status"],
+    );
+}
+
+/// The serial console page: the SBU pins, a board's shell on the plug UART as text and as JSON lines.
+#[test]
+fn book_output_serial_console() {
+    check_session(
+        Scene::BootingBoard,
+        &[],
+        &[
+            (
+                "basic/serial_console/sbu.txt",
+                &["pw sbu status", "pw power on", "pw sbu orientation"],
+            ),
+            (
+                "basic/serial_console/open.txt",
+                &["echo version | pw uart open --until '> '"],
+            ),
+            (
+                "basic/serial_console/jsonl.txt",
+                &["echo help | pw uart open --until '> ' --format jsonl"],
+            ),
+            (
+                "basic/serial_console/release.txt",
+                &["pw sbu release", "pw uart break"],
+            ),
+        ],
     );
 }

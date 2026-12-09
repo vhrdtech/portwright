@@ -1,0 +1,7 @@
+$ pw sbu release
+function: off
+level: 3.3 V
+pullups: off
+$ pw uart break
+portwright: error: Uart::send_break: Not possible in the current state: the port is not open in line mode
+[exit 4]
