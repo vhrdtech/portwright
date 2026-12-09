@@ -5,6 +5,7 @@ use std::io::{self, IsTerminal, Write};
 use std::sync::{Arc, Mutex};
 
 use portwright_core::DeviceEntry;
+use portwright_core::release::{GithubReleases, ReleaseSource};
 
 /// Where one of `pw`'s output streams goes.
 #[derive(Clone, Debug)]
@@ -150,6 +151,8 @@ pub struct Host {
     pub devices: Option<Vec<DeviceEntry>>,
     /// Config files and `PORTWRIGHT_*` variables count; an isolated host sees only the flags typed.
     pub reads_config: bool,
+    /// Where firmware releases come from (CLI-60): GitHub for the process, none or the mock's for a test.
+    pub releases: Option<Arc<dyn ReleaseSource>>,
 }
 
 impl Host {
@@ -161,10 +164,15 @@ impl Host {
             stdin: Source::Stdin,
             devices: None,
             reads_config: true,
+            releases: Some(Arc::new(GithubReleases::new(concat!(
+                "portwright/",
+                env!("CARGO_PKG_VERSION")
+            )))),
         }
     }
 
-    /// Buffers for stdout and stderr, only `devices`, no config files or environment: the same answer on every PC.
+    /// Buffers for stdout and stderr, only `devices`, no config files, environment or network: the same answer on
+    /// every PC.
     pub fn isolated(devices: Vec<DeviceEntry>) -> Self {
         Host {
             stdout: Sink::buffer(),
@@ -172,6 +180,14 @@ impl Host {
             stdin: Source::empty(),
             devices: Some(devices),
             reads_config: false,
+            releases: None,
         }
+    }
+
+    /// The same host with firmware releases from `releases`.
+    #[must_use]
+    pub fn with_releases(mut self, releases: Arc<dyn ReleaseSource>) -> Self {
+        self.releases = Some(releases);
+        self
     }
 }

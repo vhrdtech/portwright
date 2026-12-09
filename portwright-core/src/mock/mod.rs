@@ -39,6 +39,8 @@
 //! - the rest of `uart[]`, `i2c[]`, `gpio[]`, `adc` and the streams answer `Unimplemented`, as the firmware does until their
 //!   pieces land; the arrays have their shape (`uart[0..2]`, `gpio[0..2].pin[0..4]`).
 
+pub mod release;
+pub(crate) mod rom;
 pub mod scene;
 mod server;
 
@@ -644,11 +646,49 @@ fn check_window(window: Second) -> core::result::Result<(), CommonError<'static>
 
 type Job = Box<dyn FnOnce(&mut MockServer) + Send>;
 
-/// The running mocks by path, for the host side's view of USB devices ([wait_listed]). Weak: a dropped
-/// [MockDevice] still stops its thread.
+/// The running mocks by path, as USB lists the dongles on a bus: for the host side's view of USB devices
+/// ([wait_listed]) and for a firmware update that puts the simulated ROM bootloader in a mock's place (CLI-60).
+/// Weak: a dropped [MockDevice] still stops its thread, and its entry no longer upgrades.
 static RUNNING: std::sync::Mutex<
     std::collections::BTreeMap<String, mpsc::WeakUnboundedSender<Job>>,
 > = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// The mock running under `path`, `None` when none does.
+pub(crate) fn running(path: &str) -> Option<MockHandle> {
+    let running = RUNNING.lock().expect("the registry is not poisoned");
+    running.get(path)?.upgrade().map(MockHandle)
+}
+
+/// A running mock reached by its path, for what the host side of the library simulates around it.
+pub(crate) struct MockHandle(mpsc::UnboundedSender<Job>);
+
+impl MockHandle {
+    /// Runs `f` on the mock's state, as [MockDevice::with].
+    pub(crate) async fn with<R: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut MockState) -> R + Send + 'static,
+    ) -> R {
+        run_job(&self.0, f).await
+    }
+}
+
+async fn run_job<R: Send + 'static>(
+    jobs: &mpsc::UnboundedSender<Job>,
+    f: impl FnOnce(&mut MockState) -> R + Send + 'static,
+) -> R {
+    let (done, result) = oneshot::channel();
+    let job: Job = Box::new(move |server| {
+        let r = f(&mut server.state);
+        server.state.scene_refresh();
+        server.mark_all_changed();
+        _ = done.send(r);
+    });
+    jobs.send(job)
+        .expect("the mock's thread runs while MockDevice lives");
+    result
+        .await
+        .expect("the mock's thread runs while MockDevice lives")
+}
 
 /// Waits in the scene of the mock at `path` until the host would list the USB device `(vid, pid)`, at most
 /// `timeout`, on the scene clock (CLI-26): `Some(None)` when it isn't listed by then, `None` when no mock runs at
@@ -838,19 +878,7 @@ impl MockDevice {
         &self,
         f: impl FnOnce(&mut MockState) -> R + Send + 'static,
     ) -> R {
-        let (done, result) = oneshot::channel();
-        let job: Job = Box::new(move |server| {
-            let r = f(&mut server.state);
-            server.state.scene_refresh();
-            server.mark_all_changed();
-            _ = done.send(r);
-        });
-        self.jobs
-            .send(job)
-            .expect("the mock's thread runs while MockDevice lives");
-        result
-            .await
-            .expect("the mock's thread runs while MockDevice lives")
+        run_job(&self.jobs, f).await
     }
 
     /// A copy of the state.

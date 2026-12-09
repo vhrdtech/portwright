@@ -4,9 +4,9 @@
 use std::path::Path;
 use std::time::Duration;
 
-use portwright_bench::{Bench, Scene, Slot};
+use portwright_bench::{Bench, LATEST_RELEASE, MockReleases, Scene, Slot};
 
-use super::book::check_transcript;
+use super::book::{check_bench, check_transcript};
 
 /// Output formats and exit codes: the phone charging, its readings in each format, and failures.
 #[test]
@@ -99,7 +99,8 @@ fn smoke_script_leaves_the_power_off() {
     assert_eq!(json["plug"]["vbus"], "off", "{json}");
 }
 
-/// The firmware update page: the version a script compares before and after an update.
+/// The firmware update page: the version, an update from the latest release, all dongles, offline, and a
+/// checksum mismatch.
 #[test]
 fn book_output_firmware_update() {
     check_transcript(
@@ -107,10 +108,33 @@ fn book_output_firmware_update() {
         Scene::Phone,
         &["pw fw version", "pw fw version --format json"],
     );
+    check_transcript(
+        "basic/firmware_update/update.txt",
+        Scene::Phone,
+        &["pw fw update", "pw fw version"],
+    );
+    check_bench(
+        "basic/firmware_update/all.txt",
+        || Bench::with_dongles(&TWO_DONGLES),
+        &["pw device list", "pw fw update --all"],
+    );
+    check_bench(
+        "basic/firmware_update/offline.txt",
+        || Bench::new(Scene::Phone).with_releases(MockReleases::new(LATEST_RELEASE).offline()),
+        &["pw fw version", "pw fw update"],
+    );
+    check_bench(
+        "basic/firmware_update/mismatch.txt",
+        || {
+            Bench::new(Scene::Phone)
+                .with_releases(MockReleases::new(LATEST_RELEASE).with_corrupt_image())
+        },
+        &["pw fw update"],
+    );
 }
 
 /// Two dongles on one computer: a phone on one, a board on the other, both labelled.
-const TWO_DONGLES: [Slot; 2] = [
+pub(super) const TWO_DONGLES: [Slot; 2] = [
     Slot {
         scene: Scene::Phone,
         label: "phone",

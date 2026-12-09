@@ -15,12 +15,21 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Mock serves `uart[0]` with the back-feed guard, SBU ownership and a loopback (API-14, CORE-17).
 - CLI: `pw sbu status / release / orientation` (CLI-20).
 - CLI: `pw uart open` (a terminal, works in pipes), `uart monitor`, `uart break`; plug by default (CLI-20).
+- `pw fw update` without a file takes the latest GitHub release and refuses an image whose SHA-256 differs (CLI-60).
+- `pw fw update --all` updates every connected dongle in turn, one result line each (CLI-60).
+- `pw fw version` shows the latest release, or says it could not check (CLI-60).
+- Every GitHub release carries the firmware ELF and its SHA-256; `just fw-release TAG` builds them (PKG-14).
+- Book page Firmware update: updates from the latest release, `--all`, what is trusted, offline use (CLI-60).
 
 ### Changed
 
 - Mock `booting-board` scene: boot log and a shell on the plug UART `uart[0]`, was `uart[1]` (CORE-17).
 - Firmware: `uart[0].set_pin_level` on a pin other than TX / RX answers `WrongState`, in its error list (API-14).
 - CLI: `pw uart --port` help no longer calls the plug UART unimplemented (CLI-20).
+- `pw fw update` no longer defaults to the locally built ELF; name it to write it (CLI-60).
+- `pw fw update` prints its result on one line; JSON gains `result` and `release` (CLI-60).
+- A firmware ELF writing outside the 512 KiB flash is refused before the dongle reboots (CLI-60).
+- The firmware reports the repository's version (0.26.0, was 0.1.1); FLASH 244.65 -> 244.62 KiB, RAM unchanged (PKG-14).
 
 ## [0.27.0] - 2026-12-09
 

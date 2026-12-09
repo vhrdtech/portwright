@@ -52,6 +52,10 @@ pub enum Error {
     /// Reading the input or writing the output of a console failed (a closed pipe).
     #[error("{0}")]
     Io(#[from] std::io::Error),
+
+    /// The latest firmware release could not be found, fetched or trusted (CLI-60).
+    #[error("firmware release")]
+    Release(#[from] crate::release::ReleaseError),
 }
 
 /// An error the dongle answered with: its category and the typed error of the API.

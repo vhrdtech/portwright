@@ -13,17 +13,22 @@
 #[cfg(unix)]
 pub mod script;
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use portwright_cli::exit::ExitCode;
 use portwright_cli::host::Host;
+pub use portwright_core::mock::release::MockReleases;
 pub use portwright_core::mock::scene::Scene;
 use portwright_core::mock::{BENCH_USB_PATH, MockDevice};
 
 /// Scene time between the end of one command line and the start of the next: about how long a person takes to
 /// read the output and type the next command.
 pub const PAUSE_DEFAULT: Duration = Duration::from_secs(2);
+
+/// The latest firmware release a bench's host finds (CLI-60): one minor after the version a scene's dongle runs.
+pub const LATEST_RELEASE: [u32; 3] = [0, 25, 0];
 
 /// One mock dongle with a scene, or several, and the host `pw` runs on.
 pub struct Bench {
@@ -99,9 +104,17 @@ impl Bench {
         Bench {
             mocks,
             runtime,
-            host: Host::isolated(entries),
+            host: Host::isolated(entries)
+                .with_releases(Arc::new(MockReleases::new(LATEST_RELEASE))),
             pause: PAUSE_DEFAULT,
         }
+    }
+
+    /// The same bench with firmware releases from `releases`: offline, a corrupt image.
+    #[must_use]
+    pub fn with_releases(mut self, releases: MockReleases) -> Self {
+        self.host.releases = Some(Arc::new(releases));
+        self
     }
 
     /// The same bench with `pause` between command lines.

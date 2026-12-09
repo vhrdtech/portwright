@@ -1,0 +1,7 @@
+$ pw fw update
+release v0.25.0: portwright-fw-0.25.0.elf, SHA-256 matches
+0035002B3133510A37363436: portwright 0.24.0 (release) -> portwright 0.25.0 (release), 6164 bytes in 3.6 s
+$ pw fw version
+portwright 0.25.0 (release)
+portwright_api 0.8.2
+latest 0.25.0 (v0.25.0), up to date

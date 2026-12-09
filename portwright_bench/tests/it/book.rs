@@ -126,6 +126,18 @@ fn book_output_limits() {
     );
 }
 
+/// Checks `docs/generated/<name>` against the transcript of `lines` on a fresh bench from `bench`, after a second
+/// one printed the same.
+pub(super) fn check_bench(name: &str, bench: impl Fn() -> Bench, lines: &[&str]) {
+    let transcript = bench().transcript(lines);
+    assert_eq!(
+        transcript,
+        bench().transcript(lines),
+        "two benches print the same"
+    );
+    book_outputs::check(name, &transcript);
+}
+
 /// The header GPIO and ADC page: the analog channels on the phone scene.
 #[test]
 fn book_output_gpio_adc() {
