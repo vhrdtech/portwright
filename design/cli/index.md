@@ -139,6 +139,7 @@ pw power meter                            # one reading: V, I, P, T, totals
 pw power watch [--interval 100ms|--on-change]
 pw power plot [--window 30s] [--interval 100ms|--on-change|--samples]   # live V / I / P charts (CLI-56)
 pw power totals [--reset]
+pw power measure (--for 2s | -- CMD...) [--repeat N]   # the span's time, energy, charge, peak, mean (CLI-34)
 pw usb status | connect | disconnect      # plug data switch (U701) (CLI-6)
 pw header vbus on|off|status [--allow-voltage V]   # CLI-16 warning + confirmation above 5.5 V
 pw header relay on|off|status
@@ -305,6 +306,8 @@ developed, shipped, and versioned independently.
 
 ## Exit codes
 
+`power measure -- CMD` is the exception to the table: it exits with the exit code of `CMD` itself (the first non-zero one with `--repeat`), after printing the result.
+
 A public contract once shipped (`portwright-cli/src/exit.rs`): keep these stable and documented. A new category takes
 the next free number; an existing one is never renumbered. The name is what an error under `--format json` carries
 (see [Errors under json](#errors-under-json)).
@@ -317,9 +320,10 @@ the next free number; an existing one is never renumbered. The name is what an e
 | 3    | `no_device`    | No device: none matched the selector, or the selection was ambiguous.                         |
 | 4    | `device_error` | Device error: the dongle answered with an error, its firmware doesn't implement the item asked for, or it speaks an API this CLI can't talk to. |
 | 5    | `timeout`      | Timeout: the dongle didn't answer in time.                                                    |
+| 6    | `locked`       | Locked: another job holds the dongle (`device lock`) and didn't let go within `--lock-wait`.  |
 
 A broken link (USB unplugged mid-command) is `1`, not a category of its own; should scripts need to tell it apart,
-it becomes `6`.
+it becomes `7`.
 
 ## Errors under json
 

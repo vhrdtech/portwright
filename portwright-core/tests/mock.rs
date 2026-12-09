@@ -227,13 +227,57 @@ async fn meter() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plug_vbus_timed_cycle_and_pulse() {
+    let (mock, dongle) = start("core/plug-timed").await;
+    let plug = dongle.plug();
+    let us = |v: i32| Second::new(Prefix::Micro, v);
+
+    // both need VBUS on by mode, as vbus_cycle always did
+    let e = plug.vbus_pulse(us(100), None).await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::WrongState);
+
+    plug.set_vbus_mode(VbusMode::ForceOn {
+        max_voltage: mv(5_500),
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        plug.vbus_cycle(ms(100), false, Some(ms(250)))
+            .await
+            .unwrap(),
+        VbusState::On
+    );
+    let pulse = plug.vbus_pulse(us(100), Some(ms(5))).await.unwrap();
+    assert_eq!(pulse.state, VbusState::On);
+    assert_eq!((pulse.off.to_f64(), pulse.late.to_f64()), (100e-6, 0.0));
+    let state = mock.state().await;
+    assert_eq!((state.vbus_cycles, state.vbus_pulses), (1, 1));
+
+    // out of range: the pulse's off time, `after` of either, refused before anything switches
+    for e in [
+        plug.vbus_pulse(us(9), None).await.unwrap_err(),
+        plug.vbus_pulse(ms(1_001), None).await.unwrap_err(),
+        plug.vbus_pulse(us(100), Some(ms(60_001)))
+            .await
+            .unwrap_err(),
+        plug.vbus_cycle(ms(100), false, Some(ms(60_001)))
+            .await
+            .unwrap_err(),
+    ] {
+        assert_eq!(device_kind(e), DeviceErrorKind::InvalidArgument);
+    }
+    let state = mock.state().await;
+    assert_eq!((state.vbus_cycles, state.vbus_pulses), (1, 1));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn plug_vbus_guard_and_cycle() {
     let (mock, dongle) = start("core/plug").await;
     let plug = dongle.plug();
     assert_eq!(plug.vbus().await.unwrap(), VbusState::Off);
 
     // vbus_cycle needs VBUS to be on by mode
-    let e = plug.vbus_cycle(ms(100), false).await.unwrap_err();
+    let e = plug.vbus_cycle(ms(100), false, None).await.unwrap_err();
     assert_eq!(device_kind(e), DeviceErrorKind::WrongState);
 
     plug.set_vbus_mode(VbusMode::ForceOn {
@@ -242,7 +286,10 @@ async fn plug_vbus_guard_and_cycle() {
     .await
     .unwrap();
     assert_eq!(plug.vbus().await.unwrap(), VbusState::On);
-    assert_eq!(plug.vbus_cycle(ms(100), true).await.unwrap(), VbusState::On);
+    assert_eq!(
+        plug.vbus_cycle(ms(100), true, None).await.unwrap(),
+        VbusState::On
+    );
     let state = mock.state().await;
     assert_eq!(
         (state.vbus_cycles, state.sbu_function),
@@ -251,7 +298,7 @@ async fn plug_vbus_guard_and_cycle() {
 
     // a PD source went to 9 V: over the limit, the cycle refuses with the measured value
     mock.with(|s| s.reading.vbus_in = mv(9_000)).await;
-    let e = plug.vbus_cycle(ms(100), false).await.unwrap_err();
+    let e = plug.vbus_cycle(ms(100), false, None).await.unwrap_err();
     let Error::Device { item, error } = &e else {
         panic!("expected a device error, got {e:?}");
     };

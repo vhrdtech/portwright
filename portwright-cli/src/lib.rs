@@ -29,7 +29,12 @@ pub fn run(
         Ok(cli) => cli,
         Err(err) => return report_clap_error(&err, host),
     };
-    let ctx = context::Context::from_cli(&cli, host);
+    let mut ctx = context::Context::from_cli(&cli, host);
+    ctx.command_line = args
+        .iter()
+        .map(|a| a.to_string_lossy())
+        .collect::<Vec<_>>()
+        .join(" ");
     match commands::dispatch(&ctx, cli.command) {
         Ok(code) => code,
         // `pw power status | head -2`: a reader that went away is not an error (CLI-48)

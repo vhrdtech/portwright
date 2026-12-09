@@ -11,6 +11,8 @@ Commands:
   select       Persist a default device for this project
   label        Show or set the user label (`UserInfo`): a name and free-text
                notes
+  lock         Run a command while this dongle is locked: other `pw` runs wait
+               or are refused (CORE-8)
   log          Stored defmt log, decoded with the firmware's ELF (API-10)
   counters     `cnt` counters, decoded with the firmware's ELF (API-9)
   reset-cause  Cause of the last reset, and the crash record if there is one
@@ -43,6 +45,13 @@ Options:
           - never:  Never emit colour escape sequences
 
           [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
 
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
@@ -88,6 +97,13 @@ Options:
 
           [default: auto]
 
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
 
@@ -131,6 +147,13 @@ Options:
           - never:  Never emit colour escape sequences
 
           [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
 
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
@@ -184,6 +207,13 @@ Options:
 
           [default: auto]
 
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
 
@@ -234,6 +264,75 @@ Options:
           - never:  Never emit colour escape sequences
 
           [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+### `portwright device lock`
+
+```help
+Run a command while this dongle is locked: other `pw` runs wait or are refused
+(CORE-8)
+
+For jobs that must have the dongle to themselves, e.g. a CI job on a shared
+runner. `pw` and Python scripts the command starts know they run under the lock.
+Another user of the dongle fails with exit code 6 and the name of the holder, or
+waits with `--lock-wait`.
+
+Usage: portwright device lock [OPTIONS] <COMMAND>...
+
+Arguments:
+  <COMMAND>...
+          The command to run while the dongle is locked, with its arguments
+          (after `--` when it has options)
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index, USB path or label)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
 
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
@@ -288,6 +387,13 @@ Options:
 
       --follow
           Keep printing new lines as the device logs them, until Ctrl+C
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
 
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
@@ -349,6 +455,13 @@ Options:
 
           [default: 1000]
 
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
 
@@ -402,6 +515,13 @@ Options:
           - never:  Never emit colour escape sequences
 
           [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
 
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)

@@ -17,7 +17,9 @@ use pyo3::prelude::*;
 use ww_si::Second;
 
 use crate::errors::LinkError;
-use crate::values::{Deadband, PyVbusMode, Reading, Totals, UartConfig, VbusStatus, milli};
+use crate::values::{
+    Deadband, PyVbusMode, Reading, Totals, UartConfig, VbusPulse, VbusStatus, milli,
+};
 use crate::{Shared, runtime};
 
 /// A duration in s as a [Duration], refused when negative or not finite.
@@ -30,6 +32,12 @@ fn duration(s: f64, what: &str) -> PyResult<Duration> {
 fn seconds(s: f64, what: &str) -> PyResult<Second> {
     duration(s, what)?;
     Ok(Second::milli(milli(s, what)?))
+}
+
+/// A duration in s as whole microseconds, the unit of the timed cycles (FW-32).
+fn micro_seconds(s: f64, what: &str) -> PyResult<Second> {
+    duration(s, what)?;
+    milli(s * 1000.0, what).map(|us| Second::new(ww_si::Prefix::Micro, us))
 }
 
 /// The mode `on(max_voltage, trip)` asks for: `ForceOn`, or `Auto` with a current limit.
@@ -90,15 +98,34 @@ impl Power {
     }
 
     /// Off for `off` s, then back to the mode it was in; `release_sbu` takes the SBU lines to Hi-Z first so nothing
-    /// on them back-powers the DUT. Answers once VBUS is back.
-    #[pyo3(signature = (off=0.5, release_sbu=false))]
-    fn cycle(&self, py: Python<'_>, off: f64, release_sbu: bool) -> PyResult<VbusStatus> {
+    /// on them back-powers the DUT. With `after` the off edge comes that many s after the call, timed by the
+    /// dongle (firmware with wire w2.2). Answers once VBUS is back.
+    #[pyo3(signature = (off=0.5, release_sbu=false, after=None))]
+    fn cycle(
+        &self,
+        py: Python<'_>,
+        off: f64,
+        release_sbu: bool,
+        after: Option<f64>,
+    ) -> PyResult<VbusStatus> {
         let off = seconds(off, "off")?;
+        let after = after.map(|a| micro_seconds(a, "after")).transpose()?;
         self.shared.run(py, async move |d| {
             d.plug()
-                .vbus_cycle(off, release_sbu)
+                .vbus_cycle(off, release_sbu, after)
                 .await
                 .map(VbusStatus::from)
+        })
+    }
+
+    /// A VBUS dropout of `off` s, 10e-6 to 1, `after` s from the call, both edges from the dongle's timer. Answers
+    /// once VBUS is back, with the edges as the timer counted them.
+    #[pyo3(signature = (off=0.001, after=None))]
+    fn pulse(&self, py: Python<'_>, off: f64, after: Option<f64>) -> PyResult<VbusPulse> {
+        let off = micro_seconds(off, "off")?;
+        let after = after.map(|a| micro_seconds(a, "after")).transpose()?;
+        self.shared.run(py, async move |d| {
+            d.plug().vbus_pulse(off, after).await.map(VbusPulse::from)
         })
     }
 
@@ -190,6 +217,27 @@ impl Meter {
         })
     }
 
+    /// Measures `duration` s of the meter's clock (a multiple of 0.1 s, at least that): zeroes the totals, waits and
+    /// returns them. `since` is the measured time.
+    fn measure(&self, py: Python<'_>, duration: f64) -> PyResult<Totals> {
+        let span = self::duration(duration, "duration")?;
+        self.shared.run(py, async move |d| {
+            d.meter()
+                .measure_for(span, MEASURE_TICK)
+                .await
+                .map(|m| Totals::from(&m))
+        })
+    }
+
+    /// A measurement of what the `with` block does: `with meter.measuring() as m: ...`, then `m.result`. The totals
+    /// are zeroed on entry (as `reset_totals()` does) and read on exit.
+    fn measuring(&self) -> Measuring {
+        Measuring {
+            shared: self.shared.clone(),
+            state: Mutex::new(MeasuringState::default()),
+        }
+    }
+
     fn reset_totals(&self, py: Python<'_>) -> PyResult<()> {
         self.shared
             .run(py, async |d| d.meter().reset_totals().await)
@@ -245,6 +293,67 @@ struct WatchState {
 
 /// How long one wait for an update blocks before Python gets to handle signals (Ctrl-C).
 const SIGNAL_CHECK: Duration = Duration::from_millis(100);
+
+/// How often a measurement looks at the meter's clock.
+const MEASURE_TICK: Duration = Duration::from_millis(100);
+
+#[derive(Default)]
+struct MeasuringState {
+    open: Option<portwright_core::levels::Measuring>,
+    result: Option<Totals>,
+}
+
+/// The context manager of `meter.measuring()`.
+#[pyclass(module = "portwright", frozen, skip_from_py_object)]
+pub(crate) struct Measuring {
+    shared: Arc<Shared>,
+    state: Mutex<MeasuringState>,
+}
+
+#[pymethods]
+impl Measuring {
+    fn __enter__(slf: Py<Self>, py: Python<'_>) -> PyResult<Py<Self>> {
+        let this = slf.get();
+        let open = this.shared.run(py, async |d| {
+            d.meter().begin_measurement(MEASURE_TICK).await
+        })?;
+        this.state.lock().unwrap_or_else(|e| e.into_inner()).open = Some(open);
+        Ok(slf)
+    }
+
+    #[pyo3(signature = (_exc_type=None, _exc_value=None, _traceback=None))]
+    fn __exit__(
+        &self,
+        py: Python<'_>,
+        _exc_type: Option<Py<PyAny>>,
+        _exc_value: Option<Py<PyAny>>,
+        _traceback: Option<Py<PyAny>>,
+    ) -> PyResult<bool> {
+        let open = self
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .open
+            .take();
+        if let Some(open) = open {
+            let result = self.shared.run(py, async move |d| {
+                open.finish(&d.meter()).await.map(|m| Totals::from(&m))
+            })?;
+            self.state.lock().unwrap_or_else(|e| e.into_inner()).result = Some(result);
+        }
+        Ok(false)
+    }
+
+    /// The totals of the block, once it has ended; `None` before.
+    #[getter]
+    fn result(&self) -> Option<Totals> {
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .result
+            .clone()
+    }
+}
 
 /// The iterator of `meter.watch()`.
 #[pyclass(module = "portwright", frozen, skip_from_py_object)]
@@ -738,6 +847,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Power>()?;
     m.add_class::<Meter>()?;
     m.add_class::<MeterWatch>()?;
+    m.add_class::<Measuring>()?;
     m.add_class::<Usb>()?;
     m.add_class::<Header>()?;
     m.add_class::<Uarts>()?;
