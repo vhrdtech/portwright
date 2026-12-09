@@ -45,6 +45,17 @@ pub enum Error {
     #[error("link to the device failed: {0}")]
     Link(String),
 
+    /// Another job holds the dongle (CORE-8): see [crate::lock].
+    #[error("dongle {serial} is locked{}{}", .holder.as_ref().map(|h| format!(" by {h}")).unwrap_or_else(|| " by running commands".to_owned()), waited_note(.waited))]
+    Locked {
+        /// The key the dongle is locked under: its serial number.
+        serial: String,
+        /// The job holding it; `None` when only commands that share it do, or the record is unreadable.
+        holder: Option<crate::lock::Holder>,
+        /// How long this request waited before it gave up.
+        waited: std::time::Duration,
+    },
+
     /// The firmware's ELF wasn't found or couldn't be read, to decode what the device recorded.
     #[error("firmware ELF: {0}")]
     Elf(String),
@@ -56,6 +67,14 @@ pub enum Error {
     /// The latest firmware release could not be found, fetched or trusted (CLI-60).
     #[error("firmware release")]
     Release(#[from] crate::release::ReleaseError),
+}
+
+fn waited_note(waited: &std::time::Duration) -> String {
+    if waited.is_zero() {
+        String::new()
+    } else {
+        format!(" (waited {})", crate::lock::elapsed(*waited))
+    }
 }
 
 /// An error the dongle answered with: its category and the typed error of the API.

@@ -40,6 +40,13 @@ Options:
 
           [default: auto]
 
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
 
@@ -83,6 +90,13 @@ Options:
           - never:  Never emit colour escape sequences
 
           [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
 
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
@@ -128,6 +142,13 @@ Options:
 
           [default: auto]
 
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
 
@@ -171,6 +192,13 @@ Options:
           - never:  Never emit colour escape sequences
 
           [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
 
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
@@ -232,6 +260,13 @@ Options:
 
       --wait <VID:PID>
           Wait until the OS lists this USB device (as lsusb writes it) again
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
 
       --timeout <DURATION>
           How long `--wait` waits, from when data is connected again

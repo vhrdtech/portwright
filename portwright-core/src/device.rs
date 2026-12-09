@@ -11,6 +11,7 @@ use std::sync::OnceLock;
 use wire_weaver_client::{ClientKind, ClientMeta, DeviceInfo};
 
 use crate::client::PortwrightClient;
+use crate::lock::{DongleLock, LockOptions};
 use crate::{Error, Result};
 
 /// USB VID:PID of WireWeaver devices, Portwright among them.
@@ -342,6 +343,8 @@ pub fn set_client_kind(kind: ClientKind) {
 pub struct Dongle {
     pub(crate) client: PortwrightClient,
     entry: DeviceEntry,
+    /// The shared host lock (CORE-8), held for as long as the dongle is open.
+    _lock: Option<DongleLock>,
 }
 
 impl Dongle {
@@ -350,6 +353,22 @@ impl Dongle {
         let entries = list().await?;
         let entry = select(&entries, selector)?;
         Dongle::open_entry(entry.clone()).await
+    }
+
+    /// Lists, selects and opens a dongle under the host lock (CORE-8): waits up to `lock.wait` while a job holds it, then
+    /// fails with [Error::Locked].
+    pub async fn open_with(selector: Option<&Selector>, lock: &LockOptions) -> Result<Dongle> {
+        let entries = list().await?;
+        let entry = select(&entries, selector)?;
+        Dongle::open_entry_with(entry.clone(), lock).await
+    }
+
+    /// Opens a listed dongle under the host lock, see [Dongle::open_with].
+    pub async fn open_entry_with(entry: DeviceEntry, lock: &LockOptions) -> Result<Dongle> {
+        let held = DongleLock::acquire_shared(&entry, lock).await?;
+        let mut dongle = Dongle::open_entry(entry).await?;
+        dongle._lock = held;
+        Ok(dongle)
     }
 
     /// Opens a listed dongle. Checks the firmware's `portwright_api` version: before 1.0 major and minor must match.
@@ -384,7 +403,11 @@ impl Dongle {
             .connect()
             .await
             .map_err(|e| Error::connect(&entry.location, e))?;
-        Ok(Dongle { client, entry })
+        Ok(Dongle {
+            client,
+            entry,
+            _lock: None,
+        })
     }
 
     /// Where this dongle was found.

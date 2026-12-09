@@ -3,6 +3,7 @@
 mod book;
 mod book_automation;
 mod book_scripting;
+mod lock;
 
 use portwright_bench::{Bench, LATEST_RELEASE, MockReleases, Scene};
 use portwright_cli::exit::ExitCode;

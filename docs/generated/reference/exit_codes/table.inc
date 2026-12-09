@@ -6,3 +6,4 @@
 | 3 | `no_device` | No dongle matched the selector, or the selector matched more than one dongle. |
 | 4 | `device_error` | The dongle answered with an error, its firmware does not implement the item asked for, or it speaks an API this version of `pw` cannot talk to. |
 | 5 | `timeout` | The dongle did not answer in time, or what a command waits for (`usb cycle --wait`) did not happen in time. |
+| 6 | `locked` | Another job holds the dongle (`device lock`) and did not let go within `--lock-wait`; the message names the holder. |

@@ -833,6 +833,8 @@ mod tests {
             quiet: true,
             config: Vec::new(),
             host: crate::host::Host::isolated(vec![]),
+            lock_wait: std::time::Duration::ZERO,
+            command_line: String::new(),
         };
         let code = report_vbus_state(&ctx, "plug", state, true).unwrap();
         assert!(matches!(code, ExitCode::Failure));

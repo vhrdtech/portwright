@@ -130,6 +130,17 @@ pub struct GlobalSettings {
     #[arg(long, global = true, value_enum, default_value_t = ColorMode::Auto, value_name = "WHEN")]
     pub color: ColorMode,
 
+    /// Wait up to DURATION for a dongle another job holds (`device lock`) instead of failing at once
+    #[arg(
+        long,
+        global = true,
+        env = "PORTWRIGHT_LOCK_WAIT",
+        value_name = "DURATION",
+        default_value = "0s",
+        value_parser = humantime::parse_duration
+    )]
+    pub lock_wait: std::time::Duration,
+
     /// Increase diagnostic detail on stderr (repeatable)
     #[arg(short, long, global = true, action = clap::ArgAction::Count)]
     pub verbosity: u8,
