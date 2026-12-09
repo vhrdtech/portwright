@@ -84,20 +84,20 @@ impl DeviceEntry {
         }
     }
 
-    /// An in-process device (a mock scene) shown as a dongle on a bench: `serial`, USB path `3-2` and the API
-    /// version of this build, still reached under `path`.
+    /// An in-process device (a mock scene) shown as a dongle on a bench: `serial`, the USB path `usb_path` and the
+    /// API version of this build, still reached under `path`.
     #[cfg(feature = "mock")]
-    pub fn bench(path: &str, serial: &str, label: &str) -> Self {
+    pub fn bench(path: &str, serial: &str, label: &str, usb_path: &str) -> Self {
         DeviceEntry {
             index: 0,
             serial: serial.to_owned(),
-            path: "3-2".to_owned(),
+            path: usb_path.to_owned(),
             api_version: Some({
                 let v = portwright_api::PORTWRIGHT_API_FULL_GID.version;
                 format!("{}.{}.{}", v.major.0, v.minor.0, v.patch.0)
             }),
             label: label.to_owned(),
-            location: format!("usb 3-2 {USB_VID:04x}:{USB_PID:04x}"),
+            location: format!("usb {usb_path} {USB_VID:04x}:{USB_PID:04x}"),
             connect: ConnectTo::InProcess(path.to_string()),
         }
     }

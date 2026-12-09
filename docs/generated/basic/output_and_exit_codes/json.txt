@@ -1,0 +1,4 @@
+$ pw power meter
+4.963 V   1396.2 mA   6929.3 mW
+$ pw power meter --format json
+{"current_ma":1421.695,"power_mw":7052.899520755,"vbus_in_v":4.960909}

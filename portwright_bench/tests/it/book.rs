@@ -6,7 +6,7 @@ use portwright_bench::{Bench, Scene};
 
 /// Checks `docs/generated/<name>` against the transcript of `lines` on a fresh bench with `scene`, after a second
 /// bench printed the same.
-fn check_transcript(name: &str, scene: Scene, lines: &[&str]) {
+pub(super) fn check_transcript(name: &str, scene: Scene, lines: &[&str]) {
     let transcript = Bench::new(scene).transcript(lines);
     assert_eq!(
         transcript,
