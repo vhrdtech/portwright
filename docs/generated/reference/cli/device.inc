@@ -1,6 +1,6 @@
 ## `portwright device`
 
-```text
+```help
 Enumerate and inspect dongles
 
 Usage: portwright device [OPTIONS] <COMMAND>
@@ -56,7 +56,7 @@ Options:
 
 ### `portwright device list`
 
-```text
+```help
 List connected dongles
 
 Usage: portwright device list [OPTIONS]
@@ -100,7 +100,7 @@ Options:
 
 ### `portwright device info`
 
-```text
+```help
 Show identity, serial and firmware version
 
 Usage: portwright device info [OPTIONS]
@@ -144,7 +144,7 @@ Options:
 
 ### `portwright device select`
 
-```text
+```help
 Persist a default device for this project
 
 Resolves SELECTOR against the connected dongles and writes its serial number to
@@ -196,7 +196,7 @@ Options:
 
 ### `portwright device label`
 
-```text
+```help
 Show or set the user label (`UserInfo`): a name and free-text notes
 
 Usage: portwright device label [OPTIONS] [NAME]
@@ -247,7 +247,7 @@ Options:
 
 ### `portwright device log`
 
-```text
+```help
 Stored defmt log, decoded with the firmware's ELF (API-10)
 
 Usage: portwright device log [OPTIONS]
@@ -301,7 +301,7 @@ Options:
 
 ### `portwright device counters`
 
-```text
+```help
 `cnt` counters, decoded with the firmware's ELF (API-9)
 
 Usage: portwright device counters [OPTIONS]
@@ -361,7 +361,7 @@ Options:
 
 ### `portwright device reset-cause`
 
-```text
+```help
 Cause of the last reset, and the crash record if there is one (API-9)
 
 Usage: portwright device reset-cause [OPTIONS]

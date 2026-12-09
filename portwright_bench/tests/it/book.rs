@@ -126,6 +126,21 @@ fn book_output_limits() {
     );
 }
 
+/// The header GPIO and ADC page: the analog channels on the phone scene.
+#[test]
+fn book_output_gpio_adc() {
+    check_transcript(
+        "basic/gpio_adc/adc.txt",
+        Scene::Phone,
+        &[
+            "pw adc list",
+            "pw adc read",
+            "pw adc read vbus_in current",
+            "pw adc read temperature --format json",
+        ],
+    );
+}
+
 /// USB data: a board on the plug, powered and booted, its data cut and connected, then cycled with and without its
 /// power while the host waits for it.
 #[test]

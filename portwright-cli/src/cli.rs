@@ -189,6 +189,10 @@ pub enum Command {
     #[command(subcommand)]
     Gpio(crate::commands::gpio::Gpio),
 
+    /// Read the analog channels by name: VBUS, current, supply, temperature, header pins
+    #[command(subcommand)]
+    Adc(crate::commands::adc::Adc),
+
     /// SWD-host pins on the plug SBU lines: cable orientation and the Hi-Z release
     #[command(subcommand)]
     Swd(crate::commands::swd::Swd),

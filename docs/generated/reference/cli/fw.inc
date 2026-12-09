@@ -1,6 +1,6 @@
 ## `portwright fw`
 
-```text
+```help
 Firmware version, and update over USB without a debug probe
 
 Usage: portwright fw [OPTIONS] <COMMAND>
@@ -50,7 +50,7 @@ Options:
 
 ### `portwright fw version`
 
-```text
+```help
 Show the running firmware: name, version, git commit, build profile and API
 version
 
@@ -95,7 +95,7 @@ Options:
 
 ### `portwright fw update`
 
-```text
+```help
 Write a firmware ELF over USB and wait for it to start
 
 Reboots the dongle into the STM32 ROM bootloader, erases, writes and verifies

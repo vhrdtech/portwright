@@ -8,10 +8,12 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
+- `pw adc read [CHANNEL...]` and `pw adc list`: named analog channels with unit and raw code; the mock serves them in every scene; not run on a board (CLI-22).
 - Book transcripts come from tests against mock scenes; `just book-outputs` rewrites them, a stale one fails `just test` (PKG-11).
 - Mock scenes trip plug VBUS like the firmware when the device goes over an `Auto` limit (CORE-19).
 - Book Introduction: first page, board tour, first hour with a phone, limits and safety, how to read the book (PKG-1).
 - The Reference has a page per `pw` command with every option, generated from the clap tree by a test (PKG-12).
+- Book kit 0.7.0: shell blocks are `console` fences with prompts, CLI help is highlighted, search highlight clears with Esc (PKG-1).
 - Every page of Basic, Advanced, the Nomicon, the glossary and the labs carries a lucide icon.
 - Reference pages: Python API (generated from the package), exit codes (generated), LED and button, pinout and specifications, installation (PKG-13).
 - Every reference page has an icon (PKG-13).

@@ -1,0 +1,215 @@
+//! `portwright adc` - read the analog channels by name (CLI-22, API-12): the meter's VBUS and current, the supply,
+//! the die temperature, the button and the header's IO7, IO9 and IO10.
+//!
+//! The firmware samples the extended set (the header pins) only once one is asked for; the first read of an
+//! `io*` channel takes a few milliseconds longer. `sbu1` and `sbu2` answer "busy" while the SBU pins have a
+//! function (API-14).
+
+use std::io::{self, Write};
+
+use crate::context::Context;
+use crate::exit::ExitCode;
+use crate::output::{Output, Render};
+use crate::theme::Theme;
+use clap::Subcommand;
+use portwright_core::Dongle;
+use portwright_core::adc::{Channel, Sample, channels, read};
+use serde_json::json;
+
+/// The channels a bare `adc read` shows: every one that can answer while the SBU pins are used.
+const DEFAULT_SKIP: [&str; 2] = ["sbu1", "sbu2"];
+
+#[derive(Debug, Subcommand)]
+pub enum Adc {
+    /// Read analog channels: value with unit and the converter's raw code
+    ///
+    /// Without a channel, every channel except sbu1 and sbu2. A channel is a name (`vbus_in`, `current`, `vdda`,
+    /// `temperature`, `button`, `io7`, `io9`, `io10`, `sbu1`, `sbu2`) or its index; `adc list` shows them.
+    #[command(
+        after_help = "Examples:\n  pw adc read\n  pw adc read vbus_in current\n  pw adc read io7 --format json"
+    )]
+    Read {
+        /// Channel name or index; several allowed
+        #[arg(value_name = "CHANNEL")]
+        channels: Vec<String>,
+    },
+
+    /// List the channels with their units and converter resolution
+    List,
+}
+
+/// The channels `names` ask for, in the order asked; every readable one when empty.
+fn select(all: &[Channel], names: &[String]) -> anyhow::Result<Vec<Channel>> {
+    if names.is_empty() {
+        return Ok(all
+            .iter()
+            .filter(|c| !DEFAULT_SKIP.contains(&c.name.as_str()))
+            .cloned()
+            .collect());
+    }
+    names
+        .iter()
+        .map(|n| {
+            let by_index = n.parse::<usize>().ok().and_then(|i| all.get(i));
+            let found = by_index.or_else(|| all.iter().find(|c| c.name.eq_ignore_ascii_case(n)));
+            found.cloned().ok_or_else(|| {
+                let known: Vec<&str> = all.iter().map(|c| c.name.as_str()).collect();
+                anyhow::anyhow!("no channel `{n}`: the channels are {}", known.join(", "))
+            })
+        })
+        .collect()
+}
+
+struct Samples(Vec<Sample>);
+
+impl Render for Samples {
+    fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+        let width = self
+            .0
+            .iter()
+            .map(|s| s.channel.name.len())
+            .max()
+            .unwrap_or(0);
+        let values: Vec<String> = self.0.iter().map(Sample::text).collect();
+        let vwidth = values.iter().map(String::len).max().unwrap_or(0);
+        for (s, value) in self.0.iter().zip(&values) {
+            let key = format!("{:<width$}", s.channel.name);
+            let shown = format!("{value:>vwidth$}");
+            writeln!(out, "{}  {}  raw {}", th.key(&key), th.value(&shown), s.raw)?;
+        }
+        Ok(())
+    }
+
+    fn json(&self) -> serde_json::Value {
+        serde_json::Value::Array(self.0.iter().map(sample_json).collect())
+    }
+
+    fn jsonl(&self) -> Vec<serde_json::Value> {
+        self.0.iter().map(sample_json).collect()
+    }
+}
+
+fn sample_json(s: &Sample) -> serde_json::Value {
+    json!({
+        "channel": s.channel.name,
+        "index": s.channel.index,
+        "value": s.value,
+        "unit": s.channel.unit,
+        "raw": s.raw,
+        "calibrated": s.channel.calibrated,
+        "t_ms": s.t_ms,
+    })
+}
+
+struct Channels(Vec<Channel>);
+
+impl Render for Channels {
+    fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+        for c in &self.0 {
+            let cal = if c.calibrated {
+                "calibrated"
+            } else {
+                "nominal"
+            };
+            let name = format!("{:<12}", c.name);
+            writeln!(
+                out,
+                "{}  {:>2}  {:<3} {} bit, {cal}",
+                th.key(&name),
+                c.index,
+                c.unit,
+                c.bits
+            )?;
+        }
+        Ok(())
+    }
+
+    fn json(&self) -> serde_json::Value {
+        serde_json::Value::Array(self.0.iter().map(channel_json).collect())
+    }
+
+    fn jsonl(&self) -> Vec<serde_json::Value> {
+        self.0.iter().map(channel_json).collect()
+    }
+}
+
+fn channel_json(c: &Channel) -> serde_json::Value {
+    json!({
+        "channel": c.name,
+        "index": c.index,
+        "unit": c.unit,
+        "bits": c.bits,
+        "calibrated": c.calibrated,
+    })
+}
+
+async fn read_channels(
+    dongle: &Dongle,
+    names: &[String],
+) -> portwright_core::Result<anyhow::Result<Vec<Sample>>> {
+    let all = channels(dongle).await?;
+    let wanted = match select(&all, names) {
+        Ok(w) => w,
+        Err(e) => return Ok(Err(e)),
+    };
+    let mut samples = Vec::with_capacity(wanted.len());
+    for c in &wanted {
+        samples.push(read(dongle, c).await?);
+    }
+    Ok(Ok(samples))
+}
+
+pub fn run(ctx: &Context, command: Adc) -> anyhow::Result<ExitCode> {
+    match command {
+        Adc::Read { channels } => {
+            let samples =
+                super::with_dongle(ctx, async |dongle| read_channels(dongle, &channels).await)??;
+            Output::stdout(ctx).emit(&Samples(samples))?;
+        }
+        Adc::List => {
+            let all = super::with_dongle(ctx, async |dongle| channels(dongle).await)?;
+            Output::stdout(ctx).emit(&Channels(all))?;
+        }
+    }
+    Ok(ExitCode::Success)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use portwright_core::mock::MockDevice;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn reads_named_channels() {
+        let mock = MockDevice::start("cli/adc");
+        let dongle = mock.open().await.unwrap();
+        let names = vec!["vbus_in".to_owned(), "temperature".to_owned()];
+        let samples = read_channels(&dongle, &names).await.unwrap().unwrap();
+        assert_eq!(samples[0].channel.name, "vbus_in");
+        assert!(
+            (samples[0].value - 5.0).abs() < 1e-9,
+            "{}",
+            samples[0].value
+        );
+        assert_eq!(samples[0].text(), "5.000 V");
+        assert_eq!(samples[1].text(), "30.0 °C");
+        // no channel: every one but the SBU pair
+        let all = read_channels(&dongle, &[]).await.unwrap().unwrap();
+        assert_eq!(all.len(), 8);
+        // by index and by a wrong name
+        assert!(
+            read_channels(&dongle, &["1".to_owned()])
+                .await
+                .unwrap()
+                .is_ok()
+        );
+        let err = read_channels(&dongle, &["nope".to_owned()])
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert!(err.to_string().contains("vbus_in"), "{err}");
+        // the SBU pins are busy, as on the firmware
+        assert!(read_channels(&dongle, &["sbu1".to_owned()]).await.is_err());
+        dongle.close().await.unwrap();
+    }
+}

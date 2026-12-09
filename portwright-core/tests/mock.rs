@@ -418,8 +418,6 @@ async fn io_levels_unimplemented() {
     assert_eq!(dongle.gpio(Side::Plug).name().await.unwrap(), "plug");
     unimplemented(dongle.gpio(Side::Header).name().await);
     unimplemented(dongle.gpio(Side::Header).input_level(0).await);
-    unimplemented(dongle.adc().read(0).await);
-    unimplemented(dongle.adc().capabilities().await);
     let e = dongle.i2c(Side::Plug).scan().await.unwrap_err();
     assert!(e.to_string().contains("not implemented"), "{e}");
 }

@@ -1,6 +1,6 @@
 ## `portwright debug`
 
-```text
+```help
 Bring-up and production test: MCU pins by net name, boot pins, hub SMBus, UCPD,
 peripheral registers
 
@@ -53,7 +53,7 @@ Options:
 
 ### `portwright debug pin`
 
-```text
+```help
 One MCU pin by net name or port pin
 
 Usage: portwright debug pin [OPTIONS] <COMMAND>
@@ -105,7 +105,7 @@ Options:
 
 #### `portwright debug pin get`
 
-```text
+```help
 Registers of one pin: mode, pull, AF, the level it drives and the level it reads
 
 Usage: portwright debug pin get [OPTIONS] <PIN>
@@ -153,7 +153,7 @@ Options:
 
 #### `portwright debug pin set`
 
-```text
+```help
 Set a pin up: `high` / `low` (push-pull output), or a mode with an optional
 level
 
@@ -231,7 +231,7 @@ Options:
 
 #### `portwright debug pin af`
 
-```text
+```help
 Put a pin on an alternate function 0..=7 (type and pull stay)
 
 Usage: portwright debug pin af [OPTIONS] <PIN> <AF>
@@ -282,7 +282,7 @@ Options:
 
 ### `portwright debug pins`
 
-```text
+```help
 Every bonded MCU pin with its net, mode and level
 
 Usage: portwright debug pins [OPTIONS]
@@ -334,7 +334,7 @@ Options:
 
 ### `portwright debug hub`
 
-```text
+```help
 The hub's SMBus registers
 
 Usage: portwright debug hub [OPTIONS] <COMMAND>
@@ -384,7 +384,7 @@ Options:
 
 #### `portwright debug hub read`
 
-```text
+```help
 Read registers of the hub (U301, USB2512B / USB2514B) over SMBus
 
 Usage: portwright debug hub read [OPTIONS] <REG> [LEN]
@@ -437,7 +437,7 @@ Options:
 
 #### `portwright debug hub write`
 
-```text
+```help
 Write registers of the hub over SMBus (STATUS/COMMAND 0xFF is refused: use `pw
 hub recover`)
 
@@ -489,7 +489,7 @@ Options:
 
 ### `portwright debug ucpd`
 
-```text
+```help
 UCPD ports: role and CC line states; `--role` sets one
 
 Usage: portwright debug ucpd [OPTIONS] [PORT]
@@ -551,7 +551,7 @@ Options:
 
 ### `portwright debug reg`
 
-```text
+```help
 Read 32-bit words of peripheral space (never memory)
 
 Usage: portwright debug reg [OPTIONS] <ADDR> [N]

@@ -1,6 +1,6 @@
 ## `portwright udev`
 
-```text
+```help
 Manage the Linux udev rules granting access to a dongle
 
 Usage: portwright udev [OPTIONS] <COMMAND>
@@ -51,7 +51,7 @@ Options:
 
 ### `portwright udev generate`
 
-```text
+```help
 Write the rules to stdout for inspection
 
 Nothing is installed; redirect the output yourself to review or hand-edit it:
@@ -133,7 +133,7 @@ Options:
 
 ### `portwright udev install`
 
-```text
+```help
 Install the rules and reload udev
 
 Writes the rules file and reloads udev so the change applies to an already
@@ -230,7 +230,7 @@ Options:
 
 ### `portwright udev uninstall`
 
-```text
+```help
 Remove previously installed rules and reload udev
 
 Requires root, same as `install`.
@@ -292,7 +292,7 @@ Options:
 
 ### `portwright udev status`
 
-```text
+```help
 Report whether the rules are installed and the device is accessible
 
 Useful when a command fails with a permission error: it reports the installed

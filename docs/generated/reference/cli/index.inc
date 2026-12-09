@@ -1,6 +1,6 @@
 ## `portwright`
 
-```text
+```help
 Interact with a Portwright USB-dongle
 
 Usage: portwright [OPTIONS] <COMMAND>
@@ -16,6 +16,8 @@ Commands:
                relay
   gpio         Read and drive general-purpose I/O pins
   header       Header J101: switched VBUS and the relay
+  adc          Read the analog channels by name: VBUS, current, supply,
+               temperature, header pins
   swd          SWD-host pins on the plug SBU lines: cable orientation and the
                Hi-Z release
   led          The power and status LEDs: mode, brightness, and a blink to find
@@ -81,6 +83,7 @@ Options:
 - [`pd`](cli/pd.md): USB PD source on the plug: offer 5 V to the DUT and show the contract
 - [`header`](cli/header.md): Header J101: switched VBUS and the relay
 - [`gpio`](cli/gpio.md): Read and drive general-purpose I/O pins
+- [`adc`](cli/adc.md): Read the analog channels by name: VBUS, current, supply, temperature, header pins
 - [`swd`](cli/swd.md): SWD-host pins on the plug SBU lines: cable orientation and the Hi-Z release
 - [`led`](cli/led.md): The power and status LEDs: mode, brightness, and a blink to find this dongle
 - [`uart`](cli/uart.md): Serial ports: set the header UART's baud rate and framing
