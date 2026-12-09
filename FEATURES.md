@@ -562,11 +562,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   event into one two-port log of raw records (decoded on the host, CORE-14); the PD safety rules in `portwright_board`
   (never request above 20 V, U601 open while both sides may source, offers never above the receptacle's). The API-30
   source moves onto it.
-- 📋 **FW-59 usbpd fork of our own**: private romixlab/usbpd through `[patch.crates-io]` like embassy, with no
-  regard for upstream (Roman, 3 Nov 2026): its API changes freely, and if it drifts too far it becomes our own crate.
-  The SOP type in the driver trait and a MessageID per SOP, VDMs to the DPM in both engines, VDM decoding without
-  `panic!` on unknown values (host input), a detach error, chunked transmit, observation hooks and per-timer
-  overrides.
+- ✅ **FW-59 usbpd fork of our own**: private romixlab/usbpd through `[patch.crates-io]` like embassy, pinned by
+  git rev (`fw/portwright/Cargo.toml`), with no regard for upstream (Roman, 3 Nov 2026): its API changes freely, and if
+  it drifts too far it becomes our own crate. The fork has the SOP type in the driver trait and a MessageID per SOP,
+  VDMs to the DPM in both engines, VDM decoding without `panic!`, a detach error, chunked transmit, an observer of
+  every frame and reset, and per-timer overrides. `src/pd.rs` logs through the observer (`LogTap`) and sets the
+  Sender Response knob with `Timer::timeout_ms`.
 
 ## API (`API`)
 
@@ -766,6 +767,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **API-64 Wire versions**: `portwright_api` 0.7.0 declares wire version `w1.0` (`[package.metadata.wire_weaver]` in its `Cargo.toml`, WireWeaver EVO-31), passed to the link as `PORTWRIGHT_API_WIRE_VERSION`; every item is in `w1.0`, so the old crate-version `#[since]` markers went. `meter.temperature` is `DieTemperature`, a `Point` at `origins::Celsius` in steps of 0.001 K, because WireWeaver dropped `DegreeCelsius` (STD-106); its number is still thousandths of a degree above 0 °C. The `adc` temperature channel reads kelvins until `AnyQuantity` carries points (WireWeaver STD-74). Link setup is WireWeaver's `Hello` (EVO-23), a wire break: firmware and CLI update together. The snapshots of 0.5.2 and 0.6.0 predate the checker's format and are gone from `portwright_api/api_snapshots/`, `portwright_api_0_7_0.ron` starts the line. Mock, CLI, Python and `just api-check` pass; not run on a board (task P2534#8nov-1102).
 - 🧪 **API-65 Unit types in the API**: the fields the evolution checker named and the other raw-unit integers in `portwright_api` take `exact_units` types inside the unreleased 0.7.0 (same wire break as API-64): `MeterCalibration.vbus_in_gain` and `current_gain` (`GainCorrection`, `Fixed<Ratio, Micro, i32>`, were `*_gain_ppm`), `LedMode::Blink { on, off }` and `Breath { period }` (`Millis<u16>`, were `*_ms`). Found by reading the API, not named by the checker: `debug.hub_read`'s `len` and `debug.uart_replay`'s answer are `Bytes<u8>` and `Bytes<u32>`. Numbers are unchanged, firmware, core (`Bringup::hub_read` still takes a `u8`), Python, mock and CLI follow. Left as plain integers: counts without a unit (`ButtonState.presses`, `HubState.recoveries`, `log_flood.count`, `reg_read.words`), indices and register values. The checker's other five hints are WireWeaver's own types and can't change here: `ww_timebase::SteerPoint` `shared_us`, `rate_ppb`, `error_us` and `ww_i2c` `I2cSlaveCapabilities::max_pointer_bytes`, `I2cSlaveAnswers::Registers::pointer_bytes`. Mock tests and `just api-check` pass; not run on a board (task P2534#8nov-1102).
 - 🧪 **API-66 WireWeaver layers**: the repo takes WireWeaver's layering (release `layers`, 17 Nov 2026): `portwright_api` depends on `ww_api`, base types come from ww_base, standard APIs from ww_stdlib, shrink_wrap from its own repository. Common errors leave the error enums (WireWeaver STD-16): `PowerError` and `DebugError` keep their own variants, `SbuError` is gone, items failing only with common errors have no error type, handlers return `wire_weaver::Error<'_, E>`. The stdlib traits moved to new wire lines, so `portwright_api` is 0.8.0 on wire `w2.0` with a new snapshot; old CLIs don't connect to the new firmware. `portwright-core` maps `CallError::Common` and a common `wire_weaver_client::Error` to `Error::Device`. Code: `portwright_api/src/lib.rs`, `portwright-core/src/error.rs`, `fw/portwright/src/ww/`. Mock, CLI and Python tests and `just api-check` pass. On B153A (1 Dec 2026, firmware 9cd5f1d): `pw fw version`, `power status`, `pd status`, `pd source on` and `pd log` work, the USB strings read `vhrd.tech` / `Portwright`; the rest of the API not run on a board.
+- 🧪 **API-67 USB cycle**: `plug.usb_cycle(off, with_vbus)` cuts plug data (U701) for `off` (0 to 60 s) and connects it again; with `with_vbus` SBU goes Hi-Z and plug VBUS goes off for the same time and comes back to `vbus_mode` before data connects. Deferred: answered when data is back, with the plug VBUS state then (CLI-26). One cycle at a time: `Refused` while it or a `vbus_cycle` runs, `WrongState` with `with_vbus` in `ForceOff`, `OverVoltage` above the limit. A data write during a cycle ends it and stands. `portwright_api` 0.8.2 on wire `w2.1`: older hosts and devices keep connecting, a host refuses `usb_cycle` on a `w2.0` device. Code: `portwright_board::power::usb_cycle_start` (unit tests), `fw/portwright/src/power.rs`, `fw/portwright/src/ww/plug.rs`, the mock in `portwright-core/src/mock/server.rs`. Dev and release build; not run on a board. Check on B153A: data off and on with a USB stick on the plug, VBUS off for `off` with `with_vbus` (scope), the answer after data is back, `Refused` during a `pw power cycle`.
+- 🧪 **API-68 Effects on every item**: `portwright_api` 0.8.3 declares what each method, writable property and sink does with `#[effect(..)]` (WireWeaver API-58), so a host's policy tells `plug.vbus_mode` from `meter.reading`. Reads by kind (`ro` properties, `meter.reading`, `plug.pd.messages`, `inputs.events`, `hub.state`, `swd.session`) need none. `actuate`: `plug.vbus_mode`, `vbus_cycle`, `usb_cycle`, `data`, `plug.pd.source`, `header.vbus_sw_mode`, `relay`, `sbu.release`, `pullups`, `route_usb`, `swd.mode`; `hub.recover` is `actuate, reset` (the dongle's own USB link drops). `edit`: `plug.orientation`, `meter.window`, `deadband`, `inputs.button_action`. `destructive`: `meter.reset_totals`. `device.settings` is `persist`, its `reset` `persist, destructive`. `debug` is `destructive`, except the register snapshots `pin_get`, `pins`, `boot_pins` and `ucpd` (`read`). The stdlib traits bring their own effects with the ww_stdlib update. Wire-compatible. Code: `portwright_api/src/lib.rs`; `ww api tree portwright_api` shows them. Not run on a board: check `ww info --effects` on B153A.
 - ✅ **API-63 Evolution snapshot test**: `portwright_api` gets WireWeaver's evolution check: a
   dev-dependency on `wire_weaver_evolution` and `portwright_api/tests/evolution.rs` compare the crate with its
   snapshot in `portwright_api/api_snapshots/`, run by `just test` / `just api-check`; `just api-save` saves the
@@ -1024,8 +1027,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - ✅ **CLI-10 `fw version` / `fw update`** (`portwright-cli/src/commands/fw.rs`, `portwright-core/src/update.rs`): `fw version`
   prints name, version, git commit (`-dirty`), profile and the API version (`--format json` too). `fw update [ELF|-]`
   (default `fw/portwright/target/thumbv6m-none-eabi/release/portwright`) reads the old version, `device.boot.reboot(Updater)`
-  (API-58), follows the dongle by its USB serial into the ROM bootloader with wire_weaver_client
-  `follow::stm32_dfu_update_with`, erases, writes and verifies, waits for the firmware, reconnects by serial and prints
+  (API-58), follows the dongle by its USB serial into the ROM bootloader with ww_stdlib's
+  `ww_boot_rom::stm32_dfu_update_with`, erases, writes and verifies, waits for the firmware, reconnects by serial and prints
   old -> new; progress bar on stderr, json report. Logic in `portwright_core::update` (typed `FirmwareImage`,
   `Dongle::update_firmware`, `update_with` takes the bus, DFU interface and reconnect: mock + simulated ROM tests).
   A firmware with the 24-hex serial gets the ROM serial from its UID. Tested on B153A (a dev PC, 21 Oct 2026):
@@ -1121,9 +1124,16 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 💡 **CLI-25 `pw cc` and `pw pd`**: `cc status` (role and Type-C current on both sides), `cc plug --role
   source|sink|off|auto` (API-24); `pd caps | request V | watch | last` on the receptacle side (API-23). Labs
   `who-feeds-whom`, `charger-inspector`.
-- 💡 **CLI-26 `pw usb cycle`**: `--off DURATION`, `--with-power` (data and VBUS together, a real unplug), `--wait
-  VID:PID` (until the OS lists the device again; prints the time it took, exit code 5 on timeout). The host-side
-  wait is portwright-core, the timing the firmware's. Lab `usb-unplug`.
+- 🧪 **CLI-26 `pw usb cycle`**: `--off DURATION` (500 ms, at most 60 s), `--with-power` (data and VBUS together, a
+  real unplug), `--wait VID:PID` with `--timeout` (5 s): waits until the OS lists the device again, prints the time
+  it took, exit code 5 when it doesn't; exit 1 when `--with-power` leaves VBUS other than on. The dongle times the
+  off period (API-67); the wait is `Dongle::usb_cycle` in `portwright-core/src/usb.rs` (nusb hotplug watch from
+  before the cycle, only a new device id counts). Command in `portwright-cli/src/commands/usb.rs`, Python
+  `pw.usb.cycle(off, with_power, wait_for, timeout)` (raises `Timeout`). Mock scenes list the booting board's USB
+  device (`1209:0001`) after its boot and enumeration; book page `docs/basic/usb_data.md` with generated
+  transcripts. Not run on a board. Check on B153A with a USB device on the plug (Linux): `--wait` reports a
+  plausible time, `--with-power` restarts the device, a wrong VID:PID exits 5, Windows and macOS hotplug events.
+  Lab `usb-unplug` still to write.
 - 💡 **CLI-27 `pw input on press|release|long-press|switch -- CMD`**: runs a host command on a button or switch
   event while it runs, prints each event and the command's exit code (API-13). Lab `button-shortcut`.
 - 💡 **CLI-28 Power direction**: `pw power meter` / `watch` show `→ DUT` / `← DUT` next to the signed current, json

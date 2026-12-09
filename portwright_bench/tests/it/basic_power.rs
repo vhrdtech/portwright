@@ -121,24 +121,6 @@ fn book_output_header_power() {
     );
 }
 
-/// Disconnecting USB data: the phone keeps charging while its data lines are cut.
-#[test]
-fn book_output_usb_data() {
-    check_session(
-        Scene::Phone,
-        &[],
-        &[(
-            "basic/usb_data/disconnect.txt",
-            &[
-                "pw usb status",
-                "pw usb disconnect",
-                "pw power status",
-                "pw usb connect",
-            ],
-        )],
-    );
-}
-
 /// The hub: where `pw` finds Portwright's own microcontroller, on port 1 of the hub.
 #[test]
 fn book_output_hub() {

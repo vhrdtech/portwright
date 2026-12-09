@@ -2,8 +2,8 @@
 //! relay (U101, PA5): API-11, FW-8, FW-14.
 //!
 //! The modes, states and the guard are `portwright_board::power::Switch`, unit-tested on the host; this module owns the pins,
-//! feeds the guard from every ADC update ([`on_adc`], called by the ADC task, ~15 ms) and runs `plug.vbus_cycle`'s
-//! off time in [`power_task`]. Changes the server didn't make itself (a trip, a fault, the end of a cycle) mark the
+//! feeds the guard from every ADC update ([`on_adc`], called by the ADC task, ~15 ms) and runs the off time of
+//! `plug.vbus_cycle` and `plug.usb_cycle` (CLI-26) in [`power_task`], one cycle at a time. Changes the server didn't make itself (a trip, a fault, the end of a cycle) mark the
 //! observed property changed through the observe signal (`crate::ww::OBSERVE`, WireWeaver SRV-25), which also wakes
 //! the server task; the deferred answer of a cycle comes through [`wait_event`] and [`take_cycle_done`].
 //!
@@ -22,7 +22,7 @@ use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
 use portwright_api::{DataPath, GuardTrip, VbusMode, VbusState};
-use portwright_board::power::{CycleError, ModeError, Sample, Switch};
+use portwright_board::power::{CycleError, DataSwitch, ModeError, Sample, Switch, usb_cycle_start};
 use wire_weaver::ReplyTo;
 use ww_si::Second;
 
@@ -38,6 +38,8 @@ pub enum Which {
 struct Power {
     plug: Switch,
     header: Switch,
+    /// The plug data switch: what DATA_CUT follows.
+    data: DataSwitch,
     /// PWR_EN, U601 EN (R601 pull-down).
     plug_en: Output<'static>,
     /// ~PWR_FLT, U601 FLTB: open drain, no external pull-up, so the MCU's.
@@ -77,6 +79,8 @@ impl Power {
     fn apply(&mut self) {
         self.plug_en.set_level(Level::from(self.plug.enabled()));
         self.header_en.set_level(Level::from(self.header.enabled()));
+        self.data_cut
+            .set_level(Level::from(self.data.path() == DataPath::Cut));
         let red = plug_led(self.plug.state());
         if red != self.red {
             led::set(led::Led::Power, red);
@@ -97,13 +101,30 @@ static CYCLE_DONE: Channel<CriticalSectionRawMutex, CycleDone, 2> = Channel::new
 #[derive(Clone, Copy)]
 struct CycleRequest {
     off_ms: u32,
-    token: u32,
+    kind: CycleKind,
     reply_to: Option<ReplyTo>,
     started: Instant,
 }
 
-/// The deferred answer of a `plug.vbus_cycle`.
+/// What a cycle switched off, with the tokens that end it.
+#[derive(Clone, Copy)]
+enum CycleKind {
+    /// `plug.vbus_cycle`.
+    Vbus { token: u32 },
+    /// `plug.usb_cycle`: data, and plug VBUS with `with_vbus`.
+    Usb { data: u32, vbus: Option<u32> },
+}
+
+/// Which method a finished cycle answers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CycleMethod {
+    VbusCycle,
+    UsbCycle,
+}
+
+/// The deferred answer of a `plug.vbus_cycle` or `plug.usb_cycle`.
 pub struct CycleDone {
+    pub method: CycleMethod,
     /// From `cx.reply_to()`, `None` when the host expects no answer.
     pub reply_to: Option<ReplyTo>,
     pub result: Result<VbusState, ModeError>,
@@ -115,6 +136,7 @@ pub fn init(r: PwrResources) {
         plug: Switch::new(true),
         // VBUS_SW comes off the receptacle before the shunt: its current isn't measured
         header: Switch::new(false),
+        data: DataSwitch::new(),
         plug_en: Output::new(r.pa6, Level::Low, Speed::Low),
         plug_flt: Input::new(r.pc14, Pull::Up),
         header_en: Output::new(r.pd1, Level::Low, Speed::Low),
@@ -212,6 +234,9 @@ pub async fn start_cycle(
         swd::release().await;
     }
     let res = with(|p| {
+        if p.data.cycling() {
+            return Err(CycleError::Busy);
+        }
         let res = p.plug.cycle_start(off);
         p.apply();
         res
@@ -220,15 +245,51 @@ pub async fn start_cycle(
     info!("plug VBUS cycle: off for {} ms", off_ms);
     CYCLE.signal(CycleRequest {
         off_ms,
-        token,
+        kind: CycleKind::Vbus { token },
         reply_to,
         started: Instant::now(),
     });
     Ok(())
 }
 
-/// Runs the off time of `plug.vbus_cycle`. A new cycle (after a mode write ended the old one) replaces a running
-/// one, which is then answered with the state as it is.
+/// Starts `plug.usb_cycle` (CLI-26): with `with_vbus` SBU to Hi-Z first, then data cut and plug VBUS off;
+/// [`power_task`] switches VBUS back on and connects data after `off` and hands the answer for `reply_to` to the
+/// server ([`take_cycle_done`]).
+pub async fn start_usb_cycle(
+    off: &Second,
+    with_vbus: bool,
+    reply_to: Option<ReplyTo>,
+) -> Result<(), CycleError> {
+    if with_vbus {
+        // checked on copies first: a refused cycle leaves SBU as it is
+        with(|p| usb_cycle_start(&mut p.data.clone(), &mut p.plug.clone(), off, true))?;
+        // before VBUS goes: nothing on SBU may back-power the DUT while it is off
+        swd::release().await;
+    }
+    let started = with(|p| {
+        let res = usb_cycle_start(&mut p.data, &mut p.plug, off, with_vbus);
+        p.apply();
+        res
+    })?;
+    info!(
+        "plug USB cycle: data{} off for {} ms",
+        if with_vbus { " and VBUS" } else { "" },
+        started.off_ms
+    );
+    CYCLE.signal(CycleRequest {
+        off_ms: started.off_ms,
+        kind: CycleKind::Usb {
+            data: started.data,
+            vbus: started.vbus,
+        },
+        reply_to,
+        started: Instant::now(),
+    });
+    Ok(())
+}
+
+/// Runs the off time of `plug.vbus_cycle` and `plug.usb_cycle`. A new cycle (after a mode or data write ended the
+/// old one) replaces a running one, which is then answered with the state as it is.
 #[embassy_executor::task]
 pub async fn power_task() {
     let mut req = CYCLE.wait().await;
@@ -249,14 +310,30 @@ pub async fn power_task() {
 
 fn finish(req: CycleRequest) {
     let s = sample();
-    let result = with(|p| {
-        let res = p.plug.cycle_end(req.token, s);
+    let (method, result) = with(|p| {
+        let (method, res) = match req.kind {
+            CycleKind::Vbus { token } => (CycleMethod::VbusCycle, p.plug.cycle_end(token, s)),
+            CycleKind::Usb { data, vbus } => {
+                // VBUS first, as a plug's longer power pins mate before its data pins
+                let res = match vbus {
+                    Some(token) => p.plug.cycle_end(token, s),
+                    None => Ok(p.plug.state()),
+                };
+                p.data.cycle_end(data);
+                (CycleMethod::UsbCycle, res)
+            }
+        };
         p.apply();
-        res
+        (method, res)
     });
     // the current just before switching back on shows VBUS really was off (~0 mA)
     info!(
-        "plug VBUS cycle done after {} ms ({} mA while off): {}",
+        "plug {} cycle done after {} ms ({} mA while off): {}",
+        if method == CycleMethod::UsbCycle {
+            "USB"
+        } else {
+            "VBUS"
+        },
         req.started.elapsed().as_millis() as u32,
         s.map_or(0, |s| s.current_ma),
         match result {
@@ -266,6 +343,7 @@ fn finish(req: CycleRequest) {
     );
     if CYCLE_DONE
         .try_send(CycleDone {
+            method,
             reply_to: req.reply_to,
             result,
         })
@@ -274,6 +352,9 @@ fn finish(req: CycleRequest) {
         cnt!(vbus_cycle_answers_dropped: u32, warn);
     }
     crate::ww::OBSERVE.mark_changed_plug_vbus();
+    if method == CycleMethod::UsbCycle {
+        crate::ww::OBSERVE.mark_changed_plug_data();
+    }
     EVENT.signal(());
 }
 
@@ -296,15 +377,14 @@ pub fn set_data(path: DataPath) {
             "connected"
         }
     );
-    with(|p| p.data_cut.set_level(Level::from(path == DataPath::Cut)));
+    with(|p| {
+        p.data.set(path);
+        p.apply();
+    });
 }
 
 pub fn data() -> DataPath {
-    if with(|p| p.data_cut.is_set_high()) {
-        DataPath::Cut
-    } else {
-        DataPath::Connected
-    }
+    with(|p| p.data.path())
 }
 
 pub fn set_relay(closed: bool) {

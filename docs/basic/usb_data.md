@@ -5,14 +5,18 @@ icon: lucide/usb
 
 # Disconnecting USB data
 
-A USB device can go away at any moment: a user pulls the cable, a connector wears out, or the device resets. Your
-driver and your application should cope with this, and a test shows whether they do. Portwright disconnects a
-device's data lines on command, while its power stays on.
+A USB device that stops answering often needs to be unplugged and plugged in again. Portwright does this for you
+without touching the cable. It has a switch on the two USB data lines (D+ and D−) that run to the [[plug]], so it can
+cut the data connection to the [[device under test]] while VBUS stays on. This page shows how to cut and connect the
+data lines, and how to run a whole unplug with one command that also reports how long the computer took to find the
+device again.
+
+The examples use a microcontroller board on the plug. Its firmware starts a USB device with the vendor and product ID
+`1209:0001`, which is how `lsusb` lists it.
 
 ## What the data switch does
 
-USB 2.0 carries its data on two lines, D+ and D−. On their way from Portwright's hub to the [[plug]], they pass a data
-switch. The switch has two states:
+On their way from Portwright's hub to the [[plug]], the data lines pass the data switch. The switch has two states:
 
 | State | What the computer sees |
 |---|---|
@@ -22,30 +26,71 @@ switch. The switch has two states:
 When the switch closes again, the computer enumerates the device: it reads its descriptors and loads its driver.
 [The USB hub](hub.md) shows where the switch sits among the hub's ports.
 
-The data switch does not touch VBUS, so a device keeps running while its data lines are cut.
+## Cutting and connecting the data lines
 
-## Cutting and restoring the data lines
-
-The `pw usb disconnect` command opens the data switch, and `pw usb connect` closes it again. Here the device is a phone
-that charges. With its data lines cut, it disappears from the computer but still draws its 1.4 A:
+`pw usb status` shows whether the data lines reach the device. `pw usb disconnect` cuts them, and `pw usb connect`
+connects them again:
 
 ```console
---8<-- "docs/generated/basic/usb_data/disconnect.txt"
+--8<-- "docs/generated/basic/usb_data/switch.txt"
 ```
 
-The `pw usb status` command shows the state of the switch, and `pw power status` shows it on the `data` line of the
-[[plug]].
+To the computer, a cut looks like an unplug: the device disappears from its list of USB devices. The device itself
+keeps its power, so a board keeps running and a phone keeps charging.
 
 ## When the data lines are connected
 
 The data switch is closed at power-up and after every reset of Portwright. A device on the [[plug]] therefore talks to
-the computer as soon as it has power, without a command. The switch changes only on your command:
+the computer as soon as it has power, as it would without Portwright. The switch changes only on your command:
 
-- `pw usb disconnect` and `pw usb connect` set it.
+- `pw usb disconnect`, `pw usb connect`, and `pw usb cycle` set it.
 - `pw power on`, `pw power off`, and `pw power cycle` leave it as it is.
 - A reset of Portwright closes it again.
 
 A device whose data lines you cut therefore stays disconnected through a power cycle.
+
+## Unplugging and plugging in again
+
+`pw usb cycle` cuts the data lines, waits, and connects them again. Portwright times the off period itself, so it is
+exact even when the computer is busy. The `--off` option sets how long data stays cut, 500 ms by default and 60 s at
+most.
+
+With `--wait`, the command then watches the computer's list of USB devices until the device appears again, and prints
+how long that took. The time counts from the moment data is connected, so it is the time the computer and the device
+need to enumerate:
+
+```console
+--8<-- "docs/generated/basic/usb_data/cycle.txt"
+```
+
+A device appears again with a new address on its bus. For this reason, `pw usb cycle` counts only a device that the
+computer lists after the cycle started, not one that was there all along.
+
+## A real unplug, power included
+
+Some faults survive a data reconnect, because the device keeps its power and with it its state. `--with-power` turns
+the plug's VBUS off for the same time as well, as a real unplug does. The device starts again from power-on, so it
+takes longer to appear:
+
+```console
+--8<-- "docs/generated/basic/usb_data/with_power.txt"
+```
+
+VBUS must be on for this (`pw power on`, see [switching power](switching_power.md)), because the cycle returns it to
+the mode it was in. While VBUS is off, Portwright also disconnects the SBU lines, so that nothing on them powers the
+device from the side. VBUS comes back before the data lines connect, in the same order as when you plug in a cable.
+
+## When the device does not come back
+
+The `--timeout` option sets how long `--wait` waits, 5 s by default. When the device does not appear in that time,
+the command says so and exits with code 5:
+
+```console
+--8<-- "docs/generated/basic/usb_data/timeout.txt"
+```
+
+A script can run the cycle in a loop and stop at the first time the device does not come back. The
+[exit codes](../reference/exit_codes.md) page lists every code `pw` returns.
 
 ## Only USB 2.0 passes
 
@@ -55,5 +100,5 @@ board. A USB 3 device therefore runs at USB 2.0 speed through Portwright, at mos
 ## Try it: unplug without unplugging
 
 The [usb-unplug](https://github.com/vhrdtech/portwright/tree/main/labs/usb-unplug) lab puts a flash drive, a
-keyboard, or a development board on the [[plug]]. You make it vanish from the computer and come back, and you watch
-how the operating system and your application cope.
+keyboard, or a development board on the [[plug]]. You run `pw usb cycle` in a loop, and you watch how the operating
+system and your application cope each time the device vanishes and comes back.

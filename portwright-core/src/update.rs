@@ -10,8 +10,9 @@ use std::time::Instant;
 
 use serde::Serialize;
 use wire_weaver_client::DeviceInfo;
-use wire_weaver_client::follow::{self, Bus, Follow, Timeouts};
-use wire_weaver_client::ww_stm32_dfu::{self, Image, Stage};
+use wire_weaver_client::follow::{self, Bus, Follow};
+use ww_boot_rom::ww_stm32_dfu::{self, Image, Stage};
+use ww_boot_rom::{Timeouts, UpdateError};
 
 use crate::device::{DeviceEntry, Dongle};
 use crate::{Error, Result};
@@ -183,7 +184,7 @@ fn rom_serial(entry: &DeviceEntry, uid_hex: Option<&str>) -> String {
         Some([le(0)?, le(1)?, le(2)?])
     });
     match words {
-        Some(w) => follow::stm32_serial(w),
+        Some(w) => ww_boot_rom::stm32_serial(w),
         None => entry.serial.clone(),
     }
 }
@@ -223,7 +224,7 @@ pub async fn update_with<I: ww_stm32_dfu::DfuIo>(
         on_step(step, done, total);
     };
     // the wait for the firmware is the last thing `stm32_dfu_update_with` does: the bar says so from the verify end
-    follow::stm32_dfu_update_with(
+    ww_boot_rom::stm32_dfu_update_with(
         &Follow::new(&serial),
         bus,
         open,
@@ -247,9 +248,11 @@ pub async fn update_with<I: ww_stm32_dfu::DfuIo>(
     })
 }
 
-fn follow_error(e: follow::FollowError) -> Error {
+fn follow_error(e: UpdateError) -> Error {
     match e {
-        follow::FollowError::Timeout { .. } => Error::Timeout(format!("firmware update: {e}")),
+        UpdateError::Follow(follow::FollowError::Timeout { .. }) => {
+            Error::Timeout(format!("firmware update: {e}"))
+        }
         e => Error::Link(format!("firmware update: {e}")),
     }
 }
@@ -259,8 +262,8 @@ mod tests {
     use super::*;
     use crate::mock::MockDevice;
     use wire_weaver_client::UsbLocation;
-    use wire_weaver_client::ww_stm32_dfu::proto::{ROM_DFU_PID, ST_VID};
-    use wire_weaver_client::ww_stm32_dfu::sim::SimStm32Dfu;
+    use ww_boot_rom::ww_stm32_dfu::proto::{ROM_DFU_PID, ST_VID};
+    use ww_boot_rom::ww_stm32_dfu::sim::SimStm32Dfu;
 
     /// The mock's UID as the three words the ROM builds its serial number from.
     fn uid_words(uid: [u8; 12]) -> [u32; 3] {
