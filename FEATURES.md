@@ -1409,7 +1409,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   same on every run. `book_output_*` tests write `docs/generated/**/X.cast` beside `X.txt`; a stale one fails
   `just test`. On a page: `pw power watch` on `basic/measuring_current.md`. Next: a meter while a phone charges,
   `usb cycle --wait`, `uart monitor` once they exist. The kit is pinned to a git commit until it releases the
-  recordings. Its player clips a recording wider than the column it measured, and its cursor is black in dark mode.
+  recordings (b796039: the player measures in the page's code font, its cursor is light in dark mode).
 
 ## Dropped and superseded
 
