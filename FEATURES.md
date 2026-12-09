@@ -1337,8 +1337,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   context was found, but it is being shutdown.`, exit 0. Cause: `disconnect().asynch()` of wire_weaver_client returned when the device was released but only aborted the
   connection's clock steering task, which then ended on the runtime's own schedule, possibly during its shutdown, where
   a timer poll panics. Fixed in wire_weaver (branch `s/09dec2026-fix-fw-update-panic`, test
-  `prepared_disconnect::tests`); portwright takes it with the next `cargo update -p wire_weaver_client` after it
-  lands. Mock test `portwright-core/tests/update_runtime.rs` (cannot fail without the fix: the mock has no USB timers).
+  `prepared_disconnect::tests`); portwright has it since the lock bump to wire_weaver 651a99bb. Mock test `portwright-core/tests/update_runtime.rs` (cannot fail without the fix: the mock has no USB timers).
   Not yet
   re-run on a board. Open: `pw fw version` right after an update in a network-less namespace once exited 5
   `timed out: FirmwareInfo::FIRMWARE`, 3 repeats were fine; a separate process after the update finished, so not this
