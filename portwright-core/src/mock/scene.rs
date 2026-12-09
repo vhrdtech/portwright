@@ -4,8 +4,9 @@
 //! - [Scene::Phone]: a phone charging from the host port, about 1.4 A after its charger negotiation.
 //! - [Scene::BootingBoard]: a microcontroller board, not powered yet. After VBUS goes on it boots (inrush, boot
 //!   loader, app start with flash and radio bursts, then idle with a blinking LED) and prints its boot log on the
-//!   header UART (`uart[1]`, IO8 RX). Its app starts a USB device, [BOARD_USB], which the host lists a few hundred
-//!   ms later while the plug's data is connected (CLI-26).
+//!   plug UART (`uart[0]`, SBU); its shell echoes what it receives there and answers `help` and `version`. Its app
+//!   starts a USB device, [BOARD_USB], which the host lists a few hundred ms later while the plug's data is
+//!   connected (CLI-26).
 //! - [Scene::I2cSensor]: a small sensor board with a temperature sensor at `0x48` on the plug I2C bus (`i2c[0]`).
 //!
 //! In a scene the plug's guard runs as the firmware's does: an `Auto` mode whose limit the device under test goes
@@ -24,8 +25,9 @@ use ww_si::{Ampere, Coulomb, Joule, Prefix, Second, Volt};
 
 use super::MockState;
 
-/// Firmware version a scene reports: the version of `fw/portwright` (checked by a test).
-pub const FIRMWARE_VERSION: [u32; 3] = [0, 1, 1];
+/// Firmware version a scene reports: fixed, so the book's transcripts stay the same from release to release, and
+/// one minor behind the latest release the bench offers (`portwright_bench`), so `pw fw update` has work to do.
+pub const FIRMWARE_VERSION: [u32; 3] = [0, 24, 0];
 
 /// Integration step of the scene clock.
 const STEP_US: u64 = 1_000;
@@ -163,8 +165,10 @@ pub struct SceneState {
     energy_j: f64,
     peak_a: f64,
     totals_from_us: u64,
-    /// Boot log lines sent on `uart[1]` since the last power-on.
+    /// Boot log lines sent on `uart[0]` since the last power-on.
     pub(crate) log_sent: usize,
+    /// What the board's shell received since the last line end.
+    console_line: Vec<u8>,
     /// The sensor's register pointer, set by a write.
     pub(crate) sensor_pointer: u8,
     /// The worst VBUS_IN and |current| of the guard's update so far.
@@ -184,6 +188,7 @@ impl SceneState {
             peak_a: 0.0,
             totals_from_us: 0,
             log_sent: 0,
+            console_line: Vec::new(),
             sensor_pointer: 0,
             update_worst: Sample {
                 vbus_mv: 0,
@@ -227,14 +232,51 @@ impl SceneState {
 
     /// The boot log lines due by now, from line `log_sent` on.
     pub(crate) fn log_due(&self) -> &'static [(u32, &'static str)] {
-        let (Scene::BootingBoard, Some(t)) = (self.scene, self.powered_s()) else {
+        if self.scene != Scene::BootingBoard {
             return &[];
+        }
+        BOOT_LOG
+            .get(self.log_sent..self.log_due_count())
+            .unwrap_or(&[])
+    }
+
+    /// What the board sends back for `bytes` it received on its console: the echo, and at each line end the
+    /// shell's answer and a new prompt. Nothing while it is off or has not finished booting.
+    pub(crate) fn console_input(&mut self, bytes: &[u8]) -> Vec<u8> {
+        let booted = self.log_due_count() == BOOT_LOG.len();
+        if self.scene != Scene::BootingBoard || !booted {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for &b in bytes {
+            if b == b'\r' || b == b'\n' {
+                if b == b'\n' && self.console_line.is_empty() {
+                    continue;
+                }
+                let line = String::from_utf8_lossy(&self.console_line)
+                    .trim()
+                    .to_owned();
+                self.console_line.clear();
+                out.extend_from_slice(b"\r\n");
+                out.extend_from_slice(shell_answer(&line).as_bytes());
+                out.extend_from_slice(b"> ");
+            } else if self.console_line.len() < CONSOLE_LINE_MAX {
+                self.console_line.push(b);
+                out.push(b);
+            }
+        }
+        out
+    }
+
+    /// Boot log lines due by now.
+    fn log_due_count(&self) -> usize {
+        let Some(t) = self.powered_s() else {
+            return 0;
         };
-        let due = BOOT_LOG
+        BOOT_LOG
             .iter()
             .take_while(|(at_ms, _)| f64::from(*at_ms) / 1e3 <= t)
-            .count();
-        BOOT_LOG.get(self.log_sent..due).unwrap_or(&[])
+            .count()
     }
 
     /// The sensor's temperature in °C: room temperature, warming slowly from the board's own heat.
@@ -292,6 +334,20 @@ const BOOT_LOG: [(u32, &str); 9] = [
     (1_096, "radio: ready, channel 11\r\n"),
     (1_104, "app: idle, LED heartbeat 1 Hz\r\n"),
 ];
+
+/// Longest line the board's shell keeps; it drops the rest of a longer one.
+const CONSOLE_LINE_MAX: usize = 80;
+
+/// The board shell's answer to `line`, ending in a line end.
+fn shell_answer(line: &str) -> &'static str {
+    match line {
+        "" => "",
+        "help" => "commands: help, version, led\r\n",
+        "version" => "demo-board firmware 2.4.1\r\n",
+        "led" => "LED heartbeat 1 Hz\r\n",
+        _ => "unknown command, try help\r\n",
+    }
+}
 
 /// Current of the device under test `t` seconds after VBUS went on, without noise.
 fn dut_current_a(scene: Scene, t: f64) -> f64 {
@@ -493,6 +549,7 @@ impl MockState {
             (true, None) => {
                 scene.powered_since_us = Some(scene.now_us);
                 scene.log_sent = 0;
+                scene.console_line.clear();
             }
             (false, Some(_)) => scene.powered_since_us = None,
             _ => {}
@@ -543,12 +600,14 @@ mod tests {
     }
 
     #[test]
-    fn firmware_version_is_the_firmware_crates() {
-        let manifest = include_str!("../../../fw/portwright/Cargo.toml");
+    fn firmware_version_is_not_newer_than_the_repository() {
         let [major, minor, patch] = FIRMWARE_VERSION;
+        let scene = semver::Version::new(major.into(), minor.into(), patch.into());
+        let repo =
+            semver::Version::parse(env!("CARGO_PKG_VERSION")).expect("cargo's version is semver");
         assert!(
-            manifest.contains(&format!("\nversion = \"{major}.{minor}.{patch}\"")),
-            "FIRMWARE_VERSION differs from fw/portwright/Cargo.toml"
+            scene <= repo,
+            "mock firmware {scene} is newer than the repository's {repo}"
         );
     }
 

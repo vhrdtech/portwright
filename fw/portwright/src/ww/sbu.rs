@@ -1,10 +1,16 @@
 //! `sbu`: owner of the plug SBU lines, V_SBU, pull-ups, release (`Sbu`, API-14).
 
 use super::ServerState;
-use crate::swd;
+use crate::{hub, pins, sbu_uart, swd};
 use cnt::cnt;
 use defmt::info;
+use embassy_stm32::pac;
+use embassy_stm32::pac::gpio::vals;
+use portwright_api::BoardVariant;
 use wire_weaver::prelude::*;
+
+/// VSBU_SEL, PD3: high sets V_SBU to 3.3 V, low to 1.8 V (hw_b153a.md §8). The SWD host sets it high at boot.
+const VSBU_SEL: usize = 3;
 
 impl ServerState {
     // portwright_api::Sbu at sbu
@@ -13,17 +19,19 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<portwright_api::SbuFunction, CommonError<'_>> {
-        Unimplemented.into()
+        Value(pins::sbu_function())
     }
 
-    // SWD-host pins only so far (FW-15): SWCLK / SWDIO Hi-Z, level shifter off, CC drive off.
+    // Every function on SBU stops first (`uart[0]`, the SWD host), then the lines go Hi-Z and nobody holds them.
     pub(super) async fn sbu_release(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> RpcResult<()> {
         info!("sbu release");
         cnt!(sbu_release_calls: u32);
+        sbu_uart::stop().await;
         swd::release().await;
+        pins::release_sbu();
         Ready(())
     }
 
@@ -31,29 +39,43 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<ww_si::Volt, CommonError<'_>> {
-        Unimplemented.into()
+        let high = pac::GPIOD.odr().read().odr(VSBU_SEL) == vals::Odr::High;
+        Value(ww_si::Volt::milli(if high { 3300 } else { 1800 }))
     }
 
     pub(super) fn set_sbu_pullups(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _value: bool,
+        value: bool,
     ) -> SetResult<wire_weaver::CommonError<'_>> {
-        Unimplemented.into()
+        match pins::set_sbu_pullups(value) {
+            Ok(()) => Set,
+            Err(by) => SetError(CommonError::InUse {
+                by: MaxLen::new_unchecked(by.name()),
+            }),
+        }
     }
 
     pub(super) fn get_sbu_pullups(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<bool, wire_weaver::CommonError<'_>> {
-        Unimplemented.into()
+        Value(pins::sbu_pullups())
     }
 
+    // Plus only: U901 puts the plug SBU lines on hub port 4.
     pub(super) fn sbu_route_usb(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _enabled: bool,
+        enabled: bool,
     ) -> RpcResult<Result<(), CommonError<'_>>> {
-        Unimplemented.into()
+        if hub::board_variant() != BoardVariant::Plus {
+            return Ready(Err(CommonError::Unsupported));
+        }
+        Ready(
+            pins::route_sbu_usb(enabled).map_err(|by| CommonError::InUse {
+                by: MaxLen::new_unchecked(by.name()),
+            }),
+        )
     }
 }

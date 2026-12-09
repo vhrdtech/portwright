@@ -1,0 +1,3 @@
+$ pw fw update
+portwright: error: firmware release: portwright-fw-0.25.0.elf: SHA-256 663d46cdbe7e30818ebd05538b3ce6a9d6949e057492a4e98adc3bbcc4db536f differs from the release's 87b6990593ab21fc1ea36d8fd2c7d0d12ccfd1817d60e40f7d961f16ddb7beae; nothing was written to the dongle
+[exit 1]

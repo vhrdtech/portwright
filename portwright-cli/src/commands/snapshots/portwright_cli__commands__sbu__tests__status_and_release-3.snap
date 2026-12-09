@@ -1,0 +1,7 @@
+---
+source: portwright-cli/src/commands/sbu.rs
+expression: "crate::output::render(crate::cli::Format::Text, &released)"
+---
+function: off
+level: 3.3 V
+pullups: off

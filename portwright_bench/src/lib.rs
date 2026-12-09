@@ -23,12 +23,16 @@ use std::time::Duration;
 
 use portwright_cli::exit::ExitCode;
 use portwright_cli::host::{Host, Sink, Tap};
+pub use portwright_core::mock::release::MockReleases;
 pub use portwright_core::mock::scene::Scene;
 use portwright_core::mock::{BENCH_USB_PATH, MockDevice};
 
 /// Scene time between the end of one command line and the start of the next: about how long a person takes to
 /// read the output and type the next command.
 pub const PAUSE_DEFAULT: Duration = Duration::from_secs(2);
+
+/// The latest firmware release a bench's host finds (CLI-60): one minor after the version a scene's dongle runs.
+pub const LATEST_RELEASE: [u32; 3] = [0, 25, 0];
 
 /// One mock dongle with a scene, or several, and the host `pw` runs on.
 pub struct Bench {
@@ -243,7 +247,8 @@ impl Bench {
             stdout: sink(Stream::Stdout),
             stderr: sink(Stream::Stderr),
             ..Host::isolated(entries)
-        };
+        }
+        .with_releases(Arc::new(MockReleases::new(LATEST_RELEASE)));
         Bench {
             mocks,
             runtime,
@@ -251,6 +256,13 @@ impl Bench {
             tape,
             pause: PAUSE_DEFAULT,
         }
+    }
+
+    /// The same bench with firmware releases from `releases`: offline, a corrupt image.
+    #[must_use]
+    pub fn with_releases(mut self, releases: MockReleases) -> Self {
+        self.host.releases = Some(Arc::new(releases));
+        self
     }
 
     /// The same bench with `pause` between command lines.
@@ -265,15 +277,31 @@ impl Bench {
         self.pause
     }
 
-    /// Runs one command line, `pw` first, split as a shell would, then waits [Bench::pause] of scene time.
+    /// Runs one command line, `pw` first, split as a shell would, then waits [Bench::pause] of scene time. A line
+    /// `echo TEXT | pw ...` gives `pw` TEXT and a line end on stdin, as a shell does.
     ///
     /// # Panics
     ///
-    /// When the line does not split or does not start with `pw`, when `pw` prints something that is not UTF-8, or
-    /// when the mock's clock ran on past the last output longer than the pause.
+    /// When the line does not split or does not start with `pw` (or `echo ... | pw`), when `pw` prints something that
+    /// is not UTF-8, or when the mock's clock ran on past the last output longer than the pause.
     pub fn run(&self, line: &str) -> Run {
-        let args = shlex::split(line).unwrap_or_else(|| panic!("`{line}` splits as a shell line"));
-        self.run_line(line.to_owned(), args)
+        let mut args =
+            shlex::split(line).unwrap_or_else(|| panic!("`{line}` splits as a shell line"));
+        // `echo TEXT | pw ...`: TEXT and a line end on pw's stdin
+        let mut input = Vec::new();
+        if args.first().map(String::as_str) == Some("echo") {
+            let bar = args
+                .iter()
+                .position(|a| a == "|")
+                .unwrap_or_else(|| panic!("`{line}` pipes echo into pw"));
+            input = args[1..bar].join(" ").into_bytes();
+            input.push(b'\n');
+            args.drain(..=bar);
+        }
+        self.host.stdin.set(&input);
+        let run = self.run_line(line.to_owned(), args);
+        self.host.stdin.set(&[]);
+        run
     }
 
     /// Runs `pw` with `args`, the first of them `pw`, then waits [Bench::pause] of scene time.

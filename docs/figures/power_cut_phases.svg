@@ -1,0 +1,30 @@
+<svg class="vz-svg" viewBox="0 0 680 270" width="680" height="270" role="img" aria-label="The example board's current during its start-up: about 31 mA in its bootloader, 88 mA while its application starts, bursts of 150 mA while it calibrates its radio, and 42 mA once idle. Eight marks on the time axis show the cuts of the run." xmlns="http://www.w3.org/2000/svg">
+  <title>The start-up phases of the example board and the cuts of one run</title>
+  <desc>The current of the example board over the first 1.4 s after power-on. It draws 620 mA for about 2 ms, then about 31 mA in its bootloader until 0.12 s, about 88 mA while its application starts, and bursts of 150 mA every 100 ms while it calibrates its radio until 1.1 s. After that it is idle at about 42 mA. Marks below the curve show the eight moments at which the run of power_cuts.py cut the power: 161, 306, 539, 595, 782, 917, 946, and 1017 ms. None of them falls into the bootloader.</desc>
+  <!-- axes -->
+  <path d="M80.5 220.5 H640" class="thin"/>
+  <path d="M80.5 220.5 V40" class="thin"/>
+  <text x="80.5" y="242" text-anchor="middle" class="soft small">0</text>
+  <text x="280.5" y="242" text-anchor="middle" class="soft small">0.5 s</text>
+  <text x="480.5" y="242" text-anchor="middle" class="soft small">1 s</text>
+  <text x="72" y="224" text-anchor="end" class="soft small">0</text>
+  <text x="72" y="144.5" text-anchor="end" class="soft small">100 mA</text>
+  <text x="72" y="64.5" text-anchor="end" class="soft small">200 mA</text>
+  <text x="360.5" y="262" text-anchor="middle" class="soft small">time since power-on; the marks on the axis are the cuts of the run</text>
+  <!-- the current -->
+  <path d="M80.5 220.5 V40 H81.3 V195.7 H128.5 V150.1 H240.5 V100.5 H248.5 V150.1 H280.5 V100.5 H288.5 V150.1 H320.5 V100.5 H328.5 V150.1 H360.5 V100.5 H368.5 V150.1 H400.5 V100.5 H408.5 V150.1 H440.5 V100.5 H448.5 V150.1 H480.5 V100.5 H488.5 V150.1 H520.5 V186.9 H640.5" class="line"/>
+  <text x="88" y="48" class="small">620 mA for 2 ms</text>
+  <text x="104.5" y="211.7" text-anchor="middle" class="soft small">bootloader</text>
+  <text x="200" y="142.1" text-anchor="middle" class="small">application, 88 mA</text>
+  <text x="352" y="92.5" text-anchor="middle" class="small">radio calibration, bursts of 150 mA</text>
+  <text x="580" y="178.9" text-anchor="middle" class="small">idle, 42 mA</text>
+  <!-- the cuts -->
+  <path d="M144.9 214 V226" class="accent-line"/>
+  <path d="M487.3 214 V226" class="accent-line"/>
+  <path d="M447.3 214 V226" class="accent-line"/>
+  <path d="M202.9 214 V226" class="accent-line"/>
+  <path d="M318.5 214 V226" class="accent-line"/>
+  <path d="M296.1 214 V226" class="accent-line"/>
+  <path d="M393.3 214 V226" class="accent-line"/>
+  <path d="M458.9 214 V226" class="accent-line"/>
+</svg>

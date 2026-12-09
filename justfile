@@ -205,6 +205,13 @@ update SERIAL:
     {{ ww }} dfu -s {{ SERIAL }} reboot
     {{ ww }} dfu stm32 -s {{ SERIAL }} flash target/thumbv6m-none-eabi/release/portwright --wait 10 --follow
 
+# Firmware assets of the GitHub release TAG (PKG-14): release build, then `portwright-fw-X.Y.Z.elf` and its
+# `.sha256` in target/dist/fw/, the files `pw fw update` downloads (CLI-60)
+[group: 'fw']
+fw-release TAG:
+    cd fw/portwright && cargo build --release --locked
+    cargo run --locked -p xtask -- fw-release --tag {{ TAG }}
+
 # Build firmware in release, print FLASH/RAM usage (limits from memory.x) and top 25 symbols
 [group: 'fw']
 [working-directory('fw/portwright')]
