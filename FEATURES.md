@@ -760,7 +760,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   and SBU2 drive and read back, `cnt read` and `probe-rs info` refused while the bank holds SBU2, SWD works again
   after `gpio mode sbu2 off`.
 - 🧪 **API-16 I2C buses**: plug SBU (I2C1) and header (I2C3) as `ww_i2c::I2c`. With FW-10. ^v1.0
-  Built, not tested on a board. `fw/portwright/src/i2c.rs` (a bus task per bus) and `ww/i2c.rs`; the rules and the
+  B153A rev A, 9 Dec 2026, nothing on either bus: plug scan empty, plug read not acknowledged (exit 4), header scan
+  `bus stuck: SDA low` without pull-ups (exit 4), no panic. Once, the first plug read after a flash and a header scan
+  timed out in `I2c::i2c_configure` (exit 5); not seen again in 6 tries. Not tested with a target. `fw/portwright/src/i2c.rs` (a bus task per bus) and `ww/i2c.rs`; the rules and the
   error mapping are `portwright_board::i2c` (unit-tested), the mock behaves the same. `i2c[0]`: I2C1 on PB8 / PB9
   (PB6 / PB7 swapped), through the SBU owner (`Holder::SbuI2c`, `sbu.function` = I2c), shifter on, pull-ups are
   `sbu.pullups`. `i2c[1]`: I2C3 on PB3 SCL / PB4 SDA, taken from `uart[1]` on configure and given back on `Disabled` /

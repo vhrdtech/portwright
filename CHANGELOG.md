@@ -6,6 +6,23 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Added
+
+- API 0.10.1 (wire w3.1): `header.io_function` and `header.release_io` say who has IO7 / IO8, `uart[1]` or `i2c[1]` (API-70).
+- Firmware: `i2c[0]` (plug SBU) and `i2c[1]` (header) work as masters; `uart[1]` hands IO7 / IO8 over and back (API-16, FW-10).
+- CLI: `pw i2c scan / read / write` with `--bus plug|header` and `--speed`; each command takes the pins and gives them back (CLI-12).
+- Core: `I2c::master`, `write`, `disable`, `Header::io_function` and `release_io`; the mock serves both buses (API-16).
+- Book page I2C with transcripts from the bench (CLI-12).
+
+### Changed
+
+- Firmware release FLASH 298.7 to 327.9 KiB, RAM 106.6 to 112.2 KiB with the two I2C buses (API-16).
+- Tested on B153A with nothing on the buses: I2C scan and read answer, no panic; no target tried (API-16).
+
+### Fixed
+
+- `pw device list` and `pw info` never end a line with spaces when the label or a value is empty (PKG-12).
+
 ## [0.30.1] - 2026-12-09
 
 ### Fixed
@@ -55,8 +72,6 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Fixed
 
-- `pw device list` and `pw info` never end a line with spaces when the label or a value is empty (PKG-12).
-- Book: generated CLI reference pages end with exactly one newline, so the end-of-file hook passes in CI (PKG-12).
 - `pw fw update` updates a dongle whose firmware is on an older API wire line, such as 0.29.0's (CLI-66).
 - `pw fw update` with an image of an older wire line reports the new version instead of exiting 1 (CLI-66).
 - Tested on B153A: `pw fw update` from 0.29.0 (wire w2.2) to this release and back, exit 0 both ways (CLI-66).
@@ -67,14 +82,6 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Removed
 
 - **Breaking:** `plug.pd.messages`: the PD log moved to the root `pd_log` stream (FW-58).
-- API 0.10.1 (wire w3.1): `header.io_function` and `header.release_io` say who has IO7 / IO8, `uart[1]` or `i2c[1]`; old CLIs still work (API-16).
-- Board logic for the I2C buses and the header pin handover, unit-tested (API-16, FW-10).
-- CLI: `pw i2c scan / read / write` with `--bus plug|header` and `--speed`; each command takes the pins and gives them back (CLI-12).
-- Core: `I2c::master`, `write`, `disable`, `Header::io_function` and `release_io`; the mock serves both buses with the sensor board on the plug (API-16).
-- Book page I2C with transcripts from the bench (CLI-12).
-- Firmware size (`just fw-size`, release): FLASH 259.05 to 302.73 KiB, RAM 70.43 to 76.11 KiB; the RAM counter buffer grew from 64 to 96 words (the I2C and handover counters did not fit) (API-16, FW-10).
-- Firmware dev build (opt-level z, fat LTO) with the default features overflows FLASH by 13.9 KB with I2C; release fits. FW-78 takes api-docs, debug-api and the ADC API out of the defaults and lands first (FW-10).
-- Firmware: `i2c[0]` (plug SBU) and `i2c[1]` (header) work as masters; `uart[1]` stops and restarts when `i2c[1]` takes IO7 / IO8 (API-16, FW-10). Not tested on a board.
 
 ## [0.29.0] - 2026-12-09
 
