@@ -28,6 +28,8 @@ features = ["pyo3/extension-module", "mock"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# the book's examples import as modules in their tests (tests/test_book_basic_scripting.py)
+pythonpath = ["examples"]
 
 [tool.uv]
 # rebuild the extension when the Rust code changes, not only pyproject.toml
