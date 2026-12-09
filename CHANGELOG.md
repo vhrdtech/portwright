@@ -10,6 +10,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
+- GitHub Action `vhrdtech/portwright/action`: installs `pw`, holds the dongle's lock for a command, uploads the recording (PKG-7).
+- The book's CI runner page and `hil.yml` use the action; tested with the mock, not on a self-hosted runner (PKG-7).
 - `pw device lock -- CMD` holds a dongle for a job; `--lock-wait DURATION` makes other `pw` calls wait instead of failing (CORE-8).
 - Exit code 6 `locked`, Python `portwright.Locked`: another job holds the dongle, the message names the holder (CORE-8).
 - Python `portwright.lock()` context manager and `open(lock_wait=...)`; no API change (CORE-8).
