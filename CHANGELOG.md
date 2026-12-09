@@ -20,6 +20,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - Firmware: `debug-api`, `swd-host`, `header-uart`, `api-docs`, `meter-samples` on by default again; release FLASH 375 of 504 KiB (FW-53).
 - Tested on B153A: loopback and meter samples at opt-level 3 and z; numbers in FEATURES FW-57 (FW-57).
+- Firmware dev builds use opt-level z with fat LTO, so `cargo run` fits with the default features (FW-53).
 - Tested on B153A with fw 0.28.0: `fw update` from the latest release, `fw version` offline, `ww info --effects` (CLI-60, API-68).
 - Tested on B153A: `hub status` and `hub recover`, plug `uart configure`, `sbu` commands without a DUT (API-17, API-14).
 

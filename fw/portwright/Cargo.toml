@@ -158,7 +158,8 @@ codegen-units = 1
 debug = 2
 debug-assertions = true
 incremental = false
-opt-level = 3           # embedded dev builds are usually unusable at opt-level 0
+lto = "fat"
+opt-level = "z"         # with the FW-53 features on by default, opt-level 3 overflows FLASH by ~120 KB; z with LTO fits (~488 KB of 504)
 overflow-checks = true
 trim-paths = "all"      # no home or registry paths in the binary (panic locations, debug info), FW-63
 
