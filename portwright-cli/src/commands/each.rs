@@ -11,7 +11,7 @@ use clap::Args;
 use crate::cli::Format;
 use crate::context::Context;
 use crate::exit::ExitCode;
-use crate::host::{Host, Sink};
+use crate::host::Host;
 use crate::output::{Output, Render};
 use crate::theme::Theme;
 use portwright_core::DeviceEntry;
@@ -63,10 +63,11 @@ pub fn run(ctx: &Context, args: Each) -> anyhow::Result<ExitCode> {
         ))
         .into());
     }
+    let parent = &ctx.host;
     let outcomes: Vec<Outcome> = std::thread::scope(|scope| {
         let handles: Vec<_> = matched
             .iter()
-            .map(|entry| scope.spawn(move || run_on(entry, command)))
+            .map(|entry| scope.spawn(move || run_on(entry, command, parent)))
             .collect();
         handles
             .into_iter()
@@ -121,13 +122,11 @@ impl Outcome {
     }
 }
 
-fn run_on(entry: &DeviceEntry, command: &[String]) -> Outcome {
+fn run_on(entry: &DeviceEntry, command: &[String], parent: &Host) -> Outcome {
+    // no config files or variables: the flags below say everything the run needs
     let host = Host {
-        stdout: Sink::buffer(),
-        stderr: Sink::buffer(),
-        devices: Some(vec![entry.clone()]),
-        // the flags below say everything the run needs; the config files and variables are for the typed command
-        reads_config: false,
+        releases: parent.releases.clone(),
+        ..Host::isolated(vec![entry.clone()])
     };
     let mut args = vec![
         "pw".to_owned(),

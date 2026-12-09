@@ -6,6 +6,8 @@ Interact with a Portwright USB-dongle
 Usage: portwright [OPTIONS] <COMMAND>
 
 Commands:
+  each         Run one command on every dongle whose label matches, in parallel:
+               `each 'bench-*' -- led blink`
   info         Provides general information about the available dongles and the
                environment
   device       Enumerate and inspect dongles
@@ -15,8 +17,8 @@ Commands:
   power        Plug VBUS, the power meter and the header's switched VBUS and
                relay
   header       Header J101: switched VBUS and the relay
-  gpio         Read and drive general-purpose I/O pins
   hub          The USB hub: its state and a manual recovery
+  gpio         Read and drive general-purpose I/O pins
   adc          Read the analog channels by name: VBUS, current, supply,
                temperature, header pins
   sbu          The plug SBU lines: who owns them (SWD, UART, ...), V_SBU,
@@ -82,6 +84,7 @@ Options:
 
 - [`info`](cli/info.md): Provides general information about the available dongles and the environment
 - [`device`](cli/device.md): Enumerate and inspect dongles
+- [`each`](cli/each.md): Run one command on every dongle whose label matches, in parallel: `each 'bench-*' -- led blink`
 - [`usb`](cli/usb.md): USB data to the device under test (plug data switch)
 - [`power`](cli/power.md): Plug VBUS, the power meter and the header's switched VBUS and relay
 - [`pd`](cli/pd.md): USB PD source on the plug: offer 5 V to the DUT and show the contract
