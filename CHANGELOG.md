@@ -48,6 +48,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Fixed
 
 - `pw fw update` updates a dongle whose firmware is on an older API wire line, such as 0.29.0's (CLI-66).
+- `pw fw update` with an image of an older wire line reports the new version instead of exiting 1 (CLI-66).
+- `pw fw update` waits until the new firmware answers, so a firmware still booting is no failure (CLI-66).
 - An `adc` or `debug` item left out of the build names its feature, no longer suggests `pw fw update` (CLI-67).
 - `pw power cycle --after` and `pw power pulse` work on firmware of wire line 3, not only w2.2 (FW-32).
 

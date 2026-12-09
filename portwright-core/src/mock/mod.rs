@@ -677,6 +677,20 @@ impl MockHandle {
         run_job(&self.0, f).await
     }
 
+    /// The `portwright_api` version the mock's USB descriptors would carry: the old line's until an update moves the
+    /// mock to this line, as a dongle's descriptors follow its firmware.
+    pub(crate) async fn api_version(&self) -> String {
+        run_server_job(&self.0, |server| {
+            let api = if server.relink.is_some() {
+                old_line::OLD_API
+            } else {
+                portwright_api::PORTWRIGHT_API_FULL_GID
+            };
+            crate::any_line::triplet(api.version)
+        })
+        .await
+    }
+
     /// The firmware `version` the ROM wrote starts. A mock on an older wire line moves to this line's server: its
     /// link is registered before this returns, so the host that looks for the dongle next finds the new firmware.
     pub(crate) async fn boot(&self, version: [u32; 3]) {
@@ -748,8 +762,6 @@ pub struct MockDevice {
     drop_requests: Arc<AtomicBool>,
     /// The scene clock when the mock last sent a reading or a log line, in µs.
     sent_us: Arc<AtomicU64>,
-    /// Started on an older wire line ([MockDevice::start_old_line]): its bench entry names that line's API.
-    old_line: bool,
 }
 
 impl MockDevice {
@@ -838,7 +850,6 @@ impl MockDevice {
             jobs,
             drop_requests,
             sent_us,
-            old_line: image_facts.is_none(),
         }
     }
 
@@ -857,9 +868,7 @@ impl MockDevice {
     pub async fn bench_entry_at(&self, usb_path: &str) -> DeviceEntry {
         let state = self.state().await;
         let mut entry = DeviceEntry::bench(&self.path, &state.serial, &state.label, usb_path);
-        if self.old_line {
-            entry.api_version = Some(crate::any_line::triplet(old_line::OLD_API.version));
-        }
+        entry.api_version = Some(MockHandle(self.jobs.clone()).api_version().await);
         entry
     }
 

@@ -160,7 +160,7 @@ pub(crate) fn runtime() -> anyhow::Result<tokio::runtime::Runtime> {
 }
 
 fn entry_json(e: &DeviceEntry) -> serde_json::Value {
-    let line = e.api_version.as_deref().and_then(Line::from_descriptor);
+    let line = e.api_line().map(Line::as_str);
     serde_json::json!({
         "index": e.index,
         "serial": e.serial,
@@ -173,7 +173,7 @@ fn entry_json(e: &DeviceEntry) -> serde_json::Value {
 
 /// The dongle reports a `portwright_api` of an older wire line than this pw's (CLI-66): only `fw` commands reach it.
 fn older_line(e: &DeviceEntry) -> bool {
-    e.api_version.as_deref().and_then(Line::from_descriptor) == Some(Line::Older)
+    e.api_line() == Some(Line::Older)
 }
 
 /// The stderr line after `device list` for a dongle on an older line.

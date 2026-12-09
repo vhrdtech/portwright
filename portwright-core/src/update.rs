@@ -8,7 +8,7 @@
 
 use std::fmt;
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use wire_weaver_client::DeviceInfo;
@@ -251,6 +251,7 @@ pub async fn update_with<I: ww_stm32_dfu::DfuIo>(
     on_step: &mut impl FnMut(UpdateStep, u64, u64),
 ) -> Result<UpdateReport> {
     let started = Instant::now();
+    let to_app = timeouts.to_app;
     let entry = dongle.entry().clone();
     let old = dongle.firmware_version().await.ok();
     let old_api = dongle.api().clone();
@@ -284,7 +285,7 @@ pub async fn update_with<I: ww_stm32_dfu::DfuIo>(
     .await
     .map_err(follow_error)?;
 
-    let (new, new_api) = came_back(find(&serial).await?).await?;
+    let (new, new_api) = came_back(find, &serial, to_app).await?;
     Ok(UpdateReport {
         serial,
         old,
@@ -296,28 +297,46 @@ pub async fn update_with<I: ww_stm32_dfu::DfuIo>(
     })
 }
 
-/// The firmware that came back after an update: connected with this host's client, which an image of this host's
-/// line passes; an image of another line is not an error of the update, its version is read through [AnyLine].
-pub(crate) async fn came_back(entry: DeviceEntry) -> Result<(FirmwareVersion, ApiLine)> {
-    match Dongle::open_entry(entry.clone()).await {
-        Ok(back) => {
-            let new = back.device().firmware_version().await;
-            let api = back.api();
-            let _closed = back.close().await;
-            Ok((new?, api))
+/// The firmware that came back after an update, listed by `serial` and read within `within`: a firmware that just
+/// enumerated can take a moment to answer, so the listing and the read are tried again every [RETRY_PAUSE].
+pub(crate) async fn came_back(
+    find: impl AsyncFn(&str) -> Result<DeviceEntry>,
+    serial: &str,
+    within: Duration,
+) -> Result<(FirmwareVersion, ApiLine)> {
+    answered(within, async || read_back(find(serial).await?).await).await
+}
+
+/// The version and API of the firmware `entry` lists. The line its USB descriptors name picks the client before
+/// anything connects: this host's on this host's line, the dynamic client ([AnyLine]) on any other, where the new
+/// version is the update's result and no error.
+async fn read_back(entry: DeviceEntry) -> Result<(FirmwareVersion, ApiLine)> {
+    if entry.api_line() == Some(Line::ThisHost) {
+        let back = Dongle::open_entry(entry).await?;
+        let new = back.device().firmware_version().await;
+        let api = back.api();
+        let _closed = back.close().await;
+        return Ok((new?, api));
+    }
+    let back = AnyLine::open_entry(entry).await?;
+    let new = back.firmware_version().await;
+    let api = back.api().clone();
+    let _closed = back.close().await;
+    Ok((new?, api))
+}
+
+/// How long [answered] waits between two tries.
+const RETRY_PAUSE: Duration = Duration::from_millis(200);
+
+/// `attempt` until it answers `Ok`, again every [RETRY_PAUSE] while `within` lasts; its last error after that.
+async fn answered<T>(within: Duration, attempt: impl AsyncFn() -> Result<T>) -> Result<T> {
+    let deadline = tokio::time::Instant::now() + within;
+    loop {
+        match attempt().await {
+            Ok(answer) => return Ok(answer),
+            Err(e) if tokio::time::Instant::now() + RETRY_PAUSE > deadline => return Err(e),
+            Err(_not_yet) => tokio::time::sleep(RETRY_PAUSE).await,
         }
-        Err(Error::WireLine(_)) => {
-            let back = AnyLine::open_entry(entry).await?;
-            let new = back.firmware_version().await;
-            let api = back.api().clone();
-            let _closed = back.close().await;
-            debug_assert!(
-                api.line != Line::ThisHost,
-                "link setup refused this host's line"
-            );
-            Ok((new?, api))
-        }
-        Err(e) => Err(e),
     }
 }
 
@@ -337,6 +356,38 @@ mod tests {
     use wire_weaver_client::UsbLocation;
     use ww_boot_rom::ww_stm32_dfu::proto::{ROM_DFU_PID, ST_VID};
     use ww_boot_rom::ww_stm32_dfu::sim::SimStm32Dfu;
+
+    /// A firmware that just enumerated and doesn't answer yet is asked again until it does.
+    #[tokio::test(start_paused = true)]
+    async fn a_firmware_still_booting_is_asked_again() {
+        let tries = std::cell::Cell::new(0);
+        let answer = answered(Duration::from_secs(10), async || {
+            tries.set(tries.get() + 1);
+            match tries.get() {
+                ..3 => Err(Error::Timeout("FirmwareInfo::FIRMWARE".to_owned())),
+                n => Ok(n),
+            }
+        })
+        .await;
+        assert_eq!(answer.unwrap(), 3);
+    }
+
+    /// One that never answers gives its last error once the time is over, not before.
+    #[tokio::test(start_paused = true)]
+    async fn a_firmware_that_never_answers_gives_its_last_error() {
+        let started = tokio::time::Instant::now();
+        let tries = std::cell::Cell::new(0);
+        let answer = answered(Duration::from_secs(1), async || {
+            tries.set(tries.get() + 1);
+            Err::<(), _>(Error::Timeout(format!("try {}", tries.get())))
+        })
+        .await;
+        assert!(
+            matches!(&answer, Err(Error::Timeout(m)) if m == "try 6"),
+            "{answer:?}"
+        );
+        assert_eq!(started.elapsed(), Duration::from_secs(1));
+    }
 
     /// The mock's UID as the three words the ROM builds its serial number from.
     fn uid_words(uid: [u8; 12]) -> [u32; 3] {

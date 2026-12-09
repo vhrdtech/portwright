@@ -10,6 +10,7 @@ use std::sync::OnceLock;
 
 use wire_weaver_client::{ClientConfig, ClientKind, ClientMeta, DeviceInfo};
 
+use crate::any_line::{AnyLine, Line};
 use crate::client::PortwrightClient;
 use crate::lock::{DongleLock, LockOptions};
 use crate::{Error, Result};
@@ -75,18 +76,14 @@ impl ConnectTo {
     }
 }
 
-/// Why this host's client could not connect to `entry`. wire_weaver_client reports a refusal at link setup as text
-/// (`ConnectFailed`), so a firmware on another wire line is told apart by its link setup through the dynamic client
-/// ([crate::any_line::other_line]): [Error::WireLine] says what to update.
-async fn refused(entry: &DeviceEntry, e: anyhow::Error) -> Error {
-    let failed = matches!(
-        e.downcast_ref::<wire_weaver_client::Error>(),
-        Some(wire_weaver_client::Error::ConnectFailed { .. })
-    );
-    if failed && let Some(line) = crate::any_line::other_line(entry).await {
-        return Error::WireLine(line);
-    }
-    Error::connect(&entry.location, e)
+/// [Error::WireLine] for `entry`, whose USB descriptors name a `portwright_api` of an older wire line: the line and
+/// wire version come from the firmware's link setup through the dynamic client, before this host's client is
+/// refused there. `Ok` when the firmware is on this host's line after all (a listing from before an update).
+async fn older_line(entry: &DeviceEntry) -> Result<()> {
+    let any = AnyLine::open_entry(entry.clone()).await?;
+    let line = any.wire_line();
+    let _closed = any.close().await;
+    line.map_or(Ok(()), |line| Err(Error::WireLine(line)))
 }
 
 /// The API snapshots of the crates in this build's `Cargo.lock`: the definitions a firmware leaves out of its
@@ -102,6 +99,30 @@ fn embed_snapshots() {
 }
 
 impl DeviceEntry {
+    /// The wire line of the `portwright_api` version the USB descriptors name, next to this host's; `None` without
+    /// one. Decided before anything connects: this host's client can only connect on [Line::ThisHost].
+    pub fn api_line(&self) -> Option<Line> {
+        self.api_version.as_deref().and_then(Line::from_descriptor)
+    }
+
+    /// This entry as a listing now gives it: the `portwright_api` version of the descriptors follows the firmware,
+    /// which an update changes. A USB entry is returned as it is (`list` reads the bus again); an in-process mock's
+    /// names the API the mock serves now.
+    pub async fn relisted(self) -> DeviceEntry {
+        #[cfg(feature = "mock")]
+        if let ConnectTo::InProcess(path) = &self.connect
+            && self.api_version.is_some()
+            && let Some(mock) = crate::mock::running(path)
+        {
+            let api_version = Some(mock.api_version().await);
+            return DeviceEntry {
+                api_version,
+                ..self
+            };
+        }
+        self
+    }
+
     /// An entry for a WireWeaver device, `None` if it isn't a Portwright.
     fn from_info(info: &DeviceInfo) -> Option<Self> {
         let usb = info.usb.as_ref()?;
@@ -527,13 +548,13 @@ impl Dongle {
     /// refused with [Error::WireLine]; [crate::any_line::AnyLine] reaches it for a firmware update.
     pub async fn open_entry(entry: DeviceEntry) -> Result<Dongle> {
         let connect = entry.connect.clone();
-        let client = match PortwrightClient::config(move |c| connect.configure(c))
+        if entry.api_line() == Some(Line::Older) {
+            older_line(&entry).await?;
+        }
+        let client = PortwrightClient::config(move |c| connect.configure(c))
             .connect()
             .await
-        {
-            Ok(client) => client,
-            Err(e) => return Err(refused(&entry, e).await),
-        };
+            .map_err(|e| Error::connect(&entry.location, e))?;
         Ok(Dongle {
             client,
             entry,
