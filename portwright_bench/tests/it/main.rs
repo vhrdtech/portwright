@@ -1,5 +1,7 @@
 //! Each bench scene driven through `pw`, as the book's transcripts are: the output is the same on every run.
 
+mod book;
+
 use portwright_bench::{Bench, Scene};
 use portwright_cli::exit::ExitCode;
 

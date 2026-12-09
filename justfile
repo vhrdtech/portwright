@@ -39,6 +39,15 @@ serve-docs: book-review
 book-check:
     uv run --with "{{ kit }}" vz check
 
+# Write the book's generated outputs (docs/generated/) again: every test named `book_output*`, the `pw` transcripts
+# of portwright_bench and the Python examples' outputs, all against mock scenes; a stale file fails `just test`.
+# Board recordings (`board/`) stay: no test writes them. pytest's exit 5 means no Python output test exists yet
+[group: 'docs']
+book-outputs:
+    fd -t f -E board . docs/generated -X rm
+    WW_BOOK_OUTPUTS=write WW_OFFLINE=1 cargo test --workspace --all-features --locked book_output
+    WW_BOOK_OUTPUTS=write uv run --project portwright-py pytest portwright-py/tests -q -k book_output || test $? -eq 5
+
 # What is proofread, for the read badge and review marks; without glossator the book shows none
 [group: 'docs']
 book-review:

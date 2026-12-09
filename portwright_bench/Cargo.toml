@@ -15,5 +15,6 @@ shlex.workspace = true
 tokio = { workspace = true, features = ["rt"] }
 
 [dev-dependencies]
+book_outputs.workspace = true
 insta.workspace = true
 serde_json.workspace = true

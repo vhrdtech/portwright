@@ -1,0 +1,9 @@
+$ pw power meter
+4.963 V   1396.2 mA   6929.3 mW
+$ pw power watch --interval 500ms --count 4
++   0.000s  4.961 V   1417.3 mA   7031.4 mW
++   0.500s  4.963 V   1377.4 mA   6836.4 mW
++   1.000s  4.959 V   1423.6 mA   7059.9 mW
++   1.500s  4.962 V   1406.4 mA   6979.1 mW
+$ pw power totals
+13.33 mAh   66.14 mWh   peak 1449.5 mA   since 35s 501ms

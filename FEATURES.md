@@ -1294,6 +1294,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   so no debug accessory mode), as an accessory and possibly a Portwright with one soldered on from the start. Lab
   `broken-plug-bypass`.
 - 🧪 **PKG-10 Product name Portwright**: the product was Donguru until 20 Nov 2026. Crates `portwright-cli`, `portwright-core`, `portwright-py`, `portwright_api`, `portwright_board`, `portwright_dap`, firmware in `fw/portwright`, binary `portwright` with the short link `pw`, Python module `portwright`, config `portwright.toml`, `PORTWRIGHT_*` variables, `portwright-` plugins, udev rule `60-portwright.rules`, USB strings `vhrd.tech` / `Portwright`. VID:PID stays c0de:cafe. Repository `vhrdtech/portwright` (was `typec_dongle`), docs at vhrdtech.github.io/portwright. No compatibility with the old names. Built and tested on mock; boards not reflashed yet.
+- ✅ **PKG-11 Book outputs**: every `pw` transcript and Python output in the book is written by a test against a
+  mock scene into `docs/generated/`, and a page includes it (`--8<--`, `console` blocks with the kit's lexer). `pw`:
+  `book_output_*` tests in `portwright_bench/tests/it/book.rs`, checked with wire_weaver's `book_outputs` crate;
+  Python: `test_book_output_*` with `portwright-py/tests/book_outputs.py`. A stale file fails `just test`, a file no
+  page includes fails `vz check`; `just book-outputs` writes them all again. Code on pages is a marked section of a
+  tested source (`--8<-- "path:section"`). The book build never needs a board.
 
 ## Dropped and superseded
 

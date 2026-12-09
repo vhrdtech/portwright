@@ -276,6 +276,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "book_outputs"
+version = "0.1.0"
+source = "git+https://github.com/vhrdtech/wire_weaver?branch=master#a8786d857a88670eddc16e742f5fec005075f22c"
+
+[[package]]
 name = "bs58"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2205,6 +2210,7 @@ dependencies = [
 name = "portwright_bench"
 version = "0.24.0"
 dependencies = [
+ "book_outputs",
  "insta",
  "portwright-cli",
  "portwright-core",
