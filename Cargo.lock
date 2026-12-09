@@ -2101,7 +2101,7 @@ dependencies = [
 
 [[package]]
 name = "portwright-cli"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "anstream",
  "anyhow",
@@ -2125,7 +2125,7 @@ dependencies = [
 
 [[package]]
 name = "portwright-core"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2170,7 +2170,7 @@ dependencies = [
 
 [[package]]
 name = "portwright-py"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "portwright-core",
  "pyo3",
@@ -2203,7 +2203,7 @@ dependencies = [
 
 [[package]]
 name = "portwright_bench"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "insta",
  "portwright-cli",
@@ -2215,7 +2215,7 @@ dependencies = [
 
 [[package]]
 name = "portwright_board"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "defmt",
  "portwright_api",
@@ -2227,7 +2227,7 @@ dependencies = [
 
 [[package]]
 name = "portwright_dap"
-version = "0.23.0"
+version = "0.24.0"
 
 [[package]]
 name = "powerfmt"
@@ -4256,7 +4256,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "anyhow",
  "clap",

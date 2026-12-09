@@ -6,6 +6,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-09
+
 ### Added
 
 - Book frame: Introduction, Basic, Advanced, Nomicon, Reference, and Labs, chapters still stubs (PKG-1).
