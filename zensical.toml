@@ -96,7 +96,7 @@ nav = [
     { "Reference" = [
             "reference/index.md",
             { "Command-line reference" = [
-                "reference/cli/index.md",
+                "reference/cli.md",
                 "reference/cli/info.md",
                 "reference/cli/device.md",
                 "reference/cli/usb.md",

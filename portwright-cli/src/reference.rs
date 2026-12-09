@@ -33,7 +33,7 @@ pub fn pages() -> Vec<Page> {
     for sub in root.get_subcommands_mut().filter(|s| listed(s)) {
         let about = sub.get_about().map(ToString::to_string).unwrap_or_default();
         let name = sub.get_name().to_owned();
-        index.push_str(&format!("- [`{name}`]({name}.md): {about}\n"));
+        index.push_str(&format!("- [`{name}`](cli/{name}.md): {about}\n"));
         let mut markdown = String::new();
         section(sub, &mut vec![program.clone()], 2, true, &mut markdown);
         pages.push(Page { name, markdown });

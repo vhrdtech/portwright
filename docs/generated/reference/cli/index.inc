@@ -74,19 +74,19 @@ Options:
 
 ## Commands
 
-- [`info`](info.md): Provides general information about the available dongles and the environment
-- [`device`](device.md): Enumerate and inspect dongles
-- [`usb`](usb.md): USB data to the device under test (plug data switch)
-- [`power`](power.md): Plug VBUS, the power meter and the header's switched VBUS and relay
-- [`pd`](pd.md): USB PD source on the plug: offer 5 V to the DUT and show the contract
-- [`header`](header.md): Header J101: switched VBUS and the relay
-- [`gpio`](gpio.md): Read and drive general-purpose I/O pins
-- [`swd`](swd.md): SWD-host pins on the plug SBU lines: cable orientation and the Hi-Z release
-- [`led`](led.md): The power and status LEDs: mode, brightness, and a blink to find this dongle
-- [`uart`](uart.md): Serial ports: set the header UART's baud rate and framing
-- [`settings`](settings.md): Device settings kept in flash: plug VBUS at boot, button action, meter window/deadband, plug UART defaults
-- [`debug`](debug.md): Bring-up and production test: MCU pins by net name, boot pins, hub SMBus, UCPD, peripheral registers
-- [`fw`](fw.md): Firmware version, and update over USB without a debug probe
-- [`udev`](udev.md): Manage the Linux udev rules granting access to a dongle
-- [`config`](config.md): Generate a default config, and inspect/evaluate the effective one
-- [`completions`](completions.md): Shell completions with live values (device serials, ELF files): print the script or `--install` it
+- [`info`](cli/info.md): Provides general information about the available dongles and the environment
+- [`device`](cli/device.md): Enumerate and inspect dongles
+- [`usb`](cli/usb.md): USB data to the device under test (plug data switch)
+- [`power`](cli/power.md): Plug VBUS, the power meter and the header's switched VBUS and relay
+- [`pd`](cli/pd.md): USB PD source on the plug: offer 5 V to the DUT and show the contract
+- [`header`](cli/header.md): Header J101: switched VBUS and the relay
+- [`gpio`](cli/gpio.md): Read and drive general-purpose I/O pins
+- [`swd`](cli/swd.md): SWD-host pins on the plug SBU lines: cable orientation and the Hi-Z release
+- [`led`](cli/led.md): The power and status LEDs: mode, brightness, and a blink to find this dongle
+- [`uart`](cli/uart.md): Serial ports: set the header UART's baud rate and framing
+- [`settings`](cli/settings.md): Device settings kept in flash: plug VBUS at boot, button action, meter window/deadband, plug UART defaults
+- [`debug`](cli/debug.md): Bring-up and production test: MCU pins by net name, boot pins, hub SMBus, UCPD, peripheral registers
+- [`fw`](cli/fw.md): Firmware version, and update over USB without a debug probe
+- [`udev`](cli/udev.md): Manage the Linux udev rules granting access to a dongle
+- [`config`](cli/config.md): Generate a default config, and inspect/evaluate the effective one
+- [`completions`](cli/completions.md): Shell completions with live values (device serials, ELF files): print the script or `--install` it
