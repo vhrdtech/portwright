@@ -44,6 +44,13 @@ Options:
 
           [default: auto]
 
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
 
@@ -87,6 +94,13 @@ Options:
           - never:  Never emit colour escape sequences
 
           [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
 
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
@@ -139,6 +153,13 @@ Options:
 
           [default: auto]
 
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
 
@@ -182,6 +203,13 @@ Options:
           - never:  Never emit colour escape sequences
 
           [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
 
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
@@ -236,6 +264,13 @@ Options:
 
           [default: auto]
 
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
 
@@ -279,6 +314,13 @@ Options:
           - never:  Never emit colour escape sequences
 
           [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
 
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
@@ -340,6 +382,13 @@ Options:
       --samples
           Every ADC sequence (~1.6 kHz, not averaged over the meter window),
           each with its device time
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
 
   -n, --count <N>
           Stop after this many readings (CLI-58)
@@ -415,6 +464,13 @@ Options:
       --on-change
           Plot only when the reading moves beyond the meter's deadband
 
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
       --samples
           Every ADC sequence (~1.6 kHz, not averaged over the meter window), at
           its device time
@@ -470,6 +526,13 @@ Options:
           - never:  Never emit colour escape sequences
 
           [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
 
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)

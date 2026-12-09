@@ -37,6 +37,13 @@ Options:
 
           [default: auto]
 
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
 
@@ -102,6 +109,13 @@ Options:
           - never:  Never emit colour escape sequences
 
           [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
 
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)

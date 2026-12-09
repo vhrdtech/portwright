@@ -84,9 +84,37 @@ impl MockDevice {
     }
 
     /// A `Dongle` on this mock; it keeps the mock running while it is open.
-    fn open(slf: &Bound<'_, Self>) -> PyResult<PyDongle> {
-        let dongle = block_on(slf.py(), slf.get().inner.open())?;
+    ///
+    /// A mock is not locked unless `lock_wait` (seconds) is given: then it is opened as `portwright.open` does,
+    /// waiting that long for a job holding it (`lock()`) and raising `Locked` after.
+    #[pyo3(signature = (lock_wait=None))]
+    fn open(slf: &Bound<'_, Self>, lock_wait: Option<f64>) -> PyResult<PyDongle> {
+        let py = slf.py();
+        let inner = &slf.get().inner;
+        let dongle = match lock_wait {
+            None => block_on(py, inner.open())?,
+            Some(wait) => {
+                let options = crate::lock::options(py, wait, None)?;
+                block_on(
+                    py,
+                    portwright_core::Dongle::open_entry_with(inner.entry(), &options),
+                )?
+            }
+        };
         Ok(PyDongle::new(dongle, Some(slf.clone().into_any().unbind())))
+    }
+
+    /// Holds this mock for a job, as `portwright.lock()` holds a dongle: `with mock.lock(): ...`. Raises `Locked` after
+    /// `wait` seconds when another lock holds it.
+    #[pyo3(signature = (wait=0.0, label=None))]
+    fn lock(
+        &self,
+        py: Python<'_>,
+        wait: f64,
+        label: Option<String>,
+    ) -> PyResult<crate::lock::PyLock> {
+        let options = crate::lock::options(py, wait, label)?;
+        crate::lock::PyLock::take(py, self.inner.entry(), options)
     }
 
     /// What the meter reads from now on: VBUS_IN in V, current in A.

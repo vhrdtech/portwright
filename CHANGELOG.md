@@ -6,6 +6,13 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Added
+
+- `pw device lock -- CMD` holds a dongle for a job; `--lock-wait DURATION` makes other `pw` calls wait instead of failing (CORE-8).
+- Exit code 6 `locked`, Python `portwright.Locked`: another job holds the dongle, the message names the holder (CORE-8).
+- Python `portwright.lock()` context manager and `open(lock_wait=...)`; no API change (CORE-8).
+- Tested on the mock only: core, bench and Python tests; not with a USB dongle (CORE-8).
+
 ## [0.27.0] - 2026-12-09
 
 ### Added

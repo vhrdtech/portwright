@@ -2,6 +2,7 @@
 //! devices, or buffers and a fixed device list, so a test runs several command lines in-process against one mock.
 
 use std::io::{self, IsTerminal, Write};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use portwright_core::DeviceEntry;
@@ -81,6 +82,10 @@ pub struct Host {
     pub devices: Option<Vec<DeviceEntry>>,
     /// Config files and `PORTWRIGHT_*` variables count; an isolated host sees only the flags typed.
     pub reads_config: bool,
+    /// Where the dongle lock files are (CORE-8); `None` is `PORTWRIGHT_LOCK_DIR`, else the system's temporary folder.
+    pub lock_dir: Option<PathBuf>,
+    /// Keeps an isolated host's own lock folder until the last copy of the host is dropped.
+    _lock_dir_guard: Option<Arc<tempfile::TempDir>>,
 }
 
 impl Host {
@@ -91,12 +96,21 @@ impl Host {
             stderr: Sink::Stderr,
             devices: None,
             reads_config: true,
+            lock_dir: None,
+            _lock_dir_guard: None,
         }
     }
 
     /// Buffers for stdout and stderr, only `devices`, no config files or environment: the same answer on every PC.
+    ///
+    /// # Panics
+    ///
+    /// When the system has no temporary folder to keep the host's lock files in.
     pub fn isolated(devices: Vec<DeviceEntry>) -> Self {
+        let lock_dir = tempfile::tempdir().expect("the system has a temporary folder");
         Host {
+            lock_dir: Some(lock_dir.path().to_path_buf()),
+            _lock_dir_guard: Some(Arc::new(lock_dir)),
             stdout: Sink::buffer(),
             stderr: Sink::buffer(),
             devices: Some(devices),

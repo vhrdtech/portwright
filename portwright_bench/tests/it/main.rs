@@ -2,6 +2,7 @@
 
 mod book;
 mod book_scripting;
+mod lock;
 
 use portwright_bench::{Bench, Scene};
 use portwright_cli::exit::ExitCode;

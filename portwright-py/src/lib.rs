@@ -17,6 +17,7 @@ use pyo3::prelude::*;
 
 mod errors;
 mod levels;
+mod lock;
 #[cfg(feature = "mock")]
 mod mock;
 mod values;
@@ -95,11 +96,17 @@ fn selector(sel: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Selector>> {
 /// Opens a dongle: the only one connected, or the one `selector` picks: an index into `list()`, a serial (or a
 /// unique prefix of it), a USB path (`3-1.2`), a label (`"bench-1"`), or a prefixed `index:`, `serial:`, `path:`,
 /// `label:` form.
+///
+/// A dongle a job holds (`lock()`, `pw device lock`) is not opened by another process: `open` waits up to `lock_wait`
+/// seconds for the job to end, then raises `Locked`. A script running under the job opens it at once.
 #[pyfunction]
-#[pyo3(signature = (selector=None))]
-fn open(py: Python<'_>, selector: Option<&Bound<'_, PyAny>>) -> PyResult<PyDongle> {
+#[pyo3(signature = (selector=None, lock_wait=0.0))]
+fn open(py: Python<'_>, selector: Option<&Bound<'_, PyAny>>, lock_wait: f64) -> PyResult<PyDongle> {
     let selector = self::selector(selector)?;
-    let dongle = block_on(py, async move { Dongle::open(selector.as_ref()).await })?;
+    let options = lock::options(py, lock_wait, None)?;
+    let dongle = block_on(py, async move {
+        Dongle::open_with(selector.as_ref(), &options).await
+    })?;
     Ok(PyDongle::new(dongle, None))
 }
 
@@ -246,6 +253,7 @@ fn _portwright(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(list, m)?)?;
     m.add_function(wrap_pyfunction!(open, m)?)?;
     m.add_class::<PyDongle>()?;
+    lock::register(m)?;
     values::register(m)?;
     levels::register(m)?;
     errors::register(m)?;

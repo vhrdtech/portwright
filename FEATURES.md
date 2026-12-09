@@ -951,10 +951,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (`Tripped(OverCurrent)` and the others), loses power and stays off until the next mode write; observers of
   `plug.vbus` get the change. `pw power on --trip 1A` on the phone scene shows a real trip for the book. Unit tests
   in `scene.rs`; mock only, no board needed.
-- 💡 **CORE-8 Dongle lock**: a host-side lock per dongle serial (a lock file / advisory lock taken by portwright-core),
-  so two CI jobs don't drive the same dongle (exclusive functions are API-33's leases once
-  CORE-12 lets several processes share it); `pw device lock --wait`, held for a command or a
-  session. Labs `ci-runner`, `test-farm`.
+- 🧪 **CORE-8 Dongle lock** (`portwright-core/src/lock.rs`): an advisory file lock per dongle serial in the system's
+  temporary folder (`PORTWRIGHT_LOCK_DIR`), shared by all users of the PC, so two CI jobs don't drive the same dongle.
+  A job takes it exclusively: `pw device lock -- CMD` (`portwright-cli/src/commands/device/lock.rs`) or Python
+  `portwright.lock()`; the processes it starts see `PORTWRIGHT_LOCKED` and skip the lock. Every other open
+  (`Dongle::open_with`, `pw`, `portwright.open`) holds it shared while open and waits `--lock-wait` / `lock_wait` for a
+  job. Refusal: exit code 6 `locked`, `portwright.Locked`, naming the holder's command, pid, user and time. Tests: core
+  unit tests, `portwright_bench/tests/it/lock.rs`, `portwright-py/tests/test_lock.py`, all on the mock; not run with
+  a USB dongle (serial from a real listing). Exclusive functions are API-33's leases once CORE-12 lets several
+  processes share a dongle. Labs `ci-runner`, `test-farm`.
 - 💡 **CORE-9 pytest plugin** (`pytest-portwright`): a `dut` fixture (power-cycled device, console, meter), per-test
   energy and peak current in the report, console output kept on failure; `--portwright`, `--portwright-uart`. Lab
   `pytest-fixture`.

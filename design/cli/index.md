@@ -317,9 +317,10 @@ the next free number; an existing one is never renumbered. The name is what an e
 | 3    | `no_device`    | No device: none matched the selector, or the selection was ambiguous.                         |
 | 4    | `device_error` | Device error: the dongle answered with an error, its firmware doesn't implement the item asked for, or it speaks an API this CLI can't talk to. |
 | 5    | `timeout`      | Timeout: the dongle didn't answer in time.                                                    |
+| 6    | `locked`       | Locked: another job holds the dongle (`device lock`) and didn't let go within `--lock-wait`.  |
 
 A broken link (USB unplugged mid-command) is `1`, not a category of its own; should scripts need to tell it apart,
-it becomes `6`.
+it becomes `7`.
 
 ## Errors under json
 

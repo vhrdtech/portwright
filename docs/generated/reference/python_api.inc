@@ -4,9 +4,13 @@
 
 Connected dongles, sorted by USB path, without opening them.
 
-### `open(selector: int | str | None=None) -> Dongle`
+### `open(selector: int | str | None=None, lock_wait: float=0.0) -> Dongle`
 
-Opens a dongle: the only one connected, or the one `selector` picks: an index into `list()`, a serial (or a unique prefix of it), a USB path (`3-1.2`), a label (`"bench-1"`), or a prefixed `index:`, `serial:`, `path:`, `label:` form.
+Opens a dongle: the only one connected, or the one `selector` picks: an index into `list()`, a serial (or a unique prefix of it), a USB path (`3-1.2`), a label (`"bench-1"`), or a prefixed `index:`, `serial:`, `path:`, `label:` form. A dongle a job holds (`lock()`, `pw device lock`) is not opened by another process: `open` waits up to `lock_wait` seconds for the job to end, then raises `Locked`. A script running under the job opens it at once.
+
+### `lock(selector: int | str | None=None, wait: float=0.0, label: str | None=None) -> Lock`
+
+Holds a dongle for a job: `with portwright.lock(): ...`. The dongle is the only one connected, or the one `selector` picks (as `open` takes it). Waits up to `wait` seconds while another job holds it, then raises `Locked`.
 
 ## Exceptions
 
@@ -19,8 +23,16 @@ Opens a dongle: the only one connected, or the one `selector` picks: an index in
 | `Timeout` | The dongle didn't answer in time. Subclass of `Error`. |
 | `Incompatible` | The firmware speaks an API this package can't talk to: update the firmware or the package. Subclass of `Error`. |
 | `LinkError` | The link to the dongle failed: USB, disconnect, protocol. Subclass of `Error`. |
+| `Locked` | Another job holds the dongle (`portwright.lock()`, `pw device lock`): `.serial` is the dongle, `.holder` says who has it (`None` when only running commands do). Subclass of `Error`. |
 
 ## Classes
+
+### `Lock`
+
+A dongle held for a job: nobody else opens it until `release()` or the end of the `with` block. Scripts and `pw` commands the job starts know they run under it.
+
+- `serial: str` (property): The key the dongle is locked under: its serial number.
+- `release() -> None` (method): Lets go of the dongle. Releasing twice is fine.
 
 ### `DeviceInfo`
 

@@ -14,8 +14,8 @@ Commands:
                contract
   power        Plug VBUS, the power meter and the header's switched VBUS and
                relay
-  gpio         Read and drive general-purpose I/O pins
   header       Header J101: switched VBUS and the relay
+  gpio         Read and drive general-purpose I/O pins
   adc          Read the analog channels by name: VBUS, current, supply,
                temperature, header pins
   swd          SWD-host pins on the plug SBU lines: cable orientation and the
@@ -60,6 +60,13 @@ Options:
           - never:  Never emit colour escape sequences
 
           [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
 
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)

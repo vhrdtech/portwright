@@ -11,7 +11,7 @@ The table lists every code. The name is what an error carries under `--format js
 
 --8<-- "docs/generated/reference/exit_codes/table.inc"
 
-Codes 3, 4, and 5 say what went wrong with the dongle, so a script can react differently to each. For example, a script can wait and retry after a timeout, but stop at once after a device error.
+Codes 3, 4, 5, and 6 say what went wrong with the dongle, so a script can react differently to each. For example, a script can wait and retry after a timeout, but stop at once after a device error.
 
 ## What the failures look like
 
@@ -23,4 +23,4 @@ A broken pipe, as in `pw device list | head -1`, is not an error: `pw` stops qui
 
 ## Exit codes in Python
 
-The Python library has no exit codes. Each category is an exception class instead: `NoDevice`, `DeviceError`, `Unimplemented`, `Timeout`, `Incompatible`, and `LinkError`, all subclasses of `Error`. The [Python API](python_api.md#exceptions) lists them.
+The Python library has no exit codes. Each category is an exception class instead: `NoDevice`, `DeviceError`, `Unimplemented`, `Timeout`, `Incompatible`, `Locked`, and `LinkError`, all subclasses of `Error`. The [Python API](python_api.md#exceptions) lists them.

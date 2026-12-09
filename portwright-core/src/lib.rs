@@ -11,6 +11,7 @@ pub mod debug;
 pub mod device;
 pub mod error;
 pub mod levels;
+pub mod lock;
 pub mod log;
 pub mod meter_trace;
 #[cfg(feature = "mock")]
