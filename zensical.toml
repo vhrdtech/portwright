@@ -105,6 +105,7 @@ nav = [
                 "reference/cli/header.md",
                 "reference/cli/hub.md",
                 "reference/cli/adc.md",
+                "reference/cli/i2c.md",
                 "reference/cli/gpio.md",
                 "reference/cli/sbu.md",
                 "reference/cli/swd.md",
