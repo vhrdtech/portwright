@@ -4,7 +4,7 @@
 use portwright_core::api::{
     GuardTrip, MeterDeadband, MeterReading, MeterTotals, VbusMode, VbusState,
 };
-use portwright_core::levels::DeviceSummary;
+use portwright_core::levels::{DeviceSummary, Measurement};
 use portwright_core::{DeviceEntry, vbus};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -173,8 +173,39 @@ impl From<&MeterTotals> for Totals {
     }
 }
 
+impl From<&Measurement> for Totals {
+    fn from(m: &Measurement) -> Self {
+        Totals {
+            charge: m.charge_c,
+            energy: m.energy_j,
+            peak_current: m.peak_a,
+            since: m.time_s,
+        }
+    }
+}
+
 #[pymethods]
 impl Totals {
+    /// Mean current over `since`, A; 0 for an empty span.
+    #[getter]
+    fn mean_current(&self) -> f64 {
+        if self.since > 0.0 {
+            self.charge / self.since
+        } else {
+            0.0
+        }
+    }
+
+    /// Mean power over `since`, W; 0 for an empty span.
+    #[getter]
+    fn mean_power(&self) -> f64 {
+        if self.since > 0.0 {
+            self.energy / self.since
+        } else {
+            0.0
+        }
+    }
+
     #[getter]
     fn charge_mah(&self) -> f64 {
         self.charge / 3.6
@@ -216,6 +247,37 @@ impl From<VbusState> for VbusStatus {
             _ => ("unknown", None),
         };
         VbusStatus { state, trip_reason }
+    }
+}
+
+/// What `power.pulse()` did: the state after it, and the edges as the dongle's timer counted them (FW-32).
+#[pyclass(module = "portwright", frozen, get_all, skip_from_py_object)]
+#[derive(Clone)]
+pub(crate) struct VbusPulse {
+    pub status: VbusStatus,
+    /// How long the switch's enable was low, s. The DUT sees a longer dropout: the switch's turn-on comes on top.
+    pub off: f64,
+    /// How late the off edge came, s.
+    pub late: f64,
+}
+
+impl From<portwright_core::api::VbusPulse> for VbusPulse {
+    fn from(p: portwright_core::api::VbusPulse) -> Self {
+        VbusPulse {
+            status: p.state.into(),
+            off: p.off.to_f64(),
+            late: p.late.to_f64(),
+        }
+    }
+}
+
+#[pymethods]
+impl VbusPulse {
+    fn __repr__(&self) -> String {
+        format!(
+            "VbusPulse(status={}, off={:.6}, late={:.6})",
+            self.status.state, self.off, self.late
+        )
     }
 }
 
@@ -549,6 +611,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Reading>()?;
     m.add_class::<Totals>()?;
     m.add_class::<VbusStatus>()?;
+    m.add_class::<VbusPulse>()?;
     m.add_class::<PyVbusMode>()?;
     m.add_class::<Deadband>()?;
     m.add_class::<UartConfig>()?;

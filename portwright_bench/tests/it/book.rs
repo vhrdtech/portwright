@@ -30,6 +30,20 @@ fn book_output_measuring_current() {
 }
 
 #[test]
+fn book_output_energy_per_operation() {
+    check_transcript(
+        "advanced/energy_per_operation/for.txt",
+        Scene::Phone,
+        &["pw power measure --for 500ms"],
+    );
+    check_transcript(
+        "advanced/energy_per_operation/repeat.txt",
+        Scene::Phone,
+        &["pw power measure --for 300ms --repeat 3"],
+    );
+}
+
+#[test]
 fn book_output_cli_reference() {
     for page in portwright_cli::reference::pages() {
         book_outputs::check(&format!("reference/cli/{}.inc", page.name), &page.markdown);
@@ -176,6 +190,30 @@ fn book_output_usb_data() {
             (
                 "basic/usb_data/timeout.txt",
                 &["pw usb cycle --wait 1209:0002 --timeout 2s"],
+            ),
+        ],
+    );
+}
+
+/// Timed power cuts: a board on the plug, powered, its VBUS cut after a delay and in short dropouts timed by the
+/// dongle (FW-32). The plain cycle of the page is in `book_automation.rs`.
+#[test]
+fn book_output_power_cut_timed() {
+    check_session(
+        Scene::BootingBoard,
+        &["pw power on"],
+        &[
+            (
+                "advanced/power_cut_tests/after.txt",
+                &["pw power cycle --off 200ms --after 1s"],
+            ),
+            (
+                "advanced/power_cut_tests/pulse.txt",
+                &["pw power pulse --off 100us"],
+            ),
+            (
+                "advanced/power_cut_tests/pulse_json.txt",
+                &["pw power pulse --off 5ms --after 1s --format json"],
             ),
         ],
     );

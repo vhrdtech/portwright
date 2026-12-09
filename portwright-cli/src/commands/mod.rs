@@ -67,7 +67,16 @@ pub(crate) fn selector(ctx: &Context) -> anyhow::Result<Option<Selector>> {
         .transpose()?)
 }
 
-/// Opens the dongle `selector` picks among the host's devices (CLI-57).
+/// How a command takes the host lock of the dongle it opens (CORE-8): `--lock-wait`, the host's lock folder.
+pub(crate) fn lock_options(ctx: &Context) -> portwright_core::lock::LockOptions {
+    let options = portwright_core::lock::LockOptions::new(ctx.lock_wait, ctx.command_line.clone());
+    match &ctx.host.lock_dir {
+        Some(dir) => options.in_dir(dir.clone()),
+        None => options,
+    }
+}
+
+/// Opens the dongle `selector` picks among the host's devices (CLI-57), under the host lock (CORE-8).
 pub(crate) async fn open(
     ctx: &Context,
     selector: Option<&Selector>,
@@ -75,9 +84,9 @@ pub(crate) async fn open(
     match &ctx.host.devices {
         Some(devices) => {
             let entry = portwright_core::device::select(devices, selector)?;
-            portwright_core::Dongle::open_entry(entry.clone()).await
+            portwright_core::Dongle::open_entry_with(entry.clone(), &lock_options(ctx)).await
         }
-        None => portwright_core::Dongle::open(selector).await,
+        None => portwright_core::Dongle::open_with(selector, &lock_options(ctx)).await,
     }
 }
 
