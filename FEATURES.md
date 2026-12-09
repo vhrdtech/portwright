@@ -713,6 +713,14 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   6 Mbaud needs a 60 or 48 MHz PCLK). `idle_chars` answers 1 (the IDLE flag), chunks to the host are not cut on idle.
   A new line waits for the TX DMA write in flight; bytes in the RX ring are dropped. RX ring 8 KiB, 32 RX chunk
   slots (16 KiB), `rx` compressed for hosts that offer LZ4 (FW-42).
+  Plug side `uart[0]` and `sbu`, 9 Dec 2026 on B153A (fw 0.28.0), no DUT or jumper: `pw sbu status / orientation /
+  release` read `off`, 3.3 V, pull-ups off, orientation `auto`; `pw uart configure --port plug` answers 115108 8N1,
+  9 8N1 and 115108 7E2, and `sbu status` then reads `uart (wireweaver)` until `sbu release` brings it back to `off`;
+  `uart monitor` answers `In use by uart[0]` while configured and listens cleanly (exit 0, no lines) after the release;
+  `uart open` with nothing attached exits 0 without output; `uart break` answers `not open in line mode` when no
+  port is open. Still to do, needs a DUT, jumper or scope: the TX/RX flip from `plug.orientation` on real lines, RX
+  from a device, `send_break` and `set_pin_level` on SBU (parked by the guard without VBUS), `route_usb` (Plus only),
+  `pullups`, the back-feed guard with VBUS on, the monitor with traffic.
   `uart[1].set_pin_level`, `send_break`, `tx_pending` still `Unimplemented`. Tested 20 Oct 2026 on B153A (jumper IO7-IO8):
   `pw uart configure` answers 927 536 / 3 047 619 / 5 818 182 / 8 000 000 Bd for 921 600 / 3M / 6M / 8M, 115 108 7E2,
   `Unsupported` (exit 4) for 9M and 9N1; `uart_resume --mode plain --baud` loops 2 MB back exactly, in order, none
@@ -745,6 +753,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `i2c-probe` or `device-dropped`; `pw hub recover` answers, the dongle is back on USB within ~3 s, recoveries +1,
   cause `requested`; `pw swd` session: `ww` reads `swd.session` `Connected` with the clock and orientation while a
   probe-rs session runs, `Idle` after.
+  Tested 9 Dec 2026 on B153A (fw 0.28.0): `pw hub status` reads `attached`, 0 recoveries, cause none; `pw hub recover`
+  answers, the dongle is back within a few seconds with recoveries 1, cause `requested`. Not run (needs the J-Link
+  RTC_CR write, a DUT for `swd.session`, or a power cycle of the dongle): the 5 cold boots with `hub_*` counters at 0,
+  the forced reset showing `lost`, the `swd.session` check.
 - 🧪 **API-18 Bring-up API**: MCU pins by port and number (refused list, no memory write), boot-time pin snapshot,
   Feature `debug-api`, off in the default build since FW-53.
   hub SMBus registers, UCPD1/2 state and role, raw LEDs, peripheral register reads. ^revB
@@ -794,7 +806,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **API-65 Unit types in the API**: the fields the evolution checker named and the other raw-unit integers in `portwright_api` take `exact_units` types inside the unreleased 0.7.0 (same wire break as API-64): `MeterCalibration.vbus_in_gain` and `current_gain` (`GainCorrection`, `Fixed<Ratio, Micro, i32>`, were `*_gain_ppm`), `LedMode::Blink { on, off }` and `Breath { period }` (`Millis<u16>`, were `*_ms`). Found by reading the API, not named by the checker: `debug.hub_read`'s `len` and `debug.uart_replay`'s answer are `Bytes<u8>` and `Bytes<u32>`. Numbers are unchanged, firmware, core (`Bringup::hub_read` still takes a `u8`), Python, mock and CLI follow. Left as plain integers: counts without a unit (`ButtonState.presses`, `HubState.recoveries`, `log_flood.count`, `reg_read.words`), indices and register values. The checker's other five hints are WireWeaver's own types and can't change here: `ww_timebase::SteerPoint` `shared_us`, `rate_ppb`, `error_us` and `ww_i2c` `I2cSlaveCapabilities::max_pointer_bytes`, `I2cSlaveAnswers::Registers::pointer_bytes`. Mock tests and `just api-check` pass; not run on a board (task P2534#8nov-1102).
 - 🧪 **API-66 WireWeaver layers**: the repo takes WireWeaver's layering (release `layers`, 17 Nov 2026): `portwright_api` depends on `ww_api`, base types come from ww_base, standard APIs from ww_stdlib, shrink_wrap from its own repository. Common errors leave the error enums (WireWeaver STD-16): `PowerError` and `DebugError` keep their own variants, `SbuError` is gone, items failing only with common errors have no error type, handlers return `wire_weaver::Error<'_, E>`. The stdlib traits moved to new wire lines, so `portwright_api` is 0.8.0 on wire `w2.0` with a new snapshot; old CLIs don't connect to the new firmware. `portwright-core` maps `CallError::Common` and a common `wire_weaver_client::Error` to `Error::Device`. Code: `portwright_api/src/lib.rs`, `portwright-core/src/error.rs`, `fw/portwright/src/ww/`. Mock, CLI and Python tests and `just api-check` pass. On B153A (1 Dec 2026, firmware 9cd5f1d): `pw fw version`, `power status`, `pd status`, `pd source on` and `pd log` work, the USB strings read `vhrd.tech` / `Portwright`; the rest of the API not run on a board.
 - 🧪 **API-67 USB cycle**: `plug.usb_cycle(off, with_vbus)` cuts plug data (U701) for `off` (0 to 60 s) and connects it again; with `with_vbus` SBU goes Hi-Z and plug VBUS goes off for the same time and comes back to `vbus_mode` before data connects. Deferred: answered when data is back, with the plug VBUS state then (CLI-26). One cycle at a time: `Refused` while it or a `vbus_cycle` runs, `WrongState` with `with_vbus` in `ForceOff`, `OverVoltage` above the limit. A data write during a cycle ends it and stands. `portwright_api` 0.8.2 on wire `w2.1`: older hosts and devices keep connecting, a host refuses `usb_cycle` on a `w2.0` device. Code: `portwright_board::power::usb_cycle_start` (unit tests), `fw/portwright/src/power.rs`, `fw/portwright/src/ww/plug.rs`, the mock in `portwright-core/src/mock/server.rs`. Dev and release build; not run on a board. Check on B153A: data off and on with a USB stick on the plug, VBUS off for `off` with `with_vbus` (scope), the answer after data is back, `Refused` during a `pw power cycle`.
-- 🧪 **API-68 Effects on every item**: `portwright_api` 0.8.3 declares what each method, writable property and sink does with `#[effect(..)]` (WireWeaver API-58), so a host's policy tells `plug.vbus_mode` from `meter.reading`. Reads by kind (`ro` properties, `meter.reading`, `plug.pd.messages`, `inputs.events`, `hub.state`, `swd.session`) need none. `actuate`: `plug.vbus_mode`, `vbus_cycle`, `usb_cycle`, `data`, `plug.pd.source`, `header.vbus_sw_mode`, `relay`, `sbu.release`, `pullups`, `route_usb`, `swd.mode`; `hub.recover` is `actuate, reset` (the dongle's own USB link drops). `edit`: `plug.orientation`, `meter.window`, `deadband`, `inputs.button_action`. `destructive`: `meter.reset_totals`. `device.settings` is `persist`, its `reset` `persist, destructive`. `debug` is `destructive`, except the register snapshots `pin_get`, `pins`, `boot_pins` and `ucpd` (`read`). The stdlib traits bring their own effects with the ww_stdlib update. Wire-compatible. Code: `portwright_api/src/lib.rs`; `ww api tree portwright_api` shows them. Not run on a board: check `ww info --effects` on B153A.
+- ✅ **API-68 Effects on every item**: `portwright_api` 0.8.3 declares what each method, writable property and sink does with `#[effect(..)]` (WireWeaver API-58), so a host's policy tells `plug.vbus_mode` from `meter.reading`. Reads by kind (`ro` properties, `meter.reading`, `plug.pd.messages`, `inputs.events`, `hub.state`, `swd.session`) need none. `actuate`: `plug.vbus_mode`, `vbus_cycle`, `usb_cycle`, `data`, `plug.pd.source`, `header.vbus_sw_mode`, `relay`, `sbu.release`, `pullups`, `route_usb`, `swd.mode`; `hub.recover` is `actuate, reset` (the dongle's own USB link drops). `edit`: `plug.orientation`, `meter.window`, `deadband`, `inputs.button_action`. `destructive`: `meter.reset_totals`. `device.settings` is `persist`, its `reset` `persist, destructive`. `debug` is `destructive`, except the register snapshots `pin_get`, `pins`, `boot_pins` and `ucpd` (`read`). The stdlib traits bring their own effects with the ww_stdlib update. Wire-compatible. Code: `portwright_api/src/lib.rs`; `ww api tree portwright_api` shows them. Checked 9 Dec 2026 on B153A (fw 0.28.0, API 0.8.3): `ww info --effects` matches Scopewright's `command-api.md` section 3 item by item (reads omitted by kind: `plug.vbus`, `header.vbus_sw` are `ro`); extra actuates `plug.data`, `plug.pd.source`, `usb_cycle` are in the table's spirit. No mismatch.
 - ✅ **API-63 Evolution snapshot test**: `portwright_api` gets WireWeaver's evolution check: a
   dev-dependency on `wire_weaver_evolution` and `portwright_api/tests/evolution.rs` compare the crate with its
   snapshot in `portwright_api/api_snapshots/`, run by `just test` / `just api-check`; `just api-save` saves the
@@ -1301,6 +1313,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **CLI-58 `pw power watch --count N`**: stops after N readings (or samples with `--samples`). Each line is
   stamped with the device's time since the first reading (FW-75), the host clock only for a firmware that sends
   none. Bench tests on the mock; not yet run on a board.
+- 🐛 **CLI-64 `fw update` panics at exit**: after a successful `pw fw update` from the latest release (B153A, 9 Dec 2026,
+  dev build to 0.28.0) stderr gets `thread 'tokio-rt-worker' panicked at tokio-1.54.1/src/runtime/time/entry.rs:534:9:
+  A Tokio 1.x context was found, but it is being shutdown.`; the exit code stays 0 and the dongle updated. Likely a
+  runtime dropped while a timer is pending after the download. Also seen once: `pw fw version` right after in a
+  network-less namespace exited 5 `timed out: FirmwareInfo::FIRMWARE`, 3 repeats were fine.
 - 📋 **CLI-63 `pw uart pty`**: the plug or header UART as a local pseudo-terminal for tools that want a tty
   (picocom, pyserial), from CLI-20's console bridge (`portwright_core::console`).
 - 🧪 **CLI-60 `fw update` from the latest release** (`portwright-core/src/release.rs`,
@@ -1318,6 +1335,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `design/packaging/index.md`). Hardware check list, not done yet:
   `pw fw update` on B153A from a published release; `pw fw update --all` with two dongles; `pw fw version` with
   the network off; a release whose `.sha256` was edited is refused with nothing written.
+  Tested 9 Dec 2026 on B153A (CLI built from main 0.28.0): `fw update` from a dev build (API 0.9.0, fw 0.1.1) to the
+  published v0.28.0 (281316 bytes, 30.1 s, SHA-256 matched); `fw version` online says `up to date`, with the network off
+  (`unshare -rn`) says `could not check`, exit 0, json `latest: null` with `latest_error`; a second `fw update`
+  says `up to date`, `--force` rewrites it. Still to do: `--all` with two dongles, an edited `.sha256`. Bugs: CLI-64.
 - 📋 **CLI-61 Signed firmware releases**: the release workflow signs the image (minisign or Sigstore); `fw update`
   checks the signature against a key built into the CLI before writing, so a compromised GitHub account or release
   cannot ship firmware. Until then the trust is the CLI-60 one.
