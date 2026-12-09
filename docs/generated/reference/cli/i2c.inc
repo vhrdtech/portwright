@@ -276,4 +276,3 @@ Options:
 
 Example: pw i2c write 0x48 0x01 0x60 0xa0
 ```
-
