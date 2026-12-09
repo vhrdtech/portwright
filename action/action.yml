@@ -1,0 +1,62 @@
+name: Portwright
+description: >-
+  Run a hardware check on a self-hosted runner with Portwright: installs pw, holds the dongle for the command so no
+  other job drives it, and uploads the recorded console and power numbers as an artifact.
+branding:
+  icon: cpu
+  color: blue
+
+inputs:
+  run:
+    description: The shell command to run while the dongle is held, e.g. `ci/hil.sh 800 50`.
+    required: true
+  device:
+    description: The dongle's label or serial number; sets PORTWRIGHT_DEVICE for the command. Empty keeps the environment's.
+    default: ""
+  lock-wait:
+    description: How long to wait for another job to release the dongle, a duration such as `30m`. Past it the step fails with exit code 6.
+    default: 30m
+  artifacts:
+    description: Files the command writes and the job keeps, one path or glob per line. A missing file is no error.
+    default: |
+      current.jsonl
+      totals.json
+  artifact-name:
+    description: Name of the uploaded artifact; use one per job of a matrix.
+    default: portwright
+  install:
+    description: >-
+      `if-missing` builds pw from this action's own version when no `pw` is on the PATH, `always` builds it on every
+      run, `never` expects the runner to have it. Needs `cargo`.
+    default: if-missing
+
+runs:
+  using: composite
+  steps:
+    - name: Install pw
+      if: inputs.install != 'never'
+      shell: bash
+      env:
+        PW_INSTALL: ${{ inputs.install }}
+      run: |
+        if [ "$PW_INSTALL" = always ] || ! command -v pw > /dev/null; then
+          cargo install --locked --path "$GITHUB_ACTION_PATH/../portwright-cli" --root "$RUNNER_TEMP/portwright"
+          ln -sf portwright "$RUNNER_TEMP/portwright/bin/pw"
+        fi
+        echo "$RUNNER_TEMP/portwright/bin" >> "$GITHUB_PATH"
+
+    - name: Run under the dongle's lock
+      shell: bash
+      env:
+        PW_RUN: ${{ inputs.run }}
+        PORTWRIGHT_LOCK_WAIT: ${{ inputs.lock-wait }}
+        PORTWRIGHT_DEVICE: ${{ inputs.device || env.PORTWRIGHT_DEVICE }}
+      run: pw device lock -- bash -euo pipefail -c "$PW_RUN"
+
+    - name: Keep the recording
+      if: always() && inputs.artifacts != ''
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ inputs.artifacts }}
+        if-no-files-found: ignore
