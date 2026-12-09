@@ -15,7 +15,7 @@ classifiers = [
 ]
 
 [project.urls]
-Documentation = "https://vhrdtech.github.io/portwright/user/python/"
+Documentation = "https://vhrdtech.github.io/portwright/basic/python/"
 Repository = "https://github.com/vhrdtech/portwright"
 
 [dependency-groups]
