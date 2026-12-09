@@ -545,6 +545,19 @@ impl Plug<'_> {
         read("Plug::data", self.c.plug().read_data()).await
     }
 
+    /// Data cut for `off`, then connected; with `with_vbus` plug VBUS off for the same time too (CLI-26). Answered
+    /// when data is back, with the VBUS state then, so the timeout is `off` plus the usual one. [`crate::Dongle::usb_cycle`]
+    /// also waits until the host lists the device again.
+    pub async fn usb_cycle(&self, off: Second, with_vbus: bool) -> Result<VbusState> {
+        let timeout = std::time::Duration::from_secs_f64(off.to_f64().max(0.0)) + CALL_TIMEOUT;
+        let p = self
+            .c
+            .plug()
+            .usb_cycle(off, with_vbus)
+            .with_timeout(timeout);
+        call::<_, PowerError>("Plug::usb_cycle", p).await
+    }
+
     pub async fn set_data(&self, data: DataPath) -> Result<()> {
         write_plain("Plug::data", self.c.plug().write_data(data)).await
     }

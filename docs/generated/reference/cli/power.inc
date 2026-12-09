@@ -19,7 +19,7 @@ Commands:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -63,7 +63,7 @@ Usage: portwright power status [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -111,7 +111,7 @@ Options:
           charger): `20` or `20V`
 
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -158,7 +158,7 @@ Usage: portwright power off [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -202,7 +202,7 @@ Usage: portwright power cycle [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -255,7 +255,7 @@ Usage: portwright power meter [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -301,7 +301,7 @@ Usage: portwright power watch [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -374,7 +374,7 @@ Usage: portwright power plot [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -443,7 +443,7 @@ Usage: portwright power totals [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 

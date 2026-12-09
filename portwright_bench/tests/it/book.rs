@@ -7,7 +7,7 @@ use portwright_bench::{Bench, Scene};
 
 /// Checks `docs/generated/<name>` against the transcript of `lines` on a fresh bench with `scene`, after a second
 /// bench printed the same.
-fn check_transcript(name: &str, scene: Scene, lines: &[&str]) {
+pub(super) fn check_transcript(name: &str, scene: Scene, lines: &[&str]) {
     let transcript = Bench::new(scene).transcript(lines);
     assert_eq!(
         transcript,
@@ -151,6 +151,34 @@ fn book_output_gpio_adc() {
             "pw adc read",
             "pw adc read vbus_in current",
             "pw adc read temperature --format json",
+        ],
+    );
+}
+
+/// USB data: a board on the plug, powered and booted, its data cut and connected, then cycled with and without its
+/// power while the host waits for it.
+#[test]
+fn book_output_usb_data() {
+    check_session(
+        Scene::BootingBoard,
+        &["pw power on"],
+        &[
+            (
+                "basic/usb_data/switch.txt",
+                &["pw usb status", "pw usb disconnect", "pw usb connect"],
+            ),
+            (
+                "basic/usb_data/cycle.txt",
+                &["pw usb cycle --off 1s --wait 1209:0001"],
+            ),
+            (
+                "basic/usb_data/with_power.txt",
+                &["pw usb cycle --off 1s --with-power --wait 1209:0001"],
+            ),
+            (
+                "basic/usb_data/timeout.txt",
+                &["pw usb cycle --wait 1209:0002 --timeout 2s"],
+            ),
         ],
     );
 }

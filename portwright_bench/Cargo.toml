@@ -3,7 +3,7 @@ name = "portwright_bench"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Test harness: runs pw command lines in-process against one mock bench scene"
+description = "Test harness: runs pw command lines and shell scripts in-process against mock bench scenes"
 publish = false
 
 [dependencies]
@@ -13,6 +13,8 @@ portwright-cli.workspace = true
 # the text of a recording's events, as JSON strings
 serde_json.workspace = true
 shlex.workspace = true
+# a scratch directory for each script `Bench::script` runs
+tempfile.workspace = true
 # drives the mock's async calls between command lines
 tokio = { workspace = true, features = ["rt"] }
 

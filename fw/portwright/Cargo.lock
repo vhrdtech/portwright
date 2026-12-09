@@ -1328,7 +1328,7 @@ dependencies = [
 
 [[package]]
 name = "portwright_api"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "ww_adc",
  "ww_api",
@@ -1349,7 +1349,7 @@ dependencies = [
 
 [[package]]
 name = "portwright_board"
-version = "0.24.0"
+version = "0.26.1"
 dependencies = [
  "defmt 1.2.0",
  "portwright_api",
@@ -1361,7 +1361,7 @@ dependencies = [
 
 [[package]]
 name = "portwright_dap"
-version = "0.24.0"
+version = "0.26.1"
 
 [[package]]
 name = "proc-bitfield"
@@ -2034,9 +2034,8 @@ dependencies = [
 
 [[package]]
 name = "usbpd"
-version = "3.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ab76b9a432fcae45dae197be21f9b22b16a7eae224c05e667415ff7d92e47620"
+version = "100.0.0"
+source = "git+https://github.com/romixlab/usbpd?rev=cb06f44b33385f5ec8c72d513f7a306727568446#cb06f44b33385f5ec8c72d513f7a306727568446"
 dependencies = [
  "byteorder",
  "embassy-futures",
@@ -2049,9 +2048,8 @@ dependencies = [
 
 [[package]]
 name = "usbpd-traits"
-version = "2.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eb833a30f3065623f4f7150f61dceb698b8a5f3b93ccfe7b7c69ed479f63bcd6"
+version = "100.0.0"
+source = "git+https://github.com/romixlab/usbpd?rev=cb06f44b33385f5ec8c72d513f7a306727568446#cb06f44b33385f5ec8c72d513f7a306727568446"
 
 [[package]]
 name = "valuable"

@@ -1,0 +1,5 @@
+$ pw fw version
+portwright 0.1.1 (release)
+portwright_api 0.8.2
+$ pw fw version --format json
+{"api_version":"0.8.2","dirty":false,"git":null,"name":"portwright","profile":"release","version":"0.1.1"}
