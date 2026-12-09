@@ -8,9 +8,10 @@ use std::time::Duration;
 use clap::{Args, Subcommand};
 use clap_complete::engine::ArgValueCompleter;
 use indicatif::{ProgressBar, ProgressStyle};
+use portwright_core::DeviceEntry;
+use portwright_core::any_line::{AnyLine, ApiLine, Line};
 use portwright_core::release::{self, FirmwareRelease, Freshness, ReleaseError};
 use portwright_core::update::{FirmwareImage, FirmwareVersion, UpdateReport, UpdateStep};
-use portwright_core::{DeviceEntry, Dongle};
 
 use crate::cli::Format;
 use crate::completion;
@@ -71,14 +72,19 @@ fn latest(ctx: &Context) -> Result<FirmwareRelease, ReleaseError> {
         .latest()
 }
 
+/// Through the dynamic client: a firmware on another wire line tells its version too, with what to do about it.
 fn version(ctx: &Context) -> anyhow::Result<ExitCode> {
-    let (entry, fw) = super::with_dongle(ctx, async |dongle| {
-        let fw = dongle.device().firmware_version().await?;
-        Ok((dongle.entry().clone(), fw))
+    let selector = super::selector(ctx)?;
+    let (api, fw) = super::runtime()?.block_on(async {
+        let dongle = super::open_any_line(ctx, selector.as_ref()).await?;
+        let fw = dongle.firmware_version().await;
+        let api = dongle.api().clone();
+        dongle.close().await?;
+        portwright_core::Result::Ok((api, fw?))
     })?;
     let latest = latest(ctx);
     Output::stdout(ctx).emit(&Version {
-        api: entry.api_version.as_deref(),
+        api: &api,
         fw: &fw,
         latest: &latest,
     })?;
@@ -99,7 +105,7 @@ fn chain(e: &dyn std::error::Error) -> String {
 
 /// The running firmware, the API version it answers with and the latest release.
 struct Version<'a> {
-    api: Option<&'a str>,
+    api: &'a ApiLine,
     fw: &'a FirmwareVersion,
     latest: &'a Result<FirmwareRelease, ReleaseError>,
 }
@@ -107,9 +113,13 @@ struct Version<'a> {
 impl Render for Version<'_> {
     fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
         writeln!(out, "{}", th.value(self.fw))?;
-        if let Some(api) = self.api {
-            writeln!(out, "{} {}", th.key("portwright_api"), th.value(api))?;
-        }
+        writeln!(
+            out,
+            "{} {}{}",
+            th.key("portwright_api"),
+            th.value(&self.api.version),
+            line_note(self.api, th)
+        )?;
         match self.latest {
             Ok(r) => {
                 let freshness = Freshness::of(self.fw, r);
@@ -137,7 +147,9 @@ impl Render for Version<'_> {
 
     fn json(&self) -> serde_json::Value {
         let mut v = serde_json::to_value(self.fw).unwrap_or_default();
-        v["api_version"] = self.api.into();
+        v["api_version"] = self.api.version.as_str().into();
+        v["api_wire"] = self.api.wire.as_deref().into();
+        v["api_line"] = self.api.line.as_str().into();
         match self.latest {
             Ok(r) => {
                 v["latest"] = serde_json::json!({
@@ -152,6 +164,25 @@ impl Render for Version<'_> {
             }
         }
         v
+    }
+}
+
+/// After an API version on another wire line than this pw's: what fixes it. Empty on this pw's line.
+fn line_note(api: &ApiLine, th: &Theme) -> String {
+    let wire = api
+        .wire
+        .as_deref()
+        .map_or_else(|| "no wire version".to_owned(), |w| format!("wire {w}"));
+    match api.line {
+        Line::ThisHost => String::new(),
+        Line::Older => format!(
+            " ({wire}), {}",
+            th.warn("an older line than this pw's: `pw fw update` brings it to this line")
+        ),
+        Line::Newer => format!(
+            " ({wire}), {}",
+            th.warn("a newer line than this pw's: only `pw fw` commands work, update pw")
+        ),
     }
 }
 
@@ -263,7 +294,7 @@ fn write(
 ) -> Outcome {
     let bar = Bar::new(ctx);
     let report = runtime.block_on(async {
-        let dongle = Dongle::open_entry(entry.clone()).await?;
+        let dongle = AnyLine::open_entry(entry.clone()).await?;
         dongle
             .update_firmware(image, |step, done, total| bar.step(step, done, total))
             .await
@@ -303,10 +334,10 @@ fn report_all(
     Ok(code)
 }
 
-/// The firmware a listed dongle runs.
+/// The firmware a listed dongle runs, on whatever wire line.
 async fn running_version(entry: &DeviceEntry) -> portwright_core::Result<FirmwareVersion> {
-    let dongle = Dongle::open_entry(entry.clone()).await?;
-    let fw = dongle.device().firmware_version().await;
+    let dongle = AnyLine::open_entry(entry.clone()).await?;
+    let fw = dongle.firmware_version().await;
     dongle.close().await?;
     fw
 }
@@ -444,7 +475,18 @@ impl Render for Report<'_> {
             th.ok(&r.new),
             th.value(r.bytes),
             r.seconds
-        )
+        )?;
+        if r.new_api.line != Line::ThisHost {
+            writeln!(
+                out,
+                "{}: {} {}{}",
+                th.key(&r.serial),
+                th.key("portwright_api"),
+                th.value(&r.new_api.version),
+                line_note(&r.new_api, th)
+            )?;
+        }
+        Ok(())
     }
 
     fn json(&self) -> serde_json::Value {
@@ -540,12 +582,21 @@ mod tests {
         }
     }
 
+    fn api(version: &str, wire: &str, line: Line) -> ApiLine {
+        ApiLine {
+            version: version.into(),
+            wire: Some(wire.into()),
+            line,
+        }
+    }
+
     #[test]
     fn version_text_and_json() {
         let fw = fw();
         let latest = Ok(release("0.20.19"));
+        let api = api("0.5.1", "w3.0", Line::ThisHost);
         let v = Version {
-            api: Some("0.5.1"),
+            api: &api,
             fw: &fw,
             latest: &latest,
         };
@@ -557,6 +608,7 @@ mod tests {
         assert_eq!(v["version"], "0.20.18");
         assert_eq!(v["git"], "841ef1f");
         assert_eq!(v["api_version"], "0.5.1");
+        assert_eq!(v["api_line"], "this_host");
         assert_eq!(v["latest"]["version"], "0.20.19");
         assert_eq!(v["latest"]["freshness"], "update_available");
     }
@@ -565,8 +617,9 @@ mod tests {
     fn version_without_the_latest_release_says_why() {
         let fw = fw();
         let latest = Err(ReleaseError::NoSource);
+        let api = api("0.10.0", "w3.0", Line::ThisHost);
         let v = Version {
-            api: None,
+            api: &api,
             fw: &fw,
             latest: &latest,
         };
@@ -578,6 +631,26 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&render(Format::Json, &v)).unwrap();
         assert_eq!(v["latest"], serde_json::Value::Null);
         assert!(v["latest_error"].is_string(), "{v}");
+    }
+
+    #[test]
+    fn version_on_an_older_line_names_the_update() {
+        let fw = fw();
+        let latest = Err(ReleaseError::NoSource);
+        let api = api("0.9.0", "w2.2", Line::Older);
+        let v = Version {
+            api: &api,
+            fw: &fw,
+            latest: &latest,
+        };
+        let text = render(Format::Text, &v);
+        assert!(
+            text.contains("portwright_api 0.9.0 (wire w2.2), an older line than this pw's: `pw fw update` brings it to this line\n"),
+            "{text}"
+        );
+        let v: serde_json::Value = serde_json::from_str(&render(Format::Json, &v)).unwrap();
+        assert_eq!(v["api_line"], "older");
+        assert_eq!(v["api_wire"], "w2.2");
     }
 
     #[test]
@@ -602,11 +675,13 @@ mod tests {
         let r = UpdateReport {
             serial: "204B319B5431".into(),
             old: Some(fw()),
+            old_api: api("0.9.0", "w2.2", Line::Older),
             new: FirmwareVersion {
                 version: "0.20.19".into(),
                 dirty: false,
                 ..fw()
             },
+            new_api: api("0.10.0", "w3.0", Line::ThisHost),
             bytes: 415_000,
             seconds: 43.21,
         };
@@ -619,5 +694,18 @@ mod tests {
         assert_eq!(v["new"]["version"], "0.20.19");
         assert_eq!(v["serial"], "204B319B5431");
         assert_eq!(v["result"], "updated");
+        assert_eq!(v["old_api"]["line"], "older");
+        assert_eq!(v["new_api"]["line"], "this_host");
+
+        // an image of another line is written all the same: the second line says so
+        let other = UpdateReport {
+            new_api: api("0.9.0", "w2.2", Line::Older),
+            ..r
+        };
+        let text = render(Format::Text, &Report(&other));
+        assert!(
+            text.ends_with("\n204B319B5431: portwright_api 0.9.0 (wire w2.2), an older line than this pw's: `pw fw update` brings it to this line\n"),
+            "{text}"
+        );
     }
 }

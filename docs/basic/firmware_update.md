@@ -40,7 +40,8 @@ and the time the update took:
 
 On a real dongle, the update takes about 45 s. The transcripts on this page come from a simulated dongle with a
 small image, so they show shorter times. A progress bar on standard error shows each step. With `--format json`,
-the command prints one object with the fields `serial`, `result`, `release`, `old`, `new`, `bytes`, and `seconds`.
+the command prints one object with the fields `serial`, `result`, `release`, `old`, `new`, `old_api`, `new_api`,
+`bytes`, and `seconds`. The fields `old_api` and `new_api` hold the API version before and after the update.
 
 A dongle that already runs the latest release is left alone, and the command says that it is up to date. To write
 the same release again, add `--force`. An update needs the network, unless you give it a file:
@@ -73,6 +74,23 @@ other and prints one line for each:
 
 If one dongle fails, the command still goes on with the others. Its [[exit code]] is then the one of the first
 failure, so a script can tell that something went wrong.
+
+## Updating a firmware on an older API line
+
+The API between the firmware and `pw` changes over time. Most changes keep both sides working together. A change
+that does not starts a new wire line, a new generation of the API. A `pw` talks only to a firmware on its own wire
+line, so after a `pw` upgrade an older firmware refuses every command except the firmware commands.
+
+The `pw fw update` command works with a firmware on any wire line. It uses only the part of the API that every
+firmware keeps: the version, the serial number, and the restart into the ROM bootloader. The other commands say
+which side to update, and `pw fw version` and `pw device list` point at `pw fw update`:
+
+```console
+--8<-- "docs/generated/basic/firmware_update/older_line.txt"
+```
+
+In JSON, `pw fw version` gives the wire line in the field `api_line`: `this_host`, `older`, or `newer`. A firmware
+on a newer wire line than `pw` needs a newer `pw`, so update `pw` itself.
 
 ## What pw checks before it writes
 

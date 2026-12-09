@@ -70,6 +70,14 @@ pub struct MockServer {
     uid: [ww_uid::UniqueId<'static>; 1],
     /// [super::MockDevice::scene_sent_us]
     pub(crate) sent_us: Arc<AtomicU64>,
+    /// The in-process path of a mock on an older wire line (CLI-66): the ROM's boot of an image of this line
+    /// registers [MockServer::next_link] under it
+    pub(crate) relink: Option<String>,
+    /// The link this line's server takes over from the old line's, registered before the host looks for it
+    pub(crate) next_link: Option<(
+        wire_weaver_client::in_process::DeviceTx,
+        wire_weaver_client::in_process::DeviceRx,
+    )>,
 }
 
 impl MockServer {
@@ -109,6 +117,8 @@ impl MockServer {
             i2c: [None; 2],
             i2c_levels: [ww_si::Volt::milli(i2c_rules::IO_LEVEL_MV)],
             i2c_speeds: i2c_rules::SPEEDS_HZ.map(ww_si::Hertz::base),
+            relink: None,
+            next_link: None,
             i2c_read_buf: vec![],
             i2c_found: vec![],
             observe: api_impl::ObserveState::new(
