@@ -2,6 +2,7 @@
 //! ([client]) and a typed facade per level of the API tree ([levels]) for the CLI, the GUI and the Python
 //! bindings. With the `mock` feature, [mock] serves `PortwrightApi` in the same process, as the test double.
 
+pub mod adc;
 pub mod client;
 pub mod config;
 pub mod console;
@@ -20,6 +21,7 @@ pub mod pd;
 pub mod swd_memtest;
 pub mod udev;
 pub mod update;
+pub mod usb;
 pub mod vbus;
 
 pub use device::{DeviceEntry, Dongle, Selector, set_client_kind};

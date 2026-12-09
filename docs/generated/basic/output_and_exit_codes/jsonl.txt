@@ -1,0 +1,7 @@
+$ pw power watch --interval 500ms --count 3 --format jsonl
+{"current_ma":1386.063,"power_mw":6875.763718509001,"t_s":0.0,"vbus_in_v":4.960643}
+{"current_ma":1431.78,"power_mw":7098.984302340001,"t_s":0.5,"vbus_in_v":4.958153}
+{"current_ma":1402.645,"power_mw":6956.921427055,"t_s":1.0,"vbus_in_v":4.959859}
+$ pw power watch --interval 500ms --count 3 --format json
+{"error":{"code":1,"exit":"failure","message":"`power watch` streams data: use `--format text` or `--format jsonl`"}}
+[exit 1]

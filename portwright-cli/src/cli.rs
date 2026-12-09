@@ -104,7 +104,7 @@ fn asks_for_help(args: impl Iterator<Item = OsString>) -> bool {
 /// Settings accepted at every level of the command tree.
 #[derive(Debug, Args)]
 pub struct GlobalSettings {
-    /// Select the target dongle (serial number, index or USB path)
+    /// Select the target dongle (serial number, index, USB path or label)
     #[arg(
         short,
         long,
@@ -188,6 +188,10 @@ pub enum Command {
     /// Read and drive general-purpose I/O pins
     #[command(subcommand)]
     Gpio(crate::commands::gpio::Gpio),
+
+    /// Read the analog channels by name: VBUS, current, supply, temperature, header pins
+    #[command(subcommand)]
+    Adc(crate::commands::adc::Adc),
 
     /// The plug SBU lines: who owns them (SWD, UART, ...), V_SBU, pull-ups, and the release to Hi-Z
     #[command(subcommand)]

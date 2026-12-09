@@ -1,0 +1,6 @@
+$ pw usb status
+data: connected
+$ pw usb disconnect
+data: cut
+$ pw usb connect
+data: connected

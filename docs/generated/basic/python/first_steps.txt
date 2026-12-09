@@ -1,0 +1,8 @@
+$ uv run first_steps.py
+Portwright B153 rev B, portwright 0.1.1
+power: on
+4.961 V  1386.1 mA
+4.958 V  1431.8 mA
+4.960 V  1402.6 mA
+4.960 V  1408.4 mA
+11.77 mAh in 32 s, peak 1.45 A

@@ -1,6 +1,6 @@
 ## `portwright udev`
 
-```text
+```help
 Manage the Linux udev rules granting access to a dongle
 
 Usage: portwright udev [OPTIONS] <COMMAND>
@@ -14,7 +14,7 @@ Commands:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -51,7 +51,7 @@ Options:
 
 ### `portwright udev generate`
 
-```text
+```help
 Write the rules to stdout for inspection
 
 Nothing is installed; redirect the output yourself to review or hand-edit it:
@@ -84,7 +84,7 @@ Options:
           [default: uaccess]
 
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -133,7 +133,7 @@ Options:
 
 ### `portwright udev install`
 
-```text
+```help
 Install the rules and reload udev
 
 Writes the rules file and reloads udev so the change applies to an already
@@ -165,7 +165,7 @@ Options:
           [default: uaccess]
 
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -230,7 +230,7 @@ Options:
 
 ### `portwright udev uninstall`
 
-```text
+```help
 Remove previously installed rules and reload udev
 
 Requires root, same as `install`.
@@ -239,7 +239,7 @@ Usage: portwright udev uninstall [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -292,7 +292,7 @@ Options:
 
 ### `portwright udev status`
 
-```text
+```help
 Report whether the rules are installed and the device is accessible
 
 Useful when a command fails with a permission error: it reports the installed
@@ -302,7 +302,7 @@ Usage: portwright udev status [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 

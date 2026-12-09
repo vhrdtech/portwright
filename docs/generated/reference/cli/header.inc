@@ -1,6 +1,6 @@
 ## `portwright header`
 
-```text
+```help
 Header J101: switched VBUS and the relay
 
 Usage: portwright header [OPTIONS] <COMMAND>
@@ -12,7 +12,7 @@ Commands:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -49,7 +49,7 @@ Options:
 
 ### `portwright header vbus`
 
-```text
+```help
 Header VBUS_SW (J101 pin 10)
 
 Usage: portwright header vbus [OPTIONS] <COMMAND>
@@ -62,7 +62,7 @@ Commands:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -99,14 +99,14 @@ Options:
 
 #### `portwright header vbus status`
 
-```text
+```help
 Switch state and mode
 
 Usage: portwright header vbus status [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -143,7 +143,7 @@ Options:
 
 #### `portwright header vbus on`
 
-```text
+```help
 Turn VBUS_SW on (`ForceOn`, or `Auto` with `--trip`)
 
 VBUS_SW carries the computer's own VBUS, not a regulated 5 V supply: above 5.5 V
@@ -157,7 +157,7 @@ Options:
           charger): `20` or `20V`
 
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -197,14 +197,14 @@ Options:
 
 #### `portwright header vbus off`
 
-```text
+```help
 Turn VBUS_SW off
 
 Usage: portwright header vbus off [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -241,7 +241,7 @@ Options:
 
 ### `portwright header relay`
 
-```text
+```help
 The isolated relay contact (J101 pins 11/12)
 
 Usage: portwright header relay [OPTIONS] <COMMAND>
@@ -254,7 +254,7 @@ Commands:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -291,14 +291,14 @@ Options:
 
 #### `portwright header relay status`
 
-```text
+```help
 Contact state
 
 Usage: portwright header relay status [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -335,14 +335,14 @@ Options:
 
 #### `portwright header relay on`
 
-```text
+```help
 Close the relay contact
 
 Usage: portwright header relay on [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -379,14 +379,14 @@ Options:
 
 #### `portwright header relay off`
 
-```text
+```help
 Open the relay contact
 
 Usage: portwright header relay off [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 

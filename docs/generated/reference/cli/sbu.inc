@@ -1,6 +1,6 @@
 ## `portwright sbu`
 
-```text
+```help
 The plug SBU lines: who owns them (SWD, UART, ...), V_SBU, pull-ups, and the
 release to Hi-Z
 
@@ -16,7 +16,7 @@ Commands:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -53,7 +53,7 @@ Options:
 
 ### `portwright sbu status`
 
-```text
+```help
 Who owns the SBU lines, the V_SBU level and the pull-ups
 
 Examples: `pw sbu status`, `pw sbu status --format json`.
@@ -62,7 +62,7 @@ Usage: portwright sbu status [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -99,7 +99,7 @@ Options:
 
 ### `portwright sbu orientation`
 
-```text
+```help
 Show or set the cable orientation of everything on SBU (SWD, the plug UART), as
 `pw swd orientation`
 
@@ -122,7 +122,7 @@ Arguments:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -159,7 +159,7 @@ Options:
 
 ### `portwright sbu release`
 
-```text
+```help
 Release everything on SBU to Hi-Z: ends an SWD session, the plug UART and its
 monitor
 
@@ -171,7 +171,7 @@ Usage: portwright sbu release [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 

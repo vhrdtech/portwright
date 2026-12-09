@@ -1,6 +1,6 @@
 ## `portwright uart`
 
-```text
+```help
 Serial ports: a terminal on the plug (SBU) or header UART, the SBU monitor,
 break, line settings
 
@@ -19,7 +19,7 @@ Commands:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -56,7 +56,7 @@ Options:
 
 ### `portwright uart open`
 
-```text
+```help
 A terminal on a UART: stdin goes out on TX, what arrives on RX goes to stdout
 
 Works in pipes: `echo help | pw uart open` sends the line, prints what came back
@@ -71,7 +71,7 @@ Usage: portwright uart open [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -149,7 +149,7 @@ Options:
 
 ### `portwright uart monitor`
 
-```text
+```help
 Listen on both plug SBU lines without driving either, each text line tagged A
 (SBU1) or B (SBU2)
 
@@ -167,7 +167,7 @@ Options:
           header 115200
 
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -214,7 +214,7 @@ Options:
 
 ### `portwright uart break`
 
-```text
+```help
 Hold TX low for a while (a break), after what was sent before it; the port must
 be open
 
@@ -224,7 +224,7 @@ Usage: portwright uart break [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -276,7 +276,7 @@ Options:
 
 ### `portwright uart configure`
 
-```text
+```help
 Set the line (baud rate, framing) until the dongle resets, print what was set
 
 The header UART runs at 4 Bd ..= 8 Mbaud; above 4 Mbaud only 64 MHz / k is
@@ -296,7 +296,7 @@ Arguments:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 

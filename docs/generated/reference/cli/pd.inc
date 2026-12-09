@@ -1,6 +1,6 @@
 ## `portwright pd`
 
-```text
+```help
 USB PD source on the plug: offer 5 V to the DUT and show the contract
 
 Usage: portwright pd [OPTIONS] <COMMAND>
@@ -15,7 +15,7 @@ Commands:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -52,14 +52,14 @@ Options:
 
 ### `portwright pd status`
 
-```text
+```help
 Show the PD source's setting and where it stands
 
 Usage: portwright pd status [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -96,7 +96,7 @@ Options:
 
 ### `portwright pd source`
 
-```text
+```help
 Start or stop the PD source on the plug
 
 Usage: portwright pd source [OPTIONS] <COMMAND>
@@ -109,7 +109,7 @@ Commands:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -146,7 +146,7 @@ Options:
 
 #### `portwright pd source on`
 
-```text
+```help
 Offer 5 V to the DUT over USB PD; plug VBUS comes on once a sink attaches
 
 Usage: portwright pd source on [OPTIONS]
@@ -159,7 +159,7 @@ Options:
           [default: 0.5]
 
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -200,14 +200,14 @@ Options:
 
 #### `portwright pd source off`
 
-```text
+```help
 Stop the PD source: CC open, plug VBUS off
 
 Usage: portwright pd source off [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -244,7 +244,7 @@ Options:
 
 ### `portwright pd log`
 
-```text
+```help
 Log the source's messages as `pd_log` JSON lines (LOG-1), decoded on screen the
 same way `pd-log print` does; `pd-log merge` lines this up with a rePort sink's
 log by host time
@@ -253,7 +253,7 @@ Usage: portwright pd log [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 

@@ -1,6 +1,6 @@
 ## `portwright led`
 
-```text
+```help
 The power and status LEDs: mode, brightness, and a blink to find this dongle
 
 Usage: portwright led [OPTIONS] <COMMAND>
@@ -14,7 +14,7 @@ Commands:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -51,7 +51,7 @@ Options:
 
 ### `portwright led mode`
 
-```text
+```help
 Show or set what the LEDs do
 
 Usage: portwright led mode [OPTIONS] [MODE]
@@ -67,7 +67,7 @@ Arguments:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -104,7 +104,7 @@ Options:
 
 ### `portwright led brightness`
 
-```text
+```help
 Show or set the LED brightness
 
 Usage: portwright led brightness [OPTIONS] [LEVEL]
@@ -122,7 +122,7 @@ Arguments:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -159,7 +159,7 @@ Options:
 
 ### `portwright led identify`
 
-```text
+```help
 Blink the LEDs so this dongle can be found on a bench, then return to the mode
 
 Usage: portwright led identify [OPTIONS] [SECONDS]
@@ -172,7 +172,7 @@ Arguments:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 

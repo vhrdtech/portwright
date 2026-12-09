@@ -25,7 +25,7 @@ pub struct Key {
 pub const KEYS: &[Key] = &[
     Key {
         name: "device",
-        help: "Default device selector: a serial number, an index into `device list` or a USB path (`serial:S`, `index:N`, `path:P`)",
+        help: "Default device selector: a serial number, an index into `device list`, a USB path or a label (`serial:S`, `index:N`, `path:P`, `label:L`)",
         choices: &[],
         default: None,
         env: "PORTWRIGHT_DEVICE",
