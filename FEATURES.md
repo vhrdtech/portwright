@@ -566,8 +566,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   git rev (`fw/portwright/Cargo.toml`), with no regard for upstream (Roman, 3 Nov 2026): its API changes freely, and if
   it drifts too far it becomes our own crate. The fork has the SOP type in the driver trait and a MessageID per SOP,
   VDMs to the DPM in both engines, VDM decoding without `panic!`, a detach error, chunked transmit, an observer of
-  every frame and reset, and per-timer overrides. `src/pd.rs` uses `Timer::timeout_ms` for the Sender Response
-  knob.
+  every frame and reset, and per-timer overrides. `src/pd.rs` logs through the observer (`LogTap`) and sets the
+  Sender Response knob with `Timer::timeout_ms`.
 
 ## API (`API`)
 

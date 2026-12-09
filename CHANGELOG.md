@@ -9,6 +9,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Changed
 
 - Firmware builds on the romixlab/usbpd fork: SOP in the driver, VDM hook, per-timer Sender Response override (FW-59).
+- The PD log tap is a usbpd observer, not a wrapper around the driver; a hard reset received mid-transmit is logged too (FW-59).
 
 ## [0.26.0] - 2026-12-09
 

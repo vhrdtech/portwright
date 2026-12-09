@@ -244,7 +244,7 @@ async fn run_attach(r: &mut PdResources, offer: &Offer) {
     let (mut cc_phy, pd_phy) =
         ucpd.split_pd_phy(r.rx_dma.reborrow(), r.tx_dma.reborrow(), Irqs, CcSel::Cc1);
     vbus(Some(offer));
-    let driver = LoggingDriver {
+    let driver = UcpdDriver {
         phy: pd_phy,
         offer: *offer,
         vbus_settled: false,
@@ -254,7 +254,7 @@ async fn run_attach(r: &mut PdResources, offer: &Offer) {
         cc2,
         request: None,
     };
-    let mut source: Source<_, PdTimer, _> = Source::new(driver, dpm, false);
+    let mut source: Source<_, PdTimer, _, _> = Source::new_observed(driver, dpm, false, LogTap);
     match select(source.run(), wait_detached(&mut cc_phy)).await {
         Either::First(Ok(_)) => {
             // a role swap: usbpd answers swaps with Reject here (the DPM's defaults), so this doesn't come
@@ -334,15 +334,15 @@ impl usbpd::timers::Timer for PdTimer {
     }
 }
 
-/// embassy's PD PHY for usbpd, every message and hard reset into the log.
-struct LoggingDriver<'d> {
+/// embassy's PD PHY for usbpd; [LogTap] logs what passes through it.
+struct UcpdDriver<'d> {
     phy: PdPhy<'d, peripherals::UCPD2>,
     offer: Offer,
     /// VBUS has had its settle time since the attach.
     vbus_settled: bool,
 }
 
-impl Driver for LoggingDriver<'_> {
+impl Driver for UcpdDriver<'_> {
     async fn wait_for_vbus(&mut self) {
         // PE_SRC_Transition_to_default -> PE_SRC_Startup only at vSafe5V (USB PD 3.2 8.3.3.2.9): rev A cannot read
         // plug VBUS (FW-35), so every switch-on gets the settle time. VBUS came on at the attach (`run_attach`); after
@@ -358,14 +358,10 @@ impl Driver for LoggingDriver<'_> {
 
     async fn receive(&mut self, buffer: &mut [u8]) -> Result<RxFrame, DriverRxError> {
         match self.phy.receive(buffer).await {
-            Ok(n) => {
-                log(Record::message(
-                    now_us(),
-                    Kind::Rx,
-                    &buffer[..n.min(buffer.len())],
-                ));
-                Ok(RxFrame { sop: Sop::Sop, len: n })
-            }
+            Ok(n) => Ok(RxFrame {
+                sop: Sop::Sop,
+                len: n,
+            }),
             Err(e @ (ucpd::RxError::Crc | ucpd::RxError::Overrun)) => {
                 match e {
                     ucpd::RxError::Crc => {
@@ -375,37 +371,49 @@ impl Driver for LoggingDriver<'_> {
                         cnt!(pd_rx_overrun: u32);
                     }
                 }
-                log_event(Kind::RxDiscarded);
                 Err(DriverRxError::Discarded)
             }
-            Err(ucpd::RxError::HardReset) => {
-                log_event(Kind::HardResetRx);
-                Err(DriverRxError::HardReset)
-            }
+            Err(ucpd::RxError::HardReset) => Err(DriverRxError::HardReset),
         }
     }
 
     async fn transmit(&mut self, _sop: Sop, data: &[u8]) -> Result<(), DriverTxError> {
-        let r = self.phy.transmit(data).await;
-        let outcome = match r {
-            Ok(()) => TxOutcome::Sent,
-            Err(ucpd::TxError::Discarded) => TxOutcome::Discarded,
-            Err(ucpd::TxError::HardReset) => TxOutcome::HardReset,
-        };
-        log(Record::message(now_us(), Kind::Tx { outcome }, data));
-        r.map_err(|e| match e {
+        self.phy.transmit(data).await.map_err(|e| match e {
             ucpd::TxError::Discarded => DriverTxError::Discarded,
             ucpd::TxError::HardReset => DriverTxError::HardReset,
         })
     }
 
     async fn transmit_hard_reset(&mut self) -> Result<(), DriverTxError> {
-        let r = self.phy.transmit_hardreset().await;
-        log_event(Kind::HardResetTx);
-        r.map_err(|e| match e {
+        self.phy.transmit_hardreset().await.map_err(|e| match e {
             ucpd::TxError::Discarded => DriverTxError::Discarded,
             ucpd::TxError::HardReset => DriverTxError::HardReset,
         })
+    }
+}
+
+/// usbpd's observer: every message, discarded receive and hard reset into the log. It runs inline, before the
+/// GoodCRC, so it only writes the log ring.
+struct LogTap;
+
+impl usbpd::observe::Observer for LogTap {
+    fn observe(&mut self, observation: usbpd::observe::Observation<'_>) {
+        use usbpd::observe::Observation as O;
+        match observation {
+            O::Received { frame, .. } => log(Record::message(now_us(), Kind::Rx, frame)),
+            O::Transmitted { frame, result, .. } => {
+                let outcome = match result {
+                    Ok(()) => TxOutcome::Sent,
+                    Err(DriverTxError::HardReset) => TxOutcome::HardReset,
+                    Err(DriverTxError::Discarded | DriverTxError::Detached) => TxOutcome::Discarded,
+                };
+                log(Record::message(now_us(), Kind::Tx { outcome }, frame));
+            }
+            O::ReceiveDiscarded => log_event(Kind::RxDiscarded),
+            O::HardResetReceived => log_event(Kind::HardResetRx),
+            O::HardResetSent => log_event(Kind::HardResetTx),
+            O::NotAcknowledged { .. } | O::CableResetReceived | O::Detached => {}
+        }
     }
 }
 
