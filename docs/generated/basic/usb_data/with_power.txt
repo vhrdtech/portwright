@@ -1,0 +1,4 @@
+$ pw usb cycle --off 1s --with-power --wait 1209:0001
+data: connected
+plug vbus: on
+1209:0001: listed again after 0.45 s

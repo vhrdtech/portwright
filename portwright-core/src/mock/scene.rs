@@ -465,6 +465,7 @@ impl MockState {
             .map(|at| at.saturating_sub(scene.now_us))
             .filter(|us| *us <= timeout_us);
         self.scene_advance(listed_in.unwrap_or(timeout_us));
+        self.scene_shown();
         listed_in
     }
 

@@ -18,6 +18,13 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - API 0.8.2 (wire w2.1): `plug.usb_cycle` cuts plug data, optionally VBUS, for a time; old CLIs still work (API-67).
 - Firmware runs `plug.usb_cycle`; release build FLASH 242.64 to 244.65 KiB, RAM 59.60 to 59.63 KiB (API-67).
 - portwright-core `Dongle::usb_cycle` waits until the OS lists a VID:PID again; mock scenes enumerate the board (CLI-26).
+- `pw usb cycle --off --with-power --wait VID:PID --timeout`: an unplug without touching the cable, exit 5 on timeout (CLI-26).
+- Python `pw.usb.cycle(off, with_power, wait_for, timeout)` answers the re-enumeration time, raises `Timeout` (CLI-26).
+- Book page "Disconnecting USB data" with generated transcripts from the booting-board scene (CLI-26).
+
+### Changed
+
+- Exit code 5 also means a wait ran out, as in `pw usb cycle --wait` (CLI-26).
 
 ### Removed
 

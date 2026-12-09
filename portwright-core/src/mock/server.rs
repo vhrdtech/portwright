@@ -813,14 +813,14 @@ impl MockServer {
     ) -> RpcResult<
         Result<portwright_api::VbusState, wire_weaver::Error<'_, portwright_api::PowerError>>,
     > {
-        if portwright_board::power::cycle_off_ms(&off).is_err() {
+        let Ok(off_ms) = portwright_board::power::cycle_off_ms(&off) else {
             return Ready(Err(wire_weaver::Error::Common(
                 CommonError::InvalidArgument {
                     arg: ww_si::Index::new(0),
                     reason: MaxLen::new_unchecked("off: 0..=60 s"),
                 },
             )));
-        }
+        };
         if with_vbus {
             if matches!(self.state.plug_vbus_mode, VbusMode::ForceOff) {
                 return Ready(Err(wire_weaver::Error::Common(CommonError::WrongState {
@@ -837,14 +837,21 @@ impl MockServer {
             self.state.sbu_function = SbuFunction::Off;
             self.mark_changed_sbu_function();
             self.state.vbus_cycles += 1;
-            self.state.plug_vbus = VbusState::On;
-            self.state.scene_power_cycled();
+            self.state.plug_vbus = VbusState::Off;
             self.mark_changed_plug_vbus();
             self.mark_changed_meter_reading();
         }
+        // the off time passes on the scene clock: a scene's device under test sees data, and VBUS, go
         self.state.usb_cycles += 1;
+        self.state.plug_data = portwright_api::DataPath::Cut;
+        self.state.scene_advance(u64::from(off_ms) * 1_000);
+        if with_vbus {
+            self.state.plug_vbus = VbusState::On;
+            self.state.scene_power_cycled();
+        }
         self.state.plug_data = portwright_api::DataPath::Connected;
         self.state.scene_data_cycled();
+        self.state.scene_shown();
         self.mark_changed_plug_data();
         Ready(Ok(self.state.plug_vbus))
     }

@@ -60,7 +60,9 @@ impl ExitCode {
             ExitCode::DeviceError => {
                 "The dongle answered with an error, its firmware does not implement the item asked for, or it speaks an API this version of `pw` cannot talk to."
             }
-            ExitCode::Timeout => "The dongle did not answer in time.",
+            ExitCode::Timeout => {
+                "The dongle did not answer in time, or what a command waits for (`usb cycle --wait`) did not happen in time."
+            }
         }
     }
 

@@ -1113,11 +1113,16 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 💡 **CLI-25 `pw cc` and `pw pd`**: `cc status` (role and Type-C current on both sides), `cc plug --role
   source|sink|off|auto` (API-24); `pd caps | request V | watch | last` on the receptacle side (API-23). Labs
   `who-feeds-whom`, `charger-inspector`.
-- 🚧 **CLI-26 `pw usb cycle`**: `--off DURATION`, `--with-power` (data and VBUS together, a real unplug), `--wait
-  VID:PID` (until the OS lists the device again; prints the time it took, exit code 5 on timeout). The host-side
-  wait is portwright-core, the timing the firmware's (API-67). Lab `usb-unplug`. Done: `Dongle::usb_cycle` in
-  `portwright-core/src/usb.rs` (nusb hotplug watch from before the cycle, a new device id counts), mock scenes list
-  the booting board's USB device (`1209:0001`) after its boot and enumeration. Missing: the CLI command.
+- 🧪 **CLI-26 `pw usb cycle`**: `--off DURATION` (500 ms, at most 60 s), `--with-power` (data and VBUS together, a
+  real unplug), `--wait VID:PID` with `--timeout` (5 s): waits until the OS lists the device again, prints the time
+  it took, exit code 5 when it doesn't; exit 1 when `--with-power` leaves VBUS other than on. The dongle times the
+  off period (API-67); the wait is `Dongle::usb_cycle` in `portwright-core/src/usb.rs` (nusb hotplug watch from
+  before the cycle, only a new device id counts). Command in `portwright-cli/src/commands/usb.rs`, Python
+  `pw.usb.cycle(off, with_power, wait_for, timeout)` (raises `Timeout`). Mock scenes list the booting board's USB
+  device (`1209:0001`) after its boot and enumeration; book page `docs/basic/usb_data.md` with generated
+  transcripts. Not run on a board. Check on B153A with a USB device on the plug (Linux): `--wait` reports a
+  plausible time, `--with-power` restarts the device, a wrong VID:PID exits 5, Windows and macOS hotplug events.
+  Lab `usb-unplug` still to write.
 - 💡 **CLI-27 `pw input on press|release|long-press|switch -- CMD`**: runs a host command on a button or switch
   event while it runs, prints each event and the command's exit code (API-13). Lab `button-shortcut`.
 - 💡 **CLI-28 Power direction**: `pw power meter` / `watch` show `→ DUT` / `← DUT` next to the signed current, json

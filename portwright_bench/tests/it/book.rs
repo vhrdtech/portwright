@@ -125,3 +125,31 @@ fn book_output_limits() {
         ],
     );
 }
+
+/// USB data: a board on the plug, powered and booted, its data cut and connected, then cycled with and without its
+/// power while the host waits for it.
+#[test]
+fn book_output_usb_data() {
+    check_session(
+        Scene::BootingBoard,
+        &["pw power on"],
+        &[
+            (
+                "basic/usb_data/switch.txt",
+                &["pw usb status", "pw usb disconnect", "pw usb connect"],
+            ),
+            (
+                "basic/usb_data/cycle.txt",
+                &["pw usb cycle --off 1s --wait 1209:0001"],
+            ),
+            (
+                "basic/usb_data/with_power.txt",
+                &["pw usb cycle --off 1s --with-power --wait 1209:0001"],
+            ),
+            (
+                "basic/usb_data/timeout.txt",
+                &["pw usb cycle --wait 1209:0002 --timeout 2s"],
+            ),
+        ],
+    );
+}
