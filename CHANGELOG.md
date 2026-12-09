@@ -8,17 +8,54 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
-- API 0.9.0 (wire w2.2): `plug.vbus_cycle` takes `after`, new `plug.vbus_pulse`; old CLIs still work (FW-32).
+- API 0.9.0 (wire w2.2): `plug.vbus_cycle` takes `after`, new `plug.vbus_pulse`; old CLIs and firmware still work (FW-32).
 - Firmware times both edges of plug VBUS cycles and pulses from TIM2, not the executor (FW-32).
 - `pw power cycle --after` and `pw power pulse` with enable-low time and lateness; Python `power.pulse()` (FW-32).
-- Book page on power-cut tests with transcripts from the mock bench (FW-32).
+- Book page Power-cut tests: cuts at a set moment, short dropouts and their limits (FW-32).
 
 ### Changed
 
+- **Breaking:** Rust callers of `vbus_cycle` (`portwright_api`, `portwright-core` `Plug`) pass `after`; wire unchanged (FW-32).
 - Firmware release FLASH 259.49 to 261.71 KiB, RAM 59.64 to 59.77 KiB (FW-32).
 - Tested on B153A: pulses from 10 µs to 1 s keep the switch off 12 to 14 µs longer than asked (FW-32).
 - Not measured on B153A: the shortest dropout plug VBUS shows; needs a scope or a device on the plug (FW-32).
 - The mock takes `plug.vbus_cycle` off times up to 60 s, as the firmware does, and runs them on the scene clock (FW-32).
+
+## [0.28.0] - 2026-12-09
+
+### Added
+
+- Firmware serves `uart[0]` on SBU: configure, rx, tx, break, test mode, monitor, back-feed guard (API-14, FW-7).
+- Firmware serves `sbu`: function, release of every SBU function, level, pull-ups, `route_usb` on Plus (API-14).
+- Firmware size (`just fw-size`, release): FLASH 244.65 to 259.05 KiB, RAM 59.63 to 70.43 KiB (API-14, FW-7).
+- Core: `Uart::open`, `monitor`, `send_break`, `tx_pending`, `set_pin_level` and `console` for both UARTs (API-14).
+- Mock serves `uart[0]` with the back-feed guard, SBU ownership and a loopback (API-14, CORE-17).
+- CLI: `pw sbu status / release / orientation` (CLI-20).
+- CLI: `pw uart open` (a terminal, works in pipes), `uart monitor`, `uart break`; plug by default (CLI-20).
+- `pw fw update` without a file takes the latest GitHub release and refuses an image whose SHA-256 differs (CLI-60).
+- `pw fw update --all` updates every connected dongle in turn, one result line each (CLI-60).
+- `pw fw version` shows the latest release, or says it could not check (CLI-60).
+- Every GitHub release carries the firmware ELF and its SHA-256; `just fw-release TAG` builds them (PKG-14).
+- Book page Firmware update: updates from the latest release, `--all`, what is trusted, offline use (CLI-60).
+
+- `pw hub status` shows the hub's phase, recoveries since boot and last cause; `pw hub recover` resets it (CLI-22, API-17).
+- Firmware: `hub.state` and `hub.recover` served, `portwright_api` unchanged, old CLIs work; release text 247,608 to 248,240 B, RAM 61,044 to 61,104 B; not run on a board (API-17).
+- Book Advanced pages on automation: a CI runner, a pytest fixture, power-cut and hotplug tests, energy per operation (PKG-1).
+- Book automation sources: CI and hotplug scripts, a pytest fixture, power-cut and energy examples, tested on the mock (PKG-11).
+
+### Changed
+
+- Mock `booting-board` scene: boot log and a shell on the plug UART `uart[0]`, was `uart[1]` (CORE-17).
+- Firmware: `uart[0].set_pin_level` on a pin other than TX / RX answers `WrongState`, in its error list (API-14).
+- CLI: `pw uart --port` help no longer calls the plug UART unimplemented (CLI-20).
+- `pw fw update` no longer defaults to the locally built ELF; name it to write it (CLI-60).
+- `pw fw update` prints its result on one line; JSON gains `result` and `release` (CLI-60).
+- A firmware ELF writing outside the 512 KiB flash is refused before the dongle reboots (CLI-60).
+- The firmware reports the repository's version (was 0.1.1); FLASH 244.65 -> 244.62 KiB, RAM unchanged (PKG-14).
+
+### Fixed
+
+- Firmware: no hub probe in the first 3 s after boot, ending recoveries 200-400 ms after a cold boot (FW-18).
 
 ## [0.27.0] - 2026-12-09
 

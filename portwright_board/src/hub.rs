@@ -22,7 +22,7 @@
 //! this is unit-tested on the host (`fw/portwright/src/hub.rs` only reads the strap and calls through here), the
 //! same way `portwright_dap` keeps the CMSIS-DAP framing apart from the firmware's USB plumbing.
 
-use portwright_api::BoardVariant;
+use portwright_api::{BoardVariant, HubLoss, HubPhase, HubState};
 use usb251xb::register::{ConfigByte3, REG_STATUS_COMMAND, StatusCommand};
 use usb251xb::{Config, CurrentSensing, Milliamps, Port, PowerSwitching, Variant};
 
@@ -181,6 +181,64 @@ pub fn recovery_step(check: Check, retries_left: u8) -> RecoveryStep {
     }
 }
 
+/// What the hub went through since boot, as `hub.state` reports it (API-17): the phase of the current bring-up,
+/// the recoveries and the cause of the last loss. `fw/portwright/src/hub.rs` steps it; the logic is here so the
+/// host tests cover it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HubLife {
+    phase: HubPhase,
+    recoveries: u32,
+    last_cause: Option<HubLoss>,
+}
+
+impl HubLife {
+    /// The state before the first bring-up: in reset, nothing lost.
+    pub const fn new() -> Self {
+        HubLife {
+            phase: HubPhase::Reset,
+            recoveries: 0,
+            last_cause: None,
+        }
+    }
+
+    /// The hub was lost for `cause` and a recovery starts: counts it.
+    pub fn lost(&mut self, cause: HubLoss) {
+        self.phase = HubPhase::Lost;
+        self.recoveries = self.recoveries.saturating_add(1);
+        self.last_cause = Some(cause);
+    }
+
+    /// RESET_N is held low.
+    pub fn reset(&mut self) {
+        self.phase = HubPhase::Reset;
+    }
+
+    /// Released from reset, the config is being written.
+    pub fn configuring(&mut self) {
+        self.phase = HubPhase::Configuring;
+    }
+
+    /// Configured and attached upstream (a hub kept through an MCU reset is attached too).
+    pub fn attached(&mut self) {
+        self.phase = HubPhase::Attached;
+    }
+
+    /// The state as `hub.state` answers it.
+    pub fn state(&self) -> HubState {
+        HubState {
+            phase: self.phase,
+            recoveries: self.recoveries,
+            last_cause: self.last_cause,
+        }
+    }
+}
+
+impl Default for HubLife {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -326,5 +384,40 @@ mod tests {
         assert_eq!(config.product_id, 0x2512);
         assert!(config.port_swap.port2());
         assert!(!config.port_swap.port4());
+    }
+
+    #[test]
+    fn life_starts_in_reset_with_nothing_lost() {
+        let state = HubLife::new().state();
+        assert_eq!(
+            (state.phase, state.recoveries, state.last_cause),
+            (HubPhase::Reset, 0, None)
+        );
+    }
+
+    #[test]
+    fn life_counts_a_recovery_and_keeps_its_cause() {
+        let mut life = HubLife::new();
+        life.attached();
+        life.lost(HubLoss::I2cProbe);
+        assert_eq!(life.state().phase, HubPhase::Lost);
+        life.reset();
+        life.configuring();
+        life.attached();
+        life.lost(HubLoss::Requested);
+        life.attached();
+        let state = life.state();
+        assert_eq!(
+            (state.phase, state.recoveries, state.last_cause),
+            (HubPhase::Attached, 2, Some(HubLoss::Requested))
+        );
+    }
+
+    #[test]
+    fn life_recoveries_saturate() {
+        let mut life = HubLife::new();
+        life.recoveries = u32::MAX;
+        life.lost(HubLoss::DeviceDropped);
+        assert_eq!(life.state().recoveries, u32::MAX);
     }
 }

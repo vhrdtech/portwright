@@ -1,5 +1,5 @@
 $ uv run first_steps.py
-Portwright B153 rev B, portwright 0.1.1
+Portwright B153 rev B, portwright 0.24.0
 power: on
 4.961 V  1386.1 mA
 4.958 V  1431.8 mA

@@ -117,9 +117,10 @@ pub struct ServerState {
     log_frames: crate::log::Stream,
     /// `uart[].tx` credit, per index (API-14).
     uart_tx_credit: [SinkCredit; uart::COUNT],
-    /// `uart[].rx`, the counted receive streams: `uart[1]`'s compresses for hosts that decode LZ4 (FW-42),
-    /// `uart[0]` has none yet.
+    /// `uart[].rx`, the counted receive streams: `uart[1]`'s compresses for hosts that decode LZ4 (FW-42).
     uart_rx: [uart::RxState; uart::COUNT],
+    /// `uart[0].monitor`: both SBU lines (API-14).
+    uart_monitor: Counted,
     /// `plug.pd.messages`: the PD source's log (API-30, `src/pd.rs`).
     pd_messages: Counted,
     /// `device.uid.IDS`: the STM32 96-bit UID.
@@ -168,16 +169,19 @@ impl ServerState {
             stream_sessions,
             unopened: Counted::new(),
             log_frames: crate::log::stream(stream_sessions).await,
-            // `uart[0]` has no hardware behind it yet: no credit, nothing is accepted. `uart[1]` accepts what its
-            // TX pipe holds, items of up to `UART_TX_MAX`
+            // each accepts what its TX pipe holds, items of up to `UART_TX_MAX`
             uart_tx_credit: [
-                SinkCredit::new(0),
+                SinkCredit::sized_for(
+                    crate::sbu_uart::TX_BUF as u32,
+                    Some(ww_uart::UART_TX_MAX as u32),
+                ),
                 SinkCredit::sized_for(
                     crate::uart::TX_BUF as u32,
                     Some(ww_uart::UART_TX_MAX as u32),
                 ),
             ],
             uart_rx: uart::RxState::new(),
+            uart_monitor: Counted::new(),
             pd_messages: Counted::new(),
             uid: [UniqueId {
                 kind: UidKind::ChipUnique,
@@ -517,6 +521,7 @@ async fn server_task(mut server: UsbServer, state: &'static mut ServerState) {
                         for rx in &mut state.uart_rx {
                             ww_stream::codec::CountedState::detach(rx);
                         }
+                        ww_stream::codec::CountedState::detach(&mut state.uart_monitor);
                         state.pd_messages.detach();
                     }
                 }

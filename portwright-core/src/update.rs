@@ -71,10 +71,41 @@ pub struct FirmwareImage {
     image: Image,
 }
 
+impl fmt::Debug for FirmwareImage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FirmwareImage")
+            .field("bytes", &self.image.len())
+            .field("segments", &self.image.segments.len())
+            .finish()
+    }
+}
+
+/// Main flash of the STM32G0B1CE: an image writes only here, never the option bytes or the system memory.
+pub const FLASH_START: u32 = 0x0800_0000;
+/// Size of the main flash.
+pub const FLASH_SIZE_BYTES: u32 = 512 * 1024;
+
 impl FirmwareImage {
+    /// The load segments of a firmware ELF, refused when one lies outside the main flash ([FLASH_START],
+    /// [FLASH_SIZE_BYTES]): checked before the dongle reboots into its bootloader.
     pub fn from_elf(bytes: &[u8]) -> Result<Self> {
         let image = Image::from_elf(bytes)
             .map_err(|e| Error::Link(format!("reading the firmware ELF: {e}")))?;
+        Self::in_flash(image)
+    }
+
+    fn in_flash(image: Image) -> Result<Self> {
+        let end = u64::from(FLASH_START) + u64::from(FLASH_SIZE_BYTES);
+        for s in &image.segments {
+            let s_end = u64::from(s.addr) + s.data.len() as u64;
+            if s.addr < FLASH_START || s_end > end {
+                return Err(Error::Link(format!(
+                    "the firmware ELF writes {} bytes at {:#010x}, outside the flash {FLASH_START:#010x}..{end:#010x}",
+                    s.data.len(),
+                    s.addr
+                )));
+            }
+        }
         Ok(FirmwareImage { image })
     }
 
@@ -151,6 +182,11 @@ impl Dongle {
         image: &FirmwareImage,
         mut on_step: impl FnMut(UpdateStep, u64, u64),
     ) -> Result<UpdateReport> {
+        #[cfg(feature = "mock")]
+        if let crate::device::ConnectTo::InProcess(path) = &self.entry().connect {
+            let path = path.clone();
+            return crate::mock::rom::update(self, &path, image, &mut on_step).await;
+        }
         update_with(
             self,
             image,
@@ -173,7 +209,7 @@ impl Dongle {
 
 /// The USB serial number the ROM bootloader reports for this dongle: the firmware's own serial when it is already in
 /// the ROM's 12-hex form (FW-12), else computed from the UID (older firmware, which has no `device.boot` anyway).
-fn rom_serial(entry: &DeviceEntry, uid_hex: Option<&str>) -> String {
+pub(crate) fn rom_serial(entry: &DeviceEntry, uid_hex: Option<&str>) -> String {
     if entry.serial.len() == 12 {
         return entry.serial.clone();
     }
@@ -366,6 +402,15 @@ mod tests {
                 UpdateStep::Verify
             ]
         );
+    }
+
+    #[test]
+    fn image_outside_the_flash_is_refused() {
+        let at = |addr, len| FirmwareImage::in_flash(Image::from_bin(addr, vec![0; len]).unwrap());
+        assert!(at(FLASH_START, 512 * 1024).is_ok());
+        let e = at(0x1FFF_7800, 16).err().unwrap();
+        assert!(e.to_string().contains("outside the flash"), "{e}");
+        assert!(at(FLASH_START + 1024, 512 * 1024).is_err());
     }
 
     #[test]

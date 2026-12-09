@@ -10,7 +10,7 @@
 //! - [`pins`]: the MCU pins of the `debug` level: refused pins, the pin claim table (MCU pin -> holding function),
 //!   the electrical rules of a pin change.
 //! - [`power`]: the VBUS switches, their modes and the guard.
-//! - [`sbu`]: the cable orientation from the plug SBU idle levels.
+//! - [`sbu`]: who holds the plug SBU lines, the cable orientation from their idle levels, the pins of `uart[0]`.
 //! - [`ucpd`]: CC roles of UCPD1 / UCPD2 the `debug` level may set on this board.
 #![no_std]
 

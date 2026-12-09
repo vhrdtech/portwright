@@ -126,6 +126,18 @@ fn book_output_limits() {
     );
 }
 
+/// Checks `docs/generated/<name>` against the transcript of `lines` on a fresh bench from `bench`, after a second
+/// one printed the same.
+pub(super) fn check_bench(name: &str, bench: impl Fn() -> Bench, lines: &[&str]) {
+    let transcript = bench().transcript(lines);
+    assert_eq!(
+        transcript,
+        bench().transcript(lines),
+        "two benches print the same"
+    );
+    book_outputs::check(name, &transcript);
+}
+
 /// The header GPIO and ADC page: the analog channels on the phone scene.
 #[test]
 fn book_output_gpio_adc() {
@@ -169,18 +181,14 @@ fn book_output_usb_data() {
     );
 }
 
-/// Power-cut tests: a board on the plug, powered, its VBUS cut for a set time, after a delay, and in short dropouts
-/// timed by the dongle (FW-32).
+/// Timed power cuts: a board on the plug, powered, its VBUS cut after a delay and in short dropouts timed by the
+/// dongle (FW-32). The plain cycle of the page is in `book_automation.rs`.
 #[test]
-fn book_output_power_cut_tests() {
+fn book_output_power_cut_timed() {
     check_session(
         Scene::BootingBoard,
         &["pw power on"],
         &[
-            (
-                "advanced/power_cut_tests/cycle.txt",
-                &["pw power cycle --off 200ms"],
-            ),
             (
                 "advanced/power_cut_tests/after.txt",
                 &["pw power cycle --off 200ms --after 1s"],
@@ -194,5 +202,14 @@ fn book_output_power_cut_tests() {
                 &["pw power pulse --off 5ms --after 1s --format json"],
             ),
         ],
+    );
+}
+
+#[test]
+fn book_output_hub() {
+    check_transcript(
+        "basic/hub/status.txt",
+        Scene::Phone,
+        &["pw hub status", "pw hub recover", "pw hub status"],
     );
 }

@@ -7,12 +7,14 @@ icon: lucide/download
 
 Portwright's firmware is the program that runs on its microcontroller. A new firmware brings fixes and new
 features, and a new `pw` sometimes needs one. You update the firmware over the same USB cable you use every day,
-with no debug probe. This page shows how to check the version, how an update works, and what to do when one fails.
+with no debug probe. This page shows how to check the version, how an update works, and what `pw` checks before it
+writes anything. It ends with what to do when an update fails.
 
 ## Checking the version
 
 The `pw fw version` command shows the firmware that runs now. The first line names the firmware, its version, and
-how it was built. The second line is the version of the interface between the firmware and `pw`, the API version:
+how it was built. The second line is the version of the interface between the firmware and `pw`, the API version.
+The third line compares the firmware with the latest release on GitHub and says whether an update is available:
 
 ```console
 --8<-- "docs/generated/basic/firmware_update/version.txt"
@@ -20,28 +22,89 @@ how it was built. The second line is the version of the interface between the fi
 
 In JSON, the field `git` holds the commit the firmware was built from, and `dirty` says whether the source had
 changes that were not committed. A release build from a clean checkout has `dirty` false. The field `git` is null
-here because this firmware was built outside a git checkout.
+here because this firmware was built outside a git checkout. The object `latest` holds the latest release.
+
+Without a network, the third line says that `pw` could not check for a newer release, and why. The [[exit code]]
+stays 0, so a script that reads the version keeps working offline.
 
 ## Updating the firmware
 
-The `pw fw update` command writes a firmware file to the dongle. The file is an ELF file, the format the Rust
-compiler writes. Pass its path, or `-` to read it from standard input:
+The `pw fw update` command without a file takes the latest release. It downloads the firmware image and its
+checksum from GitHub, compares them, and writes the image to the [[dongle]]. The first line it prints names the
+release it checked. The second line shows the dongle's serial number, the old and the new version, the image size,
+and the time the update took:
 
 ```console
-$ pw fw update portwright.elf
+--8<-- "docs/generated/basic/firmware_update/update.txt"
 ```
 
-Without a path, the command takes the release build in a checkout of the repository. That file is
-`fw/portwright/target/thumbv6m-none-eabi/release/portwright`, so run the command from the top of the checkout after
-you built the firmware.
+On a real dongle, the update takes about 45 s. The transcripts on this page come from a simulated dongle with a
+small image, so they show shorter times. A progress bar on standard error shows each step. With `--format json`,
+the command prints one object with the fields `serial`, `result`, `release`, `old`, `new`, `bytes`, and `seconds`.
 
-The update takes about 45 s. A progress bar on standard error shows each step. When the new firmware runs, the command
-prints the serial number of the [[dongle]] with the old and the new version. A second line gives the size of the image
-and the time the update took. With `--format json`, it prints one object with the fields `serial`, `old`, `new`,
-`bytes`, and `seconds`.
+A dongle that already runs the latest release is left alone, and the command says that it is up to date. To write
+the same release again, add `--force`. An update needs the network, unless you give it a file:
 
-With several dongles connected, pick the one to update with `--device`, as on the page about
-[several dongles](several_dongles.md).
+```console
+--8<-- "docs/generated/basic/firmware_update/offline.txt"
+```
+
+## Writing a firmware file
+
+To write a firmware you built yourself, or one you downloaded earlier, give its file to `pw fw update`. The file
+is an ELF file, the format the Rust compiler writes. Pass its path, or `-` to read it from standard input:
+
+```console
+$ pw fw update fw/portwright/target/thumbv6m-none-eabi/release/portwright
+```
+
+That path is the release build in a checkout of the repository. A file is always written, whatever version it
+carries, and no checksum is compared. The file must still fit the flash, as the next sections explain.
+
+## Updating several dongles
+
+With several [[dongle|dongles]] connected, pick the one to update with `--device`, as on the page about
+[several dongles](several_dongles.md). To update all of them, use `--all`. The command updates one dongle after the
+other and prints one line for each:
+
+```console
+--8<-- "docs/generated/basic/firmware_update/all.txt"
+```
+
+If one dongle fails, the command still goes on with the others. Its [[exit code]] is then the one of the first
+failure, so a script can tell that something went wrong.
+
+## What pw checks before it writes
+
+A firmware image runs with full control over the [[dongle]] and over the power it switches. So `pw` must only write
+an image that comes from the Portwright project. It relies on three checks:
+
+1. **The connection.** The release and its files come from GitHub over HTTPS. The `pw` tool checks GitHub's
+   certificate against the standard set of root certificates and refuses any plain HTTP address, also in a redirect.
+2. **The source.** The repository, `vhrdtech/portwright`, is built into `pw`. No configuration file or environment
+   variable can point it at another one, and it refuses a download link outside that repository's releases.
+3. **The checksum.** Each release carries the image's SHA-256 checksum in its own file. The `pw` tool downloads both
+   and compares them before anything reaches the dongle.
+
+<figure class="vz-figure" markdown="0">
+--8<-- "docs/figures/firmware_update_checks.svg"
+<figcaption>The image and its checksum come from the latest release. Only an image that passes all three checks
+reaches the dongle.</figcaption>
+</figure>
+
+When the checksum does not match, `pw` stops with [[exit code]] 1 and writes nothing:
+
+```console
+--8<-- "docs/generated/basic/firmware_update/mismatch.txt"
+```
+
+The checksum catches a download that broke or was cut short. It cannot catch a release that someone forged, because
+whoever could change the image could change its checksum too. In that respect, the firmware is as trustworthy as
+the `pw` you installed from the same repository. Signed releases, which `pw` would check against a key built into
+it, are planned.
+
+Every image, also a file you give, must lie entirely inside the microcontroller's flash. An image that does not is
+refused before the dongle restarts.
 
 ## What happens during an update
 
@@ -80,7 +143,7 @@ The command exits with an [[exit code]] that says where it stopped:
 
 | Code | What happened |
 |---|---|
-| 1 | The file could not be read, or writing or verifying the flash failed. |
+| 1 | The file or the release could not be read, its checksum differs, or writing or verifying the flash failed. |
 | 3 | No dongle matched, or several did and you did not pick one. |
 | 4 | The firmware refused to restart into the ROM bootloader. |
 | 5 | The ROM bootloader or the new firmware did not show up in time. |
