@@ -39,8 +39,8 @@ about 2 ms.
 
 The operation is a command, given after `--`. Portwright waits for the command to end, and `pw` exits with the command's own exit code, so a script still sees a failed operation. The command's output goes to stderr, which keeps stdout for the result.
 
-```sh
-pw power measure -- ./send-one-message.sh
+```console
+$ pw power measure -- ./send-one-message.sh
 ```
 
 When nothing on the host marks the span, measure a fixed time instead:

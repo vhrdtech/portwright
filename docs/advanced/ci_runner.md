@@ -111,14 +111,14 @@ The lock is advisory: `pw` and the Python package ask for it, other programs are
 
 `pw device lock` runs a command while the dongle is yours. The `pw` calls and Python scripts the command starts know they run under the lock and carry on.
 
-```sh
-pw --device bench-1 device lock -- ./run_power_cut_tests.sh
+```console
+$ pw --device bench-1 device lock -- ./run_power_cut_tests.sh
 ```
 
 Any other `pw` call on that dongle meanwhile fails at once with exit code 6, `locked`, and names the holder: its command, process, user and how long it has held the dongle. `--lock-wait` waits for the holder to finish instead. It takes a duration and also reads `PORTWRIGHT_LOCK_WAIT`.
 
-```sh
-pw --lock-wait 30m --device bench-1 device lock -- ./run_power_cut_tests.sh
+```console
+$ pw --lock-wait 30m --device bench-1 device lock -- ./run_power_cut_tests.sh
 ```
 
 When the job ends, however it ends, the system releases the lock. A call that only reads, such as `pw power status`, shares the dongle with other calls and waits for a job only.
