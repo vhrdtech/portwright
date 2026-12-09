@@ -14,6 +14,16 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - The book kit comes from a git commit with terminal recordings; its first build compiles the kit's Rust part (PKG-16).
 
+## [0.27.0] - 2026-12-09
+
+### Added
+
+- API 0.8.3 (wire w2.1): every item declares its effects (`read`, `edit`, `actuate`, `persist`, ...); old CLIs still work (API-68).
+
+### Changed
+
+- Built on current wire_weaver and ww_stdlib: firmware release FLASH 244.65 to 259.49 KiB, RAM 59.63 to 59.64 KiB (API-68).
+
 ## [0.26.1] - 2026-12-09
 
 ### Changed
