@@ -2116,6 +2116,7 @@ dependencies = [
  "portwright_api",
  "portwright_board",
  "probe-rs",
+ "regex",
  "rustix",
  "semver",
  "serde",

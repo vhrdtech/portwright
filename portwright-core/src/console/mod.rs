@@ -5,6 +5,7 @@
 //! A console ends when the received bytes contain [ConsoleOptions::until], when the input has ended and nothing was
 //! received for [ConsoleOptions::linger], when the stream closes, or when `stop` resolves (Ctrl-C).
 
+pub mod expect;
 #[cfg(unix)]
 pub mod pty;
 
