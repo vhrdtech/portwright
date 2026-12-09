@@ -153,6 +153,8 @@ pub struct MockState {
     pub plug_vbus_mode: VbusMode,
     /// `plug.vbus_cycle` calls that switched VBUS.
     pub vbus_cycles: u32,
+    /// `plug.vbus_pulse` calls that switched VBUS (FW-32).
+    pub vbus_pulses: u32,
     /// `plug.usb_cycle` calls that cut data (CLI-26).
     pub usb_cycles: u32,
     pub plug_data: DataPath,
@@ -265,6 +267,7 @@ impl Default for MockState {
             plug_vbus: VbusState::Off,
             plug_vbus_mode: VbusMode::ForceOff,
             vbus_cycles: 0,
+            vbus_pulses: 0,
             usb_cycles: 0,
             plug_data: DataPath::Connected,
             orientation: Orientation::Auto,

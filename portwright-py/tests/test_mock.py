@@ -66,6 +66,18 @@ def test_power_cycle(pw, mock):
     assert mock.vbus_cycles == 1
 
 
+def test_power_cycle_after_and_pulse(pw, mock):
+    pw.power.on()
+    assert pw.power.cycle(off=0.05, after=0.01).on
+    pulse = pw.power.pulse(off=100e-6, after=0.005)
+    assert pulse.status.on
+    assert pulse.off == pytest.approx(100e-6)
+    assert pulse.late == 0.0
+    assert (mock.vbus_cycles, mock.vbus_pulses) == (1, 1)
+    with pytest.raises(portwright.DeviceError):
+        pw.power.pulse(off=5e-6)
+
+
 def test_power_mode_setter(pw):
     pw.power.mode = portwright.VbusMode.auto(max_current=0.5, max_voltage=5.25)
     assert pw.power.mode == portwright.VbusMode.auto(0.5, 5.25)

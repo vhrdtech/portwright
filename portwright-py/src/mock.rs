@@ -163,6 +163,12 @@ impl MockDevice {
         self.with(py, |s| s.vbus_cycles)
     }
 
+    /// Plug VBUS dropouts by `pulse` so far.
+    #[getter]
+    fn vbus_pulses(&self, py: Python<'_>) -> PyResult<u32> {
+        self.with(py, |s| s.vbus_pulses)
+    }
+
     #[getter]
     fn data_connected(&self, py: Python<'_>) -> PyResult<bool> {
         self.with(py, |s| matches!(s.plug_data, DataPath::Connected))
