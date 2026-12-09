@@ -184,7 +184,7 @@ Options:
 
 ### `portwright usb cycle`
 
-```text
+```help
 Cut USB data for a while and connect it again: an unplug without touching the
 cable
 
