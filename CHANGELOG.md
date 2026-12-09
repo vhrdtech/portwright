@@ -26,6 +26,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Firmware PD source runs on its own UCPD driver; SOP' and SOP'' messages are logged, never answered (FW-58).
 - `plug.pd.source` is refused while the receptacle VBUS cannot carry the offer (FW-58).
 - Firmware release FLASH +3.85 KiB, dev +3.66 KiB for the two-port PD runtime and log (FW-58).
+- Tested on B153A without a PD partner: boot, plug VBUS on/off/cycle/pulse, meter, source unattached, empty log (FW-58).
 
 ### Fixed
 
