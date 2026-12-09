@@ -6,6 +6,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Changed
+
+- Firmware: `debug-api`, `swd-host`, `header-uart`, `api-docs` and `meter-samples` are on by default again (FW-53). Release at z: text 303,064 B, FLASH 296 KiB of 504. Dev build overflows FLASH by ~43 KB; not run on a board.
+
 ## [0.25.0] - 2026-12-09
 
 ### Added

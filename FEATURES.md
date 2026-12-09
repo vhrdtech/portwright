@@ -527,7 +527,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   default-mode hub recovers from a brown-out by itself. Needs the board revision at runtime (FW-22 strap or an ID
   divider) to pick the rev A or rev B path.
 
-- 🧪 **FW-53 Flash budget: features off by default**: built against today's WireWeaver the release image was 500.2 KiB
+- 🧪 **FW-53 Flash budget: features off by default**: (9 Dec 2026: all five are on by default again at opt-level z, FW-57; release text 303,064 B, FLASH 296 KiB of 504, RAM 95.7 KiB; the dev build overflows FLASH by ~43 KB, release only has to fit.) built against today's WireWeaver the release image was 500.2 KiB
   of 504 KiB before the PD source (API-30, +68.9 KiB), so five features are cargo features off in the default build,
   chosen as what the PD bench doesn't use (2 Nov 2026, the user's call). Each is a build choice: the code stays, `just
   fw-lint` builds with all features and without the default ones, and an image can still take any of them that fits.
