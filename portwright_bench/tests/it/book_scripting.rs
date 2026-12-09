@@ -173,6 +173,51 @@ fn book_output_several_dongles() {
     }
 }
 
+/// Three dongles behind one hub, two labelled `rack-N`.
+const RACK: [Slot; 3] = [
+    Slot {
+        scene: Scene::Phone,
+        label: "rack-1",
+        usb_path: "3-1.1",
+    },
+    Slot {
+        scene: Scene::BootingBoard,
+        label: "rack-2",
+        usb_path: "3-1.2",
+    },
+    Slot {
+        scene: Scene::I2cSensor,
+        label: "sensor",
+        usb_path: "3-1.4",
+    },
+];
+
+/// The several dongles page: the USB tree, and one command on a group of dongles.
+#[test]
+fn book_output_several_dongles_each() {
+    let session = || {
+        let tree = Bench::with_dongles(&TWO_DONGLES).transcript(&["pw device list --tree"]);
+        let rack = Bench::with_dongles(&RACK);
+        [
+            tree,
+            rack.transcript(&[
+                "pw each 'rack-*' -- power status",
+                "pw each '*' -- power on",
+            ]),
+            rack.transcript(&[
+                "pw each '*' -- power frobnicate",
+                "pw each 'spare-*' -- power status",
+            ]),
+        ]
+    };
+    let transcripts = session();
+    assert_eq!(transcripts, session(), "two benches print the same");
+    let names = ["tree.txt", "each.txt", "failed.txt"];
+    for (name, transcript) in names.iter().zip(&transcripts) {
+        book_outputs::check(&format!("basic/several_dongles/{name}"), transcript);
+    }
+}
+
 /// A bench with several dongles numbers them in USB path order and gives each its own serial number.
 #[test]
 fn several_dongles_have_their_own_serials() {

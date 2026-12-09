@@ -1,0 +1,7 @@
+$ pw each 'rack-*' -- power status
+rack-1  ok      plug    vbus   on (+6 lines)
+rack-2  ok      plug    vbus   off (+6 lines)
+$ pw each '*' -- power on
+rack-1  ok      plug vbus: on
+rack-2  ok      plug vbus: on
+sensor  ok      plug vbus: on

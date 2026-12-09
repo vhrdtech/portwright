@@ -6,6 +6,8 @@ Interact with a Portwright USB-dongle
 Usage: portwright [OPTIONS] <COMMAND>
 
 Commands:
+  each         Run one command on every dongle whose label matches, in parallel:
+               `each 'bench-*' -- led blink`
   info         Provides general information about the available dongles and the
                environment
   device       Enumerate and inspect dongles
@@ -89,6 +91,7 @@ Options:
 
 - [`info`](cli/info.md): Provides general information about the available dongles and the environment
 - [`device`](cli/device.md): Enumerate and inspect dongles
+- [`each`](cli/each.md): Run one command on every dongle whose label matches, in parallel: `each 'bench-*' -- led blink`
 - [`usb`](cli/usb.md): USB data to the device under test (plug data switch)
 - [`power`](cli/power.md): Plug VBUS, the power meter and the header's switched VBUS and relay
 - [`pd`](cli/pd.md): USB PD source on the plug: offer 5 V to the DUT and show the contract

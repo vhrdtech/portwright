@@ -198,6 +198,21 @@ impl Host {
         }
     }
 
+    /// A run inside this one (`pw each`, CLI-36): its own output buffers and only `devices`, no config files or
+    /// variables, but this host's firmware releases and lock folder, so a dongle another job holds stays held (CORE-8).
+    pub fn child(&self, devices: Vec<DeviceEntry>) -> Self {
+        Host {
+            stdout: Sink::buffer(),
+            stderr: Sink::buffer(),
+            stdin: Source::empty(),
+            devices: Some(devices),
+            reads_config: false,
+            releases: self.releases.clone(),
+            lock_dir: self.lock_dir.clone(),
+            _lock_dir_guard: self._lock_dir_guard.clone(),
+        }
+    }
+
     /// The same host with firmware releases from `releases`.
     #[must_use]
     pub fn with_releases(mut self, releases: Arc<dyn ReleaseSource>) -> Self {

@@ -28,6 +28,12 @@ same as long as the cables stay in the same ports.
 any of the four picks it.</figcaption>
 </figure>
 
+To see the dongles by USB bus, hub, and port, add `--tree`. The tree tells you which cable to follow when a dongle needs to be replugged. A line without a label, such as `3-1` below, is a hub with dongles behind it:
+
+```console
+--8<-- "docs/generated/basic/several_dongles/tree.txt"
+```
+
 ## Picking a dongle with a selector
 
 The global option `--device`, short `-d`, takes a selector. A selector is a value that matches exactly one
@@ -72,6 +78,24 @@ up to 256 bytes:
 
 Without a name, `pw device label` shows the current name and notes. The dongle reports its label to the computer
 only when it connects. The list therefore shows a new label after Portwright restarts or you connect it again.
+
+## Running one command on a group
+
+`pw each PATTERN -- COMMAND` runs `COMMAND` on every dongle whose label matches `PATTERN`, all at the same time. The pattern is a glob: `*` stands for any text, `?` for one character, and case does not matter. A `*` alone matches every dongle, including the ones without a label. Give dongles that do the same job labels with a common start, such as `rack-1` and `rack-2`, and the pattern `rack-*` addresses them together.
+
+The examples below use three dongles, labelled `rack-1`, `rack-2`, and `sensor`. The command is any `pw` command, written without the `pw` and without `--device`. `each` prints one result line per dongle: the label, `ok` or the exit code, and the first line of what the command printed.
+
+```console
+--8<-- "docs/generated/basic/several_dongles/each.txt"
+```
+
+Add `--full` to print everything each dongle answered. With `--format json` or `--format jsonl`, you get a record per dongle with its label, serial number, `ok`, `exit`, `stdout`, and `stderr`.
+
+`each` exits with code 1 when any run failed, so a script can stop on it. The result line of a failed dongle carries that command's own exit code, and standard error gives the number of failures. When no label matches, `each` exits with code 3, the same as for a missing dongle, and lists the labels it found:
+
+```console
+--8<-- "docs/generated/basic/several_dongles/failed.txt"
+```
 
 ## Choosing a dongle for every command
 

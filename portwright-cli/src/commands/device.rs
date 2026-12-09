@@ -12,6 +12,7 @@ use crate::project_config;
 use crate::theme::Theme;
 use clap::Subcommand;
 use clap_complete::engine::ArgValueCandidates;
+use portwright_core::device::TreeNode;
 use portwright_core::levels::DeviceSummary;
 use portwright_core::{DeviceEntry, Dongle, Selector};
 
@@ -31,7 +32,11 @@ pub use reset_cause::ResetCause;
 pub enum Device {
     /// List connected dongles
     #[command(alias = "ls")]
-    List,
+    List {
+        /// Show the dongles by USB bus, hub and port instead of a table
+        #[arg(long)]
+        tree: bool,
+    },
     /// Show identity, serial and firmware version
     Info,
     /// Persist a default device for this project
@@ -61,9 +66,13 @@ pub enum Device {
 
 pub fn run(ctx: &Context, command: Device) -> anyhow::Result<ExitCode> {
     match command {
-        Device::List => {
+        Device::List { tree } => {
             let entries = runtime()?.block_on(super::list(ctx))?;
-            Output::stdout(ctx).emit(&List(&entries))?;
+            if tree {
+                Output::stdout(ctx).emit(&Tree(portwright_core::device::tree(&entries)))?;
+            } else {
+                Output::stdout(ctx).emit(&List(&entries))?;
+            }
             if entries.is_empty() && ctx.format == Format::Text && !ctx.quiet {
                 eprintln!("portwright: no Portwright connected");
             }
@@ -207,6 +216,83 @@ impl Render for List<'_> {
 
     fn jsonl(&self) -> Vec<serde_json::Value> {
         self.0.iter().map(entry_json).collect()
+    }
+}
+
+/// `device list --tree`: the dongles by bus, hub and port (CLI-36). Json nests the nodes, jsonl has a record per
+/// dongle with the path of the hub it sits behind.
+struct Tree(Vec<TreeNode>);
+
+fn tree_json(node: &TreeNode) -> serde_json::Value {
+    serde_json::json!({
+        "path": node.path,
+        "dongle": node.dongle.as_ref().map(entry_json),
+        "children": node.children.iter().map(tree_json).collect::<Vec<_>>(),
+    })
+}
+
+fn tree_records(nodes: &[TreeNode], hub: Option<&str>, out: &mut Vec<serde_json::Value>) {
+    for node in nodes {
+        if let Some(dongle) = &node.dongle {
+            let mut record = entry_json(dongle);
+            record["hub"] = serde_json::json!(hub);
+            out.push(record);
+        }
+        tree_records(&node.children, Some(&node.path), out);
+    }
+}
+
+fn tree_lines(
+    out: &mut dyn Write,
+    th: &Theme,
+    nodes: &[TreeNode],
+    prefix: &str,
+    path_w: usize,
+) -> io::Result<()> {
+    for (i, node) in nodes.iter().enumerate() {
+        let last = i + 1 == nodes.len();
+        let branch = if last { "└─ " } else { "├─ " };
+        let what = match &node.dongle {
+            Some(e) => {
+                let api = match e.api_version.as_deref() {
+                    Some(api) => th.value(api).to_string(),
+                    None => th.warn("?").to_string(),
+                };
+                format!("{}  {}  {api}", th.key(&e.label), th.value(&e.serial))
+            }
+            None if node.path.contains('-') => th.dim("hub").to_string(),
+            None => th.dim("bus").to_string(),
+        };
+        let name = format!("{:<path_w$}", node.path);
+        writeln!(out, "{prefix}{branch}{name}  {what}")?;
+        let next = format!("{prefix}{}", if last { "   " } else { "│  " });
+        tree_lines(out, th, &node.children, &next, path_w)?;
+    }
+    Ok(())
+}
+
+fn longest_path(nodes: &[TreeNode]) -> usize {
+    nodes
+        .iter()
+        .map(|n| n.path.len().max(longest_path(&n.children)))
+        .max()
+        .unwrap_or(0)
+}
+
+impl Render for Tree {
+    fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+        let width = longest_path(&self.0);
+        tree_lines(out, th, &self.0, "", width)
+    }
+
+    fn json(&self) -> serde_json::Value {
+        serde_json::Value::Array(self.0.iter().map(tree_json).collect())
+    }
+
+    fn jsonl(&self) -> Vec<serde_json::Value> {
+        let mut out = Vec::new();
+        tree_records(&self.0, None, &mut out);
+        out
     }
 }
 

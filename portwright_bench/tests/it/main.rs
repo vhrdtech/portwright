@@ -7,7 +7,7 @@ mod book_automation;
 mod book_scripting;
 mod lock;
 
-use portwright_bench::{Bench, LATEST_RELEASE, MockReleases, Scene};
+use portwright_bench::{Bench, LATEST_RELEASE, MockReleases, Scene, Slot};
 use portwright_cli::exit::ExitCode;
 
 /// The transcript of `lines` on a fresh bench with `scene`, checked to come out the same on a second bench.
@@ -189,6 +189,141 @@ fn unknown_command_fails_like_the_binary() {
     assert_eq!(run.code, ExitCode::BadArgs, "{run:?}");
     assert!(run.stdout.is_empty(), "{run:?}");
     assert!(run.stderr.contains("error"), "{run:?}");
+}
+
+fn rack() -> Bench {
+    Bench::with_dongles(&[
+        Slot {
+            scene: Scene::Phone,
+            label: "rack-1",
+            usb_path: "3-1.1",
+        },
+        Slot {
+            scene: Scene::BootingBoard,
+            label: "rack-2",
+            usb_path: "3-1.2",
+        },
+        Slot {
+            scene: Scene::I2cSensor,
+            label: "sensor",
+            usb_path: "3-1.4",
+        },
+    ])
+}
+
+#[test]
+fn each_runs_on_the_matching_labels_only() {
+    let bench = rack();
+    let run = bench.run("pw each 'RACK-*' -- power status");
+    assert_eq!(run.code, ExitCode::Success, "{run:?}");
+    let lines: Vec<&str> = run.stdout.lines().collect();
+    assert_eq!(lines.len(), 2, "{}", run.stdout);
+    assert!(lines[0].starts_with("rack-1"), "{}", run.stdout);
+    assert!(lines[1].starts_with("rack-2"), "{}", run.stdout);
+    // the command really ran on each: the phone's VBUS is on, the board's is off
+    assert!(lines[0].contains("on"), "{}", run.stdout);
+    assert!(lines[1].contains("off"), "{}", run.stdout);
+}
+
+#[test]
+fn each_respects_a_dongle_another_job_holds() {
+    let bench = rack();
+    let _job = bench.hold("ci job 45");
+    let run = bench.run("pw --format jsonl each 'rack-*' -- power status");
+    assert_eq!(run.code, ExitCode::Failure, "{run:?}");
+    let records: Vec<serde_json::Value> = run
+        .stdout
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("a jsonl record"))
+        .collect();
+    assert_eq!(records.len(), 2, "{}", run.stdout);
+    assert_eq!(records[0]["label"], "rack-1");
+    assert_eq!(records[0]["exit_name"], "locked", "{}", records[0]);
+    assert_eq!(records[1]["ok"], true, "{}", records[1]);
+}
+
+#[test]
+fn each_changes_only_its_dongles() {
+    let bench = rack();
+    assert_eq!(
+        bench.run("pw each 'rack-2' -- power on").code,
+        ExitCode::Success
+    );
+    let run = bench.run("pw --format jsonl each '*' -- power status --format json");
+    assert_eq!(run.code, ExitCode::Success, "{run:?}");
+    let records: Vec<serde_json::Value> = run
+        .stdout
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(records.len(), 3);
+    assert_eq!(records[1]["label"], "rack-2");
+    let status: serde_json::Value =
+        serde_json::from_str(records[1]["stdout"].as_str().unwrap()).unwrap();
+    assert!(status.to_string().contains("\"on\""), "{status}");
+    assert_ne!(records[0]["stdout"], records[1]["stdout"]);
+}
+
+#[test]
+fn each_json_has_a_record_per_dongle() {
+    let bench = rack();
+    let run = bench.run("pw --format json each 'rack-*' -- led identify");
+    let records: Vec<serde_json::Value> = serde_json::from_str(&run.stdout).expect("json array");
+    assert_eq!(records.len(), 2, "{}", run.stdout);
+    for r in &records {
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(r["exit"], 0);
+    }
+    let jsonl = bench.run("pw --format jsonl each 'rack-*' -- led identify");
+    assert_eq!(jsonl.stdout.lines().count(), 2);
+}
+
+#[test]
+fn each_fails_when_one_run_fails() {
+    let bench = rack();
+    let run = bench.run("pw each 'rack-*' -- power frobnicate");
+    assert_eq!(run.code, ExitCode::Failure, "{run:?}");
+    assert_eq!(
+        run.stdout.lines().count(),
+        2,
+        "a line per dongle: {}",
+        run.stdout
+    );
+    assert!(run.stdout.contains("exit 2"), "{}", run.stdout);
+    assert!(run.stderr.contains("2 of 2 failed"), "{}", run.stderr);
+}
+
+#[test]
+fn each_without_a_match_is_no_device() {
+    let bench = rack();
+    let run = bench.run("pw each 'spare-*' -- power status");
+    assert_eq!(run.code, ExitCode::NoDevice, "{run:?}");
+    assert!(
+        run.stderr.contains("rack-1, rack-2, sensor"),
+        "{}",
+        run.stderr
+    );
+    let nested = bench.run("pw each '*' -- each '*' -- power status");
+    assert_ne!(nested.code, ExitCode::Success);
+}
+
+#[test]
+fn device_list_tree_nests_dongles_under_their_hub() {
+    let bench = rack();
+    let run = bench.run("pw device list --tree");
+    assert_eq!(run.code, ExitCode::Success, "{run:?}");
+    insta::assert_snapshot!(run.stdout);
+    let json: serde_json::Value =
+        serde_json::from_str(&bench.run("pw device list --tree --format json").stdout).unwrap();
+    assert_eq!(
+        json[0]["children"][0]["children"][0]["dongle"]["label"],
+        "rack-1"
+    );
+    let jsonl = bench.run("pw device list --tree --format jsonl").stdout;
+    assert!(
+        jsonl.lines().all(|l| l.contains("\"hub\":\"3-1\"")),
+        "{jsonl}"
+    );
 }
 
 #[test]
