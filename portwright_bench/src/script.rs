@@ -26,6 +26,9 @@ const REQUEST_BYTES_MAX: u64 = 64 * 1024;
 /// Longest reply: what one `pw` line prints.
 const REPLY_BYTES_MAX: u64 = 16 * 1024 * 1024;
 
+/// Most a whole script may print; the bench stops reading there and the script sees a broken pipe.
+const OUTPUT_BYTES_MAX: u64 = 16 * 1024 * 1024;
+
 /// What one `pw` line printed, as the stand-in gets it.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Reply {
@@ -105,7 +108,7 @@ fn read_request(stream: &mut UnixStream) -> io::Result<Vec<String>> {
 impl Bench {
     /// Runs the script `file` with `bash` and `args` in an empty directory, and answers as a terminal shows it:
     /// `$ ` and `shown`, what the script printed on stdout and stderr in the order it printed it, and `[exit N]`
-    /// when it failed. Every `pw` the script starts runs on this bench, given by `shim`, the path of the `bench_pw`
+    /// when it failed. Every `pw` the script starts runs on this bench, given by `stand_in`, the path of the `bench_pw`
     /// binary (`env!("CARGO_BIN_EXE_bench_pw")` in this crate's tests).
     ///
     /// The script sees only `PATH` (the stand-in, then `/usr/bin` and `/bin`), `HOME` (the directory it runs in)
@@ -115,17 +118,17 @@ impl Bench {
     ///
     /// When the scratch directory, the socket or `bash` cannot be set up, a `pw` line fails as in [Bench::run], or
     /// the script prints something that is not UTF-8.
-    pub fn script(&self, shim: &Path, shown: &str, file: &Path, args: &[&str]) -> String {
+    pub fn script(&self, stand_in: &Path, shown: &str, file: &Path, args: &[&str]) -> String {
         let dir = tempfile::tempdir().expect("a scratch directory for the script");
         let bin = dir.path().join("bin");
         std::fs::create_dir(&bin).expect("a directory for the stand-in");
-        symlink(shim, bin.join("pw")).expect("the stand-in links as pw");
+        symlink(stand_in, bin.join("pw")).expect("the stand-in links as pw");
         let work = dir.path().join("work");
         std::fs::create_dir(&work).expect("a directory to run the script in");
         let socket = dir.path().join("bench.sock");
         let listener = UnixListener::bind(&socket).expect("the bench listens on its socket");
 
-        let (mut output, writer) = io::pipe().expect("a pipe for the script's output");
+        let (output, writer) = io::pipe().expect("a pipe for the script's output");
         let mut child = Command::new("bash")
             .arg(file)
             .args(args)
@@ -145,7 +148,8 @@ impl Bench {
             let socket = socket.clone();
             move || -> io::Result<(Vec<u8>, ExitStatus)> {
                 let mut printed = Vec::new();
-                output.read_to_end(&mut printed)?;
+                // the reader drops with the statement, so a script that prints more stops on a broken pipe
+                output.take(OUTPUT_BYTES_MAX).read_to_end(&mut printed)?;
                 let status = child.wait()?;
                 // the empty request: the bench stops listening and answers nothing
                 UnixStream::connect(&socket)?.shutdown(std::net::Shutdown::Write)?;
@@ -168,10 +172,11 @@ impl Bench {
             .expect("the script runs to its end");
         let mut out = format!("$ {shown}\n");
         out.push_str(&String::from_utf8(printed).expect("the script prints UTF-8"));
-        match status.code() {
-            Some(0) => {}
-            Some(code) => out.push_str(&format!("[exit {code}]\n")),
-            None => panic!("the script was killed: {status}"),
+        let code = status
+            .code()
+            .expect("the script exits by itself, not by a signal");
+        if code != 0 {
+            out.push_str(&format!("[exit {code}]\n"));
         }
         out
     }

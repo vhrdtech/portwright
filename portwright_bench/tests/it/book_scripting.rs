@@ -46,20 +46,22 @@ fn book_output_output_and_exit_codes() {
 fn script_paths(script: &str) -> (&'static Path, std::path::PathBuf) {
     // the script finds its tools in /usr/bin and /bin only: a missing jq fails the test, it never passes it
     assert!(
-        ["/usr/bin/jq", "/bin/jq"].iter().any(|p| Path::new(p).exists()),
+        ["/usr/bin/jq", "/bin/jq"]
+            .iter()
+            .any(|p| Path::new(p).exists()),
         "jq missing: the book's scripts need it in /usr/bin or /bin"
     );
-    let shim = Path::new(env!("CARGO_BIN_EXE_bench_pw"));
+    let stand_in = Path::new(env!("CARGO_BIN_EXE_bench_pw"));
     let file = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("scripts")
         .join(script);
-    (shim, file)
+    (stand_in, file)
 }
 
 /// The transcript of `./script args` on a fresh bench with `scene`, after a second bench printed the same. Lines of
 /// a script follow each other without a person's pause.
 fn script_transcript(scene: Scene, script: &str, args: &[&str]) -> String {
-    let (shim, file) = script_paths(script);
+    let (stand_in, file) = script_paths(script);
     let shown = std::iter::once(format!("./{script}"))
         .chain(args.iter().map(|a| (*a).to_owned()))
         .collect::<Vec<_>>()
@@ -67,7 +69,7 @@ fn script_transcript(scene: Scene, script: &str, args: &[&str]) -> String {
     let run = || {
         Bench::new(scene)
             .with_pause(Duration::from_millis(200))
-            .script(shim, &shown, &file, args)
+            .script(stand_in, &shown, &file, args)
     };
     let transcript = run();
     assert_eq!(transcript, run(), "two benches with {scene} print the same");
@@ -89,9 +91,9 @@ fn book_output_shell_script() {
 /// The script's `pw` lines reach the bench in order and leave the board's power off, as the trap promises.
 #[test]
 fn smoke_script_leaves_the_power_off() {
-    let (shim, file) = script_paths("smoke.sh");
+    let (stand_in, file) = script_paths("smoke.sh");
     let bench = Bench::new(Scene::BootingBoard).with_pause(Duration::from_millis(200));
-    bench.script(shim, "./smoke.sh", &file, &[]);
+    bench.script(stand_in, "./smoke.sh", &file, &[]);
     let status = bench.run("pw power status --format json");
     let json: serde_json::Value = serde_json::from_str(&status.stdout).expect("status prints JSON");
     assert_eq!(json["plug"]["vbus"], "off", "{json}");
