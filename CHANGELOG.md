@@ -6,6 +6,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-09
+
 ### Added
 
 - `pw adc read [CHANNEL...]` and `pw adc list`: named analog channels with unit and raw code; the mock serves them in every scene; not run on a board (CLI-22).
