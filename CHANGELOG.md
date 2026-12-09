@@ -8,6 +8,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
+- `pw hub status` shows the hub's phase, recoveries since boot and last cause; `pw hub recover` resets it (CLI-22, API-17).
+- Firmware: `hub.state` and `hub.recover` served, `portwright_api` unchanged at 0.8.1, old CLIs work; not run on a board (API-17).
 - Book transcripts come from tests against mock scenes; `just book-outputs` rewrites them, a stale one fails `just test` (PKG-11).
 - Mock scenes trip plug VBUS like the firmware when the device goes over an `Auto` limit (CORE-19).
 - Book Introduction: first page, board tour, first hour with a phone, limits and safety, how to read the book (PKG-1).
@@ -15,6 +17,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Every page of Basic, Advanced, the Nomicon, the glossary and the labs carries a lucide icon.
 - Reference pages: Python API (generated from the package), exit codes (generated), LED and button, pinout and specifications, installation (PKG-13).
 - Every reference page has an icon (PKG-13).
+
+### Fixed
+
+- Firmware: no hub probe in the first 3 s after boot, ending recoveries 200-400 ms after a cold boot (FW-18).
 
 ### Removed
 

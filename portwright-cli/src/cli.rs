@@ -185,6 +185,10 @@ pub enum Command {
     #[command(subcommand, display_order = 11)]
     Header(crate::commands::header::Header),
 
+    /// The USB hub: its state and a manual recovery
+    #[command(subcommand, display_order = 12)]
+    Hub(crate::commands::hub::Hub),
+
     /// Read and drive general-purpose I/O pins
     #[command(subcommand)]
     Gpio(crate::commands::gpio::Gpio),
