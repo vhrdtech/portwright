@@ -6,6 +6,11 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Added
+
+- API 0.8.4 (wire w2.2): `header.io_function` and `header.release_io` say who has IO7 / IO8, `uart[1]` or `i2c[1]`; old CLIs still work (API-16).
+- Board logic for the I2C buses and the header pin handover, unit-tested (API-16, FW-10).
+
 ## [0.28.0] - 2026-12-09
 
 ### Added

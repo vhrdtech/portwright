@@ -5,7 +5,9 @@
 //! - [`gpio`]: the plug GPIO bank: its contacts as MCU pins, host modes as pin changes and back.
 //! - [`boot`]: the early boot: ROM bootloader request, boot-loop count, start after a jump, the hub hold on RTC_OUT1 (rev A), the
 //!   USB serial number the ROM reports.
+//! - [`header`]: who has the header's IO7 / IO8 (`uart[1]` or `i2c[1]`) and the handover between them.
 //! - [`hub`]: the USB hub U301, board variant from its strap and the per-variant hub configuration.
+//! - [`i2c`]: the I2C buses: pins, set-up checks, request shapes and the failures a bus reports.
 //! - [`pd`]: the PD source on the plug CC: the offer, the answer to a Request, the message log ring.
 //! - [`pins`]: the MCU pins of the `debug` level: refused pins, the pin claim table (MCU pin -> holding function),
 //!   the electrical rules of a pin change.
@@ -16,7 +18,9 @@
 
 pub mod boot;
 pub mod gpio;
+pub mod header;
 pub mod hub;
+pub mod i2c;
 pub mod pd;
 pub mod pins;
 pub mod power;

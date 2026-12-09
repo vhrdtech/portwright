@@ -40,11 +40,12 @@ pub const SBU_OE: McuPin = pin(portwright_api::GpioPort::B, 2);
 pub const SBU_PU_EN: McuPin = pin(portwright_api::GpioPort::C, 15);
 
 /// The functions that sit on the SBU lines, what [`release`] frees.
-pub const HOLDERS: [Holder; 5] = [
+pub const HOLDERS: [Holder; 6] = [
     Holder::Swd,
     Holder::SwdCc,
     Holder::PlugSbu,
     Holder::SbuUart,
+    Holder::SbuI2c,
     Holder::SbuUsb,
 ];
 
@@ -59,6 +60,7 @@ pub fn function(claims: &Claims) -> SbuFunction {
                     owner: portwright_api::UartOwner::WireWeaver,
                 };
             }
+            Some(Holder::SbuI2c) => return SbuFunction::I2c,
             Some(Holder::SbuUsb) => return SbuFunction::Usb,
             _ => {}
         }
@@ -177,7 +179,7 @@ mod tests {
     use super::*;
 
     /// One SBU function each, as the firmware takes them.
-    const FUNCTIONS: [(Holder, SbuFunction); 4] = [
+    const FUNCTIONS: [(Holder, SbuFunction); 5] = [
         (Holder::Swd, SbuFunction::Swd),
         (Holder::PlugSbu, SbuFunction::Gpio),
         (
@@ -186,6 +188,7 @@ mod tests {
                 owner: portwright_api::UartOwner::WireWeaver,
             },
         ),
+        (Holder::SbuI2c, SbuFunction::I2c),
         (Holder::SbuUsb, SbuFunction::Usb),
     ];
 

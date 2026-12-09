@@ -207,10 +207,15 @@ pub enum Holder {
     SbuUart,
     /// `sbu.route_usb` (Plus, API-14): the plug SBU lines on hub port 4 through U901, the MCU's SBU pins Hi-Z.
     SbuUsb,
+    /// `i2c[0]` on SBU (API-16): the same pins as [`Holder::SbuUart`], I2C1 on the level shifter's B side.
+    SbuI2c,
+    /// `i2c[1]` (API-16): I2C3 on IO7 / IO8 (PB3 / PB4), and PB1, which is tied to IO7. Takes them from
+    /// [`Holder::HeaderUart`] and gives them back (`portwright_board::header`).
+    HeaderI2c,
 }
 
 impl Holder {
-    const ALL: [Holder; 14] = [
+    const ALL: [Holder; 16] = [
         Holder::Leds,
         Holder::Meter,
         Holder::Button,
@@ -225,6 +230,8 @@ impl Holder {
         Holder::PlugIo,
         Holder::SbuUart,
         Holder::SbuUsb,
+        Holder::SbuI2c,
+        Holder::HeaderI2c,
     ];
 
     /// The name in `InUse { by }` (32 bytes at most).
@@ -244,6 +251,8 @@ impl Holder {
             Holder::PlugIo => "gpio on A2 / B2",
             Holder::SbuUart => "the plug UART (uart[0])",
             Holder::SbuUsb => "SBU routed to USB",
+            Holder::SbuI2c => "the plug I2C (i2c[0])",
+            Holder::HeaderI2c => "the header I2C (i2c[1])",
         }
     }
 
@@ -254,6 +263,7 @@ impl Holder {
         const METER: &[McuPin] = &[pin(A, 3), pin(B, 0)];
         const BUTTON: &[McuPin] = &[pin(A, 7)];
         const HEADER_UART: &[McuPin] = &[pin(B, 3), pin(B, 4), pin(B, 1)];
+        const HEADER_I2C: &[McuPin] = HEADER_UART;
         const VSBU: &[McuPin] = &[pin(D, 3)];
         const SWD: &[McuPin] = &[
             pin(A, 0),
@@ -291,7 +301,8 @@ impl Holder {
             Holder::Ucpd2 | Holder::PdSource => UCPD2,
             Holder::PlugSbu => PLUG_SBU,
             Holder::PlugIo => PLUG_IO,
-            Holder::SbuUart | Holder::SbuUsb => SBU_UART,
+            Holder::SbuUart | Holder::SbuUsb | Holder::SbuI2c => SBU_UART,
+            Holder::HeaderI2c => HEADER_I2C,
         }
     }
 
