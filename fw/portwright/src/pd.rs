@@ -52,11 +52,12 @@ use portwright_board::pins::Holder;
 use usbpd::protocol_layer::message::data::request::PowerSource;
 use usbpd::protocol_layer::message::data::source_capabilities::SourceCapabilities;
 use usbpd::source::device_policy_manager::{
-    CapabilityResponse, DevicePolicyManager, DrpDevicePolicyManager, EprDevicePolicyManager,
-    SourceDpm,
+    CapabilityResponse, DevicePolicyManager, DrpDevicePolicyManager, SourceDpm,
 };
 use usbpd::source::policy_engine::Source;
-use usbpd_traits::{Driver, DriverRxError, DriverTxError};
+use usbpd::timers::TimerType;
+use usbpd::vdm::VdmDevicePolicyManager;
+use usbpd_traits::{Driver, DriverRxError, DriverTxError, RxFrame, Sop};
 
 use crate::{Irqs, PdResources, pins, power};
 
@@ -322,12 +323,14 @@ struct PdTimer;
 
 impl usbpd::timers::Timer for PdTimer {
     async fn after_millis(milliseconds: u64) {
-        let ms = if milliseconds == portwright_board::pd::SPEC_SENDER_RESPONSE_MS {
-            u64::from(SENDER_RESPONSE_MS.load(Ordering::Relaxed))
-        } else {
-            milliseconds
-        };
-        Timer::after_millis(ms).await
+        Timer::after_millis(milliseconds).await
+    }
+
+    fn timeout_ms(timer_type: TimerType) -> u64 {
+        match timer_type {
+            TimerType::SenderResponse => u64::from(SENDER_RESPONSE_MS.load(Ordering::Relaxed)),
+            other => other.default_ms(),
+        }
     }
 }
 
@@ -353,7 +356,7 @@ impl Driver for LoggingDriver<'_> {
         }
     }
 
-    async fn receive(&mut self, buffer: &mut [u8]) -> Result<usize, DriverRxError> {
+    async fn receive(&mut self, buffer: &mut [u8]) -> Result<RxFrame, DriverRxError> {
         match self.phy.receive(buffer).await {
             Ok(n) => {
                 log(Record::message(
@@ -361,7 +364,7 @@ impl Driver for LoggingDriver<'_> {
                     Kind::Rx,
                     &buffer[..n.min(buffer.len())],
                 ));
-                Ok(n)
+                Ok(RxFrame { sop: Sop::Sop, len: n })
             }
             Err(e @ (ucpd::RxError::Crc | ucpd::RxError::Overrun)) => {
                 match e {
@@ -382,7 +385,7 @@ impl Driver for LoggingDriver<'_> {
         }
     }
 
-    async fn transmit(&mut self, data: &[u8]) -> Result<(), DriverTxError> {
+    async fn transmit(&mut self, _sop: Sop, data: &[u8]) -> Result<(), DriverTxError> {
         let r = self.phy.transmit(data).await;
         let outcome = match r {
             Ok(()) => TxOutcome::Sent,
@@ -415,7 +418,7 @@ struct Dpm {
 }
 
 impl SourceDpm for Dpm {}
-impl EprDevicePolicyManager for Dpm {}
+impl VdmDevicePolicyManager for Dpm {}
 impl DrpDevicePolicyManager for Dpm {}
 
 impl DevicePolicyManager for Dpm {

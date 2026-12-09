@@ -6,6 +6,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Changed
+
+- Firmware builds on the romixlab/usbpd fork: SOP in the driver, VDM hook, per-timer Sender Response override (FW-59).
+
 ## [0.26.0] - 2026-12-09
 
 ### Added
