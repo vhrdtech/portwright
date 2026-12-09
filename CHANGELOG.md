@@ -14,6 +14,9 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Changed
 
 - `pw pd log` reads the root `pd_log`; records are labelled `portwright.plug` or `portwright.host` (FW-58, CLI-55).
+- Firmware PD source runs on its own UCPD driver; SOP' and SOP'' messages are logged, never answered (FW-58).
+- `plug.pd.source` is refused while the receptacle VBUS cannot carry the offer (FW-58).
+- Firmware release FLASH +3.85 KiB, dev +3.66 KiB for the two-port PD runtime and log (FW-58).
 
 ### Removed
 

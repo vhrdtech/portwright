@@ -35,7 +35,7 @@ use embassy_stm32::{
         PllPreDiv, PllRDiv, PllSource, Sysclk,
         mux::{Adcsel, Usbsel},
     },
-    ucpd as ucpd_drv, usart,
+    usart,
 };
 
 assign_resources! {
@@ -150,7 +150,7 @@ assign_resources! {
         monitor_dma: DMA2_CH1,
     }
     pd: PdResources {
-        /// The plug CC PHY: the PD source (`src/pd.rs`, API-30). Its pins PD0 / PD2 are the SWD host's above, shared
+        /// The plug CC PHY: the PD source (`src/pd/mod.rs`, API-30). Its pins PD0 / PD2 are the SWD host's above, shared
         /// through the claim table (`Holder::PdSource`).
         ucpd2: UCPD2,
         /// Must match the DMA interrupt bound in Irqs
@@ -172,7 +172,7 @@ bind_interrupts!(pub struct Irqs {
         dma::InterruptHandler<peripherals::DMA1_CH6>, dma::InterruptHandler<peripherals::DMA1_CH7>,
         dma::InterruptHandler<peripherals::DMA2_CH1>;
     // one vector for both: each handler looks at its own flags
-    USB_UCPD1_2 => bedrock_usb::v4::embassy::InterruptHandler<peripherals::USB>, ucpd_drv::InterruptHandler<peripherals::UCPD2>;
+    USB_UCPD1_2 => bedrock_usb::v4::embassy::InterruptHandler<peripherals::USB>, pd::phy::InterruptHandler;
 });
 
 /// HCLK as set up in `boot` (SYSCLK 64 MHz, AHB undivided): bedrock_usb's short waits (tSTARTUP, ES0548 2.16.1)

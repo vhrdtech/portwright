@@ -1,5 +1,5 @@
-//! The PD source on the plug CC (`plug.pd`, API-30): usbpd's source policy engine on UCPD2 through embassy's UCPD
-//! driver, plug VBUS through `src/power.rs`, every message into the log ring the server sends as the root `pd_log`
+//! The PD source on the plug CC (`plug.pd`, API-30): usbpd's source policy engine on UCPD2 through [`phy`], the
+//! UCPD driver of both ports, plug VBUS through `src/power.rs`, every message into the log ring the server sends as the root `pd_log`
 //! (FW-58). What needs no hardware (the offer, the answer to a Request, the ring, the phases) is `portwright_board::pd`.
 //!
 //! The server sets the source ([`set`]): it claims the plug CC pins (`Holder::PdSource`, so an SWD session's CC drive
@@ -18,11 +18,14 @@
 //! A hard reset (either way) turns VBUS off for tSrcRecover and on again (`DevicePolicyManager::hard_reset`). A
 //! policy engine that gives up (no answer after nHardResetCount) leaves VBUS off until the next attach.
 //!
-//! ES0548 2.17.1 (TXHRST at a TX underflow corrupts the next CRC, all revisions): embassy's driver transmits by DMA,
-//! the workaround the errata gives. 2.17.2 and 2.17.3 have none and need none here.
+//! The driver hands SOP messages to the policy engine. Portwright is no cable plug, so SOP' and SOP'' messages are
+//! only logged, unanswered (no GoodCRC), and a received Cable Reset is only logged.
+//!
+//! Every offer is checked against the receptacle (`portwright_board::pd::safety`): at [`set`], and again before each
+//! switch-on of plug VBUS.
 //!
 //! The task runs on an interrupt executor of its own, above the thread-mode tasks and below every interrupt ([start]):
-//! embassy's driver arms the RX DMA only in `receive`, so the GoodCRC of a message we sent is lost when `receive` comes
+//! the driver arms the RX DMA only in `receive`, so the GoodCRC of a message we sent is lost when `receive` comes
 //! too late after the end of the TX. The FUSB302B's GoodCRC starts about 100 us after our EOP, and its first bytes
 //! are in RXDR about 300 us later; on the thread-mode executor a turn of the server task (`pd_pump`) took longer than
 //! that about once in 30 messages (FW-62). Its statics are all behind critical sections, as for any interrupt.
@@ -36,18 +39,19 @@ use cnt::cnt;
 use defmt::{info, warn};
 use embassy_executor::InterruptExecutor;
 use embassy_futures::select::{Either, select};
+use embassy_stm32::interrupt;
 use embassy_stm32::interrupt::{InterruptExt, Priority};
-use embassy_stm32::ucpd::{self, CcPhy, CcPull, CcSel, CcVState, PdPhy, Ucpd};
-use embassy_stm32::{interrupt, peripherals};
+use embassy_stm32::pac::ucpd::vals::{Phyccsel, TypecVstateCc};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use portable_atomic::{AtomicU32, Ordering};
 use portwright_api::{PdSource, VbusMode};
+use portwright_board::pd::safety::{Receptacle, Unsafe};
 use portwright_board::pd::{
-    CC_DEBOUNCE_MS, Kind, Offer, OfferError, Phase, Port, Record, Ring, Rp, SRC_RECOVER_MS,
-    TxOutcome,
+    CC_DEBOUNCE_MS, Kind, Offer, OfferError, Phase, Port, Record, Ring, Route, SRC_RECOVER_MS,
+    TxOutcome, route,
 };
 use portwright_board::pins::Holder;
 use usbpd::protocol_layer::message::data::request::PowerSource;
@@ -60,7 +64,11 @@ use usbpd::timers::TimerType;
 use usbpd::vdm::VdmDevicePolicyManager;
 use usbpd_traits::{Driver, DriverRxError, DriverTxError, RxFrame, Sop};
 
-use crate::{Irqs, PdResources, pins, power};
+use crate::{Irqs, PdResources, adc, pins, power};
+
+pub mod phy;
+
+use phy::{PdPhy, PdPort, Ucpd};
 
 /// Records the ring holds until the server sends them: a contract is about 10, a hard-reset loop more.
 const LOG_LEN: usize = 48;
@@ -85,11 +93,33 @@ static SENDER_RESPONSE_MS: AtomicU32 =
 pub enum SetError {
     Invalid(OfferError),
     InUse(Holder),
+    /// The receptacle cannot carry the offer.
+    Unsafe(Unsafe),
+    /// No receptacle VBUS measurement yet.
+    NoMeasurement,
+}
+
+/// What the receptacle has for the plug, `None` before the first ADC readings.
+fn receptacle() -> Option<Receptacle> {
+    adc::latest().map(|r| Receptacle {
+        vbus_mv: i32::from(r.input_voltage_mv),
+        // rev A reads no Rp on the receptacle: the offer's own limit applies
+        max_ma: None,
+    })
+}
+
+/// `offer` may go on the plug now.
+fn check(offer: &Offer) -> Result<(), SetError> {
+    let receptacle = receptacle().ok_or(SetError::NoMeasurement)?;
+    offer.check(receptacle).map_err(SetError::Unsafe)
 }
 
 /// Starts, changes or stops the source. Answers at once; the task follows.
 pub fn set(source: &PdSource) -> Result<(), SetError> {
     let offer = Offer::from_setting(source).map_err(SetError::Invalid)?;
+    if let Some(o) = &offer {
+        check(o)?;
+    }
     if offer.is_some() && !pins::holds(Holder::PdSource) {
         pins::claim(Holder::PdSource).map_err(SetError::InUse)?;
     }
@@ -143,8 +173,8 @@ fn now_us() -> u64 {
     Instant::now().as_micros()
 }
 
-fn log_event(kind: Kind) {
-    log(Record::event(now_us(), Port::Plug, kind));
+fn log_event(port: Port, kind: Kind) {
+    log(Record::event(now_us(), port, kind));
 }
 
 /// usbpd's SOP as the log's.
@@ -161,6 +191,14 @@ fn sop(sop: Sop) -> portwright_board::pd::Sop {
 
 /// Plug VBUS on in the offer's guarded mode, or off; logged when it changes.
 fn vbus(on: Option<&Offer>) {
+    let on = on.filter(|o| match check(o) {
+        Ok(()) => true,
+        Err(_) => {
+            // the receptacle sagged, or was never there: the offer cannot be carried, VBUS stays off
+            cnt!(pd_offer_unsafe: u32, warn);
+            false
+        }
+    });
     let mode = on.map_or(VbusMode::ForceOff, Offer::vbus_mode);
     let was = power::mode(power::Which::Plug) != VbusMode::ForceOff;
     if power::set_mode(power::Which::Plug, mode).is_err() {
@@ -170,7 +208,7 @@ fn vbus(on: Option<&Offer>) {
     crate::ww::OBSERVE.mark_changed_plug_vbus_mode();
     crate::ww::OBSERVE.mark_changed_plug_vbus();
     if was != on.is_some() {
-        log_event(Kind::Vbus { on: on.is_some() });
+        log_event(Port::Plug, Kind::Vbus { on: on.is_some() });
     }
 }
 
@@ -194,7 +232,8 @@ pub fn start(r: PdResources) {
 
 /// UCPD2 and its DMA channels, taken by [pd_task].
 #[embassy_executor::task]
-async fn pd_task(mut r: PdResources) {
+async fn pd_task(r: PdResources) {
+    let mut plug = PdPort::new(r.ucpd2, r.rx_dma, r.tx_dma, Irqs);
     let mut offer: Option<Offer> = None;
     loop {
         let Some(o) = offer else {
@@ -212,14 +251,10 @@ async fn pd_task(mut r: PdResources) {
         }
         // VBUS off whatever drove it before: an attach starts from vSafe0V
         vbus(None);
-        match select(run_attach(&mut r, &o), CONTROL.wait()).await {
+        match select(run_attach(&mut plug, &o), CONTROL.wait()).await {
             Either::First(()) => {}
             Either::Second(new) => offer = new,
         }
-        // embassy's UCPD driver disables its interrupt when the last of its parts drops (after a detach, or the
-        // attach cancelled above), and on the G0B1 that vector is USB's too: on again at once, so USB never stops.
-        // A USB interrupt raised meanwhile stays pending in the NVIC.
-        unsafe { <interrupt::typelevel::USB_UCPD1_2 as interrupt::typelevel::Interrupt>::enable() };
         // after any attach or setting change: off, and off long enough for vSafe0V (UCPD2 already off, its CC
         // open: the sink sees a detach)
         vbus(None);
@@ -233,29 +268,22 @@ async fn pd_task(mut r: PdResources) {
 }
 
 /// One attach: Rp, wait for a sink, VBUS on, the policy engine until the detach.
-async fn run_attach(r: &mut PdResources, offer: &Offer) {
+async fn run_attach(port: &mut PdPort<'_>, offer: &Offer) {
+    let p = port.port();
     // the CC pins are claimed (`set`), so nothing else drives them; the SWD host keeps them as Flex inputs while
-    // it doesn't drive them, so taking them for UCPD2 only switches them to analog (embassy's `Ucpd::new`)
-    let (cc1, cc2) = unsafe { (peripherals::PD0::steal(), peripherals::PD2::steal()) };
-    let mut ucpd = Ucpd::new(r.ucpd2.reborrow(), cc1, cc2, Irqs, Default::default());
-    ucpd.cc_phy().set_pull(match offer.rp() {
-        Rp::DefaultUsb => CcPull::SourceDefaultUsb,
-        Rp::A1_5 => CcPull::Source1_5A,
-        Rp::A3_0 => CcPull::Source3_0A,
-    });
-    // embassy enables both PHYs: CC2 is the plug's VCONN contact, off (a sink's Rd on its other receptacle pin
-    // would otherwise read as a debug accessory)
-    embassy_stm32::pac::UCPD2
-        .cr()
-        .modify(|w| w.set_ccenable(embassy_stm32::pac::ucpd::vals::Ccenable::Cc1));
+    // it doesn't drive them, so analog only hands them to the CC PHY
+    pins::set_analog(Holder::PdSource.pins());
+    let (ucpd, rx, tx) = port.on();
+    // CC1 only: CC2 is the plug's VCONN contact (a sink's Rd on its other receptacle pin would otherwise read as a
+    // debug accessory)
+    ucpd.source_cc1(offer.rp());
     set_phase(Phase::Unattached);
-    wait_attached(ucpd.cc_phy()).await;
+    wait_attached(&ucpd).await;
     // the plug's CC is always its CC1 (A5)
     let cc2 = false;
-    log_event(Kind::Attached { cc2 });
+    log_event(p, Kind::Attached { cc2 });
     set_phase(Phase::Attached { cc2 });
-    let (mut cc_phy, pd_phy) =
-        ucpd.split_pd_phy(r.rx_dma.reborrow(), r.tx_dma.reborrow(), Irqs, CcSel::Cc1);
+    let pd_phy = ucpd.pd(rx, tx, Phyccsel::Cc1);
     vbus(Some(offer));
     let driver = UcpdDriver {
         phy: pd_phy,
@@ -267,8 +295,9 @@ async fn run_attach(r: &mut PdResources, offer: &Offer) {
         cc2,
         request: None,
     };
-    let mut source: Source<_, PdTimer, _, _> = Source::new_observed(driver, dpm, false, LogTap);
-    match select(source.run(), wait_detached(&mut cc_phy)).await {
+    let mut source: Source<_, PdTimer, _, _> =
+        Source::new_observed(driver, dpm, false, LogTap { port: p });
+    match select(source.run(), wait_detached(&ucpd)).await {
         Either::First(Ok(_)) => {
             // a role swap: usbpd answers swaps with Reject here (the DPM's defaults), so this doesn't come
             cnt!(pd_unexpected_exit: u32, warn);
@@ -279,29 +308,29 @@ async fn run_attach(r: &mut PdResources, offer: &Offer) {
             cnt!(pd_engine_failed: u32, warn);
             set_phase(Phase::Failed { cc2 });
             vbus(None);
-            wait_detached(&mut cc_phy).await;
+            wait_detached(&ucpd).await;
         }
         Either::Second(()) => {}
     }
-    log_event(Kind::Detached);
+    log_event(p, Kind::Detached);
 }
 
-/// A sink's Rd on CC1.
-fn rd(cc: &CcPhy<'_, peripherals::UCPD2>) -> bool {
-    cc.vstate().0 == CcVState::Low
+/// A sink's Rd on CC1: `Low` in source mode (RM0444 table 237).
+fn rd(ucpd: &Ucpd<'_>) -> bool {
+    ucpd.vstate().0 == TypecVstateCc::Low
 }
 
 /// Rd on CC1 for tCCDebounce.
-async fn wait_attached(cc: &mut CcPhy<'_, peripherals::UCPD2>) {
+async fn wait_attached(ucpd: &Ucpd<'_>) {
     loop {
-        if !rd(cc) {
-            cc.wait_for_vstate_change().await;
+        if !rd(ucpd) {
+            ucpd.wait_for_vstate_change().await;
             continue;
         }
         // stable for tCCDebounce, or start over
         if with_timeout(
             Duration::from_millis(CC_DEBOUNCE_MS),
-            cc.wait_for_vstate_change(),
+            ucpd.wait_for_vstate_change(),
         )
         .await
         .is_err()
@@ -312,19 +341,19 @@ async fn wait_attached(cc: &mut CcPhy<'_, peripherals::UCPD2>) {
 }
 
 /// CC1 off Rd for tPDDebounce.
-async fn wait_detached(cc: &mut CcPhy<'_, peripherals::UCPD2>) {
+async fn wait_detached(ucpd: &Ucpd<'_>) {
     loop {
-        if rd(cc) {
-            cc.wait_for_vstate_change().await;
+        if rd(ucpd) {
+            ucpd.wait_for_vstate_change().await;
             continue;
         }
         if with_timeout(
             Duration::from_millis(PD_DEBOUNCE_MS),
-            cc.wait_for_vstate_change(),
+            ucpd.wait_for_vstate_change(),
         )
         .await
         .is_err()
-            && !rd(cc)
+            && !rd(ucpd)
         {
             return;
         }
@@ -347,9 +376,10 @@ impl usbpd::timers::Timer for PdTimer {
     }
 }
 
-/// embassy's PD PHY for usbpd; [LogTap] logs what passes through it.
+/// [`PdPhy`] for usbpd: SOP messages to the policy engine, the others into the log only; [LogTap] logs what
+/// passes through to the engine.
 struct UcpdDriver<'d> {
-    phy: PdPhy<'d, peripherals::UCPD2>,
+    phy: PdPhy<'d>,
     offer: Offer,
     /// VBUS has had its settle time since the attach.
     vbus_settled: bool,
@@ -370,44 +400,66 @@ impl Driver for UcpdDriver<'_> {
     }
 
     async fn receive(&mut self, buffer: &mut [u8]) -> Result<RxFrame, DriverRxError> {
-        match self.phy.receive(buffer).await {
-            Ok(n) => Ok(RxFrame {
-                sop: Sop::Sop,
-                len: n,
-            }),
-            Err(e @ (ucpd::RxError::Crc | ucpd::RxError::Overrun)) => {
-                match e {
-                    ucpd::RxError::Crc => {
-                        cnt!(pd_rx_crc: u32);
-                    }
-                    _ => {
-                        cnt!(pd_rx_overrun: u32);
+        loop {
+            let (s, len) = match self.phy.receive(buffer).await {
+                Ok(frame) => frame,
+                Err(phy::RxError::Crc) => {
+                    cnt!(pd_rx_crc: u32);
+                    return Err(DriverRxError::Discarded);
+                }
+                Err(phy::RxError::Overrun) => {
+                    cnt!(pd_rx_overrun: u32);
+                    return Err(DriverRxError::Discarded);
+                }
+                Err(phy::RxError::OrderedSet) => {
+                    cnt!(pd_rx_ordered_set: u32);
+                    return Err(DriverRxError::Discarded);
+                }
+                Err(phy::RxError::HardReset) => return Err(DriverRxError::HardReset),
+                Err(phy::RxError::CableReset) => return Err(DriverRxError::CableReset),
+            };
+            match route(s) {
+                Route::Engine => {
+                    return Ok(RxFrame { sop: Sop::Sop, len });
+                }
+                Route::Cable => {
+                    // to a cable plug, which Portwright is not: logged, no GoodCRC
+                    cnt!(pd_rx_cable: u32);
+                    if let Some(frame) = buffer.get(..len) {
+                        log(Record::message(
+                            now_us(),
+                            self.phy.port(),
+                            Kind::Rx { sop: s },
+                            frame,
+                        ));
                     }
                 }
-                Err(DriverRxError::Discarded)
             }
-            Err(ucpd::RxError::HardReset) => Err(DriverRxError::HardReset),
         }
     }
 
-    async fn transmit(&mut self, _sop: Sop, data: &[u8]) -> Result<(), DriverTxError> {
-        self.phy.transmit(data).await.map_err(|e| match e {
-            ucpd::TxError::Discarded => DriverTxError::Discarded,
-            ucpd::TxError::HardReset => DriverTxError::HardReset,
-        })
+    async fn transmit(&mut self, s: Sop, data: &[u8]) -> Result<(), DriverTxError> {
+        self.phy.transmit(sop(s), data).await.map_err(tx_error)
     }
 
     async fn transmit_hard_reset(&mut self) -> Result<(), DriverTxError> {
-        self.phy.transmit_hardreset().await.map_err(|e| match e {
-            ucpd::TxError::Discarded => DriverTxError::Discarded,
-            ucpd::TxError::HardReset => DriverTxError::HardReset,
-        })
+        self.phy.transmit_hard_reset().await.map_err(tx_error)
+    }
+}
+
+fn tx_error(e: phy::TxError) -> DriverTxError {
+    match e {
+        phy::TxError::Discarded => DriverTxError::Discarded,
+        phy::TxError::HardReset => DriverTxError::HardReset,
     }
 }
 
 /// usbpd's observer: every message, discarded receive and hard reset into the log. It runs inline, before the
 /// GoodCRC, so it only writes the log ring.
-struct LogTap;
+/// The port whose messages it logs.
+struct LogTap {
+    port: Port,
+}
 
 impl usbpd::observe::Observer for LogTap {
     fn observe(&mut self, observation: usbpd::observe::Observation<'_>) {
@@ -415,7 +467,7 @@ impl usbpd::observe::Observer for LogTap {
         match observation {
             O::Received { sop: s, frame } => log(Record::message(
                 now_us(),
-                Port::Plug,
+                self.port,
                 Kind::Rx { sop: sop(s) },
                 frame,
             )),
@@ -431,7 +483,7 @@ impl usbpd::observe::Observer for LogTap {
                 };
                 log(Record::message(
                     now_us(),
-                    Port::Plug,
+                    self.port,
                     Kind::Tx {
                         sop: sop(s),
                         outcome,
@@ -439,10 +491,10 @@ impl usbpd::observe::Observer for LogTap {
                     frame,
                 ));
             }
-            O::ReceiveDiscarded => log_event(Kind::RxDiscarded),
-            O::HardResetReceived => log_event(Kind::HardResetRx),
-            O::HardResetSent => log_event(Kind::HardResetTx),
-            O::CableResetReceived => log_event(Kind::CableResetRx),
+            O::ReceiveDiscarded => log_event(self.port, Kind::RxDiscarded),
+            O::HardResetReceived => log_event(self.port, Kind::HardResetRx),
+            O::HardResetSent => log_event(self.port, Kind::HardResetTx),
+            O::CableResetReceived => log_event(self.port, Kind::CableResetRx),
             O::NotAcknowledged { .. } | O::Detached => {}
         }
     }

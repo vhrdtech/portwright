@@ -6,6 +6,7 @@ use crate::{pd, swd};
 use defmt::info;
 use portwright_api::{DataPath, PowerError};
 use portwright_board::pd::OfferError;
+use portwright_board::pd::safety::Unsafe;
 use portwright_board::power::{CycleError, ModeError, Timed};
 use wire_weaver::prelude::*;
 
@@ -189,6 +190,17 @@ impl ServerState {
                     OfferError::SenderResponse => "sender_response: 24 ms..=1 s",
                     OfferError::Unknown => "unknown source setting",
                 }),
+            }),
+            Err(pd::SetError::Unsafe(e)) => SetError(CommonError::Refused {
+                reason: MaxLen::new_unchecked(match e {
+                    Unsafe::ReceptacleBelow { .. } => "receptacle VBUS below the offer",
+                    Unsafe::ReceptacleAbove { .. } => "receptacle VBUS above the offer",
+                    Unsafe::Current { .. } => "offer above the receptacle's current",
+                    Unsafe::RequestVoltage { .. } | Unsafe::BothSource => "unsafe offer",
+                }),
+            }),
+            Err(pd::SetError::NoMeasurement) => SetError(CommonError::Refused {
+                reason: MaxLen::new_unchecked("no VBUS measurement yet"),
             }),
         }
     }
