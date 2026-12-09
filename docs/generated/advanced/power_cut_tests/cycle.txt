@@ -1,7 +1,7 @@
 $ pw power cycle --off 1s
 plug vbus: on
 $ pw power watch --interval 250ms --count 4
-+   0.000s  4.994 V   1025.4 mA   5120.9 mW
-+   0.250s  4.975 V   1227.2 mA   6105.4 mW
-+   0.500s  4.962 V   1396.9 mA   6931.0 mW
-+   0.750s  4.959 V   1412.5 mA   7004.7 mW
++   0.000s  5.061 V   243.0 mA   1229.8 mW
++   0.250s  5.041 V   444.9 mA   2242.8 mW
++   0.500s  5.027 V   632.8 mA   3180.6 mW
++   0.750s  5.008 V   840.0 mA   4206.5 mW
