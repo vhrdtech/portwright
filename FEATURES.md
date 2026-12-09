@@ -985,6 +985,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (`Tripped(OverCurrent)` and the others), loses power and stays off until the next mode write; observers of
   `plug.vbus` get the change. `pw power on --trip 1A` on the phone scene shows a real trip for the book. Unit tests
   in `scene.rs`; mock only, no board needed.
+- 🐛 **CORE-21 Calls to the in-process mock time out under load**: a call on a `MockDevice` dongle has the client's
+  real-time request timeout, though the mock runs in the same process. When the test machine is starved (two full
+  test suites at once), `book_output_rust_trip_finder` failed with `find_trip: timed out: PowerMeter::reset_totals:
+  Timeout` after 36 s; alone it passes. Fix: give in-process connections a timeout that real time cannot reach, so
+  only the scene clock decides an outcome.
 - 🐛 **CORE-20 Mock scene clock runs on after a watch**: the scene clock ticks while a host observes the meter, and it
   keeps ticking in real time until the host's unsubscribe arrives. A second `meter.watch()` after a first one, in
   Python or Rust, therefore starts at a scene time that depends on host load: its readings differ from run to run
