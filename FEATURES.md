@@ -821,7 +821,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   cannot read plug VBUS, so vSafe0V is waited for, FW-35). `sender_response` stretches usbpd's 30 ms timers
   (SenderResponseTimer and tPSHardReset) as a logged, out-of-spec test knob for a slow sink. Host: `portwright pd source
   on|off`, `pd status` and `pd log [--follow] [-o FILE] [--restart] [--for S]` as `pd_log` JSON lines, decode and the
-  sender-response override noted on start (CLI-55); the mock models the setting and the state, no sink.
+  sender-response override noted on start (CLI-55); in the mock the phone scene is a PD sink with the Pixel's timings
+  below, other scenes have none (CORE-17).
   Tested on B153A (2 Nov 2026, a dev PC, firmware a388fa4) with the ZY12PDN's FUSB302B as the sink, no load on its
   output: Rd reads as `Low` on CC1; a hand-driven sink over rePort 027's I2C (F030 in reset) got a contract at the
   spec's timers, Request 7-9 ms after the GoodCRC of Source_Capabilities, Accept 1.3 ms and PS_RDY 2.5 ms after the
@@ -937,7 +938,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   on every run. `portwright-core/tests/mock.rs` drives each scene over the wire. `pw` reaches a scene through
   `PORTWRIGHT_MOCK` and `portwright_bench` (CLI-57); Python through `MockDevice(scene=...)`, `MockDevice.scenes()` and
   `advance(seconds)` (`portwright-py/tests/test_mock.py`). The UART log and the sensor have no `pw` command yet
-  (CLI-20, CLI-12) and no Python level; only portwright-core reads them. Mock only, no board needed.
+  (CLI-20, CLI-12) and no Python level; only portwright-core reads them. The phone is a PD sink
+  (`portwright-core/src/mock/pd_sink.rs`): with the PD source on (API-30) it attaches, requests the offer up to 3 A
+  with the timings measured on a Pixel, and draws no more than its contract; `pw pd status` and `pw pd log` show it.
+  `MockDevice::set_host_vbus` (and `Bench::set_host_vbus`) puts the computer's VBUS at another voltage, so the guard's
+  over-voltage trip and `--allow-voltage` can be shown. Mock only, no board needed.
 - 🐛 **CORE-18 First connect fetches API snapshots**: `Dongle::open` on USB uses WireWeaver's global resolver, which
   fetches snapshots missing from `~/.wire_weaver` over the network. In a fresh home the first `pw` command took 11 s
   on the mock before in-process connections moved to the embedded sets; a USB dongle still goes through the fetch.

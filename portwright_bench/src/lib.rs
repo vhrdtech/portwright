@@ -178,6 +178,14 @@ impl Bench {
         }
     }
 
+    /// Sets the computer's VBUS at no load on every dongle's receptacle, as a PD charger on the host side would
+    /// after it raised VBUS.
+    pub fn set_host_vbus(&self, volts: f64) {
+        for mock in &self.mocks {
+            self.runtime.block_on(mock.set_host_vbus(volts));
+        }
+    }
+
     /// The mock of the first dongle in `pw device list`, for what `pw` cannot reach.
     pub fn mock(&self) -> &MockDevice {
         &self.mocks[0]

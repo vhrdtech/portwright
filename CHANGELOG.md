@@ -6,6 +6,11 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Added
+
+- The mock phone scene is a PD sink: `pw pd status` and `pw pd log` show a negotiation (CORE-17).
+- Mock scenes can put the computer's VBUS above 5 V, so over-voltage trips show (CORE-17).
+
 ## [0.25.0] - 2026-12-09
 
 ### Added

@@ -33,6 +33,7 @@
 //! - the rest of `uart[]`, `i2c[]`, `gpio[]`, `adc` and the streams answer `Unimplemented`, as the firmware does until their
 //!   pieces land; the arrays have their shape (`uart[0..2]`, `gpio[0..2].pin[0..4]`).
 
+mod pd_sink;
 pub mod scene;
 mod server;
 
@@ -148,7 +149,7 @@ pub struct MockState {
     pub plug_data: DataPath,
     pub orientation: Orientation,
     pub cc: CcState,
-    /// `plug.pd.source`; the mock has no sink, so a running source stays `Unattached`.
+    /// `plug.pd.source`. Only the phone scene has a sink (`pd_sink`); elsewhere a running source stays `Unattached`.
     pub pd_source: portwright_api::PdSource,
     pub header_vbus: VbusState,
     pub header_vbus_mode: VbusMode,
@@ -676,16 +677,28 @@ impl MockDevice {
                             if let Some(ww_device::LinkEvent::Down(_)) = server.handle(ready, &mut backend).await {
                                 backend.server.observe.reset();
                                 backend.server.uart_rx.detach();
+                                backend.server.pd_messages.detach();
                             }
                         }
                         _ = tick.tick() => {
                             // the clock moves only while a host watches, so what it sees depends on nothing else
                             let observed = backend.server.observe.budget_in_use() > 0;
-                            if server.is_up() && (observed || backend.server.uart_rx.is_attached()) {
-                                let now_us = backend.server.tick();
+                            let uart = backend.server.uart_rx.is_attached();
+                            // a host waiting for PD records only: on to the next one at once, not at the pace of
+                            // the host's clock
+                            let pd_next = backend.server.pd_messages.is_attached().then(|| backend.server.state.pd_next_us()).flatten();
+                            if server.is_up() && (observed || uart || pd_next.is_some()) {
+                                let step_us = match (observed || uart, pd_next, backend.server.state.scene.as_ref()) {
+                                    // a record already due goes out without the clock moving, so a host's
+                                    // writes in a row (`pd log --restart`) all land at the same scene time
+                                    (false, Some(next_us), Some(scene)) => next_us.saturating_sub(scene.now_us).div_ceil(1_000) * 1_000,
+                                    _ => 1_000,
+                                };
+                                let now_us = backend.server.tick_by(step_us);
                                 let mut sink = server.sink();
                                 let mut out = Noting { inner: &mut sink, sent: false };
                                 backend.server.send_due_log(&mut out).await;
+                                backend.server.send_due_pd(&mut out).await;
                                 if observed {
                                     backend.server.sample_meter(now_us);
                                     _ = backend.server.poll_properties(&mut out, (), now_us, &mut observe_buf, &mut observe_scratch).await;
@@ -731,6 +744,19 @@ impl MockDevice {
     pub async fn advance(&self, by: std::time::Duration) {
         let us = u64::try_from(by.as_micros()).unwrap_or(u64::MAX);
         self.with(move |s| s.scene_advance(us)).await;
+    }
+
+    /// Sets the computer's VBUS at no load to `volts` (nothing without a scene), as a charger on the host port does
+    /// when it changes its voltage. The scene then moves on by one update of the plug's guard, about the time such a
+    /// change takes, so the guard has seen the new VBUS_IN.
+    pub async fn set_host_vbus(&self, volts: f64) {
+        self.with(move |s| {
+            if let Some(scene) = &mut s.scene {
+                scene.source_v = volts;
+                s.scene_advance(scene::GUARD_UPDATE_US);
+            }
+        })
+        .await;
     }
 
     /// The scene clock and when the host last got a reading or a log line from it, in µs; `None` without a scene.
