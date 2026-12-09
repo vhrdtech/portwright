@@ -1,6 +1,6 @@
 ## `portwright usb`
 
-```text
+```help
 USB data to the device under test (plug data switch)
 
 Usage: portwright usb [OPTIONS] <COMMAND>
@@ -50,7 +50,7 @@ Options:
 
 ### `portwright usb status`
 
-```text
+```help
 Show whether USB data reaches the DUT
 
 Usage: portwright usb status [OPTIONS]
@@ -94,7 +94,7 @@ Options:
 
 ### `portwright usb connect`
 
-```text
+```help
 Connect USB data (D+/D-) to the DUT
 
 Usage: portwright usb connect [OPTIONS]
@@ -138,7 +138,7 @@ Options:
 
 ### `portwright usb disconnect`
 
-```text
+```help
 Disconnect USB data from the DUT, without touching VBUS
 
 Usage: portwright usb disconnect [OPTIONS]

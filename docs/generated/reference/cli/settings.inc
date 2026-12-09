@@ -1,6 +1,6 @@
 ## `portwright settings`
 
-```text
+```help
 Device settings kept in flash: plug VBUS at boot, button action, meter
 window/deadband, plug UART defaults
 
@@ -51,7 +51,7 @@ Options:
 
 ### `portwright settings show`
 
-```text
+```help
 Show every setting
 
 Usage: portwright settings show [OPTIONS]
@@ -95,7 +95,7 @@ Options:
 
 ### `portwright settings set`
 
-```text
+```help
 Change one setting; prints the value actually stored
 
 Usage: portwright settings set [OPTIONS] <KEY> [VALUE]
@@ -174,7 +174,7 @@ Options:
 
 ### `portwright settings reset`
 
-```text
+```help
 Every setting and the label back to defaults; factory data stays
 
 Usage: portwright settings reset [OPTIONS]

@@ -1,6 +1,6 @@
 ## `portwright`
 
-```text
+```help
 Interact with a Portwright USB-dongle
 
 Usage: portwright [OPTIONS] <COMMAND>

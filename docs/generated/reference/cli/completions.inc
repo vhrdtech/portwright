@@ -1,6 +1,6 @@
 ## `portwright completions`
 
-```text
+```help
 Shell completions with live values (device serials, ELF files): print the script
 or `--install` it
 

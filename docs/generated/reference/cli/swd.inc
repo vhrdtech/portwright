@@ -1,6 +1,6 @@
 ## `portwright swd`
 
-```text
+```help
 SWD-host pins on the plug SBU lines: cable orientation and the Hi-Z release
 
 Usage: portwright swd [OPTIONS] <COMMAND>
@@ -53,7 +53,7 @@ Options:
 
 ### `portwright swd orientation`
 
-```text
+```help
 Show or set the cable orientation used for SWD-over-SBU, and the one a connected
 session uses
 
@@ -116,7 +116,7 @@ Options:
 
 ### `portwright swd release`
 
-```text
+```help
 Release the SWD-host pins to Hi-Z (SWCLK, SWDIO and the SBU level shifter),
 independent of any CMSIS-DAP session
 
@@ -164,7 +164,7 @@ Options:
 
 ### `portwright swd memtest`
 
-```text
+```help
 Check the SWD link end to end: crafted patterns written to the target's RAM and
 read back
 

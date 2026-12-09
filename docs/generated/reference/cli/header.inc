@@ -1,6 +1,6 @@
 ## `portwright header`
 
-```text
+```help
 Header J101: switched VBUS and the relay
 
 Usage: portwright header [OPTIONS] <COMMAND>
@@ -49,7 +49,7 @@ Options:
 
 ### `portwright header vbus`
 
-```text
+```help
 Header VBUS_SW (J101 pin 10)
 
 Usage: portwright header vbus [OPTIONS] <COMMAND>
@@ -99,7 +99,7 @@ Options:
 
 #### `portwright header vbus status`
 
-```text
+```help
 Switch state and mode
 
 Usage: portwright header vbus status [OPTIONS]
@@ -143,7 +143,7 @@ Options:
 
 #### `portwright header vbus on`
 
-```text
+```help
 Turn VBUS_SW on (`ForceOn`, or `Auto` with `--trip`)
 
 VBUS_SW carries the computer's own VBUS, not a regulated 5 V supply: above 5.5 V
@@ -197,7 +197,7 @@ Options:
 
 #### `portwright header vbus off`
 
-```text
+```help
 Turn VBUS_SW off
 
 Usage: portwright header vbus off [OPTIONS]
@@ -241,7 +241,7 @@ Options:
 
 ### `portwright header relay`
 
-```text
+```help
 The isolated relay contact (J101 pins 11/12)
 
 Usage: portwright header relay [OPTIONS] <COMMAND>
@@ -291,7 +291,7 @@ Options:
 
 #### `portwright header relay status`
 
-```text
+```help
 Contact state
 
 Usage: portwright header relay status [OPTIONS]
@@ -335,7 +335,7 @@ Options:
 
 #### `portwright header relay on`
 
-```text
+```help
 Close the relay contact
 
 Usage: portwright header relay on [OPTIONS]
@@ -379,7 +379,7 @@ Options:
 
 #### `portwright header relay off`
 
-```text
+```help
 Open the relay contact
 
 Usage: portwright header relay off [OPTIONS]

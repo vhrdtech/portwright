@@ -1,6 +1,6 @@
 ## `portwright info`
 
-```text
+```help
 Provides general information about the available dongles and the environment
 
 Usage: portwright info [OPTIONS]

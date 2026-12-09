@@ -1,6 +1,6 @@
 ## `portwright config`
 
-```text
+```help
 Generate a default config, and inspect/evaluate the effective one
 
 Usage: portwright config [OPTIONS] <COMMAND>
@@ -51,7 +51,7 @@ Options:
 
 ### `portwright config generate`
 
-```text
+```help
 Write a documented default configuration file
 
 Without `--output` the file is printed to stdout, so it can be reviewed
@@ -106,7 +106,7 @@ Options:
 
 ### `portwright config show`
 
-```text
+```help
 Show the effective configuration and where every value comes from
 
 Merges the defaults, the configuration files, the `PORTWRIGHT_*` environment
@@ -165,7 +165,7 @@ Options:
 
 ### `portwright config path`
 
-```text
+```help
 List the configuration files that are searched, in precedence order
 
 Marks which candidates exist, so a file that is ignored because it sits in the
@@ -223,7 +223,7 @@ Options:
 
 ### `portwright config validate`
 
-```text
+```help
 Check a configuration file for unknown keys and invalid values
 
 Without PATH every file in the search path is checked. Exits with a non-zero

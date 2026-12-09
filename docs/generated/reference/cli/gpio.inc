@@ -1,6 +1,6 @@
 ## `portwright gpio`
 
-```text
+```help
 Read and drive general-purpose I/O pins
 
 Usage: portwright gpio [OPTIONS] <COMMAND>
@@ -53,7 +53,7 @@ Options:
 
 ### `portwright gpio status`
 
-```text
+```help
 Every plug pin: mode, pull, the level it drives and the level it reads
 
 Usage: portwright gpio status [OPTIONS]
@@ -99,7 +99,7 @@ Example: pw gpio status
 
 ### `portwright gpio read`
 
-```text
+```help
 Read the input level of one or more pins
 
 Usage: portwright gpio read [OPTIONS] <PIN>...
@@ -159,7 +159,7 @@ Example: pw gpio read sbu1 sbu2
 
 ### `portwright gpio write`
 
-```text
+```help
 Drive a pin high or low
 
 A pin that is not an output yet becomes a push-pull output at that level; an
@@ -228,7 +228,7 @@ Examples:
 
 ### `portwright gpio toggle`
 
-```text
+```help
 Flip an output's level
 
 Usage: portwright gpio toggle [OPTIONS] <PIN>
@@ -284,7 +284,7 @@ Options:
 
 ### `portwright gpio mode`
 
-```text
+```help
 Set a pin's mode: input, output, open-drain, or off to let go of it
 
 Usage: portwright gpio mode [OPTIONS] <PIN> <MODE>
@@ -358,7 +358,7 @@ Examples:
 
 ### `portwright gpio watch`
 
-```text
+```help
 Print the input levels of pins whenever one changes, until Ctrl-C
 
 Samples the pins at the interval. Combine with `--format jsonl` to append the
