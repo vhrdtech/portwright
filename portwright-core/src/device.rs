@@ -84,16 +84,10 @@ impl DeviceEntry {
         }
     }
 
-    /// An in-process device (a mock scene) shown as a dongle on a bench: `serial`, USB path `3-2` and the API
-    /// version of this build, still reached under `path`.
+    /// An in-process device (a mock scene) shown as a dongle on a bench: `serial`, the USB path `usb_path` and the
+    /// API version of this build, still reached under `path`.
     #[cfg(feature = "mock")]
-    pub fn bench(path: &str, serial: &str, label: &str) -> Self {
-        Self::bench_on(path, serial, label, "3-2")
-    }
-
-    /// Like [DeviceEntry::bench], on the USB path `usb_path` (`3-1.2`): several dongles on one bench, behind a hub.
-    #[cfg(feature = "mock")]
-    pub fn bench_on(path: &str, serial: &str, label: &str, usb_path: &str) -> Self {
+    pub fn bench(path: &str, serial: &str, label: &str, usb_path: &str) -> Self {
         DeviceEntry {
             index: 0,
             serial: serial.to_owned(),

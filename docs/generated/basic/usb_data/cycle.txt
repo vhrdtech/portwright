@@ -1,0 +1,3 @@
+$ pw usb cycle --off 1s --wait 1209:0001
+data: connected
+1209:0001: listed again after 0.33 s

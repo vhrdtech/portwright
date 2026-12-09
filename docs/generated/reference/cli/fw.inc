@@ -1,6 +1,6 @@
 ## `portwright fw`
 
-```text
+```help
 Firmware version, and update over USB without a debug probe
 
 Usage: portwright fw [OPTIONS] <COMMAND>
@@ -13,7 +13,7 @@ Commands:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -50,7 +50,7 @@ Options:
 
 ### `portwright fw version`
 
-```text
+```help
 Show the running firmware: name, version, git commit, build profile and API
 version
 
@@ -58,7 +58,7 @@ Usage: portwright fw version [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -95,7 +95,7 @@ Options:
 
 ### `portwright fw update`
 
-```text
+```help
 Write a firmware ELF over USB and wait for it to start
 
 Reboots the dongle into the STM32 ROM bootloader, erases, writes and verifies
@@ -112,7 +112,7 @@ Arguments:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 

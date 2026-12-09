@@ -1,0 +1,23 @@
+<svg class="vz-svg" viewBox="0 0 680 260" width="680" height="260" role="img" aria-label="The board's current over the 2 s of the smoke test: a peak of 620 mA while it starts, then under 150 mA. A 1 A limit lets it pass; a 0.3 A limit cuts its power at the peak." xmlns="http://www.w3.org/2000/svg">
+  <title>The board's current against the two limits</title>
+  <desc>The current of the booting board over the 2 s that the smoke test records. It draws 620 mA for about 2 ms when the power comes on, about 30 mA in its bootloader, about 90 mA with bursts of 150 mA while its application starts, and about 42 mA after 1.1 s. The peak stays under a limit of 1 A, so the test passes. A limit of 0.3 A is below the peak, so Portwright cuts the power right at the start.</desc>
+  <!-- axes -->
+  <path d="M80.5 220.5 H640" class="thin"/>
+  <path d="M80.5 220.5 V40" class="thin"/>
+  <text x="80.5" y="238" text-anchor="middle" class="soft small">0</text>
+  <text x="360.5" y="238" text-anchor="middle" class="soft small">1 s</text>
+  <text x="640.5" y="238" text-anchor="middle" class="soft small">2 s</text>
+  <text x="72" y="224" text-anchor="end" class="soft small">0</text>
+  <text x="72" y="142.2" text-anchor="end" class="soft small">0.5 A</text>
+  <text x="72" y="60.4" text-anchor="end" class="soft small">1 A</text>
+  <text x="360.5" y="254" text-anchor="middle" class="soft small">time since the power came on</text>
+  <!-- limits -->
+  <path d="M80.5 56.4 H640" class="green dash"/>
+  <text x="636" y="49.4" text-anchor="end" class="green small">limit 1 A: the peak stays under it, the test passes</text>
+  <path d="M80.5 170.9 H640" class="accent-line dash"/>
+  <text x="636" y="163.9" text-anchor="end" class="accent small">limit 0.3 A: Portwright cuts the power at the peak</text>
+  <!-- the current -->
+  <path d="M80.0 220.0 H80.0 V118.6 H80.6 V214.9 H113.6 V205.6 H192.0 V195.5 H197.6 V205.6 H220.0 V195.5 H225.6 V205.6 H248.0 V195.5 H253.6 V205.6 H276.0 V195.5 H281.6 V205.6 H304.0 V195.5 H309.6 V205.6 H332.0 V195.5 H337.6 V205.6 H360.0 V195.5 H365.6 V205.6 H388.0 V213.1 H640.0" class="line"/>
+  <text x="92" y="122.6" class="small">620 mA for 2 ms while the board starts</text>
+  <text x="400" y="203.1" class="soft small">about 42 mA once it runs</text>
+</svg>

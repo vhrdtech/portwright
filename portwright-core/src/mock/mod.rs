@@ -21,7 +21,8 @@
 //! - `meter`: the reading, temperature and totals the test puts into the state; window 1 ms..=1 s.
 //! - `plug` / `header`: `vbus_mode` with the guard against the meter's `vbus_in` (above the mode's `max_voltage`
 //!   a write is `Refused` and changes nothing, CORE-6; a `max_voltage` above 21 V is `InvalidArgument`), `vbus_cycle`
-//!   (`WrongState` in `ForceOff`, `OverVoltage` above the limit), data, orientation, relay.
+//!   (`WrongState` in `ForceOff`, `OverVoltage` above the limit), data, `usb_cycle` (the same rules with
+//!   `with_vbus`; in a [scene::Scene] the device under test attaches anew), orientation, relay.
 //! - `sbu`: function, release, pull-ups (`InUse` while SWD holds SBU), `route_usb` (`Unsupported` on Main).
 //! - `inputs`, `hub`, `swd`: state, button action, recover, mode.
 //! - `debug`: a register model of the pins under the firmware's own rules (`portwright_board::pins`: refused pins,
@@ -63,6 +64,9 @@ pub use server::MockServer;
 const MAX_MESSAGE_LEN: usize = 1024;
 /// Biggest `PropertyUpdate` event, as the firmware's.
 const OBSERVE_BUF_LEN: usize = 256;
+
+/// USB path of a dongle on a bench with one dongle, as `pw device list` shows it.
+pub const BENCH_USB_PATH: &str = "3-2";
 
 /// Settings of `device.settings`, kept in RAM by the mock.
 #[derive(Clone, Debug)]
@@ -142,6 +146,8 @@ pub struct MockState {
     pub plug_vbus_mode: VbusMode,
     /// `plug.vbus_cycle` calls that switched VBUS.
     pub vbus_cycles: u32,
+    /// `plug.usb_cycle` calls that cut data (CLI-26).
+    pub usb_cycles: u32,
     pub plug_data: DataPath,
     pub orientation: Orientation,
     pub cc: CcState,
@@ -220,6 +226,7 @@ impl Default for MockState {
             plug_vbus: VbusState::Off,
             plug_vbus_mode: VbusMode::ForceOff,
             vbus_cycles: 0,
+            usb_cycles: 0,
             plug_data: DataPath::Connected,
             orientation: Orientation::Auto,
             cc: CcState {
@@ -598,6 +605,36 @@ fn check_window(window: Second) -> core::result::Result<(), CommonError<'static>
 
 type Job = Box<dyn FnOnce(&mut MockServer) + Send>;
 
+/// The running mocks by path, for the host side's view of USB devices ([wait_listed]). Weak: a dropped
+/// [MockDevice] still stops its thread.
+static RUNNING: std::sync::Mutex<
+    std::collections::BTreeMap<String, mpsc::WeakUnboundedSender<Job>>,
+> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// Waits in the scene of the mock at `path` until the host would list the USB device `(vid, pid)`, at most
+/// `timeout`, on the scene clock (CLI-26): `Some(None)` when it isn't listed by then, `None` when no mock runs at
+/// `path`.
+pub(crate) async fn wait_listed(
+    path: &str,
+    device: (u16, u16),
+    timeout: std::time::Duration,
+) -> Option<Option<std::time::Duration>> {
+    let jobs = RUNNING
+        .lock()
+        .expect("the registry is not poisoned")
+        .get(path)
+        .and_then(mpsc::WeakUnboundedSender::upgrade)?;
+    let timeout_us = u64::try_from(timeout.as_micros()).unwrap_or(u64::MAX);
+    let (done, result) = oneshot::channel();
+    let job: Job = Box::new(move |server| {
+        let listed = server.state.scene_wait_listed(device, timeout_us);
+        server.mark_all_changed();
+        _ = done.send(listed.map(std::time::Duration::from_micros));
+    });
+    jobs.send(job).ok()?;
+    result.await.ok()
+}
+
 /// A running mock dongle, stopped when dropped. Each needs its own `path` (one per test).
 pub struct MockDevice {
     path: String,
@@ -635,6 +672,10 @@ impl MockDevice {
         image_facts: wire_weaver::ww_version::ImageFacts,
     ) -> MockDevice {
         let (jobs, mut job_rx) = mpsc::unbounded_channel::<Job>();
+        RUNNING
+            .lock()
+            .expect("the registry is not poisoned")
+            .insert(path.to_owned(), jobs.downgrade());
         let drop_requests = Arc::new(AtomicBool::new(false));
         // registered before the thread runs, so a connect right after start finds it
         let (tx, rx) = in_process::device(path, MAX_MESSAGE_LEN);
@@ -712,11 +753,16 @@ impl MockDevice {
         DeviceEntry::in_process(&self.path)
     }
 
-    /// The entry as `pw device list` shows a dongle on a bench: its serial, a USB path and the API version, still
-    /// reaching this mock.
+    /// The entry as `pw device list` shows a dongle on a bench: its serial, the USB path [BENCH_USB_PATH] and the
+    /// API version, still reaching this mock.
     pub async fn bench_entry(&self) -> DeviceEntry {
+        self.bench_entry_at(BENCH_USB_PATH).await
+    }
+
+    /// The same entry at the USB path `usb_path`, for a bench with several dongles.
+    pub async fn bench_entry_at(&self, usb_path: &str) -> DeviceEntry {
         let state = self.state().await;
-        DeviceEntry::bench(&self.path, &state.serial, &state.label)
+        DeviceEntry::bench(&self.path, &state.serial, &state.label, usb_path)
     }
 
     /// Moves the scene clock on by `by` (nothing without a scene), as if the bench sat that long.

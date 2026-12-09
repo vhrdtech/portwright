@@ -1,6 +1,6 @@
 ## `portwright uart`
 
-```text
+```help
 Serial ports: set the header UART's baud rate and framing
 
 Usage: portwright uart [OPTIONS] <COMMAND>
@@ -12,7 +12,7 @@ Commands:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -49,7 +49,7 @@ Options:
 
 ### `portwright uart configure`
 
-```text
+```help
 Set the line (baud rate, framing) until the dongle resets, print what was set
 
 The header UART runs at 4 Bd ..= 8 Mbaud; above 4 Mbaud only 64 MHz / k is
@@ -69,7 +69,7 @@ Arguments:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 

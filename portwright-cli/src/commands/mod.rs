@@ -1,3 +1,4 @@
+pub mod adc;
 pub mod completions;
 pub mod config;
 pub mod debug;
@@ -33,6 +34,7 @@ pub fn dispatch(ctx: &Context, command: Command) -> anyhow::Result<ExitCode> {
         Command::Power(cmd) => power::run(ctx, cmd),
         Command::Header(cmd) => header::run(ctx, cmd),
         Command::Gpio(cmd) => gpio::run(ctx, cmd),
+        Command::Adc(cmd) => adc::run(ctx, cmd),
         Command::Swd(cmd) => swd::run(ctx, cmd),
         Command::Led(cmd) => led::run(ctx, cmd),
         Command::Uart(cmd) => uart::run(ctx, cmd),

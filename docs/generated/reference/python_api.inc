@@ -143,6 +143,7 @@ USB data (D+/D-) to the DUT through switch U701, as `pw usb` drives it; VBUS is 
 - `connected: bool` (attribute): USB data reaches the DUT.
 - `connect() -> bool` (method): Connects USB data; answers `connected` as read back.
 - `disconnect() -> bool` (method): Cuts USB data without touching VBUS; answers `connected` as read back.
+- `cycle(off: float=0.5, with_power: bool=False, wait_for: str | None=None, timeout: float=5.0) -> float | None` (method): Cuts USB data for `off` s and connects it again, an unplug without touching the cable (CLI-26); `with_power` turns plug VBUS off for the same time too. With `wait_for` (`"1209:0001"`) it then waits up to `timeout` s until the OS lists that device again and answers the seconds it took, raising `Timeout` when it doesn't; without, it answers `None` once data is back.
 
 ### `Header`
 

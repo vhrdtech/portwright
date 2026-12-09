@@ -1,7 +1,7 @@
-$ pw each '*' -- gpio read PA1
-rack-1  exit 2  error: invalid value 'PA1' for '<PIN>...' (+2 lines)
-rack-2  exit 2  error: invalid value 'PA1' for '<PIN>...' (+2 lines)
-sensor  exit 2  error: invalid value 'PA1' for '<PIN>...' (+2 lines)
+$ pw each '*' -- power frobnicate
+rack-1  exit 2  error: unrecognized subcommand 'frobnicate' (+3 lines)
+rack-2  exit 2  error: unrecognized subcommand 'frobnicate' (+3 lines)
+sensor  exit 2  error: unrecognized subcommand 'frobnicate' (+3 lines)
 portwright: 3 of 3 failed
 [exit 1]
 $ pw each 'spare-*' -- power status

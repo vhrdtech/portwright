@@ -1,0 +1,6 @@
+$ pw --device 1 power meter
+4.961 V   1396.1 mA   6926.2 mW
+$ pw --device board power meter
+5.080 V   0.0 mA   0.0 mW
+$ pw --device 0035 power meter
+4.961 V   1400.0 mA   6945.2 mW

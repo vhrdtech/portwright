@@ -418,8 +418,6 @@ async fn io_levels_unimplemented() {
     assert_eq!(dongle.gpio(Side::Plug).name().await.unwrap(), "plug");
     unimplemented(dongle.gpio(Side::Header).name().await);
     unimplemented(dongle.gpio(Side::Header).input_level(0).await);
-    unimplemented(dongle.adc().read(0).await);
-    unimplemented(dongle.adc().capabilities().await);
     let e = dongle.i2c(Side::Plug).scan().await.unwrap_err();
     assert!(e.to_string().contains("not implemented"), "{e}");
 }
@@ -920,4 +918,123 @@ async fn scene_i2c_sensor() {
     // a bare mock answers like the firmware without I2C
     let (_bare, bare) = start("core/scene_bare_i2c").await;
     unimplemented(bare.i2c(Side::Plug).scan().await);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn usb_cycle_cuts_data_and_vbus_on_request() {
+    use portwright_core::usb::{UsbWait, VidPid};
+    let (mock, dongle) = start("core/usb_cycle").await;
+    dongle.plug().set_data(DataPath::Cut).await.unwrap();
+    let cycle = dongle
+        .usb_cycle(Duration::from_millis(300), false, None)
+        .await
+        .unwrap();
+    assert_eq!((cycle.vbus, cycle.wait), (VbusState::Off, None));
+    assert_eq!(dongle.plug().data().await.unwrap(), DataPath::Connected);
+
+    // with VBUS it needs a mode to come back to
+    let e = dongle
+        .usb_cycle(Duration::from_millis(300), true, None)
+        .await
+        .unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::WrongState);
+    dongle
+        .plug()
+        .set_vbus_mode(VbusMode::ForceOn {
+            max_voltage: mv(5_500),
+        })
+        .await
+        .unwrap();
+    // no scene: nothing on the receptacle enumerates, so the wait runs out
+    let wait = UsbWait {
+        device: VidPid {
+            vid: 0x1209,
+            pid: 0x0001,
+        },
+        timeout: Duration::from_secs(5),
+    };
+    let cycle = dongle
+        .usb_cycle(Duration::from_millis(300), true, Some(wait))
+        .await
+        .unwrap();
+    assert_eq!(cycle.vbus, VbusState::On);
+    assert_eq!(cycle.wait.and_then(|w| w.listed_after), None);
+    let state = mock.state().await;
+    assert_eq!(
+        (state.usb_cycles, state.vbus_cycles, state.sbu_function),
+        (2, 1, SbuFunction::Off)
+    );
+
+    let e = dongle
+        .usb_cycle(Duration::from_secs(61), false, None)
+        .await
+        .unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::InvalidArgument);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn usb_cycle_waits_for_the_board_in_a_scene() {
+    use portwright_core::mock::scene::{BOARD_USB, Scene};
+    use portwright_core::usb::{UsbWait, VidPid};
+    let mock = MockDevice::start_scene("core/usb_cycle_scene", Scene::BootingBoard);
+    let dongle = mock.open().await.unwrap();
+    dongle
+        .plug()
+        .set_vbus_mode(VbusMode::ForceOn {
+            max_voltage: mv(5_500),
+        })
+        .await
+        .unwrap();
+    let board = VidPid {
+        vid: BOARD_USB.0,
+        pid: BOARD_USB.1,
+    };
+    let wait = |timeout| {
+        Some(UsbWait {
+            device: board,
+            timeout,
+        })
+    };
+    let listed = |c: portwright_core::usb::UsbCycle| c.wait.and_then(|w| w.listed_after);
+    // the board booted and runs
+    mock.advance(Duration::from_secs(2)).await;
+    // data only: the board keeps running, the host enumerates it again
+    let data = dongle
+        .usb_cycle(Duration::from_secs(1), false, wait(Duration::from_secs(5)))
+        .await
+        .unwrap();
+    let data = listed(data).expect("listed again");
+    assert!(
+        (Duration::from_millis(310)..=Duration::from_millis(400)).contains(&data),
+        "{data:?}"
+    );
+    // with VBUS the board boots first
+    let power = dongle
+        .usb_cycle(Duration::from_secs(1), true, wait(Duration::from_secs(5)))
+        .await
+        .unwrap();
+    let power = listed(power).expect("listed again");
+    assert!(power > data, "{power:?} after a boot vs {data:?}");
+    // too short a timeout, or another device: not listed
+    let short = dongle
+        .usb_cycle(
+            Duration::from_secs(1),
+            false,
+            wait(Duration::from_millis(100)),
+        )
+        .await
+        .unwrap();
+    assert_eq!(listed(short), None);
+    let other = UsbWait {
+        device: VidPid {
+            vid: 0x0bda,
+            pid: 0x9210,
+        },
+        timeout: Duration::from_secs(1),
+    };
+    let other = dongle
+        .usb_cycle(Duration::from_secs(1), false, Some(other))
+        .await
+        .unwrap();
+    assert_eq!(listed(other), None);
 }

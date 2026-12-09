@@ -9,14 +9,42 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Added
 
 - `pw each PATTERN -- COMMAND` runs a command on every dongle whose label matches; `pw device list --tree` shows hub and port (CLI-36).
-- `portwright_bench`: `Bench::fleet` runs several mock dongles on one hub; the Several dongles page has its transcripts (CLI-36).
+- Several dongles page: running one command on a group, with transcripts from a three-dongle mock bench (CLI-36).
+
+## [0.26.0] - 2026-12-09
+
+### Added
+
+- API 0.8.2 (wire w2.1): `plug.usb_cycle` cuts plug data, optionally VBUS, for a time; old CLIs still work (API-67).
+- Firmware runs `plug.usb_cycle`; release build FLASH 242.64 to 244.65 KiB, RAM 59.60 to 59.63 KiB (API-67).
+- portwright-core `Dongle::usb_cycle` waits until the OS lists a VID:PID again; mock scenes enumerate the board (CLI-26).
+- `pw usb cycle --off --with-power --wait VID:PID --timeout`: an unplug without touching the cable, exit 5 on timeout (CLI-26).
+- Python `pw.usb.cycle(off, with_power, wait_for, timeout)` answers the re-enumeration time, raises `Timeout` (CLI-26).
+- Book page "Disconnecting USB data" with generated transcripts from the booting-board scene (CLI-26).
+
+### Changed
+
+- Exit code 5 also means a wait ran out, as in `pw usb cycle --wait` (CLI-26).
+
+## [0.25.0] - 2026-12-09
+
+### Added
+
+- `pw adc read [CHANNEL...]` and `pw adc list`: named analog channels with unit and raw code; the mock serves them in every scene; not run on a board (CLI-22).
 - Book transcripts come from tests against mock scenes; `just book-outputs` rewrites them, a stale one fails `just test` (PKG-11).
 - Mock scenes trip plug VBUS like the firmware when the device goes over an `Auto` limit (CORE-19).
 - Book Introduction: first page, board tour, first hour with a phone, limits and safety, how to read the book (PKG-1).
 - The Reference has a page per `pw` command with every option, generated from the clap tree by a test (PKG-12).
+- Book kit 0.7.0: shell blocks are `console` fences with prompts, CLI help is highlighted, search highlight clears with Esc (PKG-1).
 - Every page of Basic, Advanced, the Nomicon, the glossary and the labs carries a lucide icon.
 - Reference pages: Python API (generated from the package), exit codes (generated), LED and button, pinout and specifications, installation (PKG-13).
 - Every reference page has an icon (PKG-13).
+- Book Basic pages on scripting and upkeep: output formats and exit codes, a shell smoke test, Python first steps, firmware update, several dongles (PKG-1).
+- Book transcripts of shell scripts and of several dongles on one bench; a Python example and its test on the mock (PKG-11).
+
+### Fixed
+
+- `--device`, `device select` and `config generate` help name labels as a selector, as CORE-1 accepts them.
 
 ### Removed
 

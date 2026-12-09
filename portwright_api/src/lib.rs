@@ -24,6 +24,9 @@
 //! 0.8.0, wire line `w2.0`: common errors leave the error enums (WireWeaver STD-16). `PowerError` and `DebugError`
 //! keep their own variants, `SbuError` is gone; items that fail only with common errors have no error type. The
 //! stdlib traits moved to new wire lines too, so firmware and host move to 0.8 together.
+//!
+//! 0.8.2 adds `plug.usb_cycle` (CLI-26): data cut for an off time, plug VBUS too on request. Wire `w2.1`: older hosts
+//! and devices keep connecting; a host refuses `usb_cycle` on a `w2.0` device (`OlderProtocol`).
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -242,7 +245,7 @@ pub trait Plug {
     /// DUT. Answered when VBUS is back on. `WrongState` in `ForceOff`.
     #[errors(CommonError(Refused, InvalidArgument, WrongState), OverVoltage)]
     fn vbus_cycle(off: Second, release_sbu: bool) -> Result<VbusState, PowerError>;
-    /// USB data to the DUT (U701, DATA_CUT PA9).
+    /// USB data to the DUT (U701, DATA_CUT PA9). A write ends the data part of a running `usb_cycle`.
     #[errors(CommonError(Refused))]
     property!(rw+observe data: DataPath);
     /// Cable orientation for everything on SBU (SWD, UART, I2C, GPIO). Takes effect on the next connect or
@@ -254,6 +257,13 @@ pub trait Plug {
     /// USB Power Delivery on the plug CC (UCPD2): Portwright as the source towards the DUT, with every message logged
     /// (API-30).
     ww_impl!(pd: PlugPd);
+    /// An unplug without touching the cable (CLI-26): data cut for `off`, then connected. With `with_vbus` SBU goes
+    /// to Hi-Z and plug VBUS goes off for the same time, then back to `vbus_mode` before data connects. Answered when
+    /// data is connected again, with the plug VBUS state then. `Refused` while a cycle runs, `WrongState` with
+    /// `with_vbus` in `ForceOff`.
+    #[errors(CommonError(Refused, InvalidArgument, WrongState), OverVoltage)]
+    #[since = "w2.1"]
+    fn usb_cycle(off: Second, with_vbus: bool) -> Result<VbusState, PowerError>;
 }
 
 /// USB PD on the plug CC lines (UCPD2), Portwright as the source (API-30). The source offers one PDO, vSafe5V from the

@@ -102,6 +102,7 @@ nav = [
                 "reference/cli/power.md",
                 "reference/cli/pd.md",
                 "reference/cli/header.md",
+                "reference/cli/adc.md",
                 "reference/cli/gpio.md",
                 "reference/cli/swd.md",
                 "reference/cli/led.md",
@@ -133,8 +134,8 @@ nav = [
 # terms and code links; vz-code.css: the code colours; vz-figures.css: the classes figures are drawn with;
 # vz-review.css and vz-review.js: the read badge and review marks. The vz files and the footer's age script are
 # written by `vz prep` (`just build-docs`) and are not in git.
-extra_css = ["stylesheets/vhrd.css", "stylesheets/vz-refs.css", "stylesheets/vz-code.css", "stylesheets/vz-figures.css", "stylesheets/vz-review.css"]
-extra_javascript = ["javascripts/vz-refs.js", "javascripts/vz-stamp-age.js", "javascripts/vz-review.js"]
+extra_css = ["stylesheets/vhrd.css", "stylesheets/vz-refs.css", "stylesheets/vz-code.css", "stylesheets/vz-figures.css", "stylesheets/vz-review.css", "stylesheets/vz-search-clear.css"]
+extra_javascript = ["javascripts/vz-refs.js", "javascripts/vz-stamp-age.js", "javascripts/vz-review.js", "javascripts/vz-search-clear.js"]
 
 [project.theme]
 # overrides/main.html: the reading level badge above a page's title, from its `level:` front matter;
@@ -228,6 +229,7 @@ pymdownx.highlight = {
   pygments_lang_class = true,
   extend_pygments_lang = [
     { name = "console", lang = "vz-console" },
+    { name = "help", lang = "vz-help" },
     { name = "rust", lang = "vz-rust" },
   ],
 }

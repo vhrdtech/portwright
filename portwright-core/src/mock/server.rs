@@ -805,6 +805,57 @@ impl MockServer {
         Ready(Ok(VbusState::On))
     }
 
+    async fn plug_usb_cycle(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+        off: ww_si::Second,
+        with_vbus: bool,
+    ) -> RpcResult<
+        Result<portwright_api::VbusState, wire_weaver::Error<'_, portwright_api::PowerError>>,
+    > {
+        let Ok(off_ms) = portwright_board::power::cycle_off_ms(&off) else {
+            return Ready(Err(wire_weaver::Error::Common(
+                CommonError::InvalidArgument {
+                    arg: ww_si::Index::new(0),
+                    reason: MaxLen::new_unchecked("off: 0..=60 s"),
+                },
+            )));
+        };
+        if with_vbus {
+            if matches!(self.state.plug_vbus_mode, VbusMode::ForceOff) {
+                return Ready(Err(wire_weaver::Error::Common(CommonError::WrongState {
+                    reason: MaxLen::new_unchecked("vbus_mode is ForceOff"),
+                })));
+            }
+            let max = max_voltage(&self.state.plug_vbus_mode);
+            if self.state.reading.vbus_in.to_f64() > max {
+                return Ready(Err(PowerError::OverVoltage {
+                    measured: self.state.reading.vbus_in,
+                }
+                .into()));
+            }
+            self.state.sbu_function = SbuFunction::Off;
+            self.mark_changed_sbu_function();
+            self.state.vbus_cycles += 1;
+            self.state.plug_vbus = VbusState::Off;
+            self.mark_changed_plug_vbus();
+            self.mark_changed_meter_reading();
+        }
+        // the off time passes on the scene clock: a scene's device under test sees data, and VBUS, go
+        self.state.usb_cycles += 1;
+        self.state.plug_data = portwright_api::DataPath::Cut;
+        self.state.scene_advance(u64::from(off_ms) * 1_000);
+        if with_vbus {
+            self.state.plug_vbus = VbusState::On;
+            self.state.scene_power_cycled();
+        }
+        self.state.plug_data = portwright_api::DataPath::Connected;
+        self.state.scene_data_cycled();
+        self.state.scene_shown();
+        self.mark_changed_plug_data();
+        Ready(Ok(self.state.plug_vbus))
+    }
+
     async fn set_plug_data(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
@@ -1750,16 +1801,42 @@ impl MockServer {
     async fn adc_read(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _channel: ww_si::Index<ww_si::units::Channel, u8>,
+        channel: ww_si::Index<ww_si::units::Channel, u8>,
     ) -> RpcResult<Result<ww_adc::Reading, wire_weaver::Error<'_, ww_adc::AdcError>>> {
-        Unimplemented.into()
+        let Some(&(name, _)) = ADC_CHANNELS.get(channel.get() as usize) else {
+            return Ready(Err(ww_adc::AdcError::NoSuchChannel.into()));
+        };
+        // as the firmware: the SBU pins belong to a function until the SBU level (API-14) says who owns them
+        if name.starts_with("sbu") {
+            return Ready(Err(wire_weaver::Error::Common(CommonError::Busy)));
+        }
+        let s = &self.state;
+        let (milli, max): (i32, i32) = match name {
+            "vbus_in" => ((s.reading.vbus_in.to_f64() * 1e3).round() as i32, 25_800),
+            "current" => ((s.reading.current.to_f64() * 1e3).round() as i32, 7_200),
+            "vdda" => (3_300, 3_600),
+            "temperature" => (s.temperature.coord.value + 273_150, 398_150),
+            // PA7 with its pull-up: low while the button is held
+            "button" => (if s.button.pressed { 0 } else { 3_300 }, 3_600),
+            // header pins nothing drives: floating low
+            _ => (0, 3_600),
+        };
+        let raw = (i64::from(milli.max(0)) * 4095 / i64::from(max)).clamp(0, 4095) as u32;
+        let now_us = s.scene.as_ref().map_or(0, |scene| scene.now_us);
+        Ready(Ok(ww_adc::Reading {
+            value: ww_adc::NumericValue::I32(milli),
+            raw,
+            t: Second::milli((now_us / 1_000) as i32),
+        }))
     }
 
     async fn adc_capabilities(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> RpcResult<ww_adc::AdcCapabilities<'_>> {
-        Unimplemented.into()
+        Ready(ww_adc::AdcCapabilities {
+            channels: MaxLen::new_unchecked(RefVec::Slice { slice: &ADC_INFO }),
+        })
     }
 
     // ---- portwright_api::Bringup at debug ----
@@ -2165,3 +2242,68 @@ impl MockServer {
         )
     }
 }
+
+/// The channels of the firmware's `adc` (`fw/portwright/src/ww/adc.rs`, API-12), in its order.
+const ADC_CHANNELS: [(&str, AdcUnit); 10] = [
+    ("vbus_in", AdcUnit::Volt),
+    ("current", AdcUnit::Ampere),
+    ("vdda", AdcUnit::Volt),
+    ("temperature", AdcUnit::Kelvin),
+    ("button", AdcUnit::Volt),
+    ("io9", AdcUnit::Volt),
+    ("io7", AdcUnit::Volt),
+    ("io10", AdcUnit::Volt),
+    ("sbu1", AdcUnit::Volt),
+    ("sbu2", AdcUnit::Volt),
+];
+
+#[derive(Clone, Copy)]
+enum AdcUnit {
+    Volt,
+    Ampere,
+    Kelvin,
+}
+
+const fn adc_channel_info(index: usize) -> ww_adc::ChannelInfo<'static> {
+    let (name, unit) = ADC_CHANNELS[index];
+    use ww_si::{SIExpr, units};
+    let (expr, min, max) = match unit {
+        AdcUnit::Volt if index == 0 => {
+            (SIExpr::named(<units::Volt as ww_si::Unit>::EXPR), 0, 25_800)
+        }
+        AdcUnit::Volt => (SIExpr::named(<units::Volt as ww_si::Unit>::EXPR), 0, 3_600),
+        AdcUnit::Ampere => (
+            SIExpr::named(<units::Ampere as ww_si::Unit>::EXPR),
+            -7_200,
+            7_200,
+        ),
+        AdcUnit::Kelvin => (
+            SIExpr::named(<units::Kelvin as ww_si::Unit>::EXPR),
+            233_150,
+            398_150,
+        ),
+    };
+    ww_adc::ChannelInfo {
+        name: MaxLen::new_unchecked(name),
+        unit: expr,
+        prefix: ww_si::Prefix::Milli,
+        min: ww_adc::NumericValue::I32(min),
+        max: ww_adc::NumericValue::I32(max),
+        bits: ww_si::Fixed::new(12),
+        calibrated: false,
+        raw_to_value: None,
+    }
+}
+
+static ADC_INFO: [ww_adc::ChannelInfo<'static>; 10] = [
+    adc_channel_info(0),
+    adc_channel_info(1),
+    adc_channel_info(2),
+    adc_channel_info(3),
+    adc_channel_info(4),
+    adc_channel_info(5),
+    adc_channel_info(6),
+    adc_channel_info(7),
+    adc_channel_info(8),
+    adc_channel_info(9),
+];

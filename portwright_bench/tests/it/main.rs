@@ -1,8 +1,9 @@
 //! Each bench scene driven through `pw`, as the book's transcripts are: the output is the same on every run.
 
 mod book;
+mod book_scripting;
 
-use portwright_bench::{Bench, Scene, Unit};
+use portwright_bench::{Bench, Scene, Slot};
 use portwright_cli::exit::ExitCode;
 
 /// The transcript of `lines` on a fresh bench with `scene`, checked to come out the same on a second bench.
@@ -81,18 +82,18 @@ fn unknown_command_fails_like_the_binary() {
 }
 
 fn rack() -> Bench {
-    Bench::fleet(&[
-        Unit {
+    Bench::with_dongles(&[
+        Slot {
             scene: Scene::Phone,
             label: "rack-1",
             usb_path: "3-1.1",
         },
-        Unit {
+        Slot {
             scene: Scene::BootingBoard,
             label: "rack-2",
             usb_path: "3-1.2",
         },
-        Unit {
+        Slot {
             scene: Scene::I2cSensor,
             label: "sensor",
             usb_path: "3-1.4",

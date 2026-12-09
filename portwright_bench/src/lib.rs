@@ -1,38 +1,33 @@
-//! Test harness: runs `pw` command lines in-process against one mock bench scene (CORE-17, CLI-57).
+//! Test harness: runs `pw` command lines in-process against mock bench scenes (CORE-17, CLI-57).
 //!
-//! A [Bench] holds one mock dongle with a [Scene] on its receptacle. [Bench::run] runs one command line through the
-//! CLI's own entry, [portwright_cli::run], on an isolated host: stdout and stderr in buffers, no config files or
-//! environment, only this mock as a device. State carries from line to line, as on a real bench.
+//! A [Bench] holds one mock dongle with a [Scene] on its receptacle, or several ([Bench::with_dongles]). [Bench::run]
+//! runs one command line through the CLI's own entry, [portwright_cli::run], on an isolated host: stdout and stderr
+//! in buffers, no config files or environment, only these mocks as devices. State carries from line to line, as on
+//! a real bench. [Bench::script] runs a shell script whose `pw` lines reach the same bench ([script]).
 //!
 //! Every line starts at a fixed scene time, [Bench::pause] after the last reading or log line the host got (or
 //! after the previous line's start when it got none). The mock's clock runs on while a host still observes after
 //! its last reading, for as long as the host takes to stop; starting from the last output instead of from where the
 //! clock stopped keeps that host timing out of the next line. Transcripts are the same on every run and PC.
 
+#[cfg(unix)]
+pub mod script;
+
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use portwright_cli::exit::ExitCode;
 use portwright_cli::host::Host;
-use portwright_core::DeviceEntry;
-use portwright_core::mock::MockDevice;
 pub use portwright_core::mock::scene::Scene;
+use portwright_core::mock::{BENCH_USB_PATH, MockDevice};
 
 /// Scene time between the end of one command line and the start of the next: about how long a person takes to
 /// read the output and type the next command.
 pub const PAUSE_DEFAULT: Duration = Duration::from_secs(2);
 
-/// One dongle of a [Bench::fleet]: its scene, label and the USB path it sits on.
-#[derive(Clone, Copy, Debug)]
-pub struct Unit {
-    pub scene: Scene,
-    pub label: &'static str,
-    /// `3-1.2`: bus 3, behind the hub on port 1, port 2.
-    pub usb_path: &'static str,
-}
-
-/// One mock dongle with a scene, or several on a hub, and the host `pw` runs on.
+/// One mock dongle with a scene, or several, and the host `pw` runs on.
 pub struct Bench {
+    /// In USB path order, as `pw device list` numbers them.
     mocks: Vec<MockDevice>,
     runtime: tokio::runtime::Runtime,
     host: Host,
@@ -57,46 +52,49 @@ impl Bench {
     ///
     /// When the thread cannot get a tokio runtime.
     pub fn new(scene: Scene) -> Self {
-        let runtime = new_runtime();
-        let mock = start(scene);
-        let entry = runtime.block_on(mock.bench_entry());
-        Bench {
-            mocks: vec![mock],
-            runtime,
-            host: Host::isolated(vec![entry]),
-            pause: PAUSE_DEFAULT,
-        }
+        Self::with_dongles(&[Slot {
+            scene,
+            label: "",
+            usb_path: BENCH_USB_PATH,
+        }])
     }
 
-    /// A bench with several dongles, each with its own scene, label, a serial of its own and USB path, as behind a
-    /// hub: `pw device list` shows them in the order of their USB paths.
+    /// A bench with one dongle per slot, each on a mock of its own. The first dongle has the serial number of a
+    /// bench with one dongle; each further one has a serial number of its own.
     ///
     /// # Panics
     ///
-    /// When the thread cannot get a tokio runtime.
-    pub fn fleet(units: &[Unit]) -> Self {
-        let runtime = new_runtime();
-        let mut mocks = Vec::new();
-        let mut entries = Vec::new();
-        for (i, unit) in units.iter().enumerate() {
-            let mock = start(unit.scene);
-            let (label, serial) = (unit.label.to_owned(), format!("0A1B2C3D{:04X}", i + 1));
-            runtime.block_on(mock.with(move |s| {
-                s.label = label;
-                s.serial = serial;
-            }));
-            let state = runtime.block_on(mock.state());
-            entries.push(DeviceEntry::bench_on(
-                &mock.entry().path,
-                &state.serial,
-                &state.label,
-                unit.usb_path,
-            ));
+    /// When `slots` is empty, two slots share a USB path, or the thread cannot get a tokio runtime.
+    pub fn with_dongles(slots: &[Slot]) -> Self {
+        assert!(!slots.is_empty(), "a bench has at least one dongle");
+        // the in-process registry is per process: every mock needs its own path
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a thread can build a tokio runtime");
+        let mut slots: Vec<(usize, &Slot)> = slots.iter().enumerate().collect();
+        slots.sort_by_key(|(_, slot)| slot.usb_path);
+        let mut mocks = Vec::with_capacity(slots.len());
+        let mut entries = Vec::with_capacity(slots.len());
+        for (index, (nth, slot)) in slots.iter().enumerate() {
+            assert!(
+                entries
+                    .iter()
+                    .all(|e: &portwright_core::DeviceEntry| e.path != slot.usb_path),
+                "two dongles at USB path {}",
+                slot.usb_path
+            );
+            let path = format!(
+                "bench/{}/{}",
+                slot.scene,
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            );
+            let mock = MockDevice::start_with(&path, slot.state(*nth));
+            let mut entry = runtime.block_on(mock.bench_entry_at(slot.usb_path));
+            entry.index = index;
             mocks.push(mock);
-        }
-        entries.sort_by(|a, b| a.path.cmp(&b.path));
-        for (i, e) in entries.iter_mut().enumerate() {
-            e.index = i;
+            entries.push(entry);
         }
         Bench {
             mocks,
@@ -126,21 +124,32 @@ impl Bench {
     /// when the mock's clock ran on past the last output longer than the pause.
     pub fn run(&self, line: &str) -> Run {
         let args = shlex::split(line).unwrap_or_else(|| panic!("`{line}` splits as a shell line"));
+        self.run_args(args)
+    }
+
+    /// Runs `pw` with `args`, the first of them `pw`, then waits [Bench::pause] of scene time.
+    ///
+    /// # Panics
+    ///
+    /// As [Bench::run].
+    pub fn run_args(&self, args: Vec<String>) -> Run {
         assert_eq!(
             args.first().map(String::as_str),
             Some("pw"),
-            "`{line}` starts with pw"
+            "`{args:?}` starts with pw"
         );
-        let starts: Vec<u64> = (0..self.mocks.len()).map(|i| self.clock(i).0).collect();
+        let starts_us = self
+            .clocks()
+            .into_iter()
+            .map(|(now_us, _)| now_us)
+            .collect::<Vec<_>>();
         let code = portwright_cli::run(args, &self.host);
         let run = Run {
             stdout: String::from_utf8(self.host.stdout.take()).expect("pw prints UTF-8 on stdout"),
             stderr: String::from_utf8(self.host.stderr.take()).expect("pw prints UTF-8 on stderr"),
             code,
         };
-        for (i, start_us) in starts.into_iter().enumerate() {
-            self.rest_after(i, start_us);
-        }
+        self.rest_after(&starts_us);
         run
     }
 
@@ -162,51 +171,71 @@ impl Bench {
         out
     }
 
-    /// Moves the scene on by `by`, as if the bench sat that long with nothing typed.
+    /// Moves the scene of every dongle on by `by`, as if the bench sat that long with nothing typed.
     pub fn wait(&self, by: Duration) {
         for mock in &self.mocks {
             self.runtime.block_on(mock.advance(by));
         }
     }
 
-    /// The first mock, for what `pw` cannot reach.
+    /// The mock of the first dongle in `pw device list`, for what `pw` cannot reach.
     pub fn mock(&self) -> &MockDevice {
         &self.mocks[0]
     }
 
-    /// The scene clock and its last output, in µs.
-    fn clock(&self, mock: usize) -> (u64, u64) {
-        self.runtime
-            .block_on(self.mocks[mock].scene_clock())
-            .expect("a bench's mock always has a scene")
+    /// The scene clock of each dongle and its last output, in µs.
+    fn clocks(&self) -> Vec<(u64, u64)> {
+        self.mocks
+            .iter()
+            .map(|mock| {
+                self.runtime
+                    .block_on(mock.scene_clock())
+                    .expect("a bench's mock always has a scene")
+            })
+            .collect()
     }
 
-    /// Sets the scene clock to the pause after the last output since `start_us`.
-    fn rest_after(&self, mock: usize, start_us: u64) {
-        let (now_us, shown_us) = self.clock(mock);
+    /// Sets each scene clock to the pause after its last output since its start in `starts_us`.
+    fn rest_after(&self, starts_us: &[u64]) {
         let pause_us = u64::try_from(self.pause.as_micros()).expect("a pause under 584,000 years");
-        let target_us = start_us.max(shown_us) + pause_us;
-        assert!(
-            now_us <= target_us,
-            "the mock's clock ran {} ms past the last output, longer than the {:?} pause: raise it with with_pause",
-            (now_us - start_us.max(shown_us)) / 1_000,
-            self.pause
-        );
-        self.runtime
-            .block_on(self.mocks[mock].advance(Duration::from_micros(target_us - now_us)));
+        for ((mock, (now_us, shown_us)), start_us) in
+            self.mocks.iter().zip(self.clocks()).zip(starts_us)
+        {
+            let from_us = (*start_us).max(shown_us);
+            assert!(
+                now_us <= from_us + pause_us,
+                "the mock's clock ran {} ms past the last output, longer than the {:?} pause: raise it with with_pause",
+                (now_us - from_us) / 1_000,
+                self.pause
+            );
+            self.runtime
+                .block_on(mock.advance(Duration::from_micros(from_us + pause_us - now_us)));
+        }
     }
 }
 
-fn new_runtime() -> tokio::runtime::Runtime {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("a thread can build a tokio runtime")
+/// One dongle of a bench with several ([Bench::with_dongles]).
+#[derive(Clone, Copy, Debug)]
+pub struct Slot {
+    /// What is on its receptacle.
+    pub scene: Scene,
+    /// The label it started with, as `pw device list` shows it; empty for none.
+    pub label: &'static str,
+    /// Its USB path, such as `3-2`.
+    pub usb_path: &'static str,
 }
 
-/// A mock with `scene` on a path of its own: the in-process registry is per process.
-fn start(scene: Scene) -> MockDevice {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let path = format!("bench/{scene}/{}", NEXT.fetch_add(1, Ordering::Relaxed));
-    MockDevice::start_scene(&path, scene)
+impl Slot {
+    /// The mock state of the slot given `nth` in [Bench::with_dongles]: the scene's, with a chip UID of its own
+    /// from the second slot on, and the slot's label.
+    fn state(&self, nth: usize) -> portwright_core::mock::MockState {
+        let mut state = self.scene.state();
+        // the wafer coordinates of the UID differ from chip to chip
+        let step = u8::try_from(nth).expect("fewer than 256 dongles on a bench");
+        state.uid[1] = state.uid[1].wrapping_add(step.wrapping_mul(7));
+        state.uid[3] = state.uid[3].wrapping_sub(step.wrapping_mul(3));
+        state.serial = state.uid.iter().map(|b| format!("{b:02X}")).collect();
+        self.label.clone_into(&mut state.label);
+        state
+    }
 }

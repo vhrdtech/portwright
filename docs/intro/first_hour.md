@@ -21,22 +21,22 @@ Until packages are published, you build the tool from source with Rust:
 1. Install Rust with [rustup](https://rustup.rs/).
 2. Clone the repository and install the tool:
 
-    ```sh
-    git clone https://github.com/vhrdtech/portwright
-    cd portwright
-    cargo install --locked --path portwright-cli
+    ```console
+    $ git clone https://github.com/vhrdtech/portwright
+    $ cd portwright
+    $ cargo install --locked --path portwright-cli
     ```
 
 3. Give it its short name, next to the installed binary:
 
-    ```sh
-    ln -s portwright ~/.cargo/bin/pw
+    ```console
+    $ ln -s portwright ~/.cargo/bin/pw
     ```
 
 4. Allow your user to open Portwright without root. The command writes a [[udev rule]] and asks for your password once:
 
-    ```sh
-    pw udev install
+    ```console
+    $ pw udev install
     ```
 
 If you have [just](https://just.systems/) installed, `just install` in the repository does steps 2 and 3 and also
