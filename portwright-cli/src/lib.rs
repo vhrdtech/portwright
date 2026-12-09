@@ -12,6 +12,7 @@ pub mod exit;
 pub mod host;
 pub mod output;
 pub mod project_config;
+pub mod reference;
 pub mod theme;
 
 use std::ffi::OsString;

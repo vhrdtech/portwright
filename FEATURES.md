@@ -1300,6 +1300,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   Python: `test_book_output_*` with `portwright-py/tests/book_outputs.py`. A stale file fails `just test`, a file no
   page includes fails `vz check`; `just book-outputs` writes them all again. Code on pages is a marked section of a
   tested source (`--8<-- "path:section"`). The book build never needs a board.
+- ✅ **PKG-12 CLI reference page**: `docs/reference/cli.md` includes `docs/generated/reference/cli.md`, the help text of
+  every command written from the clap tree by `portwright_cli::reference::markdown` (`book_output_cli_reference`).
+  A stale page fails `just test`; the page is the same on every PC unless a `PORTWRIGHT_*` variable is set.
 
 ## Dropped and superseded
 

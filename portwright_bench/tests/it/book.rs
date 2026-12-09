@@ -28,3 +28,8 @@ fn book_output_measuring_current() {
         ],
     );
 }
+
+#[test]
+fn book_output_cli_reference() {
+    book_outputs::check("reference/cli.md", &portwright_cli::reference::markdown());
+}
