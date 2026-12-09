@@ -1287,7 +1287,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   upkeep: `docs/basic/output_and_exit_codes.md`, `shell_script.md`, `python.md`, `firmware_update.md` and
   `several_dongles.md`, with transcripts from `portwright_bench/tests/it/book_scripting.rs` (the smoke script in
   `portwright_bench/scripts/`, run through `Bench::script`) and `portwright-py/tests/test_book_basic_scripting.py`
-  (`portwright-py/examples/first_steps.py`). The other chapters are one-line stubs. Design notes are in `design/`.
+  (`portwright-py/examples/first_steps.py`). Advanced, automation: `docs/advanced/ci_runner.md`, `pytest_fixture.md`,
+  `power_cut_tests.md` and `energy_per_operation.md`, with transcripts from `portwright_bench/tests/it/book_automation.rs`
+  (`portwright_bench/scripts/hil.sh`, `hil.yml` and `hotplug.sh`) and `portwright-py/tests/test_book_adv_automation.py`
+  (`portwright-py/examples/hil/`, `power_cuts.py`, `energy_per_boot.py`). The other chapters are one-line stubs.
+  Design notes are in `design/`.
 - ✅ **PKG-2 CI and hooks**: `just verify` in GitHub Actions, prek pre-commit / pre-push hooks.
 - 🧪 **PKG-3 Packages**: `.deb` / `.rpm` first, then Homebrew and Chocolatey; man pages, completions and the udev rule
   installed by the package (`design/packaging/`, `docs/reference/installation.md`). `just package` builds both:

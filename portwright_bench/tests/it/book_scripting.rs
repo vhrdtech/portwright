@@ -43,7 +43,7 @@ fn book_output_output_and_exit_codes() {
 }
 
 /// What a test needs to run a script: the stand-in `pw` and the script's path.
-fn script_paths(script: &str) -> (&'static Path, std::path::PathBuf) {
+pub(super) fn script_paths(script: &str) -> (&'static Path, std::path::PathBuf) {
     // the script finds its tools in /usr/bin and /bin only: a missing jq fails the test, it never passes it
     assert!(
         ["/usr/bin/jq", "/bin/jq"]
@@ -60,7 +60,7 @@ fn script_paths(script: &str) -> (&'static Path, std::path::PathBuf) {
 
 /// The transcript of `./script args` on a fresh bench with `scene`, after a second bench printed the same. Lines of
 /// a script follow each other without a person's pause.
-fn script_transcript(scene: Scene, script: &str, args: &[&str]) -> String {
+pub(super) fn script_transcript(scene: Scene, script: &str, args: &[&str]) -> String {
     let (stand_in, file) = script_paths(script);
     let shown = std::iter::once(format!("./{script}"))
         .chain(args.iter().map(|a| (*a).to_owned()))
