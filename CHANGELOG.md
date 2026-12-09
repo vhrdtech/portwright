@@ -6,6 +6,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-09
+
 ### Added
 
 - Firmware serves `uart[0]` on SBU: configure, rx, tx, break, test mode, monitor, back-feed guard (API-14, FW-7).
