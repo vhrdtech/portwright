@@ -2,7 +2,6 @@
 //! the window's data in the unit that suits it (µA, mA or A). The window, statistics and axes are
 //! `portwright_core::meter_trace`; this module draws them and reads the keys.
 
-use std::io::IsTerminal;
 use std::time::{Duration, Instant};
 
 use portwright_core::Dongle;
@@ -88,16 +87,16 @@ pub(super) fn run(ctx: &Context, source: Source, window: Duration) -> anyhow::Re
     if !matches!(ctx.format, Format::Text) {
         anyhow::bail!("`power plot` draws charts: for data, use `power watch --format jsonl`");
     }
-    if !std::io::stdout().is_terminal() {
+    if !ctx.host.stdout.is_terminal() {
         anyhow::bail!(
             "`power plot` needs a terminal on stdout: for a pipe or a file, use `power watch --format jsonl`"
         );
     }
-    let colour = Theme::for_stdout(ctx.color);
+    let colour = Theme::for_sink(ctx.color, &ctx.host.stdout);
     let palette = Palette::new(colour.colour(), colour.truecolor());
     let selector = super::selector(ctx)?;
     super::runtime()?.block_on(async {
-        let dongle = Dongle::open(selector.as_ref()).await?;
+        let dongle = super::open(ctx, selector.as_ref()).await?;
         let mut observer = super::power::observe_meter(&dongle, source).await?;
         let meter_window = super::optional(dongle.device().settings().meter_window().await)?;
         let mut plot = Plot::new(source, window, palette, Instant::now());

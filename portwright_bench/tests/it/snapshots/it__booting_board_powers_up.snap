@@ -1,0 +1,29 @@
+---
+source: portwright_bench/tests/it/main.rs
+expression: transcript
+---
+$ pw power status
+plug    vbus   off
+        mode   off
+        data   connected
+header  vbus   off
+        mode   off
+        relay  open
+meter   5.080 V   0.0 mA   0.0 mW
+$ pw power on
+plug vbus: on
+$ pw power watch --interval 100ms --count 12
++   0.000s  5.076 V   49.7 mA   252.1 mW
++   0.100s  5.075 V   40.7 mA   206.4 mW
++   0.200s  5.078 V   41.7 mA   211.9 mW
++   0.300s  5.075 V   43.2 mA   219.5 mW
++   0.400s  5.077 V   42.1 mA   214.0 mW
++   0.500s  5.077 V   41.7 mA   211.4 mW
++   0.600s  5.076 V   42.2 mA   214.2 mW
++   0.700s  5.078 V   42.7 mA   216.6 mW
++   0.800s  5.076 V   41.1 mA   208.8 mW
++   0.900s  5.077 V   42.1 mA   213.6 mW
++   1.000s  5.076 V   50.1 mA   254.1 mW
++   1.100s  5.076 V   43.5 mA   220.7 mW
+$ pw power totals
+0.08 mAh   0.38 mWh   peak 620.0 mA   since 7s 101ms

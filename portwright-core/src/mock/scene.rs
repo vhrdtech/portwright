@@ -1,0 +1,499 @@
+//! Bench scenes of the mock (CORE-17): a device under test on the receptacle that behaves like a real one, so `pw`
+//! transcripts, Python output and Rust examples read like a bench session.
+//!
+//! - [Scene::Phone]: a phone charging from the host port, about 1.4 A after its charger negotiation.
+//! - [Scene::BootingBoard]: a microcontroller board, not powered yet. After VBUS goes on it boots (inrush, boot
+//!   loader, app start with flash and radio bursts, then idle with a blinking LED) and prints its boot log on the
+//!   header UART (`uart[1]`, IO8 RX).
+//! - [Scene::I2cSensor]: a small sensor board with a temperature sensor at `0x48` on the plug I2C bus (`i2c[0]`).
+//!
+//! A scene presents the mock as a rev B board with a release firmware. Everything is deterministic: the scene clock
+//! is virtual and the noise comes from a fixed seed. The clock moves only while a host observes the meter or holds
+//! the UART stream open (1 ms per tick of the mock's loop), and when a test calls [super::MockDevice::advance].
+
+use std::fmt;
+use std::str::FromStr;
+
+use portwright_api::{MeterReading, MeterTotals, VbusMode, VbusState};
+use ww_si::{Ampere, Coulomb, Joule, Prefix, Second, Volt};
+
+use super::MockState;
+
+/// Firmware version a scene reports: the version of `fw/portwright` (checked by a test).
+pub const FIRMWARE_VERSION: [u32; 3] = [0, 1, 1];
+
+/// Integration step of the scene clock.
+const STEP_US: u64 = 1_000;
+
+/// Seed of the scene noise.
+const NOISE_SEED: u64 = 0x5EED_B153_0000_0001;
+
+/// Host port voltage at no load and the drop per ampere (source and cable resistance).
+const SOURCE_V: f64 = 5.08;
+const SOURCE_OHM: f64 = 0.085;
+
+/// I2C address of the sensor of [Scene::I2cSensor].
+pub const SENSOR_ADDRESS: u8 = 0x48;
+
+/// A bench scene: what is plugged into the receptacle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scene {
+    Phone,
+    BootingBoard,
+    I2cSensor,
+}
+
+impl Scene {
+    /// Every scene, in the order of [Scene::name]'s list.
+    pub const ALL: [Scene; 3] = [Scene::Phone, Scene::BootingBoard, Scene::I2cSensor];
+
+    /// The scene's name, as `PORTWRIGHT_MOCK` and Python take it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Scene::Phone => "phone",
+            Scene::BootingBoard => "booting-board",
+            Scene::I2cSensor => "i2c-sensor",
+        }
+    }
+
+    /// The dongle with this scene on its receptacle, as a bench has it when the session starts: the phone charging
+    /// for 30 s, the board not powered, the sensor board powered for 5 s.
+    pub fn state(self) -> MockState {
+        let uid = [
+            0x00, 0x35, 0x00, 0x2B, 0x31, 0x33, 0x51, 0x0A, 0x37, 0x36, 0x34, 0x36,
+        ];
+        let mut state = MockState {
+            uid,
+            serial: uid.iter().map(|b| format!("{b:02X}")).collect(),
+            board_revision: "B".to_owned(),
+            firmware_name: "portwright".to_owned(),
+            firmware_version: FIRMWARE_VERSION,
+            firmware_release: true,
+            ..MockState::default()
+        };
+        let (powered, start_s) = match self {
+            Scene::Phone => (true, 30),
+            Scene::BootingBoard => (false, 0),
+            Scene::I2cSensor => (true, 5),
+        };
+        if powered {
+            state.plug_vbus_mode = crate::vbus::force_on(crate::vbus::DEFAULT_MAX_VOLTAGE_V);
+            state.plug_vbus = VbusState::On;
+        }
+        state.scene = Some(SceneState::new(self));
+        state.scene_advance(start_s * 1_000_000);
+        state
+    }
+}
+
+impl fmt::Display for Scene {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+/// A name that is not a [Scene].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownScene(pub String);
+
+impl fmt::Display for UnknownScene {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<&str> = Scene::ALL.iter().map(|s| s.name()).collect();
+        write!(f, "no mock scene `{}`: {}", self.0, names.join(", "))
+    }
+}
+
+impl std::error::Error for UnknownScene {}
+
+impl FromStr for Scene {
+    type Err = UnknownScene;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Scene::ALL
+            .into_iter()
+            .find(|scene| scene.name() == s)
+            .ok_or_else(|| UnknownScene(s.to_owned()))
+    }
+}
+
+/// Where a scene is: its clock, since when the device under test is powered, the meter's totals and what the device
+/// has sent.
+#[derive(Clone, Debug)]
+pub struct SceneState {
+    pub scene: Scene,
+    /// The scene clock, from the start of the session.
+    pub now_us: u64,
+    /// The scene clock when the host last got a reading or a log line.
+    pub shown_us: u64,
+    /// When plug VBUS last went on, `None` while it is off.
+    powered_since_us: Option<u64>,
+    /// Totals since `totals_from_us`, kept in floats and handed out in the API's units.
+    charge_c: f64,
+    energy_j: f64,
+    peak_a: f64,
+    totals_from_us: u64,
+    /// Boot log lines sent on `uart[1]` since the last power-on.
+    pub(crate) log_sent: usize,
+    /// The sensor's register pointer, set by a write.
+    pub(crate) sensor_pointer: u8,
+}
+
+impl SceneState {
+    fn new(scene: Scene) -> Self {
+        SceneState {
+            scene,
+            now_us: 0,
+            shown_us: 0,
+            powered_since_us: None,
+            charge_c: 0.0,
+            energy_j: 0.0,
+            peak_a: 0.0,
+            totals_from_us: 0,
+            log_sent: 0,
+            sensor_pointer: 0,
+        }
+    }
+
+    /// Seconds the device under test has been powered, `None` while it is off.
+    fn powered_s(&self) -> Option<f64> {
+        self.powered_since_us
+            .map(|since| (self.now_us - since) as f64 / 1e6)
+    }
+
+    /// Current into the device under test now, noise included.
+    fn current_a(&self) -> f64 {
+        match self.powered_s() {
+            Some(t) => {
+                let noise = noise(self.now_us / STEP_US, 0) * noise_amplitude_a(self.scene);
+                (dut_current_a(self.scene, t) + noise).max(0.0)
+            }
+            None => 0.0,
+        }
+    }
+
+    /// VBUS_IN now with `current_a` drawn.
+    fn vbus_in_v(&self, current_a: f64) -> f64 {
+        SOURCE_V - SOURCE_OHM * current_a + noise(self.now_us / STEP_US, 1) * 0.002
+    }
+
+    /// The boot log lines due by now, from line `log_sent` on.
+    pub(crate) fn log_due(&self) -> &'static [(u32, &'static str)] {
+        let (Scene::BootingBoard, Some(t)) = (self.scene, self.powered_s()) else {
+            return &[];
+        };
+        let due = BOOT_LOG
+            .iter()
+            .take_while(|(at_ms, _)| f64::from(*at_ms) / 1e3 <= t)
+            .count();
+        BOOT_LOG.get(self.log_sent..due).unwrap_or(&[])
+    }
+
+    /// The sensor's temperature in °C: room temperature, warming slowly from the board's own heat.
+    fn temperature_c(&self) -> f64 {
+        let warm = self.powered_s().map_or(0.0, |t| 0.6 * (t / 120.0).min(1.0));
+        23.4 + warm + noise(self.now_us / 250_000, 2) * 0.03
+    }
+
+    /// The sensor answers on the bus: [Scene::I2cSensor] with VBUS on.
+    pub(crate) fn sensor_present(&self) -> bool {
+        self.scene == Scene::I2cSensor && self.powered_since_us.is_some()
+    }
+
+    /// A write to the sensor: its first byte sets the register pointer, the rest goes to registers it ignores.
+    pub(crate) fn sensor_write(&mut self, data: &[u8]) {
+        if let Some(&reg) = data.first() {
+            self.sensor_pointer = reg;
+        }
+    }
+
+    /// `len` bytes read from the sensor at its register pointer: the 2-byte register, repeated.
+    pub(crate) fn sensor_read(&self, len: usize) -> Vec<u8> {
+        let reg = self
+            .sensor_register(self.sensor_pointer)
+            .unwrap_or([0xFF; 2]);
+        reg.iter().copied().cycle().take(len).collect()
+    }
+
+    /// The sensor's register `reg` as it reads, big-endian; `None` while the board is not powered.
+    pub(crate) fn sensor_register(&self, reg: u8) -> Option<[u8; 2]> {
+        self.powered_since_us?;
+        let value: u16 = match reg {
+            // 12-bit temperature, left-justified, 0.0625 °C per bit
+            0x00 => ((self.temperature_c() / 0.0625).round() as i16 as u16) << 4,
+            // configuration: continuous conversion, 4 Hz
+            0x01 => 0x60A0,
+            // low and high alert limits: 75 °C and 80 °C
+            0x02 => 0x4B00,
+            0x03 => 0x5000,
+            _ => 0xFFFF,
+        };
+        Some(value.to_be_bytes())
+    }
+}
+
+/// Lines a booted board prints on its UART, each with its time after power-on in ms.
+const BOOT_LOG: [(u32, &str); 9] = [
+    (3, "\r\n"),
+    (4, "bootrom v1.2 (c) demo-board\r\n"),
+    (31, "boot: reset cause: power-on\r\n"),
+    (118, "boot: image ok, jumping to app\r\n"),
+    (124, "app: demo-board firmware 2.4.1\r\n"),
+    (180, "app: clocks 64 MHz, flash 512 KiB, ram 144 KiB\r\n"),
+    (352, "radio: calibrating...\r\n"),
+    (1_096, "radio: ready, channel 11\r\n"),
+    (1_104, "app: idle, LED heartbeat 1 Hz\r\n"),
+];
+
+/// Current of the device under test `t` seconds after VBUS went on, without noise.
+fn dut_current_a(scene: Scene, t: f64) -> f64 {
+    match scene {
+        Scene::Phone => {
+            if t < 0.004 {
+                // input capacitors charging
+                0.95 - 160.0 * t
+            } else if t < 0.8 {
+                // detecting the port, no charging yet
+                0.09
+            } else if t < 2.5 {
+                // ramping the charger up
+                0.09 + (t - 0.8) / 1.7 * 1.33
+            } else {
+                // constant-current charging, tapering slowly, with the charger's ripple
+                (1.42 - 0.000_4 * (t - 2.5)).max(0.9) + 0.025 * triangle(t / 1.3)
+            }
+        }
+        Scene::BootingBoard => {
+            if t < 0.002 {
+                0.62
+            } else if t < 0.12 {
+                // boot loader
+                0.031
+            } else if t < 0.35 {
+                // app start
+                0.088
+            } else if t < 1.1 {
+                // radio calibration: 20 ms bursts every 100 ms
+                if (t * 1e3) as u64 % 100 < 20 {
+                    0.150
+                } else {
+                    0.088
+                }
+            } else if (t * 1e3) as u64 % 1_000 < 100 {
+                // idle, LED on
+                0.051
+            } else {
+                0.042
+            }
+        }
+        Scene::I2cSensor => {
+            if t < 0.005 {
+                0.08
+            } else {
+                0.0019
+            }
+        }
+    }
+}
+
+fn noise_amplitude_a(scene: Scene) -> f64 {
+    match scene {
+        Scene::Phone => 0.006,
+        Scene::BootingBoard => 0.0015,
+        Scene::I2cSensor => 0.000_05,
+    }
+}
+
+/// A triangle wave of period 1 between -1 and 1.
+fn triangle(x: f64) -> f64 {
+    let phase = x - x.floor();
+    if phase < 0.5 {
+        4.0 * phase - 1.0
+    } else {
+        3.0 - 4.0 * phase
+    }
+}
+
+/// Noise between -1 and 1 for sample `n` of channel `channel`: splitmix64 of the seed, the channel and `n`.
+fn noise(n: u64, channel: u64) -> f64 {
+    let mut z = NOISE_SEED
+        .wrapping_add(channel.wrapping_mul(0xA24B_AED4_963E_E407))
+        .wrapping_add(n.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    (z >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0
+}
+
+impl MockState {
+    /// Moves the scene clock on by `dt_us`, integrating the totals in steps of 1 ms, and refreshes the reading.
+    /// Without a scene nothing happens.
+    pub(crate) fn scene_advance(&mut self, dt_us: u64) {
+        let Some(mut scene) = self.scene.take() else {
+            return;
+        };
+        let end = scene.now_us + dt_us;
+        while scene.now_us < end {
+            self.sync_power(&mut scene);
+            let step = STEP_US.min(end - scene.now_us);
+            let current = scene.current_a();
+            let dt = step as f64 / 1e6;
+            scene.charge_c += current * dt;
+            scene.energy_j += scene.vbus_in_v(current) * current * dt;
+            scene.peak_a = scene.peak_a.max(current);
+            scene.now_us += step;
+        }
+        self.scene = Some(scene);
+        self.scene_refresh();
+    }
+
+    /// The reading and totals at the scene clock, after what the host switched since the last call.
+    pub(crate) fn scene_refresh(&mut self) {
+        let Some(mut scene) = self.scene.take() else {
+            return;
+        };
+        self.sync_power(&mut scene);
+        let current = scene.current_a();
+        self.reading = MeterReading {
+            vbus_in: Volt::micro(micro(scene.vbus_in_v(current))),
+            current: Ampere::micro(micro(current)),
+        };
+        self.totals = MeterTotals {
+            charge: Coulomb::new(Prefix::Micro, micro(scene.charge_c)),
+            energy: Joule::new(Prefix::Micro, micro(scene.energy_j)),
+            peak_current: Ampere::micro(micro(scene.peak_a)),
+            since: Second::milli(((scene.now_us - scene.totals_from_us) / 1_000) as i64),
+        };
+        self.scene = Some(scene);
+    }
+
+    /// The host just got a reading or a log line.
+    pub(crate) fn scene_shown(&mut self) {
+        if let Some(scene) = &mut self.scene {
+            scene.shown_us = scene.now_us;
+        }
+    }
+
+    /// `meter.reset_totals` in a scene: the totals count from now.
+    pub(crate) fn scene_reset_totals(&mut self) {
+        if let Some(scene) = &mut self.scene {
+            scene.charge_c = 0.0;
+            scene.energy_j = 0.0;
+            scene.peak_a = 0.0;
+            scene.totals_from_us = scene.now_us;
+        }
+        self.scene_refresh();
+    }
+
+    /// `plug.vbus_cycle` in a scene: the device under test starts again from power-on.
+    pub(crate) fn scene_power_cycled(&mut self) {
+        if let Some(scene) = &mut self.scene {
+            scene.powered_since_us = None;
+        }
+        self.scene_refresh();
+    }
+
+    /// Follows plug VBUS: the device under test starts at the moment VBUS goes on.
+    fn sync_power(&self, scene: &mut SceneState) {
+        let on =
+            self.plug_vbus == VbusState::On && !matches!(self.plug_vbus_mode, VbusMode::ForceOff);
+        match (on, scene.powered_since_us) {
+            (true, None) => {
+                scene.powered_since_us = Some(scene.now_us);
+                scene.log_sent = 0;
+            }
+            (false, Some(_)) => scene.powered_since_us = None,
+            _ => {}
+        }
+    }
+}
+
+/// `value` in micro-units, rounded.
+fn micro(value: f64) -> i64 {
+    (value * 1e6).round() as i64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_round_trip() {
+        for scene in Scene::ALL {
+            assert_eq!(scene.name().parse::<Scene>(), Ok(scene));
+        }
+        let err = "toaster".parse::<Scene>().unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "no mock scene `toaster`: phone, booting-board, i2c-sensor"
+        );
+    }
+
+    #[test]
+    fn firmware_version_is_the_firmware_crates() {
+        let manifest = include_str!("../../../fw/portwright/Cargo.toml");
+        let [major, minor, patch] = FIRMWARE_VERSION;
+        assert!(
+            manifest.contains(&format!("\nversion = \"{major}.{minor}.{patch}\"")),
+            "FIRMWARE_VERSION differs from fw/portwright/Cargo.toml"
+        );
+    }
+
+    #[test]
+    fn phone_charges_at_about_1_4_a() {
+        let state = Scene::Phone.state();
+        let current = state.reading.current.to_f64();
+        assert!((1.35..1.47).contains(&current), "{current}");
+        let vbus = state.reading.vbus_in.to_f64();
+        assert!((4.9..5.0).contains(&vbus), "{vbus}");
+        // 30 s at about 1.4 A after the ramp
+        let charge = state.totals.charge.to_f64();
+        assert!((38.0..42.0).contains(&charge), "{charge}");
+        assert_eq!(state.totals.since.to_f64(), 30.0);
+    }
+
+    #[test]
+    fn the_same_scene_twice_is_the_same() {
+        let a = Scene::Phone.state();
+        let b = Scene::Phone.state();
+        assert_eq!(a.reading, b.reading);
+        assert_eq!(a.totals, b.totals);
+    }
+
+    #[test]
+    fn board_boots_when_vbus_goes_on() {
+        let mut state = Scene::BootingBoard.state();
+        assert_eq!(state.reading.current.to_f64(), 0.0);
+        state.plug_vbus = VbusState::On;
+        state.plug_vbus_mode = crate::vbus::force_on(5.5);
+        state.scene_advance(50_000);
+        let boot_loader = state.reading.current.to_f64();
+        assert!((0.028..0.034).contains(&boot_loader), "{boot_loader}");
+        let scene = state.scene.clone().unwrap();
+        assert_eq!(scene.log_due().len(), 3);
+        state.scene_advance(2_000_000);
+        let idle = state.reading.current.to_f64();
+        assert!((0.038..0.056).contains(&idle), "{idle}");
+        assert!(state.totals.peak_current.to_f64() > 0.6);
+    }
+
+    #[test]
+    fn sensor_reads_room_temperature_while_powered() {
+        let mut state = Scene::I2cSensor.state();
+        let scene = state.scene.clone().unwrap();
+        let raw = i16::from_be_bytes(scene.sensor_register(0).unwrap()) >> 4;
+        let celsius = f64::from(raw) * 0.0625;
+        assert!((23.0..24.5).contains(&celsius), "{celsius}");
+        state.plug_vbus = VbusState::Off;
+        state.plug_vbus_mode = VbusMode::ForceOff;
+        state.scene_refresh();
+        assert_eq!(state.scene.unwrap().sensor_register(0), None);
+    }
+
+    #[test]
+    fn noise_stays_in_range() {
+        for n in 0..10_000 {
+            let x = noise(n, 0);
+            assert!((-1.0..1.0).contains(&x), "{x}");
+        }
+    }
+}

@@ -83,6 +83,24 @@ impl DeviceEntry {
             connect: ConnectTo::InProcess(path.to_string()),
         }
     }
+
+    /// An in-process device (a mock scene) shown as a dongle on a bench: `serial`, USB path `3-2` and the API
+    /// version of this build, still reached under `path`.
+    #[cfg(feature = "mock")]
+    pub fn bench(path: &str, serial: &str, label: &str) -> Self {
+        DeviceEntry {
+            index: 0,
+            serial: serial.to_owned(),
+            path: "3-2".to_owned(),
+            api_version: Some({
+                let v = portwright_api::PORTWRIGHT_API_FULL_GID.version;
+                format!("{}.{}.{}", v.major.0, v.minor.0, v.patch.0)
+            }),
+            label: label.to_owned(),
+            location: format!("usb 3-2 {USB_VID:04x}:{USB_PID:04x}"),
+            connect: ConnectTo::InProcess(path.to_string()),
+        }
+    }
 }
 
 /// `5-1.2`: the bus without the leading zeros nusb keeps on Linux (`005`), as sysfs and `lsusb -t` write it.
@@ -173,8 +191,13 @@ impl fmt::Display for Selector {
     }
 }
 
-/// Connected dongles, sorted by USB path, without opening them.
+/// Connected dongles, sorted by USB path, without opening them. In a build with the `mock` feature,
+/// `PORTWRIGHT_MOCK=SCENE` lists a mock with that scene instead ([crate::mock::scene::Scene], CORE-17).
 pub async fn list() -> Result<Vec<DeviceEntry>> {
+    #[cfg(feature = "mock")]
+    if let Some(entry) = env_scene().await? {
+        return Ok(vec![entry]);
+    }
     let devices = wire_weaver_client::list_usb_devices()
         .await
         .map_err(|e| Error::Link(format!("listing USB devices: {e}")))?;
@@ -197,6 +220,25 @@ fn path_key(c: &ConnectTo) -> (String, Vec<u8>) {
         #[cfg(feature = "mock")]
         ConnectTo::InProcess(path) => (path.clone(), vec![]),
     }
+}
+
+/// The mock `PORTWRIGHT_MOCK` names, as a dongle on a bench; `None` without the variable.
+#[cfg(feature = "mock")]
+async fn env_scene() -> Result<Option<DeviceEntry>> {
+    use crate::mock::{MockDevice, scene::Scene};
+    // one mock per process, so every command of a run (and a reopen) reaches the same scene
+    static MOCK: OnceLock<MockDevice> = OnceLock::new();
+    let Some(name) = std::env::var_os("PORTWRIGHT_MOCK").filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    let scene: Scene =
+        name.to_string_lossy()
+            .parse()
+            .map_err(|e: crate::mock::scene::UnknownScene| {
+                Error::NoDevice(format!("PORTWRIGHT_MOCK: {e}"))
+            })?;
+    let mock = MOCK.get_or_init(|| MockDevice::start_scene("env/portwright_mock", scene));
+    Ok(Some(mock.bench_entry().await))
 }
 
 /// The entry `selector` picks from `entries`; without a selector the only one.
@@ -326,8 +368,16 @@ impl Dongle {
             }
             #[cfg(feature = "mock")]
             ConnectTo::InProcess(path) => {
+                // the mock is built from this workspace: its snapshots are embedded, so no cache in the home
+                // folder and no fetch over the network, which takes seconds in a fresh home
+                static EMBEDDED: OnceLock<wire_weaver_client::snapshots::Resolver> =
+                    OnceLock::new();
+                let resolver = EMBEDDED
+                    .get_or_init(|| wire_weaver_client::snapshots::Resolver::new().with_embedded());
                 let path = path.clone();
-                PortwrightClient::config(move |c| c.in_process_path(path.clone()))
+                PortwrightClient::config(move |c| {
+                    c.in_process_path(path.clone()).resolver(resolver)
+                })
             }
         };
         let client = connection

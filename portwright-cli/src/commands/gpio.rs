@@ -404,7 +404,7 @@ fn watch(ctx: &Context, pins: &[Pin], interval: Duration) -> anyhow::Result<Exit
     let mut out = Output::stdout(ctx);
     let selector = super::selector(ctx)?;
     super::runtime()?.block_on(async {
-        let dongle = Dongle::open(selector.as_ref()).await?;
+        let dongle = super::open(ctx, selector.as_ref()).await?;
         let started = std::time::Instant::now();
         let mut last = None;
         let mut ticks = tokio::time::interval(interval);

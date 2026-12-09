@@ -831,6 +831,33 @@ impl<'a> I2c<'a> {
         Ok(found.into_inner())
     }
 
+    /// `len` bytes from `addr`; with `write` not empty, written first and followed by a repeated start (a register
+    /// read).
+    pub async fn read(&self, addr: ww_i2c::I2cAddress, write: &[u8], len: u16) -> Result<Vec<u8>> {
+        if write.len() > ww_i2c::MAX_WRITE_READ_LEN {
+            return Err(Error::Link(format!(
+                "i2c write of {} bytes before a read, at most {}",
+                write.len(),
+                ww_i2c::MAX_WRITE_READ_LEN
+            )));
+        }
+        let kind = if write.is_empty() {
+            ww_i2c::I2cReadKindOwned::Plain
+        } else {
+            ww_i2c::I2cReadKindOwned::RepeatedStart {
+                write: MaxLen::new(write.to_vec())
+                    .expect("at most MAX_WRITE_READ_LEN bytes, checked above"),
+            }
+        };
+        let read = call::<_, ww_i2c::I2cError>(
+            "I2c::i2c_read",
+            self.raw()
+                .i2c_read(addr, kind, ww_si::Bytes::new(len), None),
+        )
+        .await?;
+        Ok(read.data.into_inner())
+    }
+
     /// The generated client of this bus: transactions, line state, pull-ups.
     pub fn raw(&self) -> generated::ww_i2c_i_2_c::WwI2CI2CClient<'a> {
         self.c.i2c(self.side.index())

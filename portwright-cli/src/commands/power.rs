@@ -241,7 +241,12 @@ pub enum Power {
     },
     /// One meter reading: VBUS_IN, current to the DUT, power
     Meter,
-    /// Stream meter readings until interrupted (Ctrl-C)
+    /// Stream meter readings until interrupted (Ctrl-C) or `--count` readings
+    ///
+    /// Each line is stamped with the device's time since the first reading.
+    #[command(
+        after_help = "Examples:\n  pw power watch\n  pw power watch --interval 1s --count 5\n  pw power watch --on-change --format jsonl"
+    )]
     Watch {
         /// Delay between two samples, the on-change debounce with `--on-change`, or how old a batch of samples
         /// may get with `--samples`
@@ -260,6 +265,9 @@ pub enum Power {
         /// Every ADC sequence (~1.6 kHz, not averaged over the meter window), each with its device time
         #[arg(long)]
         samples: bool,
+        /// Stop after this many readings (CLI-58)
+        #[arg(short = 'n', long, value_name = "N", value_parser = clap::value_parser!(u64).range(1..))]
+        count: Option<u64>,
     },
     /// Live charts of current and power in the terminal, each axis in the unit that suits it (µA, mA, A)
     ///
@@ -310,7 +318,8 @@ pub fn run(ctx: &Context, command: Power) -> anyhow::Result<ExitCode> {
             interval,
             on_change,
             samples,
-        } => watch(ctx, interval, on_change, samples),
+            count,
+        } => watch(ctx, Source::new(interval, on_change, samples), count),
         Power::Plot {
             interval,
             window,
@@ -539,23 +548,18 @@ fn totals(ctx: &Context, reset: bool) -> anyhow::Result<ExitCode> {
     Ok(ExitCode::Success)
 }
 
-fn watch(
-    ctx: &Context,
-    interval: Duration,
-    on_change: bool,
-    sampled: bool,
-) -> anyhow::Result<ExitCode> {
+fn watch(ctx: &Context, source: Source, count: Option<u64>) -> anyhow::Result<ExitCode> {
     if matches!(ctx.format, Format::Json) {
         anyhow::bail!("`power watch` streams data: use `--format text` or `--format jsonl`");
     }
     let mut out = Output::stdout(ctx);
     let selector = super::selector(ctx)?;
     super::runtime()?.block_on(async {
-        let dongle = portwright_core::Dongle::open(selector.as_ref()).await?;
-        let mut observer =
-            observe_meter(&dongle, Source::new(interval, on_change, sampled)).await?;
-        let started = std::time::Instant::now();
-        loop {
+        let dongle = super::open(ctx, selector.as_ref()).await?;
+        let mut observer = observe_meter(&dongle, source).await?;
+        let mut clock = WatchClock::default();
+        let mut left = count.unwrap_or(u64::MAX);
+        while left > 0 {
             tokio::select! {
                 event = observer.recv_event() => match event {
                     Ok(ObserveEvent::Update(u)) => {
@@ -568,15 +572,17 @@ fn watch(
                                     .into_samples(u.t, u.sample_times.as_deref())
                                 {
                                     Ok(rows) => {
-                                        for (r, t) in rows {
+                                        for (r, t) in rows.into_iter().take(usize::try_from(left).unwrap_or(usize::MAX)) {
                                             out.record(&SampleLine { t_s: t.as_ref().map(Second::to_f64), reading: r })?;
+                                            left -= 1;
                                         }
                                     }
                                     Err(e) => eprintln!("portwright: malformed samples: {e}"),
                                 }
                             }
                             Some(BatchedOwned::One(r)) => {
-                                out.record(&WatchLine { elapsed: started.elapsed(), reading: r })?;
+                                out.record(&WatchLine { elapsed: clock.elapsed(u.t.as_ref()), reading: r })?;
+                                left -= 1;
                             }
                             None => {}
                         }
@@ -652,6 +658,29 @@ impl Render for SampleLine {
 }
 
 /// One reading of `power watch`, with the time since the command started.
+/// Time of a `power watch` line since the first: the device's time, so the stamps are the meter's own; the host's
+/// clock for a firmware that sends none.
+#[derive(Default)]
+struct WatchClock {
+    first_device_s: Option<f64>,
+    started: Option<std::time::Instant>,
+}
+
+impl WatchClock {
+    fn elapsed(&mut self, device: Option<&Second>) -> Duration {
+        match device.map(Second::to_f64) {
+            Some(t) => {
+                let first = *self.first_device_s.get_or_insert(t);
+                Duration::from_secs_f64((t - first).max(0.0))
+            }
+            None => self
+                .started
+                .get_or_insert_with(std::time::Instant::now)
+                .elapsed(),
+        }
+    }
+}
+
 struct WatchLine {
     elapsed: Duration,
     reading: MeterReading,
@@ -803,6 +832,7 @@ mod tests {
             verbosity: 0,
             quiet: true,
             config: Vec::new(),
+            host: crate::host::Host::isolated(vec![]),
         };
         let code = report_vbus_state(&ctx, "plug", state, true).unwrap();
         assert!(matches!(code, ExitCode::Failure));

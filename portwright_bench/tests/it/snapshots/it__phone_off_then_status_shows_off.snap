@@ -1,0 +1,14 @@
+---
+source: portwright_bench/tests/it/main.rs
+expression: "bench.transcript(&[\"pw power status\", \"pw power meter\"])"
+---
+$ pw power status
+plug    vbus   off
+        mode   off
+        data   connected
+header  vbus   off
+        mode   off
+        relay  open
+meter   5.079 V   0.0 mA   0.0 mW
+$ pw power meter
+5.080 V   0.0 mA   0.0 mW

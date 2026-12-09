@@ -132,6 +132,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🐛 **FW-74 Plug presents no Rp while plug VBUS is on**: with plug VBUS on and no UCPD2 role, a USB-C device
   on the plug did not work: nothing on its CC showed a source (B153A, 2 Dec 2026). Setting UCPD2 to Rp by hand
   (`pw debug ucpd 2 --role rp0a9`) made it work. A source's Rp should come with VBUS (API-24 `Auto`, API-30).
+- 🧪 **FW-75 Device time in every observed update** (`fw/portwright/src/ww/mod.rs`, `OBSERVE_LIMITS`):
+  `ObserveLimits::timestamps` on, so each `PropertyUpdate` carries the µs it was taken at and `pw power watch` stamps
+  readings with it (CLI-58). The mock does the same. One varint more per update, +30 B flash; cycles not measured.
+  Wire-compatible: `t` was already optional. Builds dev and release; not yet run on a board.
 - 🧪 **FW-60 VBUS settle after a hard reset**: the PD source (API-30) waited its 50 ms VBUS settle only once per attach. After a hard reset VBUS came on again and Source_Capabilities went out 3 ms later, before U601's soft start was through, though PE_SRC_Transition_to_default goes on to PE_SRC_Startup only at vSafe5V (USB PD 3.2 §8.3.3.2.9) and rev A cannot read plug VBUS (FW-35). Now every switch-on in `wait_for_vbus` gets the settle. Seen and checked with rePort 027's `pd_probe --case hard-reset` (3 Nov 2026, a dev PC): Source_Capabilities 51 ms after VBUS on, was 3 ms. Built at opt-level z for the test: this branch at opt-level 3 overflows FLASH by 384 bytes (FW-53).
 - 🧪 **FW-66 USB on bedrock_usb**: the composite USB device (WireWeaver on EP1 OUT / EP2 IN double-buffered, CMSIS-DAP v2 on EP3, API-8) runs on embedded_bedrock's `bedrock_usb` (USBD-1..5) instead of embassy-usb, embassy-stm32's USB driver and `wire_weaver_usb_embassy`; none of the three is in `fw/portwright` any more, no feature switch, no second path (Roman, 8 Nov 2026). The device is a `const` in `fw/portwright/src/ww/mod.rs` (`DEVICE`, `bedrock_usb::descriptors!`): descriptors, endpoint registers and USB SRAM are fixed at build time, the same bytes as before (bedrock_usb's golden test `tests/portwright.rs`) except descriptor 0x40, which names the stack `bdus` instead of `wwue` (hosts don't read it). `UsbControl` serves the serial number and the WireWeaver interface string (API id with the label, API-19), and keeps HubWatch (a bus reset or lost configuration after the first configuration asks the hub for recovery, FW-18) and `boot::usb_configured` (FW-45). The WireWeaver server is `ww_device::Server` on `bedrock_usb::ww::Sender` / `Receiver`, same 1 ms accumulation window and 250 ms write timeout as before. `src/cmsis_dap.rs` is `cmsis_dap::FUNCTION` and `CmsisDap` on the typed bulk endpoints, `portwright_dap` unchanged; new: the CMSIS-DAP function has its own MS OS 2.0 function subset (WinUSB and the CMSIS-DAP v2 interface GUID `{CDB3B5AD-293B-4663-AA36-1AAE46463776}`), so Windows binds WinUSB to it without a driver. `examples/usb_serial.rs` (embassy-usb CDC ACM) is removed: bedrock_usb has no CDC class. Measured on release builds (9 Nov 2026, against main 5979815, full numbers in the CHANGELOG): text −9,920 B at opt-level z, RAM −952 B, USB code from DWARF 11,156 → 8,488 B at z; part of the text comes from the newer WireWeaver taken with it (API-64). Brings the ES0548 2.16.1 wait (CTR before the USB SRAM write is done) that embassy-stm32 skips on the G0 (embedded_bedrock check USB-5). Dev and release build, `just verify` passes, on embedded_bedrock 9f1a2c6 and wire_weaver e86f257. On B153A, Linux (v0.20.47, 9 Nov 2026): enumerates, `ww list` with the label, `pw` works; `ww usb-loopback` as fast as embassy-usb (1 KB 238 round trips/s, 64 B 595/s, 0 lost); `bedrock-usb-ch9` 19 of 20 pass, embassy-usb 17 (it also fails `wLength=0`), both fail bus-reset (FW-68). swd-host build with B129A on the plug: probe-rs reads it, `pw swd memtest` 144 KiB at 1 MHz passes. Still to check: Windows (WinUSB on both interfaces), the hub recovery after a brown-out and the healthy-boot mark.
 - ✅ **FW-68 Host bus reset no longer resets the hub**: a bus reset after the first configuration (`bedrock-usb-ch9` bus-reset, `usbreset`, a driver's error recovery) used to make `UsbControl::reset` ask for a hub recovery (FW-18), which reset U301 and dropped the dongle and the DUT. Now `watchdog_task` (`fw/portwright/src/hub.rs`) reads the hub back first (`Hub::check`, decision in `portwright_board::hub::recovery_step`, unit-tested): config kept → nothing, `cnt!(usb_reset_hub_kept)`; no answer → 3×20 ms retries; else recover as before. +154 B flash. Tested 10 Nov 2026 on B153A, Linux: `bedrock-usb-ch9` 20/20 with the bus-reset loop ×20 (was failing at loop 0, also on embassy-usb); 3 hub resets over SWD (PC13 through RTC_CR, as FW-18) each recovered within 1 s. A real brown-out (VBUS_SW inrush) not done.
@@ -920,6 +924,19 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `cnt_core = "0.5"` temporarily `[patch.crates-io]`d to the branch's local path, since `cnt` 0.5.1 isn't
   published yet; reverted after, nothing committed with it — once `cnt` lands this works with a plain
   `cargo update -p cnt_core`.
+- ✅ **CORE-17 Mock bench scenes** (`portwright-core/src/mock/scene.rs`): `MockDevice::start_scene` puts a device
+  under test on the mock's receptacle: `phone` (charging at about 1.4 A), `booting-board` (boots when VBUS goes on,
+  prints its boot log on `uart[1]`), `i2c-sensor` (a temperature sensor at 0x48 on `i2c[0]`, served only in scenes).
+  A scene presents a rev B board with a release `portwright` firmware. Readings and totals follow a virtual clock
+  (1 ms per mock tick while a host observes, `MockDevice::advance`) and a fixed noise seed, so outputs are the same
+  on every run. `portwright-core/tests/mock.rs` drives each scene over the wire. `pw` reaches a scene through
+  `PORTWRIGHT_MOCK` and `portwright_bench` (CLI-57); Python through `MockDevice(scene=...)`, `MockDevice.scenes()` and
+  `advance(seconds)` (`portwright-py/tests/test_mock.py`). The UART log and the sensor have no `pw` command yet
+  (CLI-20, CLI-12) and no Python level; only portwright-core reads them. Mock only, no board needed.
+- 🐛 **CORE-18 First connect fetches API snapshots**: `Dongle::open` on USB uses WireWeaver's global resolver, which
+  fetches snapshots missing from `~/.wire_weaver` over the network. In a fresh home the first `pw` command took 11 s
+  on the mock before in-process connections moved to the embedded sets; a USB dongle still goes through the fetch.
+  `WW_OFFLINE=1` skips it. Fix: resolve the API from the embedded sets first and fetch only what they lack.
 - 💡 **CORE-8 Dongle lock**: a host-side lock per dongle serial (a lock file / advisory lock taken by portwright-core),
   so two CI jobs don't drive the same dongle (exclusive functions are API-33's leases once
   CORE-12 lets several processes share it); `pw device lock --wait`, held for a command or a
@@ -1212,6 +1229,17 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   and a 269 mA spike, `q` exits and restores the terminal; `s` stepped 100 → 50 → 20 → 10 ms with nothing missed,
   then noted the missing samples and wrapped to 1 s. `--samples` not on a board: the default firmware lacks
   `meter-samples` (FW-65) and the command says so before drawing, exit 4. ^v1.0
+- 🧪 **CLI-57 `pw` in-process and on a mock scene** (`portwright-cli/src/host.rs`, `portwright_cli::run`): the
+  binary runs `run(args, &Host::process())`; a test runs several command lines on `Host::isolated(devices)`, with
+  stdout and stderr in buffers, no config files or environment, against one mock, so state carries from line to
+  line. A build with `--features mock` lists a scene mock for `PORTWRIGHT_MOCK=phone|booting-board|i2c-sensor`
+  (CORE-17); an unknown name exits 3 with the list. `portwright_bench` (test-only crate) builds on it:
+  `Bench::new(scene).transcript(lines)` starts each line at a fixed scene time, 2 s after the host's last output,
+  so a transcript is the same on every run; its tests drive each scene through `pw` (insta snapshots, two benches
+  compared), binary tests cover `PORTWRIGHT_MOCK`. Mock only, no board needed.
+- 🧪 **CLI-58 `pw power watch --count N`**: stops after N readings (or samples with `--samples`). Each line is
+  stamped with the device's time since the first reading (FW-75), the host clock only for a firmware that sends
+  none. Bench tests on the mock; not yet run on a board.
 
 ## GUI (`GUI`)
 

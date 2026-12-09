@@ -33,7 +33,7 @@ pub struct Completions {
     bin: String,
 }
 
-pub fn run(_ctx: &Context, args: Completions) -> anyhow::Result<ExitCode> {
+pub fn run(ctx: &Context, args: Completions) -> anyhow::Result<ExitCode> {
     if args.install {
         let shells = match args.shell {
             Some(s) => vec![s],
@@ -43,7 +43,7 @@ pub fn run(_ctx: &Context, args: Completions) -> anyhow::Result<ExitCode> {
             install(shell)?;
         }
     } else if let Some(shell) = args.shell {
-        completion::registration(&shell.to_string(), &args.bin, &mut std::io::stdout().lock())?;
+        completion::registration(&shell.to_string(), &args.bin, &mut ctx.host.stdout.writer())?;
     }
     Ok(ExitCode::Success)
 }

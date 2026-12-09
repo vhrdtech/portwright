@@ -54,7 +54,7 @@ pub enum Device {
 pub fn run(ctx: &Context, command: Device) -> anyhow::Result<ExitCode> {
     match command {
         Device::List => {
-            let entries = runtime()?.block_on(portwright_core::device::list())?;
+            let entries = runtime()?.block_on(super::list(ctx))?;
             Output::stdout(ctx).emit(&List(&entries))?;
             if entries.is_empty() && ctx.format == Format::Text && !ctx.quiet {
                 eprintln!("portwright: no Portwright connected");
@@ -64,7 +64,7 @@ pub fn run(ctx: &Context, command: Device) -> anyhow::Result<ExitCode> {
         Device::Info => {
             let selector = selector(ctx)?;
             let (entry, summary) = runtime()?.block_on(async {
-                let dongle = Dongle::open(selector.as_ref()).await?;
+                let dongle = super::open(ctx, selector.as_ref()).await?;
                 let summary = dongle.device().summary().await?;
                 let entry = dongle.entry().clone();
                 dongle.close().await?;
@@ -75,7 +75,7 @@ pub fn run(ctx: &Context, command: Device) -> anyhow::Result<ExitCode> {
         }
         Device::Select { selector } => {
             let parsed: Selector = selector.parse()?;
-            let entries = runtime()?.block_on(portwright_core::device::list())?;
+            let entries = runtime()?.block_on(super::list(ctx))?;
             let entry = portwright_core::device::select(&entries, Some(&parsed))?;
             let pin = Selector::Serial(entry.serial.clone());
             let path = project_config::set_device_selector(&pin.to_string())?;
@@ -123,7 +123,7 @@ pub(crate) fn selector(ctx: &Context) -> anyhow::Result<Option<Selector>> {
 /// Opens the selected dongle, for the subcommands that need one call and then close it.
 pub(crate) async fn open(ctx: &Context) -> anyhow::Result<Dongle> {
     let selector = selector(ctx)?;
-    Ok(Dongle::open(selector.as_ref()).await?)
+    Ok(super::open(ctx, selector.as_ref()).await?)
 }
 
 /// The async runtime of one command: the WireWeaver client runs its event loop on it.

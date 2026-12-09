@@ -59,6 +59,8 @@ Our internal tooling reads this file to log progress, so a missing entry means w
     firmware logic that needs no hardware, here so `just test` runs its unit tests.
   - `portwright_board/` — `#![no_std]` board logic of the firmware, unit-tested the same way: `hub` (U301 variant
     and config), `power` (VBUS modes and the guard).
+  - `portwright_bench/` — test-only (not published): runs `pw` command lines in-process against one mock bench
+    scene, the same transcript on every run; the book's generated outputs build on it.
 - `fw/portwright/` — firmware (embassy, thumbv6m), a separate Cargo project with its own `Cargo.lock` and toolchain:
   `src/main.rs` (clocks, tasks, fault handlers), `led.rs`, `adc.rs`, `button.rs`, `ww.rs` (API server), `init.rs`.
 - `docs/` — the book (Zensical with the `vhrd-zensical` kit), published to vhrdtech.github.io/portwright;

@@ -83,7 +83,7 @@ fn update(ctx: &Context, args: Update) -> anyhow::Result<ExitCode> {
     let selector = super::selector(ctx)?;
     let bar = Bar::new(ctx);
     let report = super::runtime()?.block_on(async {
-        let dongle = portwright_core::Dongle::open(selector.as_ref()).await?;
+        let dongle = super::open(ctx, selector.as_ref()).await?;
         dongle
             .update_firmware(&image, |step, done, total| bar.step(step, done, total))
             .await

@@ -252,11 +252,11 @@ fn show(ctx: &Context, key: Option<String>, origin: bool) -> anyhow::Result<Exit
         };
         return Ok(match (&entry.value, ctx.format) {
             (Some(v), Format::Text) => {
-                println!("{v}");
+                writeln!(ctx.host.stdout.writer(), "{v}")?;
                 ExitCode::Success
             }
             (Some(v), _) => {
-                println!("{}", serde_json::json!(v));
+                writeln!(ctx.host.stdout.writer(), "{}", serde_json::json!(v))?;
                 ExitCode::Success
             }
             // set nowhere: exit 1 with no output, so `if v=$(pw config show device)` works
@@ -274,7 +274,7 @@ fn path(ctx: &Context, scope: Option<Scope>) -> anyhow::Result<ExitCode> {
     let all = search_path();
     if let Some(scope) = scope {
         if let Some((_, p)) = all.iter().find(|(s, _)| *s == scope) {
-            println!("{}", p.display());
+            writeln!(ctx.host.stdout.writer(), "{}", p.display())?;
             return Ok(ExitCode::Success);
         }
         eprintln!(

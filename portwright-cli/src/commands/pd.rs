@@ -294,7 +294,7 @@ fn log(
     let mut text_out = Output::stdout(ctx);
     let selector = super::selector(ctx)?;
     super::runtime()?.block_on(async {
-        let dongle = portwright_core::Dongle::open(selector.as_ref()).await?;
+        let dongle = super::open(ctx, selector.as_ref()).await?;
         let plug = dongle.plug();
         let mut messages = plug.pd_messages().await?;
         let source = plug.pd_source().await?;
