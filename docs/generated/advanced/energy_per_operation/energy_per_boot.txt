@@ -1,0 +1,7 @@
+$ uv run energy_per_boot.py
+start-up 527.5 mJ in 1.20 s, idle 218.0 mW  ->  265.8 mJ above idle
+start-up 527.4 mJ in 1.20 s, idle 217.7 mW  ->  266.1 mJ above idle
+start-up 527.4 mJ in 1.20 s, idle 217.7 mW  ->  266.1 mJ above idle
+start-up 527.6 mJ in 1.20 s, idle 217.9 mW  ->  266.1 mJ above idle
+start-up 527.5 mJ in 1.20 s, idle 217.7 mW  ->  266.3 mJ above idle
+mean 266.1 mJ, standard deviation 0.2 mJ

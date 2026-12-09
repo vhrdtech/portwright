@@ -39,6 +39,17 @@ The hub configures itself from resistors on the board when it gets power, withou
 therefore sees the hub and the device on the [[plug]] while the microcontroller is blank or halted by a debugger. The
 same holds while it runs its bootloader for a firmware update.
 
+## Checking the hub
+
+The `pw hub status` command shows whether the hub works, how often the firmware has recovered it since Portwright
+started, and why it was last lost. A hub can lose its configuration, for example after a short drop of its supply.
+The firmware then recovers it by itself, and `pw hub recover` does the same on request. Portwright and everything
+behind it leave USB for about 2 s while this happens.
+
+```console
+--8<-- "docs/generated/basic/hub/status.txt"
+```
+
 ## Finding Portwright and your device
 
 Every USB device on a computer has a USB path. It starts with the bus number, followed by the port number at each hub
