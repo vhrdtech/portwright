@@ -60,7 +60,7 @@ const RX_RING: usize = 8192;
 static TX: Pipe<CriticalSectionRawMutex, TX_BUF> = Pipe::new();
 /// Bytes of [TX] written out on the line since the server task looked.
 static TX_DONE: AtomicU32 = AtomicU32::new(0);
-static RX: RxSlots = RxSlots::new();
+static RX: RxSlots<RX_SLOTS> = RxSlots::new();
 /// The server task has something to do: credit to give back, or received bytes to send.
 static EVENT: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// A line setting for `tx_task`, which hands it on to `rx_task` through [APPLY] once its last write is out.
@@ -191,20 +191,51 @@ pub struct RxSlot {
     /// Bytes lost before these: received while every slot was full.
     pub lost: u32,
     len: u16,
+    /// What the bytes came from, the producer's own code (`src/sbu_uart.rs`: `rx` or a monitor line).
+    pub tag: u8,
+    /// Line errors seen while receiving them, [RX_PARITY] and the other `RX_` bits.
+    pub flags: u8,
     data: [u8; ww_uart::UART_CHUNK_MAX],
 }
+
+/// [RxSlot::flags]: a parity error.
+pub const RX_PARITY: u8 = 1;
+/// [RxSlot::flags]: a framing error.
+pub const RX_FRAMING: u8 = 2;
+/// [RxSlot::flags]: a receiver overrun.
+pub const RX_OVERRUN: u8 = 4;
 
 impl RxSlot {
     pub fn bytes(&self) -> &[u8] {
         &self.data[..self.len as usize]
     }
+
+    /// The line errors as `ww_uart` reports them, `None` without any.
+    pub fn rx_flags(&self) -> Option<ww_uart::RxFlags> {
+        (self.flags != 0).then_some(ww_uart::RxFlags {
+            parity_error: self.flags & RX_PARITY != 0,
+            framing_error: self.flags & RX_FRAMING != 0,
+            overrun: self.flags & RX_OVERRUN != 0,
+            break_detected: false,
+        })
+    }
+
+    /// Fills the slot with `bytes` (up to one chunk, the rest is cut), `tag` and `flags`.
+    pub fn set(&mut self, bytes: &[u8], tag: u8, flags: u8) {
+        let n = bytes.len().min(self.data.len());
+        self.data[..n].copy_from_slice(&bytes[..n]);
+        self.len = n as u16;
+        self.tag = tag;
+        self.flags = flags;
+    }
 }
 
-/// A ring of [RX_SLOTS] slots with one producer (`rx_task`) and one consumer (the server task): `rx_task` fills
-/// the slot at `head` and moves `head` on, the server task sends the slot at `tail` and moves `tail` on. Each index
-/// is written by one side only, and a slot belongs to one side at a time, so plain loads and stores do.
-struct RxSlots {
-    slots: UnsafeCell<[RxSlot; RX_SLOTS]>,
+/// A ring of `N` slots (a power of two) with one producer (a receive task) and one consumer (the server task): the
+/// producer fills the slot at `head` and moves `head` on, the server task sends the slot at `tail` and moves `tail`
+/// on. Each index is written by one side only, and a slot belongs to one side at a time, so plain loads and stores
+/// do.
+pub struct RxSlots<const N: usize> {
+    slots: UnsafeCell<[RxSlot; N]>,
     /// Slots filled so far, wrapping.
     head: AtomicU32,
     /// Slots freed so far, wrapping.
@@ -212,32 +243,38 @@ struct RxSlots {
 }
 
 // Safety: see the type; the slots between `tail` and `head` belong to the consumer, the others to the producer.
-unsafe impl Sync for RxSlots {}
+unsafe impl<const N: usize> Sync for RxSlots<N> {}
 
-impl RxSlots {
-    const fn new() -> Self {
+impl<const N: usize> RxSlots<N> {
+    pub const fn new() -> Self {
+        const { assert!(N.is_power_of_two(), "the slot index wraps by a mask") };
         const EMPTY: RxSlot = RxSlot {
             lost: 0,
             len: 0,
+            tag: 0,
+            flags: 0,
             data: [0; ww_uart::UART_CHUNK_MAX],
         };
         RxSlots {
-            slots: UnsafeCell::new([EMPTY; RX_SLOTS]),
+            slots: UnsafeCell::new([EMPTY; N]),
             head: AtomicU32::new(0),
             tail: AtomicU32::new(0),
         }
     }
 
     fn slot(&self, i: u32) -> *mut RxSlot {
-        // RX_SLOTS is a power of two: no division
-        unsafe { (self.slots.get() as *mut RxSlot).add(i as usize % RX_SLOTS) }
+        // N is a power of two: no division
+        unsafe { (self.slots.get() as *mut RxSlot).add(i as usize % N) }
     }
 
-    /// The producer's next slot to fill, `None` while all are full. Only `rx_task` calls it.
-    #[allow(clippy::mut_from_ref)]
-    fn free(&self) -> Option<&mut RxSlot> {
+    /// The producer's next slot to fill, `None` while all are full. Only the producer calls it.
+    #[expect(
+        clippy::mut_from_ref,
+        reason = "one producer: the slot at `head` is its own"
+    )]
+    pub fn free(&self) -> Option<&mut RxSlot> {
         let head = self.head.load(Ordering::Relaxed);
-        if head.wrapping_sub(self.tail.load(Ordering::Acquire)) as usize >= RX_SLOTS {
+        if head.wrapping_sub(self.tail.load(Ordering::Acquire)) as usize >= N {
             return None;
         }
         // Safety: the slot at `head` is the producer's until `fill` hands it over
@@ -245,13 +282,13 @@ impl RxSlots {
     }
 
     /// Hands the slot [RxSlots::free] gave to the consumer.
-    fn fill(&self) {
+    pub fn fill(&self) {
         let head = self.head.load(Ordering::Relaxed);
         self.head.store(head.wrapping_add(1), Ordering::Release);
     }
 
     /// The consumer's oldest slot. Only the server task calls it.
-    fn oldest(&self) -> Option<&RxSlot> {
+    pub fn oldest(&self) -> Option<&RxSlot> {
         let tail = self.tail.load(Ordering::Relaxed);
         if tail == self.head.load(Ordering::Acquire) {
             return None;
@@ -260,7 +297,8 @@ impl RxSlots {
         Some(unsafe { &*self.slot(tail) })
     }
 
-    fn release(&self) {
+    /// Frees the slot [RxSlots::oldest] gave.
+    pub fn release(&self) {
         let tail = self.tail.load(Ordering::Relaxed);
         self.tail.store(tail.wrapping_add(1), Ordering::Release);
     }
@@ -366,6 +404,8 @@ async fn rx_task(rx: UartRx<'static, Async>, ring: &'static mut [u8; RX_RING]) {
                     Some(s) => {
                         s.lost = core::mem::take(&mut lost);
                         s.len = n as u16;
+                        s.tag = 0;
+                        s.flags = 0;
                         RX.fill();
                         EVENT.signal(());
                     }

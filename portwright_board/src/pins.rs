@@ -203,10 +203,14 @@ pub enum Holder {
     PlugSbu,
     /// `gpio[0]` with A2 or B2 out of analog mode: PB13 and PB5 (API-15).
     PlugIo,
+    /// `uart[0]` on SBU (API-14): the level shifter's B side (PB6..PB9, PB11), its OE, and PA0 / PA1 held as inputs.
+    SbuUart,
+    /// `sbu.route_usb` (Plus, API-14): the plug SBU lines on hub port 4 through U901, the MCU's SBU pins Hi-Z.
+    SbuUsb,
 }
 
 impl Holder {
-    const ALL: [Holder; 12] = [
+    const ALL: [Holder; 14] = [
         Holder::Leds,
         Holder::Meter,
         Holder::Button,
@@ -219,6 +223,8 @@ impl Holder {
         Holder::PdSource,
         Holder::PlugSbu,
         Holder::PlugIo,
+        Holder::SbuUart,
+        Holder::SbuUsb,
     ];
 
     /// The name in `InUse { by }` (32 bytes at most).
@@ -236,6 +242,8 @@ impl Holder {
             Holder::PdSource => "the PD source (plug.pd)",
             Holder::PlugSbu => "gpio on SBU1 / SBU2",
             Holder::PlugIo => "gpio on A2 / B2",
+            Holder::SbuUart => "the plug UART (uart[0])",
+            Holder::SbuUsb => "SBU routed to USB",
         }
     }
 
@@ -261,6 +269,16 @@ impl Holder {
         const UCPD2: &[McuPin] = &[pin(D, 0), pin(D, 2)];
         const PLUG_SBU: &[McuPin] = &[pin(A, 1), pin(A, 0)];
         const PLUG_IO: &[McuPin] = &[pin(B, 13), pin(B, 5)];
+        const SBU_UART: &[McuPin] = &[
+            pin(A, 0),
+            pin(A, 1),
+            pin(B, 2),
+            pin(B, 6),
+            pin(B, 7),
+            pin(B, 8),
+            pin(B, 9),
+            pin(B, 11),
+        ];
         match self {
             Holder::Leds => LEDS,
             Holder::Meter => METER,
@@ -273,6 +291,7 @@ impl Holder {
             Holder::Ucpd2 | Holder::PdSource => UCPD2,
             Holder::PlugSbu => PLUG_SBU,
             Holder::PlugIo => PLUG_IO,
+            Holder::SbuUart | Holder::SbuUsb => SBU_UART,
         }
     }
 

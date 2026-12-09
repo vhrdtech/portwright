@@ -1,0 +1,5 @@
+---
+source: portwright-cli/src/commands/uart.rs
+expression: "crate::output::render(crate::cli::Format::Json, &b)"
+---
+{"line":"B","t_us":1310500,"text":"help"}

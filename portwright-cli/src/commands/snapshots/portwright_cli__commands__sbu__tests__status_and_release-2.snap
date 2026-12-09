@@ -1,0 +1,5 @@
+---
+source: portwright-cli/src/commands/sbu.rs
+expression: "crate::output::render(crate::cli::Format::Json, &held)"
+---
+{"function":"uart","level_v":3.3,"pullups":true,"uart_owner":"wireweaver"}

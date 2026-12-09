@@ -1,0 +1,5 @@
+---
+source: portwright-cli/src/commands/hub.rs
+expression: "render(Format::Json, &s)"
+---
+{"last_cause":"i2c-probe","phase":"attached","recoveries":2}

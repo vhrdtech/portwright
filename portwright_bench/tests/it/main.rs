@@ -1,9 +1,10 @@
 //! Each bench scene driven through `pw`, as the book's transcripts are: the output is the same on every run.
 
 mod book;
+mod book_automation;
 mod book_scripting;
 
-use portwright_bench::{Bench, Scene};
+use portwright_bench::{Bench, LATEST_RELEASE, MockReleases, Scene};
 use portwright_cli::exit::ExitCode;
 
 /// The transcript of `lines` on a fresh bench with `scene`, checked to come out the same on a second bench.
@@ -57,6 +58,31 @@ fn booting_board_powers_up() {
     insta::assert_snapshot!(transcript);
 }
 
+/// The board's console on the plug UART (CLI-20): its shell answers a piped line; the monitor and `sbu` show who
+/// holds SBU.
+#[test]
+fn booting_board_console() {
+    let transcript = stable_transcript(
+        Scene::BootingBoard,
+        &[
+            "pw sbu status",
+            "pw sbu orientation",
+            "pw power on",
+            "echo version | pw uart open --until '> '",
+            "echo help | pw uart open --until '> ' --eol crlf",
+            "pw sbu status",
+            "pw uart break --for 100ms",
+            "pw uart break --for 10s",
+            "pw uart monitor --for 10ms",
+            "pw sbu release",
+            "pw uart break",
+            "pw uart monitor --for 10ms",
+            "pw sbu status",
+        ],
+    );
+    insta::assert_snapshot!(transcript);
+}
+
 #[test]
 fn i2c_sensor_draws_little() {
     let transcript = stable_transcript(
@@ -79,6 +105,66 @@ fn unknown_command_fails_like_the_binary() {
     assert_eq!(run.code, ExitCode::BadArgs, "{run:?}");
     assert!(run.stdout.is_empty(), "{run:?}");
     assert!(run.stderr.contains("error"), "{run:?}");
+}
+
+#[test]
+fn fw_update_takes_the_latest_release_once() {
+    let bench = Bench::new(Scene::Phone);
+    let transcript = bench.transcript(&[
+        "pw fw version",
+        "pw fw update",
+        "pw fw version",
+        "pw fw update",
+        "pw fw update --format json",
+    ]);
+    insta::assert_snapshot!(transcript);
+    let forced = bench.run("pw fw update --force --format json");
+    assert_eq!(forced.code, ExitCode::Success, "{forced:?}");
+    let json: serde_json::Value = serde_json::from_str(&forced.stdout).expect("update prints JSON");
+    assert_eq!(json["result"], "updated", "{json}");
+    assert_eq!(json["release"], "v0.25.0", "{json}");
+}
+
+#[test]
+fn fw_update_all_goes_through_every_dongle() {
+    let bench = Bench::with_dongles(&book_scripting::TWO_DONGLES);
+    let transcript = bench.transcript(&[
+        "pw --device 1 fw update",
+        "pw fw update --all",
+        "pw fw update --all --format jsonl",
+    ]);
+    insta::assert_snapshot!(transcript);
+}
+
+#[test]
+fn fw_update_refuses_a_checksum_mismatch() {
+    let bench = Bench::new(Scene::Phone)
+        .with_releases(MockReleases::new(LATEST_RELEASE).with_corrupt_image());
+    let refused = bench.run("pw fw update --format json");
+    assert_eq!(refused.code, ExitCode::Failure, "{refused:?}");
+    assert!(refused.stdout.is_empty(), "{refused:?}");
+    // nothing was written: the dongle still runs the scene's firmware
+    let version = bench.run("pw fw version --format json");
+    let json: serde_json::Value =
+        serde_json::from_str(&version.stdout).expect("version prints JSON");
+    assert_eq!(json["version"], "0.24.0", "{json}");
+}
+
+#[test]
+fn fw_offline_says_it_could_not_check() {
+    let bench = Bench::new(Scene::Phone).with_releases(MockReleases::new(LATEST_RELEASE).offline());
+    let version = bench.run("pw fw version --format json");
+    assert_eq!(version.code, ExitCode::Success, "{version:?}");
+    let json: serde_json::Value =
+        serde_json::from_str(&version.stdout).expect("version prints JSON");
+    assert_eq!(json["latest"], serde_json::Value::Null, "{json}");
+    assert!(
+        json["latest_error"]
+            .as_str()
+            .is_some_and(|e| e.contains("network is unreachable")),
+        "{json}"
+    );
+    insta::assert_snapshot!(bench.transcript(&["pw fw version", "pw fw update"]));
 }
 
 #[test]

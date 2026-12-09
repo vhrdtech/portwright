@@ -1,0 +1,26 @@
+<svg class="vz-svg" viewBox="0 0 680 220" width="680" height="220" role="img" aria-label="pw fw update downloads the image and its checksum over HTTPS from the vhrdtech/portwright release, compares the SHA-256, and only then writes the image to the dongle." xmlns="http://www.w3.org/2000/svg">
+  <title>What pw checks before an update</title>
+  <desc>The latest GitHub release holds the firmware image and its checksum file. pw on your computer downloads both over HTTPS, only from the vhrdtech/portwright repository, and compares the image's SHA-256 with the checksum. Only then does it write the image to the dongle through the bootloader of its microcontroller. If any check fails, nothing is written.</desc>
+  <!-- the release -->
+  <rect x="20.5" y="60" width="150" height="80" rx="4" class="tint-blue"/>
+  <text x="95.5" y="86" text-anchor="middle" class="strong">GitHub release</text>
+  <text x="95.5" y="108" text-anchor="middle" class="small">image (.elf)</text>
+  <text x="95.5" y="126" text-anchor="middle" class="small">checksum (.sha256)</text>
+  <!-- pw and its checks -->
+  <rect x="220.5" y="30" width="250" height="140" rx="4" class="faint"/>
+  <text x="345.5" y="52" text-anchor="middle" class="strong">pw on your computer</text>
+  <text x="240.5" y="82" class="small">1  HTTPS to GitHub</text>
+  <text x="240.5" y="108" class="small">2  only vhrdtech/portwright</text>
+  <text x="240.5" y="134" class="small">3  SHA-256 matches the checksum</text>
+  <text x="345.5" y="196" text-anchor="middle" class="soft small">a check fails: nothing is written</text>
+  <path d="M345.5 170 V182" class="thin dash"/>
+  <!-- the dongle -->
+  <rect x="520.5" y="60" width="140" height="80" rx="4" class="tint-green"/>
+  <text x="590.5" y="94" text-anchor="middle" class="strong">dongle</text>
+  <text x="590.5" y="116" text-anchor="middle" class="small">ROM bootloader</text>
+  <!-- arrows -->
+  <path d="M170.5 100 H212" class="line"/>
+  <path d="M220 100 l-8 -4 v8 Z" class="line head"/>
+  <path d="M470.5 100 H512" class="line"/>
+  <path d="M520 100 l-8 -4 v8 Z" class="line head"/>
+</svg>

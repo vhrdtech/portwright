@@ -1,0 +1,7 @@
+---
+source: portwright-cli/src/commands/hub.rs
+expression: "render(Format::Text, &s)"
+---
+phase: attached
+recoveries: 2
+last cause: i2c-probe
