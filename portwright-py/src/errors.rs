@@ -93,7 +93,7 @@ pub(crate) fn to_py(e: Error) -> PyErr {
         }
         Error::Unimplemented { .. } => Unimplemented::new_err(message),
         Error::Timeout(_) => Timeout::new_err(message),
-        Error::Incompatible(_) => Incompatible::new_err(message),
+        Error::Incompatible(_) | Error::WireLine(_) => Incompatible::new_err(message),
         Error::Locked { serial, holder, .. } => {
             let err = Locked::new_err(message);
             let (serial, holder) = (serial.clone(), holder.as_ref().map(ToString::to_string));

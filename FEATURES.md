@@ -1106,7 +1106,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (API-58), follows the dongle by its USB serial into the ROM bootloader with ww_stdlib's
   `ww_boot_rom::stm32_dfu_update_with`, erases, writes and verifies, waits for the firmware, reconnects by serial and prints
   old -> new; progress bar on stderr, json report. Logic in `portwright_core::update` (typed `FirmwareImage`,
-  `Dongle::update_firmware`, `update_with` takes the bus, DFU interface and reconnect: mock + simulated ROM tests).
+  `AnyLine::update_firmware` on any wire line (CLI-66), `update_with` takes the bus, DFU interface and reconnect: mock + simulated ROM tests).
   A firmware with the 24-hex serial gets the ROM serial from its UID. Tested on B153A (a dev PC, 21 Oct 2026):
   three updates in a row, 44.1-44.7 s each, version read back. Docs: `docs/basic/firmware_update.md`. Not done: a
   firmware that does not start (FW-45), `--wait`/timeouts flags. ^v1.0
@@ -1375,6 +1375,17 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   re-run on a board. Open: `pw fw version` right after an update in a network-less namespace once exited 5
   `timed out: FirmwareInfo::FIRMWARE`, 3 repeats were fine; a separate process after the update finished, so not this
   cause; not reproduced, probably the new firmware still booting. Watch for it.
+- 🧪 **CLI-66 Firmware update on any wire line** (`portwright-core/src/any_line.rs`, `update.rs`): `fw update`,
+  `fw version` and `fw write` connect through WireWeaver's dynamic client (`AnyLine`), which takes a firmware on any
+  `portwright_api` wire line, and call the device contract (`device.firmware`, `device.uid`, `device.boot.reboot`) by
+  path. After the write the dongle is reopened with this host's client; a firmware back on another line is reported
+  with its version, not as an error. This host's client refused at link setup gives `Error::WireLine` (exit 4), which
+  says which side to update; `fw version` and `device list` name an older line and `pw fw update`. wire_weaver_client
+  reports the refusal as text (`ConnectFailed`), so the line is read from the dynamic client's link setup. Mock tests:
+  `portwright_api_w2` is the device contract of API 0.9.0 (wire w2.2), served by `MockDevice::start_old_line` until an
+  update brings the mock to this line (`mock_on_an_older_line_is_updated_to_this_line`, bench
+  `fw_update_brings_an_older_line_to_this_line`). ^revB On B153A check: 0.29.0 firmware (API 0.9.0) is updated by this
+  pw.
 - ✅ **CLI-67 Hint for an item a lean build leaves out**: an `adc` or `debug` item answering `Unimplemented`
   (FW-78) names the cargo feature to build with and no longer ends with "update the firmware once a release has it",
   which no release would change (`portwright-cli/src/exit.rs`, test `lean_build_items_name_their_feature`).

@@ -25,7 +25,7 @@ use portwright_cli::exit::ExitCode;
 use portwright_cli::host::{Host, Sink, Tap};
 pub use portwright_core::mock::release::MockReleases;
 pub use portwright_core::mock::scene::Scene;
-use portwright_core::mock::{BENCH_USB_PATH, MockDevice};
+use portwright_core::mock::{BENCH_USB_PATH, MockDevice, MockState};
 
 /// Scene time between the end of one command line and the start of the next: about how long a person takes to
 /// read the output and type the next command.
@@ -202,6 +202,25 @@ impl Bench {
     ///
     /// When `slots` is empty, two slots share a USB path, or the thread cannot get a tokio runtime.
     pub fn with_dongles(slots: &[Slot]) -> Self {
+        Self::build(slots, MockDevice::start_with)
+    }
+
+    /// A bench with `scene` on a dongle whose firmware is on an older wire line of `portwright_api` (CLI-66):
+    /// portwright 0.29.0's, API 0.9.0 on wire w2.2, until `pw fw update` writes one of this line.
+    ///
+    /// # Panics
+    ///
+    /// When the thread cannot get a tokio runtime.
+    pub fn old_line(scene: Scene) -> Self {
+        let slot = Slot {
+            scene,
+            label: "",
+            usb_path: BENCH_USB_PATH,
+        };
+        Self::build(&[slot], MockDevice::start_old_line)
+    }
+
+    fn build(slots: &[Slot], start: impl Fn(&str, MockState) -> MockDevice) -> Self {
         assert!(!slots.is_empty(), "a bench has at least one dongle");
         // the in-process registry is per process: every mock needs its own path
         static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -226,7 +245,7 @@ impl Bench {
                 slot.scene,
                 NEXT.fetch_add(1, Ordering::Relaxed)
             );
-            let mock = Arc::new(MockDevice::start_with(&path, slot.state(*nth)));
+            let mock = Arc::new(start(&path, slot.state(*nth)));
             let mut entry = runtime.block_on(mock.bench_entry_at(slot.usb_path));
             entry.index = index;
             mocks.push(mock);

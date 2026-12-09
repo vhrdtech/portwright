@@ -8,7 +8,7 @@ use std::fmt;
 use std::str::FromStr;
 use std::sync::OnceLock;
 
-use wire_weaver_client::{ClientKind, ClientMeta, DeviceInfo};
+use wire_weaver_client::{ClientConfig, ClientKind, ClientMeta, DeviceInfo};
 
 use crate::client::PortwrightClient;
 use crate::lock::{DongleLock, LockOptions};
@@ -47,6 +47,58 @@ pub(crate) enum ConnectTo {
     },
     #[cfg(feature = "mock")]
     InProcess(String),
+}
+
+impl ConnectTo {
+    /// `c` set to reach this entry: its USB port, or the path of an in-process mock.
+    pub(crate) fn configure(&self, c: ClientConfig) -> ClientConfig {
+        embed_snapshots();
+        match self {
+            ConnectTo::Usb { bus_id, port_chain } => {
+                let c = c.usb_port_chain(bus_id.clone(), port_chain.clone());
+                match CLIENT_KIND.get().copied() {
+                    Some(kind) => c.client_meta(ClientMeta::new().kind(kind)),
+                    None => c,
+                }
+            }
+            #[cfg(feature = "mock")]
+            ConnectTo::InProcess(path) => {
+                // the mock is built from this workspace: the embedded snapshots have all it leaves out, so no cache
+                // in the home folder and no fetch over the network, which takes seconds in a fresh home
+                static EMBEDDED: OnceLock<wire_weaver_client::snapshots::Resolver> =
+                    OnceLock::new();
+                let resolver = EMBEDDED
+                    .get_or_init(|| wire_weaver_client::snapshots::Resolver::new().with_embedded());
+                c.in_process_path(path.clone()).resolver(resolver)
+            }
+        }
+    }
+}
+
+/// Why this host's client could not connect to `entry`. wire_weaver_client reports a refusal at link setup as text
+/// (`ConnectFailed`), so a firmware on another wire line is told apart by its link setup through the dynamic client
+/// ([crate::any_line::other_line]): [Error::WireLine] says what to update.
+async fn refused(entry: &DeviceEntry, e: anyhow::Error) -> Error {
+    let failed = matches!(
+        e.downcast_ref::<wire_weaver_client::Error>(),
+        Some(wire_weaver_client::Error::ConnectFailed { .. })
+    );
+    if failed && let Some(line) = crate::any_line::other_line(entry).await {
+        return Error::WireLine(line);
+    }
+    Error::connect(&entry.location, e)
+}
+
+/// The API snapshots of the crates in this build's `Cargo.lock`: the definitions a firmware leaves out of its
+/// introspection (the stdlib traits of the tree), which the dynamic client of a firmware update ([crate::any_line])
+/// needs, with nothing on disk and no network.
+static SNAPSHOTS: ww_snapshots::Set = ww_api::snapshot_set!();
+
+/// Registers [SNAPSHOTS] with every resolver of the process, once.
+fn embed_snapshots() {
+    // spirit-level: allow(static-interior-mutability) one registration per process, before the first connection
+    static EMBEDDED: std::sync::Once = std::sync::Once::new();
+    EMBEDDED.call_once(|| ww_snapshots::embed(&SNAPSHOTS));
 }
 
 impl DeviceEntry {
@@ -93,10 +145,9 @@ impl DeviceEntry {
             index: 0,
             serial: serial.to_owned(),
             path: usb_path.to_owned(),
-            api_version: Some({
-                let v = portwright_api::PORTWRIGHT_API_FULL_GID.version;
-                format!("{}.{}.{}", v.major.0, v.minor.0, v.patch.0)
-            }),
+            api_version: Some(crate::any_line::triplet(
+                portwright_api::PORTWRIGHT_API_FULL_GID.version,
+            )),
             label: label.to_owned(),
             location: format!("usb {usb_path} {USB_VID:04x}:{USB_PID:04x}"),
             connect: ConnectTo::InProcess(path.to_string()),
@@ -472,38 +523,17 @@ impl Dongle {
         Ok(dongle)
     }
 
-    /// Opens a listed dongle. Checks the firmware's `portwright_api` version: before 1.0 major and minor must match.
+    /// Opens a listed dongle. Link setup checks the firmware's wire line: one on another line than this host's is
+    /// refused with [Error::WireLine]; [crate::any_line::AnyLine] reaches it for a firmware update.
     pub async fn open_entry(entry: DeviceEntry) -> Result<Dongle> {
-        let kind = CLIENT_KIND.get().copied();
-        let connection = match &entry.connect {
-            ConnectTo::Usb { bus_id, port_chain } => {
-                let (bus_id, port_chain) = (bus_id.clone(), port_chain.clone());
-                PortwrightClient::config(move |c| {
-                    let c = c.usb_port_chain(bus_id.clone(), port_chain.clone());
-                    match kind {
-                        Some(kind) => c.client_meta(ClientMeta::new().kind(kind)),
-                        None => c,
-                    }
-                })
-            }
-            #[cfg(feature = "mock")]
-            ConnectTo::InProcess(path) => {
-                // the mock is built from this workspace: its snapshots are embedded, so no cache in the home
-                // folder and no fetch over the network, which takes seconds in a fresh home
-                static EMBEDDED: OnceLock<wire_weaver_client::snapshots::Resolver> =
-                    OnceLock::new();
-                let resolver = EMBEDDED
-                    .get_or_init(|| wire_weaver_client::snapshots::Resolver::new().with_embedded());
-                let path = path.clone();
-                PortwrightClient::config(move |c| {
-                    c.in_process_path(path.clone()).resolver(resolver)
-                })
-            }
-        };
-        let client = connection
+        let connect = entry.connect.clone();
+        let client = match PortwrightClient::config(move |c| connect.configure(c))
             .connect()
             .await
-            .map_err(|e| Error::connect(&entry.location, e))?;
+        {
+            Ok(client) => client,
+            Err(e) => return Err(refused(&entry, e).await),
+        };
         Ok(Dongle {
             client,
             entry,

@@ -2,7 +2,9 @@
 //!
 //! The update asks the running firmware to reboot into the STM32 ROM bootloader (`device.boot.reboot(Updater)`),
 //! follows the dongle by its USB serial number (the same in the firmware and in the ROM, FW-12) while the image is
-//! written and verified over DFU, and connects to the firmware that came back to tell the new version.
+//! written and verified over DFU, and connects to the firmware that came back to tell the new version. It talks to
+//! the old firmware through [AnyLine], so a firmware on an older wire line of `portwright_api` is updated as well
+//! (CLI-66).
 
 use std::fmt;
 use std::path::Path;
@@ -14,6 +16,7 @@ use wire_weaver_client::follow::{self, Bus, Follow};
 use ww_boot_rom::ww_stm32_dfu::{self, Image, Stage};
 use ww_boot_rom::{Timeouts, UpdateError};
 
+use crate::any_line::{AnyLine, ApiLine, Line};
 use crate::device::{DeviceEntry, Dongle};
 use crate::{Error, Result};
 
@@ -33,10 +36,7 @@ impl FirmwareVersion {
     pub fn from_summary(s: &ww_firmware_info::FirmwareSummaryOwned) -> Self {
         let v = &s.version;
         let (git, dirty) = match &s.git {
-            Some(g) => {
-                let hex: String = g.commit.iter().map(|b| format!("{b:02x}")).collect();
-                (Some(hex.chars().take(7).collect()), g.dirty)
-            }
+            Some(g) => (Some(short_commit(&g.commit)), g.dirty),
             None => (None, false),
         };
         let profile = match &s.profile {
@@ -53,6 +53,12 @@ impl FirmwareVersion {
             profile,
         }
     }
+}
+
+/// The first 7 hex digits of a commit id, as `git` abbreviates it.
+pub(crate) fn short_commit(commit: &[u8]) -> String {
+    let hex: String = commit.iter().map(|b| format!("{b:02x}")).collect();
+    hex.chars().take(7).collect()
 }
 
 impl fmt::Display for FirmwareVersion {
@@ -159,7 +165,12 @@ pub struct UpdateReport {
     pub serial: String,
     /// `None` when the old firmware's `device.firmware` could not be read.
     pub old: Option<FirmwareVersion>,
+    /// The `portwright_api` the old firmware spoke.
+    pub old_api: ApiLine,
     pub new: FirmwareVersion,
+    /// The `portwright_api` the new firmware speaks: on another line than this host's ([Line]), only the device
+    /// contract is reachable, until a firmware of this host's line is written.
+    pub new_api: ApiLine,
     /// Bytes written.
     pub bytes: usize,
     pub seconds: f64,
@@ -175,7 +186,7 @@ impl crate::levels::Device<'_> {
     }
 }
 
-impl Dongle {
+impl AnyLine {
     /// Updates the firmware of this dongle and connects to the new one. See [update_with] for what happens.
     pub async fn update_firmware(
         self,
@@ -198,7 +209,7 @@ impl Dongle {
             async |serial: &str| {
                 let entries = crate::device::list().await?;
                 let sel = crate::Selector::Serial(serial.to_string());
-                Dongle::open_entry(crate::device::select(&entries, Some(&sel))?.clone()).await
+                Ok(crate::device::select(&entries, Some(&sel))?.clone())
             },
             Timeouts::default(),
             &mut on_step,
@@ -225,30 +236,31 @@ pub(crate) fn rom_serial(entry: &DeviceEntry, uid_hex: Option<&str>) -> String {
     }
 }
 
-/// The update, with the bus, the DFU interface and the reconnect given (a simulation in the tests):
-/// 1. read the old firmware's version,
+/// The update, with the bus, the DFU interface and how to find the dongle again given (a simulation in the tests):
+/// 1. read the old firmware's version, on whatever wire line it is,
 /// 2. `device.boot.reboot(Updater)`, close the link,
 /// 3. wait for the ROM bootloader with the same serial, erase, write and verify `image`, jump to it,
-/// 4. wait for the firmware to come back, `reconnect` to it and read its version.
+/// 4. wait for the firmware to come back, `find` it by serial and read its version ([came_back]).
 pub async fn update_with<I: ww_stm32_dfu::DfuIo>(
-    dongle: Dongle,
+    dongle: AnyLine,
     image: &FirmwareImage,
     bus: &mut impl Bus,
     open: impl AsyncFn(&DeviceInfo) -> std::result::Result<I, ww_stm32_dfu::Error>,
-    reconnect: impl AsyncFn(&str) -> Result<Dongle>,
+    find: impl AsyncFn(&str) -> Result<DeviceEntry>,
     timeouts: Timeouts,
     on_step: &mut impl FnMut(UpdateStep, u64, u64),
 ) -> Result<UpdateReport> {
     let started = Instant::now();
     let entry = dongle.entry().clone();
-    let old = dongle.device().firmware_version().await.ok();
-    let uid = dongle.device().uid().await.ok();
+    let old = dongle.firmware_version().await.ok();
+    let old_api = dongle.api().clone();
+    let uid = dongle.uid().await.ok();
     let serial = rom_serial(&entry, uid.as_deref());
 
     on_step(UpdateStep::Reboot, 0, 1);
-    dongle.device().reboot(ww_dfu::BootTarget::Updater).await?;
+    dongle.reboot(ww_dfu::BootTarget::Updater).await?;
     // the firmware resets right away: the link is gone, closing it can fail
-    let _ = dongle.close().await;
+    let _gone = dongle.close().await;
     on_step(UpdateStep::WaitBootloader, 0, 1);
 
     let mut progress = |stage: Stage, done: u64, total: u64| {
@@ -272,16 +284,41 @@ pub async fn update_with<I: ww_stm32_dfu::DfuIo>(
     .await
     .map_err(follow_error)?;
 
-    let back = reconnect(&serial).await?;
-    let new = back.device().firmware_version().await;
-    let _ = back.close().await;
+    let (new, new_api) = came_back(find(&serial).await?).await?;
     Ok(UpdateReport {
         serial,
         old,
-        new: new?,
+        old_api,
+        new,
+        new_api,
         bytes: image.len(),
         seconds: started.elapsed().as_secs_f64(),
     })
+}
+
+/// The firmware that came back after an update: connected with this host's client, which an image of this host's
+/// line passes; an image of another line is not an error of the update, its version is read through [AnyLine].
+pub(crate) async fn came_back(entry: DeviceEntry) -> Result<(FirmwareVersion, ApiLine)> {
+    match Dongle::open_entry(entry.clone()).await {
+        Ok(back) => {
+            let new = back.device().firmware_version().await;
+            let api = back.api();
+            let _closed = back.close().await;
+            Ok((new?, api))
+        }
+        Err(Error::WireLine(_)) => {
+            let back = AnyLine::open_entry(entry).await?;
+            let new = back.firmware_version().await;
+            let api = back.api().clone();
+            let _closed = back.close().await;
+            debug_assert!(
+                api.line != Line::ThisHost,
+                "link setup refused this host's line"
+            );
+            Ok((new?, api))
+        }
+        Err(e) => Err(e),
+    }
 }
 
 fn follow_error(e: UpdateError) -> Error {
@@ -368,13 +405,13 @@ mod tests {
         };
         let mut steps = vec![];
         let report = update_with(
-            mock.open().await.unwrap(),
+            AnyLine::open_entry(mock.entry()).await.unwrap(),
             &image,
             &mut bus,
             async |_: &DeviceInfo| Ok(sim.clone()),
             async |s: &str| {
                 assert_eq!(s, serial);
-                mock.open().await
+                Ok(mock.entry())
             },
             Timeouts::default(),
             &mut |step, _, _| {
@@ -392,6 +429,10 @@ mod tests {
         assert_eq!(report.bytes, 3000);
         assert_eq!(report.old.as_ref(), Some(&report.new));
         assert_eq!(report.new.to_string(), "portwright-mock 0.2.0 (debug)");
+        assert_eq!(
+            (report.old_api.line, report.new_api.line),
+            (Line::ThisHost, Line::ThisHost)
+        );
         assert_eq!(
             steps,
             [

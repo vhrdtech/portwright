@@ -2114,6 +2114,7 @@ dependencies = [
  "pd_log",
  "portwright-core",
  "portwright_api",
+ "portwright_api_w2",
  "portwright_board",
  "probe-rs",
  "regex",
@@ -2131,6 +2132,7 @@ dependencies = [
  "wire_weaver",
  "wire_weaver_client",
  "ww_adc",
+ "ww_api",
  "ww_board_info",
  "ww_boot_rom",
  "ww_client_server",
@@ -2145,6 +2147,7 @@ dependencies = [
  "ww_log",
  "ww_report",
  "ww_si",
+ "ww_snapshots",
  "ww_stream",
  "ww_timebase",
  "ww_uart",
@@ -2183,6 +2186,16 @@ dependencies = [
  "ww_uart",
  "ww_uid",
  "ww_user_info",
+]
+
+[[package]]
+name = "portwright_api_w2"
+version = "0.9.0"
+dependencies = [
+ "ww_api",
+ "ww_dfu",
+ "ww_firmware_info",
+ "ww_uid",
 ]
 
 [[package]]
