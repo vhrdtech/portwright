@@ -10,6 +10,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - Book transcripts come from tests against mock scenes; `just book-outputs` rewrites them, a stale one fails `just test` (PKG-11).
 - The Reference has a page per `pw` command with every option, generated from the clap tree by a test (PKG-12).
+- Reference pages: Python API (generated from the package), exit codes (generated), LED and button, pinout and specifications, installation (PKG-13).
+- Every reference page has an icon (PKG-13).
 
 ## [0.24.0] - 2026-12-09
 

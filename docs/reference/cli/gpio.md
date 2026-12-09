@@ -1,5 +1,6 @@
 ---
 level: basic
+icon: lucide/toggle-right
 ---
 
 # pw gpio

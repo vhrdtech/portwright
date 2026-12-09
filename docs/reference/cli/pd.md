@@ -1,5 +1,6 @@
 ---
 level: basic
+icon: lucide/zap
 ---
 
 # pw pd
