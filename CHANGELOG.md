@@ -6,6 +6,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-09
+
 ### Added
 
 - CLI: `pw uart expect PATTERN [--regex] [--fail-on P] [--timeout] [--log FILE] [--power-cycle]`; exit 0, 1 or 5 (CLI-35).
