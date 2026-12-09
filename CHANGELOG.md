@@ -133,15 +133,20 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Every page of Basic, Advanced, the Nomicon, the glossary and the labs carries a lucide icon.
 - Reference pages: Python API (generated from the package), exit codes (generated), LED and button, pinout and specifications, installation (PKG-13).
 - Every reference page has an icon (PKG-13).
+- Book, Basic: switching power, measuring current, header power and relay, disconnecting USB data, the USB hub (PKG-1).
 - Book Basic pages on scripting and upkeep: output formats and exit codes, a shell smoke test, Python first steps, firmware update, several dongles (PKG-1).
 - Book transcripts of shell scripts and of several dongles on one bench; a Python example and its test on the mock (PKG-11).
 
 ### Fixed
 
+- The mock bench dongle sits at USB path `3-2.1`, port 1 of its own hub, as a rev B board does (CORE-17).
+- `pw header vbus on` writes its VBUS_SW warning through `pw`'s stderr, so in-process runs show it (CLI-16).
+- The mock refuses `Auto` on the header's VBUS_SW, as the firmware does (CORE-6).
 - `--device`, `device select` and `config generate` help name labels as a selector, as CORE-1 accepts them.
 
 ### Removed
 
+- `pw header vbus on --trip`: the firmware always refused it, VBUS_SW's current is not measured (CLI-16).
 - The "Earlier pages" shelf and its pages `user/`, `about/`, `development/`; their text stays in git history.
 - The book's About page; its license section moved to the first page (PKG-1).
 

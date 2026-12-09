@@ -73,8 +73,9 @@ const MAX_MESSAGE_LEN: usize = 1024;
 /// Biggest `PropertyUpdate` event, as the firmware's.
 const OBSERVE_BUF_LEN: usize = 256;
 
-/// USB path of a dongle on a bench with one dongle, as `pw device list` shows it.
-pub const BENCH_USB_PATH: &str = "3-2";
+/// USB path of a dongle on a bench with one dongle, as `pw device list` shows it: the microcontroller sits on port 1
+/// of the dongle's own hub, so the path always ends in `.1`.
+pub const BENCH_USB_PATH: &str = "3-2.1";
 
 /// Settings of `device.settings`, kept in RAM by the mock.
 #[derive(Clone, Debug)]

@@ -1062,6 +1062,13 @@ impl MockServer {
         if let Err(e) = check_mode(&value) {
             return SetError(e);
         }
+        // VBUS_SW bypasses the shunt: the firmware refuses `Auto` there (`ModeError::CurrentNotMeasured`)
+        if matches!(value, portwright_api::VbusMode::Auto { .. }) {
+            return SetError(CommonError::InvalidArgument {
+                arg: ww_si::Index::new(0),
+                reason: MaxLen::new_unchecked("Auto: this switch's current isn't measured"),
+            });
+        }
         match self.state.apply(&value) {
             Ok(state) => self.state.header_vbus = state,
             Err(e) => return SetError(e),

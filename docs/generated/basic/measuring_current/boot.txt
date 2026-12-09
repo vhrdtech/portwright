@@ -1,0 +1,15 @@
+$ pw power on
+plug vbus: on
+$ pw power watch --interval 20ms --count 10
++   0.000s  5.079 V   30.7 mA   155.7 mW
++   0.020s  5.079 V   30.3 mA   154.1 mW
++   0.040s  5.079 V   31.1 mA   158.0 mW
++   0.060s  5.078 V   31.9 mA   162.2 mW
++   0.080s  5.076 V   31.5 mA   159.9 mW
++   0.100s  5.072 V   89.1 mA   451.7 mW
++   0.120s  5.073 V   86.7 mA   439.7 mW
++   0.140s  5.071 V   87.0 mA   441.3 mW
++   0.160s  5.071 V   88.1 mA   446.8 mW
++   0.180s  5.073 V   89.0 mA   451.4 mW
+$ pw power totals
+0.00 mAh   0.02 mWh   peak 620.6 mA   since 221ms

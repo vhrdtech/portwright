@@ -138,12 +138,12 @@ pub(super) const TWO_DONGLES: [Slot; 2] = [
     Slot {
         scene: Scene::Phone,
         label: "phone",
-        usb_path: "3-2",
+        usb_path: "3-2.1",
     },
     Slot {
         scene: Scene::BootingBoard,
         label: "board",
-        usb_path: "3-1.4",
+        usb_path: "3-1.4.1",
     },
 ];
 
@@ -181,7 +181,7 @@ fn several_dongles_have_their_own_serials() {
     let json: serde_json::Value = serde_json::from_str(&list.stdout).expect("list prints JSON");
     let dongles = json.as_array().expect("a list");
     assert_eq!(dongles.len(), 2, "{json}");
-    assert_eq!(dongles[0]["path"], "3-1.4", "{json}");
+    assert_eq!(dongles[0]["path"], "3-1.4.1", "{json}");
     assert_eq!(dongles[0]["label"], "board", "{json}");
     assert_eq!(dongles[1]["label"], "phone", "{json}");
     assert_ne!(dongles[0]["serial"], dongles[1]["serial"], "{json}");

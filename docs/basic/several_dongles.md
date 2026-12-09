@@ -38,7 +38,7 @@ It can take four forms:
 |---|---|---|
 | Index | `1` | The dongle at that position in `pw device list` |
 | Serial number | `0035` | The dongle whose serial number starts with these characters, in any case |
-| USB path | `3-1.4` | The dongle on that USB port |
+| USB path | `3-1.4.1` | The dongle on that USB port |
 | Label | `board` | The dongle with this label, in any case |
 
 The transcript picks the phone's dongle by its index and the board's dongle by its label. Then it picks the phone's
@@ -48,10 +48,10 @@ dongle again by the start of its serial number:
 --8<-- "docs/generated/basic/several_dongles/select.txt"
 ```
 
-A plain value of up to three digits is an index, and a value such as `3-1.4` is a USB path. Any other value is the start
-of a serial number, and it is a label only when no serial number starts with it. A label such as `cafe` also looks like
-the start of a serial number. To make the meaning explicit, write the form in front: `label:cafe`, `serial:0035`,
-`index:1`, or `path:3-1.4`.
+A plain value of up to three digits is an index, and a value such as `3-1.4.1` is a USB path. Any other value is the
+start of a serial number, and it is a label only when no serial number starts with it. A label such as `cafe` also
+looks like the start of a serial number. To make the meaning explicit, write the form in front: `label:cafe`, `serial:0035`,
+`index:1`, or `path:3-1.4.1`.
 
 The index changes when you connect a dongle to another port, and the USB path changes when you move a cable. The
 serial number and the label belong to the dongle itself, so they are the safer choice in a script. A selector that
