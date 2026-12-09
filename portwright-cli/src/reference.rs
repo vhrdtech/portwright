@@ -36,7 +36,7 @@ pub fn pages() -> Vec<Page> {
         index.push_str(&format!("- [`{name}`](cli/{name}.md): {about}\n"));
         let mut markdown = String::new();
         section(sub, &mut vec![program.clone()], 2, true, &mut markdown);
-        // sections are separated by a blank line; the page ends with a single newline
+        // sections end with a blank line; a page ends with exactly one newline
         markdown.truncate(markdown.trim_end().len());
         markdown.push('\n');
         pages.push(Page { name, markdown });

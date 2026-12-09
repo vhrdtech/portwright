@@ -55,6 +55,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Fixed
 
+- `pw device list` and `pw info` never end a line with spaces when the label or a value is empty (PKG-12).
+- Book: generated CLI reference pages end with exactly one newline, so the end-of-file hook passes in CI (PKG-12).
 - `pw fw update` updates a dongle whose firmware is on an older API wire line, such as 0.29.0's (CLI-66).
 - `pw fw update` with an image of an older wire line reports the new version instead of exiting 1 (CLI-66).
 - Tested on B153A: `pw fw update` from 0.29.0 (wire w2.2) to this release and back, exit 0 both ways (CLI-66).

@@ -227,14 +227,25 @@ impl Render for List<'_> {
         )?;
         for e in entries {
             let api = api_cell(e, th);
-            writeln!(
-                out,
-                "{:<5} {:<serial_w$} {:<path_w$} {api:<7} {}",
-                e.index,
-                th.value(&e.serial),
-                e.path,
-                th.key(&e.label)
-            )?;
+            // no trailing spaces: an empty label ends the line after the API column
+            if e.label.is_empty() {
+                writeln!(
+                    out,
+                    "{:<5} {:<serial_w$} {:<path_w$} {api}",
+                    e.index,
+                    th.value(&e.serial),
+                    e.path
+                )?;
+            } else {
+                writeln!(
+                    out,
+                    "{:<5} {:<serial_w$} {:<path_w$} {api:<7} {}",
+                    e.index,
+                    th.value(&e.serial),
+                    e.path,
+                    th.key(&e.label)
+                )?;
+            }
         }
         Ok(())
     }
@@ -361,6 +372,8 @@ impl Info {
 impl Render for Info {
     fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
         let row = |out: &mut dyn Write, key: &str, value: Option<&str>| match value {
+            // an empty value ends the line after the key: no trailing spaces
+            Some("") => writeln!(out, "{}", th.key(key)),
             Some(v) => writeln!(out, "{:<12}{}", th.key(key), th.value(v)),
             None => writeln!(
                 out,
