@@ -6,7 +6,7 @@ use portwright_bench::{Bench, Scene};
 
 /// Checks `docs/generated/<name>` against the transcript of `lines` on a fresh bench with `scene`, after a second
 /// bench printed the same.
-fn check_transcript(name: &str, scene: Scene, lines: &[&str]) {
+pub(super) fn check_transcript(name: &str, scene: Scene, lines: &[&str]) {
     let transcript = Bench::new(scene).transcript(lines);
     assert_eq!(
         transcript,
@@ -122,6 +122,21 @@ fn book_output_limits() {
                 "intro/limits/rearm.txt",
                 &["pw power on --trip 2A", "pw power status"],
             ),
+        ],
+    );
+}
+
+/// The header GPIO and ADC page: the analog channels on the phone scene.
+#[test]
+fn book_output_gpio_adc() {
+    check_transcript(
+        "basic/gpio_adc/adc.txt",
+        Scene::Phone,
+        &[
+            "pw adc list",
+            "pw adc read",
+            "pw adc read vbus_in current",
+            "pw adc read temperature --format json",
         ],
     );
 }

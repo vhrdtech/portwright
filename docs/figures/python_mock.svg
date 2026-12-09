@@ -1,0 +1,23 @@
+<svg class="vz-svg" viewBox="0 0 680 200" width="680" height="200" role="img" aria-label="The same function main(pw) runs with a real Portwright from portwright.open() or with a simulated dongle from MockDevice in a test." xmlns="http://www.w3.org/2000/svg">
+  <title>One function, a real or a simulated dongle</title>
+  <desc>The function main takes an open dongle as its argument. The script passes it a real Portwright on USB, opened with portwright.open(). A test passes it a simulated dongle, opened with MockDevice(scene="phone").open(), which runs in the same process. The function does not know the difference.</desc>
+  <!-- the real dongle -->
+  <rect x="20.5" y="40.5" width="170" height="50" rx="4" class="tint-blue"/>
+  <text x="105.5" y="62" text-anchor="middle" class="strong">Portwright on USB</text>
+  <text x="105.5" y="79" text-anchor="middle" class="soft small">in your script</text>
+  <!-- the simulated dongle -->
+  <rect x="20.5" y="120.5" width="170" height="50" rx="4" class="tint-amber"/>
+  <text x="105.5" y="142" text-anchor="middle" class="strong">simulated dongle</text>
+  <text x="105.5" y="159" text-anchor="middle" class="soft small">in your test, no hardware</text>
+  <!-- arrows -->
+  <path d="M190.5 65.5 H462" class="line"/>
+  <path d="M470 65.5 l-10 -5 v10 Z" class="line head"/>
+  <text x="205.5" y="55" class="small mono">portwright.open()</text>
+  <path d="M190.5 145.5 H462" class="line"/>
+  <path d="M470 145.5 l-10 -5 v10 Z" class="line head"/>
+  <text x="205.5" y="135" class="small mono">MockDevice(scene="phone").open()</text>
+  <!-- main -->
+  <rect x="470.5" y="40.5" width="190" height="130" rx="4" class="tint-green"/>
+  <text x="565.5" y="100" text-anchor="middle" class="strong mono">main(pw)</text>
+  <text x="565.5" y="120" text-anchor="middle" class="soft small">the same code for both</text>
+</svg>

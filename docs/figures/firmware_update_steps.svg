@@ -1,0 +1,30 @@
+<svg class="vz-svg" viewBox="0 0 680 230" width="680" height="230" role="img" aria-label="During an update of about 45 s the dongle runs the ROM bootloader instead of its firmware. The hub stays up the whole time; the plug's VBUS turns off at the restart and stays off." xmlns="http://www.w3.org/2000/svg">
+  <title>What runs during a firmware update</title>
+  <desc>An update takes about 45 s. The old firmware restarts into the ROM bootloader, which shows up on USB as 0483:df11 and erases, writes, and verifies the flash for most of that time. Then the new firmware starts. The USB hub inside Portwright stays up the whole time. The plug's VBUS turns off when the old firmware restarts and stays off after the update. On rev A boards, the plug's USB data is cut while the ROM bootloader runs.</desc>
+  <!-- what runs -->
+  <text x="20" y="62" class="small">the dongle runs</text>
+  <rect x="160.5" y="45.5" width="40" height="26" rx="3" class="tint-blue"/>
+  <text x="180.5" y="63" text-anchor="middle" class="small">old</text>
+  <rect x="200.5" y="45.5" width="400" height="26" rx="3" class="tint-amber"/>
+  <text x="400.5" y="63" text-anchor="middle" class="small">ROM bootloader <tspan class="mono">0483:df11</tspan>: erase, write, verify</text>
+  <rect x="600.5" y="45.5" width="60" height="26" rx="3" class="tint-green"/>
+  <text x="630.5" y="63" text-anchor="middle" class="small">new</text>
+  <!-- hub -->
+  <text x="20" y="112" class="small">USB hub</text>
+  <path d="M160.5 108.5 H660" class="green"/>
+  <text x="400.5" y="100" text-anchor="middle" class="soft small">up the whole time</text>
+  <!-- plug VBUS -->
+  <text x="20" y="152" class="small">plug VBUS</text>
+  <path d="M160.5 148.5 H200" class="line"/>
+  <path d="M200.5 148.5 H660" class="thin dash"/>
+  <text x="400.5" y="140" text-anchor="middle" class="soft small">off from the restart on, until you turn it on</text>
+  <!-- plug data on rev A -->
+  <text x="20" y="192" class="small">plug data, rev A</text>
+  <path d="M160.5 188.5 H200" class="line"/>
+  <path d="M200.5 188.5 H600" class="thin dash"/>
+  <path d="M600.5 188.5 H660" class="line"/>
+  <text x="400.5" y="180" text-anchor="middle" class="soft small">cut while the ROM bootloader runs</text>
+  <!-- time -->
+  <path d="M160.5 212.5 H660" class="thin"/>
+  <text x="410.5" y="226" text-anchor="middle" class="soft small">about 45 s</text>
+</svg>

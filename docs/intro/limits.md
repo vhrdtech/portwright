@@ -38,8 +38,8 @@ For this reason, `pw power on` only turns the plug's VBUS on while the computer'
 the computer's VBUS rises above that limit, the [[power guard]] cuts the device's power. You raise the limit on purpose
 with `--allow-voltage`, for a device that takes a higher voltage:
 
-```sh
-pw power on --allow-voltage 20V
+```console
+$ pw power on --allow-voltage 20V
 ```
 
 Above 20 V, the board's own protection takes over. A suppressor diode on each VBUS line absorbs short spikes from

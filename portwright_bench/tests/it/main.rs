@@ -2,6 +2,7 @@
 
 mod basic_power;
 mod book;
+mod book_scripting;
 
 use portwright_bench::{Bench, Scene};
 use portwright_cli::exit::ExitCode;

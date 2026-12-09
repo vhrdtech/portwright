@@ -21,7 +21,7 @@ cheatsheet:
 
 # The book kit: cards, glossary, abbreviations, lexers, figures, the footer stamp and the `vz` command, with its
 # tested Zensical pinned as an extra, so this one pin covers both
-kit := "vhrd-zensical[zensical]==0.5.0"
+kit := "vhrd-zensical[zensical]==0.7.0"
 
 # Build the book into site/, warnings are errors: a link to a missing page, anchor or figure fails
 [group: 'docs']

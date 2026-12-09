@@ -6,22 +6,29 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-09
+
 ### Added
 
+- `pw adc read [CHANNEL...]` and `pw adc list`: named analog channels with unit and raw code; the mock serves them in every scene; not run on a board (CLI-22).
 - Book transcripts come from tests against mock scenes; `just book-outputs` rewrites them, a stale one fails `just test` (PKG-11).
 - Mock scenes trip plug VBUS like the firmware when the device goes over an `Auto` limit (CORE-19).
 - Book Introduction: first page, board tour, first hour with a phone, limits and safety, how to read the book (PKG-1).
 - The Reference has a page per `pw` command with every option, generated from the clap tree by a test (PKG-12).
+- Book kit 0.7.0: shell blocks are `console` fences with prompts, CLI help is highlighted, search highlight clears with Esc (PKG-1).
 - Every page of Basic, Advanced, the Nomicon, the glossary and the labs carries a lucide icon.
 - Reference pages: Python API (generated from the package), exit codes (generated), LED and button, pinout and specifications, installation (PKG-13).
 - Every reference page has an icon (PKG-13).
 - Book, Basic: switching power, measuring current, header power and relay, disconnecting USB data, the USB hub (PKG-1).
+- Book Basic pages on scripting and upkeep: output formats and exit codes, a shell smoke test, Python first steps, firmware update, several dongles (PKG-1).
+- Book transcripts of shell scripts and of several dongles on one bench; a Python example and its test on the mock (PKG-11).
 
 ### Fixed
 
 - The mock bench dongle sits at USB path `3-2.1`, port 1 of its own hub, as a rev B board does (CORE-17).
 - `pw header vbus on` writes its VBUS_SW warning through `pw`'s stderr, so in-process runs show it (CLI-16).
 - The mock refuses `Auto` on the header's VBUS_SW, as the firmware does (CORE-6).
+- `--device`, `device select` and `config generate` help name labels as a selector, as CORE-1 accepts them.
 
 ### Removed
 
@@ -45,6 +52,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Changed
 
+- The book name links to the home page in the header and the open menu; kit pin 0.6.0 (PKG-1).
 - Docs use the VHRD look; `just build-docs` is strict and `just test` checks the book (PKG-1).
 - CLI and packaging design notes moved from `docs/design/` to `design/`.
 - `pw power watch` stamps each line with the device's time since the first reading, not the host's (CLI-58).

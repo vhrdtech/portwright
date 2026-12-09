@@ -21,9 +21,9 @@ The `.deb` and `.rpm` packages hold the same files:
 
 Download the package from the artifacts of a CI run, then install it with your distribution's tool:
 
-```sh
-sudo apt install ./portwright-cli_*.deb      # Debian, Ubuntu
-sudo dnf install ./portwright-cli-*.rpm      # Fedora, RHEL
+```console
+$ sudo apt install ./portwright-cli_*.deb      # Debian, Ubuntu
+$ sudo dnf install ./portwright-cli-*.rpm      # Fedora, RHEL
 ```
 
 The post-install step reloads the udev rules, so a dongle that is already plugged in works without replugging. Removing the package removes the `pw` link and reloads the rules again.
@@ -51,8 +51,8 @@ The option `--access` picks the policy. The default `uaccess` grants the logged-
 
 The Python package `portwright` is not on PyPI yet. Build the wheel in a checkout of the repository with `just py-build`, which writes it to `target/dist`, or add the checkout to a uv project:
 
-```sh
-uv add --editable path/to/portwright/portwright-py
+```console
+$ uv add --editable path/to/portwright/portwright-py
 ```
 
 The [Python API](python_api.md) lists what the package offers.

@@ -7,6 +7,8 @@ hide:
 
 # Portwright
 
+![The Portwright USB Type-C dongle, a small board with a USB-C plug and receptacle](assets/images/portwright.png){ width="420" style="display:block;margin:0 auto" }
+
 Portwright is a USB Type-C [[dongle]] that sits between your computer and the device you are working on. It switches
 and measures the device's power, connects and disconnects its USB data, and acts as a debug probe on the device's
 USB-C connector. You control all of it from `pw`, a command-line tool, or from your own Python and Rust programs.
@@ -58,12 +60,3 @@ stands.
 
 The [Portwright product page](https://vhrd.tech/portwright/) has the photos and the ways to get a board. The
 [datasheet](assets/portwright_datasheet.pdf) has the electrical tables and the block diagrams.
-
-## License
-
-Two licenses cover the software: the firmware, the Rust libraries, the Python module, and the command-line tool.
-You may use it under either the
-[Apache License, Version 2.0](https://github.com/vhrdtech/portwright/blob/main/LICENSE-APACHE) or the
-[MIT license](https://github.com/vhrdtech/portwright/blob/main/LICENSE-MIT), at your option. The hardware is
-licensed under the [CERN Open Hardware Licence Version 2, Strongly Reciprocal](https://github.com/vhrdtech/portwright/blob/main/hw/LICENSE)
-(CERN-OHL-S-2.0).

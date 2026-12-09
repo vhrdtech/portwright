@@ -1,0 +1,34 @@
+<svg class="vz-svg" viewBox="0 0 680 220" width="680" height="220" role="img" aria-label="Two dongles on one computer: index 0 on USB path 3-1.4 with the label board, index 1 on USB path 3-2 with the label phone." xmlns="http://www.w3.org/2000/svg">
+  <title>Two dongles and the four ways to name each</title>
+  <desc>A computer has two Portwright dongles. One sits behind a hub on USB path 3-1.4, has index 0 and the label board, and powers a development board. The other sits on USB path 3-2, has index 1 and the label phone, and charges a phone. Each also has its own serial number. Any of these four values picks a dongle with --device.</desc>
+  <!-- the computer -->
+  <rect x="20.5" y="40.5" width="110" height="150" rx="4" class="tint-blue"/>
+  <text x="75.5" y="110" text-anchor="middle" class="strong">computer</text>
+  <text x="75.5" y="127" text-anchor="middle" class="soft small">USB bus 3</text>
+  <!-- hub on port 1 -->
+  <path d="M130.5 75.5 H170" class="line"/>
+  <rect x="170.5" y="60.5" width="50" height="30" rx="4" class="faint"/>
+  <text x="195.5" y="80" text-anchor="middle" class="small">hub</text>
+  <text x="150.5" y="68" text-anchor="middle" class="soft small">1</text>
+  <path d="M220.5 75.5 H280" class="line"/>
+  <text x="250.5" y="68" text-anchor="middle" class="soft small">4</text>
+  <!-- direct on port 2 -->
+  <path d="M130.5 155.5 H280" class="line"/>
+  <text x="150.5" y="148" text-anchor="middle" class="soft small">2</text>
+  <!-- dongle 0 -->
+  <rect x="280.5" y="40.5" width="230" height="70" rx="4" class="tint-green"/>
+  <text x="295.5" y="62" class="strong">Portwright, label <tspan class="mono">board</tspan></text>
+  <text x="295.5" y="80" class="small">index <tspan class="mono">0</tspan>, USB path <tspan class="mono">3-1.4</tspan></text>
+  <text x="295.5" y="98" class="soft small mono">serial 003C0028...</text>
+  <path d="M510.5 75.5 H560" class="line"/>
+  <rect x="560.5" y="55.5" width="100" height="40" rx="4" class="faint"/>
+  <text x="610.5" y="80" text-anchor="middle" class="small">dev board</text>
+  <!-- dongle 1 -->
+  <rect x="280.5" y="120.5" width="230" height="70" rx="4" class="tint-green"/>
+  <text x="295.5" y="142" class="strong">Portwright, label <tspan class="mono">phone</tspan></text>
+  <text x="295.5" y="160" class="small">index <tspan class="mono">1</tspan>, USB path <tspan class="mono">3-2</tspan></text>
+  <text x="295.5" y="178" class="soft small mono">serial 0035002B...</text>
+  <path d="M510.5 155.5 H560" class="line"/>
+  <rect x="560.5" y="135.5" width="100" height="40" rx="4" class="faint"/>
+  <text x="610.5" y="160" text-anchor="middle" class="small">phone</text>
+</svg>

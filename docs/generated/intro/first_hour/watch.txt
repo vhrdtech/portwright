@@ -1,9 +1,0 @@
-$ pw power watch --interval 500ms --count 6
-+   0.000s  4.963 V   1400.1 mA   6948.4 mW
-+   0.500s  4.956 V   1438.4 mA   7129.2 mW
-+   1.000s  4.962 V   1404.7 mA   6970.5 mW
-+   1.500s  4.959 V   1421.0 mA   7047.1 mW
-+   2.000s  4.958 V   1437.9 mA   7129.3 mW
-+   2.500s  4.962 V   1398.0 mA   6936.5 mW
-$ pw power totals
-2.74 mAh   13.61 mWh   peak 1449.8 mA   since 16s 501ms

@@ -1,8 +1,0 @@
-$ pw power status
-plug    vbus   on
-        mode   on, max 5.50 V
-        data   connected
-header  vbus   off
-        mode   off
-        relay  open
-meter   4.963 V   1396.2 mA   6929.3 mW

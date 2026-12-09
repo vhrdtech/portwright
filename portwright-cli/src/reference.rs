@@ -89,7 +89,7 @@ fn section(
         .collect::<Vec<_>>()
         .join("\n");
     out.push_str(&format!(
-        "{} `{}`\n\n```text\n{}\n```\n\n",
+        "{} `{}`\n\n```help\n{}\n```\n\n",
         "#".repeat(level.min(6)),
         path.join(" "),
         help.trim_end()
