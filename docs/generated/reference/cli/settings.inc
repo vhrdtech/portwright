@@ -1,6 +1,6 @@
 ## `portwright settings`
 
-```text
+```help
 Device settings kept in flash: plug VBUS at boot, button action, meter
 window/deadband, plug UART defaults
 
@@ -14,7 +14,7 @@ Commands:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -51,14 +51,14 @@ Options:
 
 ### `portwright settings show`
 
-```text
+```help
 Show every setting
 
 Usage: portwright settings show [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -95,7 +95,7 @@ Options:
 
 ### `portwright settings set`
 
-```text
+```help
 Change one setting; prints the value actually stored
 
 Usage: portwright settings set [OPTIONS] <KEY> [VALUE]
@@ -122,7 +122,7 @@ Arguments:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -174,14 +174,14 @@ Options:
 
 ### `portwright settings reset`
 
-```text
+```help
 Every setting and the label back to defaults; factory data stays
 
 Usage: portwright settings reset [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 

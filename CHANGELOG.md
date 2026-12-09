@@ -8,25 +8,38 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
-- Book transcripts come from tests against mock scenes; `just book-outputs` rewrites them, a stale one fails `just test` (PKG-11).
-- Mock scenes trip plug VBUS like the firmware when the device goes over an `Auto` limit (CORE-19).
-- Book Introduction: first page, board tour, first hour with a phone, limits and safety, how to read the book (PKG-1).
-- The Reference has a page per `pw` command with every option, generated from the clap tree by a test (PKG-12).
-- Every page of Basic, Advanced, the Nomicon, the glossary and the labs carries a lucide icon.
-- Reference pages: Python API (generated from the package), exit codes (generated), LED and button, pinout and specifications, installation (PKG-13).
-- Every reference page has an icon (PKG-13).
 - `pw fw update` without a file takes the latest GitHub release and refuses an image whose SHA-256 differs (CLI-60).
 - `pw fw update --all` updates every connected dongle in turn, one result line each (CLI-60).
 - `pw fw version` shows the latest release, or says it could not check (CLI-60).
 - Every GitHub release carries the firmware ELF and its SHA-256; `just fw-release TAG` builds them (PKG-14).
-- Book page Firmware update: version check, updates from the latest release, `--all`, what is trusted, offline use (CLI-60).
+- Book page Firmware update: updates from the latest release, `--all`, what is trusted, offline use (CLI-60).
 
 ### Changed
 
 - `pw fw update` no longer defaults to the locally built ELF; name it to write it (CLI-60).
 - `pw fw update` prints its result on one line; JSON gains `result` and `release` (CLI-60).
 - A firmware ELF writing outside the 512 KiB flash is refused before the dongle reboots (CLI-60).
-- The firmware reports the repository's version (0.24.0, was 0.1.1); FLASH 242.64 -> 242.61 KiB, RAM unchanged (PKG-14).
+- The firmware reports the repository's version (0.25.0, was 0.1.1); FLASH 242.64 -> 242.61 KiB, RAM unchanged (PKG-14).
+
+## [0.25.0] - 2026-12-09
+
+### Added
+
+- `pw adc read [CHANNEL...]` and `pw adc list`: named analog channels with unit and raw code; the mock serves them in every scene; not run on a board (CLI-22).
+- Book transcripts come from tests against mock scenes; `just book-outputs` rewrites them, a stale one fails `just test` (PKG-11).
+- Mock scenes trip plug VBUS like the firmware when the device goes over an `Auto` limit (CORE-19).
+- Book Introduction: first page, board tour, first hour with a phone, limits and safety, how to read the book (PKG-1).
+- The Reference has a page per `pw` command with every option, generated from the clap tree by a test (PKG-12).
+- Book kit 0.7.0: shell blocks are `console` fences with prompts, CLI help is highlighted, search highlight clears with Esc (PKG-1).
+- Every page of Basic, Advanced, the Nomicon, the glossary and the labs carries a lucide icon.
+- Reference pages: Python API (generated from the package), exit codes (generated), LED and button, pinout and specifications, installation (PKG-13).
+- Every reference page has an icon (PKG-13).
+- Book Basic pages on scripting and upkeep: output formats and exit codes, a shell smoke test, Python first steps, firmware update, several dongles (PKG-1).
+- Book transcripts of shell scripts and of several dongles on one bench; a Python example and its test on the mock (PKG-11).
+
+### Fixed
+
+- `--device`, `device select` and `config generate` help name labels as a selector, as CORE-1 accepts them.
 
 ### Removed
 

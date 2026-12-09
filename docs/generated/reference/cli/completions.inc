@@ -1,6 +1,6 @@
 ## `portwright completions`
 
-```text
+```help
 Shell completions with live values (device serials, ELF files): print the script
 or `--install` it
 
@@ -15,7 +15,7 @@ Arguments:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 

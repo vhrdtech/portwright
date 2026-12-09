@@ -1,6 +1,6 @@
 ## `portwright power`
 
-```text
+```help
 Plug VBUS, the power meter and the header's switched VBUS and relay
 
 Usage: portwright power [OPTIONS] <COMMAND>
@@ -19,7 +19,7 @@ Commands:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -56,14 +56,14 @@ Options:
 
 ### `portwright power status`
 
-```text
+```help
 Plug VBUS, header VBUS_SW and the meter in one table
 
 Usage: portwright power status [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -100,7 +100,7 @@ Options:
 
 ### `portwright power on`
 
-```text
+```help
 Turn plug VBUS on (`ForceOn`, or `Auto` with `--trip`)
 
 Usage: portwright power on [OPTIONS]
@@ -111,7 +111,7 @@ Options:
           charger): `20` or `20V`
 
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -151,14 +151,14 @@ Options:
 
 ### `portwright power off`
 
-```text
+```help
 Turn plug VBUS off
 
 Usage: portwright power off [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -195,14 +195,14 @@ Options:
 
 ### `portwright power cycle`
 
-```text
+```help
 Off for a while, then back to the mode it was in
 
 Usage: portwright power cycle [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -248,14 +248,14 @@ Options:
 
 ### `portwright power meter`
 
-```text
+```help
 One meter reading: VBUS_IN, current to the DUT, power
 
 Usage: portwright power meter [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -292,7 +292,7 @@ Options:
 
 ### `portwright power watch`
 
-```text
+```help
 Stream meter readings until interrupted (Ctrl-C) or `--count` readings
 
 Each line is stamped with the device's time since the first reading.
@@ -301,7 +301,7 @@ Usage: portwright power watch [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -361,7 +361,7 @@ Examples:
 
 ### `portwright power plot`
 
-```text
+```help
 Live charts of current and power in the terminal, each axis in the unit that
 suits it (µA, mA, A)
 
@@ -374,7 +374,7 @@ Usage: portwright power plot [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -436,14 +436,14 @@ Examples:
 
 ### `portwright power totals`
 
-```text
+```help
 Charge and energy totals since boot or the last reset
 
 Usage: portwright power totals [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 

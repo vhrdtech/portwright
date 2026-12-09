@@ -1,6 +1,7 @@
 //! Each bench scene driven through `pw`, as the book's transcripts are: the output is the same on every run.
 
 mod book;
+mod book_scripting;
 
 use portwright_bench::{Bench, LATEST_RELEASE, MockReleases, Scene};
 use portwright_cli::exit::ExitCode;
@@ -100,7 +101,7 @@ fn fw_update_takes_the_latest_release_once() {
 
 #[test]
 fn fw_update_all_goes_through_every_dongle() {
-    let bench = Bench::new(Scene::Phone).with_dongle(Scene::I2cSensor, "0047003A3133510B37363436");
+    let bench = Bench::with_dongles(&book_scripting::TWO_DONGLES);
     let transcript = bench.transcript(&[
         "pw --device 1 fw update",
         "pw fw update --all",

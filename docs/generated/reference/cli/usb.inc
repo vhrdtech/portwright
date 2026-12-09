@@ -1,6 +1,6 @@
 ## `portwright usb`
 
-```text
+```help
 USB data to the device under test (plug data switch)
 
 Usage: portwright usb [OPTIONS] <COMMAND>
@@ -13,7 +13,7 @@ Commands:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -50,14 +50,14 @@ Options:
 
 ### `portwright usb status`
 
-```text
+```help
 Show whether USB data reaches the DUT
 
 Usage: portwright usb status [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -94,14 +94,14 @@ Options:
 
 ### `portwright usb connect`
 
-```text
+```help
 Connect USB data (D+/D-) to the DUT
 
 Usage: portwright usb connect [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -138,14 +138,14 @@ Options:
 
 ### `portwright usb disconnect`
 
-```text
+```help
 Disconnect USB data from the DUT, without touching VBUS
 
 Usage: portwright usb disconnect [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 

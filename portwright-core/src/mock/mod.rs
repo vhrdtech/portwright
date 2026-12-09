@@ -67,6 +67,9 @@ const MAX_MESSAGE_LEN: usize = 1024;
 /// Biggest `PropertyUpdate` event, as the firmware's.
 const OBSERVE_BUF_LEN: usize = 256;
 
+/// USB path of a dongle on a bench with one dongle, as `pw device list` shows it.
+pub const BENCH_USB_PATH: &str = "3-2";
+
 /// Settings of `device.settings`, kept in RAM by the mock.
 #[derive(Clone, Debug)]
 pub struct MockSettings {
@@ -762,11 +765,16 @@ impl MockDevice {
         DeviceEntry::in_process(&self.path)
     }
 
-    /// The entry as `pw device list` shows a dongle on a bench: its serial, a USB path and the API version, still
-    /// reaching this mock.
+    /// The entry as `pw device list` shows a dongle on a bench: its serial, the USB path [BENCH_USB_PATH] and the
+    /// API version, still reaching this mock.
     pub async fn bench_entry(&self) -> DeviceEntry {
+        self.bench_entry_at(BENCH_USB_PATH).await
+    }
+
+    /// The same entry at the USB path `usb_path`, for a bench with several dongles.
+    pub async fn bench_entry_at(&self, usb_path: &str) -> DeviceEntry {
         let state = self.state().await;
-        DeviceEntry::bench(&self.path, &state.serial, &state.label)
+        DeviceEntry::bench(&self.path, &state.serial, &state.label, usb_path)
     }
 
     /// Moves the scene clock on by `by` (nothing without a scene), as if the bench sat that long.
