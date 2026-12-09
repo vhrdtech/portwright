@@ -20,7 +20,7 @@ returns once the power is back, so the next command sees the device starting. He
 --8<-- "docs/generated/advanced/power_cut_tests/cycle.txt"
 ```
 
-The phone first draws about 1 A and then settles at about 1.4 A, as it does when you plug it in by hand. The off
+The phone starts again at about 0.25 A and ramps its current up, as it does when you plug it in by hand. The off
 time is an option such as `--off 50ms` or `--off 2s`. A short off time tests a short dropout, and a long one lets every
 capacitor of the device discharge.
 

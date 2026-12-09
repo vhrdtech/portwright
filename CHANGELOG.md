@@ -16,7 +16,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Changed
 
 - **Breaking:** Rust callers of `vbus_cycle` (`portwright_api`, `portwright-core` `Plug`) pass `after`; wire unchanged (FW-32).
-- Firmware release FLASH 259.49 to 261.71 KiB, RAM 59.64 to 59.77 KiB (FW-32).
+- Firmware release FLASH 274.72 to 277.30 KiB, RAM 70.46 to 70.62 KiB against 0.28.0 (FW-32).
 - Tested on B153A: pulses from 10 µs to 1 s keep the switch off 12 to 14 µs longer than asked (FW-32).
 - Not measured on B153A: the shortest dropout plug VBUS shows; needs a scope or a device on the plug (FW-32).
 - The mock takes `plug.vbus_cycle` off times up to 60 s, as the firmware does, and runs them on the scene clock (FW-32).
