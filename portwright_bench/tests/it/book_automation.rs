@@ -103,7 +103,10 @@ fn book_output_hotplug() {
 #[test]
 fn hotplug_script_fails_when_the_device_does_not_come_back() {
     let out = hotplug_transcript(&["1209:0002", "3"]);
-    assert!(out.contains("round 1: 1209:0002 did not come back within 5 s"), "{out}");
+    assert!(
+        out.contains("round 1: 1209:0002 did not come back within 5 s"),
+        "{out}"
+    );
     assert!(out.ends_with("[exit 1]\n"), "{out}");
 }
 
