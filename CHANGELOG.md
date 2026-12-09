@@ -15,6 +15,9 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Every page of Basic, Advanced, the Nomicon, the glossary and the labs carries a lucide icon.
 - Reference pages: Python API (generated from the package), exit codes (generated), LED and button, pinout and specifications, installation (PKG-13).
 - Every reference page has an icon (PKG-13).
+- Firmware serves `uart[0]` on SBU: configure, rx, tx, break, test mode, monitor, back-feed guard (API-14, FW-7).
+- Firmware serves `sbu`: function, release of every SBU function, level, pull-ups, `route_usb` on Plus (API-14).
+- Firmware size (`just fw-size`, release): FLASH 242.64 to 257.07 KiB, RAM 59.60 to 70.39 KiB (API-14, FW-7).
 
 ### Removed
 

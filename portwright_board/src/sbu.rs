@@ -40,7 +40,13 @@ pub const SBU_OE: McuPin = pin(portwright_api::GpioPort::B, 2);
 pub const SBU_PU_EN: McuPin = pin(portwright_api::GpioPort::C, 15);
 
 /// The functions that sit on the SBU lines, what [`release`] frees.
-pub const HOLDERS: [Holder; 4] = [Holder::Swd, Holder::SwdCc, Holder::PlugSbu, Holder::SbuUart];
+pub const HOLDERS: [Holder; 5] = [
+    Holder::Swd,
+    Holder::SwdCc,
+    Holder::PlugSbu,
+    Holder::SbuUart,
+    Holder::SbuUsb,
+];
 
 /// Who has the SBU lines now (`sbu.function`), from the holder of the SBU nets' pins.
 pub fn function(claims: &Claims) -> SbuFunction {
@@ -53,6 +59,7 @@ pub fn function(claims: &Claims) -> SbuFunction {
                     owner: portwright_api::UartOwner::WireWeaver,
                 };
             }
+            Some(Holder::SbuUsb) => return SbuFunction::Usb,
             _ => {}
         }
     }
@@ -170,7 +177,7 @@ mod tests {
     use super::*;
 
     /// One SBU function each, as the firmware takes them.
-    const FUNCTIONS: [(Holder, SbuFunction); 3] = [
+    const FUNCTIONS: [(Holder, SbuFunction); 4] = [
         (Holder::Swd, SbuFunction::Swd),
         (Holder::PlugSbu, SbuFunction::Gpio),
         (
@@ -179,6 +186,7 @@ mod tests {
                 owner: portwright_api::UartOwner::WireWeaver,
             },
         ),
+        (Holder::SbuUsb, SbuFunction::Usb),
     ];
 
     #[test]
@@ -236,7 +244,7 @@ mod tests {
 
     #[test]
     fn release_frees_from_every_state() {
-        let mut states = [None; 4];
+        let mut states = [None; 5];
         for (i, (h, _)) in FUNCTIONS.iter().enumerate() {
             states[i] = Some(*h);
         }

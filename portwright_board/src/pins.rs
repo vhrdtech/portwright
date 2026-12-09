@@ -205,10 +205,12 @@ pub enum Holder {
     PlugIo,
     /// `uart[0]` on SBU (API-14): the level shifter's B side (PB6..PB9, PB11), its OE, and PA0 / PA1 held as inputs.
     SbuUart,
+    /// `sbu.route_usb` (Plus, API-14): the plug SBU lines on hub port 4 through U901, the MCU's SBU pins Hi-Z.
+    SbuUsb,
 }
 
 impl Holder {
-    const ALL: [Holder; 13] = [
+    const ALL: [Holder; 14] = [
         Holder::Leds,
         Holder::Meter,
         Holder::Button,
@@ -222,6 +224,7 @@ impl Holder {
         Holder::PlugSbu,
         Holder::PlugIo,
         Holder::SbuUart,
+        Holder::SbuUsb,
     ];
 
     /// The name in `InUse { by }` (32 bytes at most).
@@ -240,6 +243,7 @@ impl Holder {
             Holder::PlugSbu => "gpio on SBU1 / SBU2",
             Holder::PlugIo => "gpio on A2 / B2",
             Holder::SbuUart => "the plug UART (uart[0])",
+            Holder::SbuUsb => "SBU routed to USB",
         }
     }
 
@@ -287,7 +291,7 @@ impl Holder {
             Holder::Ucpd2 | Holder::PdSource => UCPD2,
             Holder::PlugSbu => PLUG_SBU,
             Holder::PlugIo => PLUG_IO,
-            Holder::SbuUart => SBU_UART,
+            Holder::SbuUart | Holder::SbuUsb => SBU_UART,
         }
     }
 

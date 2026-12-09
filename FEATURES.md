@@ -63,8 +63,22 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   HUB-7 (the port swap itself, needs a device on the plug) not yet done — landing as is, HUB-7 later.
   21 Oct 2026 (FW-46): B129A on the plug enumerated at full speed behind the port 2 swap, so the swap is right on
   B153A (unswapped it comes up low-speed).
-- 📋 **FW-7 USART on SBU with automatic TX/RX flip**: bridge to the host (CDC-ACM or over WireWeaver), flip by
+- 🧪 **FW-7 USART on SBU with automatic TX/RX flip**: bridge to the host (CDC-ACM or over WireWeaver), flip by
   cable orientation. ^revB
+  Built, not tested on a board (`fw/portwright/src/sbu_uart.rs`, served as `uart[0]` by API-14; CDC-ACM is API-20).
+  USART3 through the TXS0102: TX PB8 / RX PB9, CR2.SWAP when swapped; `Auto` reads the idle levels of PA1 / PA0
+  with pull-downs and the shifter off. Back-feed guard (`portwright_board::sbu::may_drive`): with
+  `prevent_back_feed` SBU_OE stays low until plug VBUS is on or a line idles high, polled every 5 ms. RX is a DMA
+  ring read in chunks that end on an idle line; TX a 1 KiB credit pipe; break holds TX low by GPIO, up to 5 s.
+  Monitor: USART1_RX on PB7 (line A) and USART3_RX on PB9 (line B), each with its own ring. Limit: a DUT on its own
+  supply that loses it while the shifter is on is not seen until the next `configure`.
+  Check on B153A:
+  - loopback (SBU1 to SBU2 on a breakout) at 115 200 Bd and 1 Mbaud, `Normal` and `Swapped`;
+  - `Auto` against a DUT whose TX idles high, both cable orientations;
+  - `monitor` tags line A and line B with two DUT TX lines;
+  - `configure` answers `InUse` while a probe-rs session holds SBU, and SWD answers `InUse` while `uart[0]` is open;
+  - with `prevent_back_feed` and the DUT unpowered: SBU_OE low, no level on SBU1 / SBU2 (scope);
+  - after `sbu.release`: PA0, PA1, PB7, PB8, PB9 analog, PB2 and PC15 low (registers via J-Link).
 - 🚧 **FW-8 Power switch and USB data switches** per downstream port, with safe defaults at boot: plug VBUS (U601),
   plug data (U701) and the relay through API-11 (`fw/portwright/src/power.rs`), all off / connected / open at boot.
   Tested 15 Oct 2026 on B153A (API-11). Open: the Plus variant's hub port 3 / 4 (no per-port hub control in v1). ^revB
@@ -680,8 +694,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   on the board. CPU load of the encoding not measured (no cycle counter on the M0+).
 - 📋 **API-13 Button and switch**: observable button (with a press counter) and slide switch, counted event stream.
   With FW-4. ^revB
-- 📋 **API-14 SBU owner and UART on SBU**: one function at a time on the plug SBU lines, `sbu.release`; `uart[0]` as
+- 🧪 **API-14 SBU owner and UART on SBU**: one function at a time on the plug SBU lines, `sbu.release`; `uart[0]` as
   `ww_uart::Uart` with the TX/RX flip from `plug.orientation` and a two-line monitor. With FW-7. ^revB
+  Built, not tested on a board. `sbu` (`fw/portwright/src/ww/sbu.rs`): `function` from the pin claim table
+  (`portwright_board::sbu::function`, observed on every change), `release` stops `uart[0]` and the SWD host, then
+  SBU_OE, PA0 / PA1, the pull-ups and `route_usb` off; `level` reads VSBU_SEL; `pullups` answers `InUse` during an
+  SWD session; `route_usb` is Plus only and needs SBU free. `uart[0]` (`ww/uart.rs`): `configure` with
+  `Asynchronous`, `HighZ` or `Test`, `prevent_back_feed`, 3.3 V only; `InUse` while another function holds SBU;
+  `send_break`, `set_pin_level` (test mode), `tx_pending`, `monitor` on index 0 (`Unsupported` on the header).
+  Parked by the guard: `send_break` and `set_pin_level` answer `NoPower`, sent bytes are dropped.
   ✅ Header UART `uart[1]` (0.20.10, USART5 on IO7 TX / IO8 RX, `fw/portwright/src/uart.rs`, `ww/uart.rs`): `tx` credit
   sink, counted `rx`, `capabilities`, and `configure` (8N1 at 921 600 Bd from boot): 4 Bd ..= 8 Mbaud, 7 or 8 data bits,
   none / even / odd parity, 1 or 2 stop bits, `Asynchronous` only, 3.3 V; anything else `Unsupported`. Answers the rate
