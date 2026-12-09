@@ -14,7 +14,6 @@ edit_uri = "edit/main/docs/"
 # The reading ramp: Introduction, Basic, Advanced and Nomicon, each part one reading level, so next never steps down
 # (docs/intro/levels.md); then the Reference and Labs shelves, whose pages keep their own level. `vz check`
 # (`just book-check`, book_checks.toml) fails a nav that steps down, a page without a level and a page listed twice.
-# "Earlier pages" holds the pages of the old book until the chapters that replace them are written.
 nav = [
     { "Introduction" = [
             "index.md",
@@ -95,7 +94,25 @@ nav = [
     },
     { "Reference" = [
             "reference/index.md",
-            "reference/cli.md",
+            { "Command-line reference" = [
+                "reference/cli.md",
+                "reference/cli/info.md",
+                "reference/cli/device.md",
+                "reference/cli/usb.md",
+                "reference/cli/power.md",
+                "reference/cli/pd.md",
+                "reference/cli/header.md",
+                "reference/cli/gpio.md",
+                "reference/cli/swd.md",
+                "reference/cli/led.md",
+                "reference/cli/uart.md",
+                "reference/cli/settings.md",
+                "reference/cli/debug.md",
+                "reference/cli/fw.md",
+                "reference/cli/udev.md",
+                "reference/cli/config.md",
+                "reference/cli/completions.md"
+            ] },
             "reference/python_api.md",
             "reference/exit_codes.md",
             "reference/led_and_button.md",
@@ -104,17 +121,6 @@ nav = [
             "glossary.md",
             { "Features and roadmap" = "https://github.com/vhrdtech/portwright/blob/main/FEATURES.md" },
             { "Changelog" = "https://github.com/vhrdtech/portwright/blob/main/CHANGELOG.md" },
-            { "Earlier pages" = [
-                    "user/installation.md",
-                    "user/usage.md",
-                    "user/power.md",
-                    "user/scripting.md",
-                    "user/python.md",
-                    "user/firmware-update.md",
-                    "user/debug.md",
-                    "development/index.md"
-                ]
-            }
         ]
     },
     { "Labs" = [

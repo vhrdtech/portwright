@@ -1,5 +1,6 @@
 ---
 level: advanced
+icon: lucide/shield-alert
 ---
 
 # Trip limits and higher voltages

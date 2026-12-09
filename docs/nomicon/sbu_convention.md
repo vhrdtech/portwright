@@ -1,5 +1,6 @@
 ---
 level: nomicon
+icon: lucide/arrow-left-right
 ---
 
 # The SBU convention

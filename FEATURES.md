@@ -87,7 +87,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   reset. Since FW-46 the bring-up keeps a hub that held through the reset instead of pulsing it. The USB
   serial is the ROM's form for this chip (`portwright_board::boot::rom_serial`), so `ww` follows the board into the
   ROM and back. Pure logic in `portwright_board::boot` (host tests). `just update SERIAL`, user page
-  `docs/user/firmware-update.md`. Tested on B153A (a dev PC, 21 Oct 2026): reboot -> 0483:df11 behind the hub in
+  `docs/basic/firmware_update.md`. Tested on B153A (a dev PC, 21 Oct 2026): reboot -> 0483:df11 behind the hub in
   under 0.5 s -> `ww dfu stm32 flash --wait 10 --follow` 415 KB written and verified in 42.5-42.9 s -> firmware back,
   5 times in a row, no power cycle; `reboot --into app` too. Not covered: a firmware that does not start (FW-45),
   BOOT0 (nBOOT_SEL = 1 on B153A, change_b153b.md). ^v1.0
@@ -645,7 +645,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   voltage and |current| of the update; a guarded mode is refused above `max_voltage`; trips and the AOZ1375 fault
   (FLTB PC14, two updates low) latch until the next mode write, which re-arms. Logic in `portwright_board::power` (host tests),
   pins and tasks in `fw/portwright/src/power.rs`, handlers in `src/ww/plug.rs` / `header.rs`; docs
-  `docs/user/power.md`. Needs WireWeaver SRV-20 (deferred answers on nested levels). Tested 15 Oct 2026 on B153A +
+  `docs/basic/switching_power.md`. Needs WireWeaver SRV-20 (deferred answers on nested levels). Tested 15 Oct 2026 on B153A +
   B129A (~10 mA load) at 5.2 V: on / off, refused at a lower `max_voltage`, OverCurrent and OverPower trips 8 ms
   after switching on (B129A's inrush peak 42-55 mA), header cut on a later rise above a lowered `max_voltage`,
   cycles of 100 / 250 / 300 / 500 / 2000 ms answered after the off time (host 103..2000 ms, firmware timer to the
@@ -897,7 +897,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   periodic, on change, samples; totals, temperature, window, deadband), `usb`, `header` (relay, VBUS_SW),
   `uart.plug`/`uart.header` (`configure`), `settings`, `leds.identify`. `portwright.mock.MockDevice` (CORE-3's mock)
   ships in the wheel for script tests; type stub `_portwright.pyi`. `just py-test` (pytest against the mock, also in
-  `just test-all`), `just py-build`; docs `docs/user/python.md`. Not run against a dongle yet; on B153A check:
+  `just test-all`), `just py-build`; docs `docs/basic/python.md`. Not run against a dongle yet; on B153A check:
   `portwright.list()` and `open("label")`, `power.on(trip=...)`/`off`/`cycle` with a DUT, `meter.watch()` at 0.5 s,
   `on_change` and `samples` (rate, `t`, Ctrl-C), `uart.plug.configure(baud=...)` answer, `settings` round-trip over
   a reset. The rest of the labs' shape is CORE-13. ^v1.0
@@ -909,7 +909,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   halt, save the region, run, restore, resume; probe-rs without its C HID backend.
 - ✅ **CORE-6 Mock's VBUS guard refuses like `portwright_board::power`**: writing a guarded mode while VBUS is over
   `max_voltage` answers `Refused` and changes nothing, on `plug.vbus_mode` and `header.vbus_sw_mode`
-  (`portwright-core/src/mock/mod.rs` `MockState::apply`), as `Switch::set_mode` does and `docs/user/power.md` says.
+  (`portwright-core/src/mock/mod.rs` `MockState::apply`), as `Switch::set_mode` does and `docs/basic/switching_power.md` says.
   Tested in `portwright-core/tests/mock.rs` (`plug_vbus_guard_and_cycle`); a `Tripped` state for CLI tests is put into the
   mock state directly.
 - ✅ **CORE-7 ELF keeper: `pw` always finds the firmware ELF** (CLI-19's `device counters` / `device log` decode):
@@ -1025,7 +1025,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   old -> new; progress bar on stderr, json report. Logic in `portwright_core::update` (typed `FirmwareImage`,
   `Dongle::update_firmware`, `update_with` takes the bus, DFU interface and reconnect: mock + simulated ROM tests).
   A firmware with the 24-hex serial gets the ROM serial from its UID. Tested on B153A (a dev PC, 21 Oct 2026):
-  three updates in a row, 44.1-44.7 s each, version read back. Docs: `docs/user/firmware-update.md`. Not done: a
+  three updates in a row, 44.1-44.7 s each, version read back. Docs: `docs/basic/firmware_update.md`. Not done: a
   firmware that does not start (FW-45), `--wait`/timeouts flags. ^v1.0
 - ✅ **CLI-11 `power status / on / off / cycle / meter / watch / totals`** (`portwright-cli/src/commands/power.rs`):
   `status` tables plug + header + meter in one read; `on` (`--allow-voltage`, `--trip`) and `off` read back `vbus`
@@ -1046,11 +1046,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   implemented yet) and a warning that VBUS_SW is the computer's own VBUS, not a regulated 5 V supply; going above
   the 5.5 V default needs `--allow-voltage`, which is the explicit confirmation (same flags as CLI-11's `power on`).
   `header relay on / off / status` (U101). Same warning text still needed in the GUI, Python and docs (only
-  `docs/user/power.md` has it so far). Snapshot-tested against the mock and 16 Oct 2026 on B153A rev A: `vbus
+  `docs/basic/switching_power.md` has it so far). Snapshot-tested against the mock and 16 Oct 2026 on B153A rev A: `vbus
   status/on/off` (the warning shows the real measured voltage), `relay status/on/off`. ^revB
 - 📋 **CLI-12 `i2c scan / read / write` and `uart`**: in the design doc, not in the command tree yet.
 - ✅ **CLI-13 Exit codes settled** (`portwright-cli/src/exit.rs`, `ExitCode::code` / `name`, a test pins them): 0
-  success, 1 failure, 2 bad args, 3 no device, 4 device error, 5 timeout, as `docs/user` already promised;
+  success, 1 failure, 2 bad args, 3 no device, 4 device error, 5 timeout, as `docs/basic/output_and_exit_codes.md` already promised;
   `developer-notes.md` and `design/cli/index.md` ("Exit codes") follow it. A broken link is 1; a transport code
   would be 6 if scripts need it.
 - ✅ **CLI-14 `--version` with git SHA and build time** (`portwright-cli/build.rs`, no extra crates): `portwright 0.20.20
@@ -1107,7 +1107,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   ^revB Done: `pw debug pin get|set|af PIN`, `pins [--boot] [--diff]`, `hub read|write`, `ucpd [1|2] [--role]`,
   `reg ADDR [N]` (`portwright-cli/src/commands/debug.rs`, net-name completion), decode and reset diff in
   `portwright_core::debug`, insta snapshots against the mock; refusals exit 4 with the firmware's reason. Docs
-  `docs/user/debug.md`. Not run against a board yet (API-18's check list).
+  `docs/advanced/swd.md`. Not run against a board yet (API-18's check list).
 - 💡 **CLI-24 `pw top`**: one live screen of every observed level.
 - 💡 **CLI-25 `pw cc` and `pw pd`**: `cc status` (role and Type-C current on both sides), `cc plug --role
   source|sink|off|auto` (API-24); `pd caps | request V | watch | last` on the receptacle side (API-23). Labs
@@ -1194,7 +1194,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - ✅ **CLI-52 Errors under `--format json`** (`portwright-cli/src/output.rs`, `report_error` / `error_json`): text keeps
   `portwright: error: ...`; json and jsonl write `{"error":{"exit","code","message","kind?"}}` as one line on stderr
   (stdout stays data), `exit` the exit code's name (CLI-13), `kind` the dongle's error kind. Documented in
-  `docs/user/scripting.md` and `design/cli/index.md` ("Errors under json"). Unit-tested; no hardware involved.
+  `docs/basic/output_and_exit_codes.md` and `design/cli/index.md` ("Errors under json"). Unit-tested; no hardware involved.
 - 🧪 **CLI-53 Progress for the other slow commands** (`output::Spinner`, on stderr, hidden with `-q` or when stderr
   is not a terminal; `Output::with_spinner` clears it around each record and counts them): `power cycle --off` of
   1 s or more counts down ("plug VBUS off, back on in 3.2 s"), `device log --follow` ("following the device log, 12
@@ -1206,7 +1206,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🐛 **CLI-54 Argument checks inside commands exit 1, not 2**: clap's usage errors exit 2 (`bad_args`), but a
   value a command checks itself (`settings set ... auto` without `--trip`, `power watch -f json`, a bad `uart_plug`
   value, `power plot` outside a terminal) bails with a plain anyhow error and exits 1 (`failure`). A typed usage error mapped to `ExitCode::BadArgs`
-  would fix it; it changes those exit codes, so it needs a CHANGELOG entry. `docs/user/scripting.md` says so for now.
+  would fix it; it changes those exit codes, so it needs a CHANGELOG entry. `docs/basic/output_and_exit_codes.md` says so for now.
 - ✅ **CLI-55 `pw pd log` as `pd_log` JSON lines (LOG-1, API-30)**: `pd log [--follow] [-o FILE] [--restart]
   [--for S]` turns `plug.pd.messages` into `pd_log::Record`s (source `portwright`, direction, SOP, device time µs,
   host UTC at the moment the CLI logs it, outcome, raw bytes) and writes them as JSON lines to `-o FILE` when
@@ -1273,7 +1273,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   other chapters are one-line stubs. Design notes are in `design/`.
 - ✅ **PKG-2 CI and hooks**: `just verify` in GitHub Actions, prek pre-commit / pre-push hooks.
 - 🧪 **PKG-3 Packages**: `.deb` / `.rpm` first, then Homebrew and Chocolatey; man pages, completions and the udev rule
-  installed by the package (`design/packaging/`, `docs/user/installation.md`). `just package` builds both:
+  installed by the package (`design/packaging/`, `docs/reference/installation.md`). `just package` builds both:
   `xtask` (man pages via `clap_mangen`, completions via `portwright_cli::completion` directly, no shelling out to the
   built binary) feeds `cargo-deb` / `cargo-generate-rpm`, driven by `[package.metadata.deb]` /
   `[package.metadata.generate-rpm]` in `portwright-cli/Cargo.toml`; `packaging/` holds the udev rule and deb
@@ -1313,6 +1313,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   Python: `test_book_output_*` with `portwright-py/tests/book_outputs.py`. A stale file fails `just test`, a file no
   page includes fails `vz check`; `just book-outputs` writes them all again. Code on pages is a marked section of a
   tested source (`--8<-- "path:section"`). The book build never needs a board.
+- ✅ **PKG-12 CLI reference pages**: `docs/reference/cli.md` is an index (global options, the command list) and one
+  page per top-level command, each including its file in `docs/generated/reference/cli/` (`.inc`, not pages), the help text written from
+  the clap tree by `portwright_cli::reference::pages` (`book_output_cli_reference`). A stale file fails `just test`;
+  the output is the same on every PC unless a `PORTWRIGHT_*` variable is set.
+
+- ✅ **PKG-13 Reference pages**: `docs/reference/` holds `python_api.md` (generated by `portwright-py/tests/api_reference.py` from the type stub and the runtime docstrings, `test_book_output_python_api`), `exit_codes.md` (table from `ExitCode::ALL` in `portwright-cli/src/exit.rs`, transcript of three failures, `book_output_exit_codes`), `led_and_button.md`, `pinout.md` (from datasheet preview 0.4, nothing measured on rev B) and `installation.md`. The button page says `button_action` is stored but not acted on (API-13). Glossary terms added at the end of `docs/glossary.toml`.
 
 ## Dropped and superseded
 

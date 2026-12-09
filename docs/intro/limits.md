@@ -26,13 +26,13 @@ microcontroller, Portwright is in this state:
 
 Pull resistors on the board hold the switches in this state, so it does not depend on the firmware. After a crash
 or a firmware update, the device stays without power until you turn the power on again. The one exception is a
-setting that you make yourself: `plug_vbus_at_boot` turns the plug's VBUS on at power-up, through the same guard.
+setting that you make yourself: `plug_vbus_at_boot` turns the [[plug]]'s VBUS on at power-up, through the same guard.
 
 ## Voltage limits
 
 A plain USB port supplies 5 V. A PD charger can raise VBUS to 9 V, 15 V, or 20 V after it
-negotiates with a device. Portwright runs from 4.5 V to 20 V on the receptacle, so it works on either kind of
-supply. A 5 V device on the plug, however, must not see 20 V.
+negotiates with a device. Portwright runs from 4.5 V to 20 V on the [[receptacle]], so it works on either kind of
+supply. A 5 V device on the [[plug]], however, must not see 20 V.
 
 For this reason, `pw power on` only turns the plug's VBUS on while the computer's VBUS stays at or below 5.5 V. When
 the computer's VBUS rises above that limit, the [[power guard]] cuts the device's power. You raise the limit on purpose
@@ -69,7 +69,7 @@ guard adds the limits that you set, and it is the only current limit toward the 
 ## The power guard
 
 The [[power guard]] is the part of the firmware that checks each new measurement against the limits of the mode. It
-cuts VBUS when one of them is exceeded. The plug's VBUS has three modes:
+cuts VBUS when one of them is exceeded. The [[plug]]'s VBUS has three modes:
 
 | Mode | What it does | Command |
 |---|---|---|
@@ -100,8 +100,8 @@ Power does not only flow from the computer to the device. A power bank, a phone 
 board with its own supply can drive VBUS from the device side. This is called [[back-feeding]]. Portwright
 handles it in three ways:
 
-- **Portwright itself** runs from whichever side has VBUS. A self-powered device on the plug keeps Portwright running,
-  even without a computer on the receptacle.
+- **Portwright itself** runs from whichever side has VBUS. A self-powered device on the [[plug]] keeps Portwright running,
+  even without a computer on the [[receptacle]].
 - **With the switch on**, a device that drives VBUS can feed current into the computer. The meter shows this current
   as negative. Only an Auto mode limits it, because the switch has no limit of its own in this direction.
 - **With the switch off**, nothing flows from the device to the computer on VBUS.

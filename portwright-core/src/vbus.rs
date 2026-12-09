@@ -1,5 +1,5 @@
 //! Builds a [`VbusMode`] from plain volts and amps, so the CLI, the GUI and Python don't each depend on `ww_si`'s
-//! constructors to drive `plug.vbus_mode` / `header.vbus_sw_mode` (API-11, `docs/user/power.md`).
+//! constructors to drive `plug.vbus_mode` / `header.vbus_sw_mode` (API-11, `docs/basic/switching_power.md`).
 //!
 //! Values are built as integer millivolts/milliamps/milliwatts, never floats: the firmware's `ww_si` has only the
 //! `i32`/`u32` number types (`fw/portwright/Cargo.toml`, flash and no FPU reasons, `AGENTS.md` "M0+ rules"), so a

@@ -1,5 +1,5 @@
 /// The exit status of `portwright`: a public contract, documented in `design/cli/index.md` ("Exit codes") and
-/// `docs/user/scripting.md`. Never renumber one; a new category takes the next free number.
+/// `docs/basic/output_and_exit_codes.md`. Never renumber one; a new category takes the next free number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExitCode {
     /// The canonical ExitCode for successful termination on this platform.
@@ -31,6 +31,36 @@ impl ExitCode {
             ExitCode::NoDevice => Self::NO_DEVICE,
             ExitCode::DeviceError => Self::DEVICE_ERROR,
             ExitCode::Timeout => Self::TIMEOUT,
+        }
+    }
+
+    /// Every category in number order: the book's exit code table is written from this list.
+    pub const ALL: [ExitCode; 6] = [
+        ExitCode::Success,
+        ExitCode::Failure,
+        ExitCode::BadArgs,
+        ExitCode::NoDevice,
+        ExitCode::DeviceError,
+        ExitCode::Timeout,
+    ];
+
+    /// What the category means, for the book's exit code table.
+    pub const fn meaning(self) -> &'static str {
+        match self {
+            ExitCode::Success => "The command did what was asked.",
+            ExitCode::Failure => {
+                "No more specific category applies: the link to the dongle broke, a file could not be read, or the command ran but the result is not what was asked (VBUS tripped instead of turning on, a memory test found a mismatch)."
+            }
+            ExitCode::BadArgs => {
+                "The command line is wrong: an unknown command or option, a missing or invalid value."
+            }
+            ExitCode::NoDevice => {
+                "No dongle matched the selector, or the selector matched more than one dongle."
+            }
+            ExitCode::DeviceError => {
+                "The dongle answered with an error, its firmware does not implement the item asked for, or it speaks an API this version of `pw` cannot talk to."
+            }
+            ExitCode::Timeout => "The dongle did not answer in time.",
         }
     }
 

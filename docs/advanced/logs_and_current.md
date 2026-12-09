@@ -1,5 +1,6 @@
 ---
 level: advanced
+icon: lucide/chart-line
 ---
 
 # Logs and current together

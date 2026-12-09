@@ -1,5 +1,6 @@
 ---
 level: basic
+icon: lucide/download
 ---
 
 # Firmware update

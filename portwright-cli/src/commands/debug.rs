@@ -1,5 +1,5 @@
 //! `portwright debug` - bring-up and production test on the `debug` level (CLI-23, API-18): MCU pins by net name,
-//! the boot pin capture, the hub's SMBus registers, the UCPD ports, peripheral registers. See `docs/user/debug.md`.
+//! the boot pin capture, the hub's SMBus registers, the UCPD ports, peripheral registers. See `docs/advanced/swd.md`.
 //!
 //! The firmware decides what may be changed (refused pins, pins a running function holds, pin states that fight
 //! each other on the board): a refusal comes back as the device's error with its reason, exit code 4.

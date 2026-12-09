@@ -1,5 +1,6 @@
 ---
 level: advanced
+icon: lucide/zap-off
 ---
 
 # Power-cut and hotplug tests

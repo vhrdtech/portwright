@@ -11,9 +11,14 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Book transcripts come from tests against mock scenes; `just book-outputs` rewrites them, a stale one fails `just test` (PKG-11).
 - Mock scenes trip plug VBUS like the firmware when the device goes over an `Auto` limit (CORE-19).
 - Book Introduction: first page, board tour, first hour with a phone, limits and safety, how to read the book (PKG-1).
+- The Reference has a page per `pw` command with every option, generated from the clap tree by a test (PKG-12).
+- Every page of Basic, Advanced, the Nomicon, the glossary and the labs carries a lucide icon.
+- Reference pages: Python API (generated from the package), exit codes (generated), LED and button, pinout and specifications, installation (PKG-13).
+- Every reference page has an icon (PKG-13).
 
 ### Removed
 
+- The "Earlier pages" shelf and its pages `user/`, `about/`, `development/`; their text stays in git history.
 - The book's About page; its license section moved to the first page (PKG-1).
 
 ## [0.24.0] - 2026-12-09

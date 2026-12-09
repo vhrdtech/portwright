@@ -1,5 +1,6 @@
 ---
 level: basic
+icon: lucide/file-output
 ---
 
 # Output formats and exit codes

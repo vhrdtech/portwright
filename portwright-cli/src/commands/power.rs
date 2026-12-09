@@ -1,5 +1,5 @@
 //! `portwright power` - plug VBUS (U601), USB data stays with `portwright usb`, the power meter, and (CLI-11) a combined
-//! view of plug + header + meter. See `docs/user/power.md` for the VBUS modes and the guard the firmware keeps.
+//! view of plug + header + meter. See `docs/basic/switching_power.md` for the VBUS modes and the guard the firmware keeps.
 
 use std::io::{self, Write};
 use std::time::Duration;

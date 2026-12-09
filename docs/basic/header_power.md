@@ -1,5 +1,6 @@
 ---
 level: basic
+icon: lucide/plug-zap
 ---
 
 # Power from the header and the relay

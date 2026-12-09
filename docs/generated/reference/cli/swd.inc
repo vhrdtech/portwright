@@ -1,0 +1,259 @@
+## `portwright swd`
+
+```text
+SWD-host pins on the plug SBU lines: cable orientation and the Hi-Z release
+
+Usage: portwright swd [OPTIONS] <COMMAND>
+
+Commands:
+  orientation  Show or set the cable orientation used for SWD-over-SBU, and the
+               one a connected session uses
+  release      Release the SWD-host pins to Hi-Z (SWCLK, SWDIO and the SBU level
+               shifter), independent of any CMSIS-DAP session
+  memtest      Check the SWD link end to end: crafted patterns written to the
+               target's RAM and read back
+  help         Print this message or the help of the given subcommand(s)
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+### `portwright swd orientation`
+
+```text
+Show or set the cable orientation used for SWD-over-SBU, and the one a connected
+session uses
+
+Takes effect on the next CMSIS-DAP `DAP_Connect`; does not affect an already
+connected probe-rs session. With `auto` the firmware detects it at each connect
+from the SBU levels of a target like B129A; `in use` shows the result while a
+session is connected.
+
+Examples: `pw swd orientation`, `pw swd orientation auto`, `pw swd orientation
+--format json`.
+
+Usage: portwright swd orientation [OPTIONS] [ORIENTATION]
+
+Arguments:
+  [ORIENTATION]
+          New orientation; omit to show the current one
+
+          Possible values:
+          - auto:    Detected at each SWD connect from the SBU levels, normal
+            where nothing is detected
+          - normal:  SBU1 = SWCLK, SBU2 = SWDIO
+          - swapped: SBU1 = SWDIO, SBU2 = SWCLK
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+### `portwright swd release`
+
+```text
+Release the SWD-host pins to Hi-Z (SWCLK, SWDIO and the SBU level shifter),
+independent of any CMSIS-DAP session
+
+For a test harness to call right before cutting the DUT's power, so nothing on
+the plug SBU lines can back-power it.
+
+Usage: portwright swd release [OPTIONS]
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+### `portwright swd memtest`
+
+```text
+Check the SWD link end to end: crafted patterns written to the target's RAM and
+read back
+
+Halts the target, saves the RAM region, runs memtest-style patterns (data bus,
+address bus, solid, checkerboard, address-in-address, moving inversions, byte
+lanes, seeded random) at each SWD speed, then restores the region and lets the
+target run on. Any mismatch is a link error: the address and the bits that
+flipped are printed. Exit code 1 on any mismatch.
+
+Usage: portwright swd memtest [OPTIONS] --chip <CHIP>
+
+Options:
+      --chip <CHIP>
+          probe-rs target name of the chip behind the probe, e.g. STM32G0B1CETx
+
+          [env: PORTWRIGHT_SWD_CHIP=]
+
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --probe <PROBE>
+          Debug probe as VID:PID[:SERIAL]; any CMSIS-DAP probe works, Portwright
+          by default
+
+          [env: PORTWRIGHT_SWD_PROBE=]
+          [default: c0de:cafe]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+      --speed <SPEED>
+          SWD speeds to test in kHz, comma separated; the probe may round them
+
+          [default: 1000]
+
+      --base <BASE>
+          Start of the RAM region (0x... or decimal); default: the chip's
+          largest RAM region
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+      --size <SIZE>
+          Size of the region in bytes (0x..., decimal, or with K/M); default: up
+          to the end of that RAM region
+
+      --pattern <PATTERN>
+          Patterns to run, comma separated; default: all
+
+          [possible values: data-bus, address-bus, solid, checkerboard,
+          address-in-address, moving-inversions, byte-lanes, random]
+
+      --seed <SEED>
+          Seed of the random pattern; default: from the clock (printed, so a
+          failure can be replayed)
+
+      --passes <PASSES>
+          Repeat the whole run this many times
+
+          [default: 1]
+
+      --no-restore
+          Leave the target halted with test data in RAM instead of restoring the
+          region and resuming
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+

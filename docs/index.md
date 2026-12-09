@@ -7,7 +7,7 @@ hide:
 
 # Portwright
 
-Portwright is a USB Type-C dongle that sits between your computer and the device you are working on. It switches
+Portwright is a USB Type-C [[dongle]] that sits between your computer and the device you are working on. It switches
 and measures the device's power, connects and disconnects its USB data, and acts as a debug probe on the device's
 USB-C connector. You control all of it from `pw`, a command-line tool, or from your own Python and Rust programs.
 
@@ -18,7 +18,7 @@ computer, and everything the device gets from the computer passes through Portwr
 </figure>
 
 The device you test or develop is the [[device under test]], or DUT for short. It can be a phone, a development
-board, or your own product with a USB-C port. Portwright's plug goes into the DUT's USB-C port, and a cable connects
+board, or your own product with a USB-C port. Portwright's [[plug]] goes into the DUT's USB-C port, and a cable connects
 Portwright to your computer.
 
 ## What Portwright replaces on a bench
@@ -42,7 +42,7 @@ One command shows the state of the switches and the meter. Here the DUT is a pho
 --8<-- "docs/generated/index/status.txt"
 ```
 
-The serial console, I2C, and the general-purpose pins on the plug and the header are still being built. The
+The serial console, I2C, and the general-purpose pins on the [[plug]] and the header are still being built. The
 [feature list on GitHub](https://github.com/vhrdtech/portwright/blob/main/FEATURES.md) shows where each feature
 stands.
 

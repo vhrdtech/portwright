@@ -1,5 +1,6 @@
 ---
 level: basic
+icon: lucide/book-a
 ---
 
 # Glossary

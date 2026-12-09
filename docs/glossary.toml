@@ -16,6 +16,24 @@ short = "The device on Portwright's plug, whose power, USB data, and sideband pi
 chapter = "../intro/tour/"
 
 [[term]]
+name = "dongle"
+forms = ["dongles"]
+short = "The Portwright board itself: a USB Type-C device that sits between a computer and a device under test."
+chapter = "../reference/pinout/"
+
+[[term]]
+name = "exit code"
+forms = ["exit codes"]
+short = "The number a program leaves in the shell when it ends; 0 means success, and `pw` uses the other numbers for categories of failure."
+chapter = "../reference/exit_codes/"
+
+[[term]]
+name = "plug"
+forms = ["plugs"]
+short = "The USB Type-C plug J501 of the dongle, which goes to the device under test."
+chapter = "../reference/pinout/"
+
+[[term]]
 name = "power guard"
 short = "The part of Portwright's firmware that compares each measurement with the limits of the plug's VBUS mode and cuts VBUS when one is exceeded."
 chapter = "../intro/limits/"
@@ -25,3 +43,20 @@ name = "reading level"
 forms = ["reading levels"]
 short = "How much a page of this book assumes: Basic, Advanced, or Nomicon, shown as a badge above its title."
 chapter = "../intro/levels/"
+
+[[term]]
+name = "receptacle"
+forms = ["receptacles"]
+short = "The USB Type-C receptacle J401 of the dongle, which goes to the computer."
+chapter = "../reference/pinout/"
+
+[[term]]
+name = "udev rule"
+forms = ["udev rules"]
+short = "A Linux rule that gives a user permission to open the dongle's USB device without administrator rights."
+chapter = "../reference/installation/"
+
+[[term]]
+name = "VIO"
+short = "The signal level of the sideband pins and the header lines H1 to H3, set between 1.2 V and 3.3 V."
+chapter = "../reference/pinout/"

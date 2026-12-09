@@ -1,7 +1,155 @@
 ---
-level: basic
+level: advanced
+icon: lucide/circuit-board
 ---
 
 # Pinout and specifications
 
-This page will list the pins and the electrical limits. Until then, see the [datasheet (PDF)](../assets/portwright_datasheet.pdf).
+This page lists the connectors of the dongle and its electrical limits. The values are taken from the [datasheet (PDF)](../assets/portwright_datasheet.pdf), preview 0.4 of 8 December 2026, which is the document of record: when the two differ, the datasheet wins.
+
+!!! warning "Preliminary values"
+
+    The datasheet describes revision B of the board as sent to production. No value on this page has been measured on revision B yet. Entries marked TBD are open in the datasheet.
+
+## Connectors
+
+The [[dongle]] has four connectors. The [[receptacle]] J401 goes to the computer, and the [[plug]] J501 goes to the device under test (DUT). The header J701 and the extension socket J702 are for wires and add-on boards.
+
+### Plug J501, to the device
+
+| Pin | Use |
+|---|---|
+| VBUS | Switched and metered, current in both directions. |
+| D+, D− (A6, A7) | Hub port 2, through the data switch. |
+| CC (A5) | Power Delivery controller UCPD2; pull-up or pull-down. |
+| VCONN (B5) | Analog input; 12 kΩ pull-up, 4.7 kΩ pull-down, or the 1 kΩ cable-emulation resistor with jumper JP201 closed. |
+| SBU1, SBU2 (A8, B8) | UART, I2C, SWD, GPIO, analog input, or FDCAN; or hub port 4. |
+| SuperSpeed pins (B6, B7) | Test pads only. |
+
+### Receptacle J401, to the computer
+
+| Pin | Use |
+|---|---|
+| VBUS | Powers the dongle and the device. |
+| D+, D− | Hub upstream port, USB 2.0 Hi-Speed. |
+| CC1, CC2 | Power Delivery controller UCPD1; sink or source. |
+| SBU1, SBU2 | The dongle's own SWD port, so one dongle can flash another. |
+
+### Header J701, 1×12, 2.54 mm
+
+| Pin | Signal | Function |
+|---|---|---|
+| 1 | H0 | PB1, 3.3 V only: analog input, FDCAN2 TX. |
+| 2 | H1 | PB3, VIO level: USART5 TX, I2C3 SCL, SPI1 SCK. |
+| 3 | H2 | PB4, VIO level: USART5 RX, I2C3 SDA, SPI1 MISO. |
+| 4 | H3 | PB5, VIO level: SPI1 MOSI, USART5 RTS or DE, FDCAN2 RX. |
+| 5 | 3.3 V out | The board's 3.3 V. Never feed it from outside. |
+| 6 | GND | |
+| 7 | USB D+ | Hub port 3. |
+| 8 | USB D− | Hub port 3. |
+| 9 | GND | |
+| 10 | VBUS_SW | The computer's VBUS, switched: 5 V, or up to 20 V after a Power Delivery contract. |
+| 11 | RL1 | Isolated photo-MOS relay contact. |
+| 12 | RL2 | Isolated photo-MOS relay contact. |
+
+[[VIO]] is the signal level of the sideband pins and the header lines H1 to H3, set between 1.2 V and 3.3 V.
+
+### Extension socket J702, 2×3, 2.54 mm
+
+| Pin | Signal | Function |
+|---|---|---|
+| 1 | PD_IO | PA1: analog input, USART4 RX, TIM2; ESD-protected. |
+| 2 | INHIBIT | High turns the load switch off. |
+| 3, 4 | GND | |
+| 5, 6 | VBUS | Between the load switch and the shunt. Current drawn here is not metered. |
+
+## SBU lines by cable orientation
+
+A USB-C plug fits either way round, so the function of the two SBU lines depends on the orientation setting.
+
+| Mode | One way | Flipped |
+|---|---|---|
+| UART | SBU1 TX, SBU2 RX | SBU2 TX, SBU1 RX |
+| I2C | SBU1 SCL, SBU2 SDA | SBU1 SDA, SBU2 SCL |
+| SWD host | SBU1 SWCLK, SBU2 SWDIO | SBU1 SWDIO, SBU2 SWCLK |
+| GPIO, analog input | Both lines | Both lines |
+| USB (hub port 4) | SBU1 D+, SBU2 D− | SBU1 D−, SBU2 D+, after a hub restart |
+| FDCAN | SBU1 RX, SBU2 TX | Not available |
+
+## Absolute maximum ratings
+
+Stress beyond these may damage the board.
+
+| Parameter | Min | Max | Unit | Notes |
+|---|---|---|---|---|
+| VBUS, either port | −0.3 | 22 | V | Steady. The 20 V TVS conducts from 22.2 V; the switch part is rated 28 V. |
+| VBUS current through the switch | | 5 | A | Hardware limit 5.45 to 6.9 A towards the device; above 3 A not verified. |
+| CC, SBU, either connector | −0.3 | 24 | V | |
+| D+, D−, either connector | −0.3 | 6 | V | |
+| J701 H0 to H3 | −22 | 22 | V | Steady, powered or not. |
+| J701 pins 11, 12, relay | | 60 | V | |
+| Storage temperature | −40 | 85 | °C | TBD |
+| ESD, CC and D+/D−, either connector | | ±8 | kV | IEC 61000-4-2 contact. |
+| ESD, SBU, either connector | | ±6 | kV | IEC 61000-4-2 contact. |
+
+## Recommended operating conditions
+
+| Parameter | Min | Typ | Max | Unit | Notes |
+|---|---|---|---|---|---|
+| Computer VBUS | 4.5 | 5.0 | 20 | V | Above 5.5 V only on request. |
+| VBUS current through the switch | | | 3 | A | Either direction. |
+| VIO, SBU and header H1 to H3 level | 1.2 | | 3.3 | V | Set by the DAC. |
+| Voltage on J701 H0 to H3 | −20 | | 20 | V | No time limit. |
+| Voltage on CC, SBU | 0 | | 20 | V | Above 5.5 V (CC) or 4.3 V (SBU) the protector opens. |
+| VIO load | −20 | | 30 | mA | |
+| Load on J701 pin 5, 3.3 V out | | | 300 | mA | |
+| Operating temperature | 0 | | 50 | °C | TBD |
+
+## State at reset, halted, or unpowered
+
+Every enable line has a pull resistor to its off state. While the microcontroller is in reset, halted by a debugger, or without power, the board is in this state:
+
+| Part | State |
+|---|---|
+| Plug VBUS | Off. |
+| Header VBUS_SW | Off. |
+| Relay | Open. |
+| Hub | Runs on its own: the computer still sees the hub and the device. |
+| Device USB data | Connected to the hub. |
+| Header H0 to H3 | Microcontroller pins as inputs; with the dongle unpowered, the protection blocks both directions. |
+
+## VBUS switch
+
+| Parameter | Min | Typ | Max | Unit | Notes |
+|---|---|---|---|---|---|
+| Voltage | | | 20 | V | Over-voltage cut-off at 24 V. |
+| Current, computer to device | 5.45 | 6.2 | 6.9 | A | Hardware limit, latches off. |
+| Current, device to computer | | | 3 | A | No hardware limit; firmware guard. |
+| On resistance | | 23 | | mΩ | 18 mΩ switch and 5 mΩ shunt. |
+| Guard reaction (firmware) | | 15 | | ms | One ADC update. |
+| Power cycle off time | 0 | | 60 | s | |
+
+## Power meter
+
+| Parameter | Min | Typ | Max | Unit | Notes |
+|---|---|---|---|---|---|
+| Current range | −6.6 | | 6.6 | A | Positive towards the device. |
+| Current resolution | | 3.2 | | mA | 12-bit ADC before oversampling. |
+| Voltage range, both VBUS | 0 | | 23.6 | V | Divider ÷7.17. |
+| Voltage resolution | | 5.8 | | mV | |
+
+## Sideband, SWD, and header IO
+
+| Parameter | Min | Typ | Max | Unit | Notes |
+|---|---|---|---|---|---|
+| SBU level, VIO | 1.2 | | 3.3 | V | |
+| SBU pull-ups, device side | | 2.2 | | kΩ | To VIO, switched. |
+| SBU pull-ups, MCU side | | 3.3 | | kΩ | To 3.3 V, switched. |
+| SWD clock | | | 3 | MHz | Bit-banged; up to 4 MHz SPI-driven, experimental. |
+| Fault voltage, any header line | −20 | | 20 | V | No time limit. |
+| Fault current, H1 to H3 | 9 | 10 | 11.5 | mA | Limiter, 0 to 55 °C. |
+| Pull-ups, H1 to H3 | | 1.8 | | kΩ | Dongle side, switched. |
+| Relay contact current | | | 550 | mA | 5 Ω maximum. |
+| Relay contact voltage | | | 60 | V | Isolated from the board. |
+
+The datasheet continues with tables for UART, I2C, SPI, analog inputs, GPIO and PWM, and USB Power Delivery, and a mechanical section.

@@ -33,7 +33,7 @@ Until packages are published, you build the tool from source with Rust:
     ln -s portwright ~/.cargo/bin/pw
     ```
 
-4. Allow your user to open Portwright without root. The command writes a udev rule and asks for your password once:
+4. Allow your user to open Portwright without root. The command writes a [[udev rule]] and asks for your password once:
 
     ```sh
     pw udev install
@@ -44,7 +44,7 @@ installs the shell completions.
 
 ## Finding Portwright
 
-Plug Portwright into the phone first, then connect the cable from your computer to Portwright's receptacle.
+Push Portwright's [[plug]] into the phone first, then connect the cable from your computer to its [[receptacle]].
 Portwright starts with the phone's power off, so the phone does not start charging yet. It sees only Portwright.
 
 The `pw device list` command lists every Portwright on your computer, and `pw info` shows the one you work with:
@@ -69,7 +69,7 @@ through, so the phone can talk to your computer as soon as it has power.
 phone draws.</figcaption>
 </figure>
 
-The `pw power status` command shows the two power switches and the meter in one table. The plug's VBUS is the
+The `pw power status` command shows the two power switches and the meter in one table. The [[plug]]'s VBUS is the
 phone's supply, and it is off. The meter shows the computer's 5 V and no current:
 
 ```console
@@ -80,7 +80,7 @@ After `pw power on`, the phone gets its power and starts to charge. The `pw powe
 of the voltage, current, and power. The phone draws about 1 A at first and asks for more over the next few seconds.
 
 The `pw power on` command reads the switch back after it writes it. If the switch did not end up on, `pw` says why
-and exits with an error. A script that turns on the power can rely on the exit code.
+and exits with an error. A script that turns on the power can rely on the [[exit code]].
 
 ## Watching the current
 
@@ -106,7 +106,7 @@ When you are done, turn the phone's power off again:
 --8<-- "docs/generated/intro/first_hour/off.txt"
 ```
 
-The phone stops charging, and the red LED at the plug end goes off. The power stays off until you turn it on again,
+The phone stops charging, and the red LED at the [[plug]] end goes off. The power stays off until you turn it on again,
 even if Portwright restarts.
 
 ## What to read next

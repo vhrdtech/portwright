@@ -1,5 +1,6 @@
 ---
 level: basic
+icon: lucide/circuit-board
 ---
 
 # Header pins and analog inputs

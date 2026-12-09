@@ -29,6 +29,30 @@ fn book_output_measuring_current() {
     );
 }
 
+#[test]
+fn book_output_cli_reference() {
+    for page in portwright_cli::reference::pages() {
+        book_outputs::check(&format!("reference/cli/{}.inc", page.name), &page.markdown);
+    }
+}
+
+#[test]
+fn book_output_exit_codes() {
+    book_outputs::check(
+        "reference/exit_codes/table.inc",
+        &portwright_cli::reference::exit_codes(),
+    );
+    check_transcript(
+        "reference/exit_codes/failures.txt",
+        Scene::Phone,
+        &[
+            "pw --device nosuch info",
+            "pw --format json --device nosuch info",
+            "pw power frobnicate",
+        ],
+    );
+}
+
 /// Runs `setup` unrecorded on a fresh bench with `scene`, then each part's lines in turn on the same bench, and
 /// checks each part's transcript against `docs/generated/<name>`, after a second bench printed the same. A page that
 /// shows one session in several blocks takes one part per block.

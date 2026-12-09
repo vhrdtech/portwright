@@ -19,7 +19,7 @@ how the outputs on the pages stay true to what `pw` prints.
 | [Nomicon](../nomicon/index.md) | How Portwright works inside: the power path, the firmware, your own commands, and how to build every part. |
 
 The [Reference](../reference/index.md) follows the four parts. It holds pages to look things up in, such as every
-command of `pw`, every exit code, and the pinout.
+command of `pw`, every [[exit code]], and the pinout.
 
 ## Reading levels
 
@@ -81,6 +81,6 @@ The [labs page](../lab_book.md) explains where to find them.
 ## Outputs on the pages
 
 Every transcript of `pw` in this book is the output of a test. The test runs the same commands against a simulated
-Portwright with a simulated device on its plug. One of them is the charging phone of [your first hour](first_hour.md).
+Portwright with a simulated device on its [[plug]]. One of them is the charging phone of [your first hour](first_hour.md).
 When a command's output changes, the test fails until the page shows the new output. The numbers on a real board
 differ a little from run to run, but the shape of the output is the same.

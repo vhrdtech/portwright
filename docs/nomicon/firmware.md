@@ -1,5 +1,6 @@
 ---
 level: nomicon
+icon: lucide/cpu
 ---
 
 # Inside the firmware

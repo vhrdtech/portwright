@@ -29,7 +29,7 @@
 
 - Core returns typed `thiserror` errors; the binary maps them to stable exit codes so scripts can branch on the
   failure category. The table and the mapping live in `portwright-cli/src/exit.rs`, documented in
-  `design/cli/index.md` ("Exit codes") and `docs/user/scripting.md`; a new category gets the next free number,
+  `design/cli/index.md` ("Exit codes") and `docs/basic/output_and_exit_codes.md`; a new category gets the next free number,
   an existing one is never renumbered.
 
 - User-facing error messages go to stderr and are concise, `-v` adds the error chain/backtrace.
