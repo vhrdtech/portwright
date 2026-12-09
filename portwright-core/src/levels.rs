@@ -638,6 +638,16 @@ impl Header<'_> {
         .await
     }
 
+    /// What has IO7 / IO8: `uart[1]` (the default) or `i2c[1]`.
+    pub async fn io_function(&self) -> Result<portwright_api::HeaderFunction> {
+        read("Header::io_function", self.c.header().read_io_function()).await
+    }
+
+    /// Ends `i2c[1]` and gives IO7 / IO8 back to `uart[1]`.
+    pub async fn release_io(&self) -> Result<()> {
+        call_plain("Header::release_io", self.c.header().release_io()).await
+    }
+
     /// Relay U101 closed.
     pub async fn relay(&self) -> Result<bool> {
         read("Header::relay", self.c.header().read_relay()).await
