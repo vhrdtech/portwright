@@ -91,6 +91,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Fixed
 
 - Firmware: no hub probe in the first 3 s after boot, ending recoveries 200-400 ms after a cold boot (FW-18).
+- `pw fw update` no longer prints a Tokio panic at exit: wire_weaver_client's disconnect now joins the clock steering task (CLI-64).
+- Tested on the mock only: core test drops the runtime after an update; not on a board (CLI-64).
 
 ## [0.27.0] - 2026-12-09
 

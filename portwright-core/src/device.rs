@@ -521,7 +521,8 @@ impl Dongle {
         &self.client
     }
 
-    /// Closes the link.
+    /// Closes the link. Returns once the connection's tasks have ended (wire_weaver_client's `disconnect`), so a
+    /// runtime dropped right after has nothing left to wind down (CLI-64).
     pub async fn close(self) -> Result<()> {
         self.client
             .disconnect()

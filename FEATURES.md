@@ -1360,11 +1360,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **CLI-58 `pw power watch --count N`**: stops after N readings (or samples with `--samples`). Each line is
   stamped with the device's time since the first reading (FW-75), the host clock only for a firmware that sends
   none. Bench tests on the mock; not yet run on a board.
-- 🐛 **CLI-64 `fw update` panics at exit**: after a successful `pw fw update` from the latest release (B153A, 9 Dec 2026,
-  dev build to 0.28.0) stderr gets `thread 'tokio-rt-worker' panicked at tokio-1.54.1/src/runtime/time/entry.rs:534:9:
-  A Tokio 1.x context was found, but it is being shutdown.`; the exit code stays 0 and the dongle updated. Likely a
-  runtime dropped while a timer is pending after the download. Also seen once: `pw fw version` right after in a
-  network-less namespace exited 5 `timed out: FirmwareInfo::FIRMWARE`, 3 repeats were fine.
+- 🧪 **CLI-64 `fw update` panic at exit**: after `pw fw update` from the latest release (B153A, 9 Dec 2026, dev build to
+  0.28.0) stderr got `thread 'tokio-rt-worker' panicked at tokio-1.54.1/src/runtime/time/entry.rs:534:9: A Tokio 1.x
+  context was found, but it is being shutdown.`, exit 0. Cause: `disconnect().asynch()` of wire_weaver_client returned when the device was released but only aborted the connection's clock steering task, which then ended on the runtime's own schedule, possibly during its shutdown, where
+  a timer poll panics. Fixed in wire_weaver (branch `s/09dec2026-fix-fw-update-panic`, test
+  `prepared_disconnect::tests`); portwright has it since the lock bump to wire_weaver 651a99bb. Mock test `portwright-core/tests/update_runtime.rs` (cannot fail without the fix: the mock has no USB timers).
+  Not yet
+  re-run on a board. Open: `pw fw version` right after an update in a network-less namespace once exited 5
+  `timed out: FirmwareInfo::FIRMWARE`, 3 repeats were fine; a separate process after the update finished, so not this
+  cause; not reproduced, probably the new firmware still booting. Watch for it.
 - 🧪 **CLI-63 `pw uart pty`** (`portwright-cli/src/commands/uart.rs`, `portwright-core/src/console/pty.rs`): the plug
   or header UART as a raw pseudo-terminal for tools that want a tty (picocom, pyserial); prints the path (or the
   `--link` symlink), runs until Ctrl-C or `--for`, counts bytes dropped while nothing reads the pty. Unix only.
