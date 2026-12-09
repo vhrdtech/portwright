@@ -21,6 +21,11 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Every GitHub release carries the firmware ELF and its SHA-256; `just fw-release TAG` builds them (PKG-14).
 - Book page Firmware update: updates from the latest release, `--all`, what is trusted, offline use (CLI-60).
 
+- `pw hub status` shows the hub's phase, recoveries since boot and last cause; `pw hub recover` resets it (CLI-22, API-17).
+- Firmware: `hub.state` and `hub.recover` served, `portwright_api` unchanged, old CLIs work; release text 247,608 to 248,240 B, RAM 61,044 to 61,104 B; not run on a board (API-17).
+- Book Advanced pages on automation: a CI runner, a pytest fixture, power-cut and hotplug tests, energy per operation (PKG-1).
+- Book automation sources: CI and hotplug scripts, a pytest fixture, power-cut and energy examples, tested on the mock (PKG-11).
+
 ### Changed
 
 - Mock `booting-board` scene: boot log and a shell on the plug UART `uart[0]`, was `uart[1]` (CORE-17).
@@ -29,7 +34,11 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw fw update` no longer defaults to the locally built ELF; name it to write it (CLI-60).
 - `pw fw update` prints its result on one line; JSON gains `result` and `release` (CLI-60).
 - A firmware ELF writing outside the 512 KiB flash is refused before the dongle reboots (CLI-60).
-- The firmware reports the repository's version (0.26.0, was 0.1.1); FLASH 244.65 -> 244.62 KiB, RAM unchanged (PKG-14).
+- The firmware reports the repository's version (was 0.1.1); FLASH 244.65 -> 244.62 KiB, RAM unchanged (PKG-14).
+
+### Fixed
+
+- Firmware: no hub probe in the first 3 s after boot, ending recoveries 200-400 ms after a cold boot (FW-18).
 
 ## [0.27.0] - 2026-12-09
 
@@ -67,8 +76,6 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
-- `pw hub status` shows the hub's phase, recoveries since boot and last cause; `pw hub recover` resets it (CLI-22, API-17).
-- Firmware: `hub.state` and `hub.recover` served, `portwright_api` unchanged at 0.8.1, old CLIs work; release text 247,608 to 248,240 B, RAM 61,044 to 61,104 B; not run on a board (API-17).
 - `pw adc read [CHANNEL...]` and `pw adc list`: named analog channels with unit and raw code; the mock serves them in every scene; not run on a board (CLI-22).
 - Book transcripts come from tests against mock scenes; `just book-outputs` rewrites them, a stale one fails `just test` (PKG-11).
 - Mock scenes trip plug VBUS like the firmware when the device goes over an `Auto` limit (CORE-19).
@@ -80,16 +87,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Every reference page has an icon (PKG-13).
 - Book Basic pages on scripting and upkeep: output formats and exit codes, a shell smoke test, Python first steps, firmware update, several dongles (PKG-1).
 - Book transcripts of shell scripts and of several dongles on one bench; a Python example and its test on the mock (PKG-11).
-- Book Advanced pages on automation: a CI runner, a pytest fixture, power-cut and hotplug tests, energy per operation (PKG-1).
-- Book automation sources: CI and hotplug scripts, a pytest fixture, power-cut and energy examples, tested on the mock (PKG-11).
 
 ### Fixed
 
 - `--device`, `device select` and `config generate` help name labels as a selector, as CORE-1 accepts them.
-
-### Fixed
-
-- Firmware: no hub probe in the first 3 s after boot, ending recoveries 200-400 ms after a cold boot (FW-18).
 
 ### Removed
 
