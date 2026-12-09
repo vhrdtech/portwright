@@ -6,6 +6,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- Mock: the scene clock moves only as the host takes readings, so transcripts are the same on any load (CORE-20).
+
 ## [0.30.0] - 2026-12-09
 
 ### Added
@@ -55,7 +59,6 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw fw update` waits until the new firmware answers, so a firmware still booting is no failure (CLI-66).
 - An `adc` or `debug` item left out of the build names its feature, no longer suggests `pw fw update` (CLI-67).
 - `pw power cycle --after` and `pw power pulse` work on firmware of wire line 3, not only w2.2 (FW-32).
-- Mock: the scene clock moves only as the host takes readings, so transcripts are the same on any load (CORE-20).
 
 ### Removed
 
