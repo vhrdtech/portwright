@@ -174,7 +174,7 @@ pub fn report_error(
 }
 
 /// `{"error": {"exit": "device_error", "code": 4, "message": "...", "kind": "refused"}}`: the shape documented in
-/// `docs/user/scripting.md`. `kind` only for an error the dongle answered with (or an item its firmware lacks).
+/// `docs/basic/output_and_exit_codes.md`. `kind` only for an error the dongle answered with (or an item its firmware lacks).
 pub fn error_json(err: &anyhow::Error, exit: ExitCode) -> serde_json::Value {
     let mut e = serde_json::json!({
         "exit": exit.name(),

@@ -1,6 +1,6 @@
 //! `portwright header` - header J101's own switched VBUS (Q102, PD1) and the isolated relay (U101) (CLI-16). It is
 //! not the computer's regulated 5 V: it is the same receptacle VBUS as `portwright power`, routed to the header, so
-//! a PD charger above 5 V reaches it too. See `docs/user/power.md`.
+//! a PD charger above 5 V reaches it too. See `docs/basic/header_power.md`.
 
 use std::io::{self, Write};
 

@@ -1,7 +1,7 @@
 //! `portwright swd` - the SWD-host pins on the plug SBU lines (FW-15): cable orientation, the Hi-Z release used
 //! by bench power-cut tests, and a memtest-style integrity check of the link (CLI-18). CMSIS-DAP itself is not a
 //! `portwright` subcommand: probe-rs talks to it directly over USB (see the hardware checklist in
-//! `docs/development/index.md`).
+//! `docs/nomicon/building.md`).
 
 use crate::cli::Format;
 use crate::context::Context;

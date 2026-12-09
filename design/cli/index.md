@@ -338,4 +338,4 @@ Why stderr and not stdout: "stdout is data, stderr is diagnostics" holds for err
 stream then never has to tell a record from an error, a stream that fails halfway leaves only whole records on
 stdout, and `pw ... -f json | jq` fails on the exit code instead of feeding jq an object of another shape. A script
 that wants the error captures stderr (`2>err.json`). Usage errors from clap stay clap's text, before the format is
-known to apply. The user-facing description is `docs/user/scripting.md`.
+known to apply. The user-facing description is `docs/basic/output_and_exit_codes.md`.

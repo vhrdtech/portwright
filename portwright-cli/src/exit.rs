@@ -1,5 +1,5 @@
 /// The exit status of `portwright`: a public contract, documented in `design/cli/index.md` ("Exit codes") and
-/// `docs/user/scripting.md`. Never renumber one; a new category takes the next free number.
+/// `docs/basic/output_and_exit_codes.md`. Never renumber one; a new category takes the next free number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExitCode {
     /// The canonical ExitCode for successful termination on this platform.
