@@ -100,6 +100,8 @@ struct TimedDone {
     off_us: u32,
     /// How late the off edge came, us.
     late_us: u32,
+    /// How late the on edge came, us: only counted, the answer has the off time it stretched.
+    on_late_us: u32,
 }
 
 /// The red (power) LED for a plug VBUS state: on while VBUS is on, off while it is off, a fast blink after a fault
@@ -193,6 +195,7 @@ impl Power {
             result: Ok(self.plug.state()),
             off_us: 0,
             late_us: 0,
+            on_late_us: 0,
         });
         TIMED.signal(());
     }
@@ -235,6 +238,7 @@ impl Power {
         let result = self.plug.cycle_end(run.token, sample());
         self.apply_plug_en();
         let on_count = r.cnt().read();
+        let on_late_us = on_count.wrapping_sub(r.ccr(1).read());
         let (off_us, late_us) = match run.off_count {
             Some(off) => (on_count.wrapping_sub(off), off.wrapping_sub(run.off_at)),
             None => (0, 0),
@@ -245,6 +249,7 @@ impl Power {
             result,
             off_us,
             late_us,
+            on_late_us,
         });
         TIMED.signal(());
     }
@@ -466,14 +471,9 @@ pub async fn start_timed(
             },
         );
         Ok(())
-    })?;
-    info!(
-        "plug {}: off in {} us for {} us",
-        method.name(),
-        t.after_us,
-        t.off_us
-    );
-    Ok(())
+    })
+    // no log line here: the logger holds a critical section for the ~250 us of a line, and with after = 0 that
+    // would hold the on edge of a short pulse back (measured on B153A: 20 to 250 us pulses came out 262 us)
 }
 
 /// Starts `plug.usb_cycle` (CLI-26): with `with_vbus` SBU to Hi-Z first, then data cut and plug VBUS off;
@@ -552,7 +552,7 @@ fn timed_edge() {
     let Some(done) = done else {
         return;
     };
-    if done.late_us > LATE_US_WARN {
+    if done.late_us > LATE_US_WARN || done.on_late_us > LATE_US_WARN {
         cnt!(vbus_timer_late_edges: u32, warn);
     }
     info!(
@@ -574,8 +574,8 @@ fn timed_edge() {
     });
 }
 
-/// An off edge later than this, us, is counted (`vbus_timer_late_edges`): a P0 interrupt or a critical section held
-/// TIM2's interrupt up that long.
+/// An edge later than this, us, is counted (`vbus_timer_late_edges`): a P0 interrupt or a critical section (a defmt
+/// line holds one for ~250 us) held TIM2's interrupt up that long.
 const LATE_US_WARN: u32 = 20;
 
 fn answer(done: CycleDone) {
