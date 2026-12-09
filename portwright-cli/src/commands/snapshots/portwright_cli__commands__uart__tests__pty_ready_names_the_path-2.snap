@@ -1,0 +1,5 @@
+---
+source: portwright-cli/src/commands/uart.rs
+expression: "crate::output::render(crate::cli::Format::Jsonl, &ready)"
+---
+{"line":"115200 8N1","path":"/dev/pts/5","port":"plug"}

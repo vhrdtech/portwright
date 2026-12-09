@@ -227,3 +227,30 @@ fn book_output_hub() {
         &["pw hub status", "pw hub recover", "pw hub status"],
     );
 }
+
+/// The serial console page: the SBU pins, a board's shell on the plug UART as text and as JSON lines.
+#[test]
+fn book_output_serial_console() {
+    check_session(
+        Scene::BootingBoard,
+        &[],
+        &[
+            (
+                "basic/serial_console/sbu.txt",
+                &["pw sbu status", "pw power on", "pw sbu orientation"],
+            ),
+            (
+                "basic/serial_console/open.txt",
+                &["echo version | pw uart open --until '> '"],
+            ),
+            (
+                "basic/serial_console/jsonl.txt",
+                &["echo help | pw uart open --until '> ' --format jsonl"],
+            ),
+            (
+                "basic/serial_console/release.txt",
+                &["pw sbu release", "pw uart break"],
+            ),
+        ],
+    );
+}
