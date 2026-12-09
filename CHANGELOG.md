@@ -16,6 +16,11 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Python `meter.measure(duration)`, `with meter.measuring()`, and `Totals.mean_current` / `mean_power` (CLI-34).
 - Book page "Energy per operation" with `pw power measure` transcripts from the mock (CLI-34).
 
+### Changed
+
+- Firmware: `debug-api`, `swd-host`, `header-uart`, `api-docs`, `meter-samples` on by default again; release FLASH 375 of 504 KiB (FW-53).
+- Tested on B153A: loopback and meter samples at opt-level 3 and z; numbers in FEATURES FW-57 (FW-57).
+
 ## [0.28.0] - 2026-12-09
 
 ### Added
