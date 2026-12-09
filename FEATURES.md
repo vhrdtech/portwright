@@ -1113,9 +1113,16 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   with that build id in the cache or target/" message since no firmware ELF was cached — the happy decode path
   (ELF present) is still untested, needs a firmware build whose ELF is kept around (`cnt elf add` or `target/`) at
   test time. ^revB
-- 🚧 **CLI-20 `sbu` and `uart`**: `sbu status / release / orientation`, `uart open / monitor / pty / break` (API-14). ^revB
-  Done: `uart configure BAUD [8N1] [--port header|plug]` prints the line set and its error from the asked rate
-  (`portwright-cli/src/commands/uart.rs`); the setting lasts until the dongle resets.
+- 🧪 **CLI-20 `sbu` and `uart`** (`portwright-cli/src/commands/sbu.rs`, `uart.rs`, `portwright-core/src/console.rs`,
+  API-14): `sbu status / release / orientation`; `uart open [--port plug|header] [--baud] [--framing] [--until]
+  [--linger] [--eol] [--allow-back-feed]` is a terminal that also works in pipes (`echo help | pw uart open`), the plug
+  line from `settings.uart_plug` with the back-feed guard; `uart monitor` prints both SBU lines tagged A / B (jsonl
+  with the dongle's time); `uart break [--for 250ms]`; `uart configure BAUD [8N1]`. `uart pty` is CLI-63. Mock-tested
+  (`portwright_bench` `booting_board_console`, `sbu::tests`, `uart::tests`). ^revB On B153A check with a board on
+  the plug: `echo version | pw uart open --until '> '` in both cable orientations; Ctrl-C ends an interactive
+  session and the terminal stays usable; a 1 MB pipe at 1 Mbaud through a SBU1-SBU2 jumper comes back whole;
+  `uart monitor` tags each side of a link; `uart break` is seen by the target; `sbu release` ends `uart open` in
+  another terminal with an error, exit 1.
 - 🧪 **CLI-21 `led mode / brightness / identify`** (`portwright-cli/src/commands/led.rs`, API-9): `led mode
   [all-off|essential|normal]`, `led brightness [lowest..highest]` show or set and read back (exit 1 if it didn't
   stick), `led identify [SECONDS]` (default 5, at most 600; sent as whole ms, `Leds::identify_secs` in core). Mock-tested
@@ -1272,6 +1279,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **CLI-58 `pw power watch --count N`**: stops after N readings (or samples with `--samples`). Each line is
   stamped with the device's time since the first reading (FW-75), the host clock only for a firmware that sends
   none. Bench tests on the mock; not yet run on a board.
+- 📋 **CLI-63 `pw uart pty`**: the plug or header UART as a local pseudo-terminal for tools that want a tty
+  (picocom, pyserial), from CLI-20's console bridge (`portwright_core::console`).
 
 ## GUI (`GUI`)
 

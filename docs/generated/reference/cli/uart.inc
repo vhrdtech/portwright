@@ -1,11 +1,18 @@
 ## `portwright uart`
 
 ```text
-Serial ports: set the header UART's baud rate and framing
+Serial ports: a terminal on the plug (SBU) or header UART, the SBU monitor,
+break, line settings
 
 Usage: portwright uart [OPTIONS] <COMMAND>
 
 Commands:
+  open       A terminal on a UART: stdin goes out on TX, what arrives on RX goes
+             to stdout
+  monitor    Listen on both plug SBU lines without driving either, each text
+             line tagged A (SBU1) or B (SBU2)
+  break      Hold TX low for a while (a break), after what was sent before it;
+             the port must be open
   configure  Set the line (baud rate, framing) until the dongle resets, print
              what was set
   help       Print this message or the help of the given subcommand(s)
@@ -26,6 +33,226 @@ Options:
 
           [env: PORTWRIGHT_OUTPUT=]
           [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+### `portwright uart open`
+
+```text
+A terminal on a UART: stdin goes out on TX, what arrives on RX goes to stdout
+
+Works in pipes: `echo help | pw uart open` sends the line, prints what came back
+and exits once the line has been quiet for `--linger` (or at `--until`). From a
+terminal it runs until Ctrl-C. On the plug the back-feed guard is on: nothing is
+driven onto SBU while the dongle gives the device no VBUS.
+
+Examples: `pw uart open`, `pw uart open --baud 921600`, `echo version | pw uart
+open --until '> '`, `pw uart open --port header --eol crlf`.
+
+Usage: portwright uart open [OPTIONS]
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+      --port <PORT>
+          Which UART
+
+          Possible values:
+          - header: Header J101: IO7 (pin 1) TX, IO8 (pin 2) RX
+          - plug:   The plug SBU lines (SBU1 / SBU2, TX and RX follow the cable
+            orientation)
+
+          [default: plug]
+
+      --baud <BAUD>
+          Baud rate; the plug UART takes `settings.uart_plug` when omitted, the
+          header 115200
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+      --framing <FRAMING>
+          Data bits, parity, stop bits, e.g. `8N1` or `7E2`; the plug UART takes
+          `settings.uart_plug` when omitted
+
+      --allow-back-feed
+          Plug: drive SBU while the device has no VBUS from the dongle (it has
+          its own supply)
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+      --until <TEXT>
+          End once the received bytes contain this text (a prompt, `OK`)
+
+      --linger <DURATION>
+          After stdin ends, how long the line must stay quiet before `pw` exits
+          (without `--until`)
+
+          [default: 500ms]
+
+      --eol <EOL>
+          What a line end of stdin becomes on TX
+
+          Possible values:
+          - lf:   `\n`, as read
+          - cr:   `\r`
+          - crlf: `\r\n`
+
+          [default: lf]
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+### `portwright uart monitor`
+
+```text
+Listen on both plug SBU lines without driving either, each text line tagged A
+(SBU1) or B (SBU2)
+
+For a device whose TX and RX lines are not known yet, or to watch both sides of
+a link. Ends at Ctrl-C, `--for` or `--until`. `--format jsonl` prints one record
+per line with the dongle's time.
+
+Examples: `pw uart monitor`, `pw uart monitor --baud 9600 --until 'login:'`.
+
+Usage: portwright uart monitor [OPTIONS]
+
+Options:
+      --baud <BAUD>
+          Baud rate; the plug UART takes `settings.uart_plug` when omitted, the
+          header 115200
+
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --framing <FRAMING>
+          Data bits, parity, stop bits, e.g. `8N1` or `7E2`; the plug UART takes
+          `settings.uart_plug` when omitted
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+      --until <TEXT>
+          End after the first text line that contains this
+
+      --for <DURATION>
+          End after this long
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+### `portwright uart break`
+
+```text
+Hold TX low for a while (a break), after what was sent before it; the port must
+be open
+
+Examples: `pw uart break`, `pw uart break --for 1s`.
+
+Usage: portwright uart break [OPTIONS]
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+      --port <PORT>
+          Which UART
+
+          Possible values:
+          - header: Header J101: IO7 (pin 1) TX, IO8 (pin 2) RX
+          - plug:   The plug SBU lines (SBU1 / SBU2, TX and RX follow the cable
+            orientation)
+
+          [default: plug]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --for <DURATION>
+          How long TX is held low, up to 5 s
+
+          [default: 250ms]
 
       --color <WHEN>
           When to colourise output
@@ -78,7 +305,8 @@ Options:
 
           Possible values:
           - header: Header J101: IO7 (pin 1) TX, IO8 (pin 2) RX
-          - plug:   The plug SBU lines (not implemented in the firmware yet)
+          - plug:   The plug SBU lines (SBU1 / SBU2, TX and RX follow the cable
+            orientation)
 
           [default: header]
 

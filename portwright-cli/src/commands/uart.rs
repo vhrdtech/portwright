@@ -1,13 +1,17 @@
-//! `portwright uart` - the UARTs of `uart[]` (CLI-20). So far `uart configure`: the line of the header UART
-//! (`uart[1]`, IO7 TX / IO8 RX) until the dongle resets; the plug UART on SBU follows with API-14.
+//! `portwright uart` - the UARTs of `uart[]` (CLI-20): the plug UART on SBU (`uart[0]`) and the header UART
+//! (`uart[1]`, IO7 TX / IO8 RX). `uart open` is a terminal that also works in pipes, `uart monitor` listens on
+//! both SBU lines, `uart break` holds TX low, `uart configure` sets the line. The bridging is
+//! `portwright_core::console`.
 
 use std::io::{self, Write};
+use std::time::Duration;
 
 use clap::{Args, Subcommand, ValueEnum};
 use clap_complete::engine::ArgValueCandidates;
+use portwright_core::console::{self, ConsoleOptions, End, RxErrors};
 use portwright_core::levels::Side;
 use ww_si::{Baud, Prefix};
-use ww_uart::{Mode, UartConfig};
+use ww_uart::{Mode, MonitorConfig, UartConfig};
 
 use super::settings::{fmt_framing, parse_uart_value, uart_plug_json};
 use crate::completion;
@@ -20,7 +24,7 @@ use crate::theme::Theme;
 pub enum Port {
     /// Header J101: IO7 (pin 1) TX, IO8 (pin 2) RX
     Header,
-    /// The plug SBU lines (not implemented in the firmware yet)
+    /// The plug SBU lines (SBU1 / SBU2, TX and RX follow the cable orientation)
     Plug,
 }
 
@@ -46,8 +50,109 @@ pub struct Configure {
     port: Port,
 }
 
+/// What a line end typed or piped in becomes on TX.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum Eol {
+    /// `\n`, as read
+    Lf,
+    /// `\r`
+    Cr,
+    /// `\r\n`
+    Crlf,
+}
+
+impl From<Eol> for console::Eol {
+    fn from(e: Eol) -> Self {
+        match e {
+            Eol::Lf => console::Eol::Lf,
+            Eol::Cr => console::Eol::Cr,
+            Eol::Crlf => console::Eol::CrLf,
+        }
+    }
+}
+
+#[derive(Debug, Args)]
+pub struct Line {
+    /// Baud rate; the plug UART takes `settings.uart_plug` when omitted, the header 115200
+    #[arg(long, value_name = "BAUD", add = ArgValueCandidates::new(completion::bauds))]
+    baud: Option<u32>,
+    /// Data bits, parity, stop bits, e.g. `8N1` or `7E2`; the plug UART takes `settings.uart_plug` when omitted
+    #[arg(long, value_name = "FRAMING", add = ArgValueCandidates::new(completion::framings))]
+    framing: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct Open {
+    /// Which UART
+    #[arg(long, value_enum, default_value = "plug")]
+    port: Port,
+    #[command(flatten)]
+    line: Line,
+    /// Plug: drive SBU while the device has no VBUS from the dongle (it has its own supply)
+    #[arg(long)]
+    allow_back_feed: bool,
+    /// End once the received bytes contain this text (a prompt, `OK`)
+    #[arg(long, value_name = "TEXT")]
+    until: Option<String>,
+    /// After stdin ends, how long the line must stay quiet before `pw` exits (without `--until`)
+    #[arg(long, value_name = "DURATION", default_value = "500ms", value_parser = parse_duration)]
+    linger: Duration,
+    /// What a line end of stdin becomes on TX
+    #[arg(long, value_enum, default_value = "lf")]
+    eol: Eol,
+}
+
+#[derive(Debug, Args)]
+pub struct Monitor {
+    #[command(flatten)]
+    line: Line,
+    /// End after the first text line that contains this
+    #[arg(long, value_name = "TEXT")]
+    until: Option<String>,
+    /// End after this long
+    #[arg(long = "for", value_name = "DURATION", value_parser = parse_duration)]
+    for_: Option<Duration>,
+}
+
+#[derive(Debug, Args)]
+pub struct Break {
+    /// Which UART
+    #[arg(long, value_enum, default_value = "plug")]
+    port: Port,
+    /// How long TX is held low, up to 5 s
+    #[arg(long = "for", value_name = "DURATION", default_value = "250ms", value_parser = parse_duration)]
+    for_: Duration,
+}
+
+fn parse_duration(s: &str) -> Result<Duration, String> {
+    humantime::parse_duration(s).map_err(|e| e.to_string())
+}
+
 #[derive(Debug, Subcommand)]
 pub enum Uart {
+    /// A terminal on a UART: stdin goes out on TX, what arrives on RX goes to stdout
+    ///
+    /// Works in pipes: `echo help | pw uart open` sends the line, prints what came back and exits once the line
+    /// has been quiet for `--linger` (or at `--until`). From a terminal it runs until Ctrl-C. On the plug the
+    /// back-feed guard is on: nothing is driven onto SBU while the dongle gives the device no VBUS.
+    ///
+    /// Examples: `pw uart open`, `pw uart open --baud 921600`, `echo version | pw uart open --until '> '`,
+    /// `pw uart open --port header --eol crlf`.
+    Open(Open),
+
+    /// Listen on both plug SBU lines without driving either, each text line tagged A (SBU1) or B (SBU2)
+    ///
+    /// For a device whose TX and RX lines are not known yet, or to watch both sides of a link. Ends at Ctrl-C,
+    /// `--for` or `--until`. `--format jsonl` prints one record per line with the dongle's time.
+    ///
+    /// Examples: `pw uart monitor`, `pw uart monitor --baud 9600 --until 'login:'`.
+    Monitor(Monitor),
+
+    /// Hold TX low for a while (a break), after what was sent before it; the port must be open
+    ///
+    /// Examples: `pw uart break`, `pw uart break --for 1s`.
+    Break(Break),
+
     /// Set the line (baud rate, framing) until the dongle resets, print what was set
     ///
     /// The header UART runs at 4 Bd ..= 8 Mbaud; above 4 Mbaud only 64 MHz / k is possible: 8, 7.11, 6.4,
@@ -58,7 +163,221 @@ pub enum Uart {
 pub fn run(ctx: &Context, command: Uart) -> anyhow::Result<ExitCode> {
     match command {
         Uart::Configure(args) => configure(ctx, args),
+        Uart::Open(args) => open(ctx, args),
+        Uart::Monitor(args) => monitor(ctx, args),
+        Uart::Break(args) => send_break(ctx, args),
     }
+}
+
+/// The line `open` and `monitor` ask for: `settings.uart_plug` for the plug (115200 8N1 with the guard on a
+/// firmware without settings), 115200 8N1 for the header, then the flags.
+async fn line_for(
+    dongle: &portwright_core::Dongle,
+    side: Side,
+    line: &Line,
+) -> anyhow::Result<UartConfig> {
+    let mut config = default_line(side == Side::Plug);
+    if side == Side::Plug
+        && let Some(saved) = super::optional(dongle.device().settings().uart_plug().await)?
+    {
+        config = saved;
+    }
+    config.mode = Mode::Asynchronous;
+    if let Some(baud) = line.baud {
+        config.baud_rate = Baud::new(Prefix::Unit, baud);
+    }
+    if let Some(framing) = &line.framing {
+        let baud = config.baud_rate.to_f64() as u64;
+        let (_, data_bits, parity, stop_bits) =
+            parse_uart_value(&format!("{baud} {framing}")).map_err(anyhow::Error::msg)?;
+        config.data_bits = data_bits;
+        config.parity = parity;
+        config.stop_bits = stop_bits;
+    }
+    if side == Side::Header {
+        config.prevent_back_feed = false;
+    }
+    Ok(config)
+}
+
+fn default_line(plug: bool) -> UartConfig {
+    UartConfig {
+        baud_rate: Baud::new(Prefix::Unit, 115_200u32),
+        data_bits: ww_uart::DataBits::Eight,
+        parity: ww_uart::Parity::None,
+        stop_bits: ww_uart::StopBits::Stop1,
+        mode: Mode::Asynchronous,
+        prevent_back_feed: plug,
+        io_level: None,
+        idle_chars: ww_si::Fixed::new(ww_uart::IDLE_CHARS_DEFAULT),
+    }
+}
+
+/// Ctrl-C, or `limit` running out.
+async fn stop_on(limit: Option<Duration>) {
+    let limit = async {
+        match limit {
+            Some(d) => tokio::time::sleep(d).await,
+            None => std::future::pending().await,
+        }
+    };
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        () = limit => {}
+    }
+}
+
+fn port_name(side: Side) -> &'static str {
+    match side {
+        Side::Plug => "plug",
+        Side::Header => "header",
+    }
+}
+
+/// What the receiver flagged and the dongle lost, as warnings on stderr.
+fn warn_rx(ctx: &Context, lost: u64, errors: &RxErrors) -> io::Result<()> {
+    let mut err = ctx.host.stderr.writer();
+    if lost > 0 {
+        writeln!(
+            err,
+            "portwright: warning: {lost} byte(s) lost: the dongle's buffer was full"
+        )?;
+    }
+    if !errors.is_empty() {
+        writeln!(
+            err,
+            "portwright: warning: line errors: {} framing, {} parity, {} overrun, {} break(s)",
+            errors.framing, errors.parity, errors.overrun, errors.breaks
+        )?;
+    }
+    Ok(())
+}
+
+fn open(ctx: &Context, args: Open) -> anyhow::Result<ExitCode> {
+    let side = Side::from(args.port);
+    let options = ConsoleOptions {
+        until: args.until.as_ref().map(|u| u.as_bytes().to_vec()),
+        linger: args.linger,
+        eol: args.eol.into(),
+    };
+    let interactive = ctx.host.stdin.is_terminal();
+    let selector = super::selector(ctx)?;
+    let summary = super::runtime()?.block_on(async {
+        let dongle = super::open(ctx, selector.as_ref()).await?;
+        let mut config = line_for(&dongle, side, &args.line).await?;
+        if args.allow_back_feed {
+            config.prevent_back_feed = false;
+        }
+        let (set, mut port) = dongle.uart(side).open(config).await?;
+        if interactive && !ctx.quiet {
+            writeln!(
+                ctx.host.stderr.writer(),
+                "portwright: uart {} at {}, Ctrl-C to quit",
+                port_name(side),
+                fmt_framing(&set)
+            )?;
+        }
+        let input = console::ChannelInput::new(ctx.host.stdin.pieces());
+        let mut out = ctx.host.stdout.writer();
+        let summary = console::run(&mut port, input, &mut out, &options, stop_on(None)).await?;
+        drop(port);
+        dongle.close().await?;
+        anyhow::Ok(summary)
+    })?;
+    warn_rx(ctx, summary.lost, &summary.errors)?;
+    if summary.end == End::Closed {
+        anyhow::bail!("the dongle closed the uart {} stream", port_name(side));
+    }
+    Ok(ExitCode::Success)
+}
+
+fn monitor(ctx: &Context, args: Monitor) -> anyhow::Result<ExitCode> {
+    let selector = super::selector(ctx)?;
+    let theme = match ctx.format {
+        crate::cli::Format::Text => Theme::for_sink(ctx.color, &ctx.host.stdout),
+        _ => Theme::plain(),
+    };
+    let format = ctx.format;
+    let mut collected = Vec::new();
+    let summary = super::runtime()?.block_on(async {
+        let dongle = super::open(ctx, selector.as_ref()).await?;
+        let line = line_for(&dongle, Side::Plug, &args.line).await?;
+        let config = MonitorConfig {
+            baud_rate: line.baud_rate,
+            data_bits: line.data_bits,
+            parity: line.parity,
+            stop_bits: line.stop_bits,
+            io_level: line.io_level,
+            idle_chars: line.idle_chars,
+        };
+        let (_, mut stream) = dongle.uart(Side::Plug).monitor(config).await?;
+        let mut out = ctx.host.stdout.writer();
+        let summary = console::monitor(
+            &mut stream,
+            args.until.as_deref(),
+            |text| {
+                let record = MonitorRecord(text.clone());
+                match format {
+                    crate::cli::Format::Text => record.text(&mut out, &theme)?,
+                    crate::cli::Format::Jsonl => writeln!(out, "{}", record.json())?,
+                    crate::cli::Format::Json => collected.push(record.json()),
+                }
+                Ok(out.flush()?)
+            },
+            stop_on(args.for_),
+        )
+        .await?;
+        drop(stream);
+        dongle.close().await?;
+        anyhow::Ok(summary)
+    })?;
+    if format == crate::cli::Format::Json {
+        writeln!(
+            ctx.host.stdout.writer(),
+            "{}",
+            serde_json::Value::Array(collected)
+        )?;
+    }
+    warn_rx(ctx, summary.lost, &summary.errors)?;
+    if summary.end == End::Closed {
+        anyhow::bail!("the dongle closed the uart monitor stream");
+    }
+    Ok(ExitCode::Success)
+}
+
+/// One text line of `uart monitor`.
+struct MonitorRecord(console::MonitorText);
+
+fn line_tag(line: ww_uart::MonitorLine) -> &'static str {
+    match line {
+        ww_uart::MonitorLine::B => "B",
+        _ => "A",
+    }
+}
+
+impl Render for MonitorRecord {
+    fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+        writeln!(out, "{}  {}", th.dim(line_tag(self.0.line)), self.0.text)
+    }
+
+    fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "line": line_tag(self.0.line),
+            "t_us": self.0.t_us,
+            "text": self.0.text,
+        })
+    }
+}
+
+fn send_break(ctx: &Context, args: Break) -> anyhow::Result<ExitCode> {
+    let side = Side::from(args.port);
+    let ms = u32::try_from(args.for_.as_millis()).unwrap_or(u32::MAX);
+    let duration = ww_si::Second::new(Prefix::Milli, ms);
+    super::with_dongle(ctx, async |dongle| {
+        dongle.uart(side).send_break(duration).await
+    })?;
+    Output::stdout(ctx).emit(&crate::output::KeyValue("break", &format!("{ms} ms")))?;
+    Ok(ExitCode::Success)
 }
 
 fn configure(ctx: &Context, args: Configure) -> anyhow::Result<ExitCode> {
@@ -130,6 +449,32 @@ mod tests {
         assert!((error_pct(6_000_000, &got) - -3.03).abs() < 0.01);
         got.baud_rate = Baud::new(Prefix::Unit, 921_739u32);
         assert!((error_pct(921_600, &got) - 0.015).abs() < 0.001);
+    }
+
+    #[test]
+    fn monitor_lines_are_tagged() {
+        let record = |line, t_us, text: &str| {
+            MonitorRecord(console::MonitorText {
+                line,
+                t_us: Some(t_us),
+                text: text.to_owned(),
+            })
+        };
+        let a = record(ww_uart::MonitorLine::A, 1_204_000, "app: idle\\x1b[0m");
+        let b = record(ww_uart::MonitorLine::B, 1_310_500, "help");
+        insta::assert_snapshot!(format!(
+            "{}{}",
+            crate::output::render(crate::cli::Format::Text, &a),
+            crate::output::render(crate::cli::Format::Text, &b)
+        ));
+        insta::assert_snapshot!(crate::output::render(crate::cli::Format::Json, &b));
+    }
+
+    #[test]
+    fn plug_line_defaults_keep_the_guard() {
+        assert!(default_line(true).prevent_back_feed);
+        assert!(!default_line(false).prevent_back_feed);
+        assert_eq!(fmt_framing(&default_line(true)), "115200 8N1");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

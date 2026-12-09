@@ -123,6 +123,50 @@ pub struct Summary {
     pub errors: RxErrors,
 }
 
+/// An input made of pieces sent on a channel, ending when the channel closes: stdin read on a thread of its own.
+pub struct ChannelInput {
+    rx: tokio::sync::mpsc::Receiver<Vec<u8>>,
+    piece: Vec<u8>,
+    at: usize,
+}
+
+impl ChannelInput {
+    pub fn new(rx: tokio::sync::mpsc::Receiver<Vec<u8>>) -> Self {
+        ChannelInput {
+            rx,
+            piece: Vec::new(),
+            at: 0,
+        }
+    }
+}
+
+impl AsyncRead for ChannelInput {
+    fn poll_read(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        use std::task::Poll;
+        let this = self.get_mut();
+        loop {
+            if this.at < this.piece.len() {
+                let n = buf.remaining().min(this.piece.len() - this.at);
+                buf.put_slice(&this.piece[this.at..this.at + n]);
+                this.at += n;
+                return Poll::Ready(Ok(()));
+            }
+            match this.rx.poll_recv(cx) {
+                Poll::Ready(Some(piece)) => {
+                    this.piece = piece;
+                    this.at = 0;
+                }
+                Poll::Ready(None) => return Poll::Ready(Ok(())),
+                Poll::Pending => return Poll::Pending,
+            }
+        }
+    }
+}
+
 /// Finds `pattern` in a byte stream fed piece by piece, across piece boundaries.
 #[derive(Clone, Debug)]
 pub struct Matcher {

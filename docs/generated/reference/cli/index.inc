@@ -16,11 +16,14 @@ Commands:
                relay
   gpio         Read and drive general-purpose I/O pins
   header       Header J101: switched VBUS and the relay
+  sbu          The plug SBU lines: who owns them (SWD, UART, ...), V_SBU,
+               pull-ups, and the release to Hi-Z
   swd          SWD-host pins on the plug SBU lines: cable orientation and the
                Hi-Z release
   led          The power and status LEDs: mode, brightness, and a blink to find
                this dongle
-  uart         Serial ports: set the header UART's baud rate and framing
+  uart         Serial ports: a terminal on the plug (SBU) or header UART, the
+               SBU monitor, break, line settings
   debug        Bring-up and production test: MCU pins by net name, boot pins,
                hub SMBus, UCPD, peripheral registers
   settings     Device settings kept in flash: plug VBUS at boot, button action,
@@ -81,9 +84,10 @@ Options:
 - [`pd`](cli/pd.md): USB PD source on the plug: offer 5 V to the DUT and show the contract
 - [`header`](cli/header.md): Header J101: switched VBUS and the relay
 - [`gpio`](cli/gpio.md): Read and drive general-purpose I/O pins
+- [`sbu`](cli/sbu.md): The plug SBU lines: who owns them (SWD, UART, ...), V_SBU, pull-ups, and the release to Hi-Z
 - [`swd`](cli/swd.md): SWD-host pins on the plug SBU lines: cable orientation and the Hi-Z release
 - [`led`](cli/led.md): The power and status LEDs: mode, brightness, and a blink to find this dongle
-- [`uart`](cli/uart.md): Serial ports: set the header UART's baud rate and framing
+- [`uart`](cli/uart.md): Serial ports: a terminal on the plug (SBU) or header UART, the SBU monitor, break, line settings
 - [`settings`](cli/settings.md): Device settings kept in flash: plug VBUS at boot, button action, meter window/deadband, plug UART defaults
 - [`debug`](cli/debug.md): Bring-up and production test: MCU pins by net name, boot pins, hub SMBus, UCPD, peripheral registers
 - [`fw`](cli/fw.md): Firmware version, and update over USB without a debug probe

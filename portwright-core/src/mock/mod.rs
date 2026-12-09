@@ -763,7 +763,14 @@ impl MockDevice {
     /// Moves the scene clock on by `by` (nothing without a scene), as if the bench sat that long.
     pub async fn advance(&self, by: std::time::Duration) {
         let us = u64::try_from(by.as_micros()).unwrap_or(u64::MAX);
-        self.with(move |s| s.scene_advance(us)).await;
+        self.with(move |s| {
+            s.scene_advance(us);
+            // nobody listens while the bench sits: what the board prints meanwhile is lost, as on a wire
+            if let Some(scene) = &mut s.scene {
+                scene.log_sent += scene.log_due().len();
+            }
+        })
+        .await;
     }
 
     /// The scene clock and when the host last got a reading or a log line from it, in µs; `None` without a scene.

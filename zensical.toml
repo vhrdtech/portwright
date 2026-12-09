@@ -103,6 +103,7 @@ nav = [
                 "reference/cli/pd.md",
                 "reference/cli/header.md",
                 "reference/cli/gpio.md",
+                "reference/cli/sbu.md",
                 "reference/cli/swd.md",
                 "reference/cli/led.md",
                 "reference/cli/uart.md",

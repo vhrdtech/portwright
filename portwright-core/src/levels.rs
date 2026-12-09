@@ -647,7 +647,23 @@ level!(
     Sbu
 );
 
+/// What `pw sbu status` shows: who owns the plug SBU lines, V_SBU, the pull-ups.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SbuStatus {
+    pub function: SbuFunction,
+    pub level: Volt,
+    pub pullups: bool,
+}
+
 impl Sbu<'_> {
+    pub async fn status(&self) -> Result<SbuStatus> {
+        Ok(SbuStatus {
+            function: self.function().await?,
+            level: self.level().await?,
+            pullups: self.pullups().await?,
+        })
+    }
+
     pub async fn function(&self) -> Result<SbuFunction> {
         read("Sbu::function", self.c.sbu().read_function()).await
     }

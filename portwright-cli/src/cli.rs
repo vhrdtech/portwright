@@ -189,6 +189,10 @@ pub enum Command {
     #[command(subcommand)]
     Gpio(crate::commands::gpio::Gpio),
 
+    /// The plug SBU lines: who owns them (SWD, UART, ...), V_SBU, pull-ups, and the release to Hi-Z
+    #[command(subcommand)]
+    Sbu(crate::commands::sbu::Sbu),
+
     /// SWD-host pins on the plug SBU lines: cable orientation and the Hi-Z release
     #[command(subcommand)]
     Swd(crate::commands::swd::Swd),
@@ -197,7 +201,7 @@ pub enum Command {
     #[command(subcommand)]
     Led(crate::commands::led::Led),
 
-    /// Serial ports: set the header UART's baud rate and framing
+    /// Serial ports: a terminal on the plug (SBU) or header UART, the SBU monitor, break, line settings
     #[command(subcommand)]
     Uart(crate::commands::uart::Uart),
 
