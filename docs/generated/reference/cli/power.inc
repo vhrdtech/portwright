@@ -6,19 +6,17 @@ Plug VBUS, the power meter and the header's switched VBUS and relay
 Usage: portwright power [OPTIONS] <COMMAND>
 
 Commands:
-  status   Plug VBUS, header VBUS_SW and the meter in one table
-  on       Turn plug VBUS on (`ForceOn`, or `Auto` with `--trip`)
-  off      Turn plug VBUS off
-  cycle    Off for a while, then back to the mode it was in
-  meter    One meter reading: VBUS_IN, current to the DUT, power
-  watch    Stream meter readings until interrupted (Ctrl-C) or `--count`
-           readings
-  plot     Live charts of current and power in the terminal, each axis in the
-           unit that suits it (µA, mA, A)
-  measure  Meter exactly the span of a command, or of a fixed time: time,
-           energy, charge, peak and mean
-  totals   Charge and energy totals since boot or the last reset
-  help     Print this message or the help of the given subcommand(s)
+  status  Plug VBUS, header VBUS_SW and the meter in one table
+  on      Turn plug VBUS on (`ForceOn`, or `Auto` with `--trip`)
+  off     Turn plug VBUS off
+  cycle   Off for a while, then back to the mode it was in
+  pulse   A short VBUS dropout, 10us to 1s, both edges from the dongle's timer
+  meter   One meter reading: VBUS_IN, current to the DUT, power
+  watch   Stream meter readings until interrupted (Ctrl-C) or `--count` readings
+  plot    Live charts of current and power in the terminal, each axis in the
+          unit that suits it (µA, mA, A)
+  totals  Charge and energy totals since boot or the last reset
+  help    Print this message or the help of the given subcommand(s)
 
 Options:
   -d, --device <SELECTOR>
@@ -46,13 +44,6 @@ Options:
           - never:  Never emit colour escape sequences
 
           [default: auto]
-
-      --lock-wait <DURATION>
-          Wait up to DURATION for a dongle another job holds (`device lock`)
-          instead of failing at once
-
-          [env: PORTWRIGHT_LOCK_WAIT=]
-          [default: 0s]
 
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
@@ -97,13 +88,6 @@ Options:
           - never:  Never emit colour escape sequences
 
           [default: auto]
-
-      --lock-wait <DURATION>
-          Wait up to DURATION for a dongle another job holds (`device lock`)
-          instead of failing at once
-
-          [env: PORTWRIGHT_LOCK_WAIT=]
-          [default: 0s]
 
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
@@ -156,13 +140,6 @@ Options:
 
           [default: auto]
 
-      --lock-wait <DURATION>
-          Wait up to DURATION for a dongle another job holds (`device lock`)
-          instead of failing at once
-
-          [env: PORTWRIGHT_LOCK_WAIT=]
-          [default: 0s]
-
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
 
@@ -207,13 +184,6 @@ Options:
 
           [default: auto]
 
-      --lock-wait <DURATION>
-          Wait up to DURATION for a dongle another job holds (`device lock`)
-          instead of failing at once
-
-          [env: PORTWRIGHT_LOCK_WAIT=]
-          [default: 0s]
-
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
 
@@ -257,6 +227,10 @@ Options:
           Take the plug SBU lines to Hi-Z first, so nothing on them back-powers
           the DUT
 
+      --after <DURATION>
+          Switch off this long after the call, 0s to 60s, timed by the dongle
+          (firmware with wire w2.2)
+
       --color <WHEN>
           When to colourise output
 
@@ -267,12 +241,61 @@ Options:
 
           [default: auto]
 
-      --lock-wait <DURATION>
-          Wait up to DURATION for a dongle another job holds (`device lock`)
-          instead of failing at once
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
 
-          [env: PORTWRIGHT_LOCK_WAIT=]
-          [default: 0s]
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+### `portwright power pulse`
+
+```help
+A short VBUS dropout, 10us to 1s, both edges from the dongle's timer
+
+Prints how long the switch's enable was low and how late the off edge came, as
+the dongle's timer counted them. The DUT sees a longer dropout: the switch turns
+VBUS back on over about 2 ms.
+
+Usage: portwright power pulse [OPTIONS]
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index, USB path or label)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+      --off <DURATION>
+          How long the switch's enable stays low
+
+          [default: 1ms]
+
+      --after <DURATION>
+          Switch off this long after the call, 0s to 60s
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
 
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
@@ -282,6 +305,10 @@ Options:
 
   -h, --help
           Print help (see a summary with '-h')
+
+Examples:
+  pw power pulse --off 100us
+  pw power pulse --off 5ms --after 2s --format json
 ```
 
 ### `portwright power meter`
@@ -317,13 +344,6 @@ Options:
           - never:  Never emit colour escape sequences
 
           [default: auto]
-
-      --lock-wait <DURATION>
-          Wait up to DURATION for a dongle another job holds (`device lock`)
-          instead of failing at once
-
-          [env: PORTWRIGHT_LOCK_WAIT=]
-          [default: 0s]
 
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
@@ -385,13 +405,6 @@ Options:
       --samples
           Every ADC sequence (~1.6 kHz, not averaged over the meter window),
           each with its device time
-
-      --lock-wait <DURATION>
-          Wait up to DURATION for a dongle another job holds (`device lock`)
-          instead of failing at once
-
-          [env: PORTWRIGHT_LOCK_WAIT=]
-          [default: 0s]
 
   -n, --count <N>
           Stop after this many readings (CLI-58)
@@ -467,13 +480,6 @@ Options:
       --on-change
           Plot only when the reading moves beyond the meter's deadband
 
-      --lock-wait <DURATION>
-          Wait up to DURATION for a dongle another job holds (`device lock`)
-          instead of failing at once
-
-          [env: PORTWRIGHT_LOCK_WAIT=]
-          [default: 0s]
-
       --samples
           Every ADC sequence (~1.6 kHz, not averaged over the meter window), at
           its device time
@@ -491,75 +497,6 @@ Examples:
   pw power plot
   pw power plot --window 5m --interval 1s
   pw power plot --samples --window 2s
-```
-
-### `portwright power measure`
-
-```help
-Meter exactly the span of a command, or of a fixed time: time, energy, charge,
-peak and mean
-
-Zeroes the meter's totals, runs the command (its output goes to stderr, so
-stdout carries only the result), and reads them again. The command's exit code
-is the exit code of `pw`; with `--repeat` the first non-zero one.
-
-Usage: portwright power measure [OPTIONS] [-- <COMMAND>...]
-
-Arguments:
-  [COMMAND]...
-          The command to run, after `--`
-
-Options:
-  -d, --device <SELECTOR>
-          Select the target dongle (serial number, index, USB path or label)
-
-          [env: PORTWRIGHT_DEVICE=]
-
-      --for <DURATION>
-          Measure this long instead of a command (a multiple of 100ms of the
-          meter's clock, at least this)
-
-  -f, --format <FORMAT>
-          Output format
-
-          Possible values:
-          - text:  Human-readable, aligned, colourised on a TTY
-          - json:  One JSON value
-          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
-
-          [env: PORTWRIGHT_OUTPUT=]
-          [default: text]
-
-      --repeat <N>
-          Run and measure N times, with a mean of the runs
-
-          [default: 1]
-
-      --color <WHEN>
-          When to colourise output
-
-          Possible values:
-          - auto:   Colourise only when stderr/stdout is a TTY that supports it
-          - always: Always emit colour escape sequences
-          - never:  Never emit colour escape sequences
-
-          [default: auto]
-
-      --lock-wait <DURATION>
-          Wait up to DURATION for a dongle another job holds (`device lock`)
-          instead of failing at once
-
-          [env: PORTWRIGHT_LOCK_WAIT=]
-          [default: 0s]
-
-  -v, --verbosity...
-          Increase diagnostic detail on stderr (repeatable)
-
-  -q, --quiet
-          Suppress non-essential stderr output
-
-  -h, --help
-          Print help (see a summary with '-h')
 ```
 
 ### `portwright power totals`
@@ -598,13 +535,6 @@ Options:
           - never:  Never emit colour escape sequences
 
           [default: auto]
-
-      --lock-wait <DURATION>
-          Wait up to DURATION for a dongle another job holds (`device lock`)
-          instead of failing at once
-
-          [env: PORTWRIGHT_LOCK_WAIT=]
-          [default: 0s]
 
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)

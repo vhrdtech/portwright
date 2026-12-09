@@ -195,6 +195,30 @@ fn book_output_usb_data() {
     );
 }
 
+/// Timed power cuts: a board on the plug, powered, its VBUS cut after a delay and in short dropouts timed by the
+/// dongle (FW-32). The plain cycle of the page is in `book_automation.rs`.
+#[test]
+fn book_output_power_cut_timed() {
+    check_session(
+        Scene::BootingBoard,
+        &["pw power on"],
+        &[
+            (
+                "advanced/power_cut_tests/after.txt",
+                &["pw power cycle --off 200ms --after 1s"],
+            ),
+            (
+                "advanced/power_cut_tests/pulse.txt",
+                &["pw power pulse --off 100us"],
+            ),
+            (
+                "advanced/power_cut_tests/pulse_json.txt",
+                &["pw power pulse --off 5ms --after 1s --format json"],
+            ),
+        ],
+    );
+}
+
 #[test]
 fn book_output_hub() {
     check_transcript(

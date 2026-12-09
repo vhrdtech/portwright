@@ -250,6 +250,37 @@ impl From<VbusState> for VbusStatus {
     }
 }
 
+/// What `power.pulse()` did: the state after it, and the edges as the dongle's timer counted them (FW-32).
+#[pyclass(module = "portwright", frozen, get_all, skip_from_py_object)]
+#[derive(Clone)]
+pub(crate) struct VbusPulse {
+    pub status: VbusStatus,
+    /// How long the switch's enable was low, s. The DUT sees a longer dropout: the switch's turn-on comes on top.
+    pub off: f64,
+    /// How late the off edge came, s.
+    pub late: f64,
+}
+
+impl From<portwright_core::api::VbusPulse> for VbusPulse {
+    fn from(p: portwright_core::api::VbusPulse) -> Self {
+        VbusPulse {
+            status: p.state.into(),
+            off: p.off.to_f64(),
+            late: p.late.to_f64(),
+        }
+    }
+}
+
+#[pymethods]
+impl VbusPulse {
+    fn __repr__(&self) -> String {
+        format!(
+            "VbusPulse(status={}, off={:.6}, late={:.6})",
+            self.status.state, self.off, self.late
+        )
+    }
+}
+
 fn trip_name(reason: GuardTrip) -> &'static str {
     match reason {
         GuardTrip::OverVoltage => "over_voltage",
@@ -580,6 +611,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Reading>()?;
     m.add_class::<Totals>()?;
     m.add_class::<VbusStatus>()?;
+    m.add_class::<VbusPulse>()?;
     m.add_class::<PyVbusMode>()?;
     m.add_class::<Deadband>()?;
     m.add_class::<UartConfig>()?;
