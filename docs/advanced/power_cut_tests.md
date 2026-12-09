@@ -41,8 +41,11 @@ the computer one after the other, and only the second one still has the computer
 ## Short dropouts
 
 `pw power pulse` cuts VBUS for a short time, from 10 µs to 1 s, 1 ms by default. Both edges come from the hardware
-timer, so a pulse of 100 µs is 100 µs long. The command prints what the timer counted: how long the enable input of
-the power switch stayed low (`off`), and how late the off edge came after its planned time (`late`):
+timer, not from the scheduler. The command prints what the timer counted: how long the enable input of the power
+switch stayed low (`off`), and how late the off edge came after its planned time (`late`). On a rev A dongle the off
+edge comes 8 to 9 µs late, and `off` is 12 to 14 µs longer than asked, because the dongle checks the current limit
+before it switches back on. A pulse of 100 µs therefore keeps the enable input low for about 113 µs, and the shortest
+pulse for about 27 µs. The output below comes from the simulated dongle, which counts no delay:
 
 ```console
 --8<-- "docs/generated/advanced/power_cut_tests/pulse.txt"

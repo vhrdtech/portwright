@@ -575,8 +575,9 @@ fn timed_edge() {
 }
 
 /// An edge later than this, us, is counted (`vbus_timer_late_edges`): a P0 interrupt or a critical section (a defmt
-/// line holds one for ~250 us) held TIM2's interrupt up that long.
-const LATE_US_WARN: u32 = 20;
+/// line holds one for ~250 us) held TIM2's interrupt up that long. On B153A the off edge comes 8 to 9 us late and the
+/// on edge, after the guard's check, about 22 us, so PWR_EN stays low about 13 us longer than asked.
+const LATE_US_WARN: u32 = 50;
 
 fn answer(done: CycleDone) {
     if CYCLE_DONE.try_send(done).is_err() {

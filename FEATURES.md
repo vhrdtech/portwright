@@ -384,8 +384,14 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   not the executor, and the pulse answers with the enable-low time and the off edge's lateness as TIM2 counted them
   (`fw/portwright/src/power.rs`, `portwright_board::power::Timed`, API 0.9.0, wire w2.2). CLI
   `pw power cycle --after`, `pw power pulse`; Python `power.cycle(after=)`, `power.pulse()`; mock; book page
-  `docs/advanced/power_cut_tests.md`. Built, not yet tested on B153A: the shortest dropout plug VBUS shows (AOZ1375
-  turn-on, 1.6 ms typical delay plus 0.4 ms rise by its datasheet) is still to be measured. Lab `power-cut-test`.
+  `docs/advanced/power_cut_tests.md`. Tested 9 Dec 2026 on B153A (nothing on the plug, VBUS from the host), the
+  timer side only: pulses of 10 µs to 1 s keep PWR_EN low 12 to 14 µs longer than asked (10 µs gives 27 µs), the off
+  edge 8 to 9 µs late, the on edge about 22 µs (the guard's check comes first); `cycle --off 200ms --after 2s` took
+  2282 ms end to end; `vbus_timer_spurious` and `vbus_cycle_answers_dropped` stayed 0. A defmt line holds a critical
+  section for about 250 µs and stretched 20 to 250 µs pulses to 262 µs until the start log went; edges later than 50 µs
+  are counted (`vbus_timer_late_edges`). Still to check on B153A: the shortest dropout plug VBUS shows (AOZ1375
+  turn-on, 1.6 ms typical delay plus 0.4 ms rise by its datasheet), not measured: it needs a scope on plug VBUS or a
+  device on the plug. Lab `power-cut-test`.
 - 💡 **FW-33 Sequences on the dongle**: a short list of steps stored in flash (PD request / PPS level, power on/off
   with limits, sweep, wait, mark) run by the firmware without a computer (FW-28 `run-seq`), with the meter logged
   per step for reading back. Small interpreter, no scripting language. Lab `voltage-sweep`.
