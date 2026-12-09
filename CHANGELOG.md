@@ -8,6 +8,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
+- CLI: `pw uart expect PATTERN [--regex] [--fail-on P] [--timeout] [--log FILE] [--power-cycle]`; exit 0, 1 or 5 (CLI-35).
+- Core: `console::expect` waits for a line on a UART; mock tests on the booting board's log (CLI-35).
 - CLI: `pw uart pty [--link PATH]` bridges a UART to a pseudo-terminal for picocom or pyserial; Unix only (CLI-63).
 - Core: `console::pty` and `console::TextLines`; mock round trip test through the header loopback (CLI-63, CLI-20).
 - CLI: `pw uart open --format jsonl` prints one `{"dir","text"}` record per received line (CLI-20).

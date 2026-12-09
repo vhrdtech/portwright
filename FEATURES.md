@@ -1234,9 +1234,13 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `Totals.mean_current` / `mean_power`. Mock-tested (`portwright_bench/tests/it/main.rs`, `portwright-py/tests/test_mock.py`);
   the book page `docs/advanced/energy_per_operation.md` has the transcripts. Not run on a board. Labs
   `energy-per-operation`, `ci-runner`.
-- 💡 **CLI-35 `pw uart expect PATTERN`**: wait for a line or regex on the UART with `--timeout`, `--fail-on PATTERN`,
-  `--log FILE`; exit 0 / 1 / 5 (timeout). Also in Python as `console.expect()`. Labs `power-cut-test`,
-  `ci-runner`.
+- 🧪 **CLI-35 `pw uart expect PATTERN`** (`portwright-cli/src/commands/uart.rs`, `portwright-core/src/console/expect.rs`):
+  waits for a received line that contains PATTERN (`--regex`: a regular expression), with `--timeout` (30 s),
+  `--fail-on PATTERN` (repeatable), `--log FILE` and `--power-cycle [OFF]` (cuts VBUS once the UART listens, so the boot
+  log is not missed); exit 0 / 1 (`--fail-on`) / 5 (timeout). Core `console::expect::expect` is what CORE-9 will call.
+  Mock-tested (`expect::tests`, core `expect_waits_for_boot_log_lines`, bench `booting_board_expect`); transcripts on
+  `docs/basic/serial_console.md`, a section each on `power_cut_tests.md` and `ci_runner.md`. Not run on a board. Python
+  `console.expect()` waits for the bindings (CORE-9 pytest-plugin). Labs `power-cut-test`, `ci-runner`.
 - 💡 **CLI-36 `pw each PATTERN -- COMMAND`** and `device list --tree`: run one command on every dongle whose label
   matches, in parallel, a result line each, non-zero if any failed; the tree shows dongles by hub and port. Lab
   `test-farm`.

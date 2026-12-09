@@ -248,6 +248,14 @@ fn book_output_serial_console() {
                 &["echo help | pw uart open --until '> ' --format jsonl"],
             ),
             (
+                "basic/serial_console/expect.txt",
+                &[
+                    "pw uart expect 'radio: ready' --power-cycle 200ms",
+                    "pw uart expect 'app: idle' --fail-on 'image ok' --power-cycle",
+                    "pw uart expect 'no such line' --timeout 1s --power-cycle",
+                ],
+            ),
+            (
                 "basic/serial_console/release.txt",
                 &["pw sbu release", "pw uart break"],
             ),

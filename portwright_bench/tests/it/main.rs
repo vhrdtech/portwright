@@ -86,6 +86,38 @@ fn booting_board_console() {
     insta::assert_snapshot!(transcript);
 }
 
+/// `uart expect` waits for a boot log line (CLI-35): exit 0 on a match, 1 on a `--fail-on` line, 5 on timeout.
+#[test]
+fn booting_board_expect() {
+    let bench = Bench::new(Scene::BootingBoard);
+    assert_eq!(bench.run("pw power on").code, ExitCode::Success);
+    let ready = bench.run("pw uart expect 'radio: ready' --timeout 10s --power-cycle 100ms");
+    assert_eq!(ready.code, ExitCode::Success, "{ready:?}");
+    assert_eq!(ready.stdout, "radio: ready, channel 11\n");
+
+    let bench = Bench::new(Scene::BootingBoard);
+    assert_eq!(bench.run("pw power on").code, ExitCode::Success);
+    let regex = bench
+        .run("pw uart expect --regex 'channel \\d+' --format jsonl --log boot.log --power-cycle");
+    assert_eq!(regex.code, ExitCode::Success, "{regex:?}");
+    let json: serde_json::Value = serde_json::from_str(regex.stdout.trim()).unwrap();
+    assert_eq!(json["result"], "matched");
+    assert_eq!(json["line"], "radio: ready, channel 11");
+
+    let bench = Bench::new(Scene::BootingBoard);
+    assert_eq!(bench.run("pw power on").code, ExitCode::Success);
+    let failed = bench.run("pw uart expect 'app: idle' --fail-on 'image ok' --power-cycle");
+    assert_eq!(failed.code, ExitCode::Failure, "{failed:?}");
+    assert!(failed.stdout.is_empty(), "{failed:?}");
+    assert!(failed.stderr.contains("`image ok` matched"), "{failed:?}");
+
+    let bench = Bench::new(Scene::BootingBoard);
+    assert_eq!(bench.run("pw power on").code, ExitCode::Success);
+    let late = bench.run("pw uart expect 'never printed' --timeout 1500ms --power-cycle");
+    assert_eq!(late.code, ExitCode::Timeout, "{late:?}");
+    assert!(late.stderr.contains("timed out"), "{late:?}");
+}
+
 /// Every io stream prints one JSON object per line under `--format jsonl` and refuses `--format json` where it
 /// cannot make one value (CLI-20): the records are what a script reads.
 #[test]

@@ -900,6 +900,56 @@ async fn scene_phone_charges() {
     assert_eq!(meter.reading().await.unwrap().current.to_f64(), 0.0);
 }
 
+/// `console::expect` waits for a boot log line, fails on another and times out on a missing one (CLI-35).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn expect_waits_for_boot_log_lines() {
+    use portwright_core::console::expect::{ExpectOptions, ExpectOutcome, Pattern, expect};
+    use portwright_core::mock::scene::Scene;
+    let options = |pattern: &str, fail_on: &[&str], timeout_ms: u64| ExpectOptions {
+        pattern: Pattern::text(pattern),
+        fail_on: fail_on.iter().map(|p| Pattern::text(*p)).collect(),
+        timeout: std::time::Duration::from_millis(timeout_ms),
+    };
+    let on = VbusMode::ForceOn {
+        max_voltage: mv(5_500),
+    };
+    let mock = MockDevice::start_scene("core/expect_boot", Scene::BootingBoard);
+    let dongle = mock.open().await.unwrap();
+    // each wait gets its own boot: a parked port, then power
+    for (wanted, expected) in [
+        (
+            options("radio: ready", &[], 20_000),
+            Some("radio: ready, channel 11"),
+        ),
+        (options("app: idle", &["image ok"], 20_000), None),
+        (options("never printed", &[], 1_500), None),
+    ] {
+        dongle
+            .plug()
+            .set_vbus_mode(VbusMode::ForceOff)
+            .await
+            .unwrap();
+        let (_, mut port) = dongle.uart(Side::Plug).open(plug_line(true)).await.unwrap();
+        dongle.plug().set_vbus_mode(on.clone()).await.unwrap();
+        let mut log = Vec::new();
+        let summary = expect(&mut port, &wanted, &mut log, std::future::pending())
+            .await
+            .unwrap();
+        match (&summary.outcome, expected) {
+            (ExpectOutcome::Matched { line }, Some(want)) => assert_eq!(line, want),
+            (ExpectOutcome::FailedOn { index: 0, line }, None) => {
+                assert_eq!(line, "boot: image ok, jumping to app");
+            }
+            (ExpectOutcome::Timeout, None) => {
+                // the whole boot log was received before giving up
+                assert!(String::from_utf8(log).unwrap().contains("app: idle"));
+            }
+            other => panic!("unexpected outcome {other:?}"),
+        }
+        assert!(summary.received > 0);
+    }
+}
+
 /// The booting board prints its boot log on the header UART once VBUS goes on.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn scene_board_boots_and_prints() {

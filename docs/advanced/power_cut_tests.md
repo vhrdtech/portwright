@@ -133,6 +133,14 @@ signature, though: firmware that hangs at the same current as its idle loop pass
 If the board prints a message when it starts, record its [serial console](../basic/serial_console.md) during the run
 as well. Then compare the number of start messages with the number of rounds.
 
+## Judging the recovery by the console
+
+After a cut, the device has recovered when its console says so. `pw uart expect` waits for that line and takes the verdict from its exit code: 0 for the line, 1 for a line named with `--fail-on` (such as `panic`), and 5 when the line does not come in time. Add `--power-cycle` and the command cuts the power itself after it has started listening, so the first lines of the boot log are not lost. The [serial console](../basic/serial_console.md#waiting-for-a-line-from-the-device) page shows the output.
+
+```bash
+pw uart expect 'app: idle' --fail-on panic --power-cycle 200ms --timeout 5s --log "run-$i.log"
+```
+
 ## Hotplug tests
 
 A hotplug test checks that a device and its host survive the USB connection going away and coming back. A driver that
