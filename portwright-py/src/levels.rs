@@ -17,7 +17,9 @@ use pyo3::prelude::*;
 use ww_si::Second;
 
 use crate::errors::LinkError;
-use crate::values::{Deadband, PyVbusMode, Reading, Totals, UartConfig, VbusStatus, milli};
+use crate::values::{
+    Deadband, PyVbusMode, Reading, Totals, UartConfig, VbusPulse, VbusStatus, milli,
+};
 use crate::{Shared, runtime};
 
 /// A duration in s as a [Duration], refused when negative or not finite.
@@ -30,6 +32,12 @@ fn duration(s: f64, what: &str) -> PyResult<Duration> {
 fn seconds(s: f64, what: &str) -> PyResult<Second> {
     duration(s, what)?;
     Ok(Second::milli(milli(s, what)?))
+}
+
+/// A duration in s as whole microseconds, the unit of the timed cycles (FW-32).
+fn micro_seconds(s: f64, what: &str) -> PyResult<Second> {
+    duration(s, what)?;
+    milli(s * 1000.0, what).map(|us| Second::new(ww_si::Prefix::Micro, us))
 }
 
 /// The mode `on(max_voltage, trip)` asks for: `ForceOn`, or `Auto` with a current limit.
@@ -90,15 +98,34 @@ impl Power {
     }
 
     /// Off for `off` s, then back to the mode it was in; `release_sbu` takes the SBU lines to Hi-Z first so nothing
-    /// on them back-powers the DUT. Answers once VBUS is back.
-    #[pyo3(signature = (off=0.5, release_sbu=false))]
-    fn cycle(&self, py: Python<'_>, off: f64, release_sbu: bool) -> PyResult<VbusStatus> {
+    /// on them back-powers the DUT. With `after` the off edge comes that many s after the call, timed by the
+    /// dongle (firmware with wire w2.2). Answers once VBUS is back.
+    #[pyo3(signature = (off=0.5, release_sbu=false, after=None))]
+    fn cycle(
+        &self,
+        py: Python<'_>,
+        off: f64,
+        release_sbu: bool,
+        after: Option<f64>,
+    ) -> PyResult<VbusStatus> {
         let off = seconds(off, "off")?;
+        let after = after.map(|a| micro_seconds(a, "after")).transpose()?;
         self.shared.run(py, async move |d| {
             d.plug()
-                .vbus_cycle(off, release_sbu)
+                .vbus_cycle(off, release_sbu, after)
                 .await
                 .map(VbusStatus::from)
+        })
+    }
+
+    /// A VBUS dropout of `off` s, 10e-6 to 1, `after` s from the call, both edges from the dongle's timer. Answers
+    /// once VBUS is back, with the edges as the timer counted them.
+    #[pyo3(signature = (off=0.001, after=None))]
+    fn pulse(&self, py: Python<'_>, off: f64, after: Option<f64>) -> PyResult<VbusPulse> {
+        let off = micro_seconds(off, "off")?;
+        let after = after.map(|a| micro_seconds(a, "after")).transpose()?;
+        self.shared.run(py, async move |d| {
+            d.plug().vbus_pulse(off, after).await.map(VbusPulse::from)
         })
     }
 

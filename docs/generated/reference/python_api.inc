@@ -72,6 +72,14 @@ State of a VBUS switch: `state` is `"off"`, `"on"`, `"fault"` (latched by the sw
 - `on: bool` (property): VBUS is switched on.
 - `tripped: bool` (property): The firmware cut it (a limit of the mode was exceeded).
 
+### `VbusPulse`
+
+What `power.pulse()` did: the state after it, and the edges as the dongle's timer counted them (FW-32).
+
+- `status: VbusStatus` (attribute)
+- `off: float` (attribute): How long the switch's enable was low, s. The DUT sees a longer dropout: the switch's turn-on comes on top.
+- `late: float` (attribute): How late the off edge came, s.
+
 ### `VbusMode`
 
 How the firmware drives a VBUS switch. Build one with `VbusMode.off()`, `VbusMode.on(max_voltage=5.5)` or `VbusMode.auto(max_voltage, max_current)`; `mode` is `"off"`, `"on"`, `"auto"` or `"unknown"`, the limits in V, A, W where the mode has them.
@@ -114,7 +122,8 @@ Plug VBUS to the DUT (switch U601), as `pw power` drives it. `on`, `off` and `cy
 
 - `on(max_voltage: float=5.5, trip: float | None=None) -> VbusStatus` (method): Switches VBUS on: `ForceOn` up to `max_voltage` (V), or with `trip` (A) `Auto`, cut above that current.
 - `off() -> VbusStatus` (method)
-- `cycle(off: float=0.5, release_sbu: bool=False) -> VbusStatus` (method): Off for `off` s, then back to the mode it was in; `release_sbu` takes the SBU lines to Hi-Z first so nothing on them back-powers the DUT. Answers once VBUS is back.
+- `cycle(off: float=0.5, release_sbu: bool=False, after: float | None=None) -> VbusStatus` (method): Off for `off` s, then back to the mode it was in; `release_sbu` takes the SBU lines to Hi-Z first so nothing on them back-powers the DUT. With `after` the off edge comes that many s after the call, timed by the dongle (firmware with wire w2.2). Answers once VBUS is back.
+- `pulse(off: float=0.001, after: float | None=None) -> VbusPulse` (method): A VBUS dropout of `off` s, 10e-6 to 1, `after` s from the call, both edges from the dongle's timer. Answers once VBUS is back, with the edges as the timer counted them.
 - `state: VbusStatus` (property): The switch's state now.
 - `mode: VbusMode` (attribute): The mode the firmware drives it in.
 

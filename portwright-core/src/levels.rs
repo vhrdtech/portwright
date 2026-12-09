@@ -13,7 +13,7 @@ use portwright_api::{
     BoardVariant, ButtonAction, ButtonState, CcRole, CcState, DataPath, DebugError, HubState, Led,
     LedMode, McuPin, MeterCalibration, MeterDeadband, MeterReading, MeterTotals, Orientation,
     PinDumpOwned, PinMode, PinState, PowerError, SbuFunction, SwdMode, SwdSession, SwitchPosition,
-    UcpdPort, UcpdState, VbusMode, VbusState,
+    UcpdPort, UcpdState, VbusMode, VbusPulse, VbusState,
 };
 use wire_weaver::prelude::DeserializeShrinkWrapOwned;
 use wire_weaver::shrink_wrap::MaxLen;
@@ -506,8 +506,48 @@ mod samples_tests {
     }
 }
 
+#[cfg(test)]
+mod cycle_tests {
+    use super::*;
+
+    #[test]
+    fn wire_revision_gates_an_added_argument() {
+        assert!(wire_has(Some((2, 2)), TIMED_POWER_WIRE));
+        assert!(wire_has(Some((2, 3)), TIMED_POWER_WIRE));
+        assert!(!wire_has(Some((2, 1)), TIMED_POWER_WIRE));
+        assert!(!wire_has(Some((3, 0)), TIMED_POWER_WIRE));
+        assert!(!wire_has(None, TIMED_POWER_WIRE));
+    }
+
+    #[test]
+    fn cycle_timeout_adds_after_and_off() {
+        let ms = |v: i32| Second::new(ww_si::Prefix::Milli, v);
+        assert_eq!(
+            cycle_timeout(&ms(500), Some(&ms(250))),
+            Duration::from_millis(750) + CALL_TIMEOUT
+        );
+        assert_eq!(cycle_timeout(&ms(-1), None), CALL_TIMEOUT);
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // plug, header
+
+/// The wire revision that times plug VBUS from the dongle's timer (`portwright_api` 0.9.0, FW-32).
+const TIMED_POWER_WIRE: (u32, u32) = (2, 2);
+
+/// The timeout of a call answered when a cycle ends: `after` plus `off` plus the usual one. A time out of the
+/// device's range adds nothing: the device refuses it at once.
+fn cycle_timeout(off: &Second, after: Option<&Second>) -> Duration {
+    let secs = |s: &Second| Duration::try_from_secs_f64(s.to_f64()).unwrap_or_default();
+    secs(off) + after.map_or(Duration::ZERO, secs) + CALL_TIMEOUT
+}
+
+/// Whether a device on wire `device` (line, revision) has what wire `wire` added: the same line, the same revision
+/// or a later one. A device that doesn't say is older than any revision.
+fn wire_has(device: Option<(u32, u32)>, wire: (u32, u32)) -> bool {
+    device.is_some_and(|v| v.0 == wire.0 && v.1 >= wire.1)
+}
 
 level!(
     /// `plug`: the DUT side, VBUS switch U601, data switch U701, orientation, CC.
@@ -529,16 +569,52 @@ impl Plug<'_> {
         write_plain("Plug::vbus_mode", self.c.plug().write_vbus_mode(mode)).await
     }
 
-    /// VBUS off for `off`, then back to the mode; with `release_sbu` SBU goes Hi-Z first. Answered when VBUS is
-    /// back, so the timeout is `off` plus the usual one.
-    pub async fn vbus_cycle(&self, off: Second, release_sbu: bool) -> Result<VbusState> {
-        let timeout = std::time::Duration::from_secs_f64(off.to_f64().max(0.0)) + CALL_TIMEOUT;
+    /// VBUS off for `off`, then back to the mode; with `release_sbu` SBU goes Hi-Z first. With `after` the off
+    /// edge comes that long after the call, both edges from the dongle's timer (FW-32); a firmware before wire
+    /// `w2.2` would ignore `after`, so it is refused here. Answered when VBUS is back, so the timeout is `after`
+    /// plus `off` plus the usual one.
+    pub async fn vbus_cycle(
+        &self,
+        off: Second,
+        release_sbu: bool,
+        after: Option<Second>,
+    ) -> Result<VbusState> {
+        if after.is_some() {
+            self.require_wire(TIMED_POWER_WIRE, "Plug::vbus_cycle with after")?;
+        }
+        let timeout = cycle_timeout(&off, after.as_ref());
         let p = self
             .c
             .plug()
-            .vbus_cycle(off, release_sbu)
+            .vbus_cycle(off, release_sbu, after)
             .with_timeout(timeout);
         call::<_, PowerError>("Plug::vbus_cycle", p).await
+    }
+
+    /// A VBUS dropout of `off`, 10 us to 1 s, `after` from the call, both edges from the dongle's timer (FW-32).
+    /// Answered when VBUS is back, with how long the enable pin was low and how late the off edge came, as the
+    /// timer counted them. The DUT sees a longer dropout: the switch's turn-on delay comes on top.
+    pub async fn vbus_pulse(&self, off: Second, after: Option<Second>) -> Result<VbusPulse> {
+        let timeout = cycle_timeout(&off, after.as_ref());
+        let p = self.c.plug().vbus_pulse(off, after).with_timeout(timeout);
+        call::<_, PowerError>("Plug::vbus_pulse", p).await
+    }
+
+    /// Refuses `what` on a firmware whose wire revision is before `wire`: an argument added there would be
+    /// skipped by it, not refused.
+    fn require_wire(&self, wire: (u32, u32), what: &str) -> Result<()> {
+        let device = self
+            .c
+            .cmd
+            .device_api_info()
+            .user_api_wire
+            .map(|w| (w.line.0, w.revision.0));
+        if wire_has(device, wire) {
+            return Ok(());
+        }
+        Err(Error::Unimplemented {
+            item: format!("{what} (needs firmware with wire w{}.{})", wire.0, wire.1),
+        })
     }
 
     pub async fn data(&self) -> Result<DataPath> {
@@ -549,7 +625,7 @@ impl Plug<'_> {
     /// when data is back, with the VBUS state then, so the timeout is `off` plus the usual one. [`crate::Dongle::usb_cycle`]
     /// also waits until the host lists the device again.
     pub async fn usb_cycle(&self, off: Second, with_vbus: bool) -> Result<VbusState> {
-        let timeout = std::time::Duration::from_secs_f64(off.to_f64().max(0.0)) + CALL_TIMEOUT;
+        let timeout = cycle_timeout(&off, None);
         let p = self
             .c
             .plug()

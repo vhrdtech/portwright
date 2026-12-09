@@ -168,3 +168,31 @@ fn book_output_usb_data() {
         ],
     );
 }
+
+/// Power-cut tests: a board on the plug, powered, its VBUS cut for a set time, after a delay, and in short dropouts
+/// timed by the dongle (FW-32).
+#[test]
+fn book_output_power_cut_tests() {
+    check_session(
+        Scene::BootingBoard,
+        &["pw power on"],
+        &[
+            (
+                "advanced/power_cut_tests/cycle.txt",
+                &["pw power cycle --off 200ms"],
+            ),
+            (
+                "advanced/power_cut_tests/after.txt",
+                &["pw power cycle --off 200ms --after 1s"],
+            ),
+            (
+                "advanced/power_cut_tests/pulse.txt",
+                &["pw power pulse --off 100us"],
+            ),
+            (
+                "advanced/power_cut_tests/pulse_json.txt",
+                &["pw power pulse --off 5ms --after 1s --format json"],
+            ),
+        ],
+    );
+}

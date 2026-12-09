@@ -1,0 +1,2 @@
+$ pw power cycle --off 200ms
+plug vbus: on

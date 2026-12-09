@@ -10,6 +10,7 @@ Commands:
   on      Turn plug VBUS on (`ForceOn`, or `Auto` with `--trip`)
   off     Turn plug VBUS off
   cycle   Off for a while, then back to the mode it was in
+  pulse   A short VBUS dropout, 10us to 1s, both edges from the dongle's timer
   meter   One meter reading: VBUS_IN, current to the DUT, power
   watch   Stream meter readings until interrupted (Ctrl-C) or `--count` readings
   plot    Live charts of current and power in the terminal, each axis in the
@@ -226,6 +227,10 @@ Options:
           Take the plug SBU lines to Hi-Z first, so nothing on them back-powers
           the DUT
 
+      --after <DURATION>
+          Switch off this long after the call, 0s to 60s, timed by the dongle
+          (firmware with wire w2.2)
+
       --color <WHEN>
           When to colourise output
 
@@ -244,6 +249,66 @@ Options:
 
   -h, --help
           Print help (see a summary with '-h')
+```
+
+### `portwright power pulse`
+
+```help
+A short VBUS dropout, 10us to 1s, both edges from the dongle's timer
+
+Prints how long the switch's enable was low and how late the off edge came, as
+the dongle's timer counted them. The DUT sees a longer dropout: the switch turns
+VBUS back on over about 2 ms.
+
+Usage: portwright power pulse [OPTIONS]
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index, USB path or label)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+      --off <DURATION>
+          How long the switch's enable stays low
+
+          [default: 1ms]
+
+      --after <DURATION>
+          Switch off this long after the call, 0s to 60s
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Examples:
+  pw power pulse --off 100us
+  pw power pulse --off 5ms --after 2s --format json
 ```
 
 ### `portwright power meter`

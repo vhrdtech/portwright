@@ -379,10 +379,13 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 💡 **FW-31 Watchdog on the dongle**: the DUT shows it is alive by toggling a pin (header IO or plug SBU) or printing
   a line on the SBU UART; when it stays silent for `timeout` (after a `grace` for booting) Portwright cycles the plug
   VBUS by itself, counts the cycles (persistently) and keeps going with no computer. Lab `hung-board`.
-- 💡 **FW-32 Precisely timed power events**: `plug.vbus_cycle` gains `after` (delay from the call, so a host-side
-  trigger lands at an exact point) and a `pulse(off)` for dropouts of ~100 µs to ms, driven from a timer, not the
-  executor. How short a dropout the DUT really sees depends on the AOZ1375's turn-on: measure it. Lab
-  `power-cut-test`.
+- 🧪 **FW-32 Precisely timed power events**: `plug.vbus_cycle` takes `after` (0 to 60 s from the call) and
+  `plug.vbus_pulse` cuts plug VBUS for 10 µs to 1 s; both edges come from TIM2 (1 µs, 32-bit) and its P0 interrupt,
+  not the executor, and the pulse answers with the enable-low time and the off edge's lateness as TIM2 counted them
+  (`fw/portwright/src/power.rs`, `portwright_board::power::Timed`, API 0.9.0, wire w2.2). CLI
+  `pw power cycle --after`, `pw power pulse`; Python `power.cycle(after=)`, `power.pulse()`; mock; book page
+  `docs/advanced/power_cut_tests.md`. Built, not yet tested on B153A: the shortest dropout plug VBUS shows (AOZ1375
+  turn-on, 1.6 ms typical delay plus 0.4 ms rise by its datasheet) is still to be measured. Lab `power-cut-test`.
 - 💡 **FW-33 Sequences on the dongle**: a short list of steps stored in flash (PD request / PPS level, power on/off
   with limits, sweep, wait, mark) run by the firmware without a computer (FW-28 `run-seq`), with the meter logged
   per step for reading back. Small interpreter, no scripting language. Lab `voltage-sweep`.

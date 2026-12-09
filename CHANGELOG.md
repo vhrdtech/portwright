@@ -6,6 +6,18 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Added
+
+- API 0.9.0 (wire w2.2): `plug.vbus_cycle` takes `after`, new `plug.vbus_pulse`; old CLIs still work (FW-32).
+- Firmware times both edges of plug VBUS cycles and pulses from TIM2, not the executor (FW-32).
+- `pw power cycle --after` and `pw power pulse` with enable-low time and lateness; Python `power.pulse()` (FW-32).
+- Book page on power-cut tests with transcripts from the mock bench (FW-32).
+
+### Changed
+
+- Firmware release FLASH 259.49 to 264.75 KiB, RAM 59.64 to 59.76 KiB; not yet tested on B153A (FW-32).
+- The mock takes `plug.vbus_cycle` off times up to 60 s, as the firmware does, and runs them on the scene clock (FW-32).
+
 ## [0.27.0] - 2026-12-09
 
 ### Added

@@ -12,7 +12,7 @@ use crate::exit::ExitCode;
 use crate::output::{Output, Render, Spinner};
 use crate::theme::Theme;
 use portwright_core::api::{
-    DataPath, GuardTrip, MeterReading, MeterTotals, Second, VbusMode, VbusState,
+    DataPath, GuardTrip, MeterReading, MeterTotals, Second, VbusMode, VbusPulse, VbusState,
 };
 use portwright_core::client::observe::{
     BatchedOwned, ObserveEvent, Observer, PowerMeterObserve, PowerMeterUpdate,
@@ -29,6 +29,13 @@ const DEFAULT_PLOT_INTERVAL: &str = "100ms";
 const DEFAULT_PLOT_WINDOW: &str = "30s";
 /// Default off time of `power cycle`.
 const DEFAULT_CYCLE_OFF: &str = "500ms";
+/// Default off time of `power pulse`.
+const DEFAULT_PULSE_OFF: &str = "1ms";
+/// The longest `--after` of `power cycle` and `power pulse` (`portwright_board::power::AFTER_US_MAX`).
+const AFTER_MAX: Duration = Duration::from_secs(60);
+/// The off times `power pulse` takes (`portwright_board::power::PULSE_OFF_US_MIN` and `_MAX`).
+const PULSE_OFF_MIN: Duration = Duration::from_micros(10);
+const PULSE_OFF_MAX: Duration = Duration::from_secs(1);
 
 /// Parse a human-readable duration (e.g. `250ms`, `1s`) and reject zero.
 fn parse_interval(duration: &str) -> Result<Duration, String> {
@@ -37,6 +44,31 @@ fn parse_interval(duration: &str) -> Result<Duration, String> {
         return Err("interval must be greater than zero".to_string());
     }
     Ok(interval)
+}
+
+/// A `--after` delay: 0 to 60 s.
+fn parse_after(duration: &str) -> Result<Duration, String> {
+    let after = humantime::parse_duration(duration).map_err(|err| err.to_string())?;
+    if after > AFTER_MAX {
+        return Err("--after must be from 0s to 60s".to_owned());
+    }
+    Ok(after)
+}
+
+/// A `power pulse` off time: 10 us to 1 s.
+fn parse_pulse_off(duration: &str) -> Result<Duration, String> {
+    let off = humantime::parse_duration(duration).map_err(|err| err.to_string())?;
+    if !(PULSE_OFF_MIN..=PULSE_OFF_MAX).contains(&off) {
+        return Err("the off time must be from 10us to 1s".to_owned());
+    }
+    Ok(off)
+}
+
+/// A duration as whole microseconds, the unit the timed cycles are counted in; the parsers above keep it in range.
+fn micros(d: Duration) -> Second {
+    let us =
+        i32::try_from(d.as_micros()).expect("parse_after and parse_pulse_off keep it at most 60 s");
+    Second::new(ww_si::Prefix::Micro, us)
 }
 
 /// A `power plot` window: a duration from 100 ms to 1 h.
@@ -238,6 +270,24 @@ pub enum Power {
         /// Take the plug SBU lines to Hi-Z first, so nothing on them back-powers the DUT
         #[arg(long)]
         release_sbu: bool,
+        /// Switch off this long after the call, 0s to 60s, timed by the dongle (firmware with wire w2.2)
+        #[arg(long, value_name = "DURATION", value_parser = parse_after)]
+        after: Option<Duration>,
+    },
+    /// A short VBUS dropout, 10us to 1s, both edges from the dongle's timer
+    ///
+    /// Prints how long the switch's enable was low and how late the off edge came, as the dongle's timer counted
+    /// them. The DUT sees a longer dropout: the switch turns VBUS back on over about 2 ms.
+    #[command(
+        after_help = "Examples:\n  pw power pulse --off 100us\n  pw power pulse --off 5ms --after 2s --format json"
+    )]
+    Pulse {
+        /// How long the switch's enable stays low
+        #[arg(long, value_name = "DURATION", default_value = DEFAULT_PULSE_OFF, value_parser = parse_pulse_off)]
+        off: Duration,
+        /// Switch off this long after the call, 0s to 60s
+        #[arg(long, value_name = "DURATION", value_parser = parse_after)]
+        after: Option<Duration>,
     },
     /// One meter reading: VBUS_IN, current to the DUT, power
     Meter,
@@ -312,7 +362,12 @@ pub fn run(ctx: &Context, command: Power) -> anyhow::Result<ExitCode> {
         Power::Status => status(ctx),
         Power::On(args) => on(ctx, args),
         Power::Off => off(ctx),
-        Power::Cycle { off, release_sbu } => cycle(ctx, off, release_sbu),
+        Power::Cycle {
+            off,
+            release_sbu,
+            after,
+        } => cycle(ctx, off, release_sbu, after),
+        Power::Pulse { off, after } => pulse(ctx, off, after),
         Power::Meter => meter(ctx),
         Power::Watch {
             interval,
@@ -468,35 +523,108 @@ fn off(ctx: &Context) -> anyhow::Result<ExitCode> {
     report_vbus_state(ctx, "plug", state, false)
 }
 
-fn cycle(ctx: &Context, off: Duration, release_sbu: bool) -> anyhow::Result<ExitCode> {
+fn cycle(
+    ctx: &Context,
+    off: Duration,
+    release_sbu: bool,
+    after: Option<Duration>,
+) -> anyhow::Result<ExitCode> {
     // Integer milliseconds: the firmware's `ww_si` has no `f32` (see `portwright_core::vbus`'s doc comment).
     let off_s = Second::milli(off.as_millis() as i32);
-    // a long off time counts down on stderr (CLI-53); a short one would only flicker
-    let spinner = (off >= Duration::from_secs(1)).then(|| Spinner::new(ctx, ""));
-    let state = super::with_dongle(ctx, async |dongle| {
-        let plug = dongle.plug();
-        let cycle = plug.vbus_cycle(off_s, release_sbu);
+    let state = with_countdown(ctx, off, after, async |dongle| {
+        dongle
+            .plug()
+            .vbus_cycle(off_s, release_sbu, after.map(micros))
+            .await
+    })?;
+    report_vbus_state(ctx, "plug", state, true)
+}
+
+fn pulse(ctx: &Context, off: Duration, after: Option<Duration>) -> anyhow::Result<ExitCode> {
+    let pulse = with_countdown(ctx, off, after, async |dongle| {
+        dongle
+            .plug()
+            .vbus_pulse(micros(off), after.map(micros))
+            .await
+    })?;
+    Output::stdout(ctx).emit(&PulseReport(&pulse))?;
+    Ok(if matches!(pulse.state, VbusState::On) {
+        ExitCode::Success
+    } else {
+        ExitCode::Failure
+    })
+}
+
+/// Runs a timed cycle; one that takes a second or more counts down on stderr (CLI-53), a short one would only
+/// flicker.
+fn with_countdown<T>(
+    ctx: &Context,
+    off: Duration,
+    after: Option<Duration>,
+    call: impl AsyncFnOnce(&portwright_core::Dongle) -> portwright_core::Result<T>,
+) -> anyhow::Result<T> {
+    let after = after.unwrap_or_default();
+    let spinner = (after + off >= Duration::from_secs(1)).then(|| Spinner::new(ctx, ""));
+    super::with_dongle(ctx, async |dongle| {
+        let cycle = call(dongle);
         let Some(spinner) = &spinner else {
             return cycle.await;
         };
         let started = std::time::Instant::now();
         let countdown = async {
             loop {
-                let left = off.saturating_sub(started.elapsed());
-                spinner.set_message(format!(
-                    "plug VBUS off, back on in {:.1} s",
-                    left.as_secs_f64()
-                ));
+                let elapsed = started.elapsed();
+                spinner.set_message(if elapsed < after {
+                    format!("plug VBUS off in {:.1} s", (after - elapsed).as_secs_f64())
+                } else {
+                    format!(
+                        "plug VBUS off, back on in {:.1} s",
+                        (after + off).saturating_sub(elapsed).as_secs_f64()
+                    )
+                });
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
         };
         tokio::select! {
-            state = cycle => state,
+            result = cycle => result,
             never = countdown => never,
         }
-    })?;
-    drop(spinner);
-    report_vbus_state(ctx, "plug", state, true)
+    })
+}
+
+/// `power pulse`: the state after it and the edges as the dongle's timer saw them.
+struct PulseReport<'a>(&'a VbusPulse);
+
+impl Render for PulseReport<'_> {
+    fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+        let p = self.0;
+        writeln!(
+            out,
+            "{} {}: {}   {} {} us   {} {} us",
+            th.heading("plug"),
+            th.key("vbus"),
+            vbus_state_text(th, p.state),
+            th.key("off"),
+            th.value(whole_us(&p.off)),
+            th.key("late"),
+            th.value(whole_us(&p.late)),
+        )
+    }
+
+    fn json(&self) -> serde_json::Value {
+        let p = self.0;
+        serde_json::json!({
+            "label": "plug",
+            "vbus": state_json(p.state),
+            "off_us": whole_us(&p.off),
+            "late_us": whole_us(&p.late),
+        })
+    }
+}
+
+/// A time the firmware counts in microseconds, as whole microseconds.
+fn whole_us(s: &Second) -> u64 {
+    (s.to_f64() * 1e6).round().max(0.0) as u64
 }
 
 fn meter(ctx: &Context) -> anyhow::Result<ExitCode> {
