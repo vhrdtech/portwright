@@ -414,7 +414,7 @@ impl MockState {
         let worst = &mut scene.update_worst;
         worst.vbus_mv = worst.vbus_mv.max(vbus_mv);
         worst.current_ma = worst.current_ma.max(milli(current_a));
-        if scene.now_us % GUARD_UPDATE_US != 0 {
+        if !scene.now_us.is_multiple_of(GUARD_UPDATE_US) {
             return;
         }
         let sample = std::mem::replace(
@@ -531,9 +531,17 @@ mod tests {
         state.plug_vbus_mode = crate::vbus::auto(5.5, 1.0);
         state.scene_advance(GUARD_UPDATE_US);
         assert_eq!(state.plug_vbus, VbusState::Tripped(GuardTrip::OverCurrent));
-        assert_eq!(state.reading.current.to_f64(), 0.0, "the phone has no power");
+        assert_eq!(
+            state.reading.current.to_f64(),
+            0.0,
+            "the phone has no power"
+        );
         state.scene_advance(1_000_000);
-        assert_eq!(state.plug_vbus, VbusState::Tripped(GuardTrip::OverCurrent), "a trip latches");
+        assert_eq!(
+            state.plug_vbus,
+            VbusState::Tripped(GuardTrip::OverCurrent),
+            "a trip latches"
+        );
     }
 
     #[test]
