@@ -1,0 +1,5 @@
+$ cargo run --example trip_finder
+trip 0.3 A: cut, over-current
+trip 0.5 A: cut, over-current
+trip 1.0 A: runs
+inrush peak 0.62 A

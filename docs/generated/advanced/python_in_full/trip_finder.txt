@@ -1,0 +1,5 @@
+$ uv run trip_finder.py
+trip 0.3 A: cut, over_current
+trip 0.5 A: cut, over_current
+trip 1.0 A: runs
+inrush peak 0.62 A
