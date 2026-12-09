@@ -1185,9 +1185,14 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 💡 **CLI-33 `pw watchdog`**: host side `--check CMD --every --misses --off` (cycle the DUT when a check keeps
   failing, jsonl log of checks and cycles), and `watchdog device --pin | --uart --timeout --grace` to arm FW-31.
   Lab `hung-board`.
-- 💡 **CLI-34 `pw power measure -- CMD`** (or `--for DURATION`): meter exactly the span of a command: time, energy,
-  charge, peak, mean; `--repeat N`; the command's exit code passes through. Labs `energy-per-operation`,
-  `ci-runner`.
+- 🧪 **CLI-34 `pw power measure -- CMD`** (`portwright-cli/src/commands/power.rs`, `Meter::begin_measurement` /
+  `measure_for` in `portwright-core/src/levels.rs`): meters the span of a command, or `--for DURATION` of the meter's
+  clock: time, energy, charge, peak, mean current and power from the totals, which it zeroes first. `--repeat N`
+  prints each run and their mean; the command's exit code is `pw`'s (`ExitCode::Command`), its stdout goes to stderr;
+  text and json (`runs` and `mean`, SI units). Python: `meter.measure(duration)` and `with meter.measuring() as m`,
+  `Totals.mean_current` / `mean_power`. Mock-tested (`portwright_bench/tests/it/main.rs`, `portwright-py/tests/test_mock.py`);
+  the book page `docs/advanced/energy_per_operation.md` has the transcripts. Not run on a board. Labs
+  `energy-per-operation`, `ci-runner`.
 - 💡 **CLI-35 `pw uart expect PATTERN`**: wait for a line or regex on the UART with `--timeout`, `--fail-on PATTERN`,
   `--log FILE`; exit 0 / 1 / 5 (timeout). Also in Python as `console.expect()`. Labs `power-cut-test`,
   `ci-runner`.

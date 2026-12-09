@@ -16,6 +16,8 @@ pub enum ExitCode {
     Timeout,
     /// Another job holds the dongle (CORE-8).
     Locked,
+    /// The exit code of a command `pw` ran for the user (`power measure -- CMD`), passed through as it is.
+    Command(u8),
 }
 
 impl ExitCode {
@@ -35,6 +37,7 @@ impl ExitCode {
             ExitCode::DeviceError => Self::DEVICE_ERROR,
             ExitCode::Timeout => Self::TIMEOUT,
             ExitCode::Locked => Self::LOCKED,
+            ExitCode::Command(code) => code,
         }
     }
 
@@ -71,6 +74,7 @@ impl ExitCode {
             ExitCode::Locked => {
                 "Another job holds the dongle (`device lock`) and did not let go within `--lock-wait`; the message names the holder."
             }
+            ExitCode::Command(_) => "The exit code of the command `power measure` ran, as it is.",
         }
     }
 
@@ -84,6 +88,7 @@ impl ExitCode {
             ExitCode::DeviceError => "device_error",
             ExitCode::Timeout => "timeout",
             ExitCode::Locked => "locked",
+            ExitCode::Command(_) => "command",
         }
     }
 }
