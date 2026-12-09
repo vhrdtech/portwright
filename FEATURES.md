@@ -1323,11 +1323,16 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **CLI-58 `pw power watch --count N`**: stops after N readings (or samples with `--samples`). Each line is
   stamped with the device's time since the first reading (FW-75), the host clock only for a firmware that sends
   none. Bench tests on the mock; not yet run on a board.
-- 🐛 **CLI-64 `fw update` panics at exit**: after a successful `pw fw update` from the latest release (B153A, 9 Dec 2026,
-  dev build to 0.28.0) stderr gets `thread 'tokio-rt-worker' panicked at tokio-1.54.1/src/runtime/time/entry.rs:534:9:
-  A Tokio 1.x context was found, but it is being shutdown.`; the exit code stays 0 and the dongle updated. Likely a
-  runtime dropped while a timer is pending after the download. Also seen once: `pw fw version` right after in a
-  network-less namespace exited 5 `timed out: FirmwareInfo::FIRMWARE`, 3 repeats were fine.
+- 🧪 **CLI-64 `fw update` panic at exit**: after `pw fw update` from the latest release (B153A, 9 Dec 2026, dev build to
+  0.28.0) stderr got `thread 'tokio-rt-worker' panicked at tokio-1.54.1/src/runtime/time/entry.rs:534:9: A Tokio 1.x
+  context was found, but it is being shutdown.`, exit 0. Cause: `Dongle::close` returned when the device was released,
+  while the link's tasks (USB endpoint workers wait on timers for their last transfers) still wound down for a few ms;
+  the CLI dropped its runtime right after. Fixed in `portwright-core/src/device.rs` (`close` waits until the
+  runtime's task count is back to what it was before the open, 2 s at most); test
+  `portwright-core/tests/update_runtime.rs` on the mock (task count 1 after the update before the fix). Not yet
+  re-run on a board. Open: `pw fw version` right after an update in a network-less namespace once exited 5
+  `timed out: FirmwareInfo::FIRMWARE`, 3 repeats were fine; a separate process after the update finished, so not this
+  cause; not reproduced, probably the new firmware still booting. Watch for it.
 - 📋 **CLI-63 `pw uart pty`**: the plug or header UART as a local pseudo-terminal for tools that want a tty
   (picocom, pyserial), from CLI-20's console bridge (`portwright_core::console`).
 - 🧪 **CLI-60 `fw update` from the latest release** (`portwright-core/src/release.rs`,
