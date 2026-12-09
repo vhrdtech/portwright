@@ -1,0 +1,12 @@
+$ pw pd log --restart --for 1
+   40.000000  vbus          off
+   40.150000  attached      CC1
+   40.150200  vbus          on
+   40.201000  portwright tx Ok           Data(SourceCapabilities)  [a11132900100]
+   40.201250  portwright rx Ok           Control(GoodCRC)  [8100]
+   40.203150  portwright rx Ok           Data(Request)  [82102cc90017]
+   40.203400  portwright tx Ok           Control(GoodCRC)  [a101]
+   40.204450  portwright tx Ok           Control(Accept)  [a303]
+   40.204700  portwright rx Ok           Control(GoodCRC)  [8102]
+   40.207750  portwright tx Ok           Control(PsRdy)  [a605]
+   40.208000  portwright rx Ok           Control(GoodCRC)  [8104]

@@ -227,13 +227,57 @@ async fn meter() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plug_vbus_timed_cycle_and_pulse() {
+    let (mock, dongle) = start("core/plug-timed").await;
+    let plug = dongle.plug();
+    let us = |v: i32| Second::new(Prefix::Micro, v);
+
+    // both need VBUS on by mode, as vbus_cycle always did
+    let e = plug.vbus_pulse(us(100), None).await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::WrongState);
+
+    plug.set_vbus_mode(VbusMode::ForceOn {
+        max_voltage: mv(5_500),
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        plug.vbus_cycle(ms(100), false, Some(ms(250)))
+            .await
+            .unwrap(),
+        VbusState::On
+    );
+    let pulse = plug.vbus_pulse(us(100), Some(ms(5))).await.unwrap();
+    assert_eq!(pulse.state, VbusState::On);
+    assert_eq!((pulse.off.to_f64(), pulse.late.to_f64()), (100e-6, 0.0));
+    let state = mock.state().await;
+    assert_eq!((state.vbus_cycles, state.vbus_pulses), (1, 1));
+
+    // out of range: the pulse's off time, `after` of either, refused before anything switches
+    for e in [
+        plug.vbus_pulse(us(9), None).await.unwrap_err(),
+        plug.vbus_pulse(ms(1_001), None).await.unwrap_err(),
+        plug.vbus_pulse(us(100), Some(ms(60_001)))
+            .await
+            .unwrap_err(),
+        plug.vbus_cycle(ms(100), false, Some(ms(60_001)))
+            .await
+            .unwrap_err(),
+    ] {
+        assert_eq!(device_kind(e), DeviceErrorKind::InvalidArgument);
+    }
+    let state = mock.state().await;
+    assert_eq!((state.vbus_cycles, state.vbus_pulses), (1, 1));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn plug_vbus_guard_and_cycle() {
     let (mock, dongle) = start("core/plug").await;
     let plug = dongle.plug();
     assert_eq!(plug.vbus().await.unwrap(), VbusState::Off);
 
     // vbus_cycle needs VBUS to be on by mode
-    let e = plug.vbus_cycle(ms(100), false).await.unwrap_err();
+    let e = plug.vbus_cycle(ms(100), false, None).await.unwrap_err();
     assert_eq!(device_kind(e), DeviceErrorKind::WrongState);
 
     plug.set_vbus_mode(VbusMode::ForceOn {
@@ -242,7 +286,10 @@ async fn plug_vbus_guard_and_cycle() {
     .await
     .unwrap();
     assert_eq!(plug.vbus().await.unwrap(), VbusState::On);
-    assert_eq!(plug.vbus_cycle(ms(100), true).await.unwrap(), VbusState::On);
+    assert_eq!(
+        plug.vbus_cycle(ms(100), true, None).await.unwrap(),
+        VbusState::On
+    );
     let state = mock.state().await;
     assert_eq!(
         (state.vbus_cycles, state.sbu_function),
@@ -251,7 +298,7 @@ async fn plug_vbus_guard_and_cycle() {
 
     // a PD source went to 9 V: over the limit, the cycle refuses with the measured value
     mock.with(|s| s.reading.vbus_in = mv(9_000)).await;
-    let e = plug.vbus_cycle(ms(100), false).await.unwrap_err();
+    let e = plug.vbus_cycle(ms(100), false, None).await.unwrap_err();
     let Error::Device { item, error } = &e else {
         panic!("expected a device error, got {e:?}");
     };
@@ -1231,4 +1278,72 @@ async fn usb_cycle_waits_for_the_board_in_a_scene() {
         .await
         .unwrap();
     assert_eq!(listed(other), None);
+}
+
+/// `uart pty` (CLI-20): bytes written to the pty's slave leave on TX, come back on RX through the mock's header
+/// loopback and can be read from the slave, in order; stopping ends the bridge with what it moved.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pty_round_trip_through_the_header_loopback() {
+    use portwright_core::console::{End, pty};
+    use std::io::{Read, Write};
+    let (_mock, dongle) = start("mock/uart_loopback").await;
+    let config = ww_uart::UartConfig {
+        baud_rate: ww_si::Baud::new(Prefix::Unit, 115_200u32),
+        data_bits: ww_uart::DataBits::Eight,
+        parity: ww_uart::Parity::None,
+        stop_bits: ww_uart::StopBits::Stop1,
+        mode: ww_uart::Mode::Asynchronous,
+        prevent_back_feed: false,
+        io_level: None,
+        idle_chars: ww_si::Fixed::new(ww_uart::IDLE_CHARS_DEFAULT),
+    };
+    let (_, mut port) = dongle.uart(Side::Header).open(config).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let link = dir.path().join("pw-uart");
+    let mut term = pty::Pty::open().unwrap();
+    term.link(&link).unwrap();
+    assert!(term.path().starts_with("/dev"), "{:?}", term.path());
+    assert_eq!(std::fs::read_link(&link).unwrap(), term.path());
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let bridge = tokio::spawn(async move {
+        let summary = pty::run(&mut port, &term, async {
+            let _ = stopped.await;
+        })
+        .await;
+        (summary, port, term)
+    });
+    // the program on the slave: sends a long text, reads it back
+    let text: Vec<u8> = (0..3000u32).map(|i| b'a' + (i % 26) as u8).collect();
+    let sent = text.clone();
+    let echoed = tokio::task::spawn_blocking(move || {
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&link)
+            .unwrap();
+        file.write_all(&sent).unwrap();
+        let mut got = vec![0u8; sent.len()];
+        file.read_exact(&mut got).unwrap();
+        got
+    });
+    let echoed = tokio::time::timeout(Duration::from_secs(10), echoed)
+        .await
+        .expect("the text comes back")
+        .unwrap();
+    assert_eq!(echoed, text);
+    stop.send(()).unwrap();
+    let (summary, port, term) = bridge.await.unwrap();
+    let summary = summary.unwrap();
+    assert_eq!(summary.end, End::Stopped);
+    assert_eq!(summary.sent, text.len() as u64);
+    assert_eq!(summary.received, text.len() as u64);
+    assert_eq!((summary.lost, summary.discarded), (0, 0));
+    drop(term);
+    assert!(
+        !dir.path().join("pw-uart").exists(),
+        "the link goes with the pty"
+    );
+    drop(port);
+    dongle.close().await.unwrap();
 }

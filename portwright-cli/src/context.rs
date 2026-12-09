@@ -24,6 +24,10 @@ pub struct Context {
     pub config: Vec<Entry>,
     /// Where output goes and which devices there are (CLI-57).
     pub host: Host,
+    /// How long to wait for a dongle another job holds: `--lock-wait`, `PORTWRIGHT_LOCK_WAIT` (CORE-8).
+    pub lock_wait: std::time::Duration,
+    /// The command line, as a lock holder shows it to the ones it keeps out.
+    pub command_line: String,
 }
 
 /// The config files that exist, as layers (lowest priority first). A file that cannot be read or has an unknown key
@@ -137,6 +141,8 @@ impl Context {
             quiet: cli.globals.quiet,
             config,
             host,
+            lock_wait: cli.globals.lock_wait,
+            command_line: String::new(),
         }
     }
 }

@@ -1,0 +1,6 @@
+$ pw pd source on --current 3
+source: 5 V at 3.00 A
+state: unattached (waiting for a sink)
+$ pw pd status
+source: 5 V at 3.00 A
+state: contract (CC1, PDO 1, 5.00 V, 3.00 A (max 3.00 A))

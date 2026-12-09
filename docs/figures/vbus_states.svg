@@ -1,0 +1,34 @@
+<svg class="vz-svg" viewBox="0 0 680 180" width="680" height="180" role="img" aria-label="The plug's VBUS has three states that a script sees: off, on, and tripped. A call to power.on() leads from off or tripped to on, power.off() leads back to off, and an exceeded limit leads from on to tripped." xmlns="http://www.w3.org/2000/svg">
+  <title>The states of the plug's VBUS</title>
+  <desc>Three boxes stand in a row. The left box is the state off, with VBUS off. The middle box is the state on: VBUS is on and the power guard watches the limits. The right box is the state tripped, whose trip_reason is over_voltage, over_current, or over_power. An arrow labelled power.on() leads from off to on, and one labelled power.off() leads back. An arrow labelled limit exceeded leads from on to tripped, and one labelled power.on() leads from tripped back to on.</desc>
+  <!-- off -->
+  <rect x="20.5" y="30.5" width="130" height="120" rx="4" class="hollow"/>
+  <text x="85.5" y="78" text-anchor="middle" class="strong mono">"off"</text>
+  <text x="85.5" y="98" text-anchor="middle" class="soft small">VBUS off</text>
+  <!-- on -->
+  <rect x="275.5" y="30.5" width="130" height="120" rx="4" class="tint-green"/>
+  <text x="340.5" y="78" text-anchor="middle" class="strong mono">"on"</text>
+  <text x="340.5" y="98" text-anchor="middle" class="soft small">VBUS on, the guard</text>
+  <text x="340.5" y="114" text-anchor="middle" class="soft small">watches the limits</text>
+  <!-- tripped -->
+  <rect x="530.5" y="30.5" width="130" height="120" rx="4" class="tint-amber"/>
+  <text x="595.5" y="58" text-anchor="middle" class="strong mono">"tripped"</text>
+  <text x="595.5" y="78" text-anchor="middle" class="soft small">trip_reason:</text>
+  <text x="595.5" y="98" text-anchor="middle" class="small mono">over_voltage</text>
+  <text x="595.5" y="116" text-anchor="middle" class="small mono">over_current</text>
+  <text x="595.5" y="134" text-anchor="middle" class="small mono">over_power</text>
+  <!-- off to on and back -->
+  <path d="M150.5 70.5 H267" class="line"/>
+  <path d="M275.5 70.5 l-10 -5 v10 Z" class="line head"/>
+  <text x="213" y="62" text-anchor="middle" class="small mono">power.on()</text>
+  <path d="M275.5 110.5 H159" class="line"/>
+  <path d="M150.5 110.5 l10 -5 v10 Z" class="line head"/>
+  <text x="213" y="128" text-anchor="middle" class="small mono">power.off()</text>
+  <!-- on to tripped and back -->
+  <path d="M405.5 70.5 H522" class="line"/>
+  <path d="M530.5 70.5 l-10 -5 v10 Z" class="line head"/>
+  <text x="468" y="62" text-anchor="middle" class="small">limit exceeded</text>
+  <path d="M530.5 110.5 H414" class="line"/>
+  <path d="M405.5 110.5 l10 -5 v10 Z" class="line head"/>
+  <text x="468" y="128" text-anchor="middle" class="small mono">power.on()</text>
+</svg>

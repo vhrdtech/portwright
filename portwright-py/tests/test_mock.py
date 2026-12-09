@@ -66,6 +66,18 @@ def test_power_cycle(pw, mock):
     assert mock.vbus_cycles == 1
 
 
+def test_power_cycle_after_and_pulse(pw, mock):
+    pw.power.on()
+    assert pw.power.cycle(off=0.05, after=0.01).on
+    pulse = pw.power.pulse(off=100e-6, after=0.005)
+    assert pulse.status.on
+    assert pulse.off == pytest.approx(100e-6)
+    assert pulse.late == 0.0
+    assert (mock.vbus_cycles, mock.vbus_pulses) == (1, 1)
+    with pytest.raises(portwright.DeviceError):
+        pw.power.pulse(off=5e-6)
+
+
 def test_power_mode_setter(pw):
     pw.power.mode = portwright.VbusMode.auto(max_current=0.5, max_voltage=5.25)
     assert pw.power.mode == portwright.VbusMode.auto(0.5, 5.25)
@@ -257,6 +269,20 @@ def test_phone_charges_while_the_bench_sits():
         pw.power.off()
         mock.advance(1.0)
         assert pw.meter.read().current < 0.01
+
+
+def test_measure_a_span_and_a_block():
+    mock = MockDevice(scene="phone")
+    with mock.open() as pw:
+        totals = pw.meter.measure(1.0)
+        assert 1.0 <= totals.since < 1.2
+        assert 1.3 < totals.mean_current < 1.5
+        assert totals.energy / totals.since == pytest.approx(totals.mean_power)
+        with pw.meter.measuring() as m:
+            assert m.result is None
+            mock.advance(2.0)
+        assert 1.9 < m.result.since < 2.3
+        assert 1.3 < m.result.peak_current < 1.5
 
 
 def test_booting_board_draws_its_inrush():

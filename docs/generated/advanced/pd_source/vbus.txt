@@ -1,0 +1,11 @@
+$ pw power status
+plug    vbus   on
+        mode   auto, max 5.50 V / 0.625 A / 3.44 W
+        data   connected
+header  vbus   off
+        mode   off
+        relay  open
+meter   5.041 V   450.0 mA   2268.3 mW
+$ pw power on
+portwright: error: Plug::vbus_mode: Refused: the PD source drives plug VBUS (plug.pd)
+[exit 4]

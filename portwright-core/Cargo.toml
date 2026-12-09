@@ -14,7 +14,7 @@ toml = "0.9"
 portwright_api.workspace = true
 # the firmware's own debug rules (refused pins, claim table, UCPD roles), modelled by the mock
 portwright_board = { path = "../portwright_board" }
-tokio = { version = "1", features = ["rt", "time", "sync", "macros", "io-util"] }
+tokio = { version = "1", features = ["rt", "time", "sync", "macros", "io-util", "net"] }
 # local checkout next to this repo (~/git/wire_weaver), like portwright_api
 wire_weaver = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"] }
 # hub: a pw run in a loop (watch) shares the dongle through the ww hub with other programs
@@ -62,6 +62,10 @@ ww_stm32_dfu = { package = "stm32_dfu_host", git = "https://github.com/vhrdtech/
 # the device under test re-listed by the OS after a USB cycle (src/usb.rs, CLI-26)
 nusb.workspace = true
 futures-core.workspace = true
+
+# `console::pty` (CLI-20): a pseudo-terminal through safe calls
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["pty", "termios", "fs"] }
 
 # ww_date_time is named only by the generated client and mock server (ww_codegen!), which cargo machete does not see
 [package.metadata.cargo-machete]

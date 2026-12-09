@@ -19,5 +19,6 @@ tempfile.workspace = true
 tokio = { workspace = true, features = ["rt"] }
 
 [dev-dependencies]
+anyhow.workspace = true
 book_outputs.workspace = true
 insta.workspace = true

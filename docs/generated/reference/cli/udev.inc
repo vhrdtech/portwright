@@ -39,6 +39,13 @@ Options:
 
           [default: auto]
 
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
 
@@ -120,6 +127,13 @@ Options:
 
   -o, --output <PATH>
           Write to a file instead of stdout
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
 
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
@@ -205,11 +219,15 @@ Options:
           [env: PORTWRIGHT_UDEV_RULES=]
           [default: /etc/udev/rules.d/60-portwright.rules]
 
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
   -n, --dry-run
           Show what would happen without touching the filesystem
-
-  -v, --verbosity...
-          Increase diagnostic detail on stderr (repeatable)
 
       --no-reload
           Do not run `udevadm control --reload-rules && udevadm trigger`
@@ -218,11 +236,14 @@ Options:
           Without a reload the change only takes effect after the dongle is
           replugged or the machine is rebooted.
 
-  -q, --quiet
-          Suppress non-essential stderr output
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
 
       --force
           Overwrite an existing rules file
+
+  -q, --quiet
+          Suppress non-essential stderr output
 
   -h, --help
           Print help (see a summary with '-h')
@@ -280,6 +301,13 @@ Options:
           Without a reload the change only takes effect after the dongle is
           replugged or the machine is rebooted.
 
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
 
@@ -332,6 +360,13 @@ Options:
           - never:  Never emit colour escape sequences
 
           [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
 
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)

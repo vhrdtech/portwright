@@ -1,12 +1,12 @@
 //! `plug`: plug VBUS, data switch, orientation, CC (`Plug`, API-11), and the PD source `plug.pd` (API-30, `src/pd.rs`).
 
 use super::ServerState;
-use crate::power::{self, Which};
+use crate::power::{self, CycleMethod, Which};
 use crate::{pd, swd};
 use defmt::info;
 use portwright_api::{DataPath, PowerError};
 use portwright_board::pd::OfferError;
-use portwright_board::power::{CycleError, ModeError};
+use portwright_board::power::{CycleError, ModeError, Timed};
 use wire_weaver::prelude::*;
 
 impl ServerState {
@@ -52,16 +52,46 @@ impl ServerState {
         cx: &mut Context<'_, impl EventOut>,
         off: ww_si::Second,
         release_sbu: bool,
+        after: Option<ww_si::Second>,
     ) -> RpcResult<Result<portwright_api::VbusState, wire_weaver::Error<'_, PowerError>>> {
         if pd::holds_vbus() {
             return Ready(Err(wire_weaver::Error::Common(PD_HOLDS_VBUS)));
         }
-        match power::start_cycle(&off, release_sbu, cx.reply_to()).await {
-            Ok(()) => {
-                self.mark_changed_plug_vbus();
-                Deferred
+        let started = match Timed::cycle(&off, after.as_ref()) {
+            Ok(t) => {
+                power::start_timed(CycleMethod::VbusCycle, t, release_sbu, cx.reply_to()).await
             }
-            Err(e) => Ready(Err(wire_weaver::Error::Common(cycle_error(e)))),
+            Err(e) => Err(e),
+        };
+        match started {
+            Ok(()) => Deferred,
+            Err(e) => Ready(Err(wire_weaver::Error::Common(cycle_error(
+                e,
+                CYCLE_OFF_RANGE,
+            )))),
+        }
+    }
+
+    // deferred like plug_vbus_cycle
+    pub(super) async fn plug_vbus_pulse(
+        &mut self,
+        cx: &mut Context<'_, impl EventOut>,
+        off: ww_si::Second,
+        after: Option<ww_si::Second>,
+    ) -> RpcResult<Result<portwright_api::VbusPulse, wire_weaver::Error<'_, PowerError>>> {
+        if pd::holds_vbus() {
+            return Ready(Err(wire_weaver::Error::Common(PD_HOLDS_VBUS)));
+        }
+        let started = match Timed::pulse(&off, after.as_ref()) {
+            Ok(t) => power::start_timed(CycleMethod::VbusPulse, t, false, cx.reply_to()).await,
+            Err(e) => Err(e),
+        };
+        match started {
+            Ok(()) => Deferred,
+            Err(e) => Ready(Err(wire_weaver::Error::Common(cycle_error(
+                e,
+                PULSE_OFF_RANGE,
+            )))),
         }
     }
 
@@ -83,7 +113,10 @@ impl ServerState {
                 }
                 Deferred
             }
-            Err(e) => Ready(Err(wire_weaver::Error::Common(cycle_error(e)))),
+            Err(e) => Ready(Err(wire_weaver::Error::Common(cycle_error(
+                e,
+                CYCLE_OFF_RANGE,
+            )))),
         }
     }
 
@@ -240,8 +273,14 @@ pub(super) fn mode_error(e: ModeError) -> CommonError<'static> {
     }
 }
 
-/// A cycle that didn't start (`plug.vbus_cycle`, `plug.usb_cycle`) as the method's error.
-fn cycle_error(e: CycleError) -> CommonError<'static> {
+/// The off times `plug.vbus_cycle` and `plug.usb_cycle` take, for [`cycle_error`].
+const CYCLE_OFF_RANGE: &str = "off: 0..=60 s";
+/// The off times `plug.vbus_pulse` takes, for [`cycle_error`].
+const PULSE_OFF_RANGE: &str = "off: 10 us..=1 s";
+
+/// A cycle that didn't start (`plug.vbus_cycle`, `plug.usb_cycle`, `plug.vbus_pulse`) as the method's error;
+/// `off_range` names the off times the method takes. The reason names the argument; the index is the off time's.
+fn cycle_error(e: CycleError, off_range: &'static str) -> CommonError<'static> {
     match e {
         CycleError::WrongState => CommonError::WrongState {
             reason: MaxLen::new_unchecked("vbus_mode is ForceOff"),
@@ -251,9 +290,24 @@ fn cycle_error(e: CycleError) -> CommonError<'static> {
         },
         CycleError::Invalid => CommonError::InvalidArgument {
             arg: ww_si::Index::new(0),
-            reason: MaxLen::new_unchecked("off: 0..=60 s"),
+            reason: MaxLen::new_unchecked(off_range),
+        },
+        CycleError::InvalidAfter => CommonError::InvalidArgument {
+            arg: ww_si::Index::new(0),
+            reason: MaxLen::new_unchecked("after: 0..=60 s"),
         },
     }
+}
+
+/// The answer of a deferred `plug.vbus_pulse`: the state and the edges as TIM2 saw them.
+pub(super) fn pulse_result(
+    done: &power::CycleDone,
+) -> Result<portwright_api::VbusPulse, wire_weaver::Error<'static, PowerError>> {
+    cycle_result(done.result).map(|state| portwright_api::VbusPulse {
+        state,
+        off: portwright_board::power::second_us(done.off_us),
+        late: portwright_board::power::second_us(done.late_us),
+    })
 }
 
 /// The answer of a deferred `plug.vbus_cycle` or `plug.usb_cycle`.

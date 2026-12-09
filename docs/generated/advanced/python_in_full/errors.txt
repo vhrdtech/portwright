@@ -1,0 +1,3 @@
+$ uv run errors.py
+refused: kind wrong_state, item Plug::vbus_cycle
+not sent: interval must be a duration in s >= 0, not -1

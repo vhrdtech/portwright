@@ -28,6 +28,12 @@ short = "The number a program leaves in the shell when it ends; 0 means success,
 chapter = "../reference/exit_codes/"
 
 [[term]]
+name = "PD contract"
+forms = ["PD contracts"]
+short = "What a USB PD source and sink agreed on: one of the source's offers, the voltage, and the current that the sink may draw."
+chapter = "../advanced/pd_source/"
+
+[[term]]
 name = "plug"
 forms = ["plugs"]
 short = "The USB Type-C plug J501 of the dongle, which goes to the device under test."
