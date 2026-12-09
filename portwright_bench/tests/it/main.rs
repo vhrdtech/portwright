@@ -344,6 +344,29 @@ fn fw_update_takes_the_latest_release_once() {
     assert_eq!(json["release"], "v0.25.0", "{json}");
 }
 
+/// CLI-66: a dongle on 0.29.0 firmware (portwright_api 0.9.0, wire w2.2) says what fixes it and is updated by this
+/// pw; the book's `older_line.txt` shows the same story.
+#[test]
+fn fw_update_brings_an_older_line_to_this_line() {
+    let bench = Bench::old_line(Scene::Phone);
+    let refused = bench.run("pw power status");
+    assert_eq!(refused.code, ExitCode::DeviceError, "{refused:?}");
+    assert!(refused.stderr.contains("`pw fw update`"), "{refused:?}");
+    let listed = bench.run("pw device list --format json");
+    let json: serde_json::Value = serde_json::from_str(&listed.stdout).unwrap();
+    assert_eq!(json[0]["api_line"], "older", "{json}");
+    let update = bench.run("pw fw update --format json");
+    assert_eq!(update.code, ExitCode::Success, "{update:?}");
+    let json: serde_json::Value = serde_json::from_str(&update.stdout).unwrap();
+    assert_eq!(json["old_api"]["line"], "older", "{json}");
+    assert_eq!(json["new_api"]["line"], "this_host", "{json}");
+    let after = bench.run("pw power status");
+    assert_eq!(after.code, ExitCode::Success, "{after:?}");
+    let json: serde_json::Value =
+        serde_json::from_str(&bench.run("pw fw version --format json").stdout).unwrap();
+    assert_eq!(json["api_line"], "this_host", "{json}");
+}
+
 #[test]
 fn fw_update_all_goes_through_every_dongle() {
     let bench = Bench::with_dongles(&book_scripting::TWO_DONGLES);

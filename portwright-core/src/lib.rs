@@ -3,6 +3,7 @@
 //! bindings. With the `mock` feature, [mock] serves `PortwrightApi` in the same process, as the test double.
 
 pub mod adc;
+pub mod any_line;
 pub mod client;
 pub mod config;
 pub mod console;

@@ -92,12 +92,30 @@ pub(crate) async fn open(
     }
 }
 
+/// Opens the dongle `selector` picks through the dynamic client, which reaches a firmware on any wire line of
+/// `portwright_api` (CLI-66), under the host lock (CORE-8).
+pub(crate) async fn open_any_line(
+    ctx: &Context,
+    selector: Option<&Selector>,
+) -> portwright_core::Result<portwright_core::any_line::AnyLine> {
+    let listed = list(ctx).await?;
+    let entry = portwright_core::device::select(&listed, selector)?;
+    portwright_core::any_line::AnyLine::open_entry_with(entry.clone(), &lock_options(ctx)).await
+}
+
 /// The host's devices: USB (and `PORTWRIGHT_MOCK`), or the list a test gave.
 pub(crate) async fn list(
     ctx: &Context,
 ) -> portwright_core::Result<Vec<portwright_core::DeviceEntry>> {
     match &ctx.host.devices {
-        Some(devices) => Ok(devices.clone()),
+        // a fixed list (tests, `pw each`): its descriptors follow what each dongle runs now, as a listing's would
+        Some(devices) => {
+            let mut listed = Vec::with_capacity(devices.len());
+            for entry in devices {
+                listed.push(entry.clone().relisted().await);
+            }
+            Ok(listed)
+        }
         None => portwright_core::device::list().await,
     }
 }

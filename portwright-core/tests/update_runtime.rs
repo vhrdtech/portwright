@@ -1,10 +1,11 @@
-//! `Dongle::update_firmware` on a runtime that is dropped right after, as `pw fw update` does (CLI-64): no task of
+//! `AnyLine::update_firmware` on a runtime that is dropped right after, as `pw fw update` does (CLI-64): no task of
 //! the update may be polled while the runtime shuts down. The mock has no USB endpoint timers, so this passes also
 //! without wire_weaver_client's join of the clock steering task; the deterministic test of that is in wire_weaver
 //! (`prepared_disconnect::tests`).
 
 use std::sync::{Arc, Mutex};
 
+use portwright_core::any_line::AnyLine;
 use portwright_core::mock::MockDevice;
 use portwright_core::mock::release::{MockReleases, mock_firmware_elf};
 use portwright_core::release::{ReleaseSource, download};
@@ -35,7 +36,7 @@ fn runtime_dropped_after_an_update_does_not_panic() {
         .build()
         .unwrap();
     let report = runtime.block_on(async {
-        let dongle = mock.open().await.unwrap();
+        let dongle = AnyLine::open_entry(mock.entry()).await.unwrap();
         dongle.update_firmware(&image, |_, _, _| {}).await
     });
     report.unwrap();

@@ -99,8 +99,8 @@ fn smoke_script_leaves_the_power_off() {
     assert_eq!(json["plug"]["vbus"], "off", "{json}");
 }
 
-/// The firmware update page: the version, an update from the latest release, all dongles, offline, and a
-/// checksum mismatch.
+/// The firmware update page: the version, an update from the latest release, all dongles, offline, a checksum
+/// mismatch, and a firmware on an older API wire line (CLI-66).
 #[test]
 fn book_output_firmware_update() {
     check_transcript(
@@ -130,6 +130,17 @@ fn book_output_firmware_update() {
                 .with_releases(MockReleases::new(LATEST_RELEASE).with_corrupt_image())
         },
         &["pw fw update"],
+    );
+    check_bench(
+        "basic/firmware_update/older_line.txt",
+        || Bench::old_line(Scene::Phone),
+        &[
+            "pw device list",
+            "pw fw version",
+            "pw device info",
+            "pw fw update",
+            "pw fw version",
+        ],
     );
 }
 
