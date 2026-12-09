@@ -4270,6 +4270,8 @@ dependencies = [
  "clap",
  "clap_mangen",
  "portwright-cli",
+ "portwright-core",
+ "semver",
 ]
 
 [[package]]

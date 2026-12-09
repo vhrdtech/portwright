@@ -3,7 +3,7 @@ name = "xtask"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Build-time helpers that are not part of any shipped crate (PKG-3: man pages)"
+description = "Build-time helpers that are not part of any shipped crate (PKG-3 man pages, PKG-14 firmware release assets)"
 publish = false
 
 [[bin]]
@@ -12,6 +12,8 @@ path = "src/main.rs"
 
 [dependencies]
 portwright-cli = { path = "../portwright-cli" }
+portwright-core.workspace = true
+semver.workspace = true
 clap = { workspace = true }
 clap_mangen = "0.2"
 anyhow.workspace = true

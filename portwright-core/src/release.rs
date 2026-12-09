@@ -219,13 +219,26 @@ pub fn download(
     })
 }
 
+/// The names of a release's firmware assets for `version`: the image and its checksum file.
+pub fn asset_names(version: &semver::Version) -> (String, String) {
+    let elf = format!("{ELF_PREFIX}{version}{ELF_SUFFIX}");
+    let checksum = format!("{elf}{CHECKSUM_SUFFIX}");
+    (elf, checksum)
+}
+
+/// The checksum file of the image `elf` named `name`: one `sha256sum` line, as [download] reads it.
+pub fn checksum_file(name: &str, elf: &[u8]) -> String {
+    format!("{}  {name}\n", hex(&Sha256::digest(elf)))
+}
+
 /// The SHA-256 a `sha256sum` line gives for `image`, lowercase.
 fn parse_checksum(bytes: &[u8], name: &str, image: &str) -> Result<String, ReleaseError> {
     let bad = || ReleaseError::ChecksumFile {
         name: name.to_owned(),
         image: image.to_owned(),
     };
-    let text = std::str::from_utf8(bytes).map_err(|_| bad())?;
+    // bytes that are not UTF-8 fail the checks below as replacement characters
+    let text = String::from_utf8_lossy(bytes);
     let mut lines = text.lines().filter(|l| !l.trim().is_empty());
     let line = lines.next().ok_or_else(bad)?;
     if lines.next().is_some() {
@@ -416,6 +429,19 @@ impl ReleaseSource for GithubReleases {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_written_checksum_file_reads_back() {
+        let (elf, sums) = asset_names(&semver::Version::new(0, 25, 0));
+        assert_eq!(elf, "portwright-fw-0.25.0.elf");
+        assert_eq!(sums, "portwright-fw-0.25.0.elf.sha256");
+        let file = checksum_file(&elf, b"image");
+        assert_eq!(
+            parse_checksum(file.as_bytes(), &sums, &elf).unwrap(),
+            "6105d6cc76af400325e94d588ce511be5bfdbb73b437dc51eca43917d7a43e3d"
+        );
+        assert!(parse_checksum(b"\xff\xfe", &sums, &elf).is_err());
+    }
 
     fn listing(elf_url: &str) -> String {
         serde_json::json!({

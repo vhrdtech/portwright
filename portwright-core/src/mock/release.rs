@@ -1,9 +1,9 @@
 //! Firmware releases for tests and the book (CLI-60): [MockReleases] serves one release from memory, as GitHub
 //! serves `vhrdtech/portwright`'s, with an image a mock dongle boots ([mock_firmware_elf]).
 
-use sha2::{Digest, Sha256};
-
-use crate::release::{Asset, FirmwareRelease, GITHUB_REPO, ReleaseError, ReleaseSource};
+use crate::release::{
+    Asset, FirmwareRelease, GITHUB_REPO, ReleaseError, ReleaseSource, asset_names, checksum_file,
+};
 use crate::update::FLASH_START;
 
 /// The first bytes of a mock firmware image; the version follows as three little-endian `u32`.
@@ -86,16 +86,15 @@ impl MockReleases {
     pub fn new(version: [u32; 3]) -> Self {
         let [major, minor, patch] = version;
         let tag = format!("v{major}.{minor}.{patch}");
-        let elf_name = format!("portwright-fw-{major}.{minor}.{patch}.elf");
+        let (elf_name, checksum_name) = asset_names(&semver::Version::new(
+            major.into(),
+            minor.into(),
+            patch.into(),
+        ));
         let elf = mock_firmware_elf(version);
-        let sum: String = Sha256::digest(&elf)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        let checksum = format!("{sum}  {elf_name}\n").into_bytes();
+        let checksum = checksum_file(&elf_name, &elf).into_bytes();
         let url =
             |name: &str| format!("https://github.com/{GITHUB_REPO}/releases/download/{tag}/{name}");
-        let checksum_name = format!("{elf_name}.sha256");
         let release = FirmwareRelease {
             tag: tag.clone(),
             version: semver::Version::new(major.into(), minor.into(), patch.into()),

@@ -18,12 +18,14 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw fw update` without a file takes the latest GitHub release and refuses an image whose SHA-256 differs (CLI-60).
 - `pw fw update --all` updates every connected dongle in turn, one result line each (CLI-60).
 - `pw fw version` shows the latest release, or says it could not check (CLI-60).
+- Every GitHub release carries the firmware ELF and its SHA-256; `just fw-release TAG` builds them (PKG-14).
 
 ### Changed
 
 - `pw fw update` no longer defaults to the locally built ELF; name it to write it (CLI-60).
 - `pw fw update` prints its result on one line; JSON gains `result` and `release` (CLI-60).
 - A firmware ELF writing outside the 512 KiB flash is refused before the dongle reboots (CLI-60).
+- The firmware reports the repository's version (0.24.0, was 0.1.1); FLASH 242.64 -> 242.61 KiB, RAM unchanged (PKG-14).
 
 ### Removed
 
