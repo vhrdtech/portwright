@@ -6,6 +6,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-09
+
 ### Added
 
 - API 0.8.3 (wire w2.1): every item declares its effects (`read`, `edit`, `actuate`, `persist`, ...); old CLIs still work (API-68).
