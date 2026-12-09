@@ -8,6 +8,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
+- `pw each PATTERN -- COMMAND` runs a command on every dongle whose label matches; `pw device list --tree` shows hub and port (CLI-36).
+- `portwright_bench`: `Bench::fleet` runs several mock dongles on one hub; the Several dongles page has its transcripts (CLI-36).
 - Book transcripts come from tests against mock scenes; `just book-outputs` rewrites them, a stale one fails `just test` (PKG-11).
 - Mock scenes trip plug VBUS like the firmware when the device goes over an `Auto` limit (CORE-19).
 - Book Introduction: first page, board tour, first hour with a phone, limits and safety, how to read the book (PKG-1).

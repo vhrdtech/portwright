@@ -1136,9 +1136,13 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 💡 **CLI-35 `pw uart expect PATTERN`**: wait for a line or regex on the UART with `--timeout`, `--fail-on PATTERN`,
   `--log FILE`; exit 0 / 1 / 5 (timeout). Also in Python as `console.expect()`. Labs `power-cut-test`,
   `ci-runner`.
-- 💡 **CLI-36 `pw each PATTERN -- COMMAND`** and `device list --tree`: run one command on every dongle whose label
-  matches, in parallel, a result line each, non-zero if any failed; the tree shows dongles by hub and port. Lab
-  `test-farm`.
+- 🧪 **CLI-36 `pw each PATTERN -- COMMAND`** and `device list --tree`: `each` runs one command on every dongle whose
+  label matches a glob (`*`, `?`, any case), in parallel, a result line each (`--full` for the whole output, json /
+  jsonl a record each), exit 1 if any run failed, 3 when no label matches (`portwright-cli/src/commands/each.rs`,
+  `portwright-core/src/device.rs` `match_labels`, `tree`). `--tree` shows dongles by bus, hub and port. Tested on
+  the mock with three dongles (`portwright_bench/tests/it/main.rs` `each_*`); book page `docs/basic/several_dongles.md`
+  (transcripts from `book_output_several_dongles`). Check on hardware: two dongles behind one hub, `pw each '*' --
+  led blink` blinks both, and `device list --tree` shows the hub and ports as `lsusb -t` does. Lab `test-farm`.
 - 💡 **CLI-37 `pw seq load | run | result`**: sequences (FW-33) from a TOML file, run now or standalone, results as
   csv / json. Lab `voltage-sweep`.
 - 💡 **CLI-38 `pw trace`**: the DUT's RTT / defmt log (FW-34) and the meter on one timeline: `--elf`, `--for`, a jsonl

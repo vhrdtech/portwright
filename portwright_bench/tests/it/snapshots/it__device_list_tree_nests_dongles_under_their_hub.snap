@@ -1,0 +1,9 @@
+---
+source: portwright_bench/tests/it/main.rs
+expression: run.stdout
+---
+└─ 3      bus
+   └─ 3-1    hub
+      ├─ 3-1.1  rack-1  0A1B2C3D0001  0.8.1
+      ├─ 3-1.2  rack-2  0A1B2C3D0002  0.8.1
+      └─ 3-1.4  sensor  0A1B2C3D0003  0.8.1

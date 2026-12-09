@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use portwright_cli::exit::ExitCode;
 use portwright_cli::host::Host;
+use portwright_core::DeviceEntry;
 use portwright_core::mock::MockDevice;
 pub use portwright_core::mock::scene::Scene;
 
@@ -21,9 +22,18 @@ pub use portwright_core::mock::scene::Scene;
 /// read the output and type the next command.
 pub const PAUSE_DEFAULT: Duration = Duration::from_secs(2);
 
-/// One mock dongle with a scene, and the host `pw` runs on.
+/// One dongle of a [Bench::fleet]: its scene, label and the USB path it sits on.
+#[derive(Clone, Copy, Debug)]
+pub struct Unit {
+    pub scene: Scene,
+    pub label: &'static str,
+    /// `3-1.2`: bus 3, behind the hub on port 1, port 2.
+    pub usb_path: &'static str,
+}
+
+/// One mock dongle with a scene, or several on a hub, and the host `pw` runs on.
 pub struct Bench {
-    mock: MockDevice,
+    mocks: Vec<MockDevice>,
     runtime: tokio::runtime::Runtime,
     host: Host,
     pause: Duration,
@@ -47,19 +57,51 @@ impl Bench {
     ///
     /// When the thread cannot get a tokio runtime.
     pub fn new(scene: Scene) -> Self {
-        // the in-process registry is per process: every bench needs its own path
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let path = format!("bench/{scene}/{}", NEXT.fetch_add(1, Ordering::Relaxed));
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("a thread can build a tokio runtime");
-        let mock = MockDevice::start_scene(&path, scene);
+        let runtime = new_runtime();
+        let mock = start(scene);
         let entry = runtime.block_on(mock.bench_entry());
         Bench {
-            mock,
+            mocks: vec![mock],
             runtime,
             host: Host::isolated(vec![entry]),
+            pause: PAUSE_DEFAULT,
+        }
+    }
+
+    /// A bench with several dongles, each with its own scene, label, a serial of its own and USB path, as behind a
+    /// hub: `pw device list` shows them in the order of their USB paths.
+    ///
+    /// # Panics
+    ///
+    /// When the thread cannot get a tokio runtime.
+    pub fn fleet(units: &[Unit]) -> Self {
+        let runtime = new_runtime();
+        let mut mocks = Vec::new();
+        let mut entries = Vec::new();
+        for (i, unit) in units.iter().enumerate() {
+            let mock = start(unit.scene);
+            let (label, serial) = (unit.label.to_owned(), format!("0A1B2C3D{:04X}", i + 1));
+            runtime.block_on(mock.with(move |s| {
+                s.label = label;
+                s.serial = serial;
+            }));
+            let state = runtime.block_on(mock.state());
+            entries.push(DeviceEntry::bench_on(
+                &mock.entry().path,
+                &state.serial,
+                &state.label,
+                unit.usb_path,
+            ));
+            mocks.push(mock);
+        }
+        entries.sort_by(|a, b| a.path.cmp(&b.path));
+        for (i, e) in entries.iter_mut().enumerate() {
+            e.index = i;
+        }
+        Bench {
+            mocks,
+            runtime,
+            host: Host::isolated(entries),
             pause: PAUSE_DEFAULT,
         }
     }
@@ -89,14 +131,16 @@ impl Bench {
             Some("pw"),
             "`{line}` starts with pw"
         );
-        let (start_us, _) = self.clock();
+        let starts: Vec<u64> = (0..self.mocks.len()).map(|i| self.clock(i).0).collect();
         let code = portwright_cli::run(args, &self.host);
         let run = Run {
             stdout: String::from_utf8(self.host.stdout.take()).expect("pw prints UTF-8 on stdout"),
             stderr: String::from_utf8(self.host.stderr.take()).expect("pw prints UTF-8 on stderr"),
             code,
         };
-        self.rest_after(start_us);
+        for (i, start_us) in starts.into_iter().enumerate() {
+            self.rest_after(i, start_us);
+        }
         run
     }
 
@@ -120,24 +164,26 @@ impl Bench {
 
     /// Moves the scene on by `by`, as if the bench sat that long with nothing typed.
     pub fn wait(&self, by: Duration) {
-        self.runtime.block_on(self.mock.advance(by));
+        for mock in &self.mocks {
+            self.runtime.block_on(mock.advance(by));
+        }
     }
 
-    /// The mock, for what `pw` cannot reach.
+    /// The first mock, for what `pw` cannot reach.
     pub fn mock(&self) -> &MockDevice {
-        &self.mock
+        &self.mocks[0]
     }
 
     /// The scene clock and its last output, in µs.
-    fn clock(&self) -> (u64, u64) {
+    fn clock(&self, mock: usize) -> (u64, u64) {
         self.runtime
-            .block_on(self.mock.scene_clock())
+            .block_on(self.mocks[mock].scene_clock())
             .expect("a bench's mock always has a scene")
     }
 
     /// Sets the scene clock to the pause after the last output since `start_us`.
-    fn rest_after(&self, start_us: u64) {
-        let (now_us, shown_us) = self.clock();
+    fn rest_after(&self, mock: usize, start_us: u64) {
+        let (now_us, shown_us) = self.clock(mock);
         let pause_us = u64::try_from(self.pause.as_micros()).expect("a pause under 584,000 years");
         let target_us = start_us.max(shown_us) + pause_us;
         assert!(
@@ -146,6 +192,21 @@ impl Bench {
             (now_us - start_us.max(shown_us)) / 1_000,
             self.pause
         );
-        self.wait(Duration::from_micros(target_us - now_us));
+        self.runtime
+            .block_on(self.mocks[mock].advance(Duration::from_micros(target_us - now_us)));
     }
+}
+
+fn new_runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a thread can build a tokio runtime")
+}
+
+/// A mock with `scene` on a path of its own: the in-process registry is per process.
+fn start(scene: Scene) -> MockDevice {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let path = format!("bench/{scene}/{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    MockDevice::start_scene(&path, scene)
 }

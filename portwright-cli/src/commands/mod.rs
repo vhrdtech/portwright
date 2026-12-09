@@ -2,6 +2,7 @@ pub mod completions;
 pub mod config;
 pub mod debug;
 pub mod device;
+pub mod each;
 pub mod external;
 pub mod fw;
 pub mod gpio;
@@ -26,6 +27,7 @@ pub fn dispatch(ctx: &Context, command: Command) -> anyhow::Result<ExitCode> {
     match command {
         Command::Info => info::run(ctx),
         Command::Device(cmd) => device::run(ctx, cmd),
+        Command::Each(args) => each::run(ctx, args),
         Command::Usb(cmd) => usb::run(ctx, cmd),
         Command::Pd(cmd) => pd::run(ctx, cmd),
         Command::Power(cmd) => power::run(ctx, cmd),

@@ -2,7 +2,7 @@
 //! checks the file the page includes. A stale file fails; `just book-outputs` writes them all again. Every test here
 //! is named `book_output_*`, so that `just book-outputs` finds it; files go under the page's own path.
 
-use portwright_bench::{Bench, Scene};
+use portwright_bench::{Bench, Scene, Unit};
 
 /// Checks `docs/generated/<name>` against the transcript of `lines` on a fresh bench with `scene`, after a second
 /// bench printed the same.
@@ -124,4 +124,58 @@ fn book_output_limits() {
             ),
         ],
     );
+}
+
+/// The several dongles page: three dongles on a hub, two labelled `rack-N`, then `each` on them.
+#[test]
+fn book_output_several_dongles() {
+    let units = [
+        Unit {
+            scene: Scene::Phone,
+            label: "rack-1",
+            usb_path: "3-1.1",
+        },
+        Unit {
+            scene: Scene::BootingBoard,
+            label: "rack-2",
+            usb_path: "3-1.2",
+        },
+        Unit {
+            scene: Scene::I2cSensor,
+            label: "sensor",
+            usb_path: "3-1.4",
+        },
+    ];
+    let parts: [(&str, &[&str]); 3] = [
+        (
+            "basic/several_dongles/list.txt",
+            &["pw device list", "pw device list --tree"],
+        ),
+        (
+            "basic/several_dongles/each.txt",
+            &[
+                "pw each 'rack-*' -- power status",
+                "pw each '*' -- power on",
+            ],
+        ),
+        (
+            "basic/several_dongles/failed.txt",
+            &[
+                "pw each '*' -- power frobnicate",
+                "pw each 'spare-*' -- power status",
+            ],
+        ),
+    ];
+    let session = || {
+        let bench = Bench::fleet(&units);
+        parts
+            .iter()
+            .map(|(_, lines)| bench.transcript(lines))
+            .collect::<Vec<_>>()
+    };
+    let transcripts = session();
+    assert_eq!(transcripts, session(), "two fleets print the same");
+    for ((name, _), transcript) in parts.iter().zip(&transcripts) {
+        book_outputs::check(name, transcript);
+    }
 }
