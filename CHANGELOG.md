@@ -19,6 +19,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw fw update --all` updates every connected dongle in turn, one result line each (CLI-60).
 - `pw fw version` shows the latest release, or says it could not check (CLI-60).
 - Every GitHub release carries the firmware ELF and its SHA-256; `just fw-release TAG` builds them (PKG-14).
+- Book page Firmware update: version check, updates from the latest release, `--all`, what is trusted, offline use (CLI-60).
 
 ### Changed
 

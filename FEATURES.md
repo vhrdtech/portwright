@@ -1262,7 +1262,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   checksum, which catches a corrupt or truncated download but not a forged release; signatures are CLI-61. The
   firmware reports the repository's version (`fw/portwright/build.rs`), so it compares with the release tag. Mock:
   the in-process dongle updates through a simulated ROM (`portwright_core::mock::rom`), `MockReleases` serves
-  releases, offline and a corrupt image; bench tests and book transcripts. Hardware check list, not done yet:
+  releases, offline and a corrupt image; bench tests and book transcripts (`docs/basic/firmware_update.md`, trust in
+  `design/packaging/index.md`). Hardware check list, not done yet:
   `pw fw update` on B153A from a published release; `pw fw update --all` with two dongles; `pw fw version` with
   the network off; a release whose `.sha256` was edited is refused with nothing written.
 - 📋 **CLI-61 Signed firmware releases**: the release workflow signs the image (minisign or Sigstore); `fw update`
