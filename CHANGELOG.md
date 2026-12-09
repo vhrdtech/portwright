@@ -6,6 +6,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-09
+
 ### Added
 
 - API 0.8.2 (wire w2.1): `plug.usb_cycle` cuts plug data, optionally VBUS, for a time; old CLIs still work (API-67).
