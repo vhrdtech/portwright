@@ -1,0 +1,2 @@
+$ pw power pulse --off 5ms --after 1s --format json
+{"label":"plug","late_us":0,"off_us":5000,"vbus":"on"}

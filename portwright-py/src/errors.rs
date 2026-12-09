@@ -44,6 +44,12 @@ create_exception!(
 );
 create_exception!(
     portwright,
+    Locked,
+    PortwrightError,
+    "Another job holds the dongle (`portwright.lock()`, `pw device lock`): `.serial` is the dongle, `.holder` says who has it (`None` when only running commands do)."
+);
+create_exception!(
+    portwright,
     LinkError,
     PortwrightError,
     "The link to the dongle failed: USB, disconnect, protocol."
@@ -88,6 +94,17 @@ pub(crate) fn to_py(e: Error) -> PyErr {
         Error::Unimplemented { .. } => Unimplemented::new_err(message),
         Error::Timeout(_) => Timeout::new_err(message),
         Error::Incompatible(_) => Incompatible::new_err(message),
+        Error::Locked { serial, holder, .. } => {
+            let err = Locked::new_err(message);
+            let (serial, holder) = (serial.clone(), holder.as_ref().map(ToString::to_string));
+            Python::attach(|py| {
+                let value = err.value(py);
+                // attributes of a fresh exception object: setting them can't fail in a way worth reporting
+                _ = value.setattr("serial", serial);
+                _ = value.setattr("holder", holder);
+            });
+            err
+        }
         _ => LinkError::new_err(message),
     }
 }
@@ -105,6 +122,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("Unimplemented", py.get_type::<Unimplemented>())?;
     m.add("Timeout", py.get_type::<Timeout>())?;
     m.add("Incompatible", py.get_type::<Incompatible>())?;
+    m.add("Locked", py.get_type::<Locked>())?;
     m.add("LinkError", py.get_type::<LinkError>())?;
     Ok(())
 }

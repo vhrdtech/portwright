@@ -1,0 +1,2 @@
+$ pw power pulse --off 100us
+plug vbus: on   off 100 us   late 0 us

@@ -229,8 +229,8 @@ mod server_impl {
                 // handlers that await (flash writes, ADC readings, the VBUS cycle, the log flood, clock.steer's time_map
                 // push) are async, all others plain `fn`s (SRV-21): an `async fn` that never awaits still costs flash as a
                 // state of the dispatcher
-                handler_model = "debug.log_flood|debug.hub_read|debug.hub_write|device.label.*|device.settings.*|sbu.release|header.release_io|i2c.i2c_configure|i2c.i2c_write|i2c.i2c_read|i2c.i2c_scan|i2c.i2c_transaction|i2c.i2c_lines_state|i2c.i2c_wiggle_clock|adc.read|plug.vbus_cycle|plug.usb_cycle|meter.reading|meter.temperature|clock.steer=async, _=sync",
-                method_model = "plug_vbus_cycle=deferred, plug_usb_cycle=deferred, _=immediate",
+                handler_model = "debug.log_flood|debug.hub_read|debug.hub_write|device.label.*|device.settings.*|sbu.release|header.release_io|i2c.i2c_configure|i2c.i2c_write|i2c.i2c_read|i2c.i2c_scan|i2c.i2c_transaction|i2c.i2c_lines_state|i2c.i2c_wiggle_clock|adc.read|plug.vbus_cycle|plug.usb_cycle|plug.vbus_pulse|meter.reading|meter.temperature|clock.steer=async, _=sync",
+                method_model = "plug_vbus_cycle=deferred, plug_usb_cycle=deferred, plug_vbus_pulse=deferred, _=immediate",
                 property_model = "_=get_set",
                 $($cells)*
                 const_model = "BOARD|IDS|INFO|BUILD_ID|DEFMT=fn",
@@ -490,7 +490,8 @@ async fn usb_task(usb: &'static mut UsbDevice) -> ! {
 /// (SRV-18) when they are due: the task sleeps until `next_wake` or until something changes outside it
 /// ([OBSERVE]: `src/power.rs`, the ADC task's meter readings and samples), no fixed tick (SRV-25). Observing stops
 /// when the link goes down: a host that comes back asks again; the log stays in its store for a host that resumes
-/// it. Also wakes for the deferred answers of `plug.vbus_cycle` and `plug.usb_cycle` (`src/power.rs`).
+/// it. Also wakes for the deferred answers of `plug.vbus_cycle`, `plug.usb_cycle` and `plug.vbus_pulse`
+/// (`src/power.rs`).
 #[embassy_executor::task]
 async fn server_task(mut server: UsbServer, state: &'static mut ServerState) {
     let mut buf = [0u8; OBSERVE_BUF_LEN];
@@ -537,13 +538,12 @@ async fn server_task(mut server: UsbServer, state: &'static mut ServerState) {
                     let Some(reply_to) = done.reply_to.filter(|_| server.is_up()) else {
                         continue;
                     };
-                    let result = plug::cycle_result(done.result);
                     let sent = match done.method {
                         power::CycleMethod::VbusCycle => {
                             ServerState::plug_vbus_cycle_send_return(
                                 &mut server.sink(),
                                 reply_to,
-                                result,
+                                plug::cycle_result(done.result),
                             )
                             .await
                         }
@@ -551,7 +551,15 @@ async fn server_task(mut server: UsbServer, state: &'static mut ServerState) {
                             ServerState::plug_usb_cycle_send_return(
                                 &mut server.sink(),
                                 reply_to,
-                                result,
+                                plug::cycle_result(done.result),
+                            )
+                            .await
+                        }
+                        power::CycleMethod::VbusPulse => {
+                            ServerState::plug_vbus_pulse_send_return(
+                                &mut server.sink(),
+                                reply_to,
+                                plug::pulse_result(&done),
                             )
                             .await
                         }

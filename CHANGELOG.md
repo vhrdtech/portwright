@@ -8,13 +8,42 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
-- API 0.8.4 (wire w2.2): `header.io_function` and `header.release_io` say who has IO7 / IO8, `uart[1]` or `i2c[1]`; old CLIs still work (API-16).
+- API 0.9.1 (wire w2.2): `header.io_function` and `header.release_io` say who has IO7 / IO8, `uart[1]` or `i2c[1]`; old CLIs still work (API-16).
 - Board logic for the I2C buses and the header pin handover, unit-tested (API-16, FW-10).
 - CLI: `pw i2c scan / read / write` with `--bus plug|header` and `--speed`; each command takes the pins and gives them back (CLI-12).
 - Core: `I2c::master`, `write`, `disable`, `Header::io_function` and `release_io`; the mock serves both buses with the sensor board on the plug (API-16).
 - Book page I2C with transcripts from the bench (CLI-12).
 - Firmware size (`just fw-size`, release): FLASH 259.05 to 302.73 KiB, RAM 70.43 to 76.11 KiB; the RAM counter buffer grew from 64 to 96 words (the I2C and handover counters did not fit) (API-16, FW-10).
 - Firmware: `i2c[0]` (plug SBU) and `i2c[1]` (header) work as masters; `uart[1]` stops and restarts when `i2c[1]` takes IO7 / IO8 (API-16, FW-10). Not tested on a board.
+
+## [0.29.0] - 2026-12-09
+
+### Added
+
+- `pw device lock -- CMD` holds a dongle for a job; `--lock-wait DURATION` makes other `pw` calls wait instead of failing (CORE-8).
+- Exit code 6 `locked`, Python `portwright.Locked`: another job holds the dongle, the message names the holder (CORE-8).
+- Python `portwright.lock()` context manager and `open(lock_wait=...)`; no API change (CORE-8).
+- Tested on the mock only: core, bench and Python tests; not with a USB dongle (CORE-8).
+- `pw power measure -- CMD` or `--for DURATION`, `--repeat N`: time, energy, charge, peak, mean; exits with the command's code (CLI-34).
+- Python `meter.measure(duration)`, `with meter.measuring()`, and `Totals.mean_current` / `mean_power` (CLI-34).
+- Book page "Energy per operation" with `pw power measure` transcripts from the mock (CLI-34).
+- API 0.9.0 (wire w2.2): `plug.vbus_cycle` takes `after`, new `plug.vbus_pulse`; old CLIs and firmware still work (FW-32).
+- Firmware times both edges of plug VBUS cycles and pulses from TIM2, not the executor (FW-32).
+- `pw power cycle --after` and `pw power pulse` with enable-low time and lateness; Python `power.pulse()` (FW-32).
+- Book page Power-cut tests: cuts at a set moment, short dropouts and their limits (FW-32).
+
+### Changed
+
+- Firmware: `debug-api`, `swd-host`, `header-uart`, `api-docs`, `meter-samples` on by default again; release FLASH 375 of 504 KiB (FW-53).
+- Tested on B153A: loopback and meter samples at opt-level 3 and z; numbers in FEATURES FW-57 (FW-57).
+- Firmware dev builds use opt-level z with fat LTO, so `cargo run` fits with the default features (FW-53).
+- Tested on B153A with fw 0.28.0: `fw update` from the latest release, `fw version` offline, `ww info --effects` (CLI-60, API-68).
+- Tested on B153A: `hub status` and `hub recover`, plug `uart configure`, `sbu` commands without a DUT (API-17, API-14).
+- **Breaking:** Rust callers of `vbus_cycle` (`portwright_api`, `portwright-core` `Plug`) pass `after`; wire unchanged (FW-32).
+- Firmware release FLASH +2.58 KiB, RAM +0.16 KiB for the timed cycle and pulse (FW-32).
+- Tested on B153A: pulses from 10 µs to 1 s keep the switch off 12 to 14 µs longer than asked (FW-32).
+- Not measured on B153A: the shortest dropout plug VBUS shows; needs a scope or a device on the plug (FW-32).
+- The mock takes `plug.vbus_cycle` off times up to 60 s, as the firmware does, and runs them on the scene clock (FW-32).
 
 ## [0.28.0] - 2026-12-09
 
