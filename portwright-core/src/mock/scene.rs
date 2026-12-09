@@ -155,8 +155,6 @@ pub struct SceneState {
     pub scene: Scene,
     /// The scene clock, from the start of the session.
     pub now_us: u64,
-    /// The scene clock when the host last got a reading or a log line.
-    pub shown_us: u64,
     /// When plug VBUS last went on, `None` while it is off.
     powered_since_us: Option<u64>,
     /// When plug data last connected, `None` while it is cut.
@@ -187,7 +185,6 @@ impl SceneState {
         SceneState {
             scene,
             now_us: 0,
-            shown_us: 0,
             powered_since_us: None,
             data_since_us: None,
             attaches: 0,
@@ -486,13 +483,6 @@ impl MockState {
         self.scene = Some(scene);
     }
 
-    /// The host just got a reading or a log line.
-    pub(crate) fn scene_shown(&mut self) {
-        if let Some(scene) = &mut self.scene {
-            scene.shown_us = scene.now_us;
-        }
-    }
-
     /// `meter.reset_totals` in a scene: the totals count from now.
     pub(crate) fn scene_reset_totals(&mut self) {
         if let Some(scene) = &mut self.scene {
@@ -530,7 +520,6 @@ impl MockState {
             .map(|at| at.saturating_sub(scene.now_us))
             .filter(|us| *us <= timeout_us);
         self.scene_advance(listed_in.unwrap_or(timeout_us));
-        self.scene_shown();
         listed_in
     }
 

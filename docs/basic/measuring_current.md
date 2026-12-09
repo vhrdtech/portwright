@@ -38,9 +38,10 @@ The `pw power meter` command takes one reading. The `pw power watch` command pri
 every 500 ms. The `pw power totals` command adds up what the device took. The device is a phone that charges at about
 1.4 A:
 
-```console
---8<-- "docs/generated/basic/measuring_current/phone.txt"
-```
+/// cast | The phone's charging current, read by `pw power meter`, `pw power watch` and `pw power totals`
+    recording: docs/generated/basic/measuring_current/phone.cast
+    transcript: docs/generated/basic/measuring_current/phone.txt
+///
 
 The first column of `pw power watch` is the time since its first reading. The command prints a reading every 200 ms
 unless you set another `--interval`. It runs until you press Ctrl+C or until it has printed `--count` readings.

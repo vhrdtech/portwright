@@ -10,6 +10,8 @@ publish = false
 # the mock is what this crate is for
 portwright-core = { workspace = true, features = ["mock"] }
 portwright-cli.workspace = true
+# the text of a recording's events, as JSON strings
+serde_json.workspace = true
 shlex.workspace = true
 # a scratch directory for each script `Bench::script` runs
 tempfile.workspace = true
@@ -20,4 +22,3 @@ tokio = { workspace = true, features = ["rt"] }
 anyhow.workspace = true
 book_outputs.workspace = true
 insta.workspace = true
-serde_json.workspace = true

@@ -2,6 +2,9 @@
 //! --use-async --server MockServer`. What it models is in [super]; items it doesn't model answer `Unimplemented`, as
 //! a firmware that doesn't have them yet.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use portwright_api::*;
 use wire_weaver::CommonError;
 use wire_weaver::prelude::*;
@@ -62,9 +65,19 @@ pub struct MockServer {
     dump: Vec<PortRegs>,
     words: Vec<u32>,
     uid: [ww_uid::UniqueId<'static>; 1],
+    /// [super::MockDevice::scene_sent_us]
+    pub(crate) sent_us: Arc<AtomicU64>,
 }
 
 impl MockServer {
+    /// The host gets an answer at the scene clock's time: a call that moved the clock (`plug.usb_cycle`, a wait
+    /// for the device under test) marks it as sent, as a reading or a log line does.
+    pub(crate) fn scene_shown(&self) {
+        if let Some(scene) = &self.state.scene {
+            self.sent_us.store(scene.now_us, Ordering::Release);
+        }
+    }
+
     pub fn new(state: MockState) -> Self {
         let uid: &'static [u8] = Box::leak(state.uid.to_vec().into_boxed_slice());
         MockServer {
@@ -89,6 +102,7 @@ impl MockServer {
             plug_monitor: ww_stream::tx::Counted::new(),
             stream_sessions: 0,
             clock_us: 0,
+            sent_us: Arc::default(),
             i2c_speed_hz: 0.0,
             i2c_read_buf: vec![],
             i2c_found: vec![],
@@ -956,7 +970,7 @@ impl MockServer {
         }
         self.state.plug_data = portwright_api::DataPath::Connected;
         self.state.scene_data_cycled();
-        self.state.scene_shown();
+        self.scene_shown();
         self.mark_changed_plug_data();
         Ready(Ok(self.state.plug_vbus))
     }

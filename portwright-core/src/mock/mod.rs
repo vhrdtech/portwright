@@ -46,7 +46,7 @@ pub mod scene;
 mod server;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use portwright_api::*;
 use tokio::sync::{mpsc, oneshot};
@@ -712,6 +712,7 @@ pub(crate) async fn wait_listed(
     let (done, result) = oneshot::channel();
     let job: Job = Box::new(move |server| {
         let listed = server.state.scene_wait_listed(device, timeout_us);
+        server.scene_shown();
         server.mark_all_changed();
         _ = done.send(listed.map(std::time::Duration::from_micros));
     });
@@ -724,6 +725,8 @@ pub struct MockDevice {
     path: String,
     jobs: mpsc::UnboundedSender<Job>,
     drop_requests: Arc<AtomicBool>,
+    /// The scene clock when the mock last sent a reading or a log line, in µs.
+    sent_us: Arc<AtomicU64>,
 }
 
 impl MockDevice {
@@ -767,6 +770,8 @@ impl MockDevice {
             server: MockServer::new(state),
             drop_requests: drop_requests.clone(),
         };
+        let sent_us = backend.server.sent_us.clone();
+        let sent_us_mock = sent_us.clone();
         std::thread::spawn(move || {
             let Ok(rt) = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -818,16 +823,14 @@ impl MockDevice {
                                     _ => 1_000,
                                 };
                                 let now_us = backend.server.tick_by(step_us);
+                                let scene_us = backend.server.state.scene.as_ref().map(|scene| scene.now_us);
                                 let mut sink = server.sink();
-                                let mut out = Noting { inner: &mut sink, sent: false };
+                                let mut out = Noting { inner: &mut sink, scene_us, sent_us: &sent_us_mock };
                                 backend.server.send_due_log(&mut out).await;
                                 backend.server.send_due_pd(&mut out).await;
                                 if observed {
                                     backend.server.sample_meter(now_us);
                                     _ = backend.server.poll_properties(&mut out, (), now_us, &mut observe_buf, &mut observe_scratch).await;
-                                }
-                                if out.sent {
-                                    backend.server.state.scene_shown();
                                 }
                             }
                         }
@@ -843,6 +846,7 @@ impl MockDevice {
             path: path.to_string(),
             jobs,
             drop_requests,
+            sent_us,
         }
     }
 
@@ -889,12 +893,20 @@ impl MockDevice {
         .await;
     }
 
-    /// The scene clock and when the host last got a reading or a log line from it, in µs; `None` without a scene.
-    /// A test starts its next command line at a time it picks from these, not from where the clock stopped: the
-    /// clock runs on while a host still observes after its last reading, for as long as the host takes to stop.
+    /// The scene clock and [MockDevice::scene_sent_us], in µs; `None` without a scene. A test starts its next
+    /// command line at a time it picks from these, not from where the clock stopped: the clock runs on while a host
+    /// still observes after its last reading, for as long as the host takes to stop.
     pub async fn scene_clock(&self) -> Option<(u64, u64)> {
-        self.with(|s| s.scene.as_ref().map(|sc| (sc.now_us, sc.shown_us)))
-            .await
+        let now_us = self.with(|s| s.scene.as_ref().map(|sc| sc.now_us)).await;
+        now_us.map(|now_us| (now_us, self.scene_sent_us()))
+    }
+
+    /// The scene clock when the mock last sent a reading, a log line, or the answer to a call that moved the clock,
+    /// in µs; 0 before the first. The mock stores
+    /// it before the message leaves, so a host that prints what it got reads a time no earlier than that message's,
+    /// and later only once the next message is out: a test stamps output with it as the host prints.
+    pub fn scene_sent_us(&self) -> u64 {
+        self.sent_us.load(Ordering::Acquire)
     }
 
     /// Opens the mock as a [Dongle].
@@ -923,9 +935,12 @@ impl MockDevice {
 }
 
 /// Passes events on and notes whether any went out.
+/// The mock's event sink that stores the scene clock in [MockDevice::scene_sent_us] before each message goes out.
 struct Noting<'a, E> {
     inner: &'a mut E,
-    sent: bool,
+    /// The scene clock of this tick; `None` without a scene.
+    scene_us: Option<u64>,
+    sent_us: &'a AtomicU64,
 }
 
 impl<E: wire_weaver::EventOut> wire_weaver::EventOut for Noting<'_, E> {
@@ -933,7 +948,9 @@ impl<E: wire_weaver::EventOut> wire_weaver::EventOut for Noting<'_, E> {
     where
         F: FnOnce(&mut [u8]) -> core::result::Result<usize, ShrinkWrapError>,
     {
-        self.sent = true;
+        if let Some(scene_us) = self.scene_us {
+            self.sent_us.store(scene_us, Ordering::Release);
+        }
         self.inner.send_with(ser).await
     }
 }

@@ -1489,6 +1489,14 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   version, and the ELF must pass the checks `pw fw update` makes. The firmware reports the workspace version
   (`fw/portwright/build.rs`), so firmware and CLI share one version. Run locally for v0.24.0 (`sha256sum -c` OK);
   the workflow has not run on GitHub yet.
+- 🚧 **PKG-16 Book recordings**: a page plays a running command as a terminal recording, its transcript shown where
+  the player cannot run (the kit's `/// cast` block, `vhrd_zensical.casts`). `Bench::record` in `portwright_bench`
+  writes the session as asciicast v2 (`portwright_bench/src/cast.rs`): each piece of output at the scene time of the
+  last reading the mock sent (`MockDevice::scene_sent_us`), command lines typed at a fixed pace, so the file is the
+  same on every run. `book_output_*` tests write `docs/generated/**/X.cast` beside `X.txt`; a stale one fails
+  `just test`. On a page: `pw power watch` on `basic/measuring_current.md`. Next: a meter while a phone charges,
+  `usb cycle --wait`, `uart monitor` once they exist. The kit is pinned to a git commit until it releases the
+  recordings (b796039: the player measures in the page's code font, its cursor is light in dark mode).
 
 ## Dropped and superseded
 

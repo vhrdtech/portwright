@@ -20,10 +20,12 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Mock scenes can put the computer's VBUS above 5 V, so over-voltage trips show (CORE-17).
 - Book Advanced pages on USB PD: Portwright as a power source with a negotiation figure, trip limits and higher voltages (PKG-1).
 - Book Advanced pages on Python in full and the Rust library, with tested trip-finder examples in both (PKG-1).
+- Measuring current plays `pw power watch` as a terminal recording, written by a test on the mock scene (PKG-16).
 
 ### Changed
 
 - CLI: `pw uart open --format json` is refused with exit code 1 (a console has no end); `text` and `jsonl` work (CLI-20).
+- The book kit comes from a git commit with terminal recordings; its first build compiles the kit's Rust part (PKG-16).
 
 ## [0.29.0] - 2026-12-09
 
