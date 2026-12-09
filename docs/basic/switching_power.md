@@ -67,6 +67,10 @@ After the cycle, VBUS returns to the mode it had before, with the same limits. T
 The second option is for a device that keeps running without VBUS. The SBU pins can carry a serial console or a
 debugger. A signal line that stays high can then feed a small device through its input protection.
 
+To cut the power at a set moment, use `pw power cycle --after`. For a short dropout of 10 µs to 1 s, use
+`pw power pulse`.
+[Power-cut tests](../advanced/power_cut_tests.md) explains both and their limits.
+
 ## A power cycle needs the power on
 
 A power cycle returns VBUS to its previous mode, so it only works while VBUS is on. With VBUS off, the [[dongle]]

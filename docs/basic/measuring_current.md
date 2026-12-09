@@ -88,6 +88,9 @@ totals first with `--reset`:
 In these 6 s, the phone took 2.35 mAh and 11.65 mWh. The charge and the energy are net values: current that flows
 back toward the computer counts against them.
 
+The `pw power measure` command does the reset and the reading in one step, around a command or for a set time.
+[Energy per operation](../advanced/energy_per_operation.md) shows how to use it.
+
 ## Readings for a script
 
 The text output suits people. A script reads the same values as JSON, one object per line with `--format jsonl`:
