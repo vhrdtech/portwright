@@ -60,7 +60,7 @@ Our internal tooling reads this file to log progress, so a missing entry means w
   - `portwright_board/` — `#![no_std]` board logic of the firmware, unit-tested the same way: `hub` (U301 variant
     and config), `power` (VBUS modes and the guard).
   - `portwright_bench/` — test-only (not published): runs `pw` command lines in-process against one mock bench
-    scene, the same transcript on every run; the book's generated outputs build on it.
+    scene, the same transcript on every run; the book's `pw` transcripts are its `book_output*` tests.
 - `fw/portwright/` — firmware (embassy, thumbv6m), a separate Cargo project with its own `Cargo.lock` and toolchain:
   `src/main.rs` (clocks, tasks, fault handlers), `led.rs`, `adc.rs`, `button.rs`, `ww.rs` (API server), `init.rs`.
 - `docs/` — the book (Zensical with the `vhrd-zensical` kit), published to vhrdtech.github.io/portwright;
@@ -81,6 +81,7 @@ just install             # portwright, pw and completions onto PATH; works anywh
 just hooks-install       # once after cloning: prek pre-commit / pre-push hooks
 just serve-docs          # the book with live reload
 just build-docs          # the book, strict; just book-check is its frame check, also in just test
+just book-outputs        # write docs/generated/ again: transcripts and outputs from book_output* tests on the mock
 just fw-size             # firmware release build, FLASH / RAM use, biggest symbols, counters
 
 cd fw/portwright && cargo run              # flash and run with probe-rs, defmt logs over RTT
@@ -116,6 +117,8 @@ and hardware changes were tested on a board, or you say clearly that they weren'
 - Host crates: unit tests next to the code, snapshot tests with insta for CLI output once commands print real
   data. Run through `just test`.
 - Commands are tested against `portwright-core`'s in-process mock dongle (feature `mock`, FEATURES.md CORE-3).
+- Book transcripts and outputs come from tests (PKG-11): `portwright_bench/tests/it/book.rs` for `pw`,
+  `portwright-py/tests/book_outputs.py` for Python. A page includes `docs/generated/...`; never paste output.
 - Firmware logic that doesn't need hardware (button decoding, LED animation, conversions) can move to a module that
   also builds for the host, with unit tests. Hardware behaviour is checked on a board and recorded in the CHANGELOG
   entry.
