@@ -5,4 +5,97 @@ icon: lucide/shield-alert
 
 # Trip limits and higher voltages
 
-This page will teach you to set the limits that cut power and to allow voltages above 5.5 V.
+The page on [limits and safety](../intro/limits.md) introduced the [[power guard]] and a trip at 1 A. This page shows
+how to choose each limit for a real device. It also shows what happens when the computer's VBUS rises above 5 V, and how
+a script finds out why the power was cut. Use it before you power a device that takes more than 5 V, or one whose
+current you do not know yet.
+
+## The three limits of the Auto mode
+
+In the Auto mode, the [[power guard]] compares each measurement with three limits. It cuts the [[plug]]'s VBUS when one
+of them is exceeded, and it reports which one:
+
+| Limit | Set with | Reported as |
+|---|---|---|
+| Voltage of the computer's VBUS | `--allow-voltage`, 5.5 V by default | `over-voltage` |
+| Current, in either direction | `--trip` | `over-current` |
+| Power | The voltage limit times the current limit | `over-power` |
+
+The command `pw power on --trip 1A` gives a power limit of 5.5 W, so the power limit never trips before the voltage or
+the current limit. The current limit applies to both directions, so a device that [[back-feeds]] the computer trips it
+too. The On mode, `pw power on` without `--trip`, has only the voltage limit.
+
+## Choosing a trip current
+
+A device draws much more current in the first milliseconds after it is switched on than when it runs. Its input
+capacitors charge, and its regulators start. This short peak is the inrush current. A trip current between the
+running current and the inrush peak cuts the device every time you switch it on.
+
+The board in the `booting-board` mock scene runs at about 40 mA. A trip current of 0.3 A looks safe, but the board
+does not start:
+
+```console
+--8<-- "docs/generated/advanced/pd_limits/inrush_trip.txt"
+```
+
+To find the peak, switch the board on with a high trip current and read the totals. The peak is the highest current
+since the totals were last reset:
+
+```console
+--8<-- "docs/generated/advanced/pd_limits/inrush_ok.txt"
+```
+
+<figure class="vz-figure" markdown="0">
+--8<-- "docs/figures/smoke_current.svg"
+<figcaption>The booting board draws 620 mA for 2 ms while it starts, then less than 150 mA. A trip current of 0.3 A
+cuts it at the start, and a trip current of 1 A lets it run.</figcaption>
+</figure>
+
+The peak is 621 mA. A trip current of 1 A leaves room for this inrush and still cuts a device that draws far more
+than it should. Choose the trip current above the inrush peak and below the current that the device's fuse or its
+traces can carry.
+
+## When the computer's VBUS rises
+
+The computer's side does not always stay at 5 V. A lab supply on the [[receptacle]] can raise VBUS to 9 V or more while
+the device on the [[plug]] runs. So can a PD charger that negotiates a higher voltage. The [[power guard]] sees the new
+voltage within one measurement and cuts the plug's VBUS. Here the computer's VBUS rose to 9 V:
+
+```console
+--8<-- "docs/generated/advanced/pd_limits/over_voltage.txt"
+```
+
+The text output shows `tripped (over-voltage)`, and the JSON output has the same reason in `plug.vbus.tripped`. A script
+reads the reason from there instead of parsing the text. While VBUS is above the limit, the command `pw power on` is
+refused with [[exit code]] 4. A script therefore cannot switch 9 V onto a 5 V device by mistake.
+
+## Allowing a higher voltage
+
+Some devices take more than 5 V, for example a board with its own regulator that accepts 12 V. For such a device,
+raise the voltage limit with `--allow-voltage`. Set it to the highest voltage that the device takes, not to the
+highest voltage that the supply can reach:
+
+```console
+--8<-- "docs/generated/advanced/pd_limits/allow_voltage.txt"
+```
+
+The power limit follows: 12 V times 1 A gives 12 W. When the supply then rises to 15 V, above the new limit, the
+[[power guard]] cuts VBUS again:
+
+```console
+--8<-- "docs/generated/advanced/pd_limits/over_voltage_15v.txt"
+```
+
+Above 20 V, the board's own protection takes over, as the page on [limits and safety](../intro/limits.md) describes.
+Do not apply more than 22 V to either connector.
+
+## Limits on the header
+
+The header's switched VBUS, VBUS_SW, has the same modes and the same limits as the [[plug]]. The commands are under
+`pw header vbus`, with the same `--trip` and `--allow-voltage` options. The page on
+[power from the header](../basic/header_power.md) shows how to wire it.
+
+## Try it
+
+Lab 10, [The first 50 milliseconds](https://github.com/vhrdtech/portwright/tree/main/labs/inrush), captures the
+inrush current of a device that you switch on and uses it to set the trip current.

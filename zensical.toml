@@ -72,7 +72,7 @@ nav = [
                 ]
             },
             { "USB Power Delivery" = [
-                    "advanced/pd_sink.md",
+                    "advanced/pd_source.md",
                     "advanced/pd_limits.md"
                 ]
             },

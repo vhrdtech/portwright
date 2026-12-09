@@ -1,0 +1,50 @@
+<svg class="vz-svg" viewBox="0 0 680 510" width="680" height="510" role="img" aria-label="A PD negotiation between Portwright as the source and a phone as the sink: after the attach and VBUS on, Source_Capabilities, Request, Accept, and PS_RDY, each answered by GoodCRC, end in a contract about 58 ms after the attach." xmlns="http://www.w3.org/2000/svg">
+  <title>A PD negotiation, Portwright as the source</title>
+  <desc>Two lifelines run down the figure: Portwright, the PD source, on the left and the phone, the PD sink, on the right. Times on the left count from the attach. Portwright sees the phone's Rd on CC for 150 ms and attaches at 0 ms, then turns VBUS on. At 51 ms it sends Source_Capabilities with one fixed supply of 5 V at up to 0.5 A. The phone answers GoodCRC, then sends a Request for object 1 at 0.5 A at 53.15 ms. Portwright answers GoodCRC, sends Accept at 54.45 ms and PS_RDY at 57.75 ms, and the phone answers each with GoodCRC. From then on both sides keep a contract of 5 V at 0.5 A.</desc>
+  <rect x="90.5" y="20.5" width="200" height="44" rx="4" class="tint-blue"/>
+  <text x="190.5" y="40" text-anchor="middle" class="strong">Portwright</text>
+  <text x="190.5" y="56" text-anchor="middle" class="soft small">PD source, on the plug</text>
+  <rect x="460.5" y="20.5" width="200" height="44" rx="4" class="tint-amber"/>
+  <text x="560.5" y="40" text-anchor="middle" class="strong">Phone</text>
+  <text x="560.5" y="56" text-anchor="middle" class="soft small">PD sink, the device under test</text>
+  <path d="M190.5 64.5 V455" class="line"/>
+  <path d="M560.5 64.5 V455" class="line"/>
+  <text x="20" y="96" class="soft small mono">0 ms</text>
+  <text x="202.5" y="96" class="small">Rd on CC for 150 ms: attached</text>
+  <text x="20" y="124" class="soft small mono">0.2 ms</text>
+  <text x="202.5" y="124" class="small">VBUS on, then about 50 ms to settle</text>
+  <text x="20" y="179" class="soft small mono">51.0 ms</text>
+  <path d="M190.5 175.5 H552.5" class="line"/>
+  <path d="M560.5 175.5 l-10 -5 v10 Z" class="line head"/>
+  <text x="375.5" y="168" text-anchor="middle" class="strong small">Source_Capabilities: 5 V, up to 0.5 A</text>
+  <text x="20" y="209" class="soft small mono">51.25 ms</text>
+  <path d="M560.5 205.5 H198.5" class="line"/>
+  <path d="M190.5 205.5 l10 -5 v10 Z" class="line head"/>
+  <text x="375.5" y="198" text-anchor="middle" class="soft small">GoodCRC</text>
+  <text x="20" y="254" class="soft small mono">53.15 ms</text>
+  <path d="M560.5 250.5 H198.5" class="line"/>
+  <path d="M190.5 250.5 l10 -5 v10 Z" class="line head"/>
+  <text x="375.5" y="243" text-anchor="middle" class="strong small">Request: object 1, 0.5 A</text>
+  <text x="20" y="284" class="soft small mono">53.4 ms</text>
+  <path d="M190.5 280.5 H552.5" class="line"/>
+  <path d="M560.5 280.5 l-10 -5 v10 Z" class="line head"/>
+  <text x="375.5" y="273" text-anchor="middle" class="soft small">GoodCRC</text>
+  <text x="20" y="329" class="soft small mono">54.45 ms</text>
+  <path d="M190.5 325.5 H552.5" class="line"/>
+  <path d="M560.5 325.5 l-10 -5 v10 Z" class="line head"/>
+  <text x="375.5" y="318" text-anchor="middle" class="strong small">Accept</text>
+  <text x="20" y="359" class="soft small mono">54.7 ms</text>
+  <path d="M560.5 355.5 H198.5" class="line"/>
+  <path d="M190.5 355.5 l10 -5 v10 Z" class="line head"/>
+  <text x="375.5" y="348" text-anchor="middle" class="soft small">GoodCRC</text>
+  <text x="20" y="404" class="soft small mono">57.75 ms</text>
+  <path d="M190.5 400.5 H552.5" class="line"/>
+  <path d="M560.5 400.5 l-10 -5 v10 Z" class="line head"/>
+  <text x="375.5" y="393" text-anchor="middle" class="strong small">PS_RDY</text>
+  <text x="20" y="434" class="soft small mono">58.0 ms</text>
+  <path d="M560.5 430.5 H198.5" class="line"/>
+  <path d="M190.5 430.5 l10 -5 v10 Z" class="line head"/>
+  <text x="375.5" y="423" text-anchor="middle" class="soft small">GoodCRC</text>
+  <rect x="90.5" y="460.5" width="570.0" height="34" rx="4" class="tint-green"/>
+  <text x="375.5" y="482" text-anchor="middle" class="strong">Contract: 5 V at 0.5 A</text>
+</svg>

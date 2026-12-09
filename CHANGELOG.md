@@ -12,6 +12,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Core: `console::pty` and `console::TextLines`; mock round trip test through the header loopback (CLI-63, CLI-20).
 - CLI: `pw uart open --format jsonl` prints one `{"dir","text"}` record per received line (CLI-20).
 - Book page The serial console: SBU, `uart open`, jsonl, `uart pty`, `sbu release`, transcripts from bench tests (CLI-20).
+- The mock phone scene is a PD sink: `pw pd status` and `pw pd log` show a negotiation (CORE-17).
+- Mock scenes can put the computer's VBUS above 5 V, so over-voltage trips show (CORE-17).
+- Book Advanced pages on USB PD: Portwright as a power source with a negotiation figure, trip limits and higher voltages (PKG-1).
+- Book Advanced pages on Python in full and the Rust library, with tested trip-finder examples in both (PKG-1).
 
 ### Changed
 

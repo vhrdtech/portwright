@@ -874,7 +874,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   cannot read plug VBUS, so vSafe0V is waited for, FW-35). `sender_response` stretches usbpd's 30 ms timers
   (SenderResponseTimer and tPSHardReset) as a logged, out-of-spec test knob for a slow sink. Host: `portwright pd source
   on|off`, `pd status` and `pd log [--follow] [-o FILE] [--restart] [--for S]` as `pd_log` JSON lines, decode and the
-  sender-response override noted on start (CLI-55); the mock models the setting and the state, no sink.
+  sender-response override noted on start (CLI-55); in the mock the phone scene is a PD sink with the Pixel's timings
+  below, other scenes have none (CORE-17).
   Tested on B153A (2 Nov 2026, a dev PC, firmware a388fa4) with the ZY12PDN's FUSB302B as the sink, no load on its
   output: Rd reads as `Low` on CC1; a hand-driven sink over rePort 027's I2C (F030 in reset) got a contract at the
   spec's timers, Request 7-9 ms after the GoodCRC of Source_Capabilities, Accept 1.3 ms and PS_RDY 2.5 ms after the
@@ -990,7 +991,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   on every run. `portwright-core/tests/mock.rs` drives each scene over the wire. `pw` reaches a scene through
   `PORTWRIGHT_MOCK` and `portwright_bench` (CLI-57); Python through `MockDevice(scene=...)`, `MockDevice.scenes()` and
   `advance(seconds)` (`portwright-py/tests/test_mock.py`). The sensor has no `pw` command yet (CLI-12); the UART log
-  and shell have no Python level yet (`portwright_core::console` reads them). Mock only, no board needed.
+  and shell have no Python level yet (`portwright_core::console` reads them). The phone is a PD sink
+  (`portwright-core/src/mock/pd_sink.rs`): with the PD source on (API-30) it attaches, requests the offer up to 3 A
+  with the timings measured on a Pixel, and draws no more than its contract; `pw pd status` and `pw pd log` show it.
+  `MockDevice::set_host_vbus` (and `Bench::set_host_vbus`) puts the computer's VBUS at another voltage, so the guard's
+  over-voltage trip and `--allow-voltage` can be shown. Mock only, no board needed.
 - 🐛 **CORE-18 First connect fetches API snapshots**: `Dongle::open` on USB uses WireWeaver's global resolver, which
   fetches snapshots missing from `~/.wire_weaver` over the network. In a fresh home the first `pw` command took 11 s
   on the mock before in-process connections moved to the embedded sets; a USB dongle still goes through the fetch.
@@ -1001,6 +1006,16 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (`Tripped(OverCurrent)` and the others), loses power and stays off until the next mode write; observers of
   `plug.vbus` get the change. `pw power on --trip 1A` on the phone scene shows a real trip for the book. Unit tests
   in `scene.rs`; mock only, no board needed.
+- 🐛 **CORE-21 Calls to the in-process mock time out under load**: a call on a `MockDevice` dongle has the client's
+  real-time request timeout, though the mock runs in the same process. When the test machine is starved (two full
+  test suites at once), `book_output_rust_trip_finder` failed with `find_trip: timed out: PowerMeter::reset_totals:
+  Timeout` after 36 s; alone it passes. Fix: give in-process connections a timeout that real time cannot reach, so
+  only the scene clock decides an outcome.
+- 🐛 **CORE-20 Mock scene clock runs on after a watch**: the scene clock ticks while a host observes the meter, and it
+  keeps ticking in real time until the host's unsubscribe arrives. A second `meter.watch()` after a first one, in
+  Python or Rust, therefore starts at a scene time that depends on host load: its readings differ from run to run
+  (`booting-board`, `power.on` then two watches). Single-watch transcripts are unaffected. Fix: stop the clock at the
+  last reading a host consumed, or tick only on the host's demand.
 - 🧪 **CORE-8 Dongle lock** (`portwright-core/src/lock.rs`): an advisory file lock per dongle serial in the system's
   temporary folder (`PORTWRIGHT_LOCK_DIR`), shared by all users of the PC, so two CI jobs don't drive the same dongle.
   A job takes it exclusively: `pw device lock -- CMD` (`portwright-cli/src/commands/device/lock.rs`) or Python
@@ -1391,8 +1406,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (`portwright-py/examples/first_steps.py`). Advanced, automation: `docs/advanced/ci_runner.md`, `pytest_fixture.md`,
   `power_cut_tests.md` and `energy_per_operation.md`, with transcripts from `portwright_bench/tests/it/book_automation.rs`
   (`portwright_bench/scripts/hil.sh`, `hil.yml` and `hotplug.sh`) and `portwright-py/tests/test_book_adv_automation.py`
-  (`portwright-py/examples/hil/`, `power_cuts.py`, `energy_per_boot.py`). The other chapters are one-line stubs.
-  Design notes are in `design/`.
+  (`portwright-py/examples/hil/`, `power_cuts.py`, `energy_per_boot.py`). Advanced, USB PD: `docs/advanced/pd_source.md`
+  and `pd_limits.md`, with transcripts from `portwright_bench/tests/it/book_advanced.rs` on the mock phone's PD sink
+  and the booting board. Advanced, libraries: `docs/advanced/python_in_full.md` (examples
+  `portwright-py/examples/trip_finder.py` and `errors.py`, outputs from `portwright-py/tests/test_book_advanced_python.py`)
+  and `rust_library.md` (example `portwright-core/examples/trip_finder.rs`, run on the mock by
+  `book_output_rust_trip_finder`). The other chapters are one-line stubs. Design notes are in `design/`.
 - ✅ **PKG-2 CI and hooks**: `just verify` in GitHub Actions, prek pre-commit / pre-push hooks.
 - 🧪 **PKG-3 Packages**: `.deb` / `.rpm` first, then Homebrew and Chocolatey; man pages, completions and the udev rule
   installed by the package (`design/packaging/`, `docs/reference/installation.md`). `just package` builds both:

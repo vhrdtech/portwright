@@ -70,7 +70,7 @@ fn book_output_exit_codes() {
 /// Runs `setup` unrecorded on a fresh bench with `scene`, then each part's lines in turn on the same bench, and
 /// checks each part's transcript against `docs/generated/<name>`, after a second bench printed the same. A page that
 /// shows one session in several blocks takes one part per block.
-fn check_session(scene: Scene, setup: &[&str], parts: &[(&str, &[&str])]) {
+pub(super) fn check_session(scene: Scene, setup: &[&str], parts: &[(&str, &[&str])]) {
     let session = || {
         let bench = Bench::new(scene);
         for line in setup {
