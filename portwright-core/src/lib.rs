@@ -16,6 +16,7 @@ pub mod meter_trace;
 pub mod mock;
 pub mod nets;
 pub mod pd;
+pub mod release;
 pub mod swd_memtest;
 pub mod udev;
 pub mod update;

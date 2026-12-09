@@ -9,21 +9,27 @@
 //! its last reading, for as long as the host takes to stop; starting from the last output instead of from where the
 //! clock stopped keeps that host timing out of the next line. Transcripts are the same on every run and PC.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use portwright_cli::exit::ExitCode;
 use portwright_cli::host::Host;
 use portwright_core::mock::MockDevice;
+pub use portwright_core::mock::release::MockReleases;
 pub use portwright_core::mock::scene::Scene;
 
 /// Scene time between the end of one command line and the start of the next: about how long a person takes to
 /// read the output and type the next command.
 pub const PAUSE_DEFAULT: Duration = Duration::from_secs(2);
 
-/// One mock dongle with a scene, and the host `pw` runs on.
+/// The latest firmware release a bench's host finds (CLI-60): one minor after the version a scene's dongle runs.
+pub const LATEST_RELEASE: [u32; 3] = [0, 25, 0];
+
+/// One mock dongle with a scene, more dongles a test adds, and the host `pw` runs on.
 pub struct Bench {
     mock: MockDevice,
+    others: Vec<MockDevice>,
     runtime: tokio::runtime::Runtime,
     host: Host,
     pause: Duration,
@@ -47,21 +53,47 @@ impl Bench {
     ///
     /// When the thread cannot get a tokio runtime.
     pub fn new(scene: Scene) -> Self {
-        // the in-process registry is per process: every bench needs its own path
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let path = format!("bench/{scene}/{}", NEXT.fetch_add(1, Ordering::Relaxed));
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .expect("a thread can build a tokio runtime");
-        let mock = MockDevice::start_scene(&path, scene);
+        let mock = MockDevice::start_scene(&bench_path(scene), scene);
         let entry = runtime.block_on(mock.bench_entry());
         Bench {
             mock,
+            others: Vec::new(),
             runtime,
-            host: Host::isolated(vec![entry]),
+            host: Host::isolated(vec![entry])
+                .with_releases(Arc::new(MockReleases::new(LATEST_RELEASE))),
             pause: PAUSE_DEFAULT,
         }
+    }
+
+    /// The same bench with firmware releases from `releases`: offline, a corrupt image.
+    #[must_use]
+    pub fn with_releases(mut self, releases: MockReleases) -> Self {
+        self.host.releases = Some(Arc::new(releases));
+        self
+    }
+
+    /// The same bench with one more dongle, serial number `serial`, with `scene` on its receptacle; `pw` lists it
+    /// after the dongles already there.
+    #[must_use]
+    pub fn with_dongle(mut self, scene: Scene, serial: &str) -> Self {
+        let mock = MockDevice::start_scene(&bench_path(scene), scene);
+        let serial = serial.to_owned();
+        let mut entry = self.runtime.block_on(async {
+            mock.with(move |s| s.serial = serial).await;
+            mock.bench_entry().await
+        });
+        // the next port of the same hub: `pw device list` tells the dongles apart
+        let port = 3 + self.others.len();
+        entry.index = 1 + self.others.len();
+        entry.path = format!("3-{port}");
+        entry.location = entry.location.replace("3-2", &entry.path);
+        self.host.devices.get_or_insert_with(Vec::new).push(entry);
+        self.others.push(mock);
+        self
     }
 
     /// The same bench with `pause` between command lines.
@@ -128,6 +160,11 @@ impl Bench {
         &self.mock
     }
 
+    /// The mocks a test added with [Bench::with_dongle], in order.
+    pub fn others(&self) -> &[MockDevice] {
+        &self.others
+    }
+
     /// The scene clock and its last output, in µs.
     fn clock(&self) -> (u64, u64) {
         self.runtime
@@ -148,4 +185,10 @@ impl Bench {
         );
         self.wait(Duration::from_micros(target_us - now_us));
     }
+}
+
+/// A path of its own in the in-process registry, which is per process.
+fn bench_path(scene: Scene) -> String {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    format!("bench/{scene}/{}", NEXT.fetch_add(1, Ordering::Relaxed))
 }

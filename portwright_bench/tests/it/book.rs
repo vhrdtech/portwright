@@ -2,7 +2,7 @@
 //! checks the file the page includes. A stale file fails; `just book-outputs` writes them all again. Every test here
 //! is named `book_output_*`, so that `just book-outputs` finds it; files go under the page's own path.
 
-use portwright_bench::{Bench, Scene};
+use portwright_bench::{Bench, LATEST_RELEASE, MockReleases, Scene};
 
 /// Checks `docs/generated/<name>` against the transcript of `lines` on a fresh bench with `scene`, after a second
 /// bench printed the same.
@@ -123,5 +123,44 @@ fn book_output_limits() {
                 &["pw power on --trip 2A", "pw power status"],
             ),
         ],
+    );
+}
+
+/// Checks `docs/generated/<name>` against the transcript of `lines` on a fresh bench from `bench`, after a second
+/// one printed the same.
+fn check_bench(name: &str, bench: impl Fn() -> Bench, lines: &[&str]) {
+    let transcript = bench().transcript(lines);
+    assert_eq!(
+        transcript,
+        bench().transcript(lines),
+        "two benches print the same"
+    );
+    book_outputs::check(name, &transcript);
+}
+
+#[test]
+fn book_output_firmware_update() {
+    check_transcript(
+        "basic/firmware_update/update.txt",
+        Scene::Phone,
+        &["pw fw version", "pw fw update", "pw fw version"],
+    );
+    check_bench(
+        "basic/firmware_update/all.txt",
+        || Bench::new(Scene::Phone).with_dongle(Scene::I2cSensor, "0047003A3133510B37363436"),
+        &["pw device list", "pw fw update --all"],
+    );
+    check_bench(
+        "basic/firmware_update/offline.txt",
+        || Bench::new(Scene::Phone).with_releases(MockReleases::new(LATEST_RELEASE).offline()),
+        &["pw fw version", "pw fw update"],
+    );
+    check_bench(
+        "basic/firmware_update/mismatch.txt",
+        || {
+            Bench::new(Scene::Phone)
+                .with_releases(MockReleases::new(LATEST_RELEASE).with_corrupt_image())
+        },
+        &["pw fw update"],
     );
 }

@@ -23,8 +23,9 @@ use ww_si::{Ampere, Coulomb, Joule, Prefix, Second, Volt};
 
 use super::MockState;
 
-/// Firmware version a scene reports: the version of `fw/portwright` (checked by a test).
-pub const FIRMWARE_VERSION: [u32; 3] = [0, 1, 1];
+/// Firmware version a scene reports: fixed, so the book's transcripts stay the same from release to release, and
+/// one minor behind the latest release the bench offers (`portwright_bench`), so `pw fw update` has work to do.
+pub const FIRMWARE_VERSION: [u32; 3] = [0, 24, 0];
 
 /// Integration step of the scene clock.
 const STEP_US: u64 = 1_000;
@@ -478,12 +479,14 @@ mod tests {
     }
 
     #[test]
-    fn firmware_version_is_the_firmware_crates() {
-        let manifest = include_str!("../../../fw/portwright/Cargo.toml");
+    fn firmware_version_is_not_newer_than_the_repository() {
         let [major, minor, patch] = FIRMWARE_VERSION;
+        let scene = semver::Version::new(major.into(), minor.into(), patch.into());
+        let repo =
+            semver::Version::parse(env!("CARGO_PKG_VERSION")).expect("cargo's version is semver");
         assert!(
-            manifest.contains(&format!("\nversion = \"{major}.{minor}.{patch}\"")),
-            "FIRMWARE_VERSION differs from fw/portwright/Cargo.toml"
+            scene <= repo,
+            "mock firmware {scene} is newer than the repository's {repo}"
         );
     }
 

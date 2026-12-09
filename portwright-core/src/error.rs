@@ -48,6 +48,10 @@ pub enum Error {
     /// The firmware's ELF wasn't found or couldn't be read, to decode what the device recorded.
     #[error("firmware ELF: {0}")]
     Elf(String),
+
+    /// The latest firmware release could not be found, fetched or trusted (CLI-60).
+    #[error("firmware release")]
+    Release(#[from] crate::release::ReleaseError),
 }
 
 /// An error the dongle answered with: its category and the typed error of the API.

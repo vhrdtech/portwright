@@ -6,9 +6,10 @@ Firmware version, and update over USB without a debug probe
 Usage: portwright fw [OPTIONS] <COMMAND>
 
 Commands:
-  version  Show the running firmware: name, version, git commit, build profile
-           and API version
-  update   Write a firmware ELF over USB and wait for it to start
+  version  Show the running firmware and the latest release's: name, version,
+           git commit, build profile, API version
+  update   Write the latest firmware release, or a firmware ELF, over USB and
+           wait for it to start
   help     Print this message or the help of the given subcommand(s)
 
 Options:
@@ -51,8 +52,11 @@ Options:
 ### `portwright fw version`
 
 ```text
-Show the running firmware: name, version, git commit, build profile and API
-version
+Show the running firmware and the latest release's: name, version, git commit,
+build profile, API version
+
+The latest release is asked from GitHub. Without network the line says it could
+not check, and the exit code stays 0.
 
 Usage: portwright fw version [OPTIONS]
 
@@ -96,7 +100,12 @@ Options:
 ### `portwright fw update`
 
 ```text
-Write a firmware ELF over USB and wait for it to start
+Write the latest firmware release, or a firmware ELF, over USB and wait for it
+to start
+
+Without ELF, takes the latest release from GitHub, downloads its image and
+SHA-256 and compares them before anything is written: a mismatch writes nothing.
+A dongle that already runs the latest release is left alone unless --force.
 
 Reboots the dongle into the STM32 ROM bootloader, erases, writes and verifies
 the image, starts it and prints the old and the new version. Takes about 45
@@ -107,10 +116,13 @@ Usage: portwright fw update [OPTIONS] [ELF]
 
 Arguments:
   [ELF]
-          Firmware ELF, `-` for stdin [default:
-          fw/portwright/target/thumbv6m-none-eabi/release/portwright]
+          Firmware ELF, `-` for stdin [default: the latest release]
 
 Options:
+      --all
+          Update every connected dongle, one after another, a result line each;
+          --device is not used
+
   -d, --device <SELECTOR>
           Select the target dongle (serial number, index or USB path)
 
@@ -126,6 +138,9 @@ Options:
 
           [env: PORTWRIGHT_OUTPUT=]
           [default: text]
+
+      --force
+          Write the latest release also to a dongle that already runs it
 
       --color <WHEN>
           When to colourise output
@@ -145,5 +160,12 @@ Options:
 
   -h, --help
           Print help (see a summary with '-h')
+
+Examples:
+  pw fw update                 the latest release on the selected dongle
+  pw fw update --all           the latest release on every connected dongle, one
+  after another
+  pw fw update portwright.elf  an ELF built here
+  (fw/portwright/target/thumbv6m-none-eabi/release/portwright)
 ```
 

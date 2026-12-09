@@ -1019,7 +1019,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   once something reads them; the three-state merge of the design doc is not done (a layer cannot set a key back to None).
 - ✅ **CLI-10 `fw version` / `fw update`** (`portwright-cli/src/commands/fw.rs`, `portwright-core/src/update.rs`): `fw version`
   prints name, version, git commit (`-dirty`), profile and the API version (`--format json` too). `fw update [ELF|-]`
-  (default `fw/portwright/target/thumbv6m-none-eabi/release/portwright`) reads the old version, `device.boot.reboot(Updater)`
+  (no ELF: the latest release, CLI-60) reads the old version, `device.boot.reboot(Updater)`
   (API-58), follows the dongle by its USB serial into the ROM bootloader with wire_weaver_client
   `follow::stm32_dfu_update_with`, erases, writes and verifies, waits for the firmware, reconnects by serial and prints
   old -> new; progress bar on stderr, json report. Logic in `portwright_core::update` (typed `FirmwareImage`,
@@ -1251,6 +1251,23 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **CLI-58 `pw power watch --count N`**: stops after N readings (or samples with `--samples`). Each line is
   stamped with the device's time since the first reading (FW-75), the host clock only for a firmware that sends
   none. Bench tests on the mock; not yet run on a board.
+- 🧪 **CLI-60 `fw update` from the latest release** (`portwright-core/src/release.rs`,
+  `portwright-cli/src/commands/fw.rs`): `fw update` without ELF asks GitHub for the latest release of
+  `vhrdtech/portwright`, downloads `portwright-fw-X.Y.Z.elf` and its `.sha256` (PKG-14), and writes nothing unless
+  the SHA-256 matches. A dongle already on that release is skipped (`--force` writes it anyway). `--all` updates
+  every listed dongle in turn, one line each (json: an array), keeps going after a failure and exits with the first
+  failure's code. `fw version` adds a `latest` line (json `latest`, or `null` and `latest_error`); offline it says
+  it could not check and exits 0. Every ELF, also a local one, must lie inside the 512 KiB flash. Trust: TLS to
+  GitHub (rustls, webpki roots, HTTPS only, redirects included) and a repository pinned in the code, plus the
+  checksum, which catches a corrupt or truncated download but not a forged release; signatures are CLI-61. The
+  firmware reports the repository's version (`fw/portwright/build.rs`), so it compares with the release tag. Mock:
+  the in-process dongle updates through a simulated ROM (`portwright_core::mock::rom`), `MockReleases` serves
+  releases, offline and a corrupt image; bench tests and book transcripts. Hardware check list, not done yet:
+  `pw fw update` on B153A from a published release; `pw fw update --all` with two dongles; `pw fw version` with
+  the network off; a release whose `.sha256` was edited is refused with nothing written.
+- 📋 **CLI-61 Signed firmware releases**: the release workflow signs the image (minisign or Sigstore); `fw update`
+  checks the signature against a key built into the CLI before writing, so a compromised GitHub account or release
+  cannot ship firmware. Until then the trust is the CLI-60 one.
 
 ## GUI (`GUI`)
 

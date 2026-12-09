@@ -33,11 +33,14 @@
 //! - the rest of `uart[]`, `i2c[]`, `gpio[]`, `adc` and the streams answer `Unimplemented`, as the firmware does until their
 //!   pieces land; the arrays have their shape (`uart[0..2]`, `gpio[0..2].pin[0..4]`).
 
+pub mod release;
+pub(crate) mod rom;
 pub mod scene;
 mod server;
 
-use std::sync::Arc;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use portwright_api::*;
 use tokio::sync::{mpsc, oneshot};
@@ -598,6 +601,49 @@ fn check_window(window: Second) -> core::result::Result<(), CommonError<'static>
 
 type Job = Box<dyn FnOnce(&mut MockServer) + Send>;
 
+/// The running mocks by path, as USB lists the dongles on a bus: a firmware update of an in-process dongle finds
+/// its mock here to put the simulated ROM bootloader in its place (CLI-60). Owned by this module: [MockDevice]
+/// registers itself at start; a dropped mock's entry no longer upgrades.
+static RUNNING: LazyLock<Mutex<HashMap<String, mpsc::WeakUnboundedSender<Job>>>> =
+    LazyLock::new(Mutex::default);
+
+/// The mock running under `path`, `None` when none does.
+pub(crate) fn running(path: &str) -> Option<MockHandle> {
+    let running = RUNNING.lock().expect("no code panics holding RUNNING");
+    running.get(path)?.upgrade().map(MockHandle)
+}
+
+/// A running mock reached by its path, for what the host side of the library simulates around it.
+pub(crate) struct MockHandle(mpsc::UnboundedSender<Job>);
+
+impl MockHandle {
+    /// Runs `f` on the mock's state, as [MockDevice::with].
+    pub(crate) async fn with<R: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut MockState) -> R + Send + 'static,
+    ) -> R {
+        run_job(&self.0, f).await
+    }
+}
+
+async fn run_job<R: Send + 'static>(
+    jobs: &mpsc::UnboundedSender<Job>,
+    f: impl FnOnce(&mut MockState) -> R + Send + 'static,
+) -> R {
+    let (done, result) = oneshot::channel();
+    let job: Job = Box::new(move |server| {
+        let r = f(&mut server.state);
+        server.state.scene_refresh();
+        server.mark_all_changed();
+        _ = done.send(r);
+    });
+    jobs.send(job)
+        .expect("the mock's thread runs while MockDevice lives");
+    result
+        .await
+        .expect("the mock's thread runs while MockDevice lives")
+}
+
 /// A running mock dongle, stopped when dropped. Each needs its own `path` (one per test).
 pub struct MockDevice {
     path: String,
@@ -700,6 +746,10 @@ impl MockDevice {
                 }
             });
         });
+        RUNNING
+            .lock()
+            .expect("no code panics holding RUNNING")
+            .insert(path.to_owned(), jobs.downgrade());
         MockDevice {
             path: path.to_string(),
             jobs,
@@ -744,19 +794,7 @@ impl MockDevice {
         &self,
         f: impl FnOnce(&mut MockState) -> R + Send + 'static,
     ) -> R {
-        let (done, result) = oneshot::channel();
-        let job: Job = Box::new(move |server| {
-            let r = f(&mut server.state);
-            server.state.scene_refresh();
-            server.mark_all_changed();
-            _ = done.send(r);
-        });
-        self.jobs
-            .send(job)
-            .expect("the mock's thread runs while MockDevice lives");
-        result
-            .await
-            .expect("the mock's thread runs while MockDevice lives")
+        run_job(&self.jobs, f).await
     }
 
     /// A copy of the state.
