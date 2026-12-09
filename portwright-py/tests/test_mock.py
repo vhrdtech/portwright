@@ -140,6 +140,17 @@ def test_usb(pw, mock):
     assert not mock.data_connected
 
 
+def test_usb_cycle(pw, mock):
+    pw.usb.disconnect()
+    assert pw.usb.cycle(off=0.2) is None
+    assert mock.data_connected
+    # nothing on the plain mock's plug enumerates
+    with pytest.raises(portwright.Timeout):
+        pw.usb.cycle(off=0.2, wait_for="1209:0001", timeout=1.0)
+    with pytest.raises(ValueError):
+        pw.usb.cycle(wait_for="12090001")
+
+
 def test_header(pw, mock):
     assert not pw.header.relay
     pw.header.relay = True
@@ -254,6 +265,17 @@ def test_booting_board_draws_its_inrush():
         totals = pw.meter.totals()
         assert totals.peak_current > 0.3
         assert 0.0 < pw.meter.read().current < 0.1
+
+
+def test_booting_board_comes_back_after_a_usb_cycle():
+    mock = MockDevice(scene="booting-board")
+    with mock.open() as pw:
+        pw.power.on()
+        mock.advance(2.0)
+        data = pw.usb.cycle(off=1.0, wait_for="1209:0001")
+        assert 0.31 <= data <= 0.40
+        power = pw.usb.cycle(off=1.0, with_power=True, wait_for="1209:0001")
+        assert power > data
 
 
 def test_scenes_repeat():

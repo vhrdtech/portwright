@@ -147,6 +147,13 @@ class Usb:
     connected: bool
     def connect(self) -> bool: ...
     def disconnect(self) -> bool: ...
+    def cycle(
+        self,
+        off: float = 0.5,
+        with_power: bool = False,
+        wait_for: str | None = None,
+        timeout: float = 5.0,
+    ) -> float | None: ...
 
 class Header:
     relay: bool
