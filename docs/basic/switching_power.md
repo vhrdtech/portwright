@@ -58,6 +58,9 @@ exact even when the computer is busy. The command returns when VBUS is back on:
 --8<-- "docs/generated/basic/switching_power/cycle.txt"
 ```
 
+The reading right after the cycle catches the board as it starts: for its first few milliseconds, it draws a large
+current to charge its capacitors.
+
 After the cycle, VBUS returns to the mode it had before, with the same limits. Two options change the cycle:
 
 - `--off` sets the off time, from 0 s to 60 s; without it, the power stays off for 500 ms. An off time of 1 s or more
