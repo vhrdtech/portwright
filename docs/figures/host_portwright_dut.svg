@@ -1,0 +1,33 @@
+<svg class="vz-svg" viewBox="0 0 680 230" width="680" height="230" role="img" aria-label="Your computer connects with a USB-C cable to Portwright's receptacle; Portwright's plug goes into the device under test; the header connects wires on your bench." xmlns="http://www.w3.org/2000/svg">
+  <title>Where Portwright sits</title>
+  <desc>Your computer connects with a USB-C cable to Portwright's receptacle. Portwright's plug goes straight into the device under test, and switches and measures its power, its USB data and its sideband pins. The header below Portwright connects wires on your bench.</desc>
+  <!-- the computer -->
+  <rect x="20.5" y="50" width="150" height="70" rx="4" class="tint-blue"/>
+  <text x="95.5" y="80" text-anchor="middle" class="strong">your computer</text>
+  <text x="95.5" y="99" text-anchor="middle" class="soft small">runs pw</text>
+  <!-- the cable -->
+  <path d="M170.5 85 H240" class="line"/>
+  <text x="205.5" y="76" text-anchor="middle" class="soft small">USB-C cable</text>
+  <!-- Portwright, with its receptacle on the left and its plug on the right -->
+  <rect x="240.5" y="40" width="210" height="90" rx="4" class="tint-accent"/>
+  <rect x="240.5" y="75" width="10" height="20" rx="2" class="ink"/>
+  <text x="345.5" y="66" text-anchor="middle" class="strong">Portwright</text>
+  <text x="345.5" y="88" text-anchor="middle" class="small">USB hub, VBUS switch,</text>
+  <text x="345.5" y="104" text-anchor="middle" class="small">meter, debug probe</text>
+  <rect x="450.5" y="77" width="30" height="16" rx="3" class="ink"/>
+  <!-- the device under test -->
+  <rect x="480.5" y="50" width="180" height="70" rx="4" class="tint-green"/>
+  <text x="570.5" y="80" text-anchor="middle" class="strong">device under test</text>
+  <text x="570.5" y="99" text-anchor="middle" class="soft small">phone, board, your product</text>
+  <!-- what passes through the plug -->
+  <text x="570.5" y="142" text-anchor="middle" class="soft small">VBUS, USB data, SBU</text>
+  <text x="570.5" y="157" text-anchor="middle" class="soft small">through the plug</text>
+  <!-- the header -->
+  <path d="M345.5 130 V170" class="line dash"/>
+  <rect x="270.5" y="170" width="150" height="46" rx="4" class="hollow"/>
+  <text x="345.5" y="190" text-anchor="middle" class="strong">header</text>
+  <text x="345.5" y="207" text-anchor="middle" class="soft small">wires on your bench</text>
+  <!-- labels of the two connectors -->
+  <text x="236" y="148" text-anchor="end" class="soft small">receptacle</text>
+  <text x="458" y="148" class="soft small">plug</text>
+</svg>

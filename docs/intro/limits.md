@@ -1,7 +1,124 @@
 ---
 level: basic
+icon: lucide/shield-alert
 ---
 
 # Limits and safety
 
-This page will explain the voltage and current limits, what can feed power backward, and what the power guard does.
+Portwright sits in the power path between your computer and the [[device under test]]. Whatever voltage the
+computer puts on VBUS reaches the device when the switch is on, and whatever current the device draws flows through
+Portwright. This page lists what Portwright can take, which way power can flow, and what the [[power guard]] does
+when a device goes over a limit. Read it before you connect a device that draws more than a phone or has its own
+supply. The same goes for a charger that offers more than 5 V.
+
+## What Portwright does at power-up
+
+Every switch that can harm a device starts off. At power-up, after a reset, and while a debugger halts the
+microcontroller, Portwright is in this state:
+
+| Part | State |
+|---|---|
+| VBUS on the plug | Off |
+| VBUS_SW on the header | Off |
+| Relay on the header | Open |
+| USB hub | Runs, so the computer still sees the hub |
+| USB data to the device | Connected |
+
+Pull resistors on the board hold the switches in this state, so it does not depend on the firmware. After a crash
+or a firmware update, the device stays without power until you turn the power on again. The one exception is a
+setting that you make yourself: `plug_vbus_at_boot` turns the plug's VBUS on at power-up, through the same guard.
+
+## Voltage limits
+
+A plain USB port supplies 5 V. A PD charger can raise VBUS to 9 V, 15 V, or 20 V after it
+negotiates with a device. Portwright runs from 4.5 V to 20 V on the receptacle, so it works on either kind of
+supply. A 5 V device on the plug, however, must not see 20 V.
+
+For this reason, `pw power on` only turns the plug's VBUS on while the computer's VBUS stays at or below 5.5 V. When
+the computer's VBUS rises above that limit, the [[power guard]] cuts the device's power. You raise the limit on purpose
+with `--allow-voltage`, for a device that takes a higher voltage:
+
+```sh
+pw power on --allow-voltage 20V
+```
+
+Above 20 V, the board's own protection takes over. A suppressor diode on each VBUS line absorbs short spikes from
+plugging in. The VBUS switch opens by itself when VBUS rises above 24 V. Do not apply more than 22 V to either
+connector.
+
+## Current limits
+
+The VBUS switch carries up to 5 A in either direction. The meter measures from −6.6 A to +6.6 A, positive when the
+current flows toward the device. The two directions are protected differently:
+
+| Direction | Protection |
+|---|---|
+| Computer to device | The switch limits the current to about 6.2 A by itself and turns off. The power guard can cut earlier. |
+| Device to computer | Only the power guard. The switch has no limit of its own in this direction. |
+
+The [[power guard]] checks the voltage and the current about every 15 ms. This is fast enough for a device that draws
+too much or a charger that changes its voltage, but it is not a fuse. A short circuit from the computer side reaches
+the switch's own limit first.
+
+<figure class="vz-figure" markdown="0">
+--8<-- "docs/figures/vbus_path.svg"
+<figcaption>The suppressors and the switch protect the device by themselves, with no software involved. The power
+guard adds the limits that you set, and it is the only current limit toward the computer.</figcaption>
+</figure>
+
+## The power guard
+
+The [[power guard]] is the part of the firmware that checks each new measurement against the limits of the mode. It
+cuts VBUS when one of them is exceeded. The plug's VBUS has three modes:
+
+| Mode | What it does | Command |
+|---|---|---|
+| Off | VBUS is off. | `pw power off` |
+| On | VBUS is on while the computer's VBUS stays at or below a voltage limit, 5.5 V by default. | `pw power on` |
+| Auto | VBUS is on until the voltage, the current in either direction, or the power exceeds its limit. | `pw power on --trip 2A` |
+
+The phone from [your first hour](first_hour.md) charges at about 1.4 A. With a trip current of 1 A, the power guard cuts
+its power within one measurement, and the status shows why:
+
+```console
+--8<-- "docs/generated/intro/limits/trip.txt"
+```
+
+A cut is latched: VBUS stays off until you set a mode again, even when the current is back under the limit. The red
+LED blinks while VBUS is cut. Setting a mode again re-arms the power guard, here with a limit the phone stays under:
+
+```console
+--8<-- "docs/generated/intro/limits/rearm.txt"
+```
+
+The latch is on purpose. A device that draws too much often does so because of a fault, and turning it on again by
+itself could make that fault worse.
+
+## Power that flows backward
+
+Power does not only flow from the computer to the device. A power bank, a phone that charges other phones, or a
+board with its own supply can drive VBUS from the device side. This is called [[back-feeding]]. Portwright
+handles it in three ways:
+
+- **Portwright itself** runs from whichever side has VBUS. A self-powered device on the plug keeps Portwright running,
+  even without a computer on the receptacle.
+- **With the switch on**, a device that drives VBUS can feed current into the computer. The meter shows this current
+  as negative. Only an Auto mode limits it, because the switch has no limit of its own in this direction.
+- **With the switch off**, nothing flows from the device to the computer on VBUS.
+
+The signal pins also tolerate a powered device while Portwright has no power. The plug's SBU pins and the header's
+lines H0 to H3 are high impedance then. A device can keep driving them, and no current flows into Portwright.
+
+## Limits of the header
+
+The header connects to your bench with bare wires, so its pins have limits of their own:
+
+| Pin | Limit |
+|---|---|
+| H0 to H3 | ±20 V from outside without a time limit, powered or not. H1 to H3 work at a level from 1.2 V to 3.3 V that you set; H0 works at 3.3 V only. |
+| 3.3 V out | Up to 300 mA. Never connect a supply to this pin: it is the board's own 3.3 V rail. |
+| VBUS_SW | The computer's own VBUS, up to 20 V after a PD negotiation. Turning it on prints the present voltage, and more than 5.5 V needs `--allow-voltage`. |
+| RL1, RL2 | An isolated contact for up to 60 V and 550 mA. |
+
+The [pinout](../reference/pinout.md) lists the other electrical limits, and the
+[datasheet](../assets/portwright_datasheet.pdf) has the full tables.

@@ -105,7 +105,6 @@ nav = [
             { "Features and roadmap" = "https://github.com/vhrdtech/portwright/blob/main/FEATURES.md" },
             { "Changelog" = "https://github.com/vhrdtech/portwright/blob/main/CHANGELOG.md" },
             { "Earlier pages" = [
-                    "about/index.md",
                     "user/installation.md",
                     "user/usage.md",
                     "user/power.md",

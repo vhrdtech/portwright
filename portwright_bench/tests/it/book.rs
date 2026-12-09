@@ -28,3 +28,76 @@ fn book_output_measuring_current() {
         ],
     );
 }
+
+/// Runs `setup` unrecorded on a fresh bench with `scene`, then each part's lines in turn on the same bench, and
+/// checks each part's transcript against `docs/generated/<name>`, after a second bench printed the same. A page that
+/// shows one session in several blocks takes one part per block.
+fn check_session(scene: Scene, setup: &[&str], parts: &[(&str, &[&str])]) {
+    let session = || {
+        let bench = Bench::new(scene);
+        for line in setup {
+            bench.run(line);
+        }
+        parts
+            .iter()
+            .map(|(_, lines)| bench.transcript(lines))
+            .collect::<Vec<_>>()
+    };
+    let transcripts = session();
+    assert_eq!(
+        transcripts,
+        session(),
+        "two benches with {scene} print the same"
+    );
+    for ((name, _), transcript) in parts.iter().zip(&transcripts) {
+        book_outputs::check(name, transcript);
+    }
+}
+
+#[test]
+fn book_output_index() {
+    check_transcript("index/status.txt", Scene::Phone, &["pw power status"]);
+}
+
+/// The first hour: a phone on the plug with its power off, as after plugging both in.
+#[test]
+fn book_output_first_hour() {
+    check_session(
+        Scene::Phone,
+        &["pw power off", "pw power totals --reset"],
+        &[
+            ("intro/first_hour/find.txt", &["pw device list", "pw info"]),
+            (
+                "intro/first_hour/power_on.txt",
+                &["pw power status", "pw power on", "pw power meter"],
+            ),
+            (
+                "intro/first_hour/watch.txt",
+                &[
+                    "pw power watch --interval 500ms --count 6",
+                    "pw power totals",
+                ],
+            ),
+            ("intro/first_hour/off.txt", &["pw power off"]),
+        ],
+    );
+}
+
+/// The limits page: the phone charging at about 1.4 A, a trip current under it, then one over it.
+#[test]
+fn book_output_limits() {
+    check_session(
+        Scene::Phone,
+        &[],
+        &[
+            (
+                "intro/limits/trip.txt",
+                &["pw power on --trip 1A", "pw power status"],
+            ),
+            (
+                "intro/limits/rearm.txt",
+                &["pw power on --trip 2A", "pw power status"],
+            ),
+        ],
+    );
+}

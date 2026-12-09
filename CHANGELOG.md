@@ -10,6 +10,11 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - Book transcripts come from tests against mock scenes; `just book-outputs` rewrites them, a stale one fails `just test` (PKG-11).
 - Mock scenes trip plug VBUS like the firmware when the device goes over an `Auto` limit (CORE-19).
+- Book Introduction: first page, board tour, first hour with a phone, limits and safety, how to read the book (PKG-1).
+
+### Removed
+
+- The book's About page; its license section moved to the first page (PKG-1).
 
 ## [0.24.0] - 2026-12-09
 

@@ -2,3 +2,26 @@
 # `[[term]]` in a page links the term to its entry on glossary.md and shows `short` on hover; `forms` are the other
 # words the term takes in prose; `long` is an abbreviation's long form; `chapter` is the page that explains the term,
 # e.g. "../basic/serial_console/". The chapter that introduces a term adds its entry.
+
+[[term]]
+name = "back-feeding"
+forms = ["back-feed", "back-feeds"]
+short = "Power that flows from the device under test toward the computer, from a device that puts its own voltage on VBUS."
+chapter = "../intro/limits/"
+
+[[term]]
+name = "device under test"
+forms = ["devices under test"]
+short = "The device on Portwright's plug, whose power, USB data, and sideband pins Portwright controls."
+chapter = "../intro/tour/"
+
+[[term]]
+name = "power guard"
+short = "The part of Portwright's firmware that compares each measurement with the limits of the plug's VBUS mode and cuts VBUS when one is exceeded."
+chapter = "../intro/limits/"
+
+[[term]]
+name = "reading level"
+forms = ["reading levels"]
+short = "How much a page of this book assumes: Basic, Advanced, or Nomicon, shown as a badge above its title."
+chapter = "../intro/levels/"

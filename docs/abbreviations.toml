@@ -1,6 +1,7 @@
 # The book's abbreviations, one long form per key, read by vhrd_zensical.abbreviations: every use of a key in a page's
 # prose shows its long form on hover. Abbreviations every reader knows (USB, API, CPU, JSON) are not listed.
 ADC = "analog-to-digital converter"
+CC = "configuration channel, the USB Type-C line that sets up power and roles"
 DUT = "device under test"
 FDCAN = "CAN with flexible data rate, a fieldbus"
 GPIO = "general-purpose input/output"

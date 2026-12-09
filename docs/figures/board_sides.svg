@@ -1,0 +1,58 @@
+<svg class="vz-svg" viewBox="0 0 680 380" width="680" height="380" role="img" aria-label="The top of the board: the USB-C plug at the left end, the USB-C receptacle at the right end, the 12-pin header along the top edge, the button, the slide switch and the LEDs at the top of the plug end, and the PD extension socket at the bottom of the plug end." xmlns="http://www.w3.org/2000/svg">
+  <title>The sides of the board</title>
+  <desc>The top of the board, drawn to scale. The USB-C plug sticks out of the left end and goes to the device under test; two mounting tabs sit beside it. The USB-C receptacle sits at the right end and takes the cable from your computer. The 12-pin header runs along the top edge, from the middle of the board to the receptacle end. The slide switch, the red and green LEDs and the button sit at the top of the plug end, and the 2×3 PD extension socket at the bottom of the plug end.</desc>
+  <!-- the board, 54.1 x 37.3 mm at about 6.3 px per mm -->
+  <rect x="200.5" y="100" width="340" height="234" rx="8" class="faint"/>
+  <rect x="200.5" y="100" width="340" height="234" rx="8" class="thin"/>
+  <!-- mounting tabs at the plug end -->
+  <rect x="184.5" y="112" width="16" height="40" rx="3" class="faint"/>
+  <rect x="184.5" y="112" width="16" height="40" rx="3" class="thin"/>
+  <rect x="184.5" y="282" width="16" height="40" rx="3" class="faint"/>
+  <rect x="184.5" y="282" width="16" height="40" rx="3" class="thin"/>
+  <!-- the plug, sticking out of the left end -->
+  <rect x="140.5" y="196" width="64" height="42" rx="8" class="hollow"/>
+  <text x="130" y="212" text-anchor="end" class="strong">USB-C plug</text>
+  <text x="130" y="229" text-anchor="end" class="soft small">to the device</text>
+  <!-- the receptacle at the right end -->
+  <rect x="510.5" y="188" width="38" height="58" rx="8" class="hollow"/>
+  <text x="560" y="212" class="strong">USB-C receptacle</text>
+  <text x="560" y="229" class="soft small">to your computer</text>
+  <!-- the header along the top edge -->
+  <rect x="340.5" y="108" width="194" height="18" rx="2" class="hollow"/>
+  <circle cx="349" cy="117" r="3" class="ink"/>
+  <circle cx="365" cy="117" r="3" class="ink"/>
+  <circle cx="381" cy="117" r="3" class="ink"/>
+  <circle cx="397" cy="117" r="3" class="ink"/>
+  <circle cx="413" cy="117" r="3" class="ink"/>
+  <circle cx="429" cy="117" r="3" class="ink"/>
+  <circle cx="445" cy="117" r="3" class="ink"/>
+  <circle cx="461" cy="117" r="3" class="ink"/>
+  <circle cx="477" cy="117" r="3" class="ink"/>
+  <circle cx="493" cy="117" r="3" class="ink"/>
+  <circle cx="509" cy="117" r="3" class="ink"/>
+  <circle cx="525" cy="117" r="3" class="ink"/>
+  <path d="M437.5 82 V106" class="thin"/>
+  <text x="437.5" y="56" text-anchor="middle" class="strong">12-pin header</text>
+  <text x="437.5" y="73" text-anchor="middle" class="soft small">to wires on your bench</text>
+  <!-- slide switch, LEDs and button at the top of the plug end -->
+  <rect x="222.5" y="110" width="12" height="26" rx="2" class="hollow"/>
+  <circle cx="249" cy="114" r="3.5" class="accent"/>
+  <circle cx="249" cy="128" r="3.5" class="green"/>
+  <circle cx="273" cy="121" r="7" class="hollow"/>
+  <path d="M250.5 82 V106" class="thin"/>
+  <text x="250.5" y="56" text-anchor="middle" class="strong">switch, LEDs, button</text>
+  <text x="250.5" y="73" text-anchor="middle" class="soft small">red: plug VBUS on</text>
+  <!-- the PD extension socket at the bottom of the plug end -->
+  <rect x="236.5" y="286" width="44" height="30" rx="2" class="hollow"/>
+  <circle cx="246" cy="294" r="2.5" class="ink"/>
+  <circle cx="258" cy="294" r="2.5" class="ink"/>
+  <circle cx="270" cy="294" r="2.5" class="ink"/>
+  <circle cx="246" cy="308" r="2.5" class="ink"/>
+  <circle cx="258" cy="308" r="2.5" class="ink"/>
+  <circle cx="270" cy="308" r="2.5" class="ink"/>
+  <path d="M258.5 318 V348" class="thin"/>
+  <text x="258.5" y="364" text-anchor="middle" class="soft small">PD extension socket</text>
+  <!-- what the middle of the board holds -->
+  <text x="390.5" y="212" text-anchor="middle" class="soft small">hub, switches, meter,</text>
+  <text x="390.5" y="229" text-anchor="middle" class="soft small">microcontroller</text>
+</svg>

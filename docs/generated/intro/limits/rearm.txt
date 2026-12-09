@@ -1,0 +1,10 @@
+$ pw power on --trip 2A
+plug vbus: on
+$ pw power status
+plug    vbus   on
+        mode   auto, max 5.50 V / 2.000 A / 11.00 W
+        data   connected
+header  vbus   off
+        mode   off
+        relay  open
+meter   4.991 V   1034.1 mA   5161.1 mW

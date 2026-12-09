@@ -1,0 +1,32 @@
+<svg class="vz-svg" viewBox="0 0 680 210" width="680" height="210" role="img" aria-label="Inside Portwright, the phone's VBUS runs through a switch and a meter; the USB data runs straight through. The switch is open until pw power on closes it." xmlns="http://www.w3.org/2000/svg">
+  <title>The first-hour setup</title>
+  <desc>Your computer connects to Portwright, and Portwright's plug goes into the phone. Inside Portwright, VBUS runs through a switch and then a meter on its way to the phone. The switch is open at power-up, and pw power on closes it; pw power meter reads the meter. The USB data runs straight through to the phone.</desc>
+  <!-- the computer -->
+  <rect x="20.5" y="60" width="120" height="70" rx="4" class="tint-blue"/>
+  <text x="80.5" y="99" text-anchor="middle" class="strong">your computer</text>
+  <!-- Portwright -->
+  <rect x="190.5" y="30" width="340" height="140" rx="4" class="faint"/>
+  <text x="360.5" y="52" text-anchor="middle" class="strong">Portwright</text>
+  <!-- the phone -->
+  <rect x="580.5" y="60" width="80" height="70" rx="4" class="tint-green"/>
+  <text x="620.5" y="99" text-anchor="middle" class="strong">phone</text>
+  <!-- VBUS: computer, switch, meter, phone -->
+  <path d="M140.5 85 H270" class="line"/>
+  <circle cx="272" cy="85" r="3" class="ink"/>
+  <path d="M272 85 L306 68" class="accent-line"/>
+  <circle cx="310" cy="85" r="3" class="ink"/>
+  <path d="M310 85 H396" class="line"/>
+  <circle cx="412" cy="85" r="16" class="hollow"/>
+  <text x="412" y="90" text-anchor="middle" class="strong">A</text>
+  <path d="M428 85 H580" class="line"/>
+  <text x="160.5" y="78" class="soft small">VBUS</text>
+  <text x="290.5" y="112" text-anchor="middle" class="small">switch</text>
+  <text x="290.5" y="127" text-anchor="middle" class="soft small mono">pw power on</text>
+  <text x="412.5" y="120" text-anchor="middle" class="small">meter</text>
+  <text x="412.5" y="135" text-anchor="middle" class="soft small mono">pw power meter</text>
+  <!-- USB data straight through -->
+  <path d="M140.5 150 H580" class="thin dash"/>
+  <path d="M580.5 150 V130" class="thin dash"/>
+  <path d="M140.5 150 V130" class="thin dash"/>
+  <text x="360.5" y="164" text-anchor="middle" class="soft small">USB data, straight through</text>
+</svg>
