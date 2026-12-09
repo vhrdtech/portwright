@@ -1109,9 +1109,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (`led::tests`). On B153A check: the three modes visibly change the LEDs and read back; brightness steps are visible
   and `lowest` is dim; `identify 3` blinks both LEDs for 3 s and returns to the mode; a second `identify` during one
   exits 4 (`Busy`); on a firmware without `leds.brightness` / `leds.identify` exit 4 with the plain message. ^revB
-- 🚧 **CLI-22 `adc`, `input`, `hub`**: `adc read`, `input status / watch`, `hub status / recover` (API-12, API-13,
-  API-17). 🧪 `hub status` and `hub recover` (`portwright-cli/src/commands/hub.rs`, insta snapshots against the mock,
-  book transcript `docs/basic/hub.md`); `adc` and `input` are not done.
+- 🧪 **CLI-22 `adc`, `input`, `hub`**: `adc read`, `input status / watch`, `hub status / recover` (API-12, API-13,
+  API-17). Done: `pw adc read [CHANNEL...]` (name or index; bare = all but `sbu1` / `sbu2`) and `pw adc list`
+  (`portwright-cli/src/commands/adc.rs`, `portwright_core::adc`), the mock serves every channel in every scene
+  (`mock/server.rs`), book transcript `docs/generated/basic/gpio_adc/adc.txt`. On B153A check: `vbus_in` and
+  `current` match a bench meter, `vdda` is about 3.3 V, `temperature` is near room temperature, `io7`/`io9`/`io10`
+  follow a wire to 3.3 V (the first read takes a few ms longer), `sbu1` exits 4 busy. `pw hub status` / `recover` (`portwright-cli/src/commands/hub.rs`, insta snapshots against the mock, book transcript `docs/generated/basic/hub/status.txt`, check list under API-17). Still to do: `input`.
 - 🧪 **CLI-23 `debug`**: pins by net name or port pin, boot-state diff, hub registers, UCPD, register reads (API-18).
   ^revB Done: `pw debug pin get|set|af PIN`, `pins [--boot] [--diff]`, `hub read|write`, `ucpd [1|2] [--role]`,
   `reg ADDR [N]` (`portwright-cli/src/commands/debug.rs`, net-name completion), decode and reset diff in

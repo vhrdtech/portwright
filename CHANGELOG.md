@@ -10,6 +10,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - `pw hub status` shows the hub's phase, recoveries since boot and last cause; `pw hub recover` resets it (CLI-22, API-17).
 - Firmware: `hub.state` and `hub.recover` served, `portwright_api` unchanged at 0.8.1, old CLIs work; release text 247,608 to 248,240 B, RAM 61,044 to 61,104 B; not run on a board (API-17).
+- `pw adc read [CHANNEL...]` and `pw adc list`: named analog channels with unit and raw code; the mock serves them in every scene; not run on a board (CLI-22).
 - Book transcripts come from tests against mock scenes; `just book-outputs` rewrites them, a stale one fails `just test` (PKG-11).
 - Mock scenes trip plug VBUS like the firmware when the device goes over an `Auto` limit (CORE-19).
 - Book Introduction: first page, board tour, first hour with a phone, limits and safety, how to read the book (PKG-1).
