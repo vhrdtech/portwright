@@ -19,7 +19,7 @@ Commands:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -63,7 +63,7 @@ Usage: portwright device list [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -107,7 +107,7 @@ Usage: portwright device info [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -155,11 +155,11 @@ Usage: portwright device select [OPTIONS] <SELECTOR>
 
 Arguments:
   <SELECTOR>
-          Device selector (serial number, index or USB path)
+          Device selector (serial number, index, USB path or label)
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -207,7 +207,7 @@ Arguments:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -254,7 +254,7 @@ Usage: portwright device log [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -308,7 +308,7 @@ Usage: portwright device counters [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -368,7 +368,7 @@ Usage: portwright device reset-cause [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 

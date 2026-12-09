@@ -104,7 +104,7 @@ fn asks_for_help(args: impl Iterator<Item = OsString>) -> bool {
 /// Settings accepted at every level of the command tree.
 #[derive(Debug, Args)]
 pub struct GlobalSettings {
-    /// Select the target dongle (serial number, index or USB path)
+    /// Select the target dongle (serial number, index, USB path or label)
     #[arg(
         short,
         long,

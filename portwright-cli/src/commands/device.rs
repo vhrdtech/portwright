@@ -37,7 +37,7 @@ pub enum Device {
     /// Resolves SELECTOR against the connected dongles and writes its serial number to the `device` key of
     /// `./portwright.toml`, so later commands in this directory (and below it) pick it without `--device`.
     Select {
-        /// Device selector (serial number, index or USB path)
+        /// Device selector (serial number, index, USB path or label)
         #[arg(add = ArgValueCandidates::new(completion::devices))]
         selector: String,
     },
