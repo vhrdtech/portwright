@@ -84,7 +84,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   Tested 15 Oct 2026 on B153A (API-11). Open: the Plus variant's hub port 3 / 4 (no per-port hub control in v1). ^revB
 - 📋 **FW-9 Power meter calibration**: offsets and gain per board, stored in the config page. ^v1.0
 - 🚧 **FW-10 GPIO and I2C** on the external pins. ^v1.0 GPIO on the plug's SBU1, SBU2, A2, B2 is served (API-15);
-  the header's IO7..IO10 and I2C are still to come.
+  I2C on the plug and the header is built (API-16, 🧪); the header GPIO bank IO7..IO10 is still to come.
 - ✅ **FW-11 `fw_info` / `hw_info`** (embedded_bedrock device contract): served as `device.firmware`
   (`ww_firmware_info::FirmwareInfo`: name, version, git SHA, build time, profile, GNU build id kept in flash by
   `memory.x`) and `device.board` (`ww_board_info`: "Portwright B153" rev A assumed, variant from the PA10 strap, UID as
@@ -733,7 +733,19 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `gpio[1]` and the pin events (both `Unimplemented`). Plug bank tested on B153A with a B129A on the plug: SBU1
   and SBU2 drive and read back, `cnt read` and `probe-rs info` refused while the bank holds SBU2, SWD works again
   after `gpio mode sbu2 off`.
-- 📋 **API-16 I2C buses**: plug SBU (I2C1) and header (I2C3) as `ww_i2c::I2c`. With FW-10. ^v1.0
+- 🧪 **API-16 I2C buses**: plug SBU (I2C1) and header (I2C3) as `ww_i2c::I2c`. With FW-10. ^v1.0
+  Built, not tested on a board. `fw/portwright/src/i2c.rs` (a bus task per bus) and `ww/i2c.rs`; the rules and the
+  error mapping are `portwright_board::i2c` (unit-tested), the mock behaves the same. `i2c[0]`: I2C1 on PB8 / PB9
+  (PB6 / PB7 swapped), through the SBU owner (`Holder::SbuI2c`, `sbu.function` = I2c), shifter on, pull-ups are
+  `sbu.pullups`. `i2c[1]`: I2C3 on PB3 SCL / PB4 SDA, taken from `uart[1]` on configure and given back on `Disabled` /
+  `header.release_io` (API-70 header-pin-owner). API 0.8.4 (wire w2.2). Embassy limits: a NACK does not say the
+  byte (`Nack{op, at: None}`), neighbouring writes or reads are refused (`Unsupported`), no zero-length write (scan
+  reads one byte). Check on B153A: scan and a register read on the header and the SBU (a sensor on each), NACK on a
+  wrong address, a timeout with SCL held low, `uart[1]` works again after `i2c[1]` is disabled, `sbu release` ends `i2c[0]`.
+- 🧪 **API-70 header-pin-owner**: `header.io_function` (`Uart` or `I2c`, observable) and `header.release_io`
+  (`#[effect(actuate)]`): who has IO7 / IO8. `uart[1]` has them at boot; `i2c[1]` takes them and gives them back
+  (`portwright_board::header`, unit-tested; `uart.rs` supervisor stops and restarts USART5, `cnt!` on a refused or odd
+  handover). Built, not tested on a board. ^v1.0
 - 🧪 **API-17 Hub and SWD state**: observable hub state and recoveries, `hub.recover`, observable SWD session
   (`swd.session` with the clock and the orientation in use since FW-70); FW-18's spurious recoveries after a cold boot
   fixed. ^revB Done: `hub.state` (phase Reset / Configuring / Attached / Lost, recoveries since boot, last cause) is
@@ -1080,7 +1092,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `header relay on / off / status` (U101). Same warning text still needed in the GUI, Python and docs (only
   `docs/basic/switching_power.md` has it so far). Snapshot-tested against the mock and 16 Oct 2026 on B153A rev A: `vbus
   status/on/off` (the warning shows the real measured voltage), `relay status/on/off`. ^revB
-- 📋 **CLI-12 `i2c scan / read / write` and `uart`**: in the design doc, not in the command tree yet.
+- 🧪 **CLI-12 `i2c scan / read / write` and `uart`**: `pw i2c scan / read ADDR LEN [--reg BYTE] / write ADDR BYTES`
+  with `--bus plug|header` and `--speed` (`portwright-cli/src/commands/i2c.rs`, snapshot-tested on the mock, book page
+  `docs/basic/i2c.md`); each command takes the pins for its duration. `uart` is CLI-20. Not tested on a board.
 - ✅ **CLI-13 Exit codes settled** (`portwright-cli/src/exit.rs`, `ExitCode::code` / `name`, a test pins them): 0
   success, 1 failure, 2 bad args, 3 no device, 4 device error, 5 timeout, as `docs/basic/output_and_exit_codes.md` already promised;
   `developer-notes.md` and `design/cli/index.md` ("Exit codes") follow it. A broken link is 1; a transport code

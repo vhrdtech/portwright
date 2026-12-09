@@ -1,0 +1,11 @@
+$ pw i2c scan
+0x48
+$ pw i2c read 0x48 2 --reg 0x00
+17 70
+$ pw i2c read 0x48 2 --reg 0x01 --format json
+{"bytes":[96,160]}
+$ pw i2c write 0x48 0x01 0x60 0xa0
+$ pw i2c read 0x50 1
+portwright: error: I2c::i2c_read: not acknowledged: operation 0, byte None (0: the address)
+[exit 4]
+$ pw i2c scan --bus header

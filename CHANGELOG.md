@@ -10,6 +10,9 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - API 0.8.4 (wire w2.2): `header.io_function` and `header.release_io` say who has IO7 / IO8, `uart[1]` or `i2c[1]`; old CLIs still work (API-16).
 - Board logic for the I2C buses and the header pin handover, unit-tested (API-16, FW-10).
+- CLI: `pw i2c scan / read / write` with `--bus plug|header` and `--speed`; each command takes the pins and gives them back (CLI-12).
+- Core: `I2c::master`, `write`, `disable`, `Header::io_function` and `release_io`; the mock serves both buses with the sensor board on the plug (API-16).
+- Book page I2C with transcripts from the bench (CLI-12).
 - Firmware: `i2c[0]` (plug SBU) and `i2c[1]` (header) work as masters; `uart[1]` stops and restarts when `i2c[1]` takes IO7 / IO8 (API-16, FW-10). Not tested on a board.
 
 ## [0.28.0] - 2026-12-09
