@@ -24,7 +24,8 @@ use crate::{Error, Result};
 /// descriptors is on an older line, before anything connects.
 pub const HOST_LINE_SINCE: Version<'static> = Version::new(0, 10, 0);
 
-/// `0.9.0`: a crate version as the USB descriptors carry it.
+/// `0.9.0`: a crate version as the USB descriptors carry it, for the mock's.
+#[cfg(feature = "mock")]
 pub(crate) fn triplet(v: Version<'_>) -> String {
     format!("{}.{}.{}", v.major.0, v.minor.0, v.patch.0)
 }
@@ -121,29 +122,6 @@ impl crate::Dongle {
     }
 }
 
-/// The wire line of a firmware this host's client could not connect to, read from its link setup through the
-/// dynamic client: `None` when it is on this host's line, so the refusal had another cause, or doesn't answer.
-///
-/// Asked only when the USB descriptors name another `portwright_api` version than this host's, or none: a dongle
-/// that doesn't answer is not connected to twice.
-pub(crate) async fn other_line(entry: &DeviceEntry) -> Option<WireLine> {
-    let host = triplet(portwright_api::PORTWRIGHT_API_FULL_GID.version);
-    if entry.api_version.as_deref() == Some(host.as_str()) {
-        return None;
-    }
-    let client = DynClient::from_config(entry.connect.configure(ClientConfig::new()))
-        .connect()
-        .await
-        .ok()?;
-    let info = client.device_api_info();
-    let _closed = client.disconnect().asynch().await;
-    (Line::of(info.user_api_wire) != Line::ThisHost).then(|| WireLine {
-        device_version: version_triplet(&info.user_api_version.version),
-        device_wire: info.user_api_wire,
-        host_wire: portwright_api::PORTWRIGHT_API_WIRE_VERSION,
-    })
-}
-
 /// A dongle connected through the dynamic client, on any wire line: the device contract a firmware update needs.
 pub struct AnyLine {
     client: DynClient,
@@ -194,6 +172,16 @@ impl AnyLine {
     /// The `portwright_api` the firmware speaks.
     pub fn api(&self) -> &ApiLine {
         &self.api
+    }
+
+    /// Why this host's client would be refused, from the firmware's link setup: `None` on this host's line.
+    pub(crate) fn wire_line(&self) -> Option<WireLine> {
+        let info = self.client.device_api_info();
+        (Line::of(info.user_api_wire) != Line::ThisHost).then(|| WireLine {
+            device_version: version_triplet(&info.user_api_version.version),
+            device_wire: info.user_api_wire,
+            host_wire: portwright_api::PORTWRIGHT_API_WIRE_VERSION,
+        })
     }
 
     /// The item at `path` (`device.boot.reboot`), [Error::Unimplemented] when the firmware's API has none.

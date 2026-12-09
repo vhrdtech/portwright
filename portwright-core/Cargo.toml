@@ -92,7 +92,8 @@ mock = [
 [dev-dependencies]
 tempfile = "3"
 portwright-core = { path = ".", features = ["mock"] }
-tokio = { version = "1", features = ["rt-multi-thread", "process"] }
+# test-util: paused time for the retry after an update (update::answered)
+tokio = { version = "1", features = ["rt-multi-thread", "process", "test-util"] }
 # examples/device_log.rs: defmt frames decoded with the firmware's ELF, found by its build id
 clap.workspace = true
 defmt-decoder = "1.1"

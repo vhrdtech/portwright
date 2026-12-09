@@ -108,7 +108,14 @@ pub(crate) async fn list(
     ctx: &Context,
 ) -> portwright_core::Result<Vec<portwright_core::DeviceEntry>> {
     match &ctx.host.devices {
-        Some(devices) => Ok(devices.clone()),
+        // a fixed list (tests, `pw each`): its descriptors follow what each dongle runs now, as a listing's would
+        Some(devices) => {
+            let mut listed = Vec::with_capacity(devices.len());
+            for entry in devices {
+                listed.push(entry.clone().relisted().await);
+            }
+            Ok(listed)
+        }
         None => portwright_core::device::list().await,
     }
 }
