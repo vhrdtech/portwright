@@ -52,4 +52,21 @@ impl ServerState {
     ) -> GetResult<bool, CommonError<'_>> {
         Value(power::relay())
     }
+
+    pub(super) fn get_header_io_function(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> GetResult<portwright_api::HeaderFunction, CommonError<'_>> {
+        Value(crate::pins::header_function())
+    }
+
+    // `i2c[1]` ends and `uart[1]` starts again with its last line setting.
+    pub(super) async fn header_release_io(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> RpcResult<()> {
+        cnt::cnt!(header_release_io_calls: u32);
+        crate::i2c::release(portwright_board::i2c::Bus::Header).await;
+        Ready(())
+    }
 }

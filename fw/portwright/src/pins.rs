@@ -224,6 +224,41 @@ fn change<R>(f: impl FnOnce(&mut Claims) -> R) -> R {
     r
 }
 
+/// `i2c[1]` takes IO7 / IO8 from `uart[1]` (stopped by the caller), `Err` names who holds them now. Counts a take
+/// that finds them with neither.
+pub fn header_take_i2c() -> Result<(), Holder> {
+    let r = CLAIMS.lock(|c| portwright_board::header::take_i2c(&mut c.borrow_mut()));
+    match r {
+        Ok(t) => {
+            if t == portwright_board::header::Taken::AlreadyHeld {
+                cnt::cnt!(header_take_already_held: u32);
+            }
+            crate::ww::OBSERVE.mark_changed_header_io_function();
+            Ok(())
+        }
+        Err(by) => {
+            cnt::cnt!(header_take_refused: u32, warn);
+            Err(by)
+        }
+    }
+}
+
+/// `i2c[1]` lets go: IO7 / IO8 are `uart[1]`'s again. `false` when `i2c[1]` did not hold them (counted).
+pub fn header_give_back() -> bool {
+    let ok = CLAIMS.lock(|c| portwright_board::header::give_back(&mut c.borrow_mut()));
+    if ok {
+        crate::ww::OBSERVE.mark_changed_header_io_function();
+    } else {
+        cnt::cnt!(header_give_back_unheld: u32, warn);
+    }
+    ok
+}
+
+/// Who has IO7 / IO8 (`header.io_function`).
+pub fn header_function() -> portwright_api::HeaderFunction {
+    CLAIMS.lock(|c| portwright_board::header::function(&c.borrow()))
+}
+
 /// Who has the plug SBU lines (`sbu.function`).
 pub fn sbu_function() -> portwright_api::SbuFunction {
     CLAIMS.lock(|c| sbu::function(&c.borrow()))

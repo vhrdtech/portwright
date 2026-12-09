@@ -99,10 +99,14 @@ pub const WRITE_READ_LEN_MAX: usize = 64;
 pub const OPS_MAX: usize = 16;
 /// First and last 7-bit address `scan` tries: 0x00..=0x07 and 0x78..=0x7F are reserved.
 pub const SCAN_RANGE: (u8, u8) = (0x08, 0x77);
+/// Most addresses a scan finds.
+pub const SCAN_MAX: usize = 128;
 /// Most clock pulses of one `wiggle_clock`, whatever the host asks for.
 pub const WIGGLE_MAX: u8 = 32;
 /// Half a period of the recovery clock, in µs: 100 kHz at most.
 pub const WIGGLE_HALF_PERIOD_US: u32 = 5;
+/// Longest `delay_after` of a call, in ms.
+pub const DELAY_AFTER_MS_MAX: u32 = 1_000;
 /// The longest one transfer may take whatever the slave does, in ms: 512 bytes at the lowest frequency would be
 /// 4.6 s, so this bounds the wait on top of the stretch timeout.
 pub const TRANSFER_DEADLINE_MS: u32 = 6_000;
