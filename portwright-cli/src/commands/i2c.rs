@@ -269,7 +269,10 @@ mod tests {
         let e = read(&dongle, &args(Bus::Plug), 0x10, &[], 1)
             .await
             .unwrap_err();
-        assert!(e.to_string().to_lowercase().contains("not acknowledged"), "{e}");
+        assert!(
+            e.to_string().to_lowercase().contains("not acknowledged"),
+            "{e}"
+        );
         assert_eq!(
             dongle.sbu().function().await.unwrap(),
             portwright_core::api::SbuFunction::Off
