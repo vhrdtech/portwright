@@ -1,5 +1,6 @@
 $ pw fw version
-portwright 0.1.1 (release)
+portwright 0.24.0 (release)
 portwright_api 0.8.3
+latest 0.25.0 (v0.25.0), update available: pw fw update
 $ pw fw version --format json
-{"api_version":"0.8.3","dirty":false,"git":null,"name":"portwright","profile":"release","version":"0.1.1"}
+{"api_version":"0.8.3","dirty":false,"git":null,"latest":{"freshness":"update_available","tag":"v0.25.0","version":"0.25.0"},"name":"portwright","profile":"release","version":"0.24.0"}

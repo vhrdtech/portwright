@@ -1,6 +1,6 @@
 ## `portwright hub`
 
-```text
+```help
 The USB hub: its state and a manual recovery
 
 Usage: portwright hub [OPTIONS] <COMMAND>
@@ -13,7 +13,7 @@ Commands:
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -50,7 +50,7 @@ Options:
 
 ### `portwright hub status`
 
-```text
+```help
 Show the hub's phase, how often it was recovered since boot and why it was last
 lost
 
@@ -63,7 +63,7 @@ Usage: portwright hub status [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
@@ -100,7 +100,7 @@ Options:
 
 ### `portwright hub recover`
 
-```text
+```help
 Reset, configure and attach the hub again
 
 The dongle and everything behind it drop off USB for about 2 s: the hub resets
@@ -113,7 +113,7 @@ Usage: portwright hub recover [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>
-          Select the target dongle (serial number, index or USB path)
+          Select the target dongle (serial number, index, USB path or label)
 
           [env: PORTWRIGHT_DEVICE=]
 
