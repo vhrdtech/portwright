@@ -1,5 +1,8 @@
 //! VBUS switch modes and the firmware-side guard of the portwright firmware (`fw/portwright/src/power.rs`, API-11).
 //!
+//! A [`DataSwitch`] is the plug's data switch (U701) with the off time of a USB cycle (CLI-26), [`usb_cycle_start`]
+//! starts one on both switches.
+//!
 //! A [`Switch`] is one VBUS switch (plug U601, header Q102): the [`VbusMode`] a host set, the [`VbusState`] the
 //! firmware reports, and the guard that cuts it when the receptacle VBUS, the current or the power goes over the
 //! mode's limits, or when the switch reports a fault (U601 FLTB). The firmware drives the enable pin from
@@ -7,7 +10,7 @@
 //!
 //! No embassy and no GPIO in here, so the rules are unit-tested on the host, as [`crate::hub`] and `portwright_dap` do.
 
-use portwright_api::{GuardTrip, VbusMode, VbusState};
+use portwright_api::{DataPath, GuardTrip, VbusMode, VbusState};
 use ww_si::ww_numeric::NumericValue;
 use ww_si::{Prefix, Second, Volt};
 
@@ -216,9 +219,7 @@ impl Switch {
     /// Starts a cycle: off now, back to the mode with [`Switch::cycle_end`] after `off`. Returns the off time in
     /// ms and a token for `cycle_end`.
     pub fn cycle_start(&mut self, off: &Second) -> Result<(u32, u32), CycleError> {
-        let off_ms = milli(off.prefix, &off.value)
-            .filter(|ms| (0..=MAX_CYCLE_OFF_MS as i32).contains(ms))
-            .ok_or(CycleError::Invalid)? as u32;
+        let off_ms = cycle_off_ms(off)?;
         if self.cycling {
             return Err(CycleError::Busy);
         }
@@ -253,6 +254,106 @@ impl Switch {
             }
         }
     }
+}
+
+/// A cycle's off time in ms: a non-negative time up to [`MAX_CYCLE_OFF_MS`].
+pub fn cycle_off_ms(off: &Second) -> Result<u32, CycleError> {
+    milli(off.prefix, &off.value)
+        .and_then(|ms| u32::try_from(ms).ok())
+        .filter(|ms| *ms <= MAX_CYCLE_OFF_MS)
+        .ok_or(CycleError::Invalid)
+}
+
+/// The plug's data switch (U701): the path a host set, and the off time of a USB cycle. The firmware drives
+/// DATA_CUT from [`DataSwitch::path`] after every call.
+#[derive(Clone, Debug)]
+pub struct DataSwitch {
+    path: DataPath,
+    cycling: bool,
+    /// Bumped by every write and cycle start: a cycle that ends after a write leaves the write standing.
+    generation: u32,
+}
+
+impl Default for DataSwitch {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl DataSwitch {
+    /// Connected, the boot state (R702 pulls DATA_CUT low).
+    pub const fn new() -> Self {
+        DataSwitch {
+            path: DataPath::Connected,
+            cycling: false,
+            generation: 0,
+        }
+    }
+
+    pub fn path(&self) -> DataPath {
+        self.path
+    }
+
+    pub fn cycling(&self) -> bool {
+        self.cycling
+    }
+
+    /// A host write: it stands, and ends the data part of a running cycle.
+    pub fn set(&mut self, path: DataPath) {
+        self.path = path;
+        self.cycling = false;
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// Cuts data for a cycle; returns the token for [`DataSwitch::cycle_end`].
+    fn cycle_start(&mut self) -> u32 {
+        self.set(DataPath::Cut);
+        self.cycling = true;
+        self.generation
+    }
+
+    /// Ends the cycle started with `token`: data connected, unless a write came meanwhile.
+    pub fn cycle_end(&mut self, token: u32) -> DataPath {
+        if self.cycling && token == self.generation {
+            self.path = DataPath::Connected;
+            self.cycling = false;
+        }
+        self.path
+    }
+}
+
+/// What [`usb_cycle_start`] started: the off time and the tokens that end it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UsbCycle {
+    pub off_ms: u32,
+    /// For [`DataSwitch::cycle_end`].
+    pub data: u32,
+    /// For [`Switch::cycle_end`] when plug VBUS went off too.
+    pub vbus: Option<u32>,
+}
+
+/// Starts `plug.usb_cycle`: data cut and, with `with_vbus`, plug VBUS off. Refused while either switch cycles, so
+/// only one cycle runs at a time; nothing changes when it is refused.
+pub fn usb_cycle_start(
+    data: &mut DataSwitch,
+    plug: &mut Switch,
+    off: &Second,
+    with_vbus: bool,
+) -> Result<UsbCycle, CycleError> {
+    let off_ms = cycle_off_ms(off)?;
+    if data.cycling() || plug.cycling() {
+        return Err(CycleError::Busy);
+    }
+    let vbus = if with_vbus {
+        Some(plug.cycle_start(off)?.1)
+    } else {
+        None
+    };
+    Ok(UsbCycle {
+        off_ms,
+        data: data.cycle_start(),
+        vbus,
+    })
 }
 
 /// `value` x 10^prefix in thousandths of the unit (mV, mA, mW, ms), integer maths only; `None` for a number type
@@ -511,5 +612,92 @@ mod tests {
             Err(CycleError::Invalid)
         );
         assert!(sw.enabled());
+    }
+
+    fn ms(v: u16) -> Second {
+        Second::new(Prefix::Milli, NumericValue::U16(v))
+    }
+
+    #[test]
+    fn usb_cycle_cuts_data_and_connects_it_again() {
+        let (mut data, mut plug) = (DataSwitch::new(), Switch::new(true));
+        let c = usb_cycle_start(&mut data, &mut plug, &ms(300), false).unwrap();
+        assert_eq!((c.off_ms, c.vbus), (300, None));
+        assert_eq!(data.path(), DataPath::Cut);
+        assert_eq!(
+            usb_cycle_start(&mut data, &mut plug, &ms(300), false),
+            Err(CycleError::Busy)
+        );
+        assert_eq!(data.cycle_end(c.data), DataPath::Connected);
+        assert!(!data.cycling());
+    }
+
+    #[test]
+    fn usb_cycle_from_cut_ends_connected() {
+        let (mut data, mut plug) = (DataSwitch::new(), Switch::new(true));
+        data.set(DataPath::Cut);
+        let c = usb_cycle_start(&mut data, &mut plug, &ms(10), false).unwrap();
+        assert_eq!(data.cycle_end(c.data), DataPath::Connected);
+    }
+
+    #[test]
+    fn usb_cycle_with_vbus_needs_a_mode() {
+        let (mut data, mut plug) = (DataSwitch::new(), Switch::new(true));
+        assert_eq!(
+            usb_cycle_start(&mut data, &mut plug, &ms(10), true),
+            Err(CycleError::WrongState)
+        );
+        // refused: nothing changed
+        assert_eq!(data.path(), DataPath::Connected);
+        assert!(!data.cycling());
+        plug.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        let c = usb_cycle_start(&mut data, &mut plug, &ms(10), true).unwrap();
+        assert!(!plug.enabled());
+        let token = c.vbus.expect("VBUS cycles too");
+        assert_eq!(plug.cycle_end(token, s(5000, 0)), Ok(VbusState::On));
+        assert_eq!(data.cycle_end(c.data), DataPath::Connected);
+    }
+
+    #[test]
+    fn usb_cycle_refused_during_a_vbus_cycle() {
+        let (mut data, mut plug) = (DataSwitch::new(), Switch::new(true));
+        plug.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        plug.cycle_start(&ms(10)).unwrap();
+        assert_eq!(
+            usb_cycle_start(&mut data, &mut plug, &ms(10), false),
+            Err(CycleError::Busy)
+        );
+        assert_eq!(data.path(), DataPath::Connected);
+    }
+
+    #[test]
+    fn data_write_during_a_usb_cycle_wins() {
+        let (mut data, mut plug) = (DataSwitch::new(), Switch::new(true));
+        let c = usb_cycle_start(&mut data, &mut plug, &ms(10), false).unwrap();
+        data.set(DataPath::Cut);
+        assert_eq!(data.cycle_end(c.data), DataPath::Cut);
+        // a later cycle's end doesn't take an older token
+        let c2 = usb_cycle_start(&mut data, &mut plug, &ms(10), false).unwrap();
+        assert_eq!(data.cycle_end(c.data), DataPath::Cut);
+        assert_eq!(data.cycle_end(c2.data), DataPath::Connected);
+    }
+
+    #[test]
+    fn usb_cycle_off_time_checked() {
+        let (mut data, mut plug) = (DataSwitch::new(), Switch::new(true));
+        assert_eq!(
+            usb_cycle_start(
+                &mut data,
+                &mut plug,
+                &Second::new(Prefix::Unit, NumericValue::U8(61)),
+                false
+            ),
+            Err(CycleError::Invalid)
+        );
+        assert_eq!(
+            cycle_off_ms(&Second::new(Prefix::Unit, NumericValue::U8(60))),
+            Ok(60_000)
+        );
+        assert_eq!(data.path(), DataPath::Connected);
     }
 }

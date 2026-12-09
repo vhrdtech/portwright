@@ -10,10 +10,11 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<portwright_api::HubState, CommonError<'_>> {
-        Unimplemented.into()
+        Value(crate::hub::state())
     }
 
     pub(super) fn hub_recover(&mut self, _cx: &mut Context<'_, impl EventOut>) -> RpcResult<()> {
-        Unimplemented.into()
+        crate::hub::request_host_recovery();
+        Ready(())
     }
 }

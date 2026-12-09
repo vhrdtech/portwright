@@ -10,12 +10,14 @@ use core::cell::{Cell, RefCell};
 
 use embassy_stm32::pac;
 use embassy_stm32::pac::gpio::Gpio;
+use embassy_stm32::pac::gpio::vals;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use portwright_api::{GpioPort, McuPin, PinState, PortRegs};
 use portwright_board::pins::{
     self as rules, Change, Claims, Denied, Holder, PORTS, PinWrite, Port, Ports,
 };
+use portwright_board::sbu;
 
 /// Who holds which pin now: what runs from boot, and an SWD session or a UCPD role while it runs.
 static CLAIMS: Mutex<CriticalSectionRawMutex, RefCell<Claims>> =
@@ -125,11 +127,10 @@ pub fn set(p: McuPin, change: Change) -> Result<PinState, Denied> {
 /// mode, and lets go of them once every one of them is analog again. Same rules as [set], but the pins `holder`
 /// holds are its own.
 pub fn set_held(p: McuPin, change: Change, holder: Holder) -> Result<PinState, Denied> {
-    CLAIMS.lock(|claims| {
-        let mut claims = claims.borrow_mut();
-        let held_before = holder_holds(&claims, holder);
+    self::change(|claims| {
+        let held_before = holder_holds(claims, holder);
         claims.claim(holder).map_err(Denied::InUse)?;
-        let result = rules::check_by(p, change, &claims, &rule_ports(&dump()), Some(holder));
+        let result = rules::check_by(p, change, claims, &rule_ports(&dump()), Some(holder));
         if let Ok(write) = result {
             apply(p, write);
         }
@@ -201,12 +202,92 @@ fn apply(p: McuPin, write: PinWrite) {
 
 /// `holder` takes its pins, or names the function that holds one of them.
 pub fn claim(holder: Holder) -> Result<(), Holder> {
-    CLAIMS.lock(|c| c.borrow_mut().claim(holder))
+    change(|c| c.claim(holder))
 }
 
 /// `holder` lets go of its pins.
 pub fn release(holder: Holder) {
-    CLAIMS.lock(|c| c.borrow_mut().release(holder))
+    change(|c| c.release(holder))
+}
+
+/// Changes the claim table with `f`; a change of who holds SBU is a change of `sbu.function` for its observers.
+fn change<R>(f: impl FnOnce(&mut Claims) -> R) -> R {
+    let (r, changed) = CLAIMS.lock(|c| {
+        let mut c = c.borrow_mut();
+        let before = sbu::function(&c);
+        let r = f(&mut c);
+        (r, sbu::function(&c) != before)
+    });
+    if changed {
+        crate::ww::OBSERVE.mark_changed_sbu_function();
+    }
+    r
+}
+
+/// Who has the plug SBU lines (`sbu.function`).
+pub fn sbu_function() -> portwright_api::SbuFunction {
+    CLAIMS.lock(|c| sbu::function(&c.borrow()))
+}
+
+/// `sbu.release` once every SBU function stopped (`uart[0]`, the SWD host): the level shifter off, PA0 / PA1 analog,
+/// the pull-ups off and SBU back on the MCU (`route_usb` off); then nobody holds SBU.
+pub fn release_sbu() {
+    critical_section::with(|_| {
+        let oe = sbu::SBU_OE.pin as usize;
+        pac::GPIOB.bsrr().write(|w| w.set_br(oe, true));
+        for p in [sbu::SBU1, sbu::SBU2] {
+            let pin = p.pin as usize;
+            pac::GPIOA
+                .pupdr()
+                .modify(|w| w.set_pupdr(pin, vals::Pupdr::Floating));
+            pac::GPIOA
+                .moder()
+                .modify(|w| w.set_moder(pin, vals::Moder::Analog));
+        }
+        pac::GPIOC
+            .bsrr()
+            .write(|w| w.set_br(sbu::SBU_PU_EN.pin as usize, true));
+        pac::GPIOA.bsrr().write(|w| w.set_br(SBU_TO_USB, true));
+    });
+    change(sbu::release);
+}
+
+/// SBU_TO_USB (U901 S, Plus): high puts the plug SBU lines on hub port 4 (hw_b153a.md §9).
+const SBU_TO_USB: usize = 10;
+
+/// `sbu.pullups`: the 3K3 pull-ups to V_SBU (SBU_PU_EN, PC15) on or off; `Err` names the holder of PC15 (an SWD
+/// session keeps them off).
+pub fn set_sbu_pullups(on: bool) -> Result<(), Holder> {
+    CLAIMS.lock(|c| {
+        sbu::pullups_free(&c.borrow())?;
+        let pin = sbu::SBU_PU_EN.pin as usize;
+        pac::GPIOC.bsrr().write(|w| {
+            if on {
+                w.set_bs(pin, true)
+            } else {
+                w.set_br(pin, true)
+            }
+        });
+        Ok(())
+    })
+}
+
+/// Whether the SBU pull-ups are on (PC15's output level).
+pub fn sbu_pullups() -> bool {
+    pac::GPIOC.odr().read().odr(sbu::SBU_PU_EN.pin as usize) == vals::Odr::High
+}
+
+/// `sbu.route_usb` on a Plus board: the plug SBU lines on hub port 4 while nobody else has them, the MCU's SBU pins
+/// Hi-Z (they are, with SBU free); off gives them back to the MCU.
+pub fn route_sbu_usb(enabled: bool) -> Result<(), Holder> {
+    if enabled {
+        change(|c| sbu::take(c, Holder::SbuUsb))?;
+        pac::GPIOA.bsrr().write(|w| w.set_bs(SBU_TO_USB, true));
+    } else if holds(Holder::SbuUsb) {
+        pac::GPIOA.bsrr().write(|w| w.set_br(SBU_TO_USB, true));
+        release(Holder::SbuUsb);
+    }
+    Ok(())
 }
 
 /// Whether `holder` holds its pins now.

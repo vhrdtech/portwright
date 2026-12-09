@@ -1,0 +1,1868 @@
+// portwright_api 0.8.2 traits and types, saved by `ww api save`.
+// Do not edit, bump the crate version and save a new snapshot instead.
+// shrink_wrap sha256: abf3fbf7b3d229a52d65517b6606a2c2ee997d3e58b3ea974352feb136397bb6
+(magic: 2837124336, ww_self_version: (major: 0, minor: 4, patch: 0), root: (docs: [
+    "WireWeaver API of the portwright firmware (`portwright_api/` in the repo root), served by `fw/portwright/src/ww/`.",
+    "",
+    "The crate name and version identify the API on the wire (`PORTWRIGHT_API_FULL_GID`), so bump the version with every",
+    "change and follow the WireWeaver evolution rules to stay compatible with deployed devices and hosts:",
+    "https://github.com/vhrdtech/wire_weaver/blob/master/docs/evolution/rules.md",
+    "Data types used in the API go here too, with `#[derive_shrink_wrap]`.",
+    "",
+    "0.2 is the whole v1 tree (API-8, design of record in our internal design notes): one level per part",
+    "of the dongle, the stdlib traits for everything generic. Items a firmware doesn\'t have yet answer",
+    "`Unimplemented`. Index rule for the arrays (`uart`, `i2c`, `gpio`): 0 = plug side, 1 = header.",
+    "",
+    "0.3 makes `meter.reading` `+batched` (API-39: every ADC sequence as a sample), which changes its observe slot,",
+    "and is built on `ww_si` 0.2 (same bytes, new API model): firmware and host move to 0.3 together.",
+    "",
+    "0.5 adds `clock` (API-57, `ww_timebase::Clock`, host sync and the status LEDs on shared time, FW-44): the whole",
+    "`host_sync` group (`steer`, `shared_now`) is implemented, so the omit list grows with `clock.*` only if a future",
+    "firmware drops it.",
+    "",
+    "0.5.1 adds `device.boot` (`ww_dfu::BootControl`) and `device.dfu.node` (API-58): firmware updates through the",
+    "STM32 ROM bootloader (FW-12). Wire-compatible: older hosts and devices keep connecting.",
+    "",
+    "0.5.2 adds `plug.pd` (API-30): the PD source on the plug CC with its message log. Wire-compatible.",
+    "",
+    "0.8.0, wire line `w2.0`: common errors leave the error enums (WireWeaver STD-16). `PowerError` and `DebugError`",
+    "keep their own variants, `SbuError` is gone; items that fail only with common errors have no error type. The",
+    "stdlib traits moved to new wire lines too, so firmware and host move to 0.8 together.",
+    "",
+    "0.8.2 adds `plug.usb_cycle` (CLI-26): data cut for an off time, plug VBUS too on request. Wire `w2.1`: older hosts",
+    "and devices keep connecting; a host refuses `usb_cycle` on a `w2.0` device (`OlderProtocol`).",
+], crate_idx: 0, trait_name: "portwright_api", items: [
+    (id: 0, kind: Trait(trait_idx: 0, omitted: None), multiplicity: Flat, since: None, ident: "Bringup", docs: [], optional: None, meta: None, identity: None),
+    (id: 1, kind: Trait(trait_idx: 1, omitted: None), multiplicity: Flat, since: None, ident: "Device", docs: [], optional: None, meta: None, identity: None),
+    (id: 2, kind: Trait(trait_idx: 2, omitted: None), multiplicity: Flat, since: None, ident: "Dfu", docs: [], optional: None, meta: None, identity: None),
+    (id: 3, kind: Trait(trait_idx: 3, omitted: None), multiplicity: Flat, since: None, ident: "Header", docs: [], optional: None, meta: None, identity: None),
+    (id: 4, kind: Trait(trait_idx: 4, omitted: None), multiplicity: Flat, since: None, ident: "Hub", docs: [], optional: None, meta: None, identity: None),
+    (id: 5, kind: Trait(trait_idx: 5, omitted: None), multiplicity: Flat, since: None, ident: "Inputs", docs: [], optional: None, meta: None, identity: None),
+    (id: 6, kind: Trait(trait_idx: 6, omitted: None), multiplicity: Flat, since: None, ident: "Plug", docs: [], optional: None, meta: None, identity: None),
+    (id: 7, kind: Trait(trait_idx: 7, omitted: None), multiplicity: Flat, since: None, ident: "PlugPd", docs: [], optional: None, meta: None, identity: None),
+    (id: 8, kind: Trait(trait_idx: 8, omitted: None), multiplicity: Flat, since: None, ident: "PortwrightApi", docs: [], optional: None, meta: None, identity: None),
+    (id: 9, kind: Trait(trait_idx: 9, omitted: None), multiplicity: Flat, since: None, ident: "PowerMeter", docs: [], optional: None, meta: None, identity: None),
+    (id: 10, kind: Trait(trait_idx: 10, omitted: None), multiplicity: Flat, since: None, ident: "Sbu", docs: [], optional: None, meta: None, identity: None),
+    (id: 11, kind: Trait(trait_idx: 11, omitted: None), multiplicity: Flat, since: None, ident: "Settings", docs: [], optional: None, meta: None, identity: None),
+    (id: 12, kind: Trait(trait_idx: 12, omitted: None), multiplicity: Flat, since: None, ident: "Swd", docs: [], optional: None, meta: None, identity: None),
+], compact_id: None, meta: None), types: [
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "An MCU pin: port and number.",
+    ], ident: "McuPin", generics: [], fields: Named([
+        (ident: Some("port"), default: None, since: None, ty: OutOfLine(type_idx: 46), docs: [], slot: None, series_opaque: false),
+        (ident: Some("pin"), default: None, since: None, ty: NumericAny(Base(U8)), docs: [
+            "0..=15",
+        ], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "Pin mode for [`Bringup::pin_set`].",
+    ], ident: "PinMode", generics: [], variants: [
+        (docs: [], ident: "Analog", fields: Unit, discriminant: 0, since: None),
+        (docs: [], ident: "Input", fields: Unit, discriminant: 1, since: None),
+        (docs: [], ident: "InputPullUp", fields: Unit, discriminant: 2, since: None),
+        (docs: [], ident: "InputPullDown", fields: Unit, discriminant: 3, since: None),
+        (docs: [], ident: "PushPull", fields: Unit, discriminant: 4, since: None),
+        (docs: [], ident: "OpenDrain", fields: Unit, discriminant: 5, since: None),
+        (docs: [], ident: "OpenDrainPullUp", fields: Unit, discriminant: 6, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    SkippedFullVersion(crate_idx: 1, type_name: "Level", signature: [
+        207,
+        105,
+        53,
+        39,
+        63,
+        165,
+        3,
+        123,
+        2,
+        251,
+        226,
+        58,
+        158,
+        75,
+        200,
+        125,
+    ]),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "A pin\'s register bits.",
+    ], ident: "PinState", generics: [], fields: Named([
+        (ident: Some("moder"), default: None, since: None, ty: NumericAny(Base(U8)), docs: [
+            "MODER: 0 input, 1 output, 2 alternate, 3 analog.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("open_drain"), default: None, since: None, ty: Bool, docs: [
+            "OTYPER: open drain.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("speed"), default: None, since: None, ty: NumericAny(Base(U8)), docs: [
+            "OSPEEDR.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("pull"), default: None, since: None, ty: NumericAny(Base(U8)), docs: [
+            "PUPDR: 0 none, 1 up, 2 down.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("af"), default: None, since: None, ty: NumericAny(Base(U8)), docs: [
+            "AFR.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("input"), default: None, since: None, ty: Bool, docs: [
+            "IDR.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("output"), default: None, since: None, ty: Bool, docs: [
+            "ODR.",
+        ], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: UNib32, crate_idx: 0, docs: [
+        "Errors of the debug level.",
+    ], ident: "DebugError", generics: [], variants: [
+        (docs: [
+            "The hub did not acknowledge.",
+        ], ident: "Nack", fields: Unit, discriminant: 0, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "GPIOA..F registers.",
+    ], ident: "PinDump", generics: [], fields: Named([
+        (ident: Some("ports"), default: None, since: None, ty: MaxLen(max_len: Fixed(6), ty: Vec(OutOfLine(type_idx: 47))), docs: [], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    SkippedFullVersion(crate_idx: 2, type_name: "Fixed", signature: [
+        226,
+        246,
+        240,
+        210,
+        111,
+        5,
+        156,
+        197,
+        37,
+        238,
+        72,
+        65,
+        142,
+        141,
+        22,
+        33,
+    ]),
+    SkippedFullVersion(crate_idx: 2, type_name: "units::Byte", signature: [
+        105,
+        217,
+        147,
+        154,
+        78,
+        99,
+        229,
+        193,
+        135,
+        230,
+        195,
+        148,
+        5,
+        194,
+        37,
+        123,
+    ]),
+    SkippedFullVersion(crate_idx: 2, type_name: "prefix::One", signature: [
+        52,
+        174,
+        110,
+        134,
+        44,
+        217,
+        128,
+        133,
+        41,
+        220,
+        164,
+        167,
+        95,
+        217,
+        20,
+        193,
+    ]),
+    SkippedFullVersion(crate_idx: 2, type_name: "Unbounded", signature: [
+        117,
+        194,
+        53,
+        38,
+        149,
+        154,
+        238,
+        33,
+        55,
+        18,
+        202,
+        102,
+        156,
+        182,
+        138,
+        5,
+    ]),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "UCPD1 (receptacle) or UCPD2 (plug).",
+    ], ident: "UcpdPort", generics: [], variants: [
+        (docs: [], ident: "Ucpd1", fields: Unit, discriminant: 0, since: None),
+        (docs: [], ident: "Ucpd2", fields: Unit, discriminant: 1, since: None),
+    ], path: None, instance_of: None, future_version: Some(Off))), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "UCPD registers.",
+    ], ident: "UcpdState", generics: [], fields: Named([
+        (ident: Some("cr"), default: None, since: None, ty: NumericAny(Base(U32)), docs: [], slot: None, series_opaque: false),
+        (ident: Some("sr"), default: None, since: None, ty: NumericAny(Base(U32)), docs: [], slot: None, series_opaque: false),
+        (ident: Some("cc1"), default: None, since: None, ty: NumericAny(Base(U8)), docs: [
+            "TYPEC_VSTATE_CC1 (SR bits 16..17).",
+        ], slot: None, series_opaque: false),
+        (ident: Some("cc2"), default: None, since: None, ty: NumericAny(Base(U8)), docs: [
+            "TYPEC_VSTATE_CC2 (SR bits 18..19).",
+        ], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "A CC role for [`Bringup::ucpd_role`].",
+    ], ident: "CcRole", generics: [], variants: [
+        (docs: [], ident: "Off", fields: Unit, discriminant: 0, since: None),
+        (docs: [], ident: "Rd", fields: Unit, discriminant: 1, since: None),
+        (docs: [], ident: "Rp0A9", fields: Unit, discriminant: 2, since: None),
+        (docs: [], ident: "Rp1A5", fields: Unit, discriminant: 3, since: None),
+        (docs: [], ident: "Rp3A0", fields: Unit, discriminant: 4, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "One of the two LEDs.",
+    ], ident: "Led", generics: [], variants: [
+        (docs: [], ident: "Power", fields: Unit, discriminant: 0, since: None),
+        (docs: [], ident: "Status", fields: Unit, discriminant: 1, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "What an LED does, for [`Bringup::led_set`].",
+    ], ident: "LedMode", generics: [], variants: [
+        (docs: [], ident: "Off", fields: Unit, discriminant: 0, since: None),
+        (docs: [], ident: "On", fields: Unit, discriminant: 1, since: None),
+        (docs: [], ident: "Blink", fields: Named([
+            (ident: Some("on"), default: None, since: None, ty: Instance(type_idx: 6, args: [
+                Type(OutOfLine(type_idx: 25)),
+                Type(OutOfLine(type_idx: 37)),
+                Type(NumericAny(Base(U16))),
+                Type(OutOfLine(type_idx: 9)),
+            ]), docs: [], slot: None, series_opaque: false),
+            (ident: Some("off"), default: None, since: None, ty: Instance(type_idx: 6, args: [
+                Type(OutOfLine(type_idx: 25)),
+                Type(OutOfLine(type_idx: 37)),
+                Type(NumericAny(Base(U16))),
+                Type(OutOfLine(type_idx: 9)),
+            ]), docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 2, since: None),
+        (docs: [], ident: "Breath", fields: Named([
+            (ident: Some("period"), default: None, since: None, ty: Instance(type_idx: 6, args: [
+                Type(OutOfLine(type_idx: 25)),
+                Type(OutOfLine(type_idx: 37)),
+                Type(NumericAny(Base(U16))),
+                Type(OutOfLine(type_idx: 9)),
+            ]), docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 3, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "A text capture for [`Bringup::uart_replay`], 32 KiB each, as a serial console would send it (CR LF).",
+    ], ident: "ReplayCapture", generics: [], variants: [
+        (docs: [
+            "Stop replaying.",
+        ], ident: "Stop", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "A Linux kernel boot log.",
+        ], ident: "Boot", fields: Unit, discriminant: 1, since: None),
+        (docs: [
+            "`ls -laR --color` of a system directory.",
+        ], ident: "Ls", fields: Unit, discriminant: 2, since: None),
+        (docs: [
+            "`top` in a 160x50 terminal: a TUI redrawing.",
+        ], ident: "Top", fields: Unit, discriminant: 3, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "Board variant, see [`Device::variant`]. New boards add variants: a host reads one it doesn\'t know as",
+        "[`Other`](BoardVariant::Other).",
+    ], ident: "BoardVariant", generics: [], variants: [
+        (docs: [
+            "2-port USB2512B hub (U301).",
+        ], ident: "Main", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "4-port USB2514B hub (U301), not decided/built yet.",
+        ], ident: "Plus", fields: Unit, discriminant: 1, since: None),
+        (docs: [
+            "The fitted hub\'s power-on PID matched neither [`Main`](BoardVariant::Main) nor",
+            "[`Plus`](BoardVariant::Plus).",
+        ], ident: "Unknown", fields: Unit, discriminant: 2, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Other", bits: None)))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "State of a VBUS switch.",
+    ], ident: "VbusState", generics: [], variants: [
+        (docs: [], ident: "Off", fields: Unit, discriminant: 0, since: None),
+        (docs: [], ident: "On", fields: Unit, discriminant: 1, since: None),
+        (docs: [
+            "The switch latched off on its own (U601 FLTB); the next `on` re-arms it.",
+        ], ident: "Fault", fields: Unit, discriminant: 2, since: None),
+        (docs: [
+            "The firmware cut it.",
+        ], ident: "Tripped", fields: Unnamed([
+            (ident: None, default: None, since: None, ty: OutOfLine(type_idx: 48), docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 3, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "How the firmware drives a VBUS switch. The limits apply to the receptacle VBUS (`meter.reading`). More modes",
+        "come later (`Auto` with PD negotiation); a host reads one it doesn\'t know as `Unknown`.",
+    ], ident: "VbusMode", generics: [], variants: [
+        (docs: [
+            "Off.",
+        ], ident: "ForceOff", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "On while VBUS stays under `max_voltage`; above it off, reported as `Tripped(OverVoltage)`. Hosts default to",
+            "5.5 V.",
+        ], ident: "ForceOn", fields: Named([
+            (ident: Some("max_voltage"), default: None, since: None, ty: Instance(type_idx: 24, args: [
+                Type(OutOfLine(type_idx: 42)),
+                Type(OutOfLine(type_idx: 9)),
+            ]), docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 1, since: None),
+        (docs: [
+            "On, and off when any limit is exceeded, reported as `Tripped(..)`. The computer -> DUT path has no hardware",
+            "current limit.",
+        ], ident: "Auto", fields: Named([
+            (ident: Some("max_voltage"), default: None, since: None, ty: Instance(type_idx: 24, args: [
+                Type(OutOfLine(type_idx: 42)),
+                Type(OutOfLine(type_idx: 9)),
+            ]), docs: [], slot: None, series_opaque: false),
+            (ident: Some("max_current"), default: None, since: None, ty: Instance(type_idx: 24, args: [
+                Type(OutOfLine(type_idx: 49)),
+                Type(OutOfLine(type_idx: 9)),
+            ]), docs: [], slot: None, series_opaque: false),
+            (ident: Some("max_power"), default: None, since: None, ty: Instance(type_idx: 24, args: [
+                Type(OutOfLine(type_idx: 50)),
+                Type(OutOfLine(type_idx: 9)),
+            ]), docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 2, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "Hub state.",
+    ], ident: "HubState", generics: [], fields: Named([
+        (ident: Some("phase"), default: None, since: None, ty: OutOfLine(type_idx: 51), docs: [], slot: None, series_opaque: false),
+        (ident: Some("recoveries"), default: None, since: None, ty: NumericAny(Base(U32)), docs: [
+            "Recoveries since boot.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("last_cause"), default: None, since: None, ty: Option(some_ty: OutOfLine(type_idx: 52)), docs: [
+            "Why the hub was last lost, `None` if never.",
+        ], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "Button state.",
+    ], ident: "ButtonState", generics: [], fields: Named([
+        (ident: Some("pressed"), default: None, since: None, ty: Bool, docs: [], slot: None, series_opaque: false),
+        (ident: Some("presses"), default: None, since: None, ty: NumericAny(Base(U32)), docs: [
+            "Presses since boot.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("last_held"), default: None, since: None, ty: Instance(type_idx: 24, args: [
+            Type(OutOfLine(type_idx: 25)),
+            Type(OutOfLine(type_idx: 9)),
+        ]), docs: [
+            "How long the last press was held.",
+        ], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "Slide switch SW101 position. Two by nature.",
+    ], ident: "SwitchPosition", generics: [], variants: [
+        (docs: [], ident: "A", fields: Unit, discriminant: 0, since: None),
+        (docs: [], ident: "B", fields: Unit, discriminant: 1, since: None),
+    ], path: None, instance_of: None, future_version: Some(Off))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "An input edge.",
+    ], ident: "InputEvent", generics: [], variants: [
+        (docs: [], ident: "Pressed", fields: Unit, discriminant: 0, since: None),
+        (docs: [], ident: "Released", fields: Named([
+            (ident: Some("held"), default: None, since: None, ty: Instance(type_idx: 24, args: [
+                Type(OutOfLine(type_idx: 25)),
+                Type(OutOfLine(type_idx: 9)),
+            ]), docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 1, since: None),
+        (docs: [], ident: "Switched", fields: Named([
+            (ident: Some("to"), default: None, since: None, ty: OutOfLine(type_idx: 21), docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 2, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "What a button press does on the device.",
+    ], ident: "ButtonAction", generics: [], variants: [
+        (docs: [
+            "Nothing: only reported.",
+        ], ident: "Off", fields: Unit, discriminant: 0, since: None),
+        (docs: [], ident: "ToggleVbus", fields: Unit, discriminant: 1, since: None),
+        (docs: [], ident: "CycleVbus", fields: Unit, discriminant: 2, since: None),
+        (docs: [], ident: "ToggleData", fields: Unit, discriminant: 3, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    SkippedFullVersion(crate_idx: 10, type_name: "Quantity", signature: [
+        177,
+        199,
+        35,
+        25,
+        231,
+        20,
+        125,
+        21,
+        134,
+        214,
+        73,
+        153,
+        74,
+        156,
+        170,
+        244,
+    ]),
+    SkippedFullVersion(crate_idx: 2, type_name: "units::Second", signature: [
+        176,
+        71,
+        213,
+        183,
+        163,
+        190,
+        249,
+        131,
+        167,
+        149,
+        168,
+        126,
+        75,
+        17,
+        20,
+        62,
+    ]),
+    InLine(ty: Enum((size: Unsized, repr: UNib32, crate_idx: 0, docs: [
+        "Errors of the VBUS switches.",
+    ], ident: "PowerError", generics: [], variants: [
+        (docs: [
+            "VBUS_IN is above the mode\'s maximum.",
+        ], ident: "OverVoltage", fields: Named([
+            (ident: Some("measured"), default: None, since: None, ty: Instance(type_idx: 24, args: [
+                Type(OutOfLine(type_idx: 42)),
+                Type(OutOfLine(type_idx: 9)),
+            ]), docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 0, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "The plug\'s USB data lines to the DUT.",
+    ], ident: "DataPath", generics: [], variants: [
+        (docs: [], ident: "Connected", fields: Unit, discriminant: 0, since: None),
+        (docs: [], ident: "Cut", fields: Unit, discriminant: 1, since: None),
+    ], path: None, instance_of: None, future_version: Some(Off))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "Cable orientation for everything on the plug SBU lines. Three by nature, no future variant.",
+    ], ident: "Orientation", generics: [], variants: [
+        (docs: [
+            "Detected: at an SWD connect from the SBU levels the target\'s pulls give, `Normal` where nothing is detected.",
+        ], ident: "Auto", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "SBU1 = SWCLK / TX, SBU2 = SWDIO / RX.",
+        ], ident: "Normal", fields: Unit, discriminant: 1, since: None),
+        (docs: [
+            "SBU1 = SWDIO / RX, SBU2 = SWCLK / TX.",
+        ], ident: "Swapped", fields: Unit, discriminant: 2, since: None),
+    ], path: None, instance_of: None, future_version: Some(Off))), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "What the plug\'s CC lines show.",
+    ], ident: "CcState", generics: [], fields: Named([
+        (ident: Some("polarity"), default: None, since: None, ty: OutOfLine(type_idx: 53), docs: [], slot: None, series_opaque: false),
+        (ident: Some("pull"), default: None, since: None, ty: OutOfLine(type_idx: 54), docs: [], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "What `plug.pd.source` is set to. A setting from a newer host is refused.",
+    ], ident: "PdSource", generics: [], variants: [
+        (docs: [
+            "No source: CC open, plug VBUS off.",
+        ], ident: "Off", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "Rp on the CC lines and PD towards the DUT. One fixed PDO: 5 V at `max_current`, which also picks the Rp",
+            "(default USB up to 0.9 A, 1.5 A, 3.0 A above).",
+        ], ident: "Source", fields: Named([
+            (ident: Some("max_current"), default: None, since: None, ty: Instance(type_idx: 24, args: [
+                Type(OutOfLine(type_idx: 49)),
+                Type(OutOfLine(type_idx: 9)),
+            ]), docs: [], slot: None, series_opaque: false),
+            (ident: Some("sender_response"), default: None, since: None, ty: Option(some_ty: Instance(type_idx: 24, args: [
+                Type(OutOfLine(type_idx: 25)),
+                Type(OutOfLine(type_idx: 9)),
+            ])), docs: [
+                "SenderResponseTimer, `None` for the spec\'s (usbpd\'s 30 ms). A longer one is a test knob, out of spec: it",
+                "gives a slow sink (one driven from a computer) time to answer Source_Capabilities, so its margin can be",
+                "measured. It stretches usbpd\'s tPSHardReset too (the same 30 ms). 24 ms to 1 s.",
+            ], slot: None, series_opaque: false),
+        ]), discriminant: 1, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "Where the PD source stands, see [`PlugPd::state`].",
+    ], ident: "PdState", generics: [], variants: [
+        (docs: [
+            "The source is off.",
+        ], ident: "Off", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "Rp on, waiting for a sink\'s Rd.",
+        ], ident: "Unattached", fields: Unit, discriminant: 1, since: None),
+        (docs: [
+            "Rd seen on `cc`: VBUS on, capabilities going out.",
+        ], ident: "Attached", fields: Named([
+            (ident: Some("cc"), default: None, since: None, ty: OutOfLine(type_idx: 53), docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 2, since: None),
+        (docs: [
+            "A contract: the sink\'s request, accepted, and PS_RDY sent.",
+        ], ident: "Contract", fields: Named([
+            (ident: Some("cc"), default: None, since: None, ty: OutOfLine(type_idx: 53), docs: [], slot: None, series_opaque: false),
+            (ident: Some("contract"), default: None, since: None, ty: OutOfLine(type_idx: 55), docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 3, since: None),
+        (docs: [
+            "The sink never answered the capabilities (nCapsCount): a Type-C sink without PD, VBUS stays at 5 V.",
+        ], ident: "NoPd", fields: Named([
+            (ident: Some("cc"), default: None, since: None, ty: OutOfLine(type_idx: 53), docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 4, since: None),
+        (docs: [
+            "The policy engine stopped (no answer after hard resets, a protocol error): VBUS off until the sink detaches",
+            "and attaches again.",
+        ], ident: "Failed", fields: Named([
+            (ident: Some("cc"), default: None, since: None, ty: OutOfLine(type_idx: 53), docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 5, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "One record of `plug.pd.messages`.",
+    ], ident: "PdRecord", generics: [], fields: Named([
+        (ident: Some("time"), default: None, since: None, ty: Instance(type_idx: 24, args: [
+            Type(OutOfLine(type_idx: 25)),
+            Type(OutOfLine(type_idx: 9)),
+        ]), docs: [
+            "Device time (`clock`) in µs, 32 bits: when a message was received or its transmission ended, when an event",
+            "happened. Wraps every 71.6 min: a host unwraps it against when it received the record.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("event"), default: None, since: None, ty: OutOfLine(type_idx: 56), docs: [], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "One meter reading, all from the same ADC window (or sequence, for samples).",
+    ], ident: "MeterReading", generics: [], fields: Named([
+        (ident: Some("vbus_in"), default: None, since: None, ty: Instance(type_idx: 24, args: [
+            Type(OutOfLine(type_idx: 42)),
+            Type(OutOfLine(type_idx: 9)),
+        ]), docs: [
+            "Receptacle VBUS (PA3).",
+        ], slot: None, series_opaque: false),
+        (ident: Some("current"), default: None, since: None, ty: Instance(type_idx: 24, args: [
+            Type(OutOfLine(type_idx: 49)),
+            Type(OutOfLine(type_idx: 9)),
+        ]), docs: [
+            "Current from the computer to the DUT (INA181, PB0), positive towards the DUT.",
+        ], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    SkippedFullVersion(crate_idx: 2, type_name: "Point", signature: [
+        105,
+        83,
+        26,
+        3,
+        228,
+        244,
+        71,
+        24,
+        100,
+        149,
+        175,
+        132,
+        90,
+        100,
+        223,
+        109,
+    ]),
+    SkippedFullVersion(crate_idx: 2, type_name: "origins::Celsius", signature: [
+        84,
+        154,
+        111,
+        167,
+        148,
+        111,
+        225,
+        218,
+        50,
+        104,
+        184,
+        119,
+        110,
+        222,
+        20,
+        106,
+    ]),
+    SkippedFullVersion(crate_idx: 2, type_name: "units::Kelvin", signature: [
+        88,
+        162,
+        128,
+        198,
+        17,
+        2,
+        17,
+        246,
+        12,
+        153,
+        184,
+        168,
+        227,
+        124,
+        229,
+        233,
+    ]),
+    SkippedFullVersion(crate_idx: 2, type_name: "prefix::Milli", signature: [
+        112,
+        217,
+        26,
+        155,
+        179,
+        128,
+        111,
+        205,
+        191,
+        83,
+        117,
+        121,
+        253,
+        181,
+        168,
+        53,
+    ]),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "Totals since boot or [`PowerMeter::reset_totals`].",
+    ], ident: "MeterTotals", generics: [], fields: Named([
+        (ident: Some("charge"), default: None, since: None, ty: Instance(type_idx: 24, args: [
+            Type(OutOfLine(type_idx: 57)),
+            Type(OutOfLine(type_idx: 9)),
+        ]), docs: [], slot: None, series_opaque: false),
+        (ident: Some("energy"), default: None, since: None, ty: Instance(type_idx: 24, args: [
+            Type(OutOfLine(type_idx: 58)),
+            Type(OutOfLine(type_idx: 9)),
+        ]), docs: [], slot: None, series_opaque: false),
+        (ident: Some("peak_current"), default: None, since: None, ty: Instance(type_idx: 24, args: [
+            Type(OutOfLine(type_idx: 49)),
+            Type(OutOfLine(type_idx: 9)),
+        ]), docs: [], slot: None, series_opaque: false),
+        (ident: Some("since"), default: None, since: None, ty: Instance(type_idx: 24, args: [
+            Type(OutOfLine(type_idx: 25)),
+            Type(OutOfLine(type_idx: 9)),
+        ]), docs: [
+            "Time since the totals started.",
+        ], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "What counts as a change for `OnChange` observers of [`PowerMeter::reading`].",
+    ], ident: "MeterDeadband", generics: [], fields: Named([
+        (ident: Some("voltage"), default: None, since: None, ty: Instance(type_idx: 24, args: [
+            Type(OutOfLine(type_idx: 42)),
+            Type(OutOfLine(type_idx: 9)),
+        ]), docs: [], slot: None, series_opaque: false),
+        (ident: Some("current"), default: None, since: None, ty: Instance(type_idx: 24, args: [
+            Type(OutOfLine(type_idx: 49)),
+            Type(OutOfLine(type_idx: 9)),
+        ]), docs: [], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "Calibration of the meter channels.",
+    ], ident: "MeterCalibration", generics: [], fields: Named([
+        (ident: Some("calibrated"), default: None, since: None, ty: Bool, docs: [
+            "From factory data (FW-9); false: nominal values.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("vbus_in_offset"), default: None, since: None, ty: Instance(type_idx: 24, args: [
+            Type(OutOfLine(type_idx: 42)),
+            Type(OutOfLine(type_idx: 9)),
+        ]), docs: [], slot: None, series_opaque: false),
+        (ident: Some("vbus_in_gain"), default: None, since: None, ty: Instance(type_idx: 6, args: [
+            Type(OutOfLine(type_idx: 59)),
+            Type(OutOfLine(type_idx: 60)),
+            Type(NumericAny(Base(I32))),
+            Type(OutOfLine(type_idx: 9)),
+        ]), docs: [
+            "Gain correction, 0 = nominal.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("current_offset"), default: None, since: None, ty: Instance(type_idx: 24, args: [
+            Type(OutOfLine(type_idx: 49)),
+            Type(OutOfLine(type_idx: 9)),
+        ]), docs: [], slot: None, series_opaque: false),
+        (ident: Some("current_gain"), default: None, since: None, ty: Instance(type_idx: 6, args: [
+            Type(OutOfLine(type_idx: 59)),
+            Type(OutOfLine(type_idx: 60)),
+            Type(NumericAny(Base(I32))),
+            Type(OutOfLine(type_idx: 9)),
+        ]), docs: [], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "Who owns the plug SBU lines.",
+    ], ident: "SbuFunction", generics: [], variants: [
+        (docs: [
+            "Hi-Z.",
+        ], ident: "Off", fields: Unit, discriminant: 0, since: None),
+        (docs: [], ident: "Swd", fields: Unit, discriminant: 1, since: None),
+        (docs: [], ident: "Uart", fields: Named([
+            (ident: Some("owner"), default: None, since: None, ty: OutOfLine(type_idx: 61), docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 2, since: None),
+        (docs: [], ident: "I2c", fields: Unit, discriminant: 3, since: None),
+        (docs: [], ident: "Gpio", fields: Unit, discriminant: 4, since: None),
+        (docs: [
+            "Plus: hub port 4.",
+        ], ident: "Usb", fields: Unit, discriminant: 5, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    SkippedFullVersion(crate_idx: 2, type_name: "units::Volt", signature: [
+        216,
+        18,
+        221,
+        138,
+        45,
+        140,
+        195,
+        88,
+        150,
+        173,
+        63,
+        134,
+        54,
+        13,
+        101,
+        149,
+    ]),
+    SkippedFullVersion(crate_idx: 13, type_name: "UartConfig", signature: [
+        102,
+        51,
+        242,
+        187,
+        254,
+        30,
+        32,
+        230,
+        91,
+        6,
+        216,
+        32,
+        143,
+        253,
+        19,
+        183,
+    ]),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "How the SWD-host drives the plug SBU lines, see [`Swd::mode`]. A mode from a newer host arrives as `Unknown`.",
+    ], ident: "SwdMode", generics: [], variants: [
+        (docs: [
+            "GPIO bit-bang on PA1/PA0, straight on the SBU lines, level shifter off: up to about 3.7 MHz.",
+        ], ident: "BitBang", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "SPI2 through the TXS0102 level shifter, up to 4 MHz. Experimental (FW-21): `Normal` orientation only,",
+            "weak highs through the shifter\'s 10K pull-ups; not with the R211/R212 bypass fitted.",
+        ], ident: "Spi", fields: Unit, discriminant: 1, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "CMSIS-DAP session state.",
+    ], ident: "SwdSession", generics: [], variants: [
+        (docs: [], ident: "Idle", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "`orientation` is the one in use, never `Auto`.",
+        ], ident: "Connected", fields: Named([
+            (ident: Some("clock"), default: None, since: None, ty: Instance(type_idx: 24, args: [
+                Type(OutOfLine(type_idx: 62)),
+                Type(OutOfLine(type_idx: 9)),
+            ]), docs: [], slot: None, series_opaque: false),
+            (ident: Some("orientation"), default: None, since: None, ty: OutOfLine(type_idx: 28), docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 1, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "STM32G0B1 GPIO port.",
+    ], ident: "GpioPort", generics: [], variants: [
+        (docs: [], ident: "A", fields: Unit, discriminant: 0, since: None),
+        (docs: [], ident: "B", fields: Unit, discriminant: 1, since: None),
+        (docs: [], ident: "C", fields: Unit, discriminant: 2, since: None),
+        (docs: [], ident: "D", fields: Unit, discriminant: 3, since: None),
+        (docs: [], ident: "E", fields: Unit, discriminant: 4, since: None),
+        (docs: [], ident: "F", fields: Unit, discriminant: 5, since: None),
+    ], path: None, instance_of: None, future_version: Some(Off))), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "One GPIO port\'s registers.",
+    ], ident: "PortRegs", generics: [], fields: Named([
+        (ident: Some("port"), default: None, since: None, ty: OutOfLine(type_idx: 46), docs: [], slot: None, series_opaque: false),
+        (ident: Some("moder"), default: None, since: None, ty: NumericAny(Base(U32)), docs: [], slot: None, series_opaque: false),
+        (ident: Some("otyper"), default: None, since: None, ty: NumericAny(Base(U32)), docs: [], slot: None, series_opaque: false),
+        (ident: Some("ospeedr"), default: None, since: None, ty: NumericAny(Base(U32)), docs: [], slot: None, series_opaque: false),
+        (ident: Some("pupdr"), default: None, since: None, ty: NumericAny(Base(U32)), docs: [], slot: None, series_opaque: false),
+        (ident: Some("idr"), default: None, since: None, ty: NumericAny(Base(U32)), docs: [], slot: None, series_opaque: false),
+        (ident: Some("odr"), default: None, since: None, ty: NumericAny(Base(U32)), docs: [], slot: None, series_opaque: false),
+        (ident: Some("afrl"), default: None, since: None, ty: NumericAny(Base(U32)), docs: [], slot: None, series_opaque: false),
+        (ident: Some("afrh"), default: None, since: None, ty: NumericAny(Base(U32)), docs: [], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "Why the firmware cut a VBUS switch.",
+    ], ident: "GuardTrip", generics: [], variants: [
+        (docs: [], ident: "OverVoltage", fields: Unit, discriminant: 0, since: None),
+        (docs: [], ident: "OverCurrent", fields: Unit, discriminant: 1, since: None),
+        (docs: [], ident: "OverPower", fields: Unit, discriminant: 2, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    SkippedFullVersion(crate_idx: 2, type_name: "units::Ampere", signature: [
+        28,
+        55,
+        75,
+        24,
+        195,
+        21,
+        229,
+        122,
+        236,
+        33,
+        141,
+        236,
+        18,
+        72,
+        121,
+        177,
+    ]),
+    SkippedFullVersion(crate_idx: 2, type_name: "units::Watt", signature: [
+        46,
+        77,
+        138,
+        33,
+        53,
+        189,
+        201,
+        196,
+        200,
+        82,
+        178,
+        164,
+        96,
+        130,
+        90,
+        101,
+    ]),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "Hub phase.",
+    ], ident: "HubPhase", generics: [], variants: [
+        (docs: [], ident: "Reset", fields: Unit, discriminant: 0, since: None),
+        (docs: [], ident: "Configuring", fields: Unit, discriminant: 1, since: None),
+        (docs: [], ident: "Attached", fields: Unit, discriminant: 2, since: None),
+        (docs: [], ident: "Lost", fields: Unit, discriminant: 3, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "Why the hub was lost.",
+    ], ident: "HubLoss", generics: [], variants: [
+        (docs: [
+            "Our own USB device was reset after it had been configured.",
+        ], ident: "DeviceDropped", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "The hub stopped answering on I2C.",
+        ], ident: "I2cProbe", fields: Unit, discriminant: 1, since: None),
+        (docs: [
+            "`recover` was called.",
+        ], ident: "Requested", fields: Unit, discriminant: 2, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "Which CC line the DUT pulls.",
+    ], ident: "CcPolarity", generics: [], variants: [
+        (docs: [
+            "Not detected (yet).",
+        ], ident: "Unknown", fields: Unit, discriminant: 0, since: None),
+        (docs: [], ident: "Cc1", fields: Unit, discriminant: 1, since: None),
+        (docs: [], ident: "Cc2", fields: Unit, discriminant: 2, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Other", bits: None)))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "The pull the DUT has on its CC line.",
+    ], ident: "CcPull", generics: [], variants: [
+        (docs: [], ident: "Unknown", fields: Unit, discriminant: 0, since: None),
+        (docs: [], ident: "Open", fields: Unit, discriminant: 1, since: None),
+        (docs: [], ident: "Rd", fields: Unit, discriminant: 2, since: None),
+        (docs: [], ident: "Ra", fields: Unit, discriminant: 3, since: None),
+        (docs: [], ident: "Rp", fields: Unit, discriminant: 4, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Other", bits: None)))), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "A PD contract: what the sink asked for and got.",
+    ], ident: "PdContract", generics: [], fields: Named([
+        (ident: Some("object_position"), default: None, since: None, ty: NumericAny(Base(U8)), docs: [
+            "The PDO the sink chose, 1-based.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("voltage"), default: None, since: None, ty: Instance(type_idx: 24, args: [
+            Type(OutOfLine(type_idx: 42)),
+            Type(OutOfLine(type_idx: 9)),
+        ]), docs: [], slot: None, series_opaque: false),
+        (ident: Some("operating_current"), default: None, since: None, ty: Instance(type_idx: 24, args: [
+            Type(OutOfLine(type_idx: 49)),
+            Type(OutOfLine(type_idx: 9)),
+        ]), docs: [], slot: None, series_opaque: false),
+        (ident: Some("max_current"), default: None, since: None, ty: Instance(type_idx: 24, args: [
+            Type(OutOfLine(type_idx: 49)),
+            Type(OutOfLine(type_idx: 9)),
+        ]), docs: [], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "What a [`PdRecord`] records. A host reads an event of a newer firmware as `Unknown`.",
+    ], ident: "PdEvent", generics: [], variants: [
+        (docs: [
+            "The sink\'s Rd on `cc`, debounced.",
+        ], ident: "Attached", fields: Named([
+            (ident: Some("cc"), default: None, since: None, ty: OutOfLine(type_idx: 53), docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 0, since: None),
+        (docs: [
+            "Both CC lines open again.",
+        ], ident: "Detached", fields: Unit, discriminant: 1, since: None),
+        (docs: [
+            "Plug VBUS switched by the source.",
+        ], ident: "Vbus", fields: Named([
+            (ident: Some("on"), default: None, since: None, ty: Bool, docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 2, since: None),
+        (docs: [
+            "A message received with a good CRC: header and data objects as on the wire (little endian), GoodCRC included.",
+        ], ident: "Rx", fields: Named([
+            (ident: Some("sop"), default: None, since: None, ty: OutOfLine(type_idx: 63), docs: [], slot: None, series_opaque: false),
+            (ident: Some("bytes"), default: None, since: None, ty: MaxLen(max_len: Fixed(30), ty: Vec(NumericAny(Base(U8)))), docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 3, since: None),
+        (docs: [
+            "A message sent, as on the wire, and how the transmission ended.",
+        ], ident: "Tx", fields: Named([
+            (ident: Some("sop"), default: None, since: None, ty: OutOfLine(type_idx: 63), docs: [], slot: None, series_opaque: false),
+            (ident: Some("outcome"), default: None, since: None, ty: OutOfLine(type_idx: 64), docs: [], slot: None, series_opaque: false),
+            (ident: Some("bytes"), default: None, since: None, ty: MaxLen(max_len: Fixed(30), ty: Vec(NumericAny(Base(U8)))), docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 4, since: None),
+        (docs: [
+            "A received message dropped by the PHY (CRC error, overrun).",
+        ], ident: "RxDiscarded", fields: Unit, discriminant: 5, since: None),
+        (docs: [
+            "A hard reset received from the sink.",
+        ], ident: "HardResetRx", fields: Unit, discriminant: 6, since: None),
+        (docs: [
+            "A hard reset sent by the source.",
+        ], ident: "HardResetTx", fields: Unit, discriminant: 7, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    SkippedFullVersion(crate_idx: 2, type_name: "units::Coulomb", signature: [
+        41,
+        151,
+        109,
+        114,
+        239,
+        51,
+        201,
+        209,
+        142,
+        200,
+        198,
+        127,
+        117,
+        194,
+        197,
+        222,
+    ]),
+    SkippedFullVersion(crate_idx: 2, type_name: "units::Joule", signature: [
+        238,
+        146,
+        155,
+        199,
+        126,
+        173,
+        186,
+        134,
+        24,
+        144,
+        222,
+        93,
+        207,
+        148,
+        2,
+        166,
+    ]),
+    SkippedFullVersion(crate_idx: 2, type_name: "units::Ratio", signature: [
+        7,
+        147,
+        207,
+        235,
+        222,
+        188,
+        135,
+        13,
+        66,
+        50,
+        211,
+        244,
+        48,
+        152,
+        238,
+        114,
+    ]),
+    SkippedFullVersion(crate_idx: 2, type_name: "prefix::Micro", signature: [
+        181,
+        57,
+        150,
+        228,
+        89,
+        60,
+        233,
+        200,
+        241,
+        93,
+        175,
+        168,
+        3,
+        248,
+        67,
+        208,
+    ]),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "Who holds `uart[0]`: WireWeaver or the CDC-ACM tty.",
+    ], ident: "UartOwner", generics: [], variants: [
+        (docs: [], ident: "WireWeaver", fields: Unit, discriminant: 0, since: None),
+        (docs: [], ident: "Acm", fields: Unit, discriminant: 1, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    SkippedFullVersion(crate_idx: 2, type_name: "units::Hertz", signature: [
+        30,
+        167,
+        6,
+        90,
+        28,
+        193,
+        210,
+        151,
+        231,
+        143,
+        219,
+        237,
+        43,
+        208,
+        55,
+        128,
+    ]),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "Which start of packet a message came with.",
+    ], ident: "PdSop", generics: [], variants: [
+        (docs: [], ident: "Sop", fields: Unit, discriminant: 0, since: None),
+        (docs: [], ident: "SopPrime", fields: Unit, discriminant: 1, since: None),
+        (docs: [], ident: "SopDoublePrime", fields: Unit, discriminant: 2, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Other", bits: None)))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "How a transmission ended.",
+    ], ident: "PdTxOutcome", generics: [], variants: [
+        (docs: [
+            "On the wire; the GoodCRC, when it comes, is an `Rx` of its own.",
+        ], ident: "Sent", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "Not sent: the line was busy (a message coming in).",
+        ], ident: "Discarded", fields: Unit, discriminant: 1, since: None),
+        (docs: [
+            "Cut short by a hard reset.",
+        ], ident: "HardReset", fields: Unit, discriminant: 2, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Other", bits: None)))), crate_idx: 0),
+], traits: [
+    InLine(level: (docs: [
+        "Bring-up and production test. Refused always: NRST, supply pins, our USB and SWD, PA15, the VBUS enables (use",
+        "`plug` / `header`), the hub reset and I2C (use `hub_*`). `InUse` for a pin a running function owns.",
+    ], crate_idx: 0, trait_name: "Bringup", items: [
+        (id: 0, kind: Method(args: [
+            (ident: "pin", ty: OutOfLine(type_idx: 0), default: None, flatten: false),
+            (ident: "mode", ty: OutOfLine(type_idx: 1), default: None, flatten: false),
+            (ident: "level", ty: Option(some_ty: OutOfLine(type_idx: 2)), default: Some("None"), flatten: false),
+        ], return_ty: Some(Result(ok_ty: OutOfLine(type_idx: 3), err_ty: OutOfLine(type_idx: 4))), errors: Some([
+            (ident: "CommonError", nested: Some([
+                "Refused",
+                "InUse",
+                "InvalidArgument",
+            ])),
+        ])), multiplicity: Flat, since: None, ident: "pin_set", docs: [
+            "Sets a pin\'s mode and, for outputs, its level.",
+        ], optional: None, meta: None, identity: None),
+        (id: 1, kind: Method(args: [
+            (ident: "pin", ty: OutOfLine(type_idx: 0), default: None, flatten: false),
+        ], return_ty: Some(Result(ok_ty: OutOfLine(type_idx: 3), err_ty: OutOfLine(type_idx: 4))), errors: Some([
+            (ident: "CommonError", nested: Some([
+                "InvalidArgument",
+            ])),
+        ])), multiplicity: Flat, since: None, ident: "pin_get", docs: [
+            "Reads a pin\'s registers.",
+        ], optional: None, meta: None, identity: None),
+        (id: 2, kind: Method(args: [
+            (ident: "pin", ty: OutOfLine(type_idx: 0), default: None, flatten: false),
+            (ident: "af", ty: NumericAny(Base(U8)), default: None, flatten: false),
+        ], return_ty: Some(Result(ok_ty: OutOfLine(type_idx: 3), err_ty: OutOfLine(type_idx: 4))), errors: Some([
+            (ident: "CommonError", nested: Some([
+                "Refused",
+                "InUse",
+                "InvalidArgument",
+            ])),
+        ])), multiplicity: Flat, since: None, ident: "pin_af", docs: [
+            "Puts a pin on alternate function `af`.",
+        ], optional: None, meta: None, identity: None),
+        (id: 3, kind: Method(args: [], return_ty: Some(OutOfLine(type_idx: 5)), errors: None), multiplicity: Flat, since: None, ident: "pins", docs: [
+            "GPIOA..F registers now.",
+        ], optional: None, meta: None, identity: None),
+        (id: 4, kind: Method(args: [], return_ty: Some(OutOfLine(type_idx: 5)), errors: None), multiplicity: Flat, since: None, ident: "boot_pins", docs: [
+            "GPIOA..F registers as captured first thing in main, before init.",
+        ], optional: None, meta: None, identity: None),
+        (id: 5, kind: Method(args: [
+            (ident: "reg", ty: NumericAny(Base(U8)), default: None, flatten: false),
+            (ident: "len", ty: Instance(type_idx: 6, args: [
+                Type(OutOfLine(type_idx: 7)),
+                Type(OutOfLine(type_idx: 8)),
+                Type(NumericAny(Base(U8))),
+                Type(OutOfLine(type_idx: 9)),
+            ]), default: None, flatten: false),
+        ], return_ty: Some(Result(ok_ty: MaxLen(max_len: Fixed(32), ty: Vec(NumericAny(Base(U8)))), err_ty: OutOfLine(type_idx: 4))), errors: Some([
+            (ident: "CommonError", nested: Some([
+                "Busy",
+                "Timeout",
+            ])),
+            (ident: "Nack", nested: None),
+        ])), multiplicity: Flat, since: None, ident: "hub_read", docs: [
+            "SMBus block read from the hub.",
+        ], optional: None, meta: None, identity: None),
+        (id: 6, kind: Method(args: [
+            (ident: "reg", ty: NumericAny(Base(U8)), default: None, flatten: false),
+            (ident: "data", ty: MaxLen(max_len: Fixed(32), ty: Vec(NumericAny(Base(U8)))), default: Some("Default::default()"), flatten: false),
+        ], return_ty: Some(Result(ok_ty: Tuple([]), err_ty: OutOfLine(type_idx: 4))), errors: Some([
+            (ident: "CommonError", nested: Some([
+                "Busy",
+                "Timeout",
+                "Refused",
+            ])),
+            (ident: "Nack", nested: None),
+        ])), multiplicity: Flat, since: None, ident: "hub_write", docs: [
+            "SMBus block write to the hub.",
+        ], optional: None, meta: None, identity: None),
+        (id: 7, kind: Method(args: [
+            (ident: "port", ty: OutOfLine(type_idx: 10), default: None, flatten: false),
+        ], return_ty: Some(OutOfLine(type_idx: 11)), errors: None), multiplicity: Flat, since: None, ident: "ucpd", docs: [
+            "UCPD registers and CC line states.",
+        ], optional: None, meta: None, identity: None),
+        (id: 8, kind: Method(args: [
+            (ident: "port", ty: OutOfLine(type_idx: 10), default: None, flatten: false),
+            (ident: "role", ty: OutOfLine(type_idx: 12), default: None, flatten: false),
+        ], return_ty: Some(Result(ok_ty: OutOfLine(type_idx: 11), err_ty: OutOfLine(type_idx: 4))), errors: Some([
+            (ident: "CommonError", nested: Some([
+                "Refused",
+            ])),
+        ])), multiplicity: Flat, since: None, ident: "ucpd_role", docs: [
+            "Sets a UCPD port\'s CC role. `Rp` refused on UCPD1 on rev A.",
+        ], optional: None, meta: None, identity: None),
+        (id: 9, kind: Method(args: [
+            (ident: "led", ty: OutOfLine(type_idx: 13), default: None, flatten: false),
+            (ident: "mode", ty: OutOfLine(type_idx: 14), default: None, flatten: false),
+        ], return_ty: None, errors: None), multiplicity: Flat, since: None, ident: "led_set", docs: [
+            "Drives one LED directly.",
+        ], optional: None, meta: None, identity: None),
+        (id: 10, kind: Method(args: [
+            (ident: "addr", ty: NumericAny(Base(U32)), default: None, flatten: false),
+            (ident: "words", ty: NumericAny(Base(U8)), default: None, flatten: false),
+        ], return_ty: Some(Result(ok_ty: MaxLen(max_len: Fixed(32), ty: Vec(NumericAny(Base(U32)))), err_ty: OutOfLine(type_idx: 4))), errors: Some([
+            (ident: "CommonError", nested: Some([
+                "Refused",
+                "InvalidArgument",
+            ])),
+        ])), multiplicity: Flat, since: None, ident: "reg_read", docs: [
+            "Reads 32-bit words of peripheral space (0x4000_0000..0x5000_2000) only.",
+        ], optional: None, meta: None, identity: None),
+        (id: 11, kind: Method(args: [
+            (ident: "count", ty: NumericAny(Base(U32)), default: None, flatten: false),
+        ], return_ty: None, errors: None), multiplicity: Flat, since: None, ident: "log_flood", docs: [
+            "Logs `count` numbered lines at once, more than the log keeps up with: the host sees how many are lost.",
+        ], optional: None, meta: None, identity: None),
+        (id: 12, kind: Method(args: [
+            (ident: "capture", ty: OutOfLine(type_idx: 15), default: None, flatten: false),
+        ], return_ty: Some(Result(ok_ty: Instance(type_idx: 6, args: [
+            Type(OutOfLine(type_idx: 7)),
+            Type(OutOfLine(type_idx: 8)),
+            Type(NumericAny(Base(U32))),
+            Type(OutOfLine(type_idx: 9)),
+        ]), err_ty: OutOfLine(type_idx: 4))), errors: Some([
+            (ident: "CommonError", nested: Some([
+                "Unsupported",
+                "InvalidArgument",
+            ])),
+        ])), multiplicity: Flat, since: None, ident: "uart_replay", docs: [
+            "Replays a text capture kept in flash out of the header UART\'s TX (IO7) by DMA, in a loop at the line\'s rate,",
+            "until `Stop`: a full-rate source for `uart[1].rx` with a jumper from IO7 to IO8. The `tx` sink\'s items wait",
+            "meanwhile. Answers the capture\'s length in bytes (0 for `Stop`); `Unsupported` in a firmware built without",
+            "the feature `uart-replay`, `InvalidArgument` for a capture it doesn\'t know.",
+        ], optional: None, meta: None, identity: None),
+    ], compact_id: None, meta: None), crate_idx: 0),
+    InLine(level: (docs: [
+        "The device contract: what every WireWeaver device answers, so generic host tools (`ww info`, `ww log`) work.",
+    ], crate_idx: 0, trait_name: "Device", items: [
+        (id: 0, kind: Trait(trait_idx: 13, omitted: None), multiplicity: Flat, since: None, ident: "firmware", docs: [
+            "Firmware name, version, git, build id.",
+        ], optional: None, meta: None, identity: None),
+        (id: 1, kind: Trait(trait_idx: 14, omitted: None), multiplicity: Flat, since: None, ident: "last_reset", docs: [
+            "Why the firmware last started, boot count.",
+        ], optional: None, meta: None, identity: None),
+        (id: 2, kind: Trait(trait_idx: 15, omitted: None), multiplicity: Flat, since: None, ident: "board", docs: [
+            "Board name, revision and variant.",
+        ], optional: None, meta: None, identity: None),
+        (id: 3, kind: Trait(trait_idx: 16, omitted: None), multiplicity: Flat, since: None, ident: "uid", docs: [
+            "STM32 96-bit unique id. The USB serial number is derived from it: the form the STM32 ROM bootloader reports",
+            "(FW-12), 12 hex digits.",
+        ], optional: None, meta: None, identity: None),
+        (id: 4, kind: Trait(trait_idx: 17, omitted: None), multiplicity: Flat, since: None, ident: "label", docs: [
+            "User label and notes, kept in the settings store (API-19).",
+        ], optional: None, meta: None, identity: None),
+        (id: 5, kind: Trait(trait_idx: 18, omitted: None), multiplicity: Flat, since: None, ident: "counters", docs: [
+            "`cnt` counters: RAM and backup registers.",
+        ], optional: None, meta: None, identity: None),
+        (id: 6, kind: Trait(trait_idx: 19, omitted: None), multiplicity: Flat, since: None, ident: "log", docs: [
+            "defmt log (API-10).",
+        ], optional: None, meta: None, identity: None),
+        (id: 7, kind: Property(ty: OutOfLine(type_idx: 16), access: ReadOnly(observe: false), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "variant", docs: [
+            "Board variant from the hub PID (FW-22), typed.",
+        ], optional: None, meta: None, identity: None),
+        (id: 8, kind: Trait(trait_idx: 11, omitted: None), multiplicity: Flat, since: None, ident: "settings", docs: [
+            "Settings kept in flash (API-19).",
+        ], optional: None, meta: None, identity: None),
+        (id: 9, kind: Trait(trait_idx: 20, omitted: None), multiplicity: Flat, since: None, ident: "boot", docs: [
+            "Boot state, confirm, revert, reboot: `reboot(Updater)` goes to the STM32 ROM bootloader (USB DFU), the way",
+            "firmware updates come in (API-58, FW-12). The state is always `Confirmed`, there is no image to revert to.",
+        ], optional: None, meta: None, identity: None),
+        (id: 10, kind: Trait(trait_idx: 2, omitted: None), multiplicity: Flat, since: None, ident: "dfu", docs: [
+            "The update node: the firmware in place, written by the ROM bootloader (`Profile::InPlace`, `device.boot`",
+            "only), API-58.",
+        ], optional: None, meta: None, identity: None),
+    ], compact_id: None, meta: None), crate_idx: 0),
+    InLine(level: (docs: [
+        "Firmware update over the API (`ww_dfu`): here only who the node is. Updates go through the STM32 ROM bootloader",
+        "(`device.boot.reboot(Updater)`, then `ww dfu stm32 flash`).",
+    ], crate_idx: 0, trait_name: "Dfu", items: [
+        (id: 0, kind: Trait(trait_idx: 21, omitted: None), multiplicity: Flat, since: None, ident: "node", docs: [
+            "Who this node is: product, profile, boot state, last result.",
+        ], optional: None, meta: None, identity: None),
+    ], compact_id: None, meta: None), crate_idx: 0),
+    InLine(level: (docs: [
+        "Header J101: the VBUS_SW output and the photo-MOS relay.",
+    ], crate_idx: 0, trait_name: "Header", items: [
+        (id: 0, kind: Property(ty: OutOfLine(type_idx: 17), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "vbus_sw", docs: [
+            "VBUS_SW switch (J101 pin 10, Q102, PD1) state, with the trip reason.",
+        ], optional: None, meta: None, identity: None),
+        (id: 1, kind: Property(ty: OutOfLine(type_idx: 18), access: ReadWrite(observe: true), write_err_ty: None, errors: Some([
+            (ident: "CommonError", nested: Some([
+                "InvalidArgument",
+                "Refused",
+            ])),
+        ]), batched: None), multiplicity: Flat, since: None, ident: "vbus_sw_mode", docs: [
+            "How the firmware drives VBUS_SW, as [`Plug::vbus_mode`].",
+        ], optional: None, meta: None, identity: None),
+        (id: 2, kind: Property(ty: Bool, access: ReadWrite(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "relay", docs: [
+            "Relay U101 closed (PA5).",
+        ], optional: None, meta: None, identity: None),
+    ], compact_id: None, meta: None), crate_idx: 0),
+    InLine(level: (docs: [
+        "The USB hub U301; the MCU\'s own USB is on its port 1.",
+    ], crate_idx: 0, trait_name: "Hub", items: [
+        (id: 0, kind: Property(ty: OutOfLine(type_idx: 19), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "state", docs: [
+            "Hub state and recoveries (FW-18).",
+        ], optional: None, meta: None, identity: None),
+        (id: 1, kind: Method(args: [], return_ty: None, errors: None), multiplicity: Flat, since: None, ident: "recover", docs: [
+            "Reset, configure and attach the hub. Answered first, done 100 ms later: our own USB link drops for ~2 s.",
+        ], optional: None, meta: None, identity: None),
+    ], compact_id: None, meta: None), crate_idx: 0),
+    InLine(level: (docs: [
+        "The button and the slide switch SW101.",
+    ], crate_idx: 0, trait_name: "Inputs", items: [
+        (id: 0, kind: Property(ty: OutOfLine(type_idx: 20), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "button", docs: [
+            "Button state, with a press count so no click is lost between updates.",
+        ], optional: None, meta: None, identity: None),
+        (id: 1, kind: Property(ty: OutOfLine(type_idx: 21), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "switch", docs: [
+            "Slide switch position.",
+        ], optional: None, meta: None, identity: None),
+        (id: 2, kind: StreamFn(ty: OutOfLine(type_idx: 22), delivery: Counted, args: [], return_ty: None, errors: None, batched: None, batch_item_ty: None), multiplicity: Flat, since: None, ident: "events", docs: [
+            "Exact edges. Unit: one event.",
+        ], optional: None, meta: None, identity: None),
+        (id: 3, kind: Property(ty: OutOfLine(type_idx: 23), access: ReadWrite(observe: false), write_err_ty: None, errors: Some([
+            (ident: "CommonError", nested: Some([
+                "InvalidArgument",
+            ])),
+        ]), batched: None), multiplicity: Flat, since: None, ident: "button_action", docs: [
+            "What a button press does on the device itself, default nothing.",
+        ], optional: None, meta: None, identity: None),
+    ], compact_id: None, meta: None), crate_idx: 0),
+    InLine(level: (docs: [
+        "DUT side of the dongle: plug VBUS (U601), data switch (U701), orientation of everything on SBU, CC.",
+    ], crate_idx: 0, trait_name: "Plug", items: [
+        (id: 0, kind: Property(ty: OutOfLine(type_idx: 17), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "vbus", docs: [
+            "Plug VBUS switch state, with the trip reason when the firmware cut it.",
+        ], optional: None, meta: None, identity: None),
+        (id: 1, kind: Property(ty: OutOfLine(type_idx: 18), access: ReadWrite(observe: true), write_err_ty: None, errors: Some([
+            (ident: "CommonError", nested: Some([
+                "InvalidArgument",
+                "Refused",
+            ])),
+        ]), batched: None), multiplicity: Flat, since: None, ident: "vbus_mode", docs: [
+            "How the firmware drives plug VBUS (U601). The limits are kept by the firmware: a software trip takes",
+            "milliseconds, it is no fuse. A mode from a newer host is refused.",
+        ], optional: None, meta: None, identity: None),
+        (id: 2, kind: Method(args: [
+            (ident: "off", ty: Instance(type_idx: 24, args: [
+                Type(OutOfLine(type_idx: 25)),
+                Type(OutOfLine(type_idx: 9)),
+            ]), default: None, flatten: false),
+            (ident: "release_sbu", ty: Bool, default: None, flatten: false),
+        ], return_ty: Some(Result(ok_ty: OutOfLine(type_idx: 17), err_ty: OutOfLine(type_idx: 26))), errors: Some([
+            (ident: "CommonError", nested: Some([
+                "Refused",
+                "InvalidArgument",
+                "WrongState",
+            ])),
+            (ident: "OverVoltage", nested: None),
+        ])), multiplicity: Flat, since: None, ident: "vbus_cycle", docs: [
+            "Off for `off`, then back to `vbus_mode`; with `release_sbu` SBU goes to Hi-Z first so nothing back-powers the",
+            "DUT. Answered when VBUS is back on. `WrongState` in `ForceOff`.",
+        ], optional: None, meta: None, identity: None),
+        (id: 3, kind: Property(ty: OutOfLine(type_idx: 27), access: ReadWrite(observe: true), write_err_ty: None, errors: Some([
+            (ident: "CommonError", nested: Some([
+                "Refused",
+            ])),
+        ]), batched: None), multiplicity: Flat, since: None, ident: "data", docs: [
+            "USB data to the DUT (U701, DATA_CUT PA9). A write ends the data part of a running `usb_cycle`.",
+        ], optional: None, meta: None, identity: None),
+        (id: 4, kind: Property(ty: OutOfLine(type_idx: 28), access: ReadWrite(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "orientation", docs: [
+            "Cable orientation for everything on SBU (SWD, UART, I2C, GPIO). Takes effect on the next connect or",
+            "configure. `Auto` is resolved at each SWD connect from the SBU levels (`swd.session` shows the result) and",
+            "acts as `Normal` everywhere else.",
+        ], optional: None, meta: None, identity: None),
+        (id: 5, kind: Property(ty: OutOfLine(type_idx: 29), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "cc", docs: [
+            "Detected CC polarity and pull, `Unknown` until UCPD2 is used.",
+        ], optional: None, meta: None, identity: None),
+        (id: 6, kind: Trait(trait_idx: 7, omitted: None), multiplicity: Flat, since: None, ident: "pd", docs: [
+            "USB Power Delivery on the plug CC (UCPD2): Portwright as the source towards the DUT, with every message logged",
+            "(API-30).",
+        ], optional: None, meta: None, identity: None),
+        (id: 7, kind: Method(args: [
+            (ident: "off", ty: Instance(type_idx: 24, args: [
+                Type(OutOfLine(type_idx: 25)),
+                Type(OutOfLine(type_idx: 9)),
+            ]), default: None, flatten: false),
+            (ident: "with_vbus", ty: Bool, default: None, flatten: false),
+        ], return_ty: Some(Result(ok_ty: OutOfLine(type_idx: 17), err_ty: OutOfLine(type_idx: 26))), errors: Some([
+            (ident: "CommonError", nested: Some([
+                "Refused",
+                "InvalidArgument",
+                "WrongState",
+            ])),
+            (ident: "OverVoltage", nested: None),
+        ])), multiplicity: Flat, since: Some((line: 2, revision: 1)), ident: "usb_cycle", docs: [
+            "An unplug without touching the cable (CLI-26): data cut for `off`, then connected. With `with_vbus` SBU goes",
+            "to Hi-Z and plug VBUS goes off for the same time, then back to `vbus_mode` before data connects. Answered when",
+            "data is connected again, with the plug VBUS state then. `Refused` while a cycle runs, `WrongState` with",
+            "`with_vbus` in `ForceOff`.",
+        ], optional: None, meta: None, identity: None),
+    ], compact_id: None, meta: None), crate_idx: 0),
+    InLine(level: (docs: [
+        "USB PD on the plug CC lines (UCPD2), Portwright as the source (API-30). The source offers one PDO, vSafe5V from the",
+        "receptacle VBUS, and runs the usbpd source policy engine; `messages` carries every message both ways, raw, with",
+        "the device time, for logs that are merged with the sink\'s side.",
+    ], crate_idx: 0, trait_name: "PlugPd", items: [
+        (id: 0, kind: Property(ty: OutOfLine(type_idx: 30), access: ReadWrite(observe: true), write_err_ty: None, errors: Some([
+            (ident: "CommonError", nested: Some([
+                "InvalidArgument",
+                "Refused",
+                "InUse",
+            ])),
+        ]), batched: None), multiplicity: Flat, since: None, ident: "source", docs: [
+            "`Off`, or the source with its offer. Starting it takes the plug CC (`InUse` while an SWD session or",
+            "`debug.ucpd_role` holds the lines) and plug VBUS: while it runs, `plug.vbus_mode` is refused, and VBUS is on",
+            "only between an attach (Rd seen) and the detach, off during a hard reset. `Off` turns VBUS off and the CC",
+            "lines open. A current above what the receptacle side can give, or a sender-response time out of range, is",
+            "`InvalidArgument`.",
+        ], optional: None, meta: None, identity: None),
+        (id: 1, kind: Property(ty: OutOfLine(type_idx: 31), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "state", docs: [
+            "Where the source stands: attach, contract, a sink without PD.",
+        ], optional: None, meta: None, identity: None),
+        (id: 2, kind: StreamFn(ty: OutOfLine(type_idx: 32), delivery: Counted, args: [], return_ty: None, errors: None, batched: None, batch_item_ty: None), multiplicity: Flat, since: None, ident: "messages", docs: [
+            "Every message sent and received on the plug CC, raw, and the attach, VBUS and hard-reset events between them,",
+            "with the device time. Unit: one record.",
+        ], optional: None, meta: None, identity: None),
+    ], compact_id: None, meta: None), crate_idx: 0),
+    InLine(level: (docs: [
+        "Portwright: USB Type-C dongle with a hub, power switch and meter, and SWD / UART / I2C / GPIO on the plug SBU lines.",
+    ], crate_idx: 0, trait_name: "PortwrightApi", items: [
+        (id: 0, kind: Trait(trait_idx: 1, omitted: None), multiplicity: Flat, since: None, ident: "device", docs: [
+            "Device contract: firmware, last reset, board, ids, label, counters, log, settings (API-9, API-10, API-19).",
+        ], optional: None, meta: None, identity: None),
+        (id: 1, kind: Trait(trait_idx: 22, omitted: None), multiplicity: Flat, since: None, ident: "clock", docs: [
+            "Device clock: local time, host sync onto UTC, the status LEDs\' shared time (API-57, FW-44). No sync line.",
+        ], optional: None, meta: None, identity: None),
+        (id: 2, kind: Trait(trait_idx: 23, omitted: None), multiplicity: Flat, since: None, ident: "leds", docs: [
+            "The power and status LEDs as one indication: mode, brightness, identify (API-9).",
+        ], optional: None, meta: None, identity: None),
+        (id: 3, kind: Trait(trait_idx: 9, omitted: None), multiplicity: Flat, since: None, ident: "meter", docs: [
+            "Power meter on the receptacle VBUS, in SI units (API-12).",
+        ], optional: None, meta: None, identity: None),
+        (id: 4, kind: Trait(trait_idx: 6, omitted: None), multiplicity: Flat, since: None, ident: "plug", docs: [
+            "DUT side: plug VBUS switch, data switch, orientation, CC (API-11).",
+        ], optional: None, meta: None, identity: None),
+        (id: 5, kind: Trait(trait_idx: 3, omitted: None), multiplicity: Flat, since: None, ident: "header", docs: [
+            "Header J101: VBUS_SW switch and the relay (API-11).",
+        ], optional: None, meta: None, identity: None),
+        (id: 6, kind: Trait(trait_idx: 10, omitted: None), multiplicity: Flat, since: None, ident: "sbu", docs: [
+            "Plug SBU lines: who owns them, V_SBU, pull-ups, release (API-14).",
+        ], optional: None, meta: None, identity: None),
+        (id: 7, kind: Trait(trait_idx: 5, omitted: None), multiplicity: Flat, since: None, ident: "inputs", docs: [
+            "Button and slide switch (API-13).",
+        ], optional: None, meta: None, identity: None),
+        (id: 8, kind: Trait(trait_idx: 4, omitted: None), multiplicity: Flat, since: None, ident: "hub", docs: [
+            "The USB hub (U301) (API-17).",
+        ], optional: None, meta: None, identity: None),
+        (id: 9, kind: Trait(trait_idx: 12, omitted: None), multiplicity: Flat, since: None, ident: "swd", docs: [
+            "SWD-host on the plug SBU lines, used through the CMSIS-DAP v2 interface (API-17).",
+        ], optional: None, meta: None, identity: None),
+        (id: 10, kind: Trait(trait_idx: 24, omitted: None), multiplicity: Array(index_type_idx: None), since: None, ident: "uart", docs: [
+            "UARTs: 0 = plug SBU (USART3 / USART1), 1 = header IO7/IO8 (USART5) (API-14).",
+        ], optional: None, meta: None, identity: None),
+        (id: 11, kind: Trait(trait_idx: 25, omitted: None), multiplicity: Array(index_type_idx: None), since: None, ident: "i2c", docs: [
+            "I2C buses: 0 = plug SBU (I2C1 through the TXS0102), 1 = header IO7/IO8 (I2C3) (API-16).",
+        ], optional: None, meta: None, identity: None),
+        (id: 12, kind: Trait(trait_idx: 26, omitted: None), multiplicity: Array(index_type_idx: None), since: None, ident: "gpio", docs: [
+            "GPIO banks: 0 = plug SBU1, SBU2, A2, B2; 1 = header IO7..IO10 (API-15).",
+        ], optional: None, meta: None, identity: None),
+        (id: 13, kind: Trait(trait_idx: 27, omitted: None), multiplicity: Flat, since: None, ident: "adc", docs: [
+            "ADC1 channels by index, with names in the capabilities (API-12).",
+        ], optional: None, meta: None, identity: None),
+        (id: 14, kind: Trait(trait_idx: 0, omitted: None), multiplicity: Flat, since: None, ident: "debug", docs: [
+            "Bring-up and production test: raw pins, hub registers, UCPD, LEDs (API-18). `Unimplemented` in a firmware",
+            "built without the `debug-api` feature.",
+        ], optional: None, meta: None, identity: None),
+    ], compact_id: None, meta: None), crate_idx: 0),
+    InLine(level: (docs: [
+        "Power meter on the receptacle side: VBUS_IN and the current to the DUT, from one ADC window.",
+    ], crate_idx: 0, trait_name: "PowerMeter", items: [
+        (id: 0, kind: Property(ty: OutOfLine(type_idx: 33), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: Some(SharedClock)), multiplicity: Flat, since: None, ident: "reading", docs: [
+            "The latest reading, averaged over `window`. `OnChange` means a move beyond `deadband`. Observed in",
+            "`Samples` mode: every ADC sequence (622 µs, ~1.6 kHz; 898 µs while `adc` samples the extended set), each",
+            "32x oversampled in hardware but not averaged over `window`, with its own time.",
+        ], optional: None, meta: None, identity: None),
+        (id: 1, kind: Property(ty: Instance(type_idx: 34, args: [
+            Type(OutOfLine(type_idx: 35)),
+            Type(Instance(type_idx: 6, args: [
+                Type(OutOfLine(type_idx: 36)),
+                Type(OutOfLine(type_idx: 37)),
+                Type(NumericAny(Base(I32))),
+                Type(OutOfLine(type_idx: 9)),
+            ])),
+        ]), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "temperature", docs: [
+            "MCU die temperature.",
+        ], optional: None, meta: None, identity: None),
+        (id: 2, kind: Property(ty: OutOfLine(type_idx: 38), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "totals", docs: [
+            "Charge and energy since boot or `reset_totals`.",
+        ], optional: None, meta: None, identity: None),
+        (id: 3, kind: Method(args: [], return_ty: None, errors: None), multiplicity: Flat, since: None, ident: "reset_totals", docs: [
+            "Restarts `totals` from zero.",
+        ], optional: None, meta: None, identity: None),
+        (id: 4, kind: Property(ty: Instance(type_idx: 24, args: [
+            Type(OutOfLine(type_idx: 25)),
+            Type(OutOfLine(type_idx: 9)),
+        ]), access: ReadWrite(observe: false), write_err_ty: None, errors: Some([
+            (ident: "CommonError", nested: Some([
+                "InvalidArgument",
+            ])),
+        ]), batched: None), multiplicity: Flat, since: None, ident: "window", docs: [
+            "Averaging window behind `reading`, default 10 ms.",
+        ], optional: None, meta: None, identity: None),
+        (id: 5, kind: Property(ty: OutOfLine(type_idx: 39), access: ReadWrite(observe: false), write_err_ty: None, errors: Some([
+            (ident: "CommonError", nested: Some([
+                "InvalidArgument",
+            ])),
+        ]), batched: None), multiplicity: Flat, since: None, ident: "deadband", docs: [
+            "The change that counts for `OnChange` observers, default 20 mV and 10 mA.",
+        ], optional: None, meta: None, identity: None),
+        (id: 6, kind: Property(ty: OutOfLine(type_idx: 40), access: ReadOnly(observe: false), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "calibration", docs: [
+            "Calibration in use: offset and gain per channel, defaults until FW-9.",
+        ], optional: None, meta: None, identity: None),
+    ], compact_id: None, meta: None), crate_idx: 0),
+    InLine(level: (docs: [
+        "The plug SBU lines: one function owns them at a time. A function\'s `configure` takes them when they are free and",
+        "answers `InUse` while another one holds them.",
+    ], crate_idx: 0, trait_name: "Sbu", items: [
+        (id: 0, kind: Property(ty: OutOfLine(type_idx: 41), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "function", docs: [
+            "Who has SBU now.",
+        ], optional: None, meta: None, identity: None),
+        (id: 1, kind: Method(args: [], return_ty: None, errors: None), multiplicity: Flat, since: None, ident: "release", docs: [
+            "All SBU pins Hi-Z, level shifter off, pull-ups off, CC drive off; ends a CMSIS-DAP session and either UART",
+            "owner.",
+        ], optional: None, meta: None, identity: None),
+        (id: 2, kind: Property(ty: Instance(type_idx: 24, args: [
+            Type(OutOfLine(type_idx: 42)),
+            Type(OutOfLine(type_idx: 9)),
+        ]), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "level", docs: [
+            "V_SBU as selected (PD3), set through `io_level` of a function.",
+        ], optional: None, meta: None, identity: None),
+        (id: 3, kind: Property(ty: Bool, access: ReadWrite(observe: false), write_err_ty: None, errors: Some([
+            (ident: "CommonError", nested: Some([
+                "InUse",
+            ])),
+        ]), batched: None), multiplicity: Flat, since: None, ident: "pullups", docs: [
+            "3K3 pull-ups to V_SBU (PC15).",
+        ], optional: None, meta: None, identity: None),
+        (id: 4, kind: Method(args: [
+            (ident: "enabled", ty: Bool, default: None, flatten: false),
+        ], return_ty: None, errors: Some([
+            (ident: "CommonError", nested: Some([
+                "InUse",
+                "Unsupported",
+            ])),
+        ])), multiplicity: Flat, since: None, ident: "route_usb", docs: [
+            "Plus: plug SBU to hub port 4 as USB. Main: `Unsupported`.",
+        ], optional: None, meta: None, identity: None),
+    ], compact_id: None, meta: None), crate_idx: 0),
+    InLine(level: (docs: [
+        "Settings kept in flash across power cycles (API-19). A write applies the value right away where it has a live",
+        "counterpart (`inputs.button_action`, `meter.window`, `meter.deadband`) and persists it; writing a live property",
+        "does not persist it. The label is `device.label`, persisted the same way.",
+    ], crate_idx: 0, trait_name: "Settings", items: [
+        (id: 0, kind: Property(ty: OutOfLine(type_idx: 18), access: ReadWrite(observe: false), write_err_ty: None, errors: Some([
+            (ident: "CommonError", nested: Some([
+                "InvalidArgument",
+                "Fault",
+            ])),
+        ]), batched: None), multiplicity: Flat, since: None, ident: "plug_vbus_at_boot", docs: [
+            "`plug.vbus_mode` at boot, default `ForceOff`.",
+        ], optional: None, meta: None, identity: None),
+        (id: 1, kind: Property(ty: OutOfLine(type_idx: 23), access: ReadWrite(observe: false), write_err_ty: None, errors: Some([
+            (ident: "CommonError", nested: Some([
+                "InvalidArgument",
+                "Fault",
+            ])),
+        ]), batched: None), multiplicity: Flat, since: None, ident: "button_action", docs: [
+            "Boot value of `inputs.button_action`.",
+        ], optional: None, meta: None, identity: None),
+        (id: 2, kind: Property(ty: Instance(type_idx: 24, args: [
+            Type(OutOfLine(type_idx: 25)),
+            Type(OutOfLine(type_idx: 9)),
+        ]), access: ReadWrite(observe: false), write_err_ty: None, errors: Some([
+            (ident: "CommonError", nested: Some([
+                "InvalidArgument",
+                "Fault",
+            ])),
+        ]), batched: None), multiplicity: Flat, since: None, ident: "meter_window", docs: [
+            "Boot value of `meter.window`.",
+        ], optional: None, meta: None, identity: None),
+        (id: 3, kind: Property(ty: OutOfLine(type_idx: 39), access: ReadWrite(observe: false), write_err_ty: None, errors: Some([
+            (ident: "CommonError", nested: Some([
+                "InvalidArgument",
+                "Fault",
+            ])),
+        ]), batched: None), multiplicity: Flat, since: None, ident: "meter_deadband", docs: [
+            "Boot value of `meter.deadband`.",
+        ], optional: None, meta: None, identity: None),
+        (id: 4, kind: Property(ty: OutOfLine(type_idx: 43), access: ReadWrite(observe: false), write_err_ty: None, errors: Some([
+            (ident: "CommonError", nested: Some([
+                "InvalidArgument",
+                "Fault",
+            ])),
+        ]), batched: None), multiplicity: Flat, since: None, ident: "uart_plug", docs: [
+            "Default config of `uart[0]`, also used by CDC-ACM until the tty sets its line coding.",
+        ], optional: None, meta: None, identity: None),
+        (id: 5, kind: Method(args: [], return_ty: None, errors: Some([
+            (ident: "CommonError", nested: Some([
+                "Fault",
+            ])),
+        ])), multiplicity: Flat, since: None, ident: "reset", docs: [
+            "Every setting back to its default, the label too. Factory data (calibration) stays.",
+        ], optional: None, meta: None, identity: None),
+    ], compact_id: None, meta: None), crate_idx: 0),
+    InLine(level: (docs: [
+        "SWD-host settings and session; the transfers go through the CMSIS-DAP v2 interface.",
+    ], crate_idx: 0, trait_name: "Swd", items: [
+        (id: 0, kind: Property(ty: OutOfLine(type_idx: 44), access: ReadWrite(observe: false), write_err_ty: None, errors: Some([
+            (ident: "CommonError", nested: Some([
+                "InvalidArgument",
+            ])),
+        ]), batched: None), multiplicity: Flat, since: None, ident: "mode", docs: [
+            "How the SWD-host drives the plug SBU lines (FW-21), from the next transfer on. A mode from a newer host",
+            "is refused.",
+        ], optional: None, meta: None, identity: None),
+        (id: 1, kind: Property(ty: OutOfLine(type_idx: 45), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "session", docs: [
+            "CMSIS-DAP session.",
+        ], optional: None, meta: None, identity: None),
+    ], compact_id: None, meta: None), crate_idx: 0),
+    SkippedFullVersion(crate_idx: 3, trait_name: "FirmwareInfo", signature: [
+        24,
+        166,
+        176,
+        232,
+        60,
+        131,
+        219,
+        109,
+        194,
+        174,
+        83,
+        226,
+        249,
+        241,
+        219,
+        170,
+    ]),
+    SkippedFullVersion(crate_idx: 3, trait_name: "LastReset", signature: [
+        148,
+        200,
+        136,
+        71,
+        186,
+        134,
+        160,
+        83,
+        227,
+        44,
+        225,
+        40,
+        143,
+        9,
+        204,
+        82,
+    ]),
+    SkippedFullVersion(crate_idx: 4, trait_name: "BoardInfo", signature: [
+        175,
+        122,
+        204,
+        168,
+        121,
+        21,
+        201,
+        117,
+        237,
+        49,
+        141,
+        51,
+        17,
+        166,
+        253,
+        85,
+    ]),
+    SkippedFullVersion(crate_idx: 5, trait_name: "Uid", signature: [
+        242,
+        6,
+        241,
+        55,
+        80,
+        130,
+        221,
+        205,
+        248,
+        15,
+        49,
+        117,
+        183,
+        58,
+        138,
+        75,
+    ]),
+    SkippedFullVersion(crate_idx: 6, trait_name: "UserInfo", signature: [
+        120,
+        4,
+        42,
+        101,
+        145,
+        158,
+        83,
+        165,
+        158,
+        200,
+        93,
+        234,
+        25,
+        19,
+        96,
+        229,
+    ]),
+    SkippedFullVersion(crate_idx: 7, trait_name: "Counters", signature: [
+        178,
+        51,
+        124,
+        240,
+        163,
+        78,
+        156,
+        174,
+        21,
+        133,
+        63,
+        204,
+        118,
+        189,
+        151,
+        14,
+    ]),
+    SkippedFullVersion(crate_idx: 8, trait_name: "LogDefmt", signature: [
+        45,
+        9,
+        189,
+        252,
+        173,
+        53,
+        197,
+        158,
+        90,
+        25,
+        210,
+        248,
+        199,
+        236,
+        140,
+        232,
+    ]),
+    SkippedFullVersion(crate_idx: 9, trait_name: "BootControl", signature: [
+        98,
+        214,
+        108,
+        95,
+        148,
+        40,
+        105,
+        129,
+        26,
+        107,
+        188,
+        122,
+        150,
+        202,
+        66,
+        79,
+    ]),
+    SkippedFullVersion(crate_idx: 9, trait_name: "UpdateNode", signature: [
+        178,
+        148,
+        142,
+        197,
+        5,
+        72,
+        182,
+        39,
+        131,
+        8,
+        60,
+        11,
+        142,
+        31,
+        186,
+        73,
+    ]),
+    SkippedFullVersion(crate_idx: 11, trait_name: "Clock", signature: [
+        65,
+        207,
+        124,
+        51,
+        61,
+        210,
+        245,
+        57,
+        67,
+        53,
+        194,
+        34,
+        175,
+        92,
+        4,
+        208,
+    ]),
+    SkippedFullVersion(crate_idx: 12, trait_name: "Indication", signature: [
+        213,
+        184,
+        134,
+        43,
+        142,
+        62,
+        137,
+        220,
+        155,
+        109,
+        237,
+        9,
+        231,
+        160,
+        112,
+        123,
+    ]),
+    SkippedFullVersion(crate_idx: 13, trait_name: "Uart", signature: [
+        158,
+        140,
+        150,
+        219,
+        141,
+        225,
+        250,
+        231,
+        181,
+        55,
+        219,
+        76,
+        30,
+        154,
+        78,
+        247,
+    ]),
+    SkippedFullVersion(crate_idx: 14, trait_name: "I2c", signature: [
+        47,
+        124,
+        122,
+        140,
+        96,
+        125,
+        153,
+        95,
+        220,
+        16,
+        80,
+        7,
+        57,
+        124,
+        115,
+        110,
+    ]),
+    SkippedFullVersion(crate_idx: 1, trait_name: "Bank", signature: [
+        151,
+        67,
+        231,
+        82,
+        179,
+        94,
+        237,
+        16,
+        196,
+        106,
+        216,
+        19,
+        59,
+        241,
+        171,
+        131,
+    ]),
+    SkippedFullVersion(crate_idx: 15, trait_name: "Adc", signature: [
+        94,
+        133,
+        128,
+        14,
+        78,
+        29,
+        109,
+        38,
+        168,
+        211,
+        209,
+        108,
+        53,
+        189,
+        111,
+        211,
+    ]),
+], ext_crates: [
+    (crate_id: "portwright_api", version: (major: 0, minor: 8, patch: 2, pre: None, build: None)),
+    (crate_id: "ww_gpio", version: (major: 0, minor: 1, patch: 0, pre: None, build: None)),
+    (crate_id: "exact_units", version: (major: 0, minor: 1, patch: 0, pre: None, build: None)),
+    (crate_id: "ww_firmware_info", version: (major: 0, minor: 1, patch: 0, pre: None, build: None)),
+    (crate_id: "ww_board_info", version: (major: 0, minor: 3, patch: 0, pre: None, build: None)),
+    (crate_id: "ww_uid", version: (major: 0, minor: 1, patch: 0, pre: None, build: None)),
+    (crate_id: "ww_user_info", version: (major: 0, minor: 1, patch: 0, pre: None, build: None)),
+    (crate_id: "ww_counters", version: (major: 0, minor: 1, patch: 0, pre: None, build: None)),
+    (crate_id: "ww_log", version: (major: 0, minor: 1, patch: 0, pre: None, build: None)),
+    (crate_id: "ww_dfu", version: (major: 0, minor: 1, patch: 0, pre: None, build: None)),
+    (crate_id: "ww_si", version: (major: 0, minor: 5, patch: 0, pre: None, build: None)),
+    (crate_id: "ww_timebase", version: (major: 0, minor: 1, patch: 0, pre: None, build: None)),
+    (crate_id: "ww_indication", version: (major: 0, minor: 1, patch: 0, pre: None, build: None)),
+    (crate_id: "ww_uart", version: (major: 0, minor: 1, patch: 0, pre: None, build: None)),
+    (crate_id: "ww_i2c", version: (major: 0, minor: 1, patch: 0, pre: None, build: None)),
+    (crate_id: "ww_adc", version: (major: 0, minor: 3, patch: 0, pre: None, build: None)),
+], root_omitted: None, wire: Some((line: 2, revision: 1)), ext_wire: Some([
+    Some((line: 2, revision: 1)),
+    Some((line: 3, revision: 0)),
+    None,
+    Some((line: 2, revision: 0)),
+    Some((line: 3, revision: 0)),
+    Some((line: 1, revision: 0)),
+    Some((line: 4, revision: 0)),
+    Some((line: 2, revision: 0)),
+    Some((line: 2, revision: 0)),
+    Some((line: 2, revision: 0)),
+    Some((line: 5, revision: 0)),
+    Some((line: 3, revision: 0)),
+    Some((line: 2, revision: 0)),
+    Some((line: 2, revision: 0)),
+    Some((line: 3, revision: 0)),
+    Some((line: 4, revision: 0)),
+]))

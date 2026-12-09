@@ -61,18 +61,29 @@ impl ServerState {
                 self.mark_changed_plug_vbus();
                 Deferred
             }
-            Err(e) => Ready(Err(wire_weaver::Error::Common(match e {
-                CycleError::WrongState => CommonError::WrongState {
-                    reason: MaxLen::new_unchecked("vbus_mode is ForceOff"),
-                },
-                CycleError::Busy => CommonError::Refused {
-                    reason: MaxLen::new_unchecked("a cycle is running"),
-                },
-                CycleError::Invalid => CommonError::InvalidArgument {
-                    arg: ww_si::Index::new(0),
-                    reason: MaxLen::new_unchecked("off: 0..=60 s"),
-                },
-            }))),
+            Err(e) => Ready(Err(wire_weaver::Error::Common(cycle_error(e)))),
+        }
+    }
+
+    // deferred like plug_vbus_cycle: answered by server_task with the result from power::take_cycle_done
+    pub(super) async fn plug_usb_cycle(
+        &mut self,
+        cx: &mut Context<'_, impl EventOut>,
+        off: ww_si::Second,
+        with_vbus: bool,
+    ) -> RpcResult<Result<portwright_api::VbusState, wire_weaver::Error<'_, PowerError>>> {
+        if with_vbus && pd::holds_vbus() {
+            return Ready(Err(wire_weaver::Error::Common(PD_HOLDS_VBUS)));
+        }
+        match power::start_usb_cycle(&off, with_vbus, cx.reply_to()).await {
+            Ok(()) => {
+                self.mark_changed_plug_data();
+                if with_vbus {
+                    self.mark_changed_plug_vbus();
+                }
+                Deferred
+            }
+            Err(e) => Ready(Err(wire_weaver::Error::Common(cycle_error(e)))),
         }
     }
 
@@ -229,7 +240,23 @@ pub(super) fn mode_error(e: ModeError) -> CommonError<'static> {
     }
 }
 
-/// The answer of a deferred `plug.vbus_cycle`.
+/// A cycle that didn't start (`plug.vbus_cycle`, `plug.usb_cycle`) as the method's error.
+fn cycle_error(e: CycleError) -> CommonError<'static> {
+    match e {
+        CycleError::WrongState => CommonError::WrongState {
+            reason: MaxLen::new_unchecked("vbus_mode is ForceOff"),
+        },
+        CycleError::Busy => CommonError::Refused {
+            reason: MaxLen::new_unchecked("a cycle is running"),
+        },
+        CycleError::Invalid => CommonError::InvalidArgument {
+            arg: ww_si::Index::new(0),
+            reason: MaxLen::new_unchecked("off: 0..=60 s"),
+        },
+    }
+}
+
+/// The answer of a deferred `plug.vbus_cycle` or `plug.usb_cycle`.
 pub(super) fn cycle_result(
     result: Result<portwright_api::VbusState, ModeError>,
 ) -> Result<portwright_api::VbusState, wire_weaver::Error<'static, PowerError>> {

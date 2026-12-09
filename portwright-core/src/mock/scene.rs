@@ -5,7 +5,9 @@
 //!   sink: with the PD source on, it negotiates a contract and draws no more than it allows (`pd_sink`).
 //! - [Scene::BootingBoard]: a microcontroller board, not powered yet. After VBUS goes on it boots (inrush, boot
 //!   loader, app start with flash and radio bursts, then idle with a blinking LED) and prints its boot log on the
-//!   header UART (`uart[1]`, IO8 RX).
+//!   plug UART (`uart[0]`, SBU); its shell echoes what it receives there and answers `help` and `version`. Its app
+//!   starts a USB device, [BOARD_USB], which the host lists a few hundred ms later while the plug's data is
+//!   connected (CLI-26).
 //! - [Scene::I2cSensor]: a small sensor board with a temperature sensor at `0x48` on the plug I2C bus (`i2c[0]`).
 //!
 //! In a scene the plug's guard runs as the firmware's does: an `Auto` mode whose limit the device under test goes
@@ -24,8 +26,9 @@ use ww_si::{Ampere, Coulomb, Joule, Prefix, Second, Volt};
 
 use super::MockState;
 
-/// Firmware version a scene reports: the version of `fw/portwright` (checked by a test).
-pub const FIRMWARE_VERSION: [u32; 3] = [0, 1, 1];
+/// Firmware version a scene reports: fixed, so the book's transcripts stay the same from release to release, and
+/// one minor behind the latest release the bench offers (`portwright_bench`), so `pw fw update` has work to do.
+pub const FIRMWARE_VERSION: [u32; 3] = [0, 24, 0];
 
 /// Integration step of the scene clock.
 const STEP_US: u64 = 1_000;
@@ -44,6 +47,18 @@ const SOURCE_OHM: f64 = 0.085;
 /// I2C address of the sensor of [Scene::I2cSensor].
 pub const SENSOR_ADDRESS: u8 = 0x48;
 
+/// The USB device the board of [Scene::BootingBoard] enumerates as: a pid.codes test VID:PID.
+pub const BOARD_USB: (u16, u16) = (0x1209, 0x0001);
+
+/// When the board's app starts its USB device after power-on (the `app:` line of its boot log).
+const BOARD_USB_START_US: u64 = 124_000;
+
+/// The host's part of an enumeration: attach debounce (100 ms), port reset, descriptors, driver bind.
+const ENUMERATION_US: u64 = 310_000;
+
+/// Spread of an enumeration's time on top of [ENUMERATION_US].
+const ENUMERATION_SPREAD_US: f64 = 90_000.0;
+
 /// A bench scene: what is plugged into the receptacle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scene {
@@ -55,6 +70,14 @@ pub enum Scene {
 impl Scene {
     /// Every scene, in the order of [Scene::name]'s list.
     pub const ALL: [Scene; 3] = [Scene::Phone, Scene::BootingBoard, Scene::I2cSensor];
+
+    /// The USB device (VID, PID) the device under test enumerates as on the host, `None` for one without USB data.
+    pub fn usb_device(self) -> Option<(u16, u16)> {
+        match self {
+            Scene::BootingBoard => Some(BOARD_USB),
+            Scene::Phone | Scene::I2cSensor => None,
+        }
+    }
 
     /// The scene's name, as `PORTWRIGHT_MOCK` and Python take it.
     pub fn name(self) -> &'static str {
@@ -136,13 +159,19 @@ pub struct SceneState {
     pub shown_us: u64,
     /// When plug VBUS last went on, `None` while it is off.
     powered_since_us: Option<u64>,
+    /// When plug data last connected, `None` while it is cut.
+    data_since_us: Option<u64>,
+    /// Data connects so far: picks each enumeration's spread.
+    attaches: u64,
     /// Totals since `totals_from_us`, kept in floats and handed out in the API's units.
     charge_c: f64,
     energy_j: f64,
     peak_a: f64,
     totals_from_us: u64,
-    /// Boot log lines sent on `uart[1]` since the last power-on.
+    /// Boot log lines sent on `uart[0]` since the last power-on.
     pub(crate) log_sent: usize,
+    /// What the board's shell received since the last line end.
+    console_line: Vec<u8>,
     /// The sensor's register pointer, set by a write.
     pub(crate) sensor_pointer: u8,
     /// The worst VBUS_IN and |current| of the guard's update so far.
@@ -160,11 +189,14 @@ impl SceneState {
             now_us: 0,
             shown_us: 0,
             powered_since_us: None,
+            data_since_us: None,
+            attaches: 0,
             charge_c: 0.0,
             energy_j: 0.0,
             peak_a: 0.0,
             totals_from_us: 0,
             log_sent: 0,
+            console_line: Vec::new(),
             sensor_pointer: 0,
             update_worst: Sample {
                 vbus_mv: 0,
@@ -198,16 +230,64 @@ impl SceneState {
         self.source_v - SOURCE_OHM * current_a + noise(self.now_us / STEP_US, 1) * 0.002
     }
 
+    /// When the host lists the device under test's USB device, on the scene clock: once it is powered with its USB
+    /// started and data is connected, after the host's enumeration. `None` while it can't be listed.
+    fn usb_listed_at_us(&self) -> Option<u64> {
+        self.scene.usb_device()?;
+        let attach = self
+            .data_since_us?
+            .max(self.powered_since_us? + BOARD_USB_START_US);
+        let spread = (noise(self.attaches, 3) * 0.5 + 0.5) * ENUMERATION_SPREAD_US;
+        Some(attach + ENUMERATION_US + spread as u64)
+    }
+
     /// The boot log lines due by now, from line `log_sent` on.
     pub(crate) fn log_due(&self) -> &'static [(u32, &'static str)] {
-        let (Scene::BootingBoard, Some(t)) = (self.scene, self.powered_s()) else {
+        if self.scene != Scene::BootingBoard {
             return &[];
+        }
+        BOOT_LOG
+            .get(self.log_sent..self.log_due_count())
+            .unwrap_or(&[])
+    }
+
+    /// What the board sends back for `bytes` it received on its console: the echo, and at each line end the
+    /// shell's answer and a new prompt. Nothing while it is off or has not finished booting.
+    pub(crate) fn console_input(&mut self, bytes: &[u8]) -> Vec<u8> {
+        let booted = self.log_due_count() == BOOT_LOG.len();
+        if self.scene != Scene::BootingBoard || !booted {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for &b in bytes {
+            if b == b'\r' || b == b'\n' {
+                if b == b'\n' && self.console_line.is_empty() {
+                    continue;
+                }
+                let line = String::from_utf8_lossy(&self.console_line)
+                    .trim()
+                    .to_owned();
+                self.console_line.clear();
+                out.extend_from_slice(b"\r\n");
+                out.extend_from_slice(shell_answer(&line).as_bytes());
+                out.extend_from_slice(b"> ");
+            } else if self.console_line.len() < CONSOLE_LINE_MAX {
+                self.console_line.push(b);
+                out.push(b);
+            }
+        }
+        out
+    }
+
+    /// Boot log lines due by now.
+    fn log_due_count(&self) -> usize {
+        let Some(t) = self.powered_s() else {
+            return 0;
         };
-        let due = BOOT_LOG
+        BOOT_LOG
             .iter()
             .take_while(|(at_ms, _)| f64::from(*at_ms) / 1e3 <= t)
-            .count();
-        BOOT_LOG.get(self.log_sent..due).unwrap_or(&[])
+            .count()
     }
 
     /// The sensor's temperature in °C: room temperature, warming slowly from the board's own heat.
@@ -265,6 +345,20 @@ const BOOT_LOG: [(u32, &str); 9] = [
     (1_096, "radio: ready, channel 11\r\n"),
     (1_104, "app: idle, LED heartbeat 1 Hz\r\n"),
 ];
+
+/// Longest line the board's shell keeps; it drops the rest of a longer one.
+const CONSOLE_LINE_MAX: usize = 80;
+
+/// The board shell's answer to `line`, ending in a line end.
+fn shell_answer(line: &str) -> &'static str {
+    match line {
+        "" => "",
+        "help" => "commands: help, version, led\r\n",
+        "version" => "demo-board firmware 2.4.1\r\n",
+        "led" => "LED heartbeat 1 Hz\r\n",
+        _ => "unknown command, try help\r\n",
+    }
+}
 
 /// Current of the device under test `t` seconds after VBUS went on, without noise.
 fn dut_current_a(scene: Scene, t: f64) -> f64 {
@@ -357,6 +451,7 @@ impl MockState {
         while scene.now_us < end {
             self.pd_switch_vbus(&mut scene);
             self.sync_power(&mut scene);
+            self.sync_data(&mut scene);
             let step = STEP_US.min(end - scene.now_us);
             let current = scene.current_a();
             let dt = step as f64 / 1e6;
@@ -376,6 +471,7 @@ impl MockState {
             return;
         };
         self.sync_power(&mut scene);
+        self.sync_data(&mut scene);
         let current = scene.current_a();
         self.reading = MeterReading {
             vbus_in: Volt::micro(micro(scene.vbus_in_v(current))),
@@ -416,6 +512,28 @@ impl MockState {
         self.scene_refresh();
     }
 
+    /// `plug.usb_cycle` in a scene: data was cut and connects again now, so the device under test attaches anew.
+    pub(crate) fn scene_data_cycled(&mut self) {
+        if let Some(scene) = &mut self.scene {
+            scene.data_since_us = None;
+        }
+        self.scene_refresh();
+    }
+
+    /// Waits on the scene clock until the host lists `device` (VID, PID), at most `timeout_us`: the µs it took,
+    /// `None` when it isn't listed by then. The clock moves on by what was waited.
+    pub(crate) fn scene_wait_listed(&mut self, device: (u16, u16), timeout_us: u64) -> Option<u64> {
+        let scene = self.scene.as_ref()?;
+        let listed_in = scene
+            .usb_listed_at_us()
+            .filter(|_| scene.scene.usb_device() == Some(device))
+            .map(|at| at.saturating_sub(scene.now_us))
+            .filter(|us| *us <= timeout_us);
+        self.scene_advance(listed_in.unwrap_or(timeout_us));
+        self.scene_shown();
+        listed_in
+    }
+
     /// The plug's guard, as `portwright_board::power::Switch::on_sample` runs it: the worst values of each update
     /// against the mode's limits, a trip latched in the state until the next mode write.
     fn guard(&mut self, scene: &mut SceneState, current_a: f64) {
@@ -451,8 +569,23 @@ impl MockState {
             (true, None) => {
                 scene.powered_since_us = Some(scene.now_us);
                 scene.log_sent = 0;
+                scene.console_line.clear();
             }
             (false, Some(_)) => scene.powered_since_us = None,
+            _ => {}
+        }
+    }
+}
+
+impl MockState {
+    /// Follows plug data: the device under test attaches at the moment data connects.
+    fn sync_data(&self, scene: &mut SceneState) {
+        match (self.plug_data, scene.data_since_us) {
+            (portwright_api::DataPath::Connected, None) => {
+                scene.data_since_us = Some(scene.now_us);
+                scene.attaches += 1;
+            }
+            (portwright_api::DataPath::Cut, Some(_)) => scene.data_since_us = None,
             _ => {}
         }
     }
@@ -487,12 +620,14 @@ mod tests {
     }
 
     #[test]
-    fn firmware_version_is_the_firmware_crates() {
-        let manifest = include_str!("../../../fw/portwright/Cargo.toml");
+    fn firmware_version_is_not_newer_than_the_repository() {
         let [major, minor, patch] = FIRMWARE_VERSION;
+        let scene = semver::Version::new(major.into(), minor.into(), patch.into());
+        let repo =
+            semver::Version::parse(env!("CARGO_PKG_VERSION")).expect("cargo's version is semver");
         assert!(
-            manifest.contains(&format!("\nversion = \"{major}.{minor}.{patch}\"")),
-            "FIRMWARE_VERSION differs from fw/portwright/Cargo.toml"
+            scene <= repo,
+            "mock firmware {scene} is newer than the repository's {repo}"
         );
     }
 
@@ -585,6 +720,57 @@ mod tests {
         state.plug_vbus_mode = VbusMode::ForceOff;
         state.scene_refresh();
         assert_eq!(state.scene.unwrap().sensor_register(0), None);
+    }
+
+    #[test]
+    fn board_is_listed_after_it_boots_and_enumerates() {
+        let mut state = Scene::BootingBoard.state();
+        // not powered: never listed
+        assert_eq!(state.scene_wait_listed(BOARD_USB, 5_000_000), None);
+        state.plug_vbus_mode = VbusMode::ForceOn {
+            max_voltage: Volt::new(Prefix::Milli, 5_500i32),
+        };
+        state.plug_vbus = VbusState::On;
+        state.scene_refresh();
+        let boot = state
+            .scene_wait_listed(BOARD_USB, 5_000_000)
+            .expect("listed");
+        assert!((434_000..=524_000).contains(&boot), "{boot} µs");
+        // only its own VID:PID
+        state.scene_data_cycled();
+        assert_eq!(state.scene_wait_listed((0x1209, 0x0002), 1_000_000), None);
+        // powered and running: only the host's enumeration
+        state.scene_data_cycled();
+        let again = state
+            .scene_wait_listed(BOARD_USB, 5_000_000)
+            .expect("listed");
+        assert!((310_000..=400_000).contains(&again), "{again} µs");
+        // data cut: not listed, and the clock moved on by the timeout
+        state.plug_data = portwright_api::DataPath::Cut;
+        state.scene_refresh();
+        let before = state.scene.as_ref().map(|s| s.now_us);
+        assert_eq!(state.scene_wait_listed(BOARD_USB, 2_000_000), None);
+        assert_eq!(
+            state.scene.as_ref().map(|s| s.now_us),
+            before.map(|t| t + 2_000_000)
+        );
+    }
+
+    #[test]
+    fn short_timeout_is_not_listed() {
+        let mut state = Scene::BootingBoard.state();
+        state.plug_vbus_mode = VbusMode::ForceOn {
+            max_voltage: Volt::new(Prefix::Milli, 5_500i32),
+        };
+        state.plug_vbus = VbusState::On;
+        state.scene_refresh();
+        assert_eq!(state.scene_wait_listed(BOARD_USB, 100_000), None);
+    }
+
+    #[test]
+    fn phone_has_no_usb_device() {
+        assert_eq!(Scene::Phone.usb_device(), None);
+        assert_eq!(Scene::I2cSensor.usb_device(), None);
     }
 
     #[test]

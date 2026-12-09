@@ -117,9 +117,10 @@ pub struct ServerState {
     log_frames: crate::log::Stream,
     /// `uart[].tx` credit, per index (API-14).
     uart_tx_credit: [SinkCredit; uart::COUNT],
-    /// `uart[].rx`, the counted receive streams: `uart[1]`'s compresses for hosts that decode LZ4 (FW-42),
-    /// `uart[0]` has none yet.
+    /// `uart[].rx`, the counted receive streams: `uart[1]`'s compresses for hosts that decode LZ4 (FW-42).
     uart_rx: [uart::RxState; uart::COUNT],
+    /// `uart[0].monitor`: both SBU lines (API-14).
+    uart_monitor: Counted,
     /// `plug.pd.messages`: the PD source's log (API-30, `src/pd.rs`).
     pd_messages: Counted,
     /// `device.uid.IDS`: the STM32 96-bit UID.
@@ -168,16 +169,19 @@ impl ServerState {
             stream_sessions,
             unopened: Counted::new(),
             log_frames: crate::log::stream(stream_sessions).await,
-            // `uart[0]` has no hardware behind it yet: no credit, nothing is accepted. `uart[1]` accepts what its
-            // TX pipe holds, items of up to `UART_TX_MAX`
+            // each accepts what its TX pipe holds, items of up to `UART_TX_MAX`
             uart_tx_credit: [
-                SinkCredit::new(0),
+                SinkCredit::sized_for(
+                    crate::sbu_uart::TX_BUF as u32,
+                    Some(ww_uart::UART_TX_MAX as u32),
+                ),
                 SinkCredit::sized_for(
                     crate::uart::TX_BUF as u32,
                     Some(ww_uart::UART_TX_MAX as u32),
                 ),
             ],
             uart_rx: uart::RxState::new(),
+            uart_monitor: Counted::new(),
             pd_messages: Counted::new(),
             uid: [UniqueId {
                 kind: UidKind::ChipUnique,
@@ -222,8 +226,8 @@ mod server_impl {
                 // handlers that await (flash writes, ADC readings, the VBUS cycle, the log flood, clock.steer's time_map
                 // push) are async, all others plain `fn`s (SRV-21): an `async fn` that never awaits still costs flash as a
                 // state of the dispatcher
-                handler_model = "debug.log_flood|debug.hub_read|debug.hub_write|device.label.*|device.settings.*|sbu.release|adc.read|plug.vbus_cycle|meter.reading|meter.temperature|clock.steer=async, _=sync",
-                method_model = "plug_vbus_cycle=deferred, _=immediate",
+                handler_model = "debug.log_flood|debug.hub_read|debug.hub_write|device.label.*|device.settings.*|sbu.release|adc.read|plug.vbus_cycle|plug.usb_cycle|meter.reading|meter.temperature|clock.steer=async, _=sync",
+                method_model = "plug_vbus_cycle=deferred, plug_usb_cycle=deferred, _=immediate",
                 property_model = "_=get_set",
                 $($cells)*
                 const_model = "BOARD|IDS|INFO|BUILD_ID|DEFMT=fn",
@@ -483,7 +487,7 @@ async fn usb_task(usb: &'static mut UsbDevice) -> ! {
 /// (SRV-18) when they are due: the task sleeps until `next_wake` or until something changes outside it
 /// ([OBSERVE]: `src/power.rs`, the ADC task's meter readings and samples), no fixed tick (SRV-25). Observing stops
 /// when the link goes down: a host that comes back asks again; the log stays in its store for a host that resumes
-/// it. Also wakes for the deferred answers of `plug.vbus_cycle` (`src/power.rs`).
+/// it. Also wakes for the deferred answers of `plug.vbus_cycle` and `plug.usb_cycle` (`src/power.rs`).
 #[embassy_executor::task]
 async fn server_task(mut server: UsbServer, state: &'static mut ServerState) {
     let mut buf = [0u8; OBSERVE_BUF_LEN];
@@ -516,6 +520,7 @@ async fn server_task(mut server: UsbServer, state: &'static mut ServerState) {
                         for rx in &mut state.uart_rx {
                             ww_stream::codec::CountedState::detach(rx);
                         }
+                        ww_stream::codec::CountedState::detach(&mut state.uart_monitor);
                         state.pd_messages.detach();
                     }
                 }
@@ -526,16 +531,29 @@ async fn server_task(mut server: UsbServer, state: &'static mut ServerState) {
             }
             Either5::Third(()) => {
                 while let Some(done) = power::take_cycle_done() {
-                    if let Some(reply_to) = done.reply_to
-                        && server.is_up()
-                        && ServerState::plug_vbus_cycle_send_return(
-                            &mut server.sink(),
-                            reply_to,
-                            plug::cycle_result(done.result),
-                        )
-                        .await
-                        .is_err()
-                    {
+                    let Some(reply_to) = done.reply_to.filter(|_| server.is_up()) else {
+                        continue;
+                    };
+                    let result = plug::cycle_result(done.result);
+                    let sent = match done.method {
+                        power::CycleMethod::VbusCycle => {
+                            ServerState::plug_vbus_cycle_send_return(
+                                &mut server.sink(),
+                                reply_to,
+                                result,
+                            )
+                            .await
+                        }
+                        power::CycleMethod::UsbCycle => {
+                            ServerState::plug_usb_cycle_send_return(
+                                &mut server.sink(),
+                                reply_to,
+                                result,
+                            )
+                            .await
+                        }
+                    };
+                    if sent.is_err() {
                         cnt!(vbus_cycle_answer_errors: u32, warn);
                     }
                 }

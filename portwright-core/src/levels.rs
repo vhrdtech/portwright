@@ -545,6 +545,19 @@ impl Plug<'_> {
         read("Plug::data", self.c.plug().read_data()).await
     }
 
+    /// Data cut for `off`, then connected; with `with_vbus` plug VBUS off for the same time too (CLI-26). Answered
+    /// when data is back, with the VBUS state then, so the timeout is `off` plus the usual one. [`crate::Dongle::usb_cycle`]
+    /// also waits until the host lists the device again.
+    pub async fn usb_cycle(&self, off: Second, with_vbus: bool) -> Result<VbusState> {
+        let timeout = std::time::Duration::from_secs_f64(off.to_f64().max(0.0)) + CALL_TIMEOUT;
+        let p = self
+            .c
+            .plug()
+            .usb_cycle(off, with_vbus)
+            .with_timeout(timeout);
+        call::<_, PowerError>("Plug::usb_cycle", p).await
+    }
+
     pub async fn set_data(&self, data: DataPath) -> Result<()> {
         write_plain("Plug::data", self.c.plug().write_data(data)).await
     }
@@ -647,7 +660,23 @@ level!(
     Sbu
 );
 
+/// What `pw sbu status` shows: who owns the plug SBU lines, V_SBU, the pull-ups.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SbuStatus {
+    pub function: SbuFunction,
+    pub level: Volt,
+    pub pullups: bool,
+}
+
 impl Sbu<'_> {
+    pub async fn status(&self) -> Result<SbuStatus> {
+        Ok(SbuStatus {
+            function: self.function().await?,
+            level: self.level().await?,
+            pullups: self.pullups().await?,
+        })
+    }
+
     pub async fn function(&self) -> Result<SbuFunction> {
         read("Sbu::function", self.c.sbu().read_function()).await
     }
@@ -803,11 +832,70 @@ impl<'a> Uart<'a> {
         call_plain("Uart::configure", self.raw().configure(config)).await
     }
 
+    /// Sets the line up as [Uart::configure] does and opens its streams: what arrives on RX, what to send on TX.
+    /// The plug UART answers `InUse` while another function has SBU or its monitor runs.
+    pub async fn open(
+        &self,
+        config: ww_uart::UartConfig,
+    ) -> Result<(ww_uart::UartConfig, UartPort)> {
+        let set = self.configure(config).await?;
+        let rx = self
+            .raw()
+            .rx()
+            .call()
+            .await
+            .map_err(|e| Error::client("Uart::rx", e))?;
+        let tx = self
+            .raw()
+            .tx()
+            .await
+            .map_err(|e| Error::client("Uart::tx", e))?;
+        Ok((set, UartPort { rx, tx }))
+    }
+
+    /// Holds TX low for `duration` (rounded up to ms, at most 5 s), after what was sent before it.
+    pub async fn send_break(&self, duration: Second) -> Result<()> {
+        call_plain("Uart::send_break", self.raw().send_break(duration)).await
+    }
+
+    /// Bytes accepted on TX and not on the line yet.
+    pub async fn tx_pending(&self) -> Result<u32> {
+        let pending = call_plain("Uart::tx_pending", self.raw().tx_pending()).await?;
+        Ok(pending.value)
+    }
+
+    /// Drives `pin` in `Test` mode.
+    pub async fn set_pin_level(&self, pin: ww_uart::Pin, high: bool) -> Result<()> {
+        call_plain("Uart::set_pin_level", self.raw().set_pin_level(pin, high)).await
+    }
+
+    /// Listens on both lines without driving either (the plug UART: SBU1 and SBU2), answers what was set and the
+    /// stream of chunks tagged by line. `InUse` while a port runs.
+    pub async fn monitor(
+        &self,
+        config: ww_uart::MonitorConfig,
+    ) -> Result<(ww_uart::MonitorConfig, MonitorStream)> {
+        self.raw()
+            .monitor(config)
+            .call()
+            .await
+            .map_err(|e| Error::client("Uart::monitor", e))
+    }
+
     /// The generated client of this UART: configure, tx sink, rx and monitor streams, break.
     pub fn raw(&self) -> generated::ww_uart_uart::WwUartUartClient<'a> {
         self.c.uart(self.side.index())
     }
 }
+
+/// An open UART: its receive stream and its send sink.
+pub struct UartPort {
+    pub rx: wire_weaver_client::PositionedStream<ww_uart::RxChunkOwned>,
+    pub tx: wire_weaver_client::Sink<wire_weaver::shrink_wrap::tail_bytes::TailBytesOwned>,
+}
+
+/// The monitor's stream: chunks tagged by the line they came on.
+pub type MonitorStream = wire_weaver_client::PositionedStream<ww_uart::MonitorChunkOwned>;
 
 /// `i2c[side]`: `ww_i2c::I2c`.
 #[derive(Copy, Clone)]
