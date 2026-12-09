@@ -1,0 +1,25 @@
+# A GitHub Actions workflow that runs hil.sh on a self-hosted runner: a computer with Portwright in a USB port and
+# the board on Portwright's plug. Copy it to .github/workflows/ and hil.sh to ci/ in the board's repository.
+name: hardware
+
+on: [push, pull_request]
+
+jobs:
+  board:
+    runs-on: [self-hosted, portwright]
+    # one job at a time on the board; a newer job waits for the running one
+    concurrency: board-on-portwright
+    env:
+      PORTWRIGHT_DEVICE: board
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the board's current
+        run: ci/hil.sh 800 50
+      - name: Keep the recording
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: current
+          path: |
+            current.jsonl
+            totals.json

@@ -1,0 +1,8 @@
+$ pw usb disconnect
+data: cut
+$ pw power meter
+4.961 V   1421.7 mA   7052.9 mW
+$ pw usb status --format json
+{"data":"cut"}
+$ pw usb connect
+data: connected

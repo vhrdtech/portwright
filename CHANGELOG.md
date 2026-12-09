@@ -19,6 +19,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Every reference page has an icon (PKG-13).
 - Book Basic pages on scripting and upkeep: output formats and exit codes, a shell smoke test, Python first steps, firmware update, several dongles (PKG-1).
 - Book transcripts of shell scripts and of several dongles on one bench; a Python example and its test on the mock (PKG-11).
+- Book sources for automation: a CI hardware script and workflow, a pytest fixture, power-cut and energy examples, tested on the mock (PKG-11).
 
 ### Fixed
 
