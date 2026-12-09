@@ -21,6 +21,7 @@ from portwright.mock import MockDevice
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
 
+# --8<-- [start:scene_time]
 class SceneTime:
     """`time.sleep` that moves the mock's scene clock, and a clock that counts the time slept."""
 
@@ -47,6 +48,7 @@ def scene_time(monkeypatch):
         return mock, clock
 
     return start
+# --8<-- [end:scene_time]
 
 
 def uv_run(script, main, *args):
