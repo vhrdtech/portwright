@@ -18,10 +18,12 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Fixed
 
+- `pw header vbus on` writes its VBUS_SW warning through `pw`'s stderr, so in-process runs show it (CLI-16).
 - The mock refuses `Auto` on the header's VBUS_SW, as the firmware does (CORE-6).
 
 ### Removed
 
+- `pw header vbus on --trip`: the firmware always refused it, VBUS_SW's current is not measured (CLI-16).
 - The "Earlier pages" shelf and its pages `user/`, `about/`, `development/`; their text stays in git history.
 - The book's About page; its license section moved to the first page (PKG-1).
 

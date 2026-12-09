@@ -4,9 +4,9 @@
 
 use std::io::{self, Write};
 
-use clap::Subcommand;
+use clap::{Args, Subcommand};
 
-use super::power::{self, VbusOnArgs};
+use super::power;
 use crate::context::Context;
 use crate::exit::ExitCode;
 use crate::output::{Output, Render};
@@ -17,13 +17,23 @@ use portwright_core::api::{VbusMode, VbusState};
 pub enum HeaderVbus {
     /// Switch state and mode
     Status,
-    /// Turn VBUS_SW on (`ForceOn`, or `Auto` with `--trip`)
+    /// Turn VBUS_SW on, while the computer's VBUS stays under the voltage limit
     ///
     /// VBUS_SW carries the computer's own VBUS, not a regulated 5 V supply: above 5.5 V (a PD charger
-    /// renegotiated), pass `--allow-voltage` to confirm the higher limit.
-    On(VbusOnArgs),
+    /// renegotiated), pass `--allow-voltage` to confirm the higher limit. Its current is not measured, so it has
+    /// no `--trip`.
+    On(VbusSwOnArgs),
     /// Turn VBUS_SW off
     Off,
+}
+
+/// The voltage limit of VBUS_SW. No current limit: VBUS_SW bypasses the meter's shunt, and the firmware refuses
+/// `Auto` on it.
+#[derive(Debug, Clone, Args)]
+pub struct VbusSwOnArgs {
+    /// Raise the voltage limit above the 5.5 V default (e.g. for a PD charger): `20` or `20V`
+    #[arg(long, value_name = "VOLT", value_parser = power::parse_volt)]
+    pub allow_voltage: Option<f64>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -99,18 +109,24 @@ fn warn_not_regulated(ctx: &Context, present_v: Option<f64>) {
     if ctx.quiet {
         return;
     }
-    match present_v {
-        Some(v) => eprintln!(
+    let mut stderr = ctx.host.stderr.writer();
+    _ = match present_v {
+        Some(v) => writeln!(
+            stderr,
             "portwright: warning: header VBUS_SW is the computer's own VBUS, not a regulated 5 V supply (measured {v:.2} V)"
         ),
-        None => eprintln!(
+        None => writeln!(
+            stderr,
             "portwright: warning: header VBUS_SW is the computer's own VBUS, not a regulated 5 V supply"
         ),
-    }
+    };
 }
 
-fn vbus_on(ctx: &Context, args: VbusOnArgs) -> anyhow::Result<ExitCode> {
-    let mode = power::mode_from_args(&args);
+fn vbus_on(ctx: &Context, args: VbusSwOnArgs) -> anyhow::Result<ExitCode> {
+    let mode = portwright_core::vbus::force_on(
+        args.allow_voltage
+            .unwrap_or(portwright_core::vbus::DEFAULT_MAX_VOLTAGE_V),
+    );
     let (present, state) = super::with_dongle(ctx, async |dongle| {
         let present = super::optional(dongle.meter().reading().await)?.map(|r| r.vbus_in.to_f64());
         dongle.header().set_vbus_sw_mode(mode).await?;

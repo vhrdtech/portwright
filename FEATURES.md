@@ -1045,7 +1045,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - ✅ **CLI-16 Header VBUS output with a clear warning** (`portwright-cli/src/commands/header.rs`): `header vbus on`
   always prints the present receptacle voltage (from `meter.reading`, or just the warning if the meter isn't
   implemented yet) and a warning that VBUS_SW is the computer's own VBUS, not a regulated 5 V supply; going above
-  the 5.5 V default needs `--allow-voltage`, which is the explicit confirmation (same flags as CLI-11's `power on`).
+  the 5.5 V default needs `--allow-voltage`, which is the explicit confirmation (as CLI-11's `power on`; no `--trip`,
+  VBUS_SW's current is not measured). The warning goes to `pw`'s own stderr, so bench transcripts show it.
   `header relay on / off / status` (U101). Same warning text still needed in the GUI, Python and docs (only
   `docs/basic/switching_power.md` has it so far). Snapshot-tested against the mock and 16 Oct 2026 on B153A rev A: `vbus
   status/on/off` (the warning shows the real measured voltage), `relay status/on/off`. ^revB
