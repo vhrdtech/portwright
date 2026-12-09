@@ -44,6 +44,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Fixed
 
+- An `adc` or `debug` item left out of the build names its feature, no longer suggests `pw fw update` (CLI-67).
 - `pw power cycle --after` and `pw power pulse` work on firmware of wire line 3, not only w2.2 (FW-32).
 
 ### Removed

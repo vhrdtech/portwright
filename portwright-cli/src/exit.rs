@@ -127,10 +127,17 @@ impl From<&anyhow::Error> for ExitCode {
 /// implement yet (`Unimplemented`, exit code 4) a plain "firmware does not support this yet" instead of the API item.
 pub fn message(err: &anyhow::Error) -> String {
     match err.downcast_ref::<portwright_core::Error>() {
-        Some(portwright_core::Error::Unimplemented { item }) => format!(
-            "the device's firmware does not support this yet ({item} is not implemented){}; update the firmware (`portwright fw update`) once a release has it",
-            portwright_core::error::build_hint(item)
-        ),
+        Some(portwright_core::Error::Unimplemented { item }) => {
+            let hint = portwright_core::error::build_hint(item);
+            if hint.is_empty() {
+                format!(
+                    "the device's firmware does not support this yet ({item} is not implemented); update the firmware (`portwright fw update`) once a release has it"
+                )
+            } else {
+                // a release has it already, behind a cargo feature: a firmware update alone doesn't bring it
+                format!("the device's firmware does not support this ({item} is not implemented){hint}")
+            }
+        }
         Some(portwright_core::Error::Locked { waited, .. }) if waited.is_zero() => {
             format!("{err:#}; wait for it with --lock-wait DURATION (e.g. --lock-wait 10m)")
         }
@@ -188,6 +195,10 @@ mod tests {
             item: "Bringup::pins".into(),
         });
         assert!(message(&debug).contains("`debug-api`"));
+        // a feature left out of the build: an update to the next release doesn't bring it
+        for err in [&adc, &debug] {
+            assert!(!message(err).contains("fw update"), "{}", message(err));
+        }
         assert!(portwright_core::error::build_hint("Sbu::release").is_empty());
     }
 

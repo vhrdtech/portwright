@@ -1375,6 +1375,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   re-run on a board. Open: `pw fw version` right after an update in a network-less namespace once exited 5
   `timed out: FirmwareInfo::FIRMWARE`, 3 repeats were fine; a separate process after the update finished, so not this
   cause; not reproduced, probably the new firmware still booting. Watch for it.
+- ✅ **CLI-67 Hint for an item a lean build leaves out**: an `adc` or `debug` item answering `Unimplemented`
+  (FW-78) names the cargo feature to build with and no longer ends with "update the firmware once a release has it",
+  which no release would change (`portwright-cli/src/exit.rs`, test `lean_build_items_name_their_feature`).
 - 🧪 **CLI-63 `pw uart pty`** (`portwright-cli/src/commands/uart.rs`, `portwright-core/src/console/pty.rs`): the plug
   or header UART as a raw pseudo-terminal for tools that want a tty (picocom, pyserial); prints the path (or the
   `--link` symlink), runs until Ctrl-C or `--for`, counts bytes dropped while nothing reads the pty. Unix only.
