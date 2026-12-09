@@ -1,5 +1,5 @@
 $ ./hil.sh 800 40
 ok    peak  620.9 mA, at most 800 mA
-FAIL  idle   42.5 mA, at most 40 mA
+FAIL  idle   43.3 mA, at most 40 mA
 FAIL
 [exit 1]

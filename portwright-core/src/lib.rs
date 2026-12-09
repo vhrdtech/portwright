@@ -3,6 +3,7 @@
 //! bindings. With the `mock` feature, [mock] serves `PortwrightApi` in the same process, as the test double.
 
 pub mod adc;
+pub mod any_line;
 pub mod client;
 pub mod config;
 pub mod console;
@@ -18,6 +19,7 @@ pub mod meter_trace;
 #[cfg(feature = "mock")]
 pub mod mock;
 pub mod nets;
+pub mod paced;
 pub mod pd;
 pub mod release;
 pub mod swd_memtest;

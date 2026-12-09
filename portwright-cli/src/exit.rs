@@ -114,7 +114,8 @@ impl From<&anyhow::Error> for ExitCode {
             Some(
                 portwright_core::Error::Device { .. }
                 | portwright_core::Error::Unimplemented { .. }
-                | portwright_core::Error::Incompatible(_),
+                | portwright_core::Error::Incompatible(_)
+                | portwright_core::Error::WireLine(_),
             ) => ExitCode::DeviceError,
             Some(portwright_core::Error::Timeout(_)) => ExitCode::Timeout,
             Some(portwright_core::Error::Locked { .. }) => ExitCode::Locked,
@@ -123,14 +124,43 @@ impl From<&anyhow::Error> for ExitCode {
     }
 }
 
+/// A firmware on another wire line of `portwright_api` (CLI-66): what fixes it, from this CLI's side.
+fn wire_line(line: &portwright_core::error::WireLine) -> String {
+    let wire = line
+        .device_wire
+        .map_or_else(|| "no wire version".to_owned(), |w| format!("wire {w}"));
+    let device = format!("portwright_api {} ({wire})", line.device_version);
+    if line.is_older() {
+        format!(
+            "the dongle's firmware speaks {device}, an older line than this pw (wire {}): update it with `pw fw update`, which works on any line",
+            line.host_wire
+        )
+    } else {
+        format!(
+            "the dongle's firmware speaks {device}, a newer line than this pw (wire {}): update pw",
+            line.host_wire
+        )
+    }
+}
+
 /// The line `portwright: error:` prints for `err`: the error with its causes, and for an item the firmware doesn't
 /// implement yet (`Unimplemented`, exit code 4) a plain "firmware does not support this yet" instead of the API item.
 pub fn message(err: &anyhow::Error) -> String {
     match err.downcast_ref::<portwright_core::Error>() {
-        Some(portwright_core::Error::Unimplemented { item }) => format!(
-            "the device's firmware does not support this yet ({item} is not implemented){}; update the firmware (`portwright fw update`) once a release has it",
-            portwright_core::error::build_hint(item)
-        ),
+        Some(portwright_core::Error::WireLine(line)) => wire_line(line),
+        Some(portwright_core::Error::Unimplemented { item }) => {
+            let hint = portwright_core::error::build_hint(item);
+            if hint.is_empty() {
+                format!(
+                    "the device's firmware does not support this yet ({item} is not implemented); update the firmware (`portwright fw update`) once a release has it"
+                )
+            } else {
+                // a release has it already, behind a cargo feature: a firmware update alone doesn't bring it
+                format!(
+                    "the device's firmware does not support this ({item} is not implemented){hint}"
+                )
+            }
+        }
         Some(portwright_core::Error::Locked { waited, .. }) if waited.is_zero() => {
             format!("{err:#}; wait for it with --lock-wait DURATION (e.g. --lock-wait 10m)")
         }
@@ -188,7 +218,37 @@ mod tests {
             item: "Bringup::pins".into(),
         });
         assert!(message(&debug).contains("`debug-api`"));
+        // a feature left out of the build: an update to the next release doesn't bring it
+        for err in [&adc, &debug] {
+            assert!(!message(err).contains("fw update"), "{}", message(err));
+        }
         assert!(portwright_core::error::build_hint("Sbu::release").is_empty());
+    }
+
+    #[test]
+    fn another_wire_line_says_what_to_update() {
+        use portwright_core::error::WireLine;
+        use wire_weaver::ww_version::WireVersion;
+        let line = |device_wire| {
+            anyhow::Error::new(portwright_core::Error::WireLine(WireLine {
+                device_version: "0.9.0".into(),
+                device_wire,
+                host_wire: WireVersion::new(3, 0),
+            }))
+        };
+        let older = line(Some(WireVersion::new(2, 2)));
+        assert_eq!(ExitCode::from(&older), ExitCode::DeviceError);
+        assert_eq!(
+            message(&older),
+            "the dongle's firmware speaks portwright_api 0.9.0 (wire w2.2), an older line than this pw (wire w3.0): update it with `pw fw update`, which works on any line"
+        );
+        assert!(message(&line(None)).contains("(no wire version), an older line"));
+        let newer = line(Some(WireVersion::new(4, 0)));
+        assert!(
+            message(&newer).ends_with("a newer line than this pw (wire w3.0): update pw"),
+            "{}",
+            message(&newer)
+        );
     }
 
     #[test]

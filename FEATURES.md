@@ -1021,11 +1021,13 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   test suites at once), `book_output_rust_trip_finder` failed with `find_trip: timed out: PowerMeter::reset_totals:
   Timeout` after 36 s; alone it passes. Fix: give in-process connections a timeout that real time cannot reach, so
   only the scene clock decides an outcome.
-- 🐛 **CORE-20 Mock scene clock runs on after a watch**: the scene clock ticks while a host observes the meter, and it
-  keeps ticking in real time until the host's unsubscribe arrives. A second `meter.watch()` after a first one, in
-  Python or Rust, therefore starts at a scene time that depends on host load: its readings differ from run to run
-  (`booting-board`, `power.on` then two watches). Single-watch transcripts are unaffected. Fix: stop the clock at the
-  last reading a host consumed, or tick only on the host's demand.
+- ✅ **CORE-20 Mock scene clock runs on after a watch**: the scene clock moves only as the host takes events. A
+  receiver of the host library (`portwright-core/src/paced.rs`: observers, UART and PD streams) with nothing queued
+  asks the mock, after a round trip that flushes events already sent, to move the clock to the next event
+  (`portwright-core/src/mock/pace.rs`). The mock has no wall-clock tick; PD records still jump to the next one. The
+  same command lines give the same transcript on any load: `scene_clock_ignores_the_hosts_pauses` in
+  `portwright-core/tests/mock.rs` pauses the host between calls. A host that waits without receiving (`pw power
+  measure -- CMD`) sees no scene time pass.
 - 🧪 **CORE-8 Dongle lock** (`portwright-core/src/lock.rs`): an advisory file lock per dongle serial in the system's
   temporary folder (`PORTWRIGHT_LOCK_DIR`), shared by all users of the PC, so two CI jobs don't drive the same dongle.
   A job takes it exclusively: `pw device lock -- CMD` (`portwright-cli/src/commands/device/lock.rs`) or Python
@@ -1106,7 +1108,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (API-58), follows the dongle by its USB serial into the ROM bootloader with ww_stdlib's
   `ww_boot_rom::stm32_dfu_update_with`, erases, writes and verifies, waits for the firmware, reconnects by serial and prints
   old -> new; progress bar on stderr, json report. Logic in `portwright_core::update` (typed `FirmwareImage`,
-  `Dongle::update_firmware`, `update_with` takes the bus, DFU interface and reconnect: mock + simulated ROM tests).
+  `AnyLine::update_firmware` on any wire line (CLI-66), `update_with` takes the bus, DFU interface and reconnect: mock + simulated ROM tests).
   A firmware with the 24-hex serial gets the ROM serial from its UID. Tested on B153A (a dev PC, 21 Oct 2026):
   three updates in a row, 44.1-44.7 s each, version read back. Docs: `docs/basic/firmware_update.md`. Not done: a
   firmware that does not start (FW-45), `--wait`/timeouts flags. ^v1.0
@@ -1375,6 +1377,22 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   re-run on a board. Open: `pw fw version` right after an update in a network-less namespace once exited 5
   `timed out: FirmwareInfo::FIRMWARE`, 3 repeats were fine; a separate process after the update finished, so not this
   cause; not reproduced, probably the new firmware still booting. Watch for it.
+- ✅ **CLI-66 Firmware update on any wire line** (`portwright-core/src/any_line.rs`, `update.rs`): `fw update`,
+  `fw version` and `fw write` connect through WireWeaver's dynamic client (`AnyLine`), which takes a firmware on any
+  `portwright_api` wire line, and call the device contract (`device.firmware`, `device.uid`, `device.boot.reboot`) by
+  path. The `portwright_api` version in the USB descriptors decides the line before anything connects
+  (`DeviceEntry::api_line`): after the write the dongle is reopened with this host's client on this host's line and
+  with the dynamic one on any other, whose version is the update's result, not an error. The read is tried again for
+  as long as the ROM's wait for the firmware (`Timeouts::to_app`), so a firmware still booting is no failure. An older
+  line in the descriptors gives `Error::WireLine` (exit 4) from the firmware's link setup, which says which side to
+  update; `fw version` and `device list` name an older line and `pw fw update`. Mock tests: `portwright_api_w2` is
+  the device contract of API 0.9.0 (wire w2.2), served by `MockDevice::start_old_line` until an update brings the mock
+  to this line; its descriptors follow (`mock_on_an_older_line_is_updated_to_this_line`, bench
+  `fw_update_brings_an_older_line_to_this_line`). Tested on B153A rev A (9 Dec 2026, 6bf9f25): this line to 0.29.0
+  (wire w2.2) and back, both exit 0 with the old and the new version.
+- ✅ **CLI-67 Hint for an item a lean build leaves out**: an `adc` or `debug` item answering `Unimplemented`
+  (FW-78) names the cargo feature to build with and no longer ends with "update the firmware once a release has it",
+  which no release would change (`portwright-cli/src/exit.rs`, test `lean_build_items_name_their_feature`).
 - 🧪 **CLI-63 `pw uart pty`** (`portwright-cli/src/commands/uart.rs`, `portwright-core/src/console/pty.rs`): the plug
   or header UART as a raw pseudo-terminal for tools that want a tty (picocom, pyserial); prints the path (or the
   `--link` symlink), runs until Ctrl-C or `--for`, counts bytes dropped while nothing reads the pty. Unix only.

@@ -6,6 +6,12 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- Mock: the scene clock moves only as the host takes readings, so transcripts are the same on any load (CORE-20).
+
+## [0.30.0] - 2026-12-09
+
 ### Added
 
 - CLI: `pw uart expect PATTERN [--regex] [--fail-on P] [--timeout] [--log FILE] [--power-cycle]`; exit 0, 1 or 5 (CLI-35).
@@ -26,6 +32,9 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Changed
 
+- `fw version` and `device list` name an older API wire line and `pw fw update`; JSON adds `api_line` (CLI-66).
+- A dongle on another wire line exits 4, naming what to update; Python raises `Incompatible` (CLI-66).
+- `fw update --format json` reports `old_api` and `new_api`: version, wire and line (CLI-66).
 - CLI: `pw uart open --format json` is refused with exit code 1 (a console has no end); `text` and `jsonl` work (CLI-20).
 - The book kit comes from a git commit with terminal recordings; its first build compiles the kit's Rust part (PKG-16).
 - `pw pd log` reads the root `pd_log`; records are labelled `portwright.plug` or `portwright.host` (FW-58, CLI-55).
@@ -45,9 +54,12 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Fixed
 
 - `pw device list` and `pw info` never end a line with spaces when the label or a value is empty (PKG-12).
-
 - Book: generated CLI reference pages end with exactly one newline, so the end-of-file hook passes in CI (PKG-12).
-
+- `pw fw update` updates a dongle whose firmware is on an older API wire line, such as 0.29.0's (CLI-66).
+- `pw fw update` with an image of an older wire line reports the new version instead of exiting 1 (CLI-66).
+- Tested on B153A: `pw fw update` from 0.29.0 (wire w2.2) to this release and back, exit 0 both ways (CLI-66).
+- `pw fw update` waits until the new firmware answers, so a firmware still booting is no failure (CLI-66).
+- An `adc` or `debug` item left out of the build names its feature, no longer suggests `pw fw update` (CLI-67).
 - `pw power cycle --after` and `pw power pulse` work on firmware of wire line 3, not only w2.2 (FW-32).
 
 ### Removed

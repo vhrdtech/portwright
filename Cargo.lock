@@ -2078,7 +2078,7 @@ dependencies = [
 
 [[package]]
 name = "portwright-cli"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "anstream",
  "anyhow",
@@ -2102,7 +2102,7 @@ dependencies = [
 
 [[package]]
 name = "portwright-core"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2114,6 +2114,7 @@ dependencies = [
  "pd_log",
  "portwright-core",
  "portwright_api",
+ "portwright_api_w2",
  "portwright_board",
  "probe-rs",
  "regex",
@@ -2131,6 +2132,7 @@ dependencies = [
  "wire_weaver",
  "wire_weaver_client",
  "ww_adc",
+ "ww_api",
  "ww_board_info",
  "ww_boot_rom",
  "ww_client_server",
@@ -2145,6 +2147,7 @@ dependencies = [
  "ww_log",
  "ww_report",
  "ww_si",
+ "ww_snapshots",
  "ww_stream",
  "ww_timebase",
  "ww_uart",
@@ -2154,7 +2157,7 @@ dependencies = [
 
 [[package]]
 name = "portwright-py"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "portwright-core",
  "pyo3",
@@ -2186,8 +2189,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "portwright_api_w2"
+version = "0.9.0"
+dependencies = [
+ "ww_api",
+ "ww_dfu",
+ "ww_firmware_info",
+ "ww_uid",
+]
+
+[[package]]
 name = "portwright_bench"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "anyhow",
  "book_outputs",
@@ -2202,7 +2215,7 @@ dependencies = [
 
 [[package]]
 name = "portwright_board"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "defmt",
  "portwright_api",
@@ -2214,7 +2227,7 @@ dependencies = [
 
 [[package]]
 name = "portwright_dap"
-version = "0.29.0"
+version = "0.30.0"
 
 [[package]]
 name = "powerfmt"
@@ -4240,7 +4253,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "anyhow",
  "clap",

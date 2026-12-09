@@ -1,4 +1,4 @@
 $ pw power cycle --off 2s
 plug vbus: on
 $ pw power meter
-5.027 V   620.7 mA   3120.2 mW
+5.074 V   52.5 mA   266.2 mW

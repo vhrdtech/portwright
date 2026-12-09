@@ -14,8 +14,8 @@
 //! over trips plug VBUS (`Tripped`) within one ADC update, and the device loses power until the next mode write.
 //!
 //! A scene presents the mock as a rev B board with a release firmware. Everything is deterministic: the scene clock
-//! is virtual and the noise comes from a fixed seed. The clock moves only while a host observes the meter or holds
-//! the UART stream open (1 ms per tick of the mock's loop), and when a test calls [super::MockDevice::advance].
+//! is virtual and the noise comes from a fixed seed. The clock moves only when a host waits for a reading, a log line
+//! or a PD record and none is on its way (CORE-20), and when a test calls [super::MockDevice::advance].
 
 use std::fmt;
 use std::str::FromStr;
@@ -31,7 +31,7 @@ use super::MockState;
 pub const FIRMWARE_VERSION: [u32; 3] = [0, 24, 0];
 
 /// Integration step of the scene clock.
-const STEP_US: u64 = 1_000;
+pub(crate) const STEP_US: u64 = 1_000;
 
 /// One ADC update of the firmware (`fw/portwright/src/adc.rs`, about 15 ms): the guard of a scene checks the plug's
 /// limits once per update, against the worst voltage and current of the update, as the firmware's does.
@@ -246,6 +246,13 @@ impl SceneState {
         BOOT_LOG
             .get(self.log_sent..self.log_due_count())
             .unwrap_or(&[])
+    }
+
+    /// Boot log lines are still to come: the board is powered and has not printed its whole log yet.
+    pub(crate) fn log_pending(&self) -> bool {
+        self.scene == Scene::BootingBoard
+            && self.powered_since_us.is_some()
+            && self.log_sent < BOOT_LOG.len()
     }
 
     /// What the board sends back for `bytes` it received on its console: the echo, and at each line end the
