@@ -14,11 +14,13 @@ toml = "0.9"
 portwright_api.workspace = true
 # the firmware's own debug rules (refused pins, claim table, UCPD roles), modelled by the mock
 portwright_board = { path = "../portwright_board" }
-tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
+tokio = { version = "1", features = ["rt", "time", "sync", "macros", "io-util"] }
 # local checkout next to this repo (~/git/wire_weaver), like portwright_api
 wire_weaver = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"] }
 # hub: a pw run in a loop (watch) shares the dongle through the ww hub with other programs
-wire_weaver_client = { git = "https://github.com/vhrdtech/wire_weaver", features = ["stm32_dfu", "hub"] }
+wire_weaver_client = { git = "https://github.com/vhrdtech/wire_weaver", features = ["hub"] }
+# firmware update through the STM32 ROM bootloader, following the dongle there and back (CLI-10)
+ww_boot_rom = { git = "https://github.com/vhrdtech/ww_stdlib" }
 ww_device = { git = "https://github.com/vhrdtech/wire_weaver", optional = true }
 # the generated client names its observe types (BatchedOwned of `+batched` properties)
 ww_client_server = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"] }
@@ -50,6 +52,13 @@ cnt_core = "0.5.1"
 # a crash record's call chain as file:line frames (CLT-59), src/crash.rs
 ww_report = { git = "https://github.com/vhrdtech/ww_stdlib" }
 defmt-decoder = "1.1"
+# the latest firmware release (CLI-60): listing, download, SHA-256 check, version compare
+ureq.workspace = true
+sha2.workspace = true
+semver.workspace = true
+serde_json.workspace = true
+# the simulated STM32 ROM bootloader a mock dongle updates through (`mock`)
+ww_stm32_dfu = { package = "stm32_dfu_host", git = "https://github.com/vhrdtech/wire_weaver", features = ["sim"], optional = true }
 # the device under test re-listed by the OS after a USB cycle (src/usb.rs, CLI-26)
 nusb.workspace = true
 futures-core.workspace = true
@@ -62,16 +71,12 @@ ignored = ["ww_date_time"]
 # Run the SWD memtest (CORE-5) through a debug probe
 probe-rs = ["dep:probe-rs"]
 # A PortwrightApi server in the same process (`mock`): the test double for the CLI, GUI and Python (CORE-3)
-mock = ["wire_weaver_client/in_process", "dep:ww_device", "dep:ww_stream"]
+mock = ["wire_weaver_client/in_process", "dep:ww_device", "dep:ww_stream", "dep:ww_stm32_dfu"]
 
 [dev-dependencies]
 tempfile = "3"
-semver = "1"
-ww_stm32_dfu = { package = "stm32_dfu_host", git = "https://github.com/vhrdtech/wire_weaver", features = ["sim"] }
 portwright-core = { path = ".", features = ["mock"] }
 tokio = { version = "1", features = ["rt-multi-thread", "process"] }
-# examples/uart_resume.rs: the state its two processes hand over
-serde_json.workspace = true
 # examples/device_log.rs: defmt frames decoded with the firmware's ELF, found by its build id
 clap.workspace = true
 defmt-decoder = "1.1"

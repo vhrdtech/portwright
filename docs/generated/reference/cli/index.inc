@@ -6,8 +6,6 @@ Interact with a Portwright USB-dongle
 Usage: portwright [OPTIONS] <COMMAND>
 
 Commands:
-  each         Run one command on every dongle whose label matches, in parallel:
-               `each 'bench-*' -- led blink`
   info         Provides general information about the available dongles and the
                environment
   device       Enumerate and inspect dongles
@@ -18,13 +16,17 @@ Commands:
                relay
   header       Header J101: switched VBUS and the relay
   gpio         Read and drive general-purpose I/O pins
+  hub          The USB hub: its state and a manual recovery
   adc          Read the analog channels by name: VBUS, current, supply,
                temperature, header pins
+  sbu          The plug SBU lines: who owns them (SWD, UART, ...), V_SBU,
+               pull-ups, and the release to Hi-Z
   swd          SWD-host pins on the plug SBU lines: cable orientation and the
                Hi-Z release
   led          The power and status LEDs: mode, brightness, and a blink to find
                this dongle
-  uart         Serial ports: set the header UART's baud rate and framing
+  uart         Serial ports: a terminal on the plug (SBU) or header UART, the
+               SBU monitor, break, line settings
   debug        Bring-up and production test: MCU pins by net name, boot pins,
                hub SMBus, UCPD, peripheral registers
   settings     Device settings kept in flash: plug VBUS at boot, button action,
@@ -80,16 +82,17 @@ Options:
 
 - [`info`](cli/info.md): Provides general information about the available dongles and the environment
 - [`device`](cli/device.md): Enumerate and inspect dongles
-- [`each`](cli/each.md): Run one command on every dongle whose label matches, in parallel: `each 'bench-*' -- led blink`
 - [`usb`](cli/usb.md): USB data to the device under test (plug data switch)
 - [`power`](cli/power.md): Plug VBUS, the power meter and the header's switched VBUS and relay
 - [`pd`](cli/pd.md): USB PD source on the plug: offer 5 V to the DUT and show the contract
 - [`header`](cli/header.md): Header J101: switched VBUS and the relay
+- [`hub`](cli/hub.md): The USB hub: its state and a manual recovery
 - [`gpio`](cli/gpio.md): Read and drive general-purpose I/O pins
 - [`adc`](cli/adc.md): Read the analog channels by name: VBUS, current, supply, temperature, header pins
+- [`sbu`](cli/sbu.md): The plug SBU lines: who owns them (SWD, UART, ...), V_SBU, pull-ups, and the release to Hi-Z
 - [`swd`](cli/swd.md): SWD-host pins on the plug SBU lines: cable orientation and the Hi-Z release
 - [`led`](cli/led.md): The power and status LEDs: mode, brightness, and a blink to find this dongle
-- [`uart`](cli/uart.md): Serial ports: set the header UART's baud rate and framing
+- [`uart`](cli/uart.md): Serial ports: a terminal on the plug (SBU) or header UART, the SBU monitor, break, line settings
 - [`settings`](cli/settings.md): Device settings kept in flash: plug VBUS at boot, button action, meter window/deadband, plug UART defaults
 - [`debug`](cli/debug.md): Bring-up and production test: MCU pins by net name, boot pins, hub SMBus, UCPD, peripheral registers
 - [`fw`](cli/fw.md): Firmware version, and update over USB without a debug probe

@@ -4,9 +4,9 @@
 use std::path::Path;
 use std::time::Duration;
 
-use portwright_bench::{Bench, Scene, Slot};
+use portwright_bench::{Bench, LATEST_RELEASE, MockReleases, Scene, Slot};
 
-use super::book::check_transcript;
+use super::book::{check_bench, check_transcript};
 
 /// Output formats and exit codes: the phone charging, its readings in each format, and failures.
 #[test]
@@ -43,7 +43,7 @@ fn book_output_output_and_exit_codes() {
 }
 
 /// What a test needs to run a script: the stand-in `pw` and the script's path.
-fn script_paths(script: &str) -> (&'static Path, std::path::PathBuf) {
+pub(super) fn script_paths(script: &str) -> (&'static Path, std::path::PathBuf) {
     // the script finds its tools in /usr/bin and /bin only: a missing jq fails the test, it never passes it
     assert!(
         ["/usr/bin/jq", "/bin/jq"]
@@ -60,7 +60,7 @@ fn script_paths(script: &str) -> (&'static Path, std::path::PathBuf) {
 
 /// The transcript of `./script args` on a fresh bench with `scene`, after a second bench printed the same. Lines of
 /// a script follow each other without a person's pause.
-fn script_transcript(scene: Scene, script: &str, args: &[&str]) -> String {
+pub(super) fn script_transcript(scene: Scene, script: &str, args: &[&str]) -> String {
     let (stand_in, file) = script_paths(script);
     let shown = std::iter::once(format!("./{script}"))
         .chain(args.iter().map(|a| (*a).to_owned()))
@@ -99,7 +99,8 @@ fn smoke_script_leaves_the_power_off() {
     assert_eq!(json["plug"]["vbus"], "off", "{json}");
 }
 
-/// The firmware update page: the version a script compares before and after an update.
+/// The firmware update page: the version, an update from the latest release, all dongles, offline, and a
+/// checksum mismatch.
 #[test]
 fn book_output_firmware_update() {
     check_transcript(
@@ -107,10 +108,33 @@ fn book_output_firmware_update() {
         Scene::Phone,
         &["pw fw version", "pw fw version --format json"],
     );
+    check_transcript(
+        "basic/firmware_update/update.txt",
+        Scene::Phone,
+        &["pw fw update", "pw fw version"],
+    );
+    check_bench(
+        "basic/firmware_update/all.txt",
+        || Bench::with_dongles(&TWO_DONGLES),
+        &["pw device list", "pw fw update --all"],
+    );
+    check_bench(
+        "basic/firmware_update/offline.txt",
+        || Bench::new(Scene::Phone).with_releases(MockReleases::new(LATEST_RELEASE).offline()),
+        &["pw fw version", "pw fw update"],
+    );
+    check_bench(
+        "basic/firmware_update/mismatch.txt",
+        || {
+            Bench::new(Scene::Phone)
+                .with_releases(MockReleases::new(LATEST_RELEASE).with_corrupt_image())
+        },
+        &["pw fw update"],
+    );
 }
 
 /// Two dongles on one computer: a phone on one, a board on the other, both labelled.
-const TWO_DONGLES: [Slot; 2] = [
+pub(super) const TWO_DONGLES: [Slot; 2] = [
     Slot {
         scene: Scene::Phone,
         label: "phone",

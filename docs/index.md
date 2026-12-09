@@ -44,7 +44,7 @@ One command shows the state of the switches and the meter. Here the DUT is a pho
 --8<-- "docs/generated/index/status.txt"
 ```
 
-The serial console, I2C, and the general-purpose pins on the [[plug]] and the header are still being built. The
+I2C and the general-purpose pins on the [[plug]] and the header are still being built. The
 [feature list on GitHub](https://github.com/vhrdtech/portwright/blob/main/FEATURES.md) shows where each feature
 stands.
 

@@ -1,0 +1,36 @@
+<svg class="vz-svg" viewBox="0 0 680 210" width="680" height="210" role="img" aria-label="A CI bench: GitHub sends a job to a runner computer, the runner drives Portwright over USB, and Portwright powers and meters the board on its plug. The result and the recording go back to GitHub." xmlns="http://www.w3.org/2000/svg">
+  <title>A continuous integration bench with Portwright</title>
+  <desc>GitHub starts a job on a self-hosted runner for every push. The runner is a computer with Portwright in one of its USB ports. It runs the test script, which drives Portwright over USB. Portwright switches and meters the power of the board on its plug and passes the board's USB data through. When the script ends, the runner sends its exit code and the recorded current back to GitHub.</desc>
+  <!-- GitHub -->
+  <rect x="20.5" y="60.5" width="120" height="80" rx="4" class="faint"/>
+  <text x="80.5" y="96" text-anchor="middle" class="strong">GitHub</text>
+  <text x="80.5" y="114" text-anchor="middle" class="soft small">a push starts a job</text>
+  <!-- job and result -->
+  <path d="M140.5 85.5 H196" class="line"/>
+  <path d="M200 85.5 l-8 -4 v8 Z" class="line head"/>
+  <text x="170.5" y="78" text-anchor="middle" class="small">job</text>
+  <path d="M145 115.5 H200" class="line"/>
+  <path d="M141 115.5 l8 -4 v8 Z" class="line head"/>
+  <text x="170.5" y="133" text-anchor="middle" class="small">result</text>
+  <!-- runner -->
+  <rect x="200.5" y="60.5" width="140" height="80" rx="4" class="tint-blue"/>
+  <text x="270.5" y="90" text-anchor="middle" class="strong">runner computer</text>
+  <text x="270.5" y="108" text-anchor="middle" class="small mono">hil.sh</text>
+  <text x="270.5" y="125" text-anchor="middle" class="soft small">label portwright</text>
+  <!-- USB -->
+  <path d="M340.5 100.5 H390" class="line"/>
+  <text x="365.5" y="93" text-anchor="middle" class="small">USB</text>
+  <!-- Portwright -->
+  <rect x="390.5" y="60.5" width="130" height="80" rx="4" class="tint-green"/>
+  <text x="455.5" y="90" text-anchor="middle" class="strong">Portwright</text>
+  <text x="455.5" y="108" text-anchor="middle" class="small">label <tspan class="mono">board</tspan></text>
+  <text x="455.5" y="125" text-anchor="middle" class="soft small">switch, guard, meter</text>
+  <!-- plug -->
+  <path d="M520.5 100.5 H560" class="line"/>
+  <text x="540.5" y="93" text-anchor="middle" class="small">plug</text>
+  <!-- board -->
+  <rect x="560.5" y="70.5" width="100" height="60" rx="4" class="faint"/>
+  <text x="610.5" y="104" text-anchor="middle" class="small">board</text>
+  <!-- what comes back -->
+  <text x="340.5" y="180" text-anchor="middle" class="soft small">The result is the script's exit code; current.jsonl and totals.json go back as an artifact.</text>
+</svg>

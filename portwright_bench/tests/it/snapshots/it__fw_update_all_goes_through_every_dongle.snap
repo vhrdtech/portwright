@@ -1,0 +1,15 @@
+---
+source: portwright_bench/tests/it/main.rs
+assertion_line: 110
+expression: transcript
+---
+$ pw --device 1 fw update
+release v0.25.0: portwright-fw-0.25.0.elf, SHA-256 matches
+0035002B3133510A37363436: portwright 0.24.0 (release) -> portwright 0.25.0 (release), 6164 bytes in 3.6 s
+$ pw fw update --all
+release v0.25.0: portwright-fw-0.25.0.elf, SHA-256 matches
+003C00283133510A37363436: portwright 0.24.0 (release) -> portwright 0.25.0 (release), 6164 bytes in 3.6 s
+0035002B3133510A37363436: up to date, portwright 0.25.0 (release)
+$ pw fw update --all --format jsonl
+{"new":{"dirty":false,"git":null,"name":"portwright","profile":"release","version":"0.25.0"},"old":{"dirty":false,"git":null,"name":"portwright","profile":"release","version":"0.25.0"},"result":"up_to_date","serial":"003C00283133510A37363436"}
+{"new":{"dirty":false,"git":null,"name":"portwright","profile":"release","version":"0.25.0"},"old":{"dirty":false,"git":null,"name":"portwright","profile":"release","version":"0.25.0"},"result":"up_to_date","serial":"0035002B3133510A37363436"}

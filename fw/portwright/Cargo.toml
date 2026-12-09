@@ -1,6 +1,7 @@
 [package]
 name = "portwright"
-version = "0.1.1"
+# not reported: the firmware reports the repository's version (root Cargo.toml, build.rs), released with the CLI
+version = "0.0.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 
@@ -88,8 +89,8 @@ ww_ecc_flash = { git = "https://github.com/vhrdtech/wire_weaver", features = ["n
 usb251xb = { version = "0.1.0", default-features = false, features = ["async", "defmt"] }
 # the PD source on the plug CC (API-30, src/pd.rs): usbpd's source policy engine, embassy's UCPD driver below it.
 # Without its "defmt" feature: its trace lines would cost flash, the log ring records every message anyway.
-usbpd = { version = "3.0.0", default-features = false }
-usbpd-traits = { version = "2.0.0", default-features = false }
+usbpd = { version = "100", default-features = false }
+usbpd-traits = { version = "100", default-features = false }
 
 # ww_date_time is named only by the generated server (ww_codegen!), which cargo machete does not see
 [package.metadata.cargo-machete]
@@ -221,6 +222,9 @@ overflow-checks = false
 # bedrock_usb = { path = "../../../embedded_bedrock/bedrock_usb" }
 
 [patch.crates-io]
+# usbpd fork (FW-59): SOP in the driver trait, VDM hook, observer; a rev on its next, `cargo update -p usbpd` moves it
+usbpd = { git = "https://github.com/romixlab/usbpd", rev = "cb06f44b33385f5ec8c72d513f7a306727568446" }
+usbpd-traits = { git = "https://github.com/romixlab/usbpd", rev = "cb06f44b33385f5ec8c72d513f7a306727568446" }
 embassy-stm32 = { git = "https://github.com/romixlab/embassy" }
 embassy-hal-internal = { git = "https://github.com/romixlab/embassy" }
 embassy-embedded-hal = { git = "https://github.com/romixlab/embassy" }

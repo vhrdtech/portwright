@@ -8,11 +8,15 @@ use wire_weaver::prelude::*;
 use ww_board_info::{BoardSummary, RevisionSource};
 use ww_firmware_info::{BuildProfile, FirmwareSummary, Version};
 
-use super::{MockSettings, MockState, check_mode, check_window, denied, max_voltage};
+use super::{MockSettings, MockState, PlugUart, check_mode, check_window, denied, max_voltage};
 use portwright_board::pins::{Change, Denied, HUB_REG_STATUS_COMMAND, Holder, check_reg_read};
 
 /// Bytes the mock's `uart[1].tx` accepts ahead, as the firmware's
 const UART_TX_BUF: u32 = 2048;
+/// Bytes the mock's `uart[0].tx` accepts ahead, as the firmware's (`fw/portwright/src/sbu_uart.rs`)
+const PLUG_TX_BUF: u32 = 1024;
+/// Longest break `uart[0]` sends, as the firmware's (`portwright_board::sbu::BREAK_MS_MAX`)
+const BREAK_MS_MAX: u32 = portwright_board::sbu::BREAK_MS_MAX;
 
 /// The mock device's server: [MockState] plus what the generated code needs.
 pub struct MockServer {
@@ -26,11 +30,15 @@ pub struct MockServer {
     pub inputs_events_stream: ww_stream::tx::Counted,
     /// Counted streams of `uart[]` and `gpio[].pin[]`, never opened (`Unimplemented`)
     pub unopened: ww_stream::tx::Counted,
-    /// `uart[].tx` credit: `uart[0]` accepts nothing, `uart[1]` (the header, as in the firmware) takes
-    /// [UART_TX_BUF] bytes and loops them back to its `rx` stream at once
+    /// `uart[].tx` credit: `uart[0]` (the plug) takes [PLUG_TX_BUF] bytes, `uart[1]` (the header, as in the
+    /// firmware) takes [UART_TX_BUF] bytes and loops them back to its `rx` stream at once
     pub uart_tx_credit: [ww_stream::sink::SinkCredit; 2],
     /// `uart[1].rx`
     pub uart_rx: ww_stream::tx::Counted,
+    /// `uart[0].rx`
+    pub plug_rx: ww_stream::tx::Counted,
+    /// `uart[0].monitor`
+    pub plug_monitor: ww_stream::tx::Counted,
     /// Sessions of counted and reliable streams opened so far
     pub stream_sessions: u32,
     /// The mock's clock: 1 ms per [MockServer::tick], so what a host sees depends on nothing but its requests
@@ -59,13 +67,18 @@ impl MockServer {
             inputs_events_stream: ww_stream::tx::Counted::new(),
             unopened: ww_stream::tx::Counted::new(),
             uart_tx_credit: [
-                ww_stream::sink::SinkCredit::new(0),
+                ww_stream::sink::SinkCredit::sized_for(
+                    PLUG_TX_BUF,
+                    Some(ww_uart::UART_TX_MAX as u32),
+                ),
                 ww_stream::sink::SinkCredit::sized_for(
                     UART_TX_BUF,
                     Some(ww_uart::UART_TX_MAX as u32),
                 ),
             ],
             uart_rx: ww_stream::tx::Counted::new(),
+            plug_rx: ww_stream::tx::Counted::new(),
+            plug_monitor: ww_stream::tx::Counted::new(),
             stream_sessions: 0,
             clock_us: 0,
             i2c_speed_hz: 0.0,
@@ -115,7 +128,13 @@ impl MockServer {
         self.clock_us
     }
 
-    /// Sends the scene's boot log lines that are due on `uart[1].rx`; lines due while no host holds the stream are
+    /// A UART stream is open, so the mock's clock runs (the scene's board prints as time goes on).
+    pub fn uart_streams_attached(&self) -> bool {
+        self.uart_rx.is_attached() || self.plug_rx.is_attached() || self.plug_monitor.is_attached()
+    }
+
+    /// Sends the scene's boot log lines that are due on `uart[0]`: on `rx` while a port runs in line mode, on
+    /// `monitor` (line A) while the monitor runs. Lines due while neither runs, or no host holds the stream, are
     /// lost, as on a real UART.
     pub async fn send_due_log(&mut self, out: &mut impl EventOut) {
         let Some(scene) = &mut self.state.scene else {
@@ -123,20 +142,78 @@ impl MockServer {
         };
         let due = scene.log_due();
         scene.log_sent += due.len();
-        if !self.uart_rx.is_attached() {
+        for (_, line) in due {
+            self.plug_receive(line.as_bytes(), out).await;
+        }
+    }
+
+    /// `bytes` the device on the plug sent on its TX line: to `uart[0].rx` or `uart[0].monitor` (line A), whichever
+    /// runs; lost otherwise.
+    async fn plug_receive(&mut self, bytes: &[u8], out: &mut impl EventOut) {
+        if bytes.is_empty() {
             return;
         }
-        let t = Second::micro(self.clock_us);
-        for (_, line) in due {
-            let chunk = ww_uart::RxChunk {
-                end: None,
-                flags: None,
-                bytes: MaxLen::new_unchecked(RefVec::new_bytes(line.as_bytes())),
-            };
-            _ = api_impl::stream_data_ser()
-                .uart(1)
-                .rx_send(&mut self.uart_rx, &chunk, line.len() as u64, Some(t), out)
-                .await;
+        let t = Some(Second::micro(self.clock_us));
+        let chunk = ww_uart::RxChunk {
+            end: None,
+            flags: None,
+            bytes: MaxLen::new_unchecked(RefVec::new_bytes(bytes)),
+        };
+        let n = bytes.len() as u64;
+        match self.state.plug_uart {
+            PlugUart::Port {
+                mode: ww_uart::Mode::Asynchronous,
+                ..
+            } if !self.state.plug_uart_parked() => {
+                _ = api_impl::stream_data_ser()
+                    .uart(0)
+                    .rx_send(&mut self.plug_rx, &chunk, n, t, out)
+                    .await;
+            }
+            PlugUart::Monitor if !self.state.plug_uart_parked() => {
+                let item = ww_uart::MonitorChunk {
+                    line: ww_uart::MonitorLine::A,
+                    chunk,
+                };
+                _ = api_impl::stream_data_ser()
+                    .uart(0)
+                    .monitor_send(&mut self.plug_monitor, &item, n, t, out)
+                    .await;
+            }
+            _ => {}
+        }
+    }
+
+    /// Takes SBU for `uart[0]`, or names the function that has it.
+    fn take_sbu_for_uart(&mut self) -> Result<(), CommonError<'static>> {
+        let by = match self.state.sbu_function {
+            SbuFunction::Off | SbuFunction::Uart { .. } => None,
+            SbuFunction::Swd => Some(Holder::Swd),
+            SbuFunction::Gpio => Some(Holder::PlugSbu),
+            SbuFunction::Usb => Some(Holder::SbuUsb),
+            SbuFunction::I2c | SbuFunction::Unknown(_) => Some(Holder::PlugSbu),
+        };
+        if let Some(by) = by {
+            return Err(CommonError::InUse {
+                by: MaxLen::new_unchecked(by.name()),
+            });
+        }
+        let function = SbuFunction::Uart {
+            owner: UartOwner::WireWeaver,
+        };
+        if self.state.sbu_function != function {
+            self.state.sbu_function = function;
+            self.mark_changed_sbu_function();
+        }
+        Ok(())
+    }
+
+    /// Ends what runs on `uart[0]` and frees SBU.
+    fn stop_plug_uart(&mut self) {
+        self.state.plug_uart = PlugUart::Closed;
+        if matches!(self.state.sbu_function, SbuFunction::Uart { .. }) {
+            self.state.sbu_function = SbuFunction::Off;
+            self.mark_changed_sbu_function();
         }
     }
 
@@ -996,6 +1073,7 @@ impl MockServer {
     }
 
     async fn sbu_release(&mut self, _cx: &mut Context<'_, impl EventOut>) -> RpcResult<()> {
+        self.state.plug_uart = PlugUart::Closed;
         self.state.sbu_function = SbuFunction::Off;
         self.state.sbu_pullups = false;
         self.mark_changed_sbu_function();
@@ -1016,7 +1094,7 @@ impl MockServer {
     ) -> SetResult<wire_weaver::CommonError<'_>> {
         if matches!(self.state.sbu_function, SbuFunction::Swd) {
             return SetError(CommonError::InUse {
-                by: MaxLen::new_unchecked("swd"),
+                by: MaxLen::new_unchecked(Holder::Swd.name()),
             });
         }
         self.state.sbu_pullups = value;
@@ -1037,12 +1115,20 @@ impl MockServer {
     ) -> RpcResult<Result<(), CommonError<'_>>> {
         match self.state.variant {
             BoardVariant::Plus => {
-                self.state.sbu_function = if enabled {
-                    SbuFunction::Usb
-                } else {
-                    SbuFunction::Off
+                let now = match (enabled, self.state.sbu_function) {
+                    (true, SbuFunction::Off | SbuFunction::Usb) => SbuFunction::Usb,
+                    (true, other) => {
+                        return Ready(Err(CommonError::InUse {
+                            by: MaxLen::new_unchecked(sbu_holder_name(other)),
+                        }));
+                    }
+                    (false, SbuFunction::Usb) => SbuFunction::Off,
+                    (false, other) => other,
                 };
-                self.mark_changed_sbu_function();
+                if now != self.state.sbu_function {
+                    self.state.sbu_function = now;
+                    self.mark_changed_sbu_function();
+                }
                 Ready(Ok(()))
             }
             _ => Ready(Err(CommonError::Unsupported)),
@@ -1137,13 +1223,9 @@ impl MockServer {
     async fn uart_rx(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        index_chain: [ww_client_server::ResourceIndex; 1],
+        _index_chain: [ww_client_server::ResourceIndex; 1],
     ) -> RpcResult<()> {
-        if index_chain[0].get().0 == 1 {
-            RpcResult::Ready(())
-        } else {
-            RpcResult::Unimplemented
-        }
+        RpcResult::Ready(())
     }
 
     async fn close_uart_rx(
@@ -1160,7 +1242,7 @@ impl MockServer {
         if index_chain[0].get().0 == 1 {
             &mut self.uart_rx
         } else {
-            &mut self.unopened
+            &mut self.plug_rx
         }
     }
 
@@ -1187,8 +1269,24 @@ impl MockServer {
         index_chain: [ww_client_server::ResourceIndex; 1],
         data: &wire_weaver::shrink_wrap::tail_bytes::TailBytes<'_>,
     ) {
-        // `uart[0]` has no credit; `uart[1]` is looped back to its rx at once
-        if index_chain[0].get().0 != 1 {
+        if index_chain[0].get().0 == 0 {
+            // sent at once: to the scene's board, or back to rx through a jumper; nowhere while parked or closed
+            self.uart_tx_credit[0].free(data.0.len() as u32);
+            let line = matches!(
+                self.state.plug_uart,
+                PlugUart::Port {
+                    mode: ww_uart::Mode::Asynchronous,
+                    ..
+                }
+            );
+            if !line || self.state.plug_uart_parked() {
+                return;
+            }
+            let back = match &mut self.state.scene {
+                Some(scene) => scene.console_input(data.0),
+                None => data.0.to_vec(),
+            };
+            self.plug_receive(&back, cx).await;
             return;
         }
         self.uart_tx_credit[1].free(data.0.len() as u32);
@@ -1206,9 +1304,30 @@ impl MockServer {
     async fn uart_capabilities(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 1],
+        index_chain: [ww_client_server::ResourceIndex; 1],
     ) -> RpcResult<ww_uart::Capabilities<'_>> {
-        Unimplemented.into()
+        let plug = index_chain[0].get().0 == 0;
+        Ready(ww_uart::Capabilities {
+            min_baud_rate: ww_si::Baud::base(4u32),
+            max_baud_rate: ww_si::Baud::base(8_000_000u32),
+            io_levels: MaxLen::new_unchecked(RefVec::Slice {
+                slice: &const {
+                    [ww_si::Volt::from_parts(
+                        ww_si::Prefix::Milli,
+                        ww_si::ww_numeric::NumericValue::U32(3_300),
+                    )]
+                },
+            }),
+            io_level_min: None,
+            io_level_max: None,
+            hw_flow_control: false,
+            sw_flow_control: false,
+            high_z_mode: plug,
+            test_mode: plug,
+            back_feed_detector: plug,
+            rx_buffer: ww_si::Bytes::new(if plug { 4096 } else { 8192 }),
+            tx_buffer: ww_si::Bytes::new(if plug { PLUG_TX_BUF } else { UART_TX_BUF }),
+        })
     }
 
     async fn uart_configure(
@@ -1217,29 +1336,39 @@ impl MockServer {
         index_chain: [ww_client_server::ResourceIndex; 1],
         config: ww_uart::UartConfig,
     ) -> RpcResult<Result<ww_uart::UartConfig, CommonError<'_>>> {
-        if index_chain[0].get().0 != 1 {
-            return Unimplemented.into();
-        }
-        // the firmware's divider on 64 MHz, 8 Mbaud at most, 8N1-style framings only
-        let Some(baud) = config.baud_rate.to_in::<u32>(
-            ww_si::Prefix::Unit,
-            ww_si::Rounding::Truncate,
-            ww_si::Overflow::Checked,
+        let plug = index_chain[0].get().0 == 0;
+        let mode_ok = match config.mode {
+            ww_uart::Mode::Asynchronous => true,
+            ww_uart::Mode::HighZ | ww_uart::Mode::Test => plug,
+            _ => false,
+        };
+        let Some(rate) = line_rate(
+            &config.baud_rate,
+            config.data_bits,
+            config.io_level.as_ref(),
         ) else {
             return Ready(Err(CommonError::Unsupported));
         };
-        let div = (64_000_000 + baud / 2) / baud.max(1);
-        let supported = (8..0x1_0000).contains(&div)
-            && matches!(
-                config.data_bits,
-                ww_uart::DataBits::Eight | ww_uart::DataBits::Seven
-            )
-            && config.mode == ww_uart::Mode::Asynchronous;
-        if !supported {
+        if !mode_ok || (config.prevent_back_feed && !plug) {
             return Ready(Err(CommonError::Unsupported));
         }
+        if plug {
+            if self.state.plug_uart == PlugUart::Monitor {
+                return Ready(Err(CommonError::InUse {
+                    by: MaxLen::new_unchecked("uart[0] monitor"),
+                }));
+            }
+            if let Err(e) = self.take_sbu_for_uart() {
+                return Ready(Err(e));
+            }
+            self.state.plug_uart = PlugUart::Port {
+                mode: config.mode,
+                prevent_back_feed: config.prevent_back_feed,
+            };
+        }
         Ready(Ok(ww_uart::UartConfig {
-            baud_rate: ww_si::Baud::base((64_000_000 + div / 2) / div),
+            baud_rate: ww_si::Baud::base(rate),
+            io_level: Some(ww_si::Volt::milli(3_300)),
             idle_chars: ww_si::Fixed::new(1),
             ..config
         }))
@@ -1248,52 +1377,138 @@ impl MockServer {
     async fn uart_set_pin_level(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 1],
-        _pin: ww_uart::Pin,
+        index_chain: [ww_client_server::ResourceIndex; 1],
+        pin: ww_uart::Pin,
         _is_high: bool,
     ) -> RpcResult<Result<(), CommonError<'_>>> {
-        Unimplemented.into()
+        let test = matches!(
+            self.state.plug_uart,
+            PlugUart::Port {
+                mode: ww_uart::Mode::Test,
+                ..
+            }
+        );
+        if index_chain[0].get().0 != 0 || !test {
+            return Ready(Err(CommonError::WrongState {
+                reason: MaxLen::new_unchecked("test mode only"),
+            }));
+        }
+        if !matches!(pin, ww_uart::Pin::Tx | ww_uart::Pin::Rx) {
+            return Ready(Err(CommonError::WrongState {
+                reason: MaxLen::new_unchecked("TX and RX only"),
+            }));
+        }
+        if self.state.plug_uart_parked() {
+            return Ready(Err(no_power()));
+        }
+        Ready(Ok(()))
     }
 
     async fn uart_send_break(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 1],
-        _duration: ww_si::Second,
+        index_chain: [ww_client_server::ResourceIndex; 1],
+        duration: ww_si::Second,
     ) -> RpcResult<Result<(), CommonError<'_>>> {
-        Unimplemented.into()
+        if index_chain[0].get().0 != 0 {
+            return Unimplemented.into();
+        }
+        let ms = duration
+            .to_in::<u32>(
+                ww_si::Prefix::Milli,
+                ww_si::Rounding::Ceil,
+                ww_si::Overflow::Checked,
+            )
+            .filter(|ms| *ms <= BREAK_MS_MAX);
+        let Some(ms) = ms else {
+            return Ready(Err(CommonError::Refused {
+                reason: MaxLen::new_unchecked("a break of up to 5 s"),
+            }));
+        };
+        let line = matches!(
+            self.state.plug_uart,
+            PlugUart::Port {
+                mode: ww_uart::Mode::Asynchronous,
+                ..
+            }
+        );
+        if !line {
+            return Ready(Err(CommonError::WrongState {
+                reason: MaxLen::new_unchecked("the port is not open in line mode"),
+            }));
+        }
+        if self.state.plug_uart_parked() {
+            return Ready(Err(no_power()));
+        }
+        self.state.plug_breaks.push(ms);
+        Ready(Ok(()))
     }
 
     async fn uart_tx_pending(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 1],
+        index_chain: [ww_client_server::ResourceIndex; 1],
     ) -> RpcResult<ww_si::Bytes<u32>> {
-        Unimplemented.into()
+        if index_chain[0].get().0 != 0 {
+            return Unimplemented.into();
+        }
+        // the mock sends what it gets at once
+        Ready(ww_si::Bytes::new(0))
     }
 
     // optional, can be left out with omit = ["uart.monitor"]
     async fn uart_monitor(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 1],
-        _config: ww_uart::MonitorConfig,
+        index_chain: [ww_client_server::ResourceIndex; 1],
+        config: ww_uart::MonitorConfig,
     ) -> RpcResult<Result<ww_uart::MonitorConfig, CommonError<'_>>> {
-        Unimplemented.into()
+        if index_chain[0].get().0 != 0 {
+            return Ready(Err(CommonError::Unsupported));
+        }
+        let Some(rate) = line_rate(
+            &config.baud_rate,
+            config.data_bits,
+            config.io_level.as_ref(),
+        ) else {
+            return Ready(Err(CommonError::Unsupported));
+        };
+        if matches!(self.state.plug_uart, PlugUart::Port { .. }) {
+            return Ready(Err(CommonError::InUse {
+                by: MaxLen::new_unchecked("uart[0] port"),
+            }));
+        }
+        if let Err(e) = self.take_sbu_for_uart() {
+            return Ready(Err(e));
+        }
+        self.state.plug_uart = PlugUart::Monitor;
+        Ready(Ok(ww_uart::MonitorConfig {
+            baud_rate: ww_si::Baud::base(rate),
+            io_level: Some(ww_si::Volt::milli(3_300)),
+            idle_chars: ww_si::Fixed::new(1),
+            ..config
+        }))
     }
 
     async fn close_uart_monitor(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 1],
+        index_chain: [ww_client_server::ResourceIndex; 1],
     ) {
+        if index_chain[0].get().0 == 0 && self.state.plug_uart == PlugUart::Monitor {
+            self.stop_plug_uart();
+        }
     }
 
     async fn stream_uart_monitor(
         &mut self,
-        _index_chain: [ww_client_server::ResourceIndex; 1],
+        index_chain: [ww_client_server::ResourceIndex; 1],
     ) -> &mut ww_stream::tx::Counted {
-        &mut self.unopened
+        if index_chain[0].get().0 == 0 {
+            &mut self.plug_monitor
+        } else {
+            &mut self.unopened
+        }
     }
 
     // ---- ww_i2c::I2c at i2c[] ----
@@ -2240,6 +2455,51 @@ impl MockServer {
                 .plug_gpio_change(index, mode, pull, Some(high))
                 .map(|_| ()),
         )
+    }
+}
+
+/// The rate `uart[]` runs at for `baud`, as the firmware's divider on 64 MHz sets it, `None` for what it can't do:
+/// a rate outside 4 Bd ..= 8 Mbaud, data bits other than 7 or 8, an IO level other than 3.3 V.
+fn line_rate(
+    baud: &ww_si::Baud,
+    data_bits: ww_uart::DataBits,
+    io_level: Option<&ww_si::Volt>,
+) -> Option<u32> {
+    let baud = baud.to_in::<u32>(
+        ww_si::Prefix::Unit,
+        ww_si::Rounding::Truncate,
+        ww_si::Overflow::Checked,
+    )?;
+    let div = (64_000_000 + baud / 2) / baud.max(1);
+    let level_ok = io_level.is_none_or(|v| {
+        v.to_in::<u32>(
+            ww_si::Prefix::Milli,
+            ww_si::Rounding::Truncate,
+            ww_si::Overflow::Checked,
+        ) == Some(3_300)
+    });
+    let bits_ok = matches!(
+        data_bits,
+        ww_uart::DataBits::Eight | ww_uart::DataBits::Seven
+    );
+    ((8..0x1_0000).contains(&div) && level_ok && bits_ok).then(|| (64_000_000 + div / 2) / div)
+}
+
+/// `NoPower` of `uart[0]` while the back-feed guard parks it.
+fn no_power() -> CommonError<'static> {
+    CommonError::NoPower {
+        rail: MaxLen::new_unchecked("plug VBUS"),
+    }
+}
+
+/// The name `InUse` gives for the holder of SBU, as the firmware's claim table names it.
+fn sbu_holder_name(function: SbuFunction) -> &'static str {
+    match function {
+        SbuFunction::Swd => Holder::Swd.name(),
+        SbuFunction::Uart { .. } => Holder::SbuUart.name(),
+        SbuFunction::Usb => Holder::SbuUsb.name(),
+        SbuFunction::Gpio | SbuFunction::I2c | SbuFunction::Unknown(_) => Holder::PlugSbu.name(),
+        SbuFunction::Off => "",
     }
 }
 
