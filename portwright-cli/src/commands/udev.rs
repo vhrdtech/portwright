@@ -1,7 +1,8 @@
 //! `portwright udev` - manage the Linux udev rules that grant access to a dongle.
 //!
 //! Without a matching rule the character device is owned by `root`, so every command
-//! that talks to the hardware fails with a permission error unless run via `sudo`.
+//! that talks to the hardware fails with a permission error. `pw` itself never runs as root: `install` and
+//! `uninstall` elevate only the write or removal of the rules file and `udevadm`, each step shown first.
 
 use std::path::{Path, PathBuf};
 
@@ -113,10 +114,12 @@ pub struct FileOptions {
 pub enum Udev {
     /// Write the rules to stdout for inspection
     ///
-    /// Nothing is installed; redirect the output yourself to review or hand-edit it:
+    /// Nothing is installed, and `pw` needs no root. Pipe the output to the rules file yourself, or save it to
+    /// review and edit first:
     ///
-    ///   portwright udev generate > 60-portwright.rules
-    ///   sudo install -m 644 60-portwright.rules /etc/udev/rules.d/
+    ///   portwright udev generate --group plugdev | sudo tee /etc/udev/rules.d/60-portwright.rules
+    ///   sudo udevadm control --reload-rules
+    ///   sudo udevadm trigger
     #[command(alias = "show", verbatim_doc_comment)]
     Generate {
         #[command(flatten)]
@@ -130,8 +133,9 @@ pub enum Udev {
     /// Install the rules and reload udev
     ///
     /// Writes the rules file and reloads udev so the change applies to an already
-    /// connected dongle. Requires root, so run it under `sudo` or use `generate` and
-    /// install the file yourself.
+    /// connected dongle. Run it as your own user: only the file write and `udevadm`
+    /// go through `sudo` (or `pkexec`), each shown before it runs. `pw` itself never
+    /// runs as root.
     Install {
         #[command(flatten)]
         rule: RuleOptions,
@@ -146,7 +150,7 @@ pub enum Udev {
 
     /// Remove previously installed rules and reload udev
     ///
-    /// Requires root, same as `install`.
+    /// Only the file removal and `udevadm` go through `sudo` (or `pkexec`), as in `install`.
     #[command(alias = "remove")]
     Uninstall {
         #[command(flatten)]
@@ -179,7 +183,7 @@ impl RuleOptions {
         }
     }
 
-    /// The `--access` / `--group` arguments that give `self` back, for the root re-run.
+    /// The `--access` / `--group` arguments that give `self` back, for the by-hand commands.
     fn args(&self) -> Vec<String> {
         let mut args = vec![
             "--access".to_string(),
@@ -215,124 +219,208 @@ fn generate(rule: &RuleOptions, output: Option<&Path>) -> anyhow::Result<ExitCod
     Ok(ExitCode::Success)
 }
 
-/// `pkexec` on `PATH`, to get root for the one write.
-fn find_pkexec() -> Option<PathBuf> {
+/// A program on `PATH`.
+fn find_program(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?)
-        .map(|dir| dir.join("pkexec"))
+        .map(|dir| dir.join(name))
         .find(|p| p.is_file())
 }
 
-/// Runs this same command as root through `pkexec` (one password prompt), or tells what to run when there is no
-/// `pkexec`. The exit status of the root run is ours.
-fn as_root(args: &[String], what: &str, path: &Path) -> anyhow::Result<ExitCode> {
-    let Some(pkexec) = find_pkexec() else {
-        eprintln!(
-            "portwright: {what} {} needs root and `pkexec` is not installed; run it as root yourself:\n  sudo {} {}",
-            path.display(),
-            std::env::current_exe()?.display(),
-            args.join(" ")
-        );
-        return Ok(ExitCode::Failure);
-    };
-    eprintln!(
-        "portwright: {what} {} needs root, asking through pkexec",
-        path.display()
-    );
-    let status = std::process::Command::new(pkexec)
-        .arg(std::env::current_exe()?)
-        .args(args)
-        .status()?;
-    Ok(if status.success() {
-        ExitCode::Success
-    } else {
-        ExitCode::Failure
-    })
+#[cfg(unix)]
+fn is_root() -> bool {
+    rustix::process::geteuid().is_root()
 }
 
-/// The arguments of `portwright udev <verb>` for `file`, as the root re-run needs them.
-fn file_args(verb: &str, file: &FileOptions) -> Vec<String> {
-    let mut args = vec![
-        "udev".to_string(),
-        verb.to_string(),
-        "--path".to_string(),
-        file.path.display().to_string(),
-    ];
-    if file.no_reload {
-        args.push("--no-reload".to_string());
+#[cfg(not(unix))]
+fn is_root() -> bool {
+    false
+}
+
+/// One command that needs root: the file write, the file removal and `udevadm`. `pw` itself never runs as root.
+struct RootStep {
+    argv: Vec<String>,
+    /// Fed to the command's stdin (the rules for `tee`).
+    stdin: Option<String>,
+}
+
+impl RootStep {
+    fn new(argv: &[&str], stdin: Option<&str>) -> Self {
+        Self {
+            argv: argv.iter().map(|a| a.to_string()).collect(),
+            stdin: stdin.map(str::to_string),
+        }
     }
-    args
+
+    /// The command as the person would type it, `sudo` first.
+    fn shown(&self) -> String {
+        let mut line = format!("sudo {}", self.argv.join(" "));
+        if self.stdin.is_some() {
+            line.push_str("   (the rules go to its stdin)");
+        }
+        line
+    }
+
+    /// Runs the step, as is when already root, else through `sudo` (or `pkexec`). The step is shown first.
+    fn run(&self) -> anyhow::Result<bool> {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let mut cmd = if is_root() {
+            let mut cmd = Command::new(&self.argv[0]);
+            cmd.args(&self.argv[1..]);
+            cmd
+        } else if let Some(elevate) = find_program("sudo").or_else(|| find_program("pkexec")) {
+            eprintln!("portwright: running as root: {}", self.shown());
+            let mut cmd = Command::new(elevate);
+            cmd.args(&self.argv);
+            cmd
+        } else {
+            anyhow::bail!(
+                "neither `sudo` nor `pkexec` is installed; run as root yourself: {}",
+                self.shown()
+            );
+        };
+        if self.stdin.is_some() {
+            // `tee` echoes what it writes; the person has the rules already
+            cmd.stdin(Stdio::piped()).stdout(Stdio::null());
+        }
+        let mut child = cmd.spawn()?;
+        if let (Some(text), Some(mut pipe)) = (&self.stdin, child.stdin.take()) {
+            pipe.write_all(text.as_bytes())?;
+        }
+        Ok(child.wait()?.success())
+    }
 }
 
-/// Tells udev about the change so it applies to a dongle that is already plugged in.
-fn reload() -> anyhow::Result<()> {
-    let run = |args: &[&str]| -> anyhow::Result<()> {
-        let status = std::process::Command::new("udevadm").args(args).status()?;
-        anyhow::ensure!(status.success(), "`udevadm {}` failed", args.join(" "));
-        Ok(())
-    };
-    run(&["control", "--reload-rules"])?;
-    run(&["trigger", "--subsystem-match=usb", "--action=add"])
+/// The steps that tell udev about the change, so it applies to a dongle that is already plugged in.
+fn reload_steps() -> [RootStep; 2] {
+    [
+        RootStep::new(&["udevadm", "control", "--reload-rules"], None),
+        RootStep::new(
+            &[
+                "udevadm",
+                "trigger",
+                "--subsystem-match=usb",
+                "--action=add",
+            ],
+            None,
+        ),
+    ]
+}
+
+/// Runs `steps` in order; the first failure is an error naming it.
+fn run_steps(steps: &[RootStep]) -> anyhow::Result<()> {
+    for step in steps {
+        anyhow::ensure!(step.run()?, "`{}` failed", step.argv.join(" "));
+    }
+    Ok(())
+}
+
+/// Tells how to do `steps` by hand where no `sudo` or `pkexec` exists.
+fn print_manual(lines: &[String]) {
+    eprintln!("portwright: no `sudo` or `pkexec` found; as root, run:");
+    for line in lines {
+        eprintln!("  {line}");
+    }
 }
 
 fn install(rule: &RuleOptions, file: &FileOptions, force: bool) -> anyhow::Result<ExitCode> {
     let text = udev::generate(&rule.access());
+    let path = file.path.display().to_string();
+    let write = RootStep::new(&["tee", &path], Some(&text));
+    let reload = reload_steps();
     if file.dry_run {
-        println!(
-            "would write {} ({}):\n{text}",
-            file.path.display(),
-            rule.access().name()
-        );
+        println!("would write {path} ({}):\n{text}", rule.access().name());
+        println!("through: {}", write.shown());
         if !file.no_reload {
-            println!("would reload udev rules and re-trigger usb devices");
+            for step in &reload {
+                println!("then: {}", step.shown());
+            }
         }
         return Ok(ExitCode::Success);
     }
-    match udev::install(&file.path, &text, force) {
-        Ok(done) => {
-            eprintln!("portwright: {done:?}: {}", file.path.display());
-            if !matches!(done, udev::Installed::Unchanged) && !file.no_reload {
-                reload()?;
-            }
-            Ok(ExitCode::Success)
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-            let mut args = file_args("install", file);
-            args.extend(rule.args());
-            if force {
-                args.push("--force".to_string());
-            }
-            as_root(&args, "installing", &file.path)
-        }
+    let done = match udev::plan(&file.path, &text, force) {
+        Ok(done) => done,
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
             eprintln!("portwright: {e}; `--force` overwrites it");
-            Ok(ExitCode::Failure)
+            return Ok(ExitCode::Failure);
         }
-        Err(e) => Err(e.into()),
+        Err(e) => return Err(e.into()),
+    };
+    if done == udev::Installed::Unchanged {
+        eprintln!("portwright: {done:?}: {path}");
+        return Ok(ExitCode::Success);
     }
+    // Write as this user where the path allows it (a test directory), else only the write goes through root.
+    match udev::install(&file.path, &text, force) {
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            if find_program("sudo")
+                .or_else(|| find_program("pkexec"))
+                .is_none()
+            {
+                let gen_args = rule.args().join(" ");
+                let mut lines = vec![format!("pw udev generate {gen_args} | tee {path}")];
+                lines.extend(reload_lines(file.no_reload));
+                print_manual(&lines);
+                return Ok(ExitCode::Failure);
+            }
+            if !write.run()? {
+                eprintln!("portwright: `sudo tee {path}` failed");
+                return Ok(ExitCode::Failure);
+            }
+        }
+        Err(e) => return Err(e.into()),
+    }
+    eprintln!("portwright: {done:?}: {path}");
+    if !file.no_reload {
+        run_steps(&reload)?;
+    }
+    Ok(ExitCode::Success)
+}
+
+fn reload_lines(no_reload: bool) -> Vec<String> {
+    if no_reload {
+        return vec![];
+    }
+    reload_steps().iter().map(|s| s.argv.join(" ")).collect()
 }
 
 fn uninstall(file: &FileOptions) -> anyhow::Result<ExitCode> {
+    let path = file.path.display().to_string();
+    let remove = RootStep::new(&["rm", &path], None);
     if file.dry_run {
-        println!("would remove {}", file.path.display());
+        println!("would remove {path}");
+        println!("through: {}", remove.shown());
+        return Ok(ExitCode::Success);
+    }
+    if !file.path.exists() {
+        eprintln!("portwright: {path} is not installed");
         return Ok(ExitCode::Success);
     }
     match udev::remove(&file.path) {
-        Ok(removed) => {
-            if removed {
-                eprintln!("portwright: removed {}", file.path.display());
-                if !file.no_reload {
-                    reload()?;
-                }
-            } else {
-                eprintln!("portwright: {} is not installed", file.path.display());
-            }
-            Ok(ExitCode::Success)
-        }
+        Ok(_) => {}
         Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-            as_root(&file_args("uninstall", file), "removing", &file.path)
+            if find_program("sudo")
+                .or_else(|| find_program("pkexec"))
+                .is_none()
+            {
+                let mut lines = vec![format!("rm {path}")];
+                lines.extend(reload_lines(file.no_reload));
+                print_manual(&lines);
+                return Ok(ExitCode::Failure);
+            }
+            if !remove.run()? {
+                eprintln!("portwright: `sudo rm {path}` failed");
+                return Ok(ExitCode::Failure);
+            }
         }
-        Err(e) => Err(e.into()),
+        Err(e) => return Err(e.into()),
     }
+    eprintln!("portwright: removed {path}");
+    if !file.no_reload {
+        run_steps(&reload_steps())?;
+    }
+    Ok(ExitCode::Success)
 }
 
 fn describe(status: &udev::Status) -> String {
@@ -420,28 +508,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn root_rerun_args_round_trip() {
+    fn root_steps_are_only_the_file_and_udevadm() {
         let rule = RuleOptions {
             access: Access::Group,
             group: Some("dialout".into()),
         };
         assert_eq!(rule.args(), ["--access", "group", "--group", "dialout"]);
         assert_eq!(rule.access(), udev::Access::Group("dialout".into()));
-        let file = FileOptions {
-            path: "/x/60-portwright.rules".into(),
-            dry_run: false,
-            no_reload: true,
-        };
-        assert_eq!(
-            file_args("install", &file),
-            [
-                "udev",
-                "install",
-                "--path",
-                "/x/60-portwright.rules",
-                "--no-reload"
-            ]
-        );
+        let write = RootStep::new(&["tee", "/x/60-portwright.rules"], Some("rules"));
+        assert!(write.shown().starts_with("sudo tee /x/60-portwright.rules"));
+        let reload = reload_lines(false);
+        assert_eq!(reload[0], "udevadm control --reload-rules");
+        assert!(reload[1].starts_with("udevadm trigger"));
+        assert!(reload_lines(true).is_empty());
     }
 
     #[test]

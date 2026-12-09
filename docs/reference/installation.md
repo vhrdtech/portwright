@@ -40,10 +40,18 @@ For these cases, [`pw udev`](cli/udev.md) writes the rules for you:
 
 | Command | What it does |
 |---|---|
-| `pw udev generate` | Prints the rules, so you can read or edit them first. |
-| `pw udev install` | Writes the rules and reloads udev. Run it with `sudo`. |
+| `pw udev generate` | Prints the rules, so you can read or edit them first. Needs no root. |
+| `pw udev install` | Writes the rules and reloads udev. Run it as your user: only the file write and `udevadm` go through `sudo`, each shown first. |
 | `pw udev status` | Tells you whether the rules are installed and the dongle is accessible. |
 | `pw udev uninstall` | Removes the rules it installed. |
+
+To do the same by hand, pipe the rules to the file and reload udev:
+
+```console
+$ pw udev generate | sudo tee /etc/udev/rules.d/60-portwright.rules
+$ sudo udevadm control --reload-rules
+$ sudo udevadm trigger
+```
 
 The option `--access` picks the policy. The default `uaccess` grants the logged-in local user. `group` grants the members of a group, which works over SSH, and `all` grants every local user. The rules `pw udev` writes also cover the microcontroller's built-in bootloader (USB ID 0483:df11), which [`pw fw update`](cli/fw.md) reboots into. The rule inside the package covers the dongle only (USB ID c0de:cafe).
 

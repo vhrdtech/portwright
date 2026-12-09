@@ -41,6 +41,10 @@ tempfile.workspace = true
 # `pw pd log`'s JSON lines and screen decode (pd_bench LOG-1), the same types `portwright-core::pd` builds
 pd_log = { git = "https://github.com/romixlab/pd_bench", features = ["std"] }
 
+# `udev install` elevates only its own steps and asks whether it is already root (CLI-8)
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["process"] }
+
 [dev-dependencies]
 portwright-core = { workspace = true, features = ["probe-rs", "mock"] }
 # Colour-aware stdout for the theme_preview example.

@@ -6,7 +6,7 @@
 //! `fw update` (`0483:df11`, same USB serial).
 //!
 //! Nothing here needs root by itself: [install] and [remove] fail with `PermissionDenied` on a path the user can't
-//! write, and the caller decides how to get root (the CLI re-runs itself through `pkexec`). The filesystem roots of
+//! write, and the caller decides how to get root for the file write and `udevadm` alone (the CLI uses `sudo` or `pkexec`, never for `pw` itself). The filesystem roots of
 //! [status] are parameters so it is tested against a fake sysfs.
 
 use std::fs;
@@ -93,9 +93,9 @@ pub enum Installed {
     Unchanged,
 }
 
-/// Writes `rules` to `path`, through a temporary name beside it so udev never reads half a file. An existing file
-/// with other content is an `AlreadyExists` error unless `force`.
-pub fn install(path: &Path, rules: &str, force: bool) -> io::Result<Installed> {
+/// What [install] would do for `path`, without writing: the file is world-readable, so this needs no root. An
+/// existing file with other content is an `AlreadyExists` error unless `force`.
+pub fn plan(path: &Path, rules: &str, force: bool) -> io::Result<Installed> {
     let existing = match fs::read_to_string(path) {
         Ok(text) => Some(text),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
@@ -109,6 +109,20 @@ pub fn install(path: &Path, rules: &str, force: bool) -> io::Result<Installed> {
             io::ErrorKind::AlreadyExists,
             format!("{} exists with other content", path.display()),
         ));
+    }
+    Ok(if existing.is_some() {
+        Installed::Replaced
+    } else {
+        Installed::Created
+    })
+}
+
+/// Writes `rules` to `path`, through a temporary name beside it so udev never reads half a file. An existing file
+/// with other content is an `AlreadyExists` error unless `force`.
+pub fn install(path: &Path, rules: &str, force: bool) -> io::Result<Installed> {
+    let done = plan(path, rules, force)?;
+    if done == Installed::Unchanged {
+        return Ok(done);
     }
     let tmp = {
         let mut name = path.file_name().unwrap_or_default().to_os_string();
@@ -124,11 +138,7 @@ pub fn install(path: &Path, rules: &str, force: bool) -> io::Result<Installed> {
         let _ = fs::remove_file(&tmp);
         return Err(e);
     }
-    Ok(if existing.is_some() {
-        Installed::Replaced
-    } else {
-        Installed::Created
-    })
+    Ok(done)
 }
 
 #[cfg(unix)]

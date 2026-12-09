@@ -61,10 +61,14 @@ Options:
 ```help
 Write the rules to stdout for inspection
 
-Nothing is installed; redirect the output yourself to review or hand-edit it:
+Nothing is installed, and `pw` needs no root. Pipe the output to the rules file
+yourself, or save it to
+review and edit first:
 
-  portwright udev generate > 60-portwright.rules
-  sudo install -m 644 60-portwright.rules /etc/udev/rules.d/
+  portwright udev generate --group plugdev | sudo tee
+  /etc/udev/rules.d/60-portwright.rules
+  sudo udevadm control --reload-rules
+  sudo udevadm trigger
 
 Usage: portwright udev generate [OPTIONS]
 
@@ -151,8 +155,9 @@ Options:
 Install the rules and reload udev
 
 Writes the rules file and reloads udev so the change applies to an already
-connected dongle. Requires root, so run it under `sudo` or use `generate` and
-install the file yourself.
+connected dongle. Run it as your own user: only the file write and `udevadm` go
+through `sudo` (or `pkexec`), each shown before it runs. `pw` itself never runs
+as root.
 
 Usage: portwright udev install [OPTIONS]
 
@@ -254,7 +259,8 @@ Options:
 ```help
 Remove previously installed rules and reload udev
 
-Requires root, same as `install`.
+Only the file removal and `udevadm` go through `sudo` (or `pkexec`), as in
+`install`.
 
 Usage: portwright udev uninstall [OPTIONS]
 

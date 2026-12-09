@@ -33,7 +33,8 @@ Until packages are published, you build the tool from source with Rust:
     $ ln -s portwright ~/.cargo/bin/pw
     ```
 
-4. Allow your user to open Portwright without root. The command writes a [[udev rule]] and asks for your password once:
+4. Allow your user to open Portwright without root. The command writes a [[udev rule]]. `pw` itself keeps running as your
+   user: only writing the rule file and reloading udev ask for your password, and each of these steps is shown before it runs:
 
     ```console
     $ pw udev install

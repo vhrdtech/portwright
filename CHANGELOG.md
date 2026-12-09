@@ -6,6 +6,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Changed
+
+- CLI: `pw udev install` and `uninstall` run as your user and elevate only the file write or removal and `udevadm`, each shown first (CLI-8).
+
 ## [0.30.1] - 2026-12-09
 
 ### Fixed

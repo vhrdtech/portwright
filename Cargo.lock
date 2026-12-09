@@ -2090,6 +2090,7 @@ dependencies = [
  "pd_log",
  "portwright-core",
  "ratatui",
+ "rustix",
  "serde_json",
  "tempfile",
  "tokio",
