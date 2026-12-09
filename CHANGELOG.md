@@ -24,6 +24,11 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Changed
 
 - CLI: `pw uart open --format json` is refused with exit code 1 (a console has no end); `text` and `jsonl` work (CLI-20).
+- Firmware: `api-docs` and `debug-api` are off by default; `ww introspect` shows no doc texts, `pw debug` needs a build with `debug-api` (FW-78).
+- Firmware: the generic `adc` API is behind the new feature `adc-api`, off by default; the meter is untouched (FW-78).
+- Release firmware 379.6 KiB to 301.1 KiB FLASH; dev build text 493,180 to 410,456 bytes (FW-78).
+- API 0.9.2: `adc` is `#[optional]`; wire-compatible, old CLIs and firmware still work (FW-78).
+- `pw adc` and `pw debug` on a build without them say which feature it needs, exit code 4 as before; Python raises `Unimplemented` with the same text (FW-78).
 
 ## [0.29.0] - 2026-12-09
 

@@ -34,6 +34,9 @@
 //! 0.9.0 times plug VBUS from a hardware timer (FW-32): `plug.vbus_cycle` takes `after`, the delay of the off edge
 //! from the call, and `plug.vbus_pulse` is a dropout of 10 us to 1 s. Wire `w2.2`; the new argument breaks Rust code
 //! only. A `w2.1` device ignores `after`, so a host checks the device's wire revision before it sends one.
+//!
+//! 0.9.2 makes `adc` `#[optional]` (FW-78): a firmware without it leaves the group out (`omit = ["adc"]`), hosts see it
+//! missing. Wire-compatible: nothing changes for a firmware that serves it.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -79,7 +82,9 @@ pub trait PortwrightApi {
     ww_impl!(i2c[]: ww_i2c::I2c);
     /// GPIO banks: 0 = plug SBU1, SBU2, A2, B2; 1 = header IO7..IO10 (API-15).
     ww_impl!(gpio[]: ww_gpio::Bank);
-    /// ADC1 channels by index, with names in the capabilities (API-12).
+    /// ADC1 channels by index, with names in the capabilities (API-12). Optional (FW-78): a firmware built without
+    /// the `adc-api` feature leaves the group out, hosts see it missing in the introspection.
+    #[optional]
     ww_impl!(adc: ww_adc::Adc);
     /// Bring-up and production test: raw pins, hub registers, UCPD, LEDs (API-18). `Unimplemented` in a firmware
     /// built without the `debug-api` feature.
