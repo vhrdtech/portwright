@@ -541,7 +541,8 @@ mod cycle_tests {
         assert!(wire_has(Some((2, 2)), TIMED_POWER_WIRE));
         assert!(wire_has(Some((2, 3)), TIMED_POWER_WIRE));
         assert!(!wire_has(Some((2, 1)), TIMED_POWER_WIRE));
-        assert!(!wire_has(Some((3, 0)), TIMED_POWER_WIRE));
+        assert!(wire_has(Some((3, 0)), TIMED_POWER_WIRE));
+        assert!(!wire_has(Some((1, 9)), TIMED_POWER_WIRE));
         assert!(!wire_has(None, TIMED_POWER_WIRE));
     }
 
@@ -570,9 +571,10 @@ fn cycle_timeout(off: &Second, after: Option<&Second>) -> Duration {
 }
 
 /// Whether a device on wire `device` (line, revision) has what wire `wire` added: the same line, the same revision
-/// or a later one. A device that doesn't say is older than any revision.
+/// or a later one, or a later line. A device that doesn't say is older than any revision.
 fn wire_has(device: Option<(u32, u32)>, wire: (u32, u32)) -> bool {
-    device.is_some_and(|v| v.0 == wire.0 && v.1 >= wire.1)
+    // a later line starts from everything the earlier one had
+    device.is_some_and(|v| v.0 > wire.0 || (v.0 == wire.0 && v.1 >= wire.1))
 }
 
 level!(
@@ -698,20 +700,6 @@ impl Plug<'_> {
     /// Where the PD source stands: attach, contract, a sink without PD.
     pub async fn pd_state(&self) -> Result<portwright_api::PdState> {
         read("PlugPd::state", self.c.plug().pd().read_state()).await
-    }
-
-    /// The PD source's message log (`plug.pd.messages`): records from now on, [`crate::pd::log_record`] turns them
-    /// into `pd_log::Record`s.
-    pub async fn pd_messages(
-        &self,
-    ) -> Result<wire_weaver_client::PositionedStream<portwright_api::PdRecordOwned>> {
-        self.c
-            .plug()
-            .pd()
-            .messages()
-            .call()
-            .await
-            .map_err(|e| Error::client("PlugPd::messages", e))
     }
 }
 
@@ -1329,6 +1317,18 @@ impl crate::Dongle {
 
     pub fn debug(&self) -> Debug<'_> {
         Debug::new(&self.client)
+    }
+
+    /// The PD log of both ports (`pd_log`, FW-58): records from now on, [`crate::pd::log_record`] turns them into
+    /// `pd_log::Record`s.
+    pub async fn pd_log(
+        &self,
+    ) -> Result<wire_weaver_client::PositionedStream<portwright_api::PdRecordOwned>> {
+        self.client
+            .pd_log()
+            .call()
+            .await
+            .map_err(|e| Error::client("pd_log", e))
     }
 }
 

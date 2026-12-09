@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use clap::{Args, Subcommand, ValueEnum};
 use clap_complete::engine::ArgValueCandidates;
+use portwright_core::console::expect::{ExpectOptions, ExpectOutcome, Pattern};
 use portwright_core::console::{self, ConsoleOptions, End, RxErrors};
 use portwright_core::levels::Side;
 use ww_si::{Baud, Prefix};
@@ -103,6 +104,54 @@ pub struct Open {
 }
 
 #[derive(Debug, Args)]
+pub struct Expect {
+    /// Text a received line must contain (a regular expression with `--regex`)
+    #[arg(value_name = "PATTERN")]
+    pattern: String,
+    /// Read PATTERN and `--fail-on` as regular expressions (Rust `regex` syntax) instead of plain text
+    #[arg(long)]
+    regex: bool,
+    /// Fail (exit 1) when a line contains this first; repeatable
+    #[arg(long, value_name = "PATTERN")]
+    fail_on: Vec<String>,
+    /// Give up after this long without a match (exit 5)
+    #[arg(long, value_name = "DURATION", default_value = "30s", value_parser = parse_duration)]
+    timeout: Duration,
+    /// Write everything received to this file as it came
+    #[arg(long, value_name = "FILE")]
+    log: Option<std::path::PathBuf>,
+    /// Which UART
+    #[arg(long, value_enum, default_value = "plug")]
+    port: Port,
+    #[command(flatten)]
+    line: Line,
+    /// Plug: drive SBU while the device has no VBUS from the dongle (it has its own supply)
+    #[arg(long)]
+    allow_back_feed: bool,
+    /// Once the UART listens, cycle VBUS (off for this long, 500 ms without a value), so the boot log is not missed
+    #[arg(long, value_name = "OFF", num_args = 0..=1, default_missing_value = "500ms", value_parser = parse_duration)]
+    power_cycle: Option<Duration>,
+}
+
+#[derive(Debug, Args)]
+pub struct Pty {
+    /// Which UART
+    #[arg(long, value_enum, default_value = "plug")]
+    port: Port,
+    #[command(flatten)]
+    line: Line,
+    /// Plug: drive SBU while the device has no VBUS from the dongle (it has its own supply)
+    #[arg(long)]
+    allow_back_feed: bool,
+    /// Also make the pty reachable at this path (a symbolic link, removed at the end)
+    #[arg(long, value_name = "PATH")]
+    link: Option<std::path::PathBuf>,
+    /// End after this long
+    #[arg(long = "for", value_name = "DURATION", value_parser = parse_duration)]
+    for_: Option<Duration>,
+}
+
+#[derive(Debug, Args)]
 pub struct Monitor {
     #[command(flatten)]
     line: Line,
@@ -140,6 +189,28 @@ pub enum Uart {
     /// `pw uart open --port header --eol crlf`.
     Open(Open),
 
+    /// Wait until a received line matches a pattern: exit 0 on a match, 1 on a `--fail-on` line, 5 on timeout
+    ///
+    /// Reads the UART without sending anything, so it must run before the device boots (a line received while no
+    /// `pw` listens is lost, as on any UART): start it first, or let `--power-cycle` cut the power once it listens. The matched line is printed (with `--format json` or `jsonl` a record
+    /// that also says how long the wait took). The line still being received is tested too, so a prompt without
+    /// a line end matches. Control characters in a line are written as `\xNN` before matching.
+    ///
+    /// Examples: `pw uart expect 'app: idle'`, `pw uart expect --regex 'channel \d+' --timeout 5s`,
+    /// `pw uart expect 'ready' --fail-on panic --log boot.log`,
+    /// `pw uart expect 'app: idle' --power-cycle 200ms`.
+    Expect(Expect),
+
+    /// A pseudo-terminal bridged to a UART, for tools that want a tty (picocom, pyserial, minicom)
+    ///
+    /// Prints the path of the pty (`/dev/pts/N`) and runs until Ctrl-C or `--for`: what a program writes there
+    /// goes out on TX, what arrives on RX can be read there. The pty is raw; the line is set here with
+    /// `--baud` and `--framing`, not by the program. With `--format jsonl` the first record names the pty.
+    /// Unix only.
+    ///
+    /// Examples: `pw uart pty --link /tmp/dut`, then `picocom /tmp/dut`; `pw uart pty --port header --baud 921600`.
+    Pty(Pty),
+
     /// Listen on both plug SBU lines without driving either, each text line tagged A (SBU1) or B (SBU2)
     ///
     /// For a device whose TX and RX lines are not known yet, or to watch both sides of a link. Ends at Ctrl-C,
@@ -164,6 +235,8 @@ pub fn run(ctx: &Context, command: Uart) -> anyhow::Result<ExitCode> {
     match command {
         Uart::Configure(args) => configure(ctx, args),
         Uart::Open(args) => open(ctx, args),
+        Uart::Expect(args) => expect(ctx, args),
+        Uart::Pty(args) => pty(ctx, args),
         Uart::Monitor(args) => monitor(ctx, args),
         Uart::Break(args) => send_break(ctx, args),
     }
@@ -254,6 +327,9 @@ fn warn_rx(ctx: &Context, lost: u64, errors: &RxErrors) -> io::Result<()> {
 }
 
 fn open(ctx: &Context, args: Open) -> anyhow::Result<ExitCode> {
+    if ctx.format == crate::cli::Format::Json {
+        anyhow::bail!("`uart open` streams data: use `--format text` or `--format jsonl`");
+    }
     let side = Side::from(args.port);
     let options = ConsoleOptions {
         until: args.until.as_ref().map(|u| u.as_bytes().to_vec()),
@@ -278,8 +354,25 @@ fn open(ctx: &Context, args: Open) -> anyhow::Result<ExitCode> {
             )?;
         }
         let input = console::ChannelInput::new(ctx.host.stdin.pieces());
-        let mut out = ctx.host.stdout.writer();
-        let summary = console::run(&mut port, input, &mut out, &options, stop_on(None)).await?;
+        let summary = match ctx.format {
+            // raw bytes: what the device sent, as it sent it
+            crate::cli::Format::Text => {
+                let mut out = ctx.host.stdout.writer();
+                console::run(&mut port, input, &mut out, &options, stop_on(None)).await?
+            }
+            // one record per received text line
+            _ => {
+                let mut out = Output::stdout(ctx);
+                let mut lines = console::TextLines::new(|text| {
+                    out.record(&RxLine(text.to_owned()))
+                        .map_err(|e| portwright_core::Error::Link(e.to_string()))
+                });
+                let summary =
+                    console::run(&mut port, input, &mut lines, &options, stop_on(None)).await?;
+                lines.finish()?;
+                summary
+            }
+        };
         drop(port);
         dongle.close().await?;
         anyhow::Ok(summary)
@@ -289,6 +382,201 @@ fn open(ctx: &Context, args: Open) -> anyhow::Result<ExitCode> {
         anyhow::bail!("the dongle closed the uart {} stream", port_name(side));
     }
     Ok(ExitCode::Success)
+}
+
+fn pattern(source: &str, regex: bool) -> anyhow::Result<Pattern> {
+    if regex {
+        Pattern::regex(source).map_err(|e| anyhow::anyhow!("pattern `{source}`: {e}"))
+    } else {
+        Ok(Pattern::text(source))
+    }
+}
+
+fn expect(ctx: &Context, args: Expect) -> anyhow::Result<ExitCode> {
+    let side = Side::from(args.port);
+    let options = ExpectOptions {
+        pattern: pattern(&args.pattern, args.regex)?,
+        fail_on: args
+            .fail_on
+            .iter()
+            .map(|p| pattern(p, args.regex))
+            .collect::<anyhow::Result<_>>()?,
+        timeout: args.timeout,
+    };
+    let mut log: Box<dyn Write> = match &args.log {
+        Some(path) => Box::new(
+            std::fs::File::create(path).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?,
+        ),
+        None => Box::new(io::sink()),
+    };
+    let selector = super::selector(ctx)?;
+    let summary = super::runtime()?.block_on(async {
+        let dongle = super::open(ctx, selector.as_ref()).await?;
+        let mut config = line_for(&dongle, side, &args.line).await?;
+        if args.allow_back_feed {
+            config.prevent_back_feed = false;
+        }
+        let (_, mut port) = dongle.uart(side).open(config).await?;
+        if let Some(off) = args.power_cycle {
+            let off_ms = i32::try_from(off.as_millis()).unwrap_or(i32::MAX);
+            dongle
+                .plug()
+                .vbus_cycle(ww_si::Second::milli(off_ms), false, None)
+                .await?;
+        }
+        let summary = console::expect::expect(&mut port, &options, &mut log, stop_on(None)).await?;
+        drop(port);
+        dongle.close().await?;
+        anyhow::Ok(summary)
+    })?;
+    log.flush()?;
+    warn_rx(ctx, summary.lost, &summary.errors)?;
+    let mut err = ctx.host.stderr.writer();
+    match &summary.outcome {
+        ExpectOutcome::Matched { line } => {
+            Output::stdout(ctx).emit(&Expected {
+                line,
+                elapsed: summary.elapsed,
+            })?;
+            Ok(ExitCode::Success)
+        }
+        ExpectOutcome::FailedOn { index, line } => {
+            let source = options.fail_on.get(*index).map_or("", Pattern::source);
+            writeln!(
+                err,
+                "portwright: failed: `{source}` matched the line `{line}`"
+            )?;
+            Ok(ExitCode::Failure)
+        }
+        ExpectOutcome::Timeout => {
+            writeln!(
+                err,
+                "portwright: timed out: no line matched `{}` in {}",
+                options.pattern.source(),
+                fmt_elapsed(args.timeout)
+            )?;
+            Ok(ExitCode::Timeout)
+        }
+        ExpectOutcome::Closed => {
+            anyhow::bail!("the dongle closed the uart {} stream", port_name(side))
+        }
+        // Ctrl-C ends the wait like it ends any other command
+        ExpectOutcome::Stopped => Ok(ExitCode::Failure),
+    }
+}
+
+fn fmt_elapsed(d: Duration) -> String {
+    format!("{:.2} s", d.as_secs_f64())
+}
+
+/// The line `uart expect` matched.
+struct Expected<'a> {
+    line: &'a str,
+    elapsed: Duration,
+}
+
+impl Render for Expected<'_> {
+    fn text(&self, out: &mut dyn Write, _th: &Theme) -> io::Result<()> {
+        writeln!(out, "{}", self.line)
+    }
+
+    fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "result": "matched",
+            "line": self.line,
+            "elapsed_ms": u64::try_from(self.elapsed.as_millis()).unwrap_or(u64::MAX),
+        })
+    }
+}
+
+/// One text line `uart open` received, under `--format jsonl`.
+struct RxLine(String);
+
+impl Render for RxLine {
+    fn text(&self, out: &mut dyn Write, _th: &Theme) -> io::Result<()> {
+        writeln!(out, "{}", self.0)
+    }
+
+    fn json(&self) -> serde_json::Value {
+        serde_json::json!({ "dir": "rx", "text": self.0 })
+    }
+}
+
+/// What `uart pty` prints once the pty is up.
+struct PtyReady {
+    port: &'static str,
+    path: String,
+    line: String,
+}
+
+impl Render for PtyReady {
+    fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+        writeln!(out, "{}", th.value(&self.path))
+    }
+
+    fn json(&self) -> serde_json::Value {
+        serde_json::json!({ "port": self.port, "path": self.path, "line": self.line })
+    }
+}
+
+#[cfg(unix)]
+fn pty(ctx: &Context, args: Pty) -> anyhow::Result<ExitCode> {
+    use portwright_core::console::pty::Pty as Term;
+    let side = Side::from(args.port);
+    let selector = super::selector(ctx)?;
+    let summary = super::runtime()?.block_on(async {
+        let dongle = super::open(ctx, selector.as_ref()).await?;
+        let mut config = line_for(&dongle, side, &args.line).await?;
+        if args.allow_back_feed {
+            config.prevent_back_feed = false;
+        }
+        let (set, mut port) = dongle.uart(side).open(config).await?;
+        let mut term = Term::open()?;
+        if let Some(link) = &args.link {
+            term.link(link)?;
+        }
+        Output::stdout(ctx).emit(&PtyReady {
+            port: port_name(side),
+            path: args
+                .link
+                .as_deref()
+                .unwrap_or(term.path())
+                .display()
+                .to_string(),
+            line: fmt_framing(&set),
+        })?;
+        if !ctx.quiet {
+            writeln!(
+                ctx.host.stderr.writer(),
+                "portwright: uart {} at {} on {}, Ctrl-C to quit",
+                port_name(side),
+                fmt_framing(&set),
+                term.path().display()
+            )?;
+        }
+        let summary = console::pty::run(&mut port, &term, stop_on(args.for_)).await?;
+        drop(port);
+        drop(term);
+        dongle.close().await?;
+        anyhow::Ok(summary)
+    })?;
+    warn_rx(ctx, summary.lost, &summary.errors)?;
+    if summary.discarded > 0 {
+        writeln!(
+            ctx.host.stderr.writer(),
+            "portwright: warning: {} byte(s) dropped: nothing read the pty",
+            summary.discarded
+        )?;
+    }
+    if summary.end == End::Closed {
+        anyhow::bail!("the dongle closed the uart {} stream", port_name(side));
+    }
+    Ok(ExitCode::Success)
+}
+
+#[cfg(not(unix))]
+fn pty(_ctx: &Context, _args: Pty) -> anyhow::Result<ExitCode> {
+    anyhow::bail!("`uart pty` needs a Unix system (Linux, macOS)")
 }
 
 fn monitor(ctx: &Context, args: Monitor) -> anyhow::Result<ExitCode> {
@@ -468,6 +756,17 @@ mod tests {
             crate::output::render(crate::cli::Format::Text, &b)
         ));
         insta::assert_snapshot!(crate::output::render(crate::cli::Format::Json, &b));
+    }
+
+    #[test]
+    fn pty_ready_names_the_path() {
+        let ready = PtyReady {
+            port: "plug",
+            path: "/dev/pts/5".to_owned(),
+            line: "115200 8N1".to_owned(),
+        };
+        insta::assert_snapshot!(crate::output::render(crate::cli::Format::Text, &ready));
+        insta::assert_snapshot!(crate::output::render(crate::cli::Format::Jsonl, &ready));
     }
 
     #[test]

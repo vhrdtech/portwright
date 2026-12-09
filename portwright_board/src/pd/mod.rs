@@ -1,13 +1,18 @@
-//! The PD source on the plug CC (UCPD2, `plug.pd`, API-30): what the firmware's policy-engine glue
-//! (`fw/portwright/src/pd.rs`) decides without hardware, unit-tested on the host.
+//! USB PD on both ports (FW-58) and the source on the plug CC (UCPD2, `plug.pd`, API-30): what the firmware's PD
+//! runtime (`fw/portwright/src/pd/`) decides without hardware, unit-tested on the host.
 //!
 //! - [`Offer`]: a `plug.pd.source` setting checked and turned into the PDO, the Rp, the guard limits of plug VBUS and
 //!   the SenderResponseTimer.
 //! - [`Offer::accepts`]: the answer to a sink's Request.
-//! - [`Ring`]: the message log, raw records with the device time until the server sends them.
+//! - [`Record`] and [`Ring`]: the log of both ports, raw records with the device time until the server sends them.
+//! - [`route`]: which part of a port a received message goes to, by its SOP.
+//! - [`safety`]: the rules no PD role may break, whatever the host asks.
+
+pub mod safety;
 
 use portwright_api::{
-    CcPolarity, PdContract, PdEvent, PdRecord, PdSop, PdSource, PdState, PdTxOutcome, VbusMode,
+    CcPolarity, PdContract, PdEvent, PdPort, PdRecord, PdSop, PdSource, PdState, PdTxOutcome,
+    VbusMode,
 };
 use shrink_wrap::prelude::{MaxLen, RefVec};
 use ww_si::ww_numeric::NumericValue;
@@ -147,6 +152,12 @@ impl Offer {
         object_position == 1 && i32::from(operating_10ma) * 10 <= self.max_ma
     }
 
+    /// The offer's one PDO, 5 V at [`Offer::max_ma`], checked against what the receptacle has
+    /// ([`safety::check_offer`]).
+    pub fn check(&self, receptacle: safety::Receptacle) -> Result<(), safety::Unsafe> {
+        safety::check_offer(5000, self.max_ma, receptacle)
+    }
+
     /// The time for one of usbpd's timers of `ms`: its 30 ms ones (SenderResponseTimer and tPSHardReset) take the
     /// knob, all others stay.
     pub fn timer_ms(&self, ms: u64) -> u64 {
@@ -217,6 +228,80 @@ impl Phase {
     }
 }
 
+/// A PD port of the board, see [`PdPort`]. `Plug` is the first variant, so an all-zero [`Record`] stays in `.bss`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum Port {
+    /// J501 towards the DUT, UCPD2.
+    Plug,
+    /// J401 towards the computer or charger, UCPD1.
+    Host,
+}
+
+impl Port {
+    /// Both ports, in the order of their index.
+    pub const ALL: [Port; 2] = [Port::Plug, Port::Host];
+
+    /// 0 for the plug, 1 for the receptacle: the index of per-port tables.
+    pub const fn index(self) -> usize {
+        match self {
+            Port::Plug => 0,
+            Port::Host => 1,
+        }
+    }
+
+    pub fn to_api(self) -> PdPort {
+        match self {
+            Port::Plug => PdPort::Plug,
+            Port::Host => PdPort::Host,
+        }
+    }
+}
+
+/// Start of packet of a message (USB PD 3.2 5.6.1.2), as the UCPD's RXORDSET reports it.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum Sop {
+    Sop,
+    SopPrime,
+    SopDoublePrime,
+    SopPrimeDebug,
+    SopDoublePrimeDebug,
+}
+
+impl Sop {
+    pub fn to_api(self) -> PdSop {
+        match self {
+            Sop::Sop => PdSop::Sop,
+            Sop::SopPrime => PdSop::SopPrime,
+            Sop::SopDoublePrime => PdSop::SopDoublePrime,
+            Sop::SopPrimeDebug => PdSop::SopPrimeDebug,
+            Sop::SopDoublePrimeDebug => PdSop::SopDoublePrimeDebug,
+        }
+    }
+}
+
+/// Where a received message goes after the log.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum Route {
+    /// The port's policy engine: SOP, the port partner.
+    Engine,
+    /// The port's cable role: SOP' and SOP'' (cable plugs) and their debug variants.
+    Cable,
+}
+
+/// Which part of a port takes a message with `sop`: only SOP reaches the policy engine, whose MessageID counter and
+/// state are the port partner's. Cable plugs have counters of their own (USB PD 3.2 6.7.1.1).
+pub fn route(sop: Sop) -> Route {
+    match sop {
+        Sop::Sop => Route::Engine,
+        Sop::SopPrime | Sop::SopDoublePrime | Sop::SopPrimeDebug | Sop::SopDoublePrimeDebug => {
+            Route::Cable
+        }
+    }
+}
+
 /// What a [`Record`] records: [`PdEvent`] without the borrow.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
@@ -231,13 +316,17 @@ pub enum Kind {
     Vbus {
         on: bool,
     },
-    Rx,
+    Rx {
+        sop: Sop,
+    },
     Tx {
+        sop: Sop,
         outcome: TxOutcome,
     },
     RxDiscarded,
     HardResetRx,
     HardResetTx,
+    CableResetRx,
 }
 
 /// How a transmission ended, see [`PdTxOutcome`].
@@ -254,6 +343,7 @@ pub enum TxOutcome {
 pub struct Record {
     /// Device time, µs.
     pub time_us: u64,
+    pub port: Port,
     pub kind: Kind,
     /// Bytes of a message in `bytes`, 0 for an event.
     pub len: u8,
@@ -263,24 +353,26 @@ pub struct Record {
 impl Record {
     pub const EMPTY: Record = Record {
         time_us: 0,
+        port: Port::Plug,
         kind: Kind::Empty,
         len: 0,
         bytes: [0; MAX_MESSAGE],
     };
 
     /// An event without a message.
-    pub fn event(time_us: u64, kind: Kind) -> Record {
+    pub fn event(time_us: u64, port: Port, kind: Kind) -> Record {
         Record {
             time_us,
+            port,
             kind,
             ..Record::EMPTY
         }
     }
 
     /// A message: `data` beyond [`MAX_MESSAGE`] is cut.
-    pub fn message(time_us: u64, kind: Kind, data: &[u8]) -> Record {
+    pub fn message(time_us: u64, port: Port, kind: Kind, data: &[u8]) -> Record {
         let n = data.len().min(MAX_MESSAGE);
-        let mut r = Record::event(time_us, kind);
+        let mut r = Record::event(time_us, port, kind);
         r.bytes[..n].copy_from_slice(&data[..n]);
         r.len = n as u8;
         r
@@ -306,12 +398,12 @@ impl Record {
             },
             Kind::Detached => PdEvent::Detached,
             Kind::Vbus { on } => PdEvent::Vbus { on },
-            Kind::Rx => PdEvent::Rx {
-                sop: PdSop::Sop,
+            Kind::Rx { sop } => PdEvent::Rx {
+                sop: sop.to_api(),
                 bytes: bytes(),
             },
-            Kind::Tx { outcome } => PdEvent::Tx {
-                sop: PdSop::Sop,
+            Kind::Tx { sop, outcome } => PdEvent::Tx {
+                sop: sop.to_api(),
                 outcome: match outcome {
                     TxOutcome::Sent => PdTxOutcome::Sent,
                     TxOutcome::Discarded => PdTxOutcome::Discarded,
@@ -322,11 +414,13 @@ impl Record {
             Kind::RxDiscarded => PdEvent::RxDiscarded,
             Kind::HardResetRx => PdEvent::HardResetRx,
             Kind::HardResetTx => PdEvent::HardResetTx,
+            Kind::CableResetRx => PdEvent::CableResetRx,
         };
         PdRecord {
             // µs in 32 bits, as the firmware's numbers go (no `u64` in ww_si there): wraps every 71.6 min, the host
             // unwraps it against when it received the record
             time: Second::micro(self.time_us as u32),
+            port: self.port.to_api(),
             event,
         }
     }
@@ -470,6 +564,18 @@ mod tests {
     }
 
     #[test]
+    fn offer_checks_the_receptacle() {
+        let o = Offer::from_setting(&source(2000, None)).unwrap().unwrap();
+        let r = |vbus_mv, max_ma| safety::Receptacle { vbus_mv, max_ma };
+        assert_eq!(o.check(r(5100, None)), Ok(()));
+        assert_eq!(
+            o.check(r(5100, Some(1500))),
+            Err(safety::Unsafe::Current { max_ma: 1500 })
+        );
+        assert!(o.check(r(9000, None)).is_err());
+    }
+
+    #[test]
     fn requests() {
         let o = Offer::from_setting(&source(900, None)).unwrap().unwrap();
         assert!(o.accepts(1, 90));
@@ -522,18 +628,50 @@ mod tests {
     }
 
     #[test]
+    fn only_sop_reaches_the_engine() {
+        assert_eq!(route(Sop::Sop), Route::Engine);
+        for sop in [
+            Sop::SopPrime,
+            Sop::SopDoublePrime,
+            Sop::SopPrimeDebug,
+            Sop::SopDoublePrimeDebug,
+        ] {
+            assert_eq!(route(sop), Route::Cable);
+        }
+    }
+
+    #[test]
+    fn ports_and_sops_convert() {
+        assert_eq!(Port::Plug.index(), 0);
+        assert_eq!(Port::Host.index(), 1);
+        assert_eq!(Port::ALL.map(Port::to_api), [PdPort::Plug, PdPort::Host]);
+        assert_eq!(
+            Sop::SopDoublePrimeDebug.to_api(),
+            PdSop::SopDoublePrimeDebug
+        );
+    }
+
+    #[test]
+    fn empty_record_is_all_zero() {
+        // `Record::EMPTY` is the ring's static initializer: all-zero keeps the ring in `.bss` (FW-64)
+        assert_eq!(Port::Plug as u8, 0);
+        assert!(matches!(Record::EMPTY.kind, Kind::Empty));
+        assert_eq!(Record::EMPTY.port, Port::Plug);
+    }
+
+    #[test]
     fn ring_drops_the_oldest_and_counts() {
         let mut ring = Ring::<3>::new();
         assert!(ring.pop().is_none());
         for t in 0..5 {
-            ring.push(Record::event(t, Kind::Detached));
+            ring.push(Record::event(t, Port::Plug, Kind::Detached));
         }
         assert_eq!(ring.len(), 3);
         let (r, lost) = ring.pop().unwrap();
         assert_eq!((r.time_us, lost), (2, 2));
         let (r, lost) = ring.pop().unwrap();
         assert_eq!((r.time_us, lost), (3, 0));
-        ring.push(Record::event(9, Kind::Detached));
+        ring.push(Record::event(9, Port::Host, Kind::Detached));
         assert_eq!(ring.pop().unwrap().0.time_us, 4);
         assert_eq!(ring.pop().unwrap().0.time_us, 9);
         assert!(ring.is_empty());
@@ -542,7 +680,7 @@ mod tests {
     #[test]
     fn records_cut_long_messages_and_convert() {
         let long = [0xAA; 40];
-        let r = Record::message(5_000_000_123, Kind::Rx, &long);
+        let r = Record::message(5_000_000_123, Port::Plug, Kind::Rx { sop: Sop::Sop }, &long);
         assert_eq!(r.data().len(), MAX_MESSAGE);
         let api = r.to_api();
         assert_eq!(
@@ -554,16 +692,26 @@ mod tests {
         );
         let tx = Record::message(
             1,
+            Port::Host,
             Kind::Tx {
+                sop: Sop::SopPrime,
                 outcome: TxOutcome::Discarded,
             },
             &[0x61, 0x11],
         );
+        let api = tx.to_api();
+        assert_eq!(api.port, PdPort::Host);
         assert!(matches!(
-            tx.to_api().event,
-            PdEvent::Tx { outcome: PdTxOutcome::Discarded, ref bytes, .. } if bytes.len() == 2
+            api.event,
+            PdEvent::Tx { sop: PdSop::SopPrime, outcome: PdTxOutcome::Discarded, ref bytes } if bytes.len() == 2
         ));
-        let a = Record::event(1, Kind::Attached { cc2: true });
+        assert_eq!(
+            Record::event(2, Port::Host, Kind::CableResetRx)
+                .to_api()
+                .event,
+            PdEvent::CableResetRx
+        );
+        let a = Record::event(1, Port::Plug, Kind::Attached { cc2: true });
         assert_eq!(
             a.to_api().event,
             PdEvent::Attached {

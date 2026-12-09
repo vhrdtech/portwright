@@ -305,6 +305,107 @@ pub fn select<'e>(
     }
 }
 
+/// The entries whose label matches `pattern` (`*` any run of characters, `?` one character, any case), in order:
+/// what `pw each` runs on. An empty label matches only a pattern that matches the empty text (`*`).
+pub fn match_labels<'e>(entries: &'e [DeviceEntry], pattern: &str) -> Vec<&'e DeviceEntry> {
+    entries
+        .iter()
+        .filter(|e| glob_matches(pattern, &e.label))
+        .collect()
+}
+
+/// `text` matches the glob `pattern`, any case.
+fn glob_matches(pattern: &str, text: &str) -> bool {
+    let p: Vec<char> = pattern.to_lowercase().chars().collect();
+    let t: Vec<char> = text.to_lowercase().chars().collect();
+    // two pointers, backtracking to the last `*`
+    let (mut pi, mut ti) = (0, 0);
+    let mut star: Option<(usize, usize)> = None;
+    while ti < t.len() {
+        if pi < p.len() && (p[pi] == '?' || p[pi] == t[ti]) {
+            pi += 1;
+            ti += 1;
+        } else if pi < p.len() && p[pi] == '*' {
+            star = Some((pi, ti));
+            pi += 1;
+        } else if let Some((sp, st)) = star {
+            pi = sp + 1;
+            ti = st + 1;
+            star = Some((sp, st + 1));
+        } else {
+            return false;
+        }
+    }
+    p[pi..].iter().all(|c| *c == '*')
+}
+
+/// One node of the USB tree of [tree]: a bus, a hub port or a dongle.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TreeNode {
+    /// The USB path up to this node (`3`, `3-1`, `3-1.2`).
+    pub path: String,
+    /// The dongle at this node; `None` for a bus or a hub port with only dongles further down.
+    pub dongle: Option<DeviceEntry>,
+    pub children: Vec<TreeNode>,
+}
+
+/// The dongles by bus, hub and port: every USB path `<bus>-<port>.<port>...` is a walk from its bus down the ports,
+/// so a dongle behind a hub sits under the hub's own node. A path that is not a USB path (the in-process mocks) is a
+/// bus of its own. Buses and ports are in numeric order.
+pub fn tree(entries: &[DeviceEntry]) -> Vec<TreeNode> {
+    let mut roots: Vec<TreeNode> = Vec::new();
+    for e in entries {
+        let (bus, ports) = e.path.split_once('-').unwrap_or((e.path.as_str(), ""));
+        let mut chain = vec![bus.to_owned()];
+        chain.extend(
+            ports
+                .split('.')
+                .filter(|p| !p.is_empty())
+                .map(str::to_owned),
+        );
+        let mut level = &mut roots;
+        let mut path = String::new();
+        for (i, part) in chain.iter().enumerate() {
+            path = match i {
+                0 => part.clone(),
+                1 => format!("{path}-{part}"),
+                _ => format!("{path}.{part}"),
+            };
+            let at = match level.iter().position(|n| n.path == path) {
+                Some(at) => at,
+                None => {
+                    level.push(TreeNode {
+                        path: path.clone(),
+                        dongle: None,
+                        children: vec![],
+                    });
+                    level.len() - 1
+                }
+            };
+            if i + 1 == chain.len() {
+                level[at].dongle = Some(e.clone());
+            }
+            level = &mut level[at].children;
+        }
+    }
+    sort_nodes(&mut roots);
+    roots
+}
+
+fn sort_nodes(nodes: &mut [TreeNode]) {
+    let key = |n: &TreeNode| {
+        n.path
+            .rsplit(['-', '.'])
+            .next()
+            .and_then(|p| p.parse::<u32>().ok())
+            .unwrap_or(u32::MAX)
+    };
+    nodes.sort_by_key(|n| (key(n), n.path.clone()));
+    for n in nodes {
+        sort_nodes(&mut n.children);
+    }
+}
+
 /// Entries whose label is `label`, any case; an empty label matches none.
 fn by_label<'e>(entries: &'e [DeviceEntry], label: &str) -> Vec<&'e DeviceEntry> {
     entries
@@ -420,7 +521,8 @@ impl Dongle {
         &self.client
     }
 
-    /// Closes the link.
+    /// Closes the link. Returns once the connection's tasks have ended (wire_weaver_client's `disconnect`), so a
+    /// runtime dropped right after has nothing left to wind down (CLI-64).
     pub async fn close(self) -> Result<()> {
         self.client
             .disconnect()
@@ -521,6 +623,51 @@ mod tests {
         assert!(matches!(select(&e, Some(&s)), Err(Error::NoDevice(m)) if m.contains("matches 2")));
         assert!(select(&e, Some(&Selector::Index(5))).is_err());
         assert!(select(&e, Some(&Selector::Path("9-9".into()))).is_err());
+    }
+
+    #[test]
+    fn glob_on_labels() {
+        for (pattern, text, yes) in [
+            ("bench-*", "Bench-12", true),
+            ("bench-?", "bench-12", false),
+            ("*", "", true),
+            ("bench-*", "", false),
+            ("a*b*c", "axxbyyc", true),
+            ("a*b*c", "axxbyy", false),
+            ("", "", true),
+            ("*-1", "rack-1", true),
+        ] {
+            assert_eq!(glob_matches(pattern, text), yes, "{pattern} on {text}");
+        }
+    }
+
+    #[test]
+    fn tree_by_hub_and_port() {
+        let mut e = Vec::new();
+        for path in ["3-1.2", "3-1.10", "5-2", "3-1.2.4"] {
+            let mut entry = entry(e.len(), "", path);
+            entry.label = path.replace(['-', '.'], "_");
+            e.push(entry);
+        }
+        let t = tree(&e);
+        assert_eq!(
+            t.iter().map(|n| n.path.as_str()).collect::<Vec<_>>(),
+            ["3", "5"]
+        );
+        let hub = &t[0].children[0];
+        assert_eq!(hub.path, "3-1");
+        assert!(hub.dongle.is_none());
+        assert_eq!(
+            hub.children
+                .iter()
+                .map(|n| n.path.as_str())
+                .collect::<Vec<_>>(),
+            ["3-1.2", "3-1.10"],
+            "ports in numeric order"
+        );
+        assert_eq!(hub.children[0].dongle.as_ref().unwrap().label, "3_1_2");
+        assert_eq!(hub.children[0].children[0].path, "3-1.2.4");
+        assert_eq!(t[1].children[0].dongle.as_ref().unwrap().path, "5-2");
     }
 
     #[test]

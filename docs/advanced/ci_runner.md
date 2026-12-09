@@ -74,23 +74,30 @@ With an idle limit of 40 mA, the same board fails, and the script exits with 1:
 
 ## The workflow
 
-A workflow file tells GitHub Actions what to run. This one runs the script on every push and every pull request:
+A workflow file tells GitHub Actions what to run. This one runs the script on every push and every pull request,
+through the Portwright action:
 
 ```yaml title=".github/workflows/hardware.yml"
 --8<-- "portwright_bench/scripts/hil.yml"
 ```
 
-Each part has one job:
+The action does three things for the step: it installs `pw` when the runner has none, it runs your command while it
+holds the dongle (see [Keeping jobs off each other's dongle](#keeping-jobs-off-each-others-dongle)), and it uploads
+the recording. Each input has one job:
 
-| Part | What it does |
+| Input | What it does |
 |---|---|
-| `runs-on: [self-hosted, portwright]` | Runs the job only on a runner with the label `portwright` |
-| `concurrency: board-on-portwright` | Lets one job at a time use the board; the next one waits |
-| `PORTWRIGHT_DEVICE: board` | Makes every `pw` line use the dongle with the label `board` |
-| `if: always()` | Keeps the recording also when the check fails, when it matters most |
+| `run` | The command to run; the step passes when it exits with 0 |
+| `device` | Makes every `pw` line use the dongle with this label or serial number |
+| `lock-wait` | How long to wait when another job holds the dongle, 30 minutes here; the step then fails with exit code 6 |
+| `artifacts` | The files that stay with the job, also when the check fails, when it matters most |
+| `install` | `if-missing` (the default) builds `pw` from the action's own version when the runner has none; `never` leaves it to you |
 
-The step passes when the script exits with 0. When a check fails, GitHub marks the job failed. The files
-`current.jsonl` and `totals.json` stay with the job as an artifact, which you can download and plot.
+`runs-on: [self-hosted, portwright]` runs the job only on a runner with the label `portwright`. A newer job waits for
+the running one on the dongle's lock, so the workflow needs no `concurrency` setting.
+
+When a check fails, GitHub marks the job failed. The files `current.jsonl` and `totals.json` stay with the job as an
+artifact, which you can download and plot.
 
 ## Flashing the board first
 
@@ -101,15 +108,19 @@ through Portwright's [[plug]], so the bench needs no second cable for it.
 Start the check from off, as `hil.sh` does, after flashing. The board then starts the new firmware the same way it
 starts in the field.
 
+## Checking that the board boots
+
+Before the current checks, a job can make sure that the new firmware starts at all. The command `pw uart expect 'app: idle' --fail-on panic --power-cycle --timeout 10s --log boot.log` restarts the board, waits for its console to report that it is idle, and fails the job (exit code 1 or 5) when the board panics or stays silent. Upload `boot.log` as an artifact to see why a job failed. The [serial console](../basic/serial_console.md#waiting-for-a-line-from-the-device) page describes the options.
+
 ## Keeping jobs off each other's dongle
 
-Two jobs that drive one dongle at the same time spoil each other's measurements: one cuts VBUS while the other reads the meter. The runner PC prevents this with a lock per dongle, kept as a file named after the dongle's serial number in the system's temporary folder. Every user of the PC shares the folder, so a job of one user finds the lock of another. Set `PORTWRIGHT_LOCK_DIR` to keep the lock files elsewhere.
+Two jobs that drive one dongle at the same time spoil each other's measurements: one cuts VBUS while the other reads the meter. The action takes the lock for you. The runner PC prevents this with a lock per dongle, kept as a file named after the dongle's serial number in the system's temporary folder. Every user of the PC shares the folder, so a job of one user finds the lock of another. Set `PORTWRIGHT_LOCK_DIR` to keep the lock files elsewhere.
 
 The lock is advisory: `pw` and the Python package ask for it, other programs are not stopped. It covers one PC; a dongle shared over a network is not locked.
 
 ### Holding the dongle for a job
 
-`pw device lock` runs a command while the dongle is yours. The `pw` calls and Python scripts the command starts know they run under the lock and carry on.
+Outside the action, `pw device lock` runs a command while the dongle is yours. The `pw` calls and Python scripts the command starts know they run under the lock and carry on.
 
 ```console
 $ pw --device bench-1 device lock -- ./run_power_cut_tests.sh

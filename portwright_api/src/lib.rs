@@ -35,7 +35,14 @@
 //! from the call, and `plug.vbus_pulse` is a dropout of 10 us to 1 s. Wire `w2.2`; the new argument breaks Rust code
 //! only. A `w2.1` device ignores `after`, so a host checks the device's wire revision before it sends one.
 //!
-//! 0.9.1 adds `header.io_function` and `header.release_io`: who has IO7 / IO8 (`uart[1]` or `i2c[1]`). Wire `w2.2`: older hosts and devices keep connecting; a host refuses them on a `w2.1` device.
+//! 0.10.0, wire line `w3.0`, moves the PD log to the root (FW-58): `pd_log` carries both ports, each record names its
+//! [`PdPort`], and `plug.pd.messages` is gone. [`PdSop`] adds the two debug SOPs, [`PdEvent`] a received Cable Reset.
+//! Firmware and host move to 0.10 together.
+//!
+//! 0.10.0 also makes `adc` `#[optional]` (FW-78): a firmware without it leaves the group out (`omit = ["adc"]`), hosts
+//! see it missing.
+//!
+//! 0.10.1 adds `header.io_function` and `header.release_io`: who has IO7 / IO8 (`uart[1]` or `i2c[1]`). Wire `w3.1`: older hosts and devices keep connecting; a host refuses them on a `w2.1` device.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -81,11 +88,20 @@ pub trait PortwrightApi {
     ww_impl!(i2c[]: ww_i2c::I2c);
     /// GPIO banks: 0 = plug SBU1, SBU2, A2, B2; 1 = header IO7..IO10 (API-15).
     ww_impl!(gpio[]: ww_gpio::Bank);
-    /// ADC1 channels by index, with names in the capabilities (API-12).
+    /// ADC1 channels by index, with names in the capabilities (API-12). Optional (FW-78): a firmware built without
+    /// the `adc-api` feature leaves the group out, hosts see it missing in the introspection.
+    #[optional]
     ww_impl!(adc: ww_adc::Adc);
     /// Bring-up and production test: raw pins, hub registers, UCPD, LEDs (API-18). `Unimplemented` in a firmware
     /// built without the `debug-api` feature.
     ww_impl!(debug: Bringup);
+    /// Every USB PD message sent and received on both ports, raw, with the attach, VBUS and reset events between
+    /// them and the device time: one log for the plug (UCPD2) and the receptacle (UCPD1), so a host lines up both
+    /// sides (FW-58). Unit: one record.
+    #[counted]
+    #[since = "w3.0"]
+    #[effect(read)]
+    stream!(pd_log: PdRecord<'i>);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -315,10 +331,6 @@ pub trait PlugPd {
     property!(rw+observe source: PdSource);
     /// Where the source stands: attach, contract, a sink without PD.
     property!(ro+observe state: PdState);
-    /// Every message sent and received on the plug CC, raw, and the attach, VBUS and hard-reset events between them,
-    /// with the device time. Unit: one record.
-    #[counted]
-    stream!(messages: PdRecord<'i>);
 }
 
 /// What `plug.pd.source` is set to. A setting from a newer host is refused.
@@ -368,19 +380,31 @@ pub struct PdContract {
     pub max_current: Ampere,
 }
 
-/// One record of `plug.pd.messages`.
+/// One record of `pd_log`.
 #[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Clone, Debug, PartialEq))]
 pub struct PdRecord<'i> {
     /// Device time (`clock`) in µs, 32 bits: when a message was received or its transmission ended, when an event
     /// happened. Wraps every 71.6 min: a host unwraps it against when it received the record.
     pub time: Second,
+    /// The port the record belongs to.
+    #[since = "w3.0"]
+    pub port: PdPort,
     pub event: PdEvent<'i>,
+}
+
+/// A USB PD port of Portwright.
+#[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Copy, Clone, Debug, PartialEq, Eq), ww_repr = nib, future_version = Other)]
+pub enum PdPort {
+    /// The plug J501 towards the DUT, UCPD2.
+    Plug,
+    /// The receptacle J401 towards the computer or charger, UCPD1.
+    Host,
 }
 
 /// What a [`PdRecord`] records. A host reads an event of a newer firmware as `Unknown`.
 #[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Clone, Debug, PartialEq), ww_repr = nib)]
 pub enum PdEvent<'i> {
-    /// The sink's Rd on `cc`, debounced.
+    /// The partner on `cc`, debounced: a sink's Rd when Portwright is the source.
     Attached { cc: CcPolarity },
     /// Both CC lines open again.
     Detached,
@@ -399,18 +423,30 @@ pub enum PdEvent<'i> {
     },
     /// A received message dropped by the PHY (CRC error, overrun).
     RxDiscarded,
-    /// A hard reset received from the sink.
+    /// A hard reset received from the port partner.
     HardResetRx,
-    /// A hard reset sent by the source.
+    /// A hard reset sent by Portwright.
     HardResetTx,
+    /// A Cable Reset received: the port partner resetting the cable plugs (SOP' and SOP'').
+    #[since = "w3.0"]
+    CableResetRx,
 }
 
 /// Which start of packet a message came with.
 #[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Copy, Clone, Debug, PartialEq, Eq), ww_repr = nib, future_version = Other)]
 pub enum PdSop {
+    /// The port partner.
     Sop,
+    /// The cable plug at the near end (or the only one).
     SopPrime,
+    /// The cable plug at the far end.
     SopDoublePrime,
+    /// SOP'_Debug.
+    #[since = "w3.0"]
+    SopPrimeDebug,
+    /// SOP''_Debug.
+    #[since = "w3.0"]
+    SopDoublePrimeDebug,
 }
 
 /// How a transmission ended.
@@ -438,10 +474,10 @@ pub trait Header {
     property!(rw+observe relay: bool);
     /// Who has IO7 / IO8 (PB3 / PB4) now: `uart[1]` from boot, `i2c[1]` while it is a master. `uart[1]` waits and
     /// restarts with its last line setting when `i2c[1]` lets go.
-    #[since = "w2.2"]
+    #[since = "w3.1"]
     property!(ro+observe io_function: HeaderFunction);
     /// Ends `i2c[1]` and gives IO7 / IO8 back to `uart[1]`.
-    #[since = "w2.2"]
+    #[since = "w3.1"]
     #[effect(actuate)]
     fn release_io();
 }

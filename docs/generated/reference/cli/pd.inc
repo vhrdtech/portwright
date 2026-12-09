@@ -8,9 +8,9 @@ Usage: portwright pd [OPTIONS] <COMMAND>
 Commands:
   status  Show the PD source's setting and where it stands
   source  Start or stop the PD source on the plug
-  log     Log the source's messages as `pd_log` JSON lines (LOG-1), decoded on
-          screen the same way `pd-log print` does; `pd-log merge` lines this up
-          with a rePort sink's log by host time
+  log     Log the PD messages of both ports as `pd_log` JSON lines (LOG-1),
+          decoded on screen the same way `pd-log print` does; `pd-log merge`
+          lines this up with a rePort sink's log by host time
   help    Print this message or the help of the given subcommand(s)
 
 Options:
@@ -280,9 +280,9 @@ Options:
 ### `portwright pd log`
 
 ```help
-Log the source's messages as `pd_log` JSON lines (LOG-1), decoded on screen the
-same way `pd-log print` does; `pd-log merge` lines this up with a rePort sink's
-log by host time
+Log the PD messages of both ports as `pd_log` JSON lines (LOG-1), decoded on
+screen the same way `pd-log print` does; `pd-log merge` lines this up with a
+rePort sink's log by host time
 
 Usage: portwright pd log [OPTIONS]
 

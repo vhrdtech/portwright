@@ -1,0 +1,8 @@
+$ pw uart expect 'radio: ready' --power-cycle 200ms
+radio: ready, channel 11
+$ pw uart expect 'app: idle' --fail-on 'image ok' --power-cycle
+portwright: failed: `image ok` matched the line `boot: image ok, jumping to app`
+[exit 1]
+$ pw uart expect 'no such line' --timeout 1s --power-cycle
+portwright: timed out: no line matched `no such line` in 1.00 s
+[exit 5]

@@ -7,19 +7,15 @@ on: [push, pull_request]
 jobs:
   board:
     runs-on: [self-hosted, portwright]
-    # one job at a time on the board; a newer job waits for the running one
-    concurrency: board-on-portwright
-    env:
-      PORTWRIGHT_DEVICE: board
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      # pin a release tag instead of main once you rely on it
       - name: Check the board's current
-        run: ci/hil.sh 800 50
-      - name: Keep the recording
-        if: always()
-        uses: actions/upload-artifact@v4
+        uses: vhrdtech/portwright/action@main
         with:
-          name: current
-          path: |
+          device: board
+          lock-wait: 30m
+          run: ci/hil.sh 800 50
+          artifacts: |
             current.jsonl
             totals.json

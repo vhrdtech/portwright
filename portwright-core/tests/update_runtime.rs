@@ -1,0 +1,47 @@
+//! `Dongle::update_firmware` on a runtime that is dropped right after, as `pw fw update` does (CLI-64): no task of
+//! the update may be polled while the runtime shuts down. The mock has no USB endpoint timers, so this passes also
+//! without wire_weaver_client's join of the clock steering task; the deterministic test of that is in wire_weaver
+//! (`prepared_disconnect::tests`).
+
+use std::sync::{Arc, Mutex};
+
+use portwright_core::mock::MockDevice;
+use portwright_core::mock::release::{MockReleases, mock_firmware_elf};
+use portwright_core::release::{ReleaseSource, download};
+use portwright_core::update::FirmwareImage;
+
+#[test]
+fn runtime_dropped_after_an_update_does_not_panic() {
+    let panics = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen = panics.clone();
+    std::panic::set_hook(Box::new(move |info| {
+        seen.lock().unwrap().push(info.to_string());
+    }));
+
+    let releases = MockReleases::new([0, 28, 0]);
+    let latest = releases.latest().unwrap();
+    let image = download(&releases, &latest, &mut |_, _| {}).unwrap();
+    assert_eq!(
+        image.len(),
+        FirmwareImage::from_elf(&mock_firmware_elf([0, 28, 0]))
+            .unwrap()
+            .len()
+    );
+
+    let mock = MockDevice::start("core/update-runtime");
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let report = runtime.block_on(async {
+        let dongle = mock.open().await.unwrap();
+        dongle.update_firmware(&image, |_, _, _| {}).await
+    });
+    report.unwrap();
+    // the closed links' tasks have ended: a runtime dropped now has nothing left to wind down
+    drop(runtime);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let panics = panics.lock().unwrap();
+    assert!(panics.is_empty(), "{panics:?}");
+}

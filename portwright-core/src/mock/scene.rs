@@ -1,7 +1,8 @@
 //! Bench scenes of the mock (CORE-17): a device under test on the receptacle that behaves like a real one, so `pw`
 //! transcripts, Python output and Rust examples read like a bench session.
 //!
-//! - [Scene::Phone]: a phone charging from the host port, about 1.4 A after its charger negotiation.
+//! - [Scene::Phone]: a phone charging from the host port, about 1.4 A after its charger negotiation. It is also a PD
+//!   sink: with the PD source on, it negotiates a contract and draws no more than it allows (`pd_sink`).
 //! - [Scene::BootingBoard]: a microcontroller board, not powered yet. After VBUS goes on it boots (inrush, boot
 //!   loader, app start with flash and radio bursts, then idle with a blinking LED) and prints its boot log on the
 //!   plug UART (`uart[0]`, SBU); its shell echoes what it receives there and answers `help` and `version`. Its app
@@ -34,7 +35,7 @@ const STEP_US: u64 = 1_000;
 
 /// One ADC update of the firmware (`fw/portwright/src/adc.rs`, about 15 ms): the guard of a scene checks the plug's
 /// limits once per update, against the worst voltage and current of the update, as the firmware's does.
-const GUARD_UPDATE_US: u64 = 15_000;
+pub(crate) const GUARD_UPDATE_US: u64 = 15_000;
 
 /// Seed of the scene noise.
 const NOISE_SEED: u64 = 0x5EED_B153_0000_0001;
@@ -154,8 +155,6 @@ pub struct SceneState {
     pub scene: Scene,
     /// The scene clock, from the start of the session.
     pub now_us: u64,
-    /// The scene clock when the host last got a reading or a log line.
-    pub shown_us: u64,
     /// When plug VBUS last went on, `None` while it is off.
     powered_since_us: Option<u64>,
     /// When plug data last connected, `None` while it is cut.
@@ -175,6 +174,10 @@ pub struct SceneState {
     pub(crate) sensor_pointer: u8,
     /// The worst VBUS_IN and |current| of the guard's update so far.
     update_worst: Sample,
+    /// The computer's VBUS at no load, V: [SOURCE_V] unless a test sets another ([super::MockDevice::set_host_vbus]).
+    pub(crate) source_v: f64,
+    /// The PD source on the plug and what it logged.
+    pub(crate) pd: super::pd_sink::PdPlug,
 }
 
 impl SceneState {
@@ -182,7 +185,6 @@ impl SceneState {
         SceneState {
             scene,
             now_us: 0,
-            shown_us: 0,
             powered_since_us: None,
             data_since_us: None,
             attaches: 0,
@@ -197,6 +199,8 @@ impl SceneState {
                 vbus_mv: 0,
                 current_ma: 0,
             },
+            source_v: SOURCE_V,
+            pd: super::pd_sink::PdPlug::default(),
         }
     }
 
@@ -206,12 +210,13 @@ impl SceneState {
             .map(|since| (self.now_us - since) as f64 / 1e6)
     }
 
-    /// Current into the device under test now, noise included.
+    /// Current into the device under test now, noise included: no more than a PD contract lets it draw.
     fn current_a(&self) -> f64 {
         match self.powered_s() {
             Some(t) => {
                 let noise = noise(self.now_us / STEP_US, 0) * noise_amplitude_a(self.scene);
-                (dut_current_a(self.scene, t) + noise).max(0.0)
+                let drawn = (dut_current_a(self.scene, t) + noise).max(0.0);
+                MockState::pd_current_max_a(self).map_or(drawn, |max| drawn.min(max))
             }
             None => 0.0,
         }
@@ -219,7 +224,7 @@ impl SceneState {
 
     /// VBUS_IN now with `current_a` drawn.
     fn vbus_in_v(&self, current_a: f64) -> f64 {
-        SOURCE_V - SOURCE_OHM * current_a + noise(self.now_us / STEP_US, 1) * 0.002
+        self.source_v - SOURCE_OHM * current_a + noise(self.now_us / STEP_US, 1) * 0.002
     }
 
     /// When the host lists the device under test's USB device, on the scene clock: once it is powered with its USB
@@ -441,6 +446,7 @@ impl MockState {
         };
         let end = scene.now_us + dt_us;
         while scene.now_us < end {
+            self.pd_switch_vbus(&mut scene);
             self.sync_power(&mut scene);
             self.sync_data(&mut scene);
             let step = STEP_US.min(end - scene.now_us);
@@ -475,13 +481,6 @@ impl MockState {
             since: Second::milli(((scene.now_us - scene.totals_from_us) / 1_000) as i64),
         };
         self.scene = Some(scene);
-    }
-
-    /// The host just got a reading or a log line.
-    pub(crate) fn scene_shown(&mut self) {
-        if let Some(scene) = &mut self.scene {
-            scene.shown_us = scene.now_us;
-        }
     }
 
     /// `meter.reset_totals` in a scene: the totals count from now.
@@ -521,7 +520,6 @@ impl MockState {
             .map(|at| at.saturating_sub(scene.now_us))
             .filter(|us| *us <= timeout_us);
         self.scene_advance(listed_in.unwrap_or(timeout_us));
-        self.scene_shown();
         listed_in
     }
 
@@ -677,6 +675,19 @@ mod tests {
             VbusState::Tripped(GuardTrip::OverCurrent),
             "a trip latches"
         );
+    }
+
+    #[test]
+    fn host_vbus_over_the_limit_trips_and_refuses() {
+        let mut state = Scene::BootingBoard.state();
+        state.plug_vbus = VbusState::On;
+        state.plug_vbus_mode = crate::vbus::force_on(5.5);
+        state.scene_advance(1_000_000);
+        state.scene.as_mut().unwrap().source_v = 9.0;
+        state.scene_advance(GUARD_UPDATE_US);
+        assert_eq!(state.plug_vbus, VbusState::Tripped(GuardTrip::OverVoltage));
+        assert!(state.apply(&crate::vbus::force_on(5.5)).is_err());
+        assert_eq!(state.apply(&crate::vbus::force_on(12.0)), Ok(VbusState::On));
     }
 
     #[test]

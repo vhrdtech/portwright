@@ -39,13 +39,14 @@
 //! - the rest of `uart[]`, `i2c[]`, `gpio[]`, `adc` and the streams answer `Unimplemented`, as the firmware does until their
 //!   pieces land; the arrays have their shape (`uart[0..2]`, `gpio[0..2].pin[0..4]`).
 
+mod pd_sink;
 pub mod release;
 pub(crate) mod rom;
 pub mod scene;
 mod server;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use portwright_api::*;
 use tokio::sync::{mpsc, oneshot};
@@ -72,8 +73,9 @@ const MAX_MESSAGE_LEN: usize = 1024;
 /// Biggest `PropertyUpdate` event, as the firmware's.
 const OBSERVE_BUF_LEN: usize = 256;
 
-/// USB path of a dongle on a bench with one dongle, as `pw device list` shows it.
-pub const BENCH_USB_PATH: &str = "3-2";
+/// USB path of a dongle on a bench with one dongle, as `pw device list` shows it: the microcontroller sits on port 1
+/// of the dongle's own hub, so the path always ends in `.1`.
+pub const BENCH_USB_PATH: &str = "3-2.1";
 
 /// Settings of `device.settings`, kept in RAM by the mock.
 #[derive(Clone, Debug)]
@@ -160,7 +162,7 @@ pub struct MockState {
     pub plug_data: DataPath,
     pub orientation: Orientation,
     pub cc: CcState,
-    /// `plug.pd.source`; the mock has no sink, so a running source stays `Unattached`.
+    /// `plug.pd.source`. Only the phone scene has a sink (`pd_sink`); elsewhere a running source stays `Unattached`.
     pub pd_source: portwright_api::PdSource,
     pub header_vbus: VbusState,
     pub header_vbus_mode: VbusMode,
@@ -710,6 +712,7 @@ pub(crate) async fn wait_listed(
     let (done, result) = oneshot::channel();
     let job: Job = Box::new(move |server| {
         let listed = server.state.scene_wait_listed(device, timeout_us);
+        server.scene_shown();
         server.mark_all_changed();
         _ = done.send(listed.map(std::time::Duration::from_micros));
     });
@@ -722,6 +725,8 @@ pub struct MockDevice {
     path: String,
     jobs: mpsc::UnboundedSender<Job>,
     drop_requests: Arc<AtomicBool>,
+    /// The scene clock when the mock last sent a reading or a log line, in µs.
+    sent_us: Arc<AtomicU64>,
 }
 
 impl MockDevice {
@@ -765,6 +770,8 @@ impl MockDevice {
             server: MockServer::new(state),
             drop_requests: drop_requests.clone(),
         };
+        let sent_us = backend.server.sent_us.clone();
+        let sent_us_mock = sent_us.clone();
         std::thread::spawn(move || {
             let Ok(rt) = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -796,6 +803,7 @@ impl MockDevice {
                             if let Some(ww_device::LinkEvent::Down(_)) = server.handle(ready, &mut backend).await {
                                 backend.server.observe.reset();
                                 backend.server.uart_rx.detach();
+                                backend.server.pd_log.detach();
                                 backend.server.plug_rx.detach();
                                 backend.server.plug_monitor.detach();
                             }
@@ -803,17 +811,26 @@ impl MockDevice {
                         _ = tick.tick() => {
                             // the clock moves only while a host watches, so what it sees depends on nothing else
                             let observed = backend.server.observe.budget_in_use() > 0;
-                            if server.is_up() && (observed || backend.server.uart_streams_attached()) {
-                                let now_us = backend.server.tick();
+                            let uart = backend.server.uart_streams_attached();
+                            // a host waiting for PD records only: on to the next one at once, not at the pace of
+                            // the host's clock
+                            let pd_next = backend.server.pd_log.is_attached().then(|| backend.server.state.pd_next_us()).flatten();
+                            if server.is_up() && (observed || uart || pd_next.is_some()) {
+                                let step_us = match (observed || uart, pd_next, backend.server.state.scene.as_ref()) {
+                                    // a record already due goes out without the clock moving, so a host's
+                                    // writes in a row (`pd log --restart`) all land at the same scene time
+                                    (false, Some(next_us), Some(scene)) => next_us.saturating_sub(scene.now_us).div_ceil(1_000) * 1_000,
+                                    _ => 1_000,
+                                };
+                                let now_us = backend.server.tick_by(step_us);
+                                let scene_us = backend.server.state.scene.as_ref().map(|scene| scene.now_us);
                                 let mut sink = server.sink();
-                                let mut out = Noting { inner: &mut sink, sent: false };
+                                let mut out = Noting { inner: &mut sink, scene_us, sent_us: &sent_us_mock };
                                 backend.server.send_due_log(&mut out).await;
+                                backend.server.send_due_pd(&mut out).await;
                                 if observed {
                                     backend.server.sample_meter(now_us);
                                     _ = backend.server.poll_properties(&mut out, (), now_us, &mut observe_buf, &mut observe_scratch).await;
-                                }
-                                if out.sent {
-                                    backend.server.state.scene_shown();
                                 }
                             }
                         }
@@ -829,6 +846,7 @@ impl MockDevice {
             path: path.to_string(),
             jobs,
             drop_requests,
+            sent_us,
         }
     }
 
@@ -862,12 +880,33 @@ impl MockDevice {
         .await;
     }
 
-    /// The scene clock and when the host last got a reading or a log line from it, in µs; `None` without a scene.
-    /// A test starts its next command line at a time it picks from these, not from where the clock stopped: the
-    /// clock runs on while a host still observes after its last reading, for as long as the host takes to stop.
+    /// Sets the computer's VBUS at no load to `volts` (nothing without a scene), as a charger on the host port does
+    /// when it changes its voltage. The scene then moves on by one update of the plug's guard, about the time such a
+    /// change takes, so the guard has seen the new VBUS_IN.
+    pub async fn set_host_vbus(&self, volts: f64) {
+        self.with(move |s| {
+            if let Some(scene) = &mut s.scene {
+                scene.source_v = volts;
+                s.scene_advance(scene::GUARD_UPDATE_US);
+            }
+        })
+        .await;
+    }
+
+    /// The scene clock and [MockDevice::scene_sent_us], in µs; `None` without a scene. A test starts its next
+    /// command line at a time it picks from these, not from where the clock stopped: the clock runs on while a host
+    /// still observes after its last reading, for as long as the host takes to stop.
     pub async fn scene_clock(&self) -> Option<(u64, u64)> {
-        self.with(|s| s.scene.as_ref().map(|sc| (sc.now_us, sc.shown_us)))
-            .await
+        let now_us = self.with(|s| s.scene.as_ref().map(|sc| sc.now_us)).await;
+        now_us.map(|now_us| (now_us, self.scene_sent_us()))
+    }
+
+    /// The scene clock when the mock last sent a reading, a log line, or the answer to a call that moved the clock,
+    /// in µs; 0 before the first. The mock stores
+    /// it before the message leaves, so a host that prints what it got reads a time no earlier than that message's,
+    /// and later only once the next message is out: a test stamps output with it as the host prints.
+    pub fn scene_sent_us(&self) -> u64 {
+        self.sent_us.load(Ordering::Acquire)
     }
 
     /// Opens the mock as a [Dongle].
@@ -896,9 +935,12 @@ impl MockDevice {
 }
 
 /// Passes events on and notes whether any went out.
+/// The mock's event sink that stores the scene clock in [MockDevice::scene_sent_us] before each message goes out.
 struct Noting<'a, E> {
     inner: &'a mut E,
-    sent: bool,
+    /// The scene clock of this tick; `None` without a scene.
+    scene_us: Option<u64>,
+    sent_us: &'a AtomicU64,
 }
 
 impl<E: wire_weaver::EventOut> wire_weaver::EventOut for Noting<'_, E> {
@@ -906,7 +948,9 @@ impl<E: wire_weaver::EventOut> wire_weaver::EventOut for Noting<'_, E> {
     where
         F: FnOnce(&mut [u8]) -> core::result::Result<usize, ShrinkWrapError>,
     {
-        self.sent = true;
+        if let Some(scene_us) = self.scene_us {
+            self.sent_us.store(scene_us, Ordering::Release);
+        }
         self.inner.send_with(ser).await
     }
 }

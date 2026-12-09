@@ -17,6 +17,8 @@ thiserror = "2"
 clap = { version = "4", features = ["derive", "env", "wrap_help"] }
 clap_complete = { version = "4", features = ["unstable-dynamic"] }
 humantime = "2"
+# patterns of `uart expect` (CLI-35), no unicode-case tables beyond what matching needs
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }
 # the host's USB device list and hotplug events (portwright-core `usb`, CLI-26); tokio for its async calls
 nusb = { version = "0.2", default-features = false, features = ["tokio"] }
 # `Stream` of nusb's hotplug watch

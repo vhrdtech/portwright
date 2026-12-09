@@ -2,6 +2,9 @@
 //! --use-async --server MockServer`. What it models is in [super]; items it doesn't model answer `Unimplemented`, as
 //! a firmware that doesn't have them yet.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use portwright_api::*;
 use wire_weaver::CommonError;
 use wire_weaver::prelude::*;
@@ -11,6 +14,11 @@ use ww_firmware_info::{BuildProfile, FirmwareSummary, Version};
 use super::{MockSettings, MockState, PlugUart, check_mode, check_window, denied, max_voltage};
 use portwright_board::i2c::{self as i2c_rules, Bus as I2cBus, Reject as I2cReject};
 use portwright_board::pins::{Change, Denied, HUB_REG_STATUS_COMMAND, Holder, check_reg_read};
+
+/// `plug.vbus_mode` and `vbus_cycle` while the PD source runs, as the firmware answers them.
+const PD_HOLDS_VBUS: CommonError<'static> = CommonError::Refused {
+    reason: MaxLen::new_unchecked("the PD source drives plug VBUS (plug.pd)"),
+};
 
 /// Bytes the mock's `uart[1].tx` accepts ahead, as the firmware's
 const UART_TX_BUF: u32 = 2048;
@@ -36,6 +44,8 @@ pub struct MockServer {
     pub uart_tx_credit: [ww_stream::sink::SinkCredit; 2],
     /// `uart[1].rx`
     pub uart_rx: ww_stream::tx::Counted,
+    /// The root `pd_log`
+    pub pd_log: ww_stream::tx::Counted,
     /// `uart[0].rx`
     pub plug_rx: ww_stream::tx::Counted,
     /// `uart[0].monitor`
@@ -58,9 +68,19 @@ pub struct MockServer {
     dump: Vec<PortRegs>,
     words: Vec<u32>,
     uid: [ww_uid::UniqueId<'static>; 1],
+    /// [super::MockDevice::scene_sent_us]
+    pub(crate) sent_us: Arc<AtomicU64>,
 }
 
 impl MockServer {
+    /// The host gets an answer at the scene clock's time: a call that moved the clock (`plug.usb_cycle`, a wait
+    /// for the device under test) marks it as sent, as a reading or a log line does.
+    pub(crate) fn scene_shown(&self) {
+        if let Some(scene) = &self.state.scene {
+            self.sent_us.store(scene.now_us, Ordering::Release);
+        }
+    }
+
     pub fn new(state: MockState) -> Self {
         let uid: &'static [u8] = Box::leak(state.uid.to_vec().into_boxed_slice());
         MockServer {
@@ -80,10 +100,12 @@ impl MockServer {
                 ),
             ],
             uart_rx: ww_stream::tx::Counted::new(),
+            pd_log: ww_stream::tx::Counted::new(),
             plug_rx: ww_stream::tx::Counted::new(),
             plug_monitor: ww_stream::tx::Counted::new(),
             stream_sessions: 0,
             clock_us: 0,
+            sent_us: Arc::default(),
             i2c: [None; 2],
             i2c_levels: [ww_si::Volt::milli(i2c_rules::IO_LEVEL_MV)],
             i2c_speeds: i2c_rules::SPEEDS_HZ.map(ww_si::Hertz::base),
@@ -120,14 +142,27 @@ impl MockServer {
     /// One tick of the mock's loop while a host observes something: the clock and the scene move on by 1 ms.
     /// Answers the clock.
     pub fn tick(&mut self) -> u64 {
-        self.clock_us += 1_000;
+        self.tick_by(1_000)
+    }
+
+    /// A tick of `step_us`.
+    pub fn tick_by(&mut self, step_us: u64) -> u64 {
+        self.clock_us += step_us;
         if self.state.scene.is_some() {
             let plug_vbus = self.state.plug_vbus;
-            self.state.scene_advance(1_000);
+            let plug_vbus_mode = self.state.plug_vbus_mode.clone();
+            let pd_phase = self.state.pd_phase();
+            self.state.scene_advance(step_us);
             self.mark_changed_meter_reading();
             self.mark_changed_meter_totals();
             if self.state.plug_vbus != plug_vbus {
                 self.mark_changed_plug_vbus();
+            }
+            if self.state.plug_vbus_mode != plug_vbus_mode {
+                self.mark_changed_plug_vbus_mode();
+            }
+            if self.state.pd_phase() != pd_phase {
+                self.mark_changed_plug_pd_state();
             }
         }
         self.clock_us
@@ -825,6 +860,9 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::VbusMode,
     ) -> SetResult<wire_weaver::CommonError<'_>> {
+        if self.state.pd_holds_vbus() {
+            return SetError(PD_HOLDS_VBUS);
+        }
         if let Err(e) = check_mode(&value) {
             return SetError(e);
         }
@@ -937,7 +975,7 @@ impl MockServer {
         }
         self.state.plug_data = portwright_api::DataPath::Connected;
         self.state.scene_data_cycled();
-        self.state.scene_shown();
+        self.scene_shown();
         self.mark_changed_plug_data();
         Ready(Ok(self.state.plug_vbus))
     }
@@ -983,14 +1021,21 @@ impl MockServer {
         Value(self.state.cc)
     }
 
-    // ---- portwright_api::PlugPd at plug.pd (API-30): the setting and its state, no sink and no messages ----
+    // ---- portwright_api::PlugPd at plug.pd (API-30): the source, and the phone scene's sink (pd_sink) ----
 
     async fn set_plug_pd_source(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::PdSource,
     ) -> SetResult<wire_weaver::CommonError<'_>> {
-        self.state.pd_source = value;
+        if let Err(e) = self.state.pd_set(value) {
+            return SetError(e);
+        }
+        self.mark_changed_plug_pd_source();
+        self.mark_changed_plug_pd_state();
+        self.mark_changed_plug_vbus_mode();
+        self.mark_changed_plug_vbus();
+        self.mark_changed_meter_reading();
         Set
     }
 
@@ -1005,20 +1050,20 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<portwright_api::PdState, CommonError<'_>> {
-        Value(match self.state.pd_source {
-            portwright_api::PdSource::Off => portwright_api::PdState::Off,
-            _ => portwright_api::PdState::Unattached,
-        })
+        Value(self.state.pd_phase().to_api())
     }
 
-    async fn plug_pd_messages(&mut self, _cx: &mut Context<'_, impl EventOut>) -> RpcResult<()> {
-        RpcResult::Unimplemented
+    // ---- pd_log at the root (FW-58): the phone scene's negotiation on the plug ----
+
+    async fn pd_log(&mut self, _cx: &mut Context<'_, impl EventOut>) -> RpcResult<()> {
+        self.pd_open();
+        RpcResult::Ready(())
     }
 
-    async fn close_plug_pd_messages(&mut self, _cx: &mut Context<'_, impl EventOut>) {}
+    async fn close_pd_log(&mut self, _cx: &mut Context<'_, impl EventOut>) {}
 
-    async fn stream_plug_pd_messages(&mut self) -> &mut ww_stream::tx::Counted {
-        &mut self.unopened
+    async fn stream_pd_log(&mut self) -> &mut ww_stream::tx::Counted {
+        &mut self.pd_log
     }
 
     // ---- portwright_api::Header at header ----
@@ -1037,6 +1082,13 @@ impl MockServer {
     ) -> SetResult<wire_weaver::CommonError<'_>> {
         if let Err(e) = check_mode(&value) {
             return SetError(e);
+        }
+        // VBUS_SW bypasses the shunt: the firmware refuses `Auto` there (`ModeError::CurrentNotMeasured`)
+        if matches!(value, portwright_api::VbusMode::Auto { .. }) {
+            return SetError(CommonError::InvalidArgument {
+                arg: ww_si::Index::new(0),
+                reason: MaxLen::new_unchecked("Auto: this switch's current isn't measured"),
+            });
         }
         match self.state.apply(&value) {
             Ok(state) => self.state.header_vbus = state,
@@ -2633,6 +2685,8 @@ pub mod api_impl {
         // as the firmware: no I2C slave mode (ww_i2c STD-35), its group answers Unimplemented; no board reworks list
         omit = ["device.board.REWORKS", "device.board.set_reworks", "i2c.slave"],
         introspect = "with_docs",
+        // as the firmware (FW-78): the bundle is kept as LZ4 blocks, the client decompresses (WireWeaver INT-16)
+        introspect_compression = "lz4",
     );
 }
 
@@ -2796,6 +2850,9 @@ impl MockServer {
         t: portwright_board::power::Timed,
         release_sbu: bool,
     ) -> Result<(), wire_weaver::Error<'static, portwright_api::PowerError>> {
+        if self.state.pd_holds_vbus() {
+            return Err(wire_weaver::Error::Common(PD_HOLDS_VBUS));
+        }
         if matches!(self.state.plug_vbus_mode, VbusMode::ForceOff) {
             return Err(cycle_refused(
                 portwright_board::power::CycleError::WrongState,

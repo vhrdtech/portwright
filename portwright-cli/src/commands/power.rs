@@ -104,7 +104,7 @@ pub(crate) fn parse_ampere(s: &str) -> Result<f64, String> {
     parse_quantity(s, 'A')
 }
 
-/// Shared by `power on` and `header vbus on`: the guard limits of the mode to switch to.
+/// `power on`: the guard limits of the mode to switch to.
 #[derive(Debug, Clone, Args)]
 pub struct VbusOnArgs {
     /// Raise the voltage limit above the 5.5 V default (e.g. for a PD charger): `20` or `20V`

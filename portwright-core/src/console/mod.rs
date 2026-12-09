@@ -5,6 +5,10 @@
 //! A console ends when the received bytes contain [ConsoleOptions::until], when the input has ended and nothing was
 //! received for [ConsoleOptions::linger], when the stream closes, or when `stop` resolves (Ctrl-C).
 
+pub mod expect;
+#[cfg(unix)]
+pub mod pty;
+
 use std::future::Future;
 use std::io::Write;
 use std::time::Duration;
@@ -94,7 +98,7 @@ pub struct RxErrors {
 }
 
 impl RxErrors {
-    fn add(&mut self, flags: Option<&ww_uart::RxFlags>) {
+    pub(crate) fn add(&mut self, flags: Option<&ww_uart::RxFlags>) {
         let Some(f) = flags else {
             return;
         };
@@ -107,6 +111,53 @@ impl RxErrors {
     /// Nothing flagged.
     pub fn is_empty(&self) -> bool {
         *self == RxErrors::default()
+    }
+}
+
+/// An output that hands the bytes written to it over as text lines: `on_line` gets each line without its line end,
+/// [escape]d. A line without a line end waits for [TextLines::finish]. For `--format jsonl` on a console.
+pub struct TextLines<F: FnMut(&str) -> Result<()>> {
+    open: Vec<u8>,
+    on_line: F,
+}
+
+impl<F: FnMut(&str) -> Result<()>> TextLines<F> {
+    pub fn new(on_line: F) -> Self {
+        TextLines {
+            open: Vec::new(),
+            on_line,
+        }
+    }
+
+    /// Hands over the line that has no line end yet.
+    pub fn finish(&mut self) -> Result<()> {
+        if self.open.is_empty() {
+            return Ok(());
+        }
+        let text = escape(&self.open);
+        self.open.clear();
+        (self.on_line)(&text)
+    }
+}
+
+impl<F: FnMut(&str) -> Result<()>> Write for TextLines<F> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        for &b in bytes {
+            match b {
+                b'\n' => {
+                    let text = escape(&self.open);
+                    self.open.clear();
+                    (self.on_line)(&text).map_err(std::io::Error::other)?;
+                }
+                b'\r' => {}
+                _ => self.open.push(b),
+            }
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
     }
 }
 

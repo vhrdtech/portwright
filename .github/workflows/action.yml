@@ -1,0 +1,56 @@
+name: Action
+
+# Tests the composite action (PKG-7) on a GitHub-hosted runner, with the mock dongle in place of a board: the
+# command runs under the lock, a second call meanwhile fails with exit code 6, and the recording is uploaded.
+on:
+  pull_request:
+    paths:
+      - action/**
+      - .github/workflows/action.yml
+  push:
+    branches:
+      - main
+    paths:
+      - action/**
+      - .github/workflows/action.yml
+
+permissions:
+  contents: read
+
+jobs:
+  mock:
+    runs-on: ubuntu-latest
+    env:
+      PORTWRIGHT_MOCK: booting-board
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.2.0
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install
+
+      # the mock needs a pw built with its feature, so the action's own install step is skipped here
+      - name: Install pw with the mock
+        run: |
+          cargo install --locked --path portwright-cli --features mock --root "$RUNNER_TEMP/portwright"
+          ln -s portwright "$RUNNER_TEMP/portwright/bin/pw"
+          echo "$RUNNER_TEMP/portwright/bin" >> "$GITHUB_PATH"
+
+      - name: The action
+        uses: ./action
+        with:
+          install: never
+          lock-wait: 5s
+          run: |
+            pw power on
+            pw power watch --interval 100ms --count 5 --format jsonl > current.jsonl
+            pw power totals --format json > totals.json
+            # a call outside the job's process tree finds the dongle held
+            status=0
+            env -u PORTWRIGHT_LOCKED pw power status > /dev/null 2>&1 || status=$?
+            test "$status" -eq 6
+
+      - name: The recording is there
+        run: test -s current.jsonl && test -s totals.json

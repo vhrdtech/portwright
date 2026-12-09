@@ -30,7 +30,10 @@ pub enum Error {
 
     /// The dongle's firmware doesn't implement the item (yet): it answered `Unimplemented`, or its API doesn't have
     /// it.
-    #[error("{item} is not implemented by the device's firmware")]
+    #[error(
+        "{item} is not implemented by the device's firmware{}",
+        build_hint(item)
+    )]
     Unimplemented { item: String },
 
     /// An operation did not complete in time.
@@ -161,6 +164,18 @@ impl DeviceErrorKind {
             #[allow(unreachable_patterns)] // future variants of CommonError
             _ => DeviceErrorKind::Other,
         }
+    }
+}
+
+/// What a lean firmware build leaves out (FW-78): the `adc` group and the `debug` level are features off in the
+/// default build, so their items answer `Unimplemented` on a firmware that is up to date. Empty for any other item.
+pub fn build_hint(item: &str) -> &'static str {
+    if item.starts_with("Adc::") {
+        " (the generic ADC API is left out of the default firmware build; it needs a build with the feature `adc-api`)"
+    } else if item.starts_with("Bringup::") {
+        " (the debug level is left out of the default firmware build; it needs a build with the feature `debug-api`)"
+    } else {
+        ""
     }
 }
 

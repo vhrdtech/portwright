@@ -381,6 +381,17 @@ async fn header() {
             max_voltage: mv(5_500)
         }
     );
+    // VBUS_SW bypasses the shunt: `Auto` is refused as the firmware refuses it, and changes nothing
+    let e = header
+        .set_vbus_sw_mode(VbusMode::Auto {
+            max_voltage: mv(5_500),
+            max_current: Ampere::new(Prefix::Milli, 1_000),
+            max_power: Watt::new(Prefix::Milli, 5_500),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::InvalidArgument);
+    assert_eq!(header.vbus_sw().await.unwrap(), VbusState::On);
     header.set_relay(true).await.unwrap();
     assert!(header.relay().await.unwrap());
 }
@@ -889,6 +900,56 @@ async fn scene_phone_charges() {
     assert_eq!(meter.reading().await.unwrap().current.to_f64(), 0.0);
 }
 
+/// `console::expect` waits for a boot log line, fails on another and times out on a missing one (CLI-35).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn expect_waits_for_boot_log_lines() {
+    use portwright_core::console::expect::{ExpectOptions, ExpectOutcome, Pattern, expect};
+    use portwright_core::mock::scene::Scene;
+    let options = |pattern: &str, fail_on: &[&str], timeout_ms: u64| ExpectOptions {
+        pattern: Pattern::text(pattern),
+        fail_on: fail_on.iter().map(|p| Pattern::text(*p)).collect(),
+        timeout: std::time::Duration::from_millis(timeout_ms),
+    };
+    let on = VbusMode::ForceOn {
+        max_voltage: mv(5_500),
+    };
+    let mock = MockDevice::start_scene("core/expect_boot", Scene::BootingBoard);
+    let dongle = mock.open().await.unwrap();
+    // each wait gets its own boot: a parked port, then power
+    for (wanted, expected) in [
+        (
+            options("radio: ready", &[], 20_000),
+            Some("radio: ready, channel 11"),
+        ),
+        (options("app: idle", &["image ok"], 20_000), None),
+        (options("never printed", &[], 1_500), None),
+    ] {
+        dongle
+            .plug()
+            .set_vbus_mode(VbusMode::ForceOff)
+            .await
+            .unwrap();
+        let (_, mut port) = dongle.uart(Side::Plug).open(plug_line(true)).await.unwrap();
+        dongle.plug().set_vbus_mode(on.clone()).await.unwrap();
+        let mut log = Vec::new();
+        let summary = expect(&mut port, &wanted, &mut log, std::future::pending())
+            .await
+            .unwrap();
+        match (&summary.outcome, expected) {
+            (ExpectOutcome::Matched { line }, Some(want)) => assert_eq!(line, want),
+            (ExpectOutcome::FailedOn { index: 0, line }, None) => {
+                assert_eq!(line, "boot: image ok, jumping to app");
+            }
+            (ExpectOutcome::Timeout, None) => {
+                // the whole boot log was received before giving up
+                assert!(String::from_utf8(log).unwrap().contains("app: idle"));
+            }
+            other => panic!("unexpected outcome {other:?}"),
+        }
+        assert!(summary.received > 0);
+    }
+}
+
 /// The booting board prints its boot log on the header UART once VBUS goes on.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn scene_board_boots_and_prints() {
@@ -1331,4 +1392,91 @@ async fn usb_cycle_waits_for_the_board_in_a_scene() {
         .await
         .unwrap();
     assert_eq!(listed(other), None);
+}
+
+/// `uart pty` (CLI-20): bytes written to the pty's slave leave on TX, come back on RX through the mock's header
+/// loopback and can be read from the slave, in order; stopping ends the bridge with what it moved.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pty_round_trip_through_the_header_loopback() {
+    use portwright_core::console::{End, pty};
+    use std::io::{Read, Write};
+    let (_mock, dongle) = start("mock/uart_loopback").await;
+    let config = ww_uart::UartConfig {
+        baud_rate: ww_si::Baud::new(Prefix::Unit, 115_200u32),
+        data_bits: ww_uart::DataBits::Eight,
+        parity: ww_uart::Parity::None,
+        stop_bits: ww_uart::StopBits::Stop1,
+        mode: ww_uart::Mode::Asynchronous,
+        prevent_back_feed: false,
+        io_level: None,
+        idle_chars: ww_si::Fixed::new(ww_uart::IDLE_CHARS_DEFAULT),
+    };
+    let (_, mut port) = dongle.uart(Side::Header).open(config).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let link = dir.path().join("pw-uart");
+    let mut term = pty::Pty::open().unwrap();
+    term.link(&link).unwrap();
+    assert!(term.path().starts_with("/dev"), "{:?}", term.path());
+    assert_eq!(std::fs::read_link(&link).unwrap(), term.path());
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let bridge = tokio::spawn(async move {
+        let summary = pty::run(&mut port, &term, async {
+            let _ = stopped.await;
+        })
+        .await;
+        (summary, port, term)
+    });
+    // the program on the slave: sends a long text, reads it back
+    let text: Vec<u8> = (0..3000u32).map(|i| b'a' + (i % 26) as u8).collect();
+    let sent = text.clone();
+    let echoed = tokio::task::spawn_blocking(move || {
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&link)
+            .unwrap();
+        file.write_all(&sent).unwrap();
+        let mut got = vec![0u8; sent.len()];
+        file.read_exact(&mut got).unwrap();
+        got
+    });
+    let echoed = tokio::time::timeout(Duration::from_secs(10), echoed)
+        .await
+        .expect("the text comes back")
+        .unwrap();
+    assert_eq!(echoed, text);
+    stop.send(()).unwrap();
+    let (summary, port, term) = bridge.await.unwrap();
+    let summary = summary.unwrap();
+    assert_eq!(summary.end, End::Stopped);
+    assert_eq!(summary.sent, text.len() as u64);
+    assert_eq!(summary.received, text.len() as u64);
+    assert_eq!((summary.lost, summary.discarded), (0, 0));
+    drop(term);
+    assert!(
+        !dir.path().join("pw-uart").exists(),
+        "the link goes with the pty"
+    );
+    drop(port);
+    dongle.close().await.unwrap();
+}
+
+/// The mock keeps its introspection data compressed, as the firmware does (FW-78, WireWeaver INT-16): a client
+/// still reads the whole tree, names and all.
+#[tokio::test]
+async fn introspection_of_a_compressed_bundle_is_read() {
+    let (_mock, dongle) = start("core/introspect_lz4").await;
+    let bundle = dongle
+        .client()
+        .cmd
+        .introspect()
+        .download()
+        .await
+        .expect("download the introspection data")
+        .expect("the mock has introspection on");
+    let text = format!("{bundle:?}");
+    for name in ["vbus_cycle", "reset_totals", "vbus_pulse"] {
+        assert!(text.contains(name), "{name} is not in the tree");
+    }
 }
