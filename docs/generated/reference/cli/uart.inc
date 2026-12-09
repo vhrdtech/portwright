@@ -125,20 +125,27 @@ Options:
           Plug: drive SBU while the device has no VBUS from the dongle (it has
           its own supply)
 
-  -v, --verbosity...
-          Increase diagnostic detail on stderr (repeatable)
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
 
-  -q, --quiet
-          Suppress non-essential stderr output
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
 
       --until <TEXT>
           End once the received bytes contain this text (a prompt, `OK`)
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
 
       --linger <DURATION>
           After stdin ends, how long the line must stay quiet before `pw` exits
           (without `--until`)
 
           [default: 500ms]
+
+  -q, --quiet
+          Suppress non-essential stderr output
 
       --eol <EOL>
           What a line end of stdin becomes on TX
@@ -209,6 +216,13 @@ Options:
       --for <DURATION>
           End after this long
 
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
 
@@ -270,6 +284,13 @@ Options:
           - never:  Never emit colour escape sequences
 
           [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
 
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
