@@ -21,11 +21,26 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Book Advanced pages on USB PD: Portwright as a power source with a negotiation figure, trip limits and higher voltages (PKG-1).
 - Book Advanced pages on Python in full and the Rust library, with tested trip-finder examples in both (PKG-1).
 - Measuring current plays `pw power watch` as a terminal recording, written by a test on the mock scene (PKG-16).
+- **Breaking:** `portwright_api` 0.10.0, wire line w3.0: root `pd_log` stream of both ports; old hosts refuse this firmware (FW-58).
+- PD log records name their port, debug SOPs and received Cable Resets (FW-58).
 
 ### Changed
 
 - CLI: `pw uart open --format json` is refused with exit code 1 (a console has no end); `text` and `jsonl` work (CLI-20).
 - The book kit comes from a git commit with terminal recordings; its first build compiles the kit's Rust part (PKG-16).
+- `pw pd log` reads the root `pd_log`; records are labelled `portwright.plug` or `portwright.host` (FW-58, CLI-55).
+- Firmware PD source runs on its own UCPD driver; SOP' and SOP'' messages are logged, never answered (FW-58).
+- `plug.pd.source` is refused while the receptacle VBUS cannot carry the offer (FW-58).
+- Firmware release FLASH +3.85 KiB, dev +3.66 KiB for the two-port PD runtime and log (FW-58).
+- Tested on B153A without a PD partner: boot, plug VBUS on/off/cycle/pulse, meter, source unattached, empty log (FW-58).
+
+### Fixed
+
+- `pw power cycle --after` and `pw power pulse` work on firmware of wire line 3, not only w2.2 (FW-32).
+
+### Removed
+
+- **Breaking:** `plug.pd.messages`: the PD log moved to the root `pd_log` stream (FW-58).
 
 ## [0.29.0] - 2026-12-09
 

@@ -396,7 +396,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **FW-32 Precisely timed power events**: `plug.vbus_cycle` takes `after` (0 to 60 s from the call) and
   `plug.vbus_pulse` cuts plug VBUS for 10 µs to 1 s; both edges come from TIM2 (1 µs, 32-bit) and its P0 interrupt,
   not the executor, and the pulse answers with the enable-low time and the off edge's lateness as TIM2 counted them
-  (`fw/portwright/src/power.rs`, `portwright_board::power::Timed`, API 0.9.0, wire w2.2). CLI
+  (`fw/portwright/src/power.rs`, `portwright_board::power::Timed`, API 0.9.0, wire w2.2 or a later line). CLI
   `pw power cycle --after`, `pw power pulse`; Python `power.cycle(after=)`, `power.pulse()`; mock; book page
   `docs/advanced/power_cut_tests.md`. Tested 9 Dec 2026 on B153A (nothing on the plug, VBUS from the host), the
   timer side only: pulses of 10 µs to 1 s keep PWR_EN low 12 to 14 µs longer than asked (10 µs gives 27 µs), the off
@@ -580,16 +580,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     UART LZ4 and the meter samples were not measured at either level (no device on the header UART, no meter
     stream command yet). Meter samples measured 9 Dec 2026 on B153A: 1575/s at z, 1587/s at opt 3, same. Loopback 9 Dec 2026 on B153A, default z image: 1 KB 258 round trips/s, 652 / 539 kB/s; 64 B 664/s, 299 / 499 kB/s. At opt 3 (`rev_a`, `header-uart`, `meter-samples`): 289/s, 817 / 559 kB/s and 699/s, 414 / 547 kB/s. z costs 20-28 % host to device, 0-9 % device to host. Open: header UART LZ4 at both levels (needs the IO7/IO8 jumper; opt 3 with `debug-api`, `header-uart`, `uart-replay` is 493,844 B text and fits). FW-53 features are back on.
   Against WireWeaver 512f59e (3 Nov 2026): text+data 314,088 B, −2,796 B against c440491 after SRV-55; see CHANGELOG [Unreleased].
-- 📋 **FW-58 One PD runtime for both UCPDs**: a port-erased PHY so usbpd's engines and the DPMs are compiled once for
-  UCPD1 and UCPD2; the driver splits SOP (to the engine) from SOP' / SOP'' (cable role) and taps every message and
-  event into one two-port log of raw records (decoded on the host, CORE-14); the PD safety rules in `portwright_board`
-  (never request above 20 V, U601 open while both sides may source, offers never above the receptacle's). The API-30
-  source moves onto it.
+- 🚧 **FW-58 One PD runtime for both UCPDs**: a port-erased PHY so usbpd's engines and the DPMs are compiled once for UCPD1 and UCPD2; the driver splits SOP (to the engine) from SOP' / SOP'' (cable role) and taps every message and event into one two-port log of raw records (decoded on the host, CORE-14); the PD safety rules in `portwright_board` (never request above 20 V, U601 open while both sides may source, offers never above the receptacle's). The API-30 source moves onto it. Done: `portwright_api` 0.10.0 (wire line `w3.0`) has the root `pd_log` stream, each `PdRecord` naming its `PdPort`, the debug SOPs and a received Cable Reset; `plug.pd.messages` is gone. `portwright_board::pd` has the two-port record, the SOP route (`route`) and the rules in `pd::safety` (`check_request`, `u601_may_close`, `check_offer`), host-tested. `pw pd log` labels records `portwright.plug` / `portwright.host`, since `pd_log` has no port field. Firmware: `src/pd/phy.rs` is the UCPD driver of both ports (`PdPort`, the port a value), with its own handler on the shared `USB_UCPD1_2` vector, which it never disables; it receives every SOP* and tells a Cable Reset from a Hard Reset. The API-30 source runs on it: SOP to usbpd, SOP' / SOP'' logged only (no GoodCRC, counter `pd_rx_cable`). `plug.pd.source` is refused while the receptacle cannot carry the offer, and VBUS stays off when it sags (`pd_offer_unsafe`). Release FLASH 379.57 to 383.42 KiB, dev 481.59 to 485.25 KiB of 504. Tested 9 Dec 2026 on B153A (m1-omarchy, release build of c8b6e82 flashed by `pw fw update`, nothing on the plug, then back to 0.29.0): boots with API 0.10.0, `power on` / `off` / `cycle` / `cycle --after` / `pulse` and the meter as before, both UCPDs off at rest; `pd source on --current 0.5` stays `unattached` with plug VBUS off, UCPD2 CR 0x480 (default-USB Rp on CC1, CC2 PHY off), `pd log` streams with no records, `pd source off` turns UCPD2 off again. The PD partner part is 🧪: no sink was attached. Open: the ZY12PDN re-test (owner, later); `u601_may_close` wired once a port can be a sink (API-23).
 - ✅ **FW-59 usbpd fork of our own**: private romixlab/usbpd through `[patch.crates-io]` like embassy, pinned by
   git rev (`fw/portwright/Cargo.toml`), with no regard for upstream (Roman, 3 Nov 2026): its API changes freely, and if
   it drifts too far it becomes our own crate. The fork has the SOP type in the driver trait and a MessageID per SOP,
   VDMs to the DPM in both engines, VDM decoding without `panic!`, a detach error, chunked transmit, an observer of
-  every frame and reset, and per-timer overrides. `src/pd.rs` logs through the observer (`LogTap`) and sets the
+  every frame and reset, and per-timer overrides. `src/pd/mod.rs` logs through the observer (`LogTap`) and sets the
   Sender Response knob with `Timer::timeout_ms`.
 
 ## API (`API`)
@@ -866,9 +862,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `plug.pd.source` = `Off` / `Source { max_current, sender_response }` offers one fixed PDO, 5 V at
   `max_current` (100 mA to 3 A, rounded down to 10 mA), with the Rp that never offers more (default USB below 1.5 A,
   1.5 A, 3 A); `plug.pd.state` (`Off`, `Unattached`, `Attached`, `Contract` with the request, `NoPd`, `Failed`);
-  `plug.pd.messages`, a counted stream of raw records (every message both ways with GoodCRC, the transmit outcome,
+  `plug.pd.messages` (the root `pd_log` since 0.10.0, FW-58), a counted stream of raw records (every message both ways with GoodCRC, the transmit outcome,
   attach, detach, VBUS, hard resets, device time in µs), from a 48-record ring that counts what it drops. usbpd
-  3.0.0's source policy engine through embassy's UCPD driver (`fw/portwright/src/pd.rs`), the decisions host-tested in
+  3.0.0's source policy engine, on embassy's UCPD driver until FW-58 and on `fw/portwright/src/pd/phy.rs` since (`fw/portwright/src/pd/mod.rs`), the decisions host-tested in
   `portwright_board::pd` (offer checks, Rp, guard limits, Request answer, ring). Rp and PD on CC1 only: the plug's one CC
   contact is A5 (PD0), PD2 is its VCONN contact B5 (hw_b153a.md §5), so CC2's PHY stays off and `cc` reads `Cc1`.
   While it runs it holds the plug CC (`InUse` for an SWD session's CC drive and `debug.ucpd_role`) and plug VBUS
@@ -893,7 +889,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   PD. The stock ZY12PDN firmware answers GoodCRC but never sends a Request and hard-resets after 800 ms,
   at 0.5 A and at 3 A, so the plan's stock-sink check did not pass; likely its stored voltage is not 5 V (it is set
   by the ZY's button): to check by hand, then ✅. Not yet: more PDOs, renegotiation, scripted scenarios, PD 3.0
-  collision avoidance (FW-54), CLI-44. Labs `pd-both-sides`, `pd-edge-cases`.
+  collision avoidance (FW-54), CLI-44, the ZY12PDN re-test on the FW-58 driver (owner, later). Labs `pd-both-sides`, `pd-edge-cases`.
 - 💡 **API-31 CAN levels**: `can[]` as `ww_can_bus::Can` (0 = SBU / FDCAN1, 1 = A2B2 / FDCAN2): bitrate, FD data
   rate, frames as a stream with timestamps, send. Lab `can-on-the-plug`.
 - 💡 **API-32 Receptacle as a source**: Rp and a PD source on UCPD1 towards the computer, so a power bank on the plug
@@ -1317,7 +1313,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   value, `power plot` outside a terminal) bails with a plain anyhow error and exits 1 (`failure`). A typed usage error mapped to `ExitCode::BadArgs`
   would fix it; it changes those exit codes, so it needs a CHANGELOG entry. `docs/basic/output_and_exit_codes.md` says so for now.
 - ✅ **CLI-55 `pw pd log` as `pd_log` JSON lines (LOG-1, API-30)**: `pd log [--follow] [-o FILE] [--restart]
-  [--for S]` turns `plug.pd.messages` into `pd_log::Record`s (source `portwright`, direction, SOP, device time µs,
+  [--for S]` turns the root `pd_log` stream (FW-58) into `pd_log::Record`s (source `portwright.plug` or `portwright.host`, direction, SOP, device time µs,
   host UTC at the moment the CLI logs it, outcome, raw bytes) and writes them as JSON lines to `-o FILE` when
   given; attach, detach and VBUS switching aren't PD messages, so they print on screen but don't go to the file.
   Either `--follow` or `--for` is required, so the command always says when it stops. On screen the same decode as

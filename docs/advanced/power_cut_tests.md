@@ -76,8 +76,8 @@ Only one timed cut runs at a time: a second `pw power cycle`, `pw power pulse`, 
 refused. A cut needs VBUS on by its mode: with `pw power off` it is refused. Setting a new mode while a cut waits for
 its `--after` time cancels the cut, and the command answers with the state that the new mode gives.
 
-The `--after` option and `pw power pulse` need firmware that speaks wire revision w2.2 of the Portwright API
-(`portwright_api` 0.9.0). With older firmware, `pw` refuses them before it sends anything, so an older firmware never
+The `--after` option and `pw power pulse` need firmware that speaks wire revision w2.2 of the Portwright API or a
+later wire line (`portwright_api` 0.9.0 or later). With older firmware, `pw` refuses them before it sends anything, so an older firmware never
 runs a cut at the wrong moment.
 
 ## A power-cut test in Python

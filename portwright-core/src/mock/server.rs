@@ -43,8 +43,8 @@ pub struct MockServer {
     pub uart_tx_credit: [ww_stream::sink::SinkCredit; 2],
     /// `uart[1].rx`
     pub uart_rx: ww_stream::tx::Counted,
-    /// `plug.pd.messages`
-    pub pd_messages: ww_stream::tx::Counted,
+    /// The root `pd_log`
+    pub pd_log: ww_stream::tx::Counted,
     /// `uart[0].rx`
     pub plug_rx: ww_stream::tx::Counted,
     /// `uart[0].monitor`
@@ -97,7 +97,7 @@ impl MockServer {
                 ),
             ],
             uart_rx: ww_stream::tx::Counted::new(),
-            pd_messages: ww_stream::tx::Counted::new(),
+            pd_log: ww_stream::tx::Counted::new(),
             plug_rx: ww_stream::tx::Counted::new(),
             plug_monitor: ww_stream::tx::Counted::new(),
             stream_sessions: 0,
@@ -1048,15 +1048,17 @@ impl MockServer {
         Value(self.state.pd_phase().to_api())
     }
 
-    async fn plug_pd_messages(&mut self, _cx: &mut Context<'_, impl EventOut>) -> RpcResult<()> {
+    // ---- pd_log at the root (FW-58): the phone scene's negotiation on the plug ----
+
+    async fn pd_log(&mut self, _cx: &mut Context<'_, impl EventOut>) -> RpcResult<()> {
         self.pd_open();
         RpcResult::Ready(())
     }
 
-    async fn close_plug_pd_messages(&mut self, _cx: &mut Context<'_, impl EventOut>) {}
+    async fn close_pd_log(&mut self, _cx: &mut Context<'_, impl EventOut>) {}
 
-    async fn stream_plug_pd_messages(&mut self) -> &mut ww_stream::tx::Counted {
-        &mut self.pd_messages
+    async fn stream_pd_log(&mut self) -> &mut ww_stream::tx::Counted {
+        &mut self.pd_log
     }
 
     // ---- portwright_api::Header at header ----

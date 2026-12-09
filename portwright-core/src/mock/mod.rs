@@ -803,7 +803,7 @@ impl MockDevice {
                             if let Some(ww_device::LinkEvent::Down(_)) = server.handle(ready, &mut backend).await {
                                 backend.server.observe.reset();
                                 backend.server.uart_rx.detach();
-                                backend.server.pd_messages.detach();
+                                backend.server.pd_log.detach();
                                 backend.server.plug_rx.detach();
                                 backend.server.plug_monitor.detach();
                             }
@@ -814,7 +814,7 @@ impl MockDevice {
                             let uart = backend.server.uart_streams_attached();
                             // a host waiting for PD records only: on to the next one at once, not at the pace of
                             // the host's clock
-                            let pd_next = backend.server.pd_messages.is_attached().then(|| backend.server.state.pd_next_us()).flatten();
+                            let pd_next = backend.server.pd_log.is_attached().then(|| backend.server.state.pd_next_us()).flatten();
                             if server.is_up() && (observed || uart || pd_next.is_some()) {
                                 let step_us = match (observed || uart, pd_next, backend.server.state.scene.as_ref()) {
                                     // a record already due goes out without the clock moving, so a host's
