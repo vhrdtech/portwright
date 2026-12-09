@@ -764,7 +764,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   error mapping are `portwright_board::i2c` (unit-tested), the mock behaves the same. `i2c[0]`: I2C1 on PB8 / PB9
   (PB6 / PB7 swapped), through the SBU owner (`Holder::SbuI2c`, `sbu.function` = I2c), shifter on, pull-ups are
   `sbu.pullups`. `i2c[1]`: I2C3 on PB3 SCL / PB4 SDA, taken from `uart[1]` on configure and given back on `Disabled` /
-  `header.release_io` (API-70 header-pin-owner). API 0.10.1 (wire w3.1). Embassy limits: a NACK does not say the
+  `header.release_io` (API-70 header-pin-owner). API 0.10.0 (wire w3.0). Embassy limits: a NACK does not say the
   byte (`Nack{op, at: None}`), neighbouring writes or reads are refused (`Unsupported`), no zero-length write (scan
   reads one byte). Check on B153A: scan and a register read on the header and the SBU (a sensor on each), NACK on a
   wrong address, a timeout with SCL held low, `uart[1]` works again after `i2c[1]` is disabled, `sbu release` ends `i2c[0]`.

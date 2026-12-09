@@ -2165,7 +2165,7 @@ dependencies = [
 
 [[package]]
 name = "portwright_api"
-version = "0.10.1"
+version = "0.10.0"
 dependencies = [
  "wire_weaver_evolution",
  "ww_adc",
