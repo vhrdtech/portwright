@@ -1,0 +1,9 @@
+$ pw each '*' -- power frobnicate
+rack-1  exit 2  error: unrecognized subcommand 'frobnicate' (+3 lines)
+rack-2  exit 2  error: unrecognized subcommand 'frobnicate' (+3 lines)
+sensor  exit 2  error: unrecognized subcommand 'frobnicate' (+3 lines)
+portwright: 3 of 3 failed
+[exit 1]
+$ pw each 'spare-*' -- power status
+portwright: error: no matching device: "spare-*" matches no label (labels: rack-1, rack-2, sensor)
+[exit 3]

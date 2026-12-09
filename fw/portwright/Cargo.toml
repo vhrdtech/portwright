@@ -100,13 +100,13 @@ ignored = ["ww_date_time"]
 # The five FW-53 features are on by default again since the release build is at opt-level z (FW-57): all of them fit
 # with room to spare. Each is still a build choice (`--no-default-features --features rev_a,debug-button` drops
 # them, `just fw-size` shows the room).
-default = ["rev_a", "debug-button", "debug-api", "swd-host", "header-uart", "api-docs", "meter-samples"]
+default = ["rev_a", "debug-button", "swd-host", "header-uart", "meter-samples"]
 # B153A, the boards built so far: the workarounds for its known bugs (hw/b153_portwright/doc/hw_b153a.md §0,
 # change/change_b153b.md), FW-47. A release firmware for rev B is built without it; the first boards keep it for
 # testing and jigs. Without it the firmware follows rev B's schematic where it is known, `TODO(ID)` where not.
 rev_a = []
 # the `debug` level of the API (bring-up and production test, API-18); without it the level answers Unimplemented,
-# the API stays the same (decision D2). 12.4 KiB of flash.
+# the API stays the same (decision D2). Off by default since FW-78: 4.7 KiB of flash (measured on 0.29.0 release).
 debug-api = []
 # SWD-host on the plug SBU lines and its CMSIS-DAP v2 USB interface (FW-15, FW-17, FW-20, FW-21). Without it there
 # is no CMSIS-DAP interface; `swd.mode` and `sbu.release` still answer, the SBU pins keep their safe boot state.
@@ -116,8 +116,12 @@ swd-host = []
 # only and IO7 / IO8 stay in their reset state. 10.8 KiB of flash, 31 KiB of RAM.
 header-uart = []
 # The API's doc comments in `ww introspect` (WireWeaver introspection `with_docs`); without them the tree and types
-# are there, the texts not. 13.4 KiB.
+# are there, the texts not. Off by default since FW-78: 54.8 KiB of flash (measured on 0.29.0 release).
 api-docs = []
+# The generic `adc` group (`ww_adc::Adc`, API-12): channels by index with SIExpr units. Without it the group is
+# omitted from the server (answers Unimplemented, hosts see it missing); the meter's sampling and its fixed units are
+# untouched. Off by default since FW-78: 18.9 KiB (release, measured 9 Dec 2026): its unit serialization pulls the SIExpr decoder and the channel table.
+adc-api = []
 # `meter.reading` observed in `Samples` mode: every ADC sequence as a row, batched (API-39). Without it hosts observe
 # the readings as before API-39, one value per change.
 meter-samples = []

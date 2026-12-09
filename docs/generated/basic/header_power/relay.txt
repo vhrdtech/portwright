@@ -1,0 +1,6 @@
+$ pw header relay on
+relay: closed
+$ pw header relay off
+relay: open
+$ pw header relay status
+relay: open

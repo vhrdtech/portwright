@@ -9,6 +9,8 @@ Usage: portwright uart [OPTIONS] <COMMAND>
 Commands:
   open       A terminal on a UART: stdin goes out on TX, what arrives on RX goes
              to stdout
+  expect     Wait until a received line matches a pattern: exit 0 on a match, 1
+             on a `--fail-on` line, 5 on timeout
   pty        A pseudo-terminal bridged to a UART, for tools that want a tty
              (picocom, pyserial, minicom)
   monitor    Listen on both plug SBU lines without driving either, each text
@@ -158,6 +160,116 @@ Options:
           - crlf: `\r\n`
 
           [default: lf]
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+### `portwright uart expect`
+
+```help
+Wait until a received line matches a pattern: exit 0 on a match, 1 on a
+`--fail-on` line, 5 on timeout
+
+Reads the UART without sending anything, so it must run before the device boots
+(a line received while no `pw` listens is lost, as on any UART): start it first,
+or let `--power-cycle` cut the power once it listens. The matched line is
+printed (with `--format json` or `jsonl` a record that also says how long the
+wait took). The line still being received is tested too, so a prompt without a
+line end matches. Control characters in a line are written as `\xNN` before
+matching.
+
+Examples: `pw uart expect 'app: idle'`, `pw uart expect --regex 'channel \d+'
+--timeout 5s`, `pw uart expect 'ready' --fail-on panic --log boot.log`, `pw uart
+expect 'app: idle' --power-cycle 200ms`.
+
+Usage: portwright uart expect [OPTIONS] <PATTERN>
+
+Arguments:
+  <PATTERN>
+          Text a received line must contain (a regular expression with
+          `--regex`)
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index, USB path or label)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+      --regex
+          Read PATTERN and `--fail-on` as regular expressions (Rust `regex`
+          syntax) instead of plain text
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --fail-on <PATTERN>
+          Fail (exit 1) when a line contains this first; repeatable
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+      --timeout <DURATION>
+          Give up after this long without a match (exit 5)
+
+          [default: 30s]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
+      --log <FILE>
+          Write everything received to this file as it came
+
+      --port <PORT>
+          Which UART
+
+          Possible values:
+          - header: Header J101: IO7 (pin 1) TX, IO8 (pin 2) RX
+          - plug:   The plug SBU lines (SBU1 / SBU2, TX and RX follow the cable
+            orientation)
+
+          [default: plug]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+      --baud <BAUD>
+          Baud rate; the plug UART takes `settings.uart_plug` when omitted, the
+          header 115200
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+      --framing <FRAMING>
+          Data bits, parity, stop bits, e.g. `8N1` or `7E2`; the plug UART takes
+          `settings.uart_plug` when omitted
+
+      --allow-back-feed
+          Plug: drive SBU while the device has no VBUS from the dongle (it has
+          its own supply)
+
+      --power-cycle [<OFF>]
+          Once the UART listens, cycle VBUS (off for this long, 500 ms without a
+          value), so the boot log is not missed
 
   -h, --help
           Print help (see a summary with '-h')

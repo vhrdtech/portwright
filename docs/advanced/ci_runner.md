@@ -108,6 +108,10 @@ through Portwright's [[plug]], so the bench needs no second cable for it.
 Start the check from off, as `hil.sh` does, after flashing. The board then starts the new firmware the same way it
 starts in the field.
 
+## Checking that the board boots
+
+Before the current checks, a job can make sure that the new firmware starts at all. The command `pw uart expect 'app: idle' --fail-on panic --power-cycle --timeout 10s --log boot.log` restarts the board, waits for its console to report that it is idle, and fails the job (exit code 1 or 5) when the board panics or stays silent. Upload `boot.log` as an artifact to see why a job failed. The [serial console](../basic/serial_console.md#waiting-for-a-line-from-the-device) page describes the options.
+
 ## Keeping jobs off each other's dongle
 
 Two jobs that drive one dongle at the same time spoil each other's measurements: one cuts VBUS while the other reads the meter. The action takes the lock for you. The runner PC prevents this with a lock per dongle, kept as a file named after the dongle's serial number in the system's temporary folder. Every user of the PC shares the folder, so a job of one user finds the lock of another. Set `PORTWRIGHT_LOCK_DIR` to keep the lock files elsewhere.

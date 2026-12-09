@@ -184,6 +184,8 @@ impl Bench {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use portwright_cli::exit::ExitCode;
 
     use super::*;
@@ -191,8 +193,11 @@ mod tests {
     #[test]
     fn reply_round_trips() {
         let run = Run {
+            line: "pw power on".to_owned(),
+            start: Duration::ZERO,
             stdout: "plug vbus: on\n".to_owned(),
             stderr: "portwright: warning: x\n".to_owned(),
+            pieces: Vec::new(),
             code: ExitCode::NoDevice,
         };
         let reply = parse_reply(&encode_reply(&run)).unwrap();

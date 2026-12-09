@@ -193,6 +193,7 @@ debug/
 # Written by `vz prep` (just build-docs), not in git
 /docs/stylesheets/vz-*.css
 /docs/javascripts/vz-*.js
+/docs/javascripts/vz-*.LICENSE.txt
 /overrides/partials/vz-stamp.html
 /overrides/partials/header.html
 /overrides/partials/nav.html

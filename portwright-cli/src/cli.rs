@@ -180,6 +180,10 @@ pub enum Command {
     #[command(subcommand)]
     Device(crate::commands::device::Device),
 
+    /// Run one command on every dongle whose label matches, in parallel: `each 'bench-*' -- led blink`
+    #[command(display_order = 5)]
+    Each(crate::commands::each::Each),
+
     /// USB data to the device under test (plug data switch)
     #[command(subcommand)]
     Usb(crate::commands::usb::Usb),

@@ -47,7 +47,7 @@ pub mod scene;
 mod server;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use portwright_api::*;
 use tokio::sync::{mpsc, oneshot};
@@ -83,8 +83,9 @@ type ObserveScratch = ww_stream::batch::Scratch<
     },
 >;
 
-/// USB path of a dongle on a bench with one dongle, as `pw device list` shows it.
-pub const BENCH_USB_PATH: &str = "3-2";
+/// USB path of a dongle on a bench with one dongle, as `pw device list` shows it: the microcontroller sits on port 1
+/// of the dongle's own hub, so the path always ends in `.1`.
+pub const BENCH_USB_PATH: &str = "3-2.1";
 
 /// Settings of `device.settings`, kept in RAM by the mock.
 #[derive(Clone, Debug)]
@@ -735,6 +736,7 @@ pub(crate) async fn wait_listed(
     let (done, result) = oneshot::channel();
     let job: Job = Box::new(move |server| {
         let listed = server.state.scene_wait_listed(device, timeout_us);
+        server.scene_shown();
         server.mark_all_changed();
         _ = done.send(listed.map(std::time::Duration::from_micros));
     });
@@ -749,6 +751,8 @@ pub struct MockDevice {
     /// Keeps the host's asks open while the mock lives; [RUNNING] holds them weak.
     _asks: mpsc::UnboundedSender<pace::Ask>,
     drop_requests: Arc<AtomicBool>,
+    /// The scene clock when the mock last sent a reading or a log line, in µs.
+    sent_us: Arc<AtomicU64>,
 }
 
 impl MockDevice {
@@ -799,11 +803,15 @@ impl MockDevice {
         let drop_requests = Arc::new(AtomicBool::new(false));
         // registered before the thread runs, so a connect right after start finds it
         let (tx, rx) = in_process::device(path, MAX_MESSAGE_LEN);
+        let server = MockServer::new(state);
+        let sent_us = server.sent_us.clone();
         let mut backend = Backend {
-            server: MockServer::new(state),
+            server,
             drop_requests: drop_requests.clone(),
             sent: sent.clone(),
+            sent_us: sent_us.clone(),
         };
+        let sent_us_mock = sent_us.clone();
         std::thread::spawn(move || {
             let Ok(rt) = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -837,7 +845,7 @@ impl MockDevice {
                             if let Some(ww_device::LinkEvent::Down(_)) = server.handle(ready, &mut backend).await {
                                 backend.server.observe.reset();
                                 backend.server.uart_rx.detach();
-                                backend.server.pd_messages.detach();
+                                backend.server.pd_log.detach();
                                 backend.server.plug_rx.detach();
                                 backend.server.plug_monitor.detach();
                             }
@@ -847,7 +855,7 @@ impl MockDevice {
                                 pace::Asked::Raced
                             } else if server.is_up() {
                                 let mut sink = server.sink();
-                                let mut out = pace::Counting { inner: &mut sink, count: &sent, sent: false };
+                                let mut out = pace::Counting { inner: &mut sink, count: &sent, sent: false, sent_us: &sent_us_mock, scene_us: None };
                                 backend.server.ask(&mut out, &mut observe_buf, &mut observe_scratch).await
                             } else {
                                 pace::Asked::Nothing
@@ -863,6 +871,7 @@ impl MockDevice {
             jobs,
             _asks: asks,
             drop_requests,
+            sent_us,
         }
     }
 
@@ -914,6 +923,14 @@ impl MockDevice {
         self.with(|s| s.scene.as_ref().map(|sc| sc.now_us)).await
     }
 
+    /// The scene clock when the mock last sent a reading, a log line, or the answer to a call that moved the clock,
+    /// in µs; 0 before the first. The mock stores
+    /// it before the message leaves, so a host that prints what it got reads a time no earlier than that message's,
+    /// and later only once the next message is out: a test stamps output with it as the host prints.
+    pub fn scene_sent_us(&self) -> u64 {
+        self.sent_us.load(Ordering::Acquire)
+    }
+
     /// Opens the mock as a [Dongle].
     pub async fn open(&self) -> Result<Dongle> {
         Dongle::open_entry(self.entry()).await
@@ -944,6 +961,8 @@ struct Backend {
     drop_requests: Arc<AtomicBool>,
     /// Events sent, for the host's asks.
     sent: pace::SentCount,
+    /// [MockServer::sent_us]
+    sent_us: Arc<AtomicU64>,
 }
 
 impl WireWeaverAsyncApiBackend for Backend {
@@ -963,6 +982,8 @@ impl WireWeaverAsyncApiBackend for Backend {
             inner: out,
             count: &self.sent,
             sent: false,
+            sent_us: &self.sent_us,
+            scene_us: self.server.state.scene.as_ref().map(|scene| scene.now_us),
         };
         self.server
             .process_request_bytes(data, scratch, &mut out, medium)

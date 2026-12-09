@@ -76,6 +76,9 @@ Options:
 
           [env: PORTWRIGHT_DEVICE=]
 
+      --tree
+          Show the dongles by USB bus, hub and port instead of a table
+
   -f, --format <FORMAT>
           Output format
 

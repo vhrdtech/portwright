@@ -76,8 +76,8 @@ Only one timed cut runs at a time: a second `pw power cycle`, `pw power pulse`, 
 refused. A cut needs VBUS on by its mode: with `pw power off` it is refused. Setting a new mode while a cut waits for
 its `--after` time cancels the cut, and the command answers with the state that the new mode gives.
 
-The `--after` option and `pw power pulse` need firmware that speaks wire revision w2.2 of the Portwright API
-(`portwright_api` 0.9.0). With older firmware, `pw` refuses them before it sends anything, so an older firmware never
+The `--after` option and `pw power pulse` need firmware that speaks wire revision w2.2 of the Portwright API or a
+later wire line (`portwright_api` 0.9.0 or later). With older firmware, `pw` refuses them before it sends anything, so an older firmware never
 runs a cut at the wrong moment.
 
 ## A power-cut test in Python
@@ -132,6 +132,14 @@ signature, though: firmware that hangs at the same current as its idle loop pass
 
 If the board prints a message when it starts, record its [serial console](../basic/serial_console.md) during the run
 as well. Then compare the number of start messages with the number of rounds.
+
+## Judging the recovery by the console
+
+After a cut, the device has recovered when its console says so. `pw uart expect` waits for that line and takes the verdict from its exit code: 0 for the line, 1 for a line named with `--fail-on` (such as `panic`), and 5 when the line does not come in time. Add `--power-cycle` and the command cuts the power itself after it has started listening, so the first lines of the boot log are not lost. The [serial console](../basic/serial_console.md#waiting-for-a-line-from-the-device) page shows the output.
+
+```bash
+pw uart expect 'app: idle' --fail-on panic --power-cycle 200ms --timeout 5s --log "run-$i.log"
+```
 
 ## Hotplug tests
 

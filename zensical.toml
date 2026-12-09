@@ -98,6 +98,7 @@ nav = [
                 "reference/cli.md",
                 "reference/cli/info.md",
                 "reference/cli/device.md",
+                "reference/cli/each.md",
                 "reference/cli/usb.md",
                 "reference/cli/power.md",
                 "reference/cli/pd.md",
@@ -134,10 +135,11 @@ nav = [
 
 # vhrd.css: the VHRD look, the red accent and the level badges; vz-refs.css and vz-refs.js: the cards of glossary
 # terms and code links; vz-code.css: the code colours; vz-figures.css: the classes figures are drawn with;
-# vz-review.css and vz-review.js: the read badge and review marks. The vz files and the footer's age script are
+# vz-review.css and vz-review.js: the read badge and review marks; vz-casts.css and vz-casts.js: the terminal
+# recordings, whose player the script loads on the first one that plays. The vz files and the footer's age script are
 # written by `vz prep` (`just build-docs`) and are not in git.
-extra_css = ["stylesheets/vhrd.css", "stylesheets/vz-refs.css", "stylesheets/vz-code.css", "stylesheets/vz-figures.css", "stylesheets/vz-review.css", "stylesheets/vz-search-clear.css"]
-extra_javascript = ["javascripts/vz-refs.js", "javascripts/vz-stamp-age.js", "javascripts/vz-review.js", "javascripts/vz-search-clear.js"]
+extra_css = ["stylesheets/vhrd.css", "stylesheets/vz-refs.css", "stylesheets/vz-code.css", "stylesheets/vz-figures.css", "stylesheets/vz-review.css", "stylesheets/vz-search-clear.css", "stylesheets/vz-casts.css"]
+extra_javascript = ["javascripts/vz-refs.js", "javascripts/vz-stamp-age.js", "javascripts/vz-review.js", "javascripts/vz-search-clear.js", "javascripts/vz-casts.js"]
 
 [project.theme]
 # overrides/main.html: the reading level badge above a page's title, from its `level:` front matter;
@@ -272,4 +274,6 @@ pymdownx.tilde = {}
 "vhrd_zensical.review" = {}
 # [`Name`], [`file.rs`], [`file.rs:section`]: an item or file of these crates, its code on hover, its lines on GitHub
 # on click; a name that matches nothing fails the build
+# `/// cast`: a terminal recording from docs/generated/, its transcript shown where it cannot play
+"vhrd_zensical.casts" = {}
 "vhrd_zensical.code_refs" = { crates = ["portwright_core", "portwright_api", "portwright_cli"] }

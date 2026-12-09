@@ -1,0 +1,36 @@
+<svg class="vz-svg" viewBox="0 0 680 230" width="680" height="230" role="img" aria-label="Header J701 has twelve pins. Pins 9 and 10, ground and VBUS_SW, power a small fan. Pins 11 and 12, the relay contact, are wired across the reset button of another board." xmlns="http://www.w3.org/2000/svg">
+  <title>Wiring the header's power and relay</title>
+  <desc>The header J701 is a row of twelve pins. Pin 10 is VBUS_SW and pin 9 is ground; a small fan connects between them. Pins 11 and 12 are the two contacts of the relay; they connect across the reset button of another development board, so closing the relay works like pressing the button.</desc>
+  <!-- the header -->
+  <rect x="40.5" y="30" width="400" height="44" rx="4" class="faint"/>
+  <text x="30.5" y="57" text-anchor="end" class="soft small">J701</text>
+  <g class="small" text-anchor="middle">
+    <circle cx="66" cy="52" r="7" class="hollow"/><text x="66" y="92">1</text>
+    <circle cx="99" cy="52" r="7" class="hollow"/><text x="99" y="92">2</text>
+    <circle cx="132" cy="52" r="7" class="hollow"/><text x="132" y="92">3</text>
+    <circle cx="165" cy="52" r="7" class="hollow"/><text x="165" y="92">4</text>
+    <circle cx="198" cy="52" r="7" class="hollow"/><text x="198" y="92">5</text>
+    <circle cx="231" cy="52" r="7" class="hollow"/><text x="231" y="92">6</text>
+    <circle cx="264" cy="52" r="7" class="hollow"/><text x="264" y="92">7</text>
+    <circle cx="297" cy="52" r="7" class="hollow"/><text x="297" y="92">8</text>
+    <circle cx="330" cy="52" r="7" class="ink"/><text x="330" y="92">9</text>
+    <circle cx="363" cy="52" r="7" class="ink"/><text x="363" y="92">10</text>
+    <circle cx="396" cy="52" r="7" class="ink"/><text x="396" y="92">11</text>
+    <circle cx="429" cy="52" r="7" class="ink"/><text x="429" y="92">12</text>
+  </g>
+  <text x="363.5" y="20" text-anchor="middle" class="soft small">VBUS_SW</text>
+  <text x="412.5" y="20" text-anchor="middle" class="soft small">relay</text>
+  <!-- the fan on pins 9 and 10 -->
+  <path d="M330 99 V125 H150 V150" class="line"/>
+  <text x="322" y="118" text-anchor="end" class="soft small">GND</text>
+  <path d="M363 99 V150" class="line"/>
+  <rect x="110.5" y="150" width="270" height="50" rx="4" class="tint-amber"/>
+  <text x="245.5" y="172" text-anchor="middle" class="strong">small fan</text>
+  <text x="245.5" y="189" text-anchor="middle" class="soft small">− on pin 9, + on pin 10</text>
+  <!-- the relay across a reset button -->
+  <path d="M396 99 V130 H520 V140" class="line"/>
+  <path d="M429 99 V118 H600 V140" class="line"/>
+  <rect x="460.5" y="140" width="200" height="60" rx="4" class="tint-green"/>
+  <text x="560.5" y="162" text-anchor="middle" class="strong">other board</text>
+  <text x="560.5" y="181" text-anchor="middle" class="soft small">across its reset button</text>
+</svg>

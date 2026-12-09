@@ -381,6 +381,17 @@ async fn header() {
             max_voltage: mv(5_500)
         }
     );
+    // VBUS_SW bypasses the shunt: `Auto` is refused as the firmware refuses it, and changes nothing
+    let e = header
+        .set_vbus_sw_mode(VbusMode::Auto {
+            max_voltage: mv(5_500),
+            max_current: Ampere::new(Prefix::Milli, 1_000),
+            max_power: Watt::new(Prefix::Milli, 5_500),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::InvalidArgument);
+    assert_eq!(header.vbus_sw().await.unwrap(), VbusState::On);
     header.set_relay(true).await.unwrap();
     assert!(header.relay().await.unwrap());
 }
@@ -889,6 +900,56 @@ async fn scene_phone_charges() {
     assert_eq!(meter.reading().await.unwrap().current.to_f64(), 0.0);
 }
 
+/// `console::expect` waits for a boot log line, fails on another and times out on a missing one (CLI-35).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn expect_waits_for_boot_log_lines() {
+    use portwright_core::console::expect::{ExpectOptions, ExpectOutcome, Pattern, expect};
+    use portwright_core::mock::scene::Scene;
+    let options = |pattern: &str, fail_on: &[&str], timeout_ms: u64| ExpectOptions {
+        pattern: Pattern::text(pattern),
+        fail_on: fail_on.iter().map(|p| Pattern::text(*p)).collect(),
+        timeout: std::time::Duration::from_millis(timeout_ms),
+    };
+    let on = VbusMode::ForceOn {
+        max_voltage: mv(5_500),
+    };
+    let mock = MockDevice::start_scene("core/expect_boot", Scene::BootingBoard);
+    let dongle = mock.open().await.unwrap();
+    // each wait gets its own boot: a parked port, then power
+    for (wanted, expected) in [
+        (
+            options("radio: ready", &[], 20_000),
+            Some("radio: ready, channel 11"),
+        ),
+        (options("app: idle", &["image ok"], 20_000), None),
+        (options("never printed", &[], 1_500), None),
+    ] {
+        dongle
+            .plug()
+            .set_vbus_mode(VbusMode::ForceOff)
+            .await
+            .unwrap();
+        let (_, mut port) = dongle.uart(Side::Plug).open(plug_line(true)).await.unwrap();
+        dongle.plug().set_vbus_mode(on.clone()).await.unwrap();
+        let mut log = Vec::new();
+        let summary = expect(&mut port, &wanted, &mut log, std::future::pending())
+            .await
+            .unwrap();
+        match (&summary.outcome, expected) {
+            (ExpectOutcome::Matched { line }, Some(want)) => assert_eq!(line, want),
+            (ExpectOutcome::FailedOn { index: 0, line }, None) => {
+                assert_eq!(line, "boot: image ok, jumping to app");
+            }
+            (ExpectOutcome::Timeout, None) => {
+                // the whole boot log was received before giving up
+                assert!(String::from_utf8(log).unwrap().contains("app: idle"));
+            }
+            other => panic!("unexpected outcome {other:?}"),
+        }
+        assert!(summary.received > 0);
+    }
+}
+
 /// The booting board prints its boot log on the header UART once VBUS goes on.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn scene_board_boots_and_prints() {
@@ -1347,6 +1408,7 @@ async fn pty_round_trip_through_the_header_loopback() {
     drop(port);
     dongle.close().await.unwrap();
 }
+
 /// Two measurements in a row on the phone (CORE-20): a host that pauses before it ends each one sees the same scene
 /// as a host that does not, because the scene clock moves only as the host takes readings.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1375,4 +1437,23 @@ async fn scene_clock_ignores_the_hosts_pauses() {
     let quick = twice("core/pause_none", Duration::ZERO).await;
     let slow = twice("core/pause_200ms", Duration::from_millis(200)).await;
     assert_eq!(quick, slow);
+}
+
+/// The mock keeps its introspection data compressed, as the firmware does (FW-78, WireWeaver INT-16): a client
+/// still reads the whole tree, names and all.
+#[tokio::test]
+async fn introspection_of_a_compressed_bundle_is_read() {
+    let (_mock, dongle) = start("core/introspect_lz4").await;
+    let bundle = dongle
+        .client()
+        .cmd
+        .introspect()
+        .download()
+        .await
+        .expect("download the introspection data")
+        .expect("the mock has introspection on");
+    let text = format!("{bundle:?}");
+    for name in ["vbus_cycle", "reset_totals", "vbus_pulse"] {
+        assert!(text.contains(name), "{name} is not in the tree");
+    }
 }

@@ -10,7 +10,8 @@ use std::collections::VecDeque;
 
 use portwright_api::{PdSource, VbusMode, VbusState};
 use portwright_board::pd::{
-    CC_DEBOUNCE_MS, Kind, Offer, OfferError, Phase, Record, Rp, SRC_RECOVER_MS, TxOutcome,
+    CC_DEBOUNCE_MS, Kind, Offer, OfferError, Phase, Port, Record, Rp, SRC_RECOVER_MS, Sop,
+    TxOutcome,
 };
 use wire_weaver::CommonError;
 use wire_weaver::prelude::*;
@@ -132,13 +133,17 @@ impl Negotiation {
         let tx = |time_us, bytes: &[u8]| {
             Record::message(
                 time_us,
+                Port::Plug,
                 Kind::Tx {
+                    sop: Sop::Sop,
                     outcome: TxOutcome::Sent,
                 },
                 bytes,
             )
         };
-        let rx = |time_us, bytes: &[u8]| Record::message(time_us, Kind::Rx, bytes);
+        let rx = |time_us, bytes: &[u8]| {
+            Record::message(time_us, Port::Plug, Kind::Rx { sop: Sop::Sop }, bytes)
+        };
         let mut caps_bytes = header(SOURCE_CAPABILITIES, true, 0, 1)
             .to_le_bytes()
             .to_vec();
@@ -146,8 +151,8 @@ impl Negotiation {
         let mut request_bytes = header(REQUEST, false, 0, 1).to_le_bytes().to_vec();
         request_bytes.extend(self.request_object().to_le_bytes());
         vec![
-            Record::event(attach, Kind::Attached { cc2: false }),
-            Record::event(attach + VBUS_ON_US, Kind::Vbus { on: true }),
+            Record::event(attach, Port::Plug, Kind::Attached { cc2: false }),
+            Record::event(attach + VBUS_ON_US, Port::Plug, Kind::Vbus { on: true }),
             tx(caps, &caps_bytes),
             rx(
                 caps + GOOD_CRC_US,
@@ -223,7 +228,7 @@ impl MockState {
             pd.log.retain(|r| r.time_us <= now_us);
             if vbus_was_on {
                 pd.log
-                    .push_back(Record::event(now_us, Kind::Vbus { on: false }));
+                    .push_back(Record::event(now_us, Port::Plug, Kind::Vbus { on: false }));
             }
             pd.negotiation = None;
             if let (Some(offer), Scene::Phone) = (offer, scene.scene) {
@@ -308,21 +313,19 @@ impl MockState {
 }
 
 impl MockServer {
-    /// Sends the PD records due by the scene clock on `plug.pd.messages`; records due while no host holds the
+    /// Sends the PD records due by the scene clock on the root `pd_log`; records due while no host holds the
     /// stream are lost, as in the firmware's `pd_pump`.
     pub(crate) async fn send_due_pd(&mut self, out: &mut impl EventOut) {
         for record in self.state.pd_take_due() {
             let item = record.to_api();
             let t: Second = item.time;
             _ = super::server::api_impl::stream_data_ser()
-                .plug()
-                .pd()
-                .messages_send(&mut self.pd_messages, &item, 1, Some(t), out)
+                .pd_log_send(&mut self.pd_log, &item, 1, Some(t), out)
                 .await;
         }
     }
 
-    /// `plug.pd.messages` opens: what was due before is gone, the host sees what comes from now on.
+    /// `pd_log` opens: what was due before is gone, the host sees what comes from now on.
     pub(crate) fn pd_open(&mut self) {
         drop(self.state.pd_take_due());
     }
@@ -365,11 +368,11 @@ mod tests {
         let mut decoder = pd_log::Decoder::new();
         let types: Vec<String> = records
             .iter()
-            .filter(|r| matches!(r.kind, Kind::Rx | Kind::Tx { .. }))
+            .filter(|r| matches!(r.kind, Kind::Rx { .. } | Kind::Tx { .. }))
             .map(|r| {
                 let record = pd_log::Record {
                     source: pd_log::Source::new("mock"),
-                    direction: if r.kind == Kind::Rx {
+                    direction: if matches!(r.kind, Kind::Rx { .. }) {
                         pd_log::Direction::Rx
                     } else {
                         pd_log::Direction::Tx

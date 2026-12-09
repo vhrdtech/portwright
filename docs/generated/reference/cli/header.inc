@@ -63,7 +63,8 @@ Usage: portwright header vbus [OPTIONS] <COMMAND>
 
 Commands:
   status  Switch state and mode
-  on      Turn VBUS_SW on (`ForceOn`, or `Auto` with `--trip`)
+  on      Turn VBUS_SW on, while the computer's VBUS stays under the voltage
+          limit
   off     Turn VBUS_SW off
   help    Print this message or the help of the given subcommand(s)
 
@@ -165,10 +166,11 @@ Options:
 #### `portwright header vbus on`
 
 ```help
-Turn VBUS_SW on (`ForceOn`, or `Auto` with `--trip`)
+Turn VBUS_SW on, while the computer's VBUS stays under the voltage limit
 
 VBUS_SW carries the computer's own VBUS, not a regulated 5 V supply: above 5.5 V
 (a PD charger renegotiated), pass `--allow-voltage` to confirm the higher limit.
+Its current is not measured, so it has no `--trip`.
 
 Usage: portwright header vbus on [OPTIONS]
 
@@ -192,9 +194,6 @@ Options:
 
           [env: PORTWRIGHT_OUTPUT=]
           [default: text]
-
-      --trip <AMPERE>
-          Switch to Auto mode and cut above this current: `2` or `2A`
 
       --color <WHEN>
           When to colourise output

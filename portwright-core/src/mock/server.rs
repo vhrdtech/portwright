@@ -2,6 +2,9 @@
 //! --use-async --server MockServer`. What it models is in [super]; items it doesn't model answer `Unimplemented`, as
 //! a firmware that doesn't have them yet.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use portwright_api::*;
 use wire_weaver::CommonError;
 use wire_weaver::prelude::*;
@@ -40,8 +43,8 @@ pub struct MockServer {
     pub uart_tx_credit: [ww_stream::sink::SinkCredit; 2],
     /// `uart[1].rx`
     pub uart_rx: ww_stream::tx::Counted,
-    /// `plug.pd.messages`
-    pub pd_messages: ww_stream::tx::Counted,
+    /// The root `pd_log`
+    pub pd_log: ww_stream::tx::Counted,
     /// `uart[0].rx`
     pub plug_rx: ww_stream::tx::Counted,
     /// `uart[0].monitor`
@@ -62,9 +65,19 @@ pub struct MockServer {
     dump: Vec<PortRegs>,
     words: Vec<u32>,
     uid: [ww_uid::UniqueId<'static>; 1],
+    /// [super::MockDevice::scene_sent_us]
+    pub(crate) sent_us: Arc<AtomicU64>,
 }
 
 impl MockServer {
+    /// The host gets an answer at the scene clock's time: a call that moved the clock (`plug.usb_cycle`, a wait
+    /// for the device under test) marks it as sent, as a reading or a log line does.
+    pub(crate) fn scene_shown(&self) {
+        if let Some(scene) = &self.state.scene {
+            self.sent_us.store(scene.now_us, Ordering::Release);
+        }
+    }
+
     pub fn new(state: MockState) -> Self {
         let uid: &'static [u8] = Box::leak(state.uid.to_vec().into_boxed_slice());
         MockServer {
@@ -84,11 +97,12 @@ impl MockServer {
                 ),
             ],
             uart_rx: ww_stream::tx::Counted::new(),
-            pd_messages: ww_stream::tx::Counted::new(),
+            pd_log: ww_stream::tx::Counted::new(),
             plug_rx: ww_stream::tx::Counted::new(),
             plug_monitor: ww_stream::tx::Counted::new(),
             stream_sessions: 0,
             clock_us: 0,
+            sent_us: Arc::default(),
             i2c_speed_hz: 0.0,
             i2c_read_buf: vec![],
             i2c_found: vec![],
@@ -945,6 +959,7 @@ impl MockServer {
         }
         self.state.plug_data = portwright_api::DataPath::Connected;
         self.state.scene_data_cycled();
+        self.scene_shown();
         self.mark_changed_plug_data();
         Ready(Ok(self.state.plug_vbus))
     }
@@ -1022,15 +1037,17 @@ impl MockServer {
         Value(self.state.pd_phase().to_api())
     }
 
-    async fn plug_pd_messages(&mut self, _cx: &mut Context<'_, impl EventOut>) -> RpcResult<()> {
+    // ---- pd_log at the root (FW-58): the phone scene's negotiation on the plug ----
+
+    async fn pd_log(&mut self, _cx: &mut Context<'_, impl EventOut>) -> RpcResult<()> {
         self.pd_open();
         RpcResult::Ready(())
     }
 
-    async fn close_plug_pd_messages(&mut self, _cx: &mut Context<'_, impl EventOut>) {}
+    async fn close_pd_log(&mut self, _cx: &mut Context<'_, impl EventOut>) {}
 
-    async fn stream_plug_pd_messages(&mut self) -> &mut ww_stream::tx::Counted {
-        &mut self.pd_messages
+    async fn stream_pd_log(&mut self) -> &mut ww_stream::tx::Counted {
+        &mut self.pd_log
     }
 
     // ---- portwright_api::Header at header ----
@@ -1049,6 +1066,13 @@ impl MockServer {
     ) -> SetResult<wire_weaver::CommonError<'_>> {
         if let Err(e) = check_mode(&value) {
             return SetError(e);
+        }
+        // VBUS_SW bypasses the shunt: the firmware refuses `Auto` there (`ModeError::CurrentNotMeasured`)
+        if matches!(value, portwright_api::VbusMode::Auto { .. }) {
+            return SetError(CommonError::InvalidArgument {
+                arg: ww_si::Index::new(0),
+                reason: MaxLen::new_unchecked("Auto: this switch's current isn't measured"),
+            });
         }
         match self.state.apply(&value) {
             Ok(state) => self.state.header_vbus = state,
@@ -2434,6 +2458,8 @@ pub mod api_impl {
         // as the firmware: no I2C slave mode (ww_i2c STD-35), its group answers Unimplemented; no board reworks list
         omit = ["device.board.REWORKS", "device.board.set_reworks", "i2c.slave"],
         introspect = "with_docs",
+        // as the firmware (FW-78): the bundle is kept as LZ4 blocks, the client decompresses (WireWeaver INT-16)
+        introspect_compression = "lz4",
     );
 }
 

@@ -8,6 +8,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
+- CLI: `pw uart expect PATTERN [--regex] [--fail-on P] [--timeout] [--log FILE] [--power-cycle]`; exit 0, 1 or 5 (CLI-35).
+- Core: `console::expect` waits for a line on a UART; mock tests on the booting board's log (CLI-35).
+- `pw each PATTERN -- COMMAND` runs a command on every dongle whose label matches; `pw device list --tree` shows hub and port (CLI-36).
+- Several dongles page: running one command on a group, with transcripts from a three-dongle mock bench (CLI-36).
 - CLI: `pw uart pty [--link PATH]` bridges a UART to a pseudo-terminal for picocom or pyserial; Unix only (CLI-63).
 - Core: `console::pty` and `console::TextLines`; mock round trip test through the header loopback (CLI-63, CLI-20).
 - CLI: `pw uart open --format jsonl` prints one `{"dir","text"}` record per received line (CLI-20).
@@ -16,11 +20,36 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Mock scenes can put the computer's VBUS above 5 V, so over-voltage trips show (CORE-17).
 - Book Advanced pages on USB PD: Portwright as a power source with a negotiation figure, trip limits and higher voltages (PKG-1).
 - Book Advanced pages on Python in full and the Rust library, with tested trip-finder examples in both (PKG-1).
+- Measuring current plays `pw power watch` as a terminal recording, written by a test on the mock scene (PKG-16).
+- **Breaking:** `portwright_api` 0.10.0, wire line w3.0: root `pd_log` stream of both ports; old hosts refuse this firmware (FW-58).
+- PD log records name their port, debug SOPs and received Cable Resets (FW-58).
 
 ### Changed
 
 - CLI: `pw uart open --format json` is refused with exit code 1 (a console has no end); `text` and `jsonl` work (CLI-20).
+- The book kit comes from a git commit with terminal recordings; its first build compiles the kit's Rust part (PKG-16).
+- `pw pd log` reads the root `pd_log`; records are labelled `portwright.plug` or `portwright.host` (FW-58, CLI-55).
+- Firmware PD source runs on its own UCPD driver; SOP' and SOP'' messages are logged, never answered (FW-58).
+- `plug.pd.source` is refused while the receptacle VBUS cannot carry the offer (FW-58).
+- Firmware release FLASH +3.85 KiB, dev +3.66 KiB for the two-port PD runtime and log (FW-58).
+- Tested on B153A without a PD partner: boot, plug VBUS on/off/cycle/pulse, meter, source unattached, empty log (FW-58).
+- Tested on B153A, default release image: boot, VBUS on/off/cycle/pulse, meter, introspection; `adc` and `debug` name their feature (FW-78).
+- Firmware: `api-docs` and `debug-api` are off by default; `ww introspect` shows no doc texts, `pw debug` needs a build with `debug-api` (FW-78).
+- Firmware: the generic `adc` API is behind the new feature `adc-api`, off by default; the meter is untouched (FW-78).
+- Release firmware FLASH 379.6 to 294.8 KiB, 298.7 KiB with the PD runtime; dev text 493,180 to 404,024 bytes (FW-78).
+- Firmware keeps its introspection data as LZ4 blocks (`introspect_compression = "lz4"`, WireWeaver INT-16); `pw`, `ww` and the mock still read the tree (FW-78).
+- That alone: release text 308,296 to 301,864 bytes (-6.3 KiB), on top of the 78.5 KiB above (FW-78).
+- API 0.10.0 also makes `adc` `#[optional]`: a firmware without it leaves the group out (FW-78).
+- `pw adc` and `pw debug` on a build without them say which feature it needs, exit code 4 as before; Python raises `Unimplemented` with the same text (FW-78).
+
+### Fixed
+
+- `pw power cycle --after` and `pw power pulse` work on firmware of wire line 3, not only w2.2 (FW-32).
 - Mock: the scene clock moves only as the host takes readings, so transcripts are the same on any load (CORE-20).
+
+### Removed
+
+- **Breaking:** `plug.pd.messages`: the PD log moved to the root `pd_log` stream (FW-58).
 
 ## [0.29.0] - 2026-12-09
 
@@ -88,6 +117,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Fixed
 
 - Firmware: no hub probe in the first 3 s after boot, ending recoveries 200-400 ms after a cold boot (FW-18).
+- `pw fw update` no longer prints a Tokio panic at exit: wire_weaver_client's disconnect now joins the clock steering task (CLI-64).
+- Tested on the mock only: core test drops the runtime after an update; not on a board (CLI-64).
 
 ## [0.27.0] - 2026-12-09
 
@@ -134,15 +165,20 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Every page of Basic, Advanced, the Nomicon, the glossary and the labs carries a lucide icon.
 - Reference pages: Python API (generated from the package), exit codes (generated), LED and button, pinout and specifications, installation (PKG-13).
 - Every reference page has an icon (PKG-13).
+- Book, Basic: switching power, measuring current, header power and relay, disconnecting USB data, the USB hub (PKG-1).
 - Book Basic pages on scripting and upkeep: output formats and exit codes, a shell smoke test, Python first steps, firmware update, several dongles (PKG-1).
 - Book transcripts of shell scripts and of several dongles on one bench; a Python example and its test on the mock (PKG-11).
 
 ### Fixed
 
+- The mock bench dongle sits at USB path `3-2.1`, port 1 of its own hub, as a rev B board does (CORE-17).
+- `pw header vbus on` writes its VBUS_SW warning through `pw`'s stderr, so in-process runs show it (CLI-16).
+- The mock refuses `Auto` on the header's VBUS_SW, as the firmware does (CORE-6).
 - `--device`, `device select` and `config generate` help name labels as a selector, as CORE-1 accepts them.
 
 ### Removed
 
+- `pw header vbus on --trip`: the firmware always refused it, VBUS_SW's current is not measured (CLI-16).
 - The "Earlier pages" shelf and its pages `user/`, `about/`, `development/`; their text stays in git history.
 - The book's About page; its license section moved to the first page (PKG-1).
 

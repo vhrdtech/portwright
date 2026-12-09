@@ -1,0 +1,8 @@
+$ pw power totals --reset
+0.00 mAh   0.00 mWh   peak 0.0 mA   since 0s
+$ pw power watch --interval 1s --count 3
++   0.000s  4.961 V   1417.3 mA   7031.4 mW
++   1.000s  4.959 V   1423.6 mA   7059.9 mW
++   2.000s  4.963 V   1396.4 mA   6930.3 mW
+$ pw power totals
+2.35 mAh   11.65 mWh   peak 1438.7 mA   since 6s 1ms

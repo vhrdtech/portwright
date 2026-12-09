@@ -26,7 +26,11 @@ jobs:
       - name: Install just
         run: uv tool install rust-just
 
+      # The kit comes from git, so uv builds its Rust part here; rustup installs the toolchain its
+      # rust-toolchain.toml names.
       - name: Build documentation
+        env:
+          RUSTUP_AUTO_INSTALL: "1"
         run: just build-docs
 
       - name: Upload Pages artifact

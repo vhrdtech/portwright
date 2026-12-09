@@ -69,12 +69,16 @@ impl Pacer {
     }
 }
 
-/// Passes events on and counts them; replies pass uncounted.
+/// Passes events on and counts them, storing the scene clock in [super::MockDevice::scene_sent_us] before each
+/// goes out; replies pass uncounted.
 pub(crate) struct Counting<'a, E> {
     pub(crate) inner: &'a mut E,
     pub(crate) count: &'a SentCount,
     /// An event went out through this one.
     pub(crate) sent: bool,
+    pub(crate) sent_us: &'a AtomicU64,
+    /// The scene clock now; `None` without a scene.
+    pub(crate) scene_us: Option<u64>,
 }
 
 impl<E: EventOut> EventOut for Counting<'_, E> {
@@ -84,6 +88,9 @@ impl<E: EventOut> EventOut for Counting<'_, E> {
     {
         self.sent = true;
         self.count.0.fetch_add(1, Ordering::SeqCst);
+        if let Some(scene_us) = self.scene_us {
+            self.sent_us.store(scene_us, Ordering::Release);
+        }
         self.inner.send_with(ser).await
     }
 
@@ -119,6 +126,7 @@ impl MockServer {
         let start_us = self.clock_us;
         loop {
             let now_us = self.clock_us;
+            out.scene_us = self.state.scene.as_ref().map(|scene| scene.now_us);
             self.send_due_log(out).await;
             self.send_due_pd(out).await;
             if self.observe.is_active() {
@@ -156,7 +164,7 @@ impl MockServer {
             return Some(STEP_US);
         }
         let next_us = self
-            .pd_messages
+            .pd_log
             .is_attached()
             .then(|| self.state.pd_next_us())
             .flatten()?;
