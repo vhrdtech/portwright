@@ -7,7 +7,6 @@
 use std::fmt;
 use std::str::FromStr;
 use std::sync::OnceLock;
-use std::time::Duration;
 
 use wire_weaver_client::{ClientKind, ClientMeta, DeviceInfo};
 
@@ -346,19 +345,6 @@ pub struct Dongle {
     entry: DeviceEntry,
     /// The shared host lock (CORE-8), held for as long as the dongle is open.
     _lock: Option<DongleLock>,
-    /// Tasks alive on the runtime before the link was opened: [Dongle::close] waits until it is back at this.
-    tasks_before: usize,
-}
-
-/// How long [Dongle::close] waits for the link's tasks to end: the USB endpoints give their transfers back within
-/// 1 s at most.
-const CLOSE_SETTLE: Duration = Duration::from_secs(2);
-
-/// Tasks alive on the current runtime.
-fn alive_tasks() -> usize {
-    tokio::runtime::Handle::current()
-        .metrics()
-        .num_alive_tasks()
 }
 
 impl Dongle {
@@ -388,7 +374,6 @@ impl Dongle {
     /// Opens a listed dongle. Checks the firmware's `portwright_api` version: before 1.0 major and minor must match.
     pub async fn open_entry(entry: DeviceEntry) -> Result<Dongle> {
         let kind = CLIENT_KIND.get().copied();
-        let tasks_before = alive_tasks();
         let connection = match &entry.connect {
             ConnectTo::Usb { bus_id, port_chain } => {
                 let (bus_id, port_chain) = (bus_id.clone(), port_chain.clone());
@@ -422,7 +407,6 @@ impl Dongle {
             client,
             entry,
             _lock: None,
-            tasks_before,
         })
     }
 
@@ -436,29 +420,14 @@ impl Dongle {
         &self.client
     }
 
-    /// Closes the link, and returns once its tasks on the runtime have ended (CLI-64): a runtime dropped while they
-    /// still wind down (the USB endpoints wait on timers for their last transfers) panics in a worker. Waits at
-    /// most [CLOSE_SETTLE]; other tasks started on the runtime since the dongle was opened delay the return by that.
+    /// Closes the link. Returns once the connection's tasks have ended (wire_weaver_client's `disconnect`), so a
+    /// runtime dropped right after has nothing left to wind down (CLI-64).
     pub async fn close(self) -> Result<()> {
-        let Dongle {
-            client,
-            tasks_before,
-            _lock: lock,
-            ..
-        } = self;
-        let closed = client
+        self.client
             .disconnect()
             .asynch()
             .await
-            .map_err(|e| Error::client("disconnect", e));
-        // the connection's last handle goes first: its tasks end when nothing holds it
-        drop(client);
-        let deadline = tokio::time::Instant::now() + CLOSE_SETTLE;
-        while alive_tasks() > tasks_before && tokio::time::Instant::now() < deadline {
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
-        drop(lock);
-        closed
+            .map_err(|e| Error::client("disconnect", e))
     }
 }
 

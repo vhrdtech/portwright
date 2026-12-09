@@ -1334,11 +1334,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   none. Bench tests on the mock; not yet run on a board.
 - 🧪 **CLI-64 `fw update` panic at exit**: after `pw fw update` from the latest release (B153A, 9 Dec 2026, dev build to
   0.28.0) stderr got `thread 'tokio-rt-worker' panicked at tokio-1.54.1/src/runtime/time/entry.rs:534:9: A Tokio 1.x
-  context was found, but it is being shutdown.`, exit 0. Cause: `Dongle::close` returned when the device was released,
-  while the link's tasks (USB endpoint workers wait on timers for their last transfers) still wound down for a few ms;
-  the CLI dropped its runtime right after. Fixed in `portwright-core/src/device.rs` (`close` waits until the
-  runtime's task count is back to what it was before the open, 2 s at most); test
-  `portwright-core/tests/update_runtime.rs` on the mock (task count 1 after the update before the fix). Not yet
+  context was found, but it is being shutdown.`, exit 0. Cause: `disconnect().asynch()` of wire_weaver_client returned when the device was released but only aborted the
+  connection's clock steering task, which then ended on the runtime's own schedule, possibly during its shutdown, where
+  a timer poll panics. Fixed in wire_weaver (branch `s/09dec2026-fix-fw-update-panic`, test
+  `prepared_disconnect::tests`); portwright takes it with the next `cargo update -p wire_weaver_client` after it
+  lands. Mock test `portwright-core/tests/update_runtime.rs` (cannot fail without the fix: the mock has no USB timers).
+  Not yet
   re-run on a board. Open: `pw fw version` right after an update in a network-less namespace once exited 5
   `timed out: FirmwareInfo::FIRMWARE`, 3 repeats were fine; a separate process after the update finished, so not this
   cause; not reproduced, probably the new firmware still booting. Watch for it.
