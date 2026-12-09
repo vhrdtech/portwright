@@ -8,6 +8,7 @@ mod button;
 mod cmsis_dap;
 mod cpu;
 mod hub;
+mod i2c;
 mod init;
 mod last_reset;
 mod led;
@@ -29,7 +30,7 @@ use defmt::{error, info, unwrap};
 use assign_resources::assign_resources;
 use cortex_m_rt::exception;
 use embassy_stm32::{
-    Peri, bind_interrupts, dma, peripherals,
+    Peri, bind_interrupts, dma, i2c as i2c_drv, peripherals,
     rcc::{
         AHBPrescaler, APBPrescaler, Hsi, Hsi48Config, HsiSysDiv, LsConfig, Pll, PllMul, PllPDiv,
         PllPreDiv, PllRDiv, PllSource, Sysclk,
@@ -134,6 +135,18 @@ assign_resources! {
         /// Must match the DMA interrupt bound in Irqs
         rx_dma: DMA1_CH3,
     }
+    i2c: I2cResources {
+        /// `i2c[0]` on the plug SBU lines (`src/i2c.rs`, API-16); its pins are the claim table's, as the plug UART's.
+        i2c1: I2C1,
+        /// `i2c[1]` on the header's IO7 / IO8.
+        i2c3: I2C3,
+        /// The async driver needs DMA channels (`new_no_dma` panics in its async calls): DMA2 channels 2 to 5, bound
+        /// in Irqs.
+        i2c1_tx_dma: DMA2_CH2,
+        i2c1_rx_dma: DMA2_CH3,
+        i2c3_tx_dma: DMA2_CH4,
+        i2c3_rx_dma: DMA2_CH5,
+    }
     plug_uart: PlugUartResources {
         /// `uart[0]` on SBU (`src/sbu_uart.rs`, API-14): TX on PB8, RX on PB9, CR2.SWAP when swapped; the monitor's
         /// line B. PB8 is the SWD host's above, shared through the claim table (`Holder::SbuUart`).
@@ -167,10 +180,14 @@ bind_interrupts!(pub struct Irqs {
     DMA1_CHANNEL1 => dma::InterruptHandler<peripherals::DMA1_CH1>;
     DMA1_CHANNEL2_3 => dma::InterruptHandler<peripherals::DMA1_CH2>, dma::InterruptHandler<peripherals::DMA1_CH3>;
     USART1 => usart::InterruptHandler<peripherals::USART1>;
+    I2C1 => i2c_drv::EventInterruptHandler<peripherals::I2C1>, i2c_drv::ErrorInterruptHandler<peripherals::I2C1>;
+    I2C2_3 => i2c_drv::EventInterruptHandler<peripherals::I2C3>, i2c_drv::ErrorInterruptHandler<peripherals::I2C3>;
     USART3_4_5_6_LPUART1 => usart::InterruptHandler<peripherals::USART3>, usart::InterruptHandler<peripherals::USART5>;
     DMA1_CH4_7_DMA2_CH1_5_DMAMUX1_OVR => dma::InterruptHandler<peripherals::DMA1_CH4>, dma::InterruptHandler<peripherals::DMA1_CH5>,
         dma::InterruptHandler<peripherals::DMA1_CH6>, dma::InterruptHandler<peripherals::DMA1_CH7>,
-        dma::InterruptHandler<peripherals::DMA2_CH1>;
+        dma::InterruptHandler<peripherals::DMA2_CH1>, dma::InterruptHandler<peripherals::DMA2_CH2>,
+        dma::InterruptHandler<peripherals::DMA2_CH3>, dma::InterruptHandler<peripherals::DMA2_CH4>,
+        dma::InterruptHandler<peripherals::DMA2_CH5>;
     // one vector for both: each handler looks at its own flags
     USB_UCPD1_2 => bedrock_usb::v4::embassy::InterruptHandler<peripherals::USB>, pd::phy::InterruptHandler;
 });
@@ -289,6 +306,7 @@ async fn boot(spawner: embassy_executor::Spawner, start: boot::Start) {
     let _ = r.uart;
     // idle, every SBU pin Hi-Z, until a host configures `uart[0]`
     sbu_uart::spawn(spawner, r.plug_uart);
+    i2c::spawn(spawner, r.i2c);
     // off until a host sets `plug.pd.source`
     pd::start(r.pd);
     ww::start(spawner, usb_driver, swd_host, last_reset, settings).await;

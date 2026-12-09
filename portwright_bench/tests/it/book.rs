@@ -181,6 +181,24 @@ fn book_output_gpio_adc() {
     );
 }
 
+/// The I2C page: scan the sensor board's bus, read its temperature register, write one, and what a missing device
+/// and the empty header bus answer.
+#[test]
+fn book_output_i2c() {
+    check_transcript(
+        "basic/i2c/plug.txt",
+        Scene::I2cSensor,
+        &[
+            "pw i2c scan",
+            "pw i2c read 0x48 2 --reg 0x00",
+            "pw i2c read 0x48 2 --reg 0x01 --format json",
+            "pw i2c write 0x48 0x01 0x60 0xa0",
+            "pw i2c read 0x50 1",
+            "pw i2c scan --bus header",
+        ],
+    );
+}
+
 /// USB data: a board on the plug, powered and booted, its data cut and connected, then cycled with and without its
 /// power while the host waits for it.
 #[test]

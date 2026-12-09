@@ -41,6 +41,9 @@
 //!
 //! 0.10.0 also makes `adc` `#[optional]` (FW-78): a firmware without it leaves the group out (`omit = ["adc"]`), hosts
 //! see it missing.
+//!
+//! 0.10.1 adds `header.io_function` and `header.release_io` (API-16): who has IO7 / IO8, `uart[1]` or `i2c[1]`. Wire
+//! `w3.1`: older hosts and devices keep connecting; a host refuses them on a `w3.0` device.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -470,6 +473,23 @@ pub trait Header {
     /// Relay U101 closed (PA5).
     #[effect(actuate)]
     property!(rw+observe relay: bool);
+    /// Who has IO7 / IO8 (PB3 / PB4) now: `uart[1]` from boot, `i2c[1]` while it is a master. `uart[1]` waits and
+    /// restarts with its last line setting when `i2c[1]` lets go.
+    #[since = "w3.1"]
+    property!(ro+observe io_function: HeaderFunction);
+    /// Ends `i2c[1]` and gives IO7 / IO8 back to `uart[1]`.
+    #[since = "w3.1"]
+    #[effect(actuate)]
+    fn release_io();
+}
+
+/// Who owns the header's IO7 / IO8 pins.
+#[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Copy, Clone, Debug, PartialEq, Eq), ww_repr = nib)]
+pub enum HeaderFunction {
+    /// `uart[1]`, the default.
+    Uart,
+    /// `i2c[1]`: IO7 is SCL, IO8 is SDA.
+    I2c,
 }
 
 /// State of a VBUS switch.

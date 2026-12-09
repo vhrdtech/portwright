@@ -19,6 +19,8 @@ Commands:
   header       Header J101: switched VBUS and the relay
   hub          The USB hub: its state and a manual recovery
   gpio         Read and drive general-purpose I/O pins
+  i2c          Scan an I2C bus, read and write devices: the plug SBU lines or
+               the header
   adc          Read the analog channels by name: VBUS, current, supply,
                temperature, header pins
   sbu          The plug SBU lines: who owns them (SWD, UART, ...), V_SBU,
@@ -98,6 +100,7 @@ Options:
 - [`header`](cli/header.md): Header J101: switched VBUS and the relay
 - [`hub`](cli/hub.md): The USB hub: its state and a manual recovery
 - [`gpio`](cli/gpio.md): Read and drive general-purpose I/O pins
+- [`i2c`](cli/i2c.md): Scan an I2C bus, read and write devices: the plug SBU lines or the header
 - [`adc`](cli/adc.md): Read the analog channels by name: VBUS, current, supply, temperature, header pins
 - [`sbu`](cli/sbu.md): The plug SBU lines: who owns them (SWD, UART, ...), V_SBU, pull-ups, and the release to Hi-Z
 - [`swd`](cli/swd.md): SWD-host pins on the plug SBU lines: cable orientation and the Hi-Z release

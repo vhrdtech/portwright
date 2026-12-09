@@ -1,0 +1,5 @@
+---
+source: portwright-cli/src/commands/i2c.rs
+expression: "render(Format::Json, &found)"
+---
+{"addresses":[72],"bus":"plug"}

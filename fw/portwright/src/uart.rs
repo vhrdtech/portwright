@@ -15,8 +15,8 @@
 // without the feature only the API-facing helpers are used (`ww/uart.rs`), the tasks are not built in
 #![cfg_attr(not(feature = "header-uart"), allow(dead_code))]
 
-use core::cell::UnsafeCell;
-use core::sync::atomic::Ordering;
+use core::cell::{Cell, UnsafeCell};
+use core::sync::atomic::{AtomicBool, Ordering};
 use defmt::{unwrap, warn};
 use embassy_executor::Spawner;
 use embassy_futures::select::{Either, Either3, select, select3};
@@ -25,6 +25,7 @@ use embassy_stm32::usart::{Config, Uart, UartRx, UartTx};
 
 /// What embassy-stm32 sets the USART up with.
 pub type LineConfig = Config;
+use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::pipe::Pipe;
 use embassy_sync::signal::Signal;
@@ -69,6 +70,15 @@ static APPLY: Signal<CriticalSectionRawMutex, Config> = Signal::new();
 /// `rx_task` has set the USART up, `tx_task` goes on.
 static APPLIED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static RX_RING_BUF: StaticCell<[u8; RX_RING]> = StaticCell::new();
+/// The line in use, for a restart after [suspend].
+static LINE: Mutex<CriticalSectionRawMutex, Cell<Option<Config>>> = Mutex::new(Cell::new(None));
+/// The supervisor task runs (the feature `header-uart` is on).
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Stopped for `i2c[1]`, until [resume].
+static SUSPENDED_NOW: AtomicBool = AtomicBool::new(false);
+static SUSPEND: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+static SUSPENDED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+static RESUME: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// What `tx_task` replays from now on, empty for nothing ([replay]).
 static REPLAY: Signal<CriticalSectionRawMutex, &'static [u8]> = Signal::new();
 
@@ -95,12 +105,28 @@ pub fn replay(data: &'static [u8]) {
 pub fn init(spawner: Spawner, r: crate::UartResources) {
     let mut config = Config::default();
     config.baudrate = BAUD;
-    let uart = unwrap!(Uart::new(
-        r.usart5, r.pb3, r.pb4, r.tx_dma, r.rx_dma, Irqs, config
-    ));
-    let (tx, rx) = uart.split();
-    spawner.spawn(unwrap!(tx_task(tx)));
-    spawner.spawn(unwrap!(rx_task(rx, RX_RING_BUF.init([0; RX_RING]))));
+    LINE.lock(|l| l.set(Some(config)));
+    ACTIVE.store(true, Ordering::Relaxed);
+    spawner.spawn(unwrap!(header_uart_task(r)));
+}
+
+/// Stops the header UART and gives IO7 / IO8 back to the pin table's next holder: both USART halves are dropped, so
+/// the pins are analog again. Bytes not sent yet are lost (their credit comes back), received ones stay for the
+/// host. At once when the UART does not run (without the feature, or already stopped).
+pub async fn suspend() {
+    if !ACTIVE.load(Ordering::Relaxed) {
+        return;
+    }
+    SUSPENDED.reset();
+    SUSPEND.signal(());
+    SUSPENDED.wait().await;
+}
+
+/// Starts the header UART again with the last line setting, after [suspend].
+pub fn resume() {
+    if SUSPENDED_NOW.load(Ordering::Relaxed) {
+        RESUME.signal(());
+    }
 }
 
 /// The rate the USART runs at when asked for `baud`, `None` outside [MIN_BAUD]..=[MAX_BAUD]. The same choice as
@@ -151,6 +177,12 @@ fn line_rate() -> u32 {
 
 /// Sets up the line with `config` once the bytes already taken for sending are out; [rate_for] says the rate.
 pub fn configure(config: Config) {
+    if SUSPENDED_NOW.load(Ordering::Relaxed) {
+        // `i2c[1]` has the pins: the setting is kept for the restart
+        cnt::cnt!(uart_configure_while_suspended: u32);
+        LINE.lock(|l| l.set(Some(config)));
+        return;
+    }
     CONFIGURE.signal(config);
 }
 
@@ -168,6 +200,13 @@ fn write_all<const N: usize>(pipe: &Pipe<CriticalSectionRawMutex, N>, mut data: 
 
 /// Queues `data` for sending, returns how many bytes fit (all of them while the host keeps to its credit).
 pub fn tx_write(data: &[u8]) -> usize {
+    if SUSPENDED_NOW.load(Ordering::Relaxed) {
+        // `i2c[1]` has the pins: the bytes go nowhere, the host gets its credit back
+        cnt::cnt!(uart_tx_dropped_suspended: u32);
+        TX_DONE.fetch_add(data.len() as u32, Ordering::Relaxed);
+        EVENT.signal(());
+        return data.len();
+    }
     write_all(&TX, data)
 }
 
@@ -314,15 +353,61 @@ pub async fn wait_event() {
     EVENT.wait().await
 }
 
+/// Owns USART5 and its pins: runs the sender and the receiver until [suspend], drops them (the pins go analog), waits
+/// for [resume] and starts again with the last line setting.
 #[embassy_executor::task]
-async fn tx_task(mut tx: UartTx<'static, Async>) {
+async fn header_uart_task(mut r: crate::UartResources) {
+    let ring = RX_RING_BUF.init([0; RX_RING]);
+    loop {
+        let config = LINE.lock(|l| l.get()).unwrap_or_default();
+        // stale hand-offs of the session before
+        CONFIGURE.reset();
+        APPLY.reset();
+        APPLIED.reset();
+        match Uart::new(
+            r.usart5.reborrow(),
+            r.pb3.reborrow(),
+            r.pb4.reborrow(),
+            r.tx_dma.reborrow(),
+            r.rx_dma.reborrow(),
+            Irqs,
+            config,
+        ) {
+            Ok(uart) => {
+                let (mut tx, rx) = uart.split();
+                let run = async {
+                    match select(tx_loop(&mut tx), rx_loop(rx, &mut ring[..])).await {
+                        Either::First(never) | Either::Second(never) => match never {},
+                    }
+                };
+                select(SUSPEND.wait(), run).await;
+            }
+            Err(e) => {
+                warn!("uart[1] config: {:?}", e);
+                cnt::cnt!(uart_config_errors: u32, warn);
+                SUSPEND.wait().await;
+            }
+        }
+        // the halves are dropped: IO7 / IO8 are analog again, and what was not sent is lost
+        let left = TX.len() as u32;
+        TX.clear();
+        TX_DONE.fetch_add(left, Ordering::Relaxed);
+        EVENT.signal(());
+        SUSPENDED_NOW.store(true, Ordering::Relaxed);
+        SUSPENDED.signal(());
+        RESUME.wait().await;
+        SUSPENDED_NOW.store(false, Ordering::Relaxed);
+    }
+}
+
+async fn tx_loop(tx: &mut UartTx<'_, Async>) -> core::convert::Infallible {
     let mut buf = [0u8; ww_uart::UART_TX_MAX];
     let mut replaying: &'static [u8] = &[];
     loop {
         if !replaying.is_empty() {
             // the write in flight is dropped (its DMA stopped) for a new setting or capture
             match select3(CONFIGURE.wait(), REPLAY.wait(), tx.write(replaying)).await {
-                Either3::First(config) => set_line(&mut tx, config).await,
+                Either3::First(config) => set_line(tx, config).await,
                 Either3::Second(data) => replaying = data,
                 Either3::Third(Ok(())) => {
                     cnt::cnt!(uart_replay_loops: u32);
@@ -334,7 +419,7 @@ async fn tx_task(mut tx: UartTx<'static, Async>) {
         // a new setting first: what the host sent after `configure` is for the new line
         let n = match select3(CONFIGURE.wait(), REPLAY.wait(), TX.read(&mut buf)).await {
             Either3::First(config) => {
-                set_line(&mut tx, config).await;
+                set_line(tx, config).await;
                 continue;
             }
             Either3::Second(data) => {
@@ -352,7 +437,7 @@ async fn tx_task(mut tx: UartTx<'static, Async>) {
 }
 
 /// Waits until the last byte is out, then has `rx_task` set the line up with `config`.
-async fn set_line(tx: &mut UartTx<'static, Async>, config: Config) {
+async fn set_line(tx: &mut UartTx<'_, Async>, config: Config) {
     if let Err(e) = tx.flush().await {
         warn!("uart[1] flush: {:?}", e);
     }
@@ -360,8 +445,7 @@ async fn set_line(tx: &mut UartTx<'static, Async>, config: Config) {
     APPLIED.wait().await;
 }
 
-#[embassy_executor::task]
-async fn rx_task(rx: UartRx<'static, Async>, ring: &'static mut [u8; RX_RING]) {
+async fn rx_loop(rx: UartRx<'_, Async>, ring: &mut [u8]) -> core::convert::Infallible {
     let mut rx = rx.into_ring_buffered(ring);
     // a read with no free slot goes here and is lost
     let mut spill = [0u8; ww_uart::UART_CHUNK_MAX];
@@ -382,6 +466,7 @@ async fn rx_task(rx: UartRx<'static, Async>, ring: &'static mut [u8; RX_RING]) {
                     warn!("uart[1] config: {:?}", e);
                     cnt::cnt!(uart_config_errors: u32, warn);
                 }
+                LINE.lock(|l| l.set(Some(config)));
                 let rate = line_rate();
                 if Some(rate) != rate_for(config.baudrate) {
                     warn!(

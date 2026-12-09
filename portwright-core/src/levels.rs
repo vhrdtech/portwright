@@ -733,6 +733,16 @@ impl Header<'_> {
         .await
     }
 
+    /// What has IO7 / IO8: `uart[1]` (the default) or `i2c[1]`.
+    pub async fn io_function(&self) -> Result<portwright_api::HeaderFunction> {
+        read("Header::io_function", self.c.header().read_io_function()).await
+    }
+
+    /// Ends `i2c[1]` and gives IO7 / IO8 back to `uart[1]`.
+    pub async fn release_io(&self) -> Result<()> {
+        call_plain("Header::release_io", self.c.header().release_io()).await
+    }
+
     /// Relay U101 closed.
     pub async fn relay(&self) -> Result<bool> {
         read("Header::relay", self.c.header().read_relay()).await
@@ -1009,6 +1019,44 @@ impl<'a> I2c<'a> {
 
     pub async fn configure(&self, config: ww_i2c::I2cConfig) -> Result<ww_i2c::I2cConfig> {
         call::<_, ww_i2c::I2cError>("I2c::i2c_configure", self.raw().i2c_configure(config)).await
+    }
+
+    /// Master at `hz` with the firmware's default clock stretching: takes the bus's pins (the SBU for the plug, IO7 /
+    /// IO8 for the header). Answers the speed set.
+    pub async fn master(&self, hz: u32) -> Result<ww_si::Hertz> {
+        let cfg = self
+            .configure(ww_i2c::I2cConfig {
+                mode: ww_i2c::I2cMode::Master {
+                    speed: ww_si::Hertz::base(hz),
+                    monitor: false,
+                    stretch_timeout: None,
+                },
+                io_level: None,
+            })
+            .await?;
+        Ok(match cfg.mode {
+            ww_i2c::I2cMode::Master { speed, .. } => speed,
+            _ => ww_si::Hertz::base(hz),
+        })
+    }
+
+    /// Ends the master and gives the pins back.
+    pub async fn disable(&self) -> Result<()> {
+        self.configure(ww_i2c::I2cConfig {
+            mode: ww_i2c::I2cMode::Disabled,
+            io_level: None,
+        })
+        .await
+        .map(|_| ())
+    }
+
+    /// Writes `data` to `addr` (at least one byte: the firmware has no zero-length write).
+    pub async fn write(&self, addr: ww_i2c::I2cAddress, data: &[u8]) -> Result<()> {
+        let data = MaxLen::new(data.to_vec())
+            .map_err(|_| Error::Link(format!("i2c write of {} bytes is too long", data.len())))?;
+        call::<_, ww_i2c::I2cError>("I2c::i2c_write", self.raw().i2c_write(addr, data, None))
+            .await
+            .map(|_| ())
     }
 
     /// Addresses that acknowledged.

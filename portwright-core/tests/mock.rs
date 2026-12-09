@@ -468,15 +468,15 @@ async fn io_levels_unimplemented() {
         format!("{indices:?}").contains('2'),
         "uart[0..2]: {indices:?}"
     );
+    // both I2C buses are served (API-16): without `configure` they are not masters
     for side in [Side::Plug, Side::Header] {
-        unimplemented(dongle.i2c(side).scan().await);
+        let e = dongle.i2c(side).scan().await.unwrap_err();
+        assert_eq!(device_kind(e), DeviceErrorKind::WrongState);
     }
     // the plug GPIO bank is served (API-15), the header's not yet
     assert_eq!(dongle.gpio(Side::Plug).name().await.unwrap(), "plug");
     unimplemented(dongle.gpio(Side::Header).name().await);
     unimplemented(dongle.gpio(Side::Header).input_level(0).await);
-    let e = dongle.i2c(Side::Plug).scan().await.unwrap_err();
-    assert!(e.to_string().contains("not implemented"), "{e}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1217,9 +1217,62 @@ async fn scene_i2c_sensor() {
     assert_eq!(i2c.scan().await.unwrap(), vec![]);
     let e = i2c.read(sensor, &[0x00], 2).await.unwrap_err();
     assert_eq!(device_kind(e), DeviceErrorKind::Specific);
-    // a bare mock answers like the firmware without I2C
-    let (_bare, bare) = start("core/scene_bare_i2c").await;
-    unimplemented(bare.i2c(Side::Plug).scan().await);
+}
+
+fn i2c_master(khz: u16) -> ww_i2c::I2cConfig {
+    ww_i2c::I2cConfig {
+        mode: ww_i2c::I2cMode::Master {
+            speed: ww_si::Hertz::kilo(khz),
+            monitor: false,
+            stretch_timeout: None,
+        },
+        io_level: None,
+    }
+}
+
+/// `i2c[0]` takes SBU through the owner, `i2c[1]` takes IO7 / IO8 from `uart[1]` and gives them back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn i2c_owns_the_pins_it_runs_on() {
+    let (_mock, dongle) = start("core/i2c_owners").await;
+    let plug = dongle.i2c(Side::Plug);
+    let header = dongle.i2c(Side::Header);
+    plug.configure(i2c_master(100)).await.unwrap();
+    assert_eq!(dongle.sbu().function().await.unwrap(), SbuFunction::I2c);
+    // nobody answers: NACK on the address
+    let e = plug
+        .read(ww_i2c::I2cAddress::seven(0x10).unwrap(), &[], 1)
+        .await
+        .unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::Specific);
+    // out of range speed
+    let e = plug.configure(i2c_master(2000)).await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::InvalidArgument);
+    dongle.sbu().release().await.unwrap();
+    assert_eq!(dongle.sbu().function().await.unwrap(), SbuFunction::Off);
+    let e = plug.scan().await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::WrongState);
+
+    assert_eq!(
+        dongle.header().io_function().await.unwrap(),
+        HeaderFunction::Uart
+    );
+    header.configure(i2c_master(400)).await.unwrap();
+    assert_eq!(
+        dongle.header().io_function().await.unwrap(),
+        HeaderFunction::I2c
+    );
+    assert!(header.scan().await.unwrap().is_empty());
+    header
+        .configure(ww_i2c::I2cConfig {
+            mode: ww_i2c::I2cMode::Disabled,
+            io_level: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        dongle.header().io_function().await.unwrap(),
+        HeaderFunction::Uart
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

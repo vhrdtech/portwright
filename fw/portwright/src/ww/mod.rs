@@ -143,6 +143,8 @@ pub struct ServerState {
     clock: clock::ClockState,
     /// `debug`: answer buffers and the SMBus request number (API-18).
     debug: debug::DebugState,
+    /// `i2c[]`: answer buffers (API-16).
+    i2c: i2c::I2cState,
 }
 
 impl ServerState {
@@ -195,6 +197,7 @@ impl ServerState {
             leds: leds::LedsState::new(),
             clock: clock::ClockState::new(),
             debug: debug::DebugState::new(),
+            i2c: i2c::I2cState::new(),
             user,
             store,
             settings_maintain: false,
@@ -232,7 +235,7 @@ mod server_impl {
                 // handlers that await (flash writes, ADC readings, the VBUS cycle, the log flood, clock.steer's time_map
                 // push) are async, all others plain `fn`s (SRV-21): an `async fn` that never awaits still costs flash as a
                 // state of the dispatcher
-                handler_model = "debug.log_flood|debug.hub_read|debug.hub_write|device.label.*|device.settings.*|sbu.release|adc.read|plug.vbus_cycle|plug.usb_cycle|plug.vbus_pulse|meter.reading|meter.temperature|clock.steer=async, _=sync",
+                handler_model = "debug.log_flood|debug.hub_read|debug.hub_write|device.label.*|device.settings.*|sbu.release|header.release_io|i2c.i2c_configure|i2c.i2c_write|i2c.i2c_read|i2c.i2c_scan|i2c.i2c_transaction|i2c.i2c_lines_state|i2c.i2c_wiggle_clock|adc.read|plug.vbus_cycle|plug.usb_cycle|plug.vbus_pulse|meter.reading|meter.temperature|clock.steer=async, _=sync",
                 method_model = "plug_vbus_cycle=deferred, plug_usb_cycle=deferred, plug_vbus_pulse=deferred, _=immediate",
                 property_model = "_=get_set",
                 $($cells)*
