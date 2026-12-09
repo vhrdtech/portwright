@@ -13,6 +13,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - CLI: `pw i2c scan / read / write` with `--bus plug|header` and `--speed`; each command takes the pins and gives them back (CLI-12).
 - Core: `I2c::master`, `write`, `disable`, `Header::io_function` and `release_io`; the mock serves both buses with the sensor board on the plug (API-16).
 - Book page I2C with transcripts from the bench (CLI-12).
+- Firmware size (`just fw-size`, release): FLASH 259.05 to 302.73 KiB, RAM 70.43 to 76.11 KiB; the RAM counter buffer grew from 64 to 96 words (the I2C and handover counters did not fit) (API-16, FW-10).
 - Firmware: `i2c[0]` (plug SBU) and `i2c[1]` (header) work as masters; `uart[1]` stops and restarts when `i2c[1]` takes IO7 / IO8 (API-16, FW-10). Not tested on a board.
 
 ## [0.28.0] - 2026-12-09
