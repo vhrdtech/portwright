@@ -473,4 +473,3 @@ Options:
 
 Example: pw gpio watch sbu1 sbu2 -i 50ms
 ```
-

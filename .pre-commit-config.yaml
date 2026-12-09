@@ -13,8 +13,9 @@ default_stages:
   - pre-commit
 
 # Files written by tools or recorded byte for byte, never by hand: insta snapshots, the API snapshots the
-# evolution check saves, and the serial captures the firmware replays (CR LF line ends on purpose).
-exclude: '(\.snap$|^portwright_api/api_snapshots/|^fw/portwright/replay/)'
+# evolution check saves, the serial captures the firmware replays (CR LF line ends on purpose), and the book's
+# generated transcripts and pages, which tests compare byte for byte with what `pw` prints.
+exclude: '(\.snap$|^portwright_api/api_snapshots/|^fw/portwright/replay/|^docs/generated/)'
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
