@@ -193,6 +193,10 @@ pub enum Command {
     #[command(subcommand)]
     Gpio(crate::commands::gpio::Gpio),
 
+    /// Scan an I2C bus, read and write devices: the plug SBU lines or the header
+    #[command(subcommand)]
+    I2c(crate::commands::i2c::I2c),
+
     /// Read the analog channels by name: VBUS, current, supply, temperature, header pins
     #[command(subcommand)]
     Adc(crate::commands::adc::Adc),

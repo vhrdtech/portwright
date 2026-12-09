@@ -923,6 +923,44 @@ impl<'a> I2c<'a> {
         call::<_, ww_i2c::I2cError>("I2c::i2c_configure", self.raw().i2c_configure(config)).await
     }
 
+    /// Master at `hz` with the firmware's default clock stretching: takes the bus's pins (the SBU for the plug, IO7 /
+    /// IO8 for the header). Answers the speed set.
+    pub async fn master(&self, hz: u32) -> Result<ww_si::Hertz> {
+        let cfg = self
+            .configure(ww_i2c::I2cConfig {
+                mode: ww_i2c::I2cMode::Master {
+                    speed: ww_si::Hertz::base(hz),
+                    monitor: false,
+                    stretch_timeout: None,
+                },
+                io_level: None,
+            })
+            .await?;
+        Ok(match cfg.mode {
+            ww_i2c::I2cMode::Master { speed, .. } => speed,
+            _ => ww_si::Hertz::base(hz),
+        })
+    }
+
+    /// Ends the master and gives the pins back.
+    pub async fn disable(&self) -> Result<()> {
+        self.configure(ww_i2c::I2cConfig {
+            mode: ww_i2c::I2cMode::Disabled,
+            io_level: None,
+        })
+        .await
+        .map(|_| ())
+    }
+
+    /// Writes `data` to `addr` (at least one byte: the firmware has no zero-length write).
+    pub async fn write(&self, addr: ww_i2c::I2cAddress, data: &[u8]) -> Result<()> {
+        let data = MaxLen::new(data.to_vec())
+            .map_err(|_| Error::Link(format!("i2c write of {} bytes is too long", data.len())))?;
+        call::<_, ww_i2c::I2cError>("I2c::i2c_write", self.raw().i2c_write(addr, data, None))
+            .await
+            .map(|_| ())
+    }
+
     /// Addresses that acknowledged.
     pub async fn scan(&self) -> Result<Vec<ww_i2c::I2cAddress>> {
         let found = call::<_, ww_i2c::I2cError>("I2c::i2c_scan", self.raw().i2c_scan()).await?;

@@ -1566,9 +1566,7 @@ impl MockServer {
             }),
             max_write_len: ww_si::Bytes::<u16, _>::bounded(i2c_rules::WRITE_LEN_MAX as u16),
             max_read_len: ww_si::Bytes::<u16, _>::bounded(i2c_rules::READ_LEN_MAX as u16),
-            max_write_read_len: ww_si::Bytes::<u8, _>::bounded(
-                i2c_rules::WRITE_READ_LEN_MAX as u8,
-            ),
+            max_write_read_len: ww_si::Bytes::<u8, _>::bounded(i2c_rules::WRITE_READ_LEN_MAX as u8),
             max_ops: ww_si::Count::<_, u8, _>::bounded(i2c_rules::OPS_MAX as u8),
             ten_bit_addresses: false,
             zero_length_write: false,
@@ -1842,7 +1840,9 @@ impl MockServer {
         match i2c_bus(index_chain) {
             None => Unimplemented.into(),
             // the header bus has its own pull-ups
-            Some(I2cBus::Header) => Ready(Err(wire_weaver::Error::Common(CommonError::Unsupported))),
+            Some(I2cBus::Header) => {
+                Ready(Err(wire_weaver::Error::Common(CommonError::Unsupported)))
+            }
             Some(I2cBus::Plug) => {
                 if matches!(self.state.sbu_function, SbuFunction::Swd) {
                     return Ready(Err(wire_weaver::Error::Common(CommonError::Refused {
