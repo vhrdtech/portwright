@@ -13,6 +13,7 @@ pub mod led;
 pub mod pd;
 pub mod power;
 mod power_plot;
+pub mod sbu;
 pub mod settings;
 pub mod swd;
 pub mod uart;
@@ -35,6 +36,7 @@ pub fn dispatch(ctx: &Context, command: Command) -> anyhow::Result<ExitCode> {
         Command::Hub(cmd) => hub::run(ctx, cmd),
         Command::Gpio(cmd) => gpio::run(ctx, cmd),
         Command::Adc(cmd) => adc::run(ctx, cmd),
+        Command::Sbu(cmd) => sbu::run(ctx, cmd),
         Command::Swd(cmd) => swd::run(ctx, cmd),
         Command::Led(cmd) => led::run(ctx, cmd),
         Command::Uart(cmd) => uart::run(ctx, cmd),

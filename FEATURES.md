@@ -63,8 +63,22 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   HUB-7 (the port swap itself, needs a device on the plug) not yet done — landing as is, HUB-7 later.
   21 Oct 2026 (FW-46): B129A on the plug enumerated at full speed behind the port 2 swap, so the swap is right on
   B153A (unswapped it comes up low-speed).
-- 📋 **FW-7 USART on SBU with automatic TX/RX flip**: bridge to the host (CDC-ACM or over WireWeaver), flip by
+- 🧪 **FW-7 USART on SBU with automatic TX/RX flip**: bridge to the host (CDC-ACM or over WireWeaver), flip by
   cable orientation. ^revB
+  Built, not tested on a board (`fw/portwright/src/sbu_uart.rs`, served as `uart[0]` by API-14; CDC-ACM is API-20).
+  USART3 through the TXS0102: TX PB8 / RX PB9, CR2.SWAP when swapped; `Auto` reads the idle levels of PA1 / PA0
+  with pull-downs and the shifter off. Back-feed guard (`portwright_board::sbu::may_drive`): with
+  `prevent_back_feed` SBU_OE stays low until plug VBUS is on or a line idles high, polled every 5 ms. RX is a DMA
+  ring read in chunks that end on an idle line; TX a 1 KiB credit pipe; break holds TX low by GPIO, up to 5 s.
+  Monitor: USART1_RX on PB7 (line A) and USART3_RX on PB9 (line B), each with its own ring. Limit: a DUT on its own
+  supply that loses it while the shifter is on is not seen until the next `configure`.
+  Check on B153A:
+  - loopback (SBU1 to SBU2 on a breakout) at 115 200 Bd and 1 Mbaud, `Normal` and `Swapped`;
+  - `Auto` against a DUT whose TX idles high, both cable orientations;
+  - `monitor` tags line A and line B with two DUT TX lines;
+  - `configure` answers `InUse` while a probe-rs session holds SBU, and SWD answers `InUse` while `uart[0]` is open;
+  - with `prevent_back_feed` and the DUT unpowered: SBU_OE low, no level on SBU1 / SBU2 (scope);
+  - after `sbu.release`: PA0, PA1, PB7, PB8, PB9 analog, PB2 and PC15 low (registers via J-Link).
 - 🚧 **FW-8 Power switch and USB data switches** per downstream port, with safe defaults at boot: plug VBUS (U601),
   plug data (U701) and the relay through API-11 (`fw/portwright/src/power.rs`), all off / connected / open at boot.
   Tested 15 Oct 2026 on B153A (API-11). Open: the Plus variant's hub port 3 / 4 (no per-port hub control in v1). ^revB
@@ -681,8 +695,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   on the board. CPU load of the encoding not measured (no cycle counter on the M0+).
 - 📋 **API-13 Button and switch**: observable button (with a press counter) and slide switch, counted event stream.
   With FW-4. ^revB
-- 📋 **API-14 SBU owner and UART on SBU**: one function at a time on the plug SBU lines, `sbu.release`; `uart[0]` as
+- 🧪 **API-14 SBU owner and UART on SBU**: one function at a time on the plug SBU lines, `sbu.release`; `uart[0]` as
   `ww_uart::Uart` with the TX/RX flip from `plug.orientation` and a two-line monitor. With FW-7. ^revB
+  Built, not tested on a board. `sbu` (`fw/portwright/src/ww/sbu.rs`): `function` from the pin claim table
+  (`portwright_board::sbu::function`, observed on every change), `release` stops `uart[0]` and the SWD host, then
+  SBU_OE, PA0 / PA1, the pull-ups and `route_usb` off; `level` reads VSBU_SEL; `pullups` answers `InUse` during an
+  SWD session; `route_usb` is Plus only and needs SBU free. `uart[0]` (`ww/uart.rs`): `configure` with
+  `Asynchronous`, `HighZ` or `Test`, `prevent_back_feed`, 3.3 V only; `InUse` while another function holds SBU;
+  `send_break`, `set_pin_level` (test mode), `tx_pending`, `monitor` on index 0 (`Unsupported` on the header).
+  Parked by the guard: `send_break` and `set_pin_level` answer `NoPower`, sent bytes are dropped.
   ✅ Header UART `uart[1]` (0.20.10, USART5 on IO7 TX / IO8 RX, `fw/portwright/src/uart.rs`, `ww/uart.rs`): `tx` credit
   sink, counted `rx`, `capabilities`, and `configure` (8N1 at 921 600 Bd from boot): 4 Bd ..= 8 Mbaud, 7 or 8 data bits,
   none / even / odd parity, 1 or 2 stop bits, `Asynchronous` only, 3.3 V; anything else `Unsupported`. Answers the rate
@@ -942,13 +963,13 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `cargo update -p cnt_core`.
 - ✅ **CORE-17 Mock bench scenes** (`portwright-core/src/mock/scene.rs`): `MockDevice::start_scene` puts a device
   under test on the mock's receptacle: `phone` (charging at about 1.4 A), `booting-board` (boots when VBUS goes on,
-  prints its boot log on `uart[1]`), `i2c-sensor` (a temperature sensor at 0x48 on `i2c[0]`, served only in scenes).
+  prints its boot log on the plug UART `uart[0]`, its shell answers there), `i2c-sensor` (a temperature sensor at 0x48 on `i2c[0]`, served only in scenes).
   A scene presents a rev B board with a release `portwright` firmware. Readings and totals follow a virtual clock
   (1 ms per mock tick while a host observes, `MockDevice::advance`) and a fixed noise seed, so outputs are the same
   on every run. `portwright-core/tests/mock.rs` drives each scene over the wire. `pw` reaches a scene through
   `PORTWRIGHT_MOCK` and `portwright_bench` (CLI-57); Python through `MockDevice(scene=...)`, `MockDevice.scenes()` and
-  `advance(seconds)` (`portwright-py/tests/test_mock.py`). The UART log and the sensor have no `pw` command yet
-  (CLI-20, CLI-12) and no Python level; only portwright-core reads them. Mock only, no board needed.
+  `advance(seconds)` (`portwright-py/tests/test_mock.py`). The sensor has no `pw` command yet (CLI-12); the UART log
+  and shell have no Python level yet (`portwright_core::console` reads them). Mock only, no board needed.
 - 🐛 **CORE-18 First connect fetches API snapshots**: `Dongle::open` on USB uses WireWeaver's global resolver, which
   fetches snapshots missing from `~/.wire_weaver` over the network. In a fresh home the first `pw` command took 11 s
   on the mock before in-process connections moved to the embedded sets; a USB dongle still goes through the fetch.
@@ -1103,9 +1124,16 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   with that build id in the cache or target/" message since no firmware ELF was cached — the happy decode path
   (ELF present) is still untested, needs a firmware build whose ELF is kept around (`cnt elf add` or `target/`) at
   test time. ^revB
-- 🚧 **CLI-20 `sbu` and `uart`**: `sbu status / release / orientation`, `uart open / monitor / pty / break` (API-14). ^revB
-  Done: `uart configure BAUD [8N1] [--port header|plug]` prints the line set and its error from the asked rate
-  (`portwright-cli/src/commands/uart.rs`); the setting lasts until the dongle resets.
+- 🧪 **CLI-20 `sbu` and `uart`** (`portwright-cli/src/commands/sbu.rs`, `uart.rs`, `portwright-core/src/console.rs`,
+  API-14): `sbu status / release / orientation`; `uart open [--port plug|header] [--baud] [--framing] [--until]
+  [--linger] [--eol] [--allow-back-feed]` is a terminal that also works in pipes (`echo help | pw uart open`), the plug
+  line from `settings.uart_plug` with the back-feed guard; `uart monitor` prints both SBU lines tagged A / B (jsonl
+  with the dongle's time); `uart break [--for 250ms]`; `uart configure BAUD [8N1]`. `uart pty` is CLI-63. Mock-tested
+  (`portwright_bench` `booting_board_console`, `sbu::tests`, `uart::tests`). ^revB On B153A check with a board on
+  the plug: `echo version | pw uart open --until '> '` in both cable orientations; Ctrl-C ends an interactive
+  session and the terminal stays usable; a 1 MB pipe at 1 Mbaud through a SBU1-SBU2 jumper comes back whole;
+  `uart monitor` tags each side of a link; `uart break` is seen by the target; `sbu release` ends `uart open` in
+  another terminal with an error, exit 1.
 - 🧪 **CLI-21 `led mode / brightness / identify`** (`portwright-cli/src/commands/led.rs`, API-9): `led mode
   [all-off|essential|normal]`, `led brightness [lowest..highest]` show or set and read back (exit 1 if it didn't
   stick), `led identify [SECONDS]` (default 5, at most 600; sent as whole ms, `Leds::identify_secs` in core). Mock-tested
@@ -1273,6 +1301,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **CLI-58 `pw power watch --count N`**: stops after N readings (or samples with `--samples`). Each line is
   stamped with the device's time since the first reading (FW-75), the host clock only for a firmware that sends
   none. Bench tests on the mock; not yet run on a board.
+- 📋 **CLI-63 `pw uart pty`**: the plug or header UART as a local pseudo-terminal for tools that want a tty
+  (picocom, pyserial), from CLI-20's console bridge (`portwright_core::console`).
 
 ## GUI (`GUI`)
 

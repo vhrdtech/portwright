@@ -1,0 +1,6 @@
+---
+source: portwright-cli/src/commands/uart.rs
+expression: "format!(\"{}{}\", crate::output::render(crate::cli::Format::Text, &a),\ncrate::output::render(crate::cli::Format::Text, &b))"
+---
+A  app: idle\x1b[0m
+B  help

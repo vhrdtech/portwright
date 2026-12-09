@@ -58,6 +58,31 @@ fn booting_board_powers_up() {
     insta::assert_snapshot!(transcript);
 }
 
+/// The board's console on the plug UART (CLI-20): its shell answers a piped line; the monitor and `sbu` show who
+/// holds SBU.
+#[test]
+fn booting_board_console() {
+    let transcript = stable_transcript(
+        Scene::BootingBoard,
+        &[
+            "pw sbu status",
+            "pw sbu orientation",
+            "pw power on",
+            "echo version | pw uart open --until '> '",
+            "echo help | pw uart open --until '> ' --eol crlf",
+            "pw sbu status",
+            "pw uart break --for 100ms",
+            "pw uart break --for 10s",
+            "pw uart monitor --for 10ms",
+            "pw sbu release",
+            "pw uart break",
+            "pw uart monitor --for 10ms",
+            "pw sbu status",
+        ],
+    );
+    insta::assert_snapshot!(transcript);
+}
+
 #[test]
 fn i2c_sensor_draws_little() {
     let transcript = stable_transcript(

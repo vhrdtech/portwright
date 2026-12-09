@@ -70,6 +70,73 @@ impl Write for BufferWriter {
     }
 }
 
+/// Where `pw` reads its input from (`uart open`).
+#[derive(Clone, Debug)]
+pub enum Source {
+    /// The process's stdin.
+    Stdin,
+    /// These bytes, then the end of the input.
+    Bytes(Arc<Mutex<Vec<u8>>>),
+}
+
+impl Source {
+    /// No input: ends at once.
+    pub fn empty() -> Self {
+        Source::Bytes(Arc::default())
+    }
+
+    /// The source is a terminal: a person types, so `pw` greets and waits for Ctrl-C.
+    pub fn is_terminal(&self) -> bool {
+        match self {
+            Source::Stdin => io::stdin().is_terminal(),
+            Source::Bytes(_) => false,
+        }
+    }
+
+    /// Sets what a buffer source gives next.
+    pub fn set(&self, bytes: &[u8]) {
+        if let Source::Bytes(buf) = self {
+            *buf.lock()
+                .expect("a reader never panics holding the buffer") = bytes.to_vec();
+        }
+    }
+
+    /// The input as a channel of pieces, closed at its end. Stdin is read on a thread of its own that nothing waits
+    /// for, so a command can end while a terminal read is still blocked.
+    pub fn pieces(&self) -> tokio::sync::mpsc::Receiver<Vec<u8>> {
+        let (tx, rx) = tokio::sync::mpsc::channel(16);
+        match self {
+            Source::Stdin => {
+                std::thread::spawn(move || {
+                    let mut stdin = io::stdin().lock();
+                    let mut buf = vec![0u8; 4096];
+                    loop {
+                        match io::Read::read(&mut stdin, &mut buf) {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => {
+                                if tx.blocking_send(buf[..n].to_vec()).is_err() {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+            Source::Bytes(buf) => {
+                let bytes = std::mem::take(
+                    &mut *buf
+                        .lock()
+                        .expect("a reader never panics holding the buffer"),
+                );
+                if !bytes.is_empty() {
+                    _ = tx.try_send(bytes);
+                }
+            }
+        }
+        rx
+    }
+}
+
 /// What a run of `pw` talks to.
 #[derive(Clone, Debug)]
 pub struct Host {
@@ -77,6 +144,8 @@ pub struct Host {
     pub stdout: Sink,
     /// Diagnostics and errors.
     pub stderr: Sink,
+    /// Input: what `uart open` sends.
+    pub stdin: Source,
     /// The devices `pw` finds; `None` lists USB (and `PORTWRIGHT_MOCK` in builds with the `mock` feature).
     pub devices: Option<Vec<DeviceEntry>>,
     /// Config files and `PORTWRIGHT_*` variables count; an isolated host sees only the flags typed.
@@ -89,6 +158,7 @@ impl Host {
         Host {
             stdout: Sink::Stdout,
             stderr: Sink::Stderr,
+            stdin: Source::Stdin,
             devices: None,
             reads_config: true,
         }
@@ -99,6 +169,7 @@ impl Host {
         Host {
             stdout: Sink::buffer(),
             stderr: Sink::buffer(),
+            stdin: Source::empty(),
             devices: Some(devices),
             reads_config: false,
         }

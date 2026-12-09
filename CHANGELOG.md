@@ -6,6 +6,22 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Added
+
+- Firmware serves `uart[0]` on SBU: configure, rx, tx, break, test mode, monitor, back-feed guard (API-14, FW-7).
+- Firmware serves `sbu`: function, release of every SBU function, level, pull-ups, `route_usb` on Plus (API-14).
+- Firmware size (`just fw-size`, release): FLASH 244.65 to 259.05 KiB, RAM 59.63 to 70.43 KiB (API-14, FW-7).
+- Core: `Uart::open`, `monitor`, `send_break`, `tx_pending`, `set_pin_level` and `console` for both UARTs (API-14).
+- Mock serves `uart[0]` with the back-feed guard, SBU ownership and a loopback (API-14, CORE-17).
+- CLI: `pw sbu status / release / orientation` (CLI-20).
+- CLI: `pw uart open` (a terminal, works in pipes), `uart monitor`, `uart break`; plug by default (CLI-20).
+
+### Changed
+
+- Mock `booting-board` scene: boot log and a shell on the plug UART `uart[0]`, was `uart[1]` (CORE-17).
+- Firmware: `uart[0].set_pin_level` on a pin other than TX / RX answers `WrongState`, in its error list (API-14).
+- CLI: `pw uart --port` help no longer calls the plug UART unimplemented (CLI-20).
+
 ## [0.27.0] - 2026-12-09
 
 ### Added

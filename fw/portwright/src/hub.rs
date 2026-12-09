@@ -70,7 +70,7 @@ const BOARD_VARIANT_STRAP_SETTLE_MS: u64 = 1;
 /// PA10 doubles as UCPD1's DBCC2 dead-battery pin, which otherwise holds an internal pull-down on it (active
 /// out of any reset, independent of whether firmware ever touches UCPD1) that would read as Plus on both
 /// variants — `SYSCFG.cfgr1().ucpd1_strobe` has to be set first to release it. Leaves PA10 driven low on
-/// return, its normal state (SBU routed to the MCU) until a future SBU mode switch (FW-7/FW-8) changes it.
+/// return, its normal state (SBU routed to the MCU) until `sbu.route_usb` changes it (`crate::pins::route_sbu_usb`).
 async fn read_board_variant_strap(pa10: Peri<'static, PA10>) -> BoardVariant {
     pac::SYSCFG.cfgr1().modify(|w| w.set_ucpd1_strobe(true));
     let mut pa10 = Flex::new(pa10);
