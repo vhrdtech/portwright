@@ -27,24 +27,26 @@
 //! firmware update, a crash or a reboot; only the MCU's own device on port 1 re-enumerates. Anything else (another
 //! firmware's config, a hub that lost its config) gets the reset pulse and the config as after a power cycle.
 
+use core::cell::RefCell;
 use core::sync::atomic::{AtomicU8, Ordering};
 
 use crate::HubResources;
 use cnt::cnt;
 use defmt::{debug, info, warn};
-use embassy_futures::select::{Either3, select3};
+use embassy_futures::select::{Either4, select4};
 use embassy_stm32::Peri;
 use embassy_stm32::gpio::{Flex, Level, Output, Pull, Speed};
 use embassy_stm32::i2c::{I2c, Master};
 use embassy_stm32::mode::Blocking;
 use embassy_stm32::pac;
 use embassy_stm32::peripherals::{PA10, PC13};
+use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
-use portwright_api::BoardVariant;
+use portwright_api::{BoardVariant, HubLoss, HubState};
 use portwright_board::hub::{
-    Check, RecoveryStep, board_variant_from_strap, check, hub_config, recovery_step,
+    Check, HubLife, RecoveryStep, board_variant_from_strap, check, hub_config, recovery_step,
 };
 use usb251xb::Usb251xb;
 use usb251xb::register::{DEVICE_ADDR, REG_CONFIG_BYTE_1, REG_VENDOR_ID_LSB};
@@ -68,7 +70,7 @@ const BOARD_VARIANT_STRAP_SETTLE_MS: u64 = 1;
 /// PA10 doubles as UCPD1's DBCC2 dead-battery pin, which otherwise holds an internal pull-down on it (active
 /// out of any reset, independent of whether firmware ever touches UCPD1) that would read as Plus on both
 /// variants — `SYSCFG.cfgr1().ucpd1_strobe` has to be set first to release it. Leaves PA10 driven low on
-/// return, its normal state (SBU routed to the MCU) until a future SBU mode switch (FW-7/FW-8) changes it.
+/// return, its normal state (SBU routed to the MCU) until `sbu.route_usb` changes it (`crate::pins::route_sbu_usb`).
 async fn read_board_variant_strap(pa10: Peri<'static, PA10>) -> BoardVariant {
     pac::SYSCFG.cfgr1().modify(|w| w.set_ucpd1_strobe(true));
     let mut pa10 = Flex::new(pa10);
@@ -120,6 +122,33 @@ pub fn board_variant() -> BoardVariant {
 const POLL_INTERVAL_MS: u64 = 200;
 
 static RECOVERY_REQUEST: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+/// `hub.recover` (API-17): [`watchdog_task`] redoes the bring-up without reading the hub back first.
+static HOST_RECOVERY: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+/// How long after `hub.recover` was asked [`watchdog_task`] resets the hub: the answer leaves the USB link first,
+/// the reset drops it for ~2 s.
+const HOST_RECOVERY_DELAY_MS: u64 = 100;
+
+/// The hub's phase and recoveries since boot, `hub.state`.
+static LIFE: Mutex<CriticalSectionRawMutex, RefCell<HubLife>> =
+    Mutex::new(RefCell::new(HubLife::new()));
+
+/// Steps [`LIFE`] and tells the observers of `hub.state`.
+fn step(f: impl FnOnce(&mut HubLife)) {
+    LIFE.lock(|life| f(&mut life.borrow_mut()));
+    crate::ww::OBSERVE.mark_changed_hub_state();
+}
+
+/// `hub.state` (API-17).
+pub fn state() -> HubState {
+    LIFE.lock(|life| life.borrow().state())
+}
+
+/// `hub.recover` (API-17): the bring-up is redone shortly, after the answer has left.
+pub fn request_host_recovery() {
+    HOST_RECOVERY.signal(());
+}
 
 /// Tells [`watchdog_task`] the hub needs its bring-up redone, without waiting for the next I2C poll. Called from
 /// `src/ww/mod.rs`'s USB handler when the composite device loses the configured state after having reached it, which
@@ -252,6 +281,7 @@ impl Hub {
 
     /// Configures the hub for `self.variant` and attaches it upstream.
     fn configure(&mut self) {
+        step(HubLife::configuring);
         self.read_power_on_defaults();
         let variant = self.variant;
         if let Err(e) = self.dev().configure(&hub_config(variant)) {
@@ -259,13 +289,17 @@ impl Hub {
         }
         self.log_vid_pid_after_config();
         match self.dev().attach() {
-            Ok(()) => info!("hub attached"),
+            Ok(()) => {
+                info!("hub attached");
+                step(HubLife::attached);
+            }
             Err(e) => warn!("hub attach: {:?}", e),
         }
     }
 
     /// Reset pulse, config, attach.
     async fn reset_and_configure(&mut self) {
+        step(HubLife::reset);
         self.nrst.set(false);
         Timer::after_millis(1).await;
         self.nrst.set(true);
@@ -275,8 +309,9 @@ impl Hub {
 
     /// The bring-up sequence again: reset pulse, config, attach. The board variant does not need re-reading
     /// (module doc): `self.variant` carries over from [`bring_up`].
-    async fn recover(&mut self, why: &str) {
+    async fn recover(&mut self, why: &str, cause: HubLoss) {
         warn!("hub: lost ({=str}), redoing bring-up", why);
+        step(|life| life.lost(cause));
         self.reset_and_configure().await;
     }
 
@@ -435,6 +470,7 @@ impl Hub {
 
 /// A kept hub holds this firmware's config and is attached.
 fn kept() {
+    step(HubLife::attached);
     cnt!(hub_kept: u32);
     info!("hub: kept through the reset, config as written, attached");
 }
@@ -462,6 +498,11 @@ enum Probe {
     /// No answer on I2C: the hub is busy with the host, or gone with its supply.
     Busy,
 }
+
+/// The first probe waits this long after boot: the host enumerates the hub and the dongle behind it, the hub NAKs
+/// and its ID registers read all-zero meanwhile, which made the watchdog recover a healthy hub 200-400 ms after a
+/// cold boot (FW-18, B153A). Later recoveries wait [`ATTACH_GRACE`] only.
+const BOOT_GRACE: Duration = Duration::from_secs(3);
 
 /// After an attach the hub reads its ID registers as all-zero for up to ~0.4 s, as if it had lost its config, and
 /// NAKs while the host enumerates it (B153A, 20 Oct 2026): [`watchdog_task`] doesn't probe it in this time.
@@ -533,16 +574,18 @@ pub async fn watchdog_task(mut hub: Hub) {
     let mut last = Probe::Configured;
     let mut unconfigured = 0u8;
     let mut attached_at = Instant::now(); // bring_up has just attached it, or kept it
+    let mut grace = BOOT_GRACE;
     'poll: loop {
-        let why = match select3(
+        let (why, cause) = match select4(
             Timer::after_millis(POLL_INTERVAL_MS),
             RECOVERY_REQUEST.wait(),
             SMBUS_REQUEST.wait(),
+            HOST_RECOVERY.wait(),
         )
         .await
         {
             // `debug.hub_read` / `hub_write` (API-18): one block transfer, between two probes
-            Either3::Third(request) => {
+            Either4::Third(request) => {
                 let result = hub.smbus(&request);
                 SMBUS_RESPONSE.signal(SmbusResponse {
                     seq: request.seq,
@@ -550,9 +593,9 @@ pub async fn watchdog_task(mut hub: Hub) {
                 });
                 continue;
             }
-            Either3::First(()) if attached_at.elapsed() < ATTACH_GRACE => continue,
+            Either4::First(()) if attached_at.elapsed() < grace => continue,
             // kept through the reset, not read back yet (FW-46)
-            Either3::First(()) if hub.unverified => match hub.check() {
+            Either4::First(()) if hub.unverified => match hub.check() {
                 Check::Kept => {
                     hub.unverified = false;
                     kept();
@@ -566,10 +609,13 @@ pub async fn watchdog_task(mut hub: Hub) {
                 found => {
                     cnt!(hub_kept_reconfigured: u32);
                     warn!("hub check: {}", found);
-                    "kept through the reset, not this firmware's config"
+                    (
+                        "kept through the reset, not this firmware's config",
+                        HubLoss::I2cProbe,
+                    )
                 }
             },
-            Either3::First(()) => {
+            Either4::First(()) => {
                 let probe = hub.probe();
                 if probe != last {
                     info!("hub probe: {}", probe);
@@ -583,15 +629,20 @@ pub async fn watchdog_task(mut hub: Hub) {
                 if unconfigured < UNCONFIGURED_READS {
                     continue;
                 }
-                "ID registers read all-zero"
+                ("ID registers read all-zero", HubLoss::I2cProbe)
+            }
+            // `hub.recover`: the answer goes out first, then the hub is reset whatever a read-back says
+            Either4::Fourth(()) => {
+                Timer::after_millis(HOST_RECOVERY_DELAY_MS).await;
+                ("requested over WireWeaver", HubLoss::Requested)
             }
             // our own hub reset bounced the MCU's port as well
-            Either3::Second(()) if attached_at.elapsed() < OWN_RESET_ECHO => continue,
+            Either4::Second(()) if attached_at.elapsed() < OWN_RESET_ECHO => continue,
             // UsbControl::reset (src/ww/mod.rs) fires on any bus reset after the first configuration, not only
             // on the hub itself bouncing: read the hub back first (FW-46's check) and only recover when it
             // confirms the loss, so a host-only reset (bedrock-usb-ch9 bus-reset, `usbreset`, a driver's error
             // recovery) doesn't drop every other downstream port for nothing (FW-68).
-            Either3::Second(()) => {
+            Either4::Second(()) => {
                 let mut retries = RECOVERY_CHECK_RETRIES;
                 loop {
                     match recovery_step(hub.check(), retries) {
@@ -604,12 +655,18 @@ pub async fn watchdog_task(mut hub: Hub) {
                             retries -= 1;
                             Timer::after_millis(RECOVERY_CHECK_RETRY_MS).await;
                         }
-                        RecoveryStep::Recover => break "USB device left the configured state",
+                        RecoveryStep::Recover => {
+                            break (
+                                "USB device left the configured state",
+                                HubLoss::DeviceDropped,
+                            );
+                        }
                     }
                 }
             }
         };
-        hub.recover(why).await;
+        hub.recover(why, cause).await;
+        grace = ATTACH_GRACE;
         hub.unverified = false;
         unconfigured = 0;
         attached_at = Instant::now();

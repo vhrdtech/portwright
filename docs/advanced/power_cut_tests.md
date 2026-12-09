@@ -5,4 +5,109 @@ icon: lucide/zap-off
 
 # Power-cut and hotplug tests
 
-This page will teach you to test how a device survives losing power or its cable at any moment.
+A device in the field loses its power at any moment: a user pulls the cable, a battery runs flat, a charger fails. If
+the firmware writes its flash at that moment, the next start can find half-written data. A power-cut test cuts the power
+at many random moments and checks each time that the device still starts. Portwright switches the power of the device on
+its [[plug]]. A script can therefore run such a test a thousand times, with no person at the bench.
+
+## Cutting the power from the command line
+
+The command `pw power cycle` turns the VBUS of the [[plug]] off, waits for the off time, and turns it on again. It
+returns once the power is back, so the next command sees the device starting. Here a phone charges again after a cut of
+1 s:
+
+```console
+--8<-- "docs/generated/advanced/power_cut_tests/cycle.txt"
+```
+
+The phone first draws about 1 A and then settles at about 1.4 A, as it does when you plug it in by hand. The off
+time is an option such as `--off 50ms` or `--off 2s`. A short off time tests a short dropout, and a long one lets every
+capacitor of the device discharge.
+
+## A power-cut test in Python
+
+A useful test cuts the power at a different moment of the start-up each time. The script below starts the board,
+waits a random time between 0 and 1.2 s, and cuts the power. Then it lets the board start again and checks its idle
+current:
+
+```python title="power_cuts.py"
+--8<-- "portwright-py/examples/power_cuts.py:main"
+```
+
+Each round does these steps:
+
+1. Cycles the power, so the board starts fresh.
+2. Waits a random time within the start-up, reads the current at that moment, and cycles the power again. This is the
+   cut.
+3. Waits 1.2 s for the board to start up after the cut.
+4. Takes the mean of 10 readings over 1 s and compares it with the board's idle current.
+
+The `seed` argument makes the random moments repeatable. With the same seed, a failure that you found once comes back
+at the same moment of the start-up, so you can debug it. A run of eight rounds on the example board:
+
+```console
+--8<-- "docs/generated/advanced/power_cut_tests/power_cuts.txt"
+```
+
+<figure class="vz-figure" markdown="0">
+--8<-- "docs/figures/power_cut_phases.svg"
+<figcaption>The example board's current during its start-up, and the eight cuts of the run above. No cut fell into the
+bootloader's first 120 ms.</figcaption>
+</figure>
+
+The current at the cut shows where the board was in its start-up. The example board draws about 30 mA in its bootloader
+during the first 120 ms, then about 88 mA while its application starts. Until 1.1 s it calibrates its radio, with bursts
+of 150 mA.
+
+In these eight rounds, no cut fell into the bootloader. A test that never cuts during a phase has not tested that
+phase. Look at the spread of the cut moments, not only at the last line.
+
+Run as a script, `power_cuts.py` does 1000 rounds of about 3 s each, so a run takes about an hour:
+
+```python
+--8<-- "portwright-py/examples/power_cuts.py:open"
+```
+
+## Judging the recovery by the current
+
+The test decides whether the board recovered from its idle current alone. A board that hangs usually draws a different
+current than a board that runs. It may restart again and again, or stop in its bootloader. The current is a coarse
+signature, though: firmware that hangs at the same current as its idle loop passes this test.
+
+If the board prints a message when it starts, record its [serial console](../basic/serial_console.md) during the run
+as well. Then compare the number of start messages with the number of rounds.
+
+## Hotplug tests
+
+A hotplug test checks that a device and its host survive the USB connection going away and coming back. A driver that
+leaks a resource on each disconnect, or firmware that misses a bus reset, fails after some rounds. Portwright cuts the
+USB data lines of its [[plug]] while the power stays on, so the test needs no person to pull the cable.
+
+The command `pw usb cycle` cuts the data lines, connects them again, and with `--wait` waits until the computer lists
+the device again, as [disconnecting USB data](../basic/usb_data.md) shows. The following script repeats it and stops at
+the first round in which the device does not come back:
+
+```bash
+--8<-- "portwright_bench/scripts/hotplug.sh"
+```
+
+With the board powered (`pw power on`), five rounds take a few seconds:
+
+```console
+--8<-- "docs/generated/advanced/power_cut_tests/hotplug.txt"
+```
+
+Each time counts from the moment the data lines connect. It is the time that the computer and the board need to
+enumerate. A time that grows from round to round points at a leak on one of the two sides. When the device does not
+come back within 5 s, `pw usb cycle` exits with 5, and the script exits with 1.
+
+Some faults survive a data reconnect, because the device keeps its power and with it its state. With `--with-power`,
+`pw usb cycle` turns the VBUS of the [[plug]] off as well, as a real unplug does. In Python, the same round is
+`pw.usb.cycle(off=1.0, wait_for="1209:0001")`, which returns the time in seconds.
+
+## Try it
+
+Lab 20, [Pull the plug at the worst moment](https://github.com/vhrdtech/portwright/tree/main/labs/power-cut-test),
+cuts the power while a device writes its flash and checks that its data survives. Lab 19,
+[Hot-plug torture](https://github.com/vhrdtech/portwright/tree/main/labs/hotplug-torture), connects and disconnects a
+USB device a thousand times.

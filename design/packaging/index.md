@@ -39,6 +39,26 @@ each release as a fallback for users without a package. DMG, MSI and other Linux
 | Linux udev rules | A package-owned rule in the distro's vendor rules directory; we will also ship a separate *inactive* group-rule example for headless/SSH hosts. |
 | Config | A documented `portwright.toml.example` only. Never install an active system config or overwrite a user's config. |
 
+## Firmware releases and trust
+
+Each release tag `vX.Y.Z` carries the firmware next to the CLI (PKG-14): `portwright-fw-X.Y.Z.elf` and
+`portwright-fw-X.Y.Z.elf.sha256` in `sha256sum` format, built by `.github/workflows/release.yml` through
+`just fw-release`. The firmware reports the workspace version, so the dongle, the CLI and the release tag share
+one version.
+
+`pw fw update` without a file writes the latest release (CLI-60). What it trusts:
+
+| Check | Catches | Does not catch |
+| --- | --- | --- |
+| TLS to GitHub (rustls, webpki roots, HTTPS only, redirects included) | A network attacker, a captive portal, plain HTTP | A compromised GitHub account or release |
+| Repository `vhrdtech/portwright` pinned in `portwright_core::release`, not a setting | A `portwright.toml` or variable that points the download elsewhere; assets linked from another repository | The same |
+| SHA-256 from the release's checksum file, compared before anything is written | A corrupt, truncated or mixed-up download | A forged release: its checksum file is forged too |
+| Every segment inside the 512 KiB flash, also for a local file | An image built for another part or address | A valid image with harmful code |
+
+The firmware is therefore trusted as much as the CLI, which comes from the same repository and releases. The
+repository is code, not configuration, because the config search walks up from the working directory: a
+`portwright.toml` in a cloned project must not be able to choose the firmware. Signed releases (CLI-61) close the
+remaining gap: the workflow signs the image, and the CLI checks it against a key built into it before writing.
 
 ## References
 

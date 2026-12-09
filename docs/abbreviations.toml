@@ -3,6 +3,7 @@
 ADC = "analog-to-digital converter"
 CC = "configuration channel, the USB Type-C line that sets up power and roles"
 DUT = "device under test"
+ELF = "Executable and Linkable Format, the file a firmware build writes"
 FDCAN = "CAN with flexible data rate, a fieldbus"
 GPIO = "general-purpose input/output"
 I2C = "Inter-Integrated Circuit, a two-wire bus"

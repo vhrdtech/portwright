@@ -1,0 +1,545 @@
+//! Firmware releases (CLI-60): the latest release's firmware image, downloaded and checked before anything is written.
+//!
+//! Every release on GitHub (`vhrdtech/portwright`) carries the firmware ELF as `portwright-fw-X.Y.Z.elf` and its
+//! SHA-256 as `portwright-fw-X.Y.Z.elf.sha256`, in `sha256sum` format (PKG-14). [download] fetches both, compares the
+//! image's SHA-256 with the checksum file and only then parses the image; a mismatch is
+//! [ReleaseError::ChecksumMismatch] and nothing reaches the dongle.
+//!
+//! What is trusted: TLS to GitHub (rustls with the Mozilla roots of `webpki-roots`, HTTPS only, redirects too) and
+//! the repository [GITHUB_REPO], which is a constant of the build and not a setting, so a config file cannot point a
+//! download elsewhere. The checksum catches a corrupted or cut download and a mixed-up asset. It does not protect
+//! against a compromised release: the CLI itself comes from the same repository and releases, so the firmware gets
+//! the trust the CLI has. Signed releases (CLI-61) are planned for when the CLI comes through other channels.
+
+use std::fmt;
+use std::io::Read;
+use std::time::Duration;
+
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+
+use crate::update::{FirmwareImage, FirmwareVersion};
+
+/// The repository whose releases carry the firmware.
+pub const GITHUB_REPO: &str = "vhrdtech/portwright";
+
+/// Biggest release listing read from the GitHub API.
+pub const LISTING_SIZE_MAX_BYTES: u64 = 1024 * 1024;
+/// Biggest checksum file read.
+pub const CHECKSUM_SIZE_MAX_BYTES: u64 = 4096;
+/// Biggest firmware ELF read: the image is under 512 KiB, the rest is debug info for `device log` and crash reports.
+pub const ELF_SIZE_MAX_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Longest wait to connect to GitHub.
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Longest wait between two reads of an answer.
+pub const READ_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Prefix and suffix of a firmware asset's name: `portwright-fw-0.25.0.elf`.
+const ELF_PREFIX: &str = "portwright-fw-";
+const ELF_SUFFIX: &str = ".elf";
+const CHECKSUM_SUFFIX: &str = ".sha256";
+
+/// Why the latest firmware could not be found, fetched or trusted.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum ReleaseError {
+    /// The host has no release source: an isolated test host.
+    #[error("this host has no release source")]
+    NoSource,
+    /// The request failed: no network, DNS, TLS, an HTTP error status.
+    #[error("could not fetch {url}")]
+    Http {
+        url: String,
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+    /// An answer was bigger than its limit.
+    #[error("{url} is bigger than {max_bytes} bytes")]
+    TooBig { url: String, max_bytes: u64 },
+    /// The release listing is not the JSON GitHub sends.
+    #[error("the release listing of {repo} could not be read")]
+    Listing {
+        repo: String,
+        #[source]
+        source: serde_json::Error,
+    },
+    /// The release has no firmware ELF with its checksum file.
+    #[error(
+        "release {tag} has no firmware (`{ELF_PREFIX}X.Y.Z{ELF_SUFFIX}` and its `{CHECKSUM_SUFFIX}`)"
+    )]
+    NoFirmware { tag: String },
+    /// An asset's address is not a download of [GITHUB_REPO] over HTTPS.
+    #[error("{url} is not a release download of {repo}")]
+    ForeignUrl { url: String, repo: String },
+    /// The checksum file is not one `sha256sum` line for the image.
+    #[error("{name} is not one line `<64 hex digits>  {image}`")]
+    ChecksumFile { name: String, image: String },
+    /// The image's SHA-256 differs from the release's checksum file.
+    #[error(
+        "{name}: SHA-256 {actual} differs from the release's {expected}; nothing was written to the dongle"
+    )]
+    ChecksumMismatch {
+        name: String,
+        expected: String,
+        actual: String,
+    },
+    /// The image passed the checksum but is not a firmware ELF that fits the dongle's flash.
+    #[error("{name}")]
+    Image {
+        name: String,
+        #[source]
+        source: Box<crate::Error>,
+    },
+}
+
+/// One file of a release.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Asset {
+    pub name: String,
+    pub url: String,
+    pub size_bytes: u64,
+}
+
+/// The firmware of a release: its tag, the firmware's version and the two files.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct FirmwareRelease {
+    /// The release's tag, `v0.25.0`.
+    pub tag: String,
+    /// The firmware's version, from the image's name.
+    pub version: semver::Version,
+    pub elf: Asset,
+    pub checksum: Asset,
+}
+
+/// Where firmware releases come from: GitHub ([GithubReleases]), or the mock's releases in tests and the book.
+pub trait ReleaseSource: Send + Sync + fmt::Debug {
+    /// The latest release (not a draft or a pre-release) and its firmware.
+    ///
+    /// # Errors
+    ///
+    /// [ReleaseError] when the listing can't be fetched or the release has no firmware.
+    fn latest(&self) -> Result<FirmwareRelease, ReleaseError>;
+
+    /// The bytes of `asset`, at most `max_bytes`; `on_progress(done, total)` while they come, `total` 0 when unknown.
+    ///
+    /// # Errors
+    ///
+    /// [ReleaseError::Http] when the request fails, [ReleaseError::TooBig] past `max_bytes`.
+    fn fetch(
+        &self,
+        asset: &Asset,
+        max_bytes: u64,
+        on_progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<Vec<u8>, ReleaseError>;
+}
+
+/// How a firmware compares with the latest release.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Freshness {
+    /// An older version runs: `pw fw update` brings the latest.
+    UpdateAvailable,
+    /// The latest release's version runs, as a release build without uncommitted changes.
+    UpToDate,
+    /// The same version, but a debug build or one with uncommitted changes.
+    DevBuild,
+    /// A version newer than the latest release runs.
+    Newer,
+    /// The firmware's version is not `X.Y.Z`.
+    Unknown,
+}
+
+impl Freshness {
+    /// `installed` against `latest`.
+    pub fn of(installed: &FirmwareVersion, latest: &FirmwareRelease) -> Self {
+        let Ok(version) = semver::Version::parse(&installed.version) else {
+            return Freshness::Unknown;
+        };
+        match version.cmp(&latest.version) {
+            std::cmp::Ordering::Less => Freshness::UpdateAvailable,
+            std::cmp::Ordering::Greater => Freshness::Newer,
+            std::cmp::Ordering::Equal if installed.dirty || installed.profile != "release" => {
+                Freshness::DevBuild
+            }
+            std::cmp::Ordering::Equal => Freshness::UpToDate,
+        }
+    }
+
+    /// An update to the latest release changes what runs.
+    pub fn wants_update(self) -> bool {
+        !matches!(self, Freshness::UpToDate)
+    }
+}
+
+impl fmt::Display for Freshness {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Freshness::UpdateAvailable => "update available",
+            Freshness::UpToDate => "up to date",
+            Freshness::DevBuild => "same version, development build",
+            Freshness::Newer => "newer than the latest release",
+            Freshness::Unknown => "version not comparable",
+        })
+    }
+}
+
+/// The latest release's firmware: the checksum file, then the image, compared before the image is parsed.
+/// `on_progress(done, total)` follows the image's bytes.
+///
+/// # Errors
+///
+/// [ReleaseError::ChecksumMismatch] when the image's SHA-256 differs from the checksum file, the other
+/// [ReleaseError]s when a file can't be fetched or read.
+pub fn download(
+    source: &dyn ReleaseSource,
+    release: &FirmwareRelease,
+    on_progress: &mut dyn FnMut(u64, u64),
+) -> Result<FirmwareImage, ReleaseError> {
+    let sums = source.fetch(&release.checksum, CHECKSUM_SIZE_MAX_BYTES, &mut |_, _| {})?;
+    let expected = parse_checksum(&sums, &release.checksum.name, &release.elf.name)?;
+    if release.elf.size_bytes > ELF_SIZE_MAX_BYTES {
+        return Err(ReleaseError::TooBig {
+            url: release.elf.url.clone(),
+            max_bytes: ELF_SIZE_MAX_BYTES,
+        });
+    }
+    let elf = source.fetch(&release.elf, ELF_SIZE_MAX_BYTES, on_progress)?;
+    let actual = hex(&Sha256::digest(&elf));
+    if actual != expected {
+        return Err(ReleaseError::ChecksumMismatch {
+            name: release.elf.name.clone(),
+            expected,
+            actual,
+        });
+    }
+    FirmwareImage::from_elf(&elf).map_err(|e| ReleaseError::Image {
+        name: release.elf.name.clone(),
+        source: Box::new(e),
+    })
+}
+
+/// The names of a release's firmware assets for `version`: the image and its checksum file.
+pub fn asset_names(version: &semver::Version) -> (String, String) {
+    let elf = format!("{ELF_PREFIX}{version}{ELF_SUFFIX}");
+    let checksum = format!("{elf}{CHECKSUM_SUFFIX}");
+    (elf, checksum)
+}
+
+/// The checksum file of the image `elf` named `name`: one `sha256sum` line, as [download] reads it.
+pub fn checksum_file(name: &str, elf: &[u8]) -> String {
+    format!("{}  {name}\n", hex(&Sha256::digest(elf)))
+}
+
+/// The SHA-256 a `sha256sum` line gives for `image`, lowercase.
+fn parse_checksum(bytes: &[u8], name: &str, image: &str) -> Result<String, ReleaseError> {
+    let bad = || ReleaseError::ChecksumFile {
+        name: name.to_owned(),
+        image: image.to_owned(),
+    };
+    // bytes that are not UTF-8 fail the checks below as replacement characters
+    let text = String::from_utf8_lossy(bytes);
+    let mut lines = text.lines().filter(|l| !l.trim().is_empty());
+    let line = lines.next().ok_or_else(bad)?;
+    if lines.next().is_some() {
+        return Err(bad());
+    }
+    let (sum, file) = line.split_once(char::is_whitespace).ok_or_else(bad)?;
+    // `sha256sum` writes ` *` before the name in binary mode, two spaces in text mode
+    let file = file.trim_start().trim_start_matches('*');
+    let valid = sum.len() == 64 && sum.bytes().all(|b| b.is_ascii_hexdigit());
+    if !valid || file != image {
+        return Err(bad());
+    }
+    Ok(sum.to_ascii_lowercase())
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The firmware of a release as the GitHub API lists it (`GET /repos/{repo}/releases/latest`): the asset
+/// `portwright-fw-X.Y.Z.elf` and its `.sha256`, both downloads of `repo` over HTTPS.
+///
+/// # Errors
+///
+/// [ReleaseError::Listing] when `json` is not a release, [ReleaseError::NoFirmware] without the two assets,
+/// [ReleaseError::ForeignUrl] when an asset is not a download of `repo`.
+pub fn parse_listing(json: &str, repo: &str) -> Result<FirmwareRelease, ReleaseError> {
+    #[derive(serde::Deserialize)]
+    struct Listing {
+        tag_name: String,
+        assets: Vec<ListedAsset>,
+    }
+    #[derive(serde::Deserialize)]
+    struct ListedAsset {
+        name: String,
+        browser_download_url: String,
+        #[serde(rename = "size")]
+        size_bytes: u64,
+    }
+    let listing: Listing = serde_json::from_str(json).map_err(|source| ReleaseError::Listing {
+        repo: repo.to_owned(),
+        source,
+    })?;
+    let no_firmware = || ReleaseError::NoFirmware {
+        tag: listing.tag_name.clone(),
+    };
+    let (elf, version) = listing
+        .assets
+        .iter()
+        .find_map(|a| {
+            let v = a.name.strip_prefix(ELF_PREFIX)?.strip_suffix(ELF_SUFFIX)?;
+            Some((a, semver::Version::parse(v).ok()?))
+        })
+        .ok_or_else(no_firmware)?;
+    let checksum_name = format!("{}{CHECKSUM_SUFFIX}", elf.name);
+    let checksum = listing
+        .assets
+        .iter()
+        .find(|a| a.name == checksum_name)
+        .ok_or_else(no_firmware)?;
+    let prefix = format!("https://github.com/{repo}/releases/download/");
+    let asset = |a: &ListedAsset| {
+        if a.browser_download_url.starts_with(&prefix) {
+            Ok(Asset {
+                name: a.name.clone(),
+                url: a.browser_download_url.clone(),
+                size_bytes: a.size_bytes,
+            })
+        } else {
+            Err(ReleaseError::ForeignUrl {
+                url: a.browser_download_url.clone(),
+                repo: repo.to_owned(),
+            })
+        }
+    };
+    Ok(FirmwareRelease {
+        tag: listing.tag_name.clone(),
+        version,
+        elf: asset(elf)?,
+        checksum: asset(checksum)?,
+    })
+}
+
+/// The releases of [GITHUB_REPO] on GitHub, over HTTPS.
+pub struct GithubReleases {
+    agent: ureq::Agent,
+}
+
+impl fmt::Debug for GithubReleases {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GithubReleases")
+            .field("repo", &GITHUB_REPO)
+            .finish()
+    }
+}
+
+impl GithubReleases {
+    /// A client that sends `user_agent` (GitHub's API refuses requests without one).
+    pub fn new(user_agent: &str) -> Self {
+        let agent = ureq::Agent::config_builder()
+            .https_only(true)
+            .user_agent(user_agent)
+            .timeout_connect(Some(CONNECT_TIMEOUT))
+            .timeout_per_read(Some(READ_TIMEOUT))
+            .build()
+            .into();
+        GithubReleases { agent }
+    }
+
+    fn get(
+        &self,
+        url: &str,
+        accept: &str,
+        max_bytes: u64,
+        on_progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<Vec<u8>, ReleaseError> {
+        let http = |e: ureq::Error| ReleaseError::Http {
+            url: url.to_owned(),
+            source: Box::new(e),
+        };
+        let mut response = self
+            .agent
+            .get(url)
+            .header("Accept", accept)
+            .call()
+            .map_err(http)?;
+        let total = response.body().content_length().unwrap_or(0);
+        if total > max_bytes {
+            return Err(ReleaseError::TooBig {
+                url: url.to_owned(),
+                max_bytes,
+            });
+        }
+        let mut reader = response.body_mut().with_config().limit(max_bytes).reader();
+        let mut bytes = Vec::with_capacity(usize::try_from(total).unwrap_or(0));
+        let mut chunk = [0u8; 16 * 1024];
+        loop {
+            let n = match reader.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => {
+                    return Err(match e.downcast::<ureq::Error>() {
+                        Ok(ureq::Error::BodyExceedsLimit(_)) => ReleaseError::TooBig {
+                            url: url.to_owned(),
+                            max_bytes,
+                        },
+                        Ok(e) => http(e),
+                        Err(e) => http(ureq::Error::Io(e)),
+                    });
+                }
+            };
+            bytes.extend_from_slice(&chunk[..n]);
+            on_progress(bytes.len() as u64, total);
+        }
+        Ok(bytes)
+    }
+}
+
+impl ReleaseSource for GithubReleases {
+    fn latest(&self) -> Result<FirmwareRelease, ReleaseError> {
+        let url = format!("https://api.github.com/repos/{GITHUB_REPO}/releases/latest");
+        let bytes = self.get(
+            &url,
+            "application/vnd.github+json",
+            LISTING_SIZE_MAX_BYTES,
+            &mut |_, _| {},
+        )?;
+        let json = String::from_utf8_lossy(&bytes);
+        parse_listing(&json, GITHUB_REPO)
+    }
+
+    fn fetch(
+        &self,
+        asset: &Asset,
+        max_bytes: u64,
+        on_progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<Vec<u8>, ReleaseError> {
+        self.get(
+            &asset.url,
+            "application/octet-stream",
+            max_bytes,
+            on_progress,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_written_checksum_file_reads_back() {
+        let (elf, sums) = asset_names(&semver::Version::new(0, 25, 0));
+        assert_eq!(elf, "portwright-fw-0.25.0.elf");
+        assert_eq!(sums, "portwright-fw-0.25.0.elf.sha256");
+        let file = checksum_file(&elf, b"image");
+        assert_eq!(
+            parse_checksum(file.as_bytes(), &sums, &elf).unwrap(),
+            "6105d6cc76af400325e94d588ce511be5bfdbb73b437dc51eca43917d7a43e3d"
+        );
+        assert!(parse_checksum(b"\xff\xfe", &sums, &elf).is_err());
+    }
+
+    fn listing(elf_url: &str) -> String {
+        serde_json::json!({
+            "tag_name": "v0.25.0",
+            "draft": false,
+            "assets": [
+                {"name": "portwright-x86_64-linux.tar.gz", "size": 10,
+                 "browser_download_url": "https://github.com/vhrdtech/portwright/releases/download/v0.25.0/portwright-x86_64-linux.tar.gz"},
+                {"name": "portwright-fw-0.25.0.elf.sha256", "size": 90,
+                 "browser_download_url": "https://github.com/vhrdtech/portwright/releases/download/v0.25.0/portwright-fw-0.25.0.elf.sha256"},
+                {"name": "portwright-fw-0.25.0.elf", "size": 4_000_000, "browser_download_url": elf_url},
+            ]
+        })
+        .to_string()
+    }
+
+    const ELF_URL: &str =
+        "https://github.com/vhrdtech/portwright/releases/download/v0.25.0/portwright-fw-0.25.0.elf";
+
+    #[test]
+    fn listing_gives_the_firmware_and_its_checksum() {
+        let r = parse_listing(&listing(ELF_URL), GITHUB_REPO).unwrap();
+        assert_eq!(r.tag, "v0.25.0");
+        assert_eq!(r.version, semver::Version::new(0, 25, 0));
+        assert_eq!(r.elf.name, "portwright-fw-0.25.0.elf");
+        assert_eq!(r.elf.size_bytes, 4_000_000);
+        assert_eq!(r.checksum.name, "portwright-fw-0.25.0.elf.sha256");
+    }
+
+    #[test]
+    fn listing_refuses_a_download_of_another_repository() {
+        let other = "https://github.com/someone/portwright/releases/download/v0.25.0/portwright-fw-0.25.0.elf";
+        let e = parse_listing(&listing(other), GITHUB_REPO).unwrap_err();
+        assert!(matches!(e, ReleaseError::ForeignUrl { .. }), "{e}");
+        let plain = ELF_URL.replace("https://", "http://");
+        let e = parse_listing(&listing(&plain), GITHUB_REPO).unwrap_err();
+        assert!(matches!(e, ReleaseError::ForeignUrl { .. }), "{e}");
+    }
+
+    #[test]
+    fn listing_without_firmware_says_so() {
+        let json = r#"{"tag_name": "v0.25.0", "assets": []}"#;
+        let e = parse_listing(json, GITHUB_REPO).unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "release v0.25.0 has no firmware (`portwright-fw-X.Y.Z.elf` and its `.sha256`)"
+        );
+        let e = parse_listing("{\"message\": \"Not Found\"}", GITHUB_REPO).unwrap_err();
+        assert!(matches!(e, ReleaseError::Listing { .. }), "{e}");
+    }
+
+    #[test]
+    fn checksum_line_in_text_and_binary_mode() {
+        let sum = "A".repeat(64);
+        let text = format!("{sum}  fw.elf\n");
+        assert_eq!(
+            parse_checksum(text.as_bytes(), "fw.elf.sha256", "fw.elf").unwrap(),
+            "a".repeat(64)
+        );
+        let binary = format!("{sum} *fw.elf\n");
+        assert!(parse_checksum(binary.as_bytes(), "s", "fw.elf").is_ok());
+    }
+
+    #[test]
+    fn checksum_file_for_another_image_or_with_two_lines_is_refused() {
+        let sum = "a".repeat(64);
+        for bad in [
+            format!("{sum}  other.elf\n"),
+            format!("{sum}  fw.elf\n{sum}  fw.elf\n"),
+            format!("{}  fw.elf\n", &sum[1..]),
+            String::new(),
+        ] {
+            let e = parse_checksum(bad.as_bytes(), "s", "fw.elf").unwrap_err();
+            assert!(matches!(e, ReleaseError::ChecksumFile { .. }), "{bad:?}");
+        }
+    }
+
+    fn fw(version: &str, profile: &str, dirty: bool) -> FirmwareVersion {
+        FirmwareVersion {
+            name: "portwright".into(),
+            version: version.into(),
+            git: None,
+            dirty,
+            profile: profile.into(),
+        }
+    }
+
+    #[test]
+    fn freshness_against_the_latest_release() {
+        let latest = parse_listing(&listing(ELF_URL), GITHUB_REPO).unwrap();
+        let of = |v, p, d| Freshness::of(&fw(v, p, d), &latest);
+        assert_eq!(of("0.24.0", "release", false), Freshness::UpdateAvailable);
+        assert_eq!(of("0.25.0", "release", false), Freshness::UpToDate);
+        assert_eq!(of("0.25.0", "release", true), Freshness::DevBuild);
+        assert_eq!(of("0.25.0", "debug", false), Freshness::DevBuild);
+        assert_eq!(of("0.26.0", "release", false), Freshness::Newer);
+        assert_eq!(of("x", "release", false), Freshness::Unknown);
+        assert!(!Freshness::UpToDate.wants_update());
+        assert!(Freshness::DevBuild.wants_update());
+    }
+}

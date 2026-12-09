@@ -59,6 +59,14 @@ pub enum Error {
     /// The firmware's ELF wasn't found or couldn't be read, to decode what the device recorded.
     #[error("firmware ELF: {0}")]
     Elf(String),
+
+    /// Reading the input or writing the output of a console failed (a closed pipe).
+    #[error("{0}")]
+    Io(#[from] std::io::Error),
+
+    /// The latest firmware release could not be found, fetched or trusted (CLI-60).
+    #[error("firmware release")]
+    Release(#[from] crate::release::ReleaseError),
 }
 
 fn waited_note(waited: &std::time::Duration) -> String {
