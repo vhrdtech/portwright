@@ -10,6 +10,8 @@ publish = false
 # the mock is what this crate is for
 portwright-core = { workspace = true, features = ["mock"] }
 portwright-cli.workspace = true
+# the text of a recording's events, as JSON strings
+serde_json.workspace = true
 shlex.workspace = true
 # drives the mock's async calls between command lines
 tokio = { workspace = true, features = ["rt"] }
@@ -17,4 +19,3 @@ tokio = { workspace = true, features = ["rt"] }
 [dev-dependencies]
 book_outputs.workspace = true
 insta.workspace = true
-serde_json.workspace = true

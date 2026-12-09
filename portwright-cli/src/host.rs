@@ -15,6 +15,14 @@ pub enum Sink {
     Stderr,
     /// Kept in memory, for a test to read.
     Buffer(Arc<Mutex<Vec<u8>>>),
+    /// Handed to a test's [Tap] as `pw` writes it, so the test sees when each piece came.
+    Tap(Arc<dyn Tap>),
+}
+
+/// Takes what `pw` writes to a [Sink::Tap], one write at a time.
+pub trait Tap: std::fmt::Debug + Send + Sync {
+    /// Takes one write.
+    fn write(&self, data: &[u8]);
 }
 
 impl Sink {
@@ -29,6 +37,7 @@ impl Sink {
             Sink::Stdout => Box::new(io::stdout()),
             Sink::Stderr => Box::new(io::stderr()),
             Sink::Buffer(buf) => Box::new(BufferWriter(buf.clone())),
+            Sink::Tap(tap) => Box::new(TapWriter(tap.clone())),
         }
     }
 
@@ -37,11 +46,11 @@ impl Sink {
         match self {
             Sink::Stdout => io::stdout().is_terminal(),
             Sink::Stderr => io::stderr().is_terminal(),
-            Sink::Buffer(_) => false,
+            Sink::Buffer(_) | Sink::Tap(_) => false,
         }
     }
 
-    /// What a buffer holds, and empties it; nothing for the process's own streams.
+    /// What a buffer holds, and empties it; nothing for the process's own streams and a tap.
     pub fn take(&self) -> Vec<u8> {
         match self {
             Sink::Buffer(buf) => std::mem::take(
@@ -49,7 +58,7 @@ impl Sink {
                     .lock()
                     .expect("a writer never panics holding the buffer"),
             ),
-            Sink::Stdout | Sink::Stderr => vec![],
+            Sink::Stdout | Sink::Stderr | Sink::Tap(_) => vec![],
         }
     }
 }
@@ -62,6 +71,19 @@ impl Write for BufferWriter {
             .lock()
             .expect("a writer never panics holding the buffer")
             .extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+struct TapWriter(Arc<dyn Tap>);
+
+impl Write for TapWriter {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.0.write(data);
         Ok(data.len())
     }
 

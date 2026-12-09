@@ -1,6 +1,7 @@
 //! The book's `pw` transcripts, in `docs/generated/`: each test runs a page's command lines on a fresh bench and
 //! checks the file the page includes. A stale file fails; `just book-outputs` writes them all again. Every test here
-//! is named `book_output_*`, so that `just book-outputs` finds it; files go under the page's own path.
+//! is named `book_output_*`, so that `just book-outputs` finds it; files go under the page's own path. A page that
+//! plays a session as a terminal recording gets its `.cast` beside the transcript, from the same run.
 
 use portwright_bench::{Bench, Scene};
 
@@ -16,10 +17,23 @@ fn check_transcript(name: &str, scene: Scene, lines: &[&str]) {
     book_outputs::check(name, &transcript);
 }
 
+/// Checks `docs/generated/<stem>.txt` and `<stem>.cast` against the transcript and the recording of `lines` on a
+/// fresh bench with `scene`, after a second bench recorded the same.
+fn check_recording(stem: &str, scene: Scene, lines: &[&str]) {
+    let recording = Bench::new(scene).record(lines);
+    assert_eq!(
+        recording,
+        Bench::new(scene).record(lines),
+        "two benches with {scene} record the same"
+    );
+    book_outputs::check(&format!("{stem}.txt"), &recording.transcript);
+    book_outputs::check(&format!("{stem}.cast"), &recording.cast);
+}
+
 #[test]
 fn book_output_measuring_current() {
-    check_transcript(
-        "basic/measuring_current/phone.txt",
+    check_recording(
+        "basic/measuring_current/phone",
         Scene::Phone,
         &[
             "pw power meter",

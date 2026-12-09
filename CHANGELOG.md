@@ -17,6 +17,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Every page of Basic, Advanced, the Nomicon, the glossary and the labs carries a lucide icon.
 - Reference pages: Python API (generated from the package), exit codes (generated), LED and button, pinout and specifications, installation (PKG-13).
 - Every reference page has an icon (PKG-13).
+- Measuring current plays `pw power watch` as a terminal recording, written by a test on the mock scene (PKG-16).
 
 ### Changed
 

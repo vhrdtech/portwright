@@ -131,8 +131,6 @@ pub struct SceneState {
     pub scene: Scene,
     /// The scene clock, from the start of the session.
     pub now_us: u64,
-    /// The scene clock when the host last got a reading or a log line.
-    pub shown_us: u64,
     /// When plug VBUS last went on, `None` while it is off.
     powered_since_us: Option<u64>,
     /// Totals since `totals_from_us`, kept in floats and handed out in the API's units.
@@ -153,7 +151,6 @@ impl SceneState {
         SceneState {
             scene,
             now_us: 0,
-            shown_us: 0,
             powered_since_us: None,
             charge_c: 0.0,
             energy_j: 0.0,
@@ -379,13 +376,6 @@ impl MockState {
             since: Second::milli(((scene.now_us - scene.totals_from_us) / 1_000) as i64),
         };
         self.scene = Some(scene);
-    }
-
-    /// The host just got a reading or a log line.
-    pub(crate) fn scene_shown(&mut self) {
-        if let Some(scene) = &mut self.scene {
-            scene.shown_us = scene.now_us;
-        }
     }
 
     /// `meter.reset_totals` in a scene: the totals count from now.

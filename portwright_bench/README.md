@@ -20,3 +20,14 @@ lines and checks `docs/generated/<page>/<name>.txt` with wire_weaver's `book_out
 --8<-- "docs/generated/basic/measuring_current/phone.txt"
 ```
 ````
+
+`Bench::record` also writes the session as a terminal recording (asciicast v2, `src/cast.rs`): each piece of output
+at the scene time of the last reading the mock sent, the command lines typed at a fixed pace. A `check_recording`
+test checks `<name>.cast` beside `<name>.txt`, and a page plays it with the kit's `/// cast` block:
+
+```markdown
+/// cast | The phone's charging current, read by `pw power watch` every half second
+    recording: docs/generated/basic/measuring_current/phone.cast
+    transcript: docs/generated/basic/measuring_current/phone.txt
+///
+```
