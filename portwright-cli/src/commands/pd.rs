@@ -1,6 +1,6 @@
 //! `portwright pd` - the USB PD source on the plug (`plug.pd`, API-30): start and stop it, show where it stands, log
-//! its messages (`plug.pd.messages`) as `pd_log` JSON lines (LOG-1), decoded on screen the same way `pd-log print`
-//! does.
+//! the messages of both ports (`pd_log`, FW-58) as `pd_log` JSON lines (LOG-1), decoded on screen the same way
+//! `pd-log print` does.
 
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
@@ -24,8 +24,8 @@ pub enum Pd {
     /// Start or stop the PD source on the plug
     #[command(subcommand)]
     Source(SourceCmd),
-    /// Log the source's messages as `pd_log` JSON lines (LOG-1), decoded on screen the same way `pd-log print`
-    /// does; `pd-log merge` lines this up with a rePort sink's log by host time
+    /// Log the PD messages of both ports as `pd_log` JSON lines (LOG-1), decoded on screen the same way
+    /// `pd-log print` does; `pd-log merge` lines this up with a rePort sink's log by host time
     Log {
         /// Keep logging until interrupted (Ctrl-C), instead of stopping after `--for`
         #[arg(long)]
@@ -180,20 +180,21 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// One `plug.pd.messages` record, as logged: a [`pd_log::Line`] for an actual PD message (decoded the same way
-/// `pd-log print` does), or the plain event text for attach, detach and VBUS switching, which `pd_log` doesn't
-/// model.
+/// One `pd_log` record of either port, as logged: a [`pd_log::Line`] for an actual PD message (decoded the same way
+/// `pd-log print` does), or the plain event text for attach, detach, VBUS switching and a Cable Reset, which
+/// `pd_log` doesn't model.
 enum LogItem {
     Message(pd_log::Line),
     Event {
         time_s: f64,
+        source: &'static str,
         label: &'static str,
         detail: String,
     },
 }
 
 /// `record` as a [`LogItem`]: a [`pd_log::Line`] when it's a PD message (also returned, for `-o FILE`), decoded
-/// with `decoder`; `None` of that for an attach/detach/VBUS event.
+/// with `decoder`; `None` of that for an attach, detach, VBUS or Cable Reset event.
 fn log_item(
     record: PdRecordOwned,
     host_time_us: u64,
@@ -208,11 +209,13 @@ fn log_item(
         PdEventOwned::Attached { cc: c } => ("attached", cc(c).to_string()),
         PdEventOwned::Detached => ("detached", String::new()),
         PdEventOwned::Vbus { on } => ("vbus", if on { "on" } else { "off" }.to_string()),
+        PdEventOwned::CableResetRx => ("cable_reset", String::new()),
         _ => ("unknown", String::new()),
     };
     (
         LogItem::Event {
             time_s,
+            source: portwright_core::pd::log_source(record.port),
             label,
             detail,
         },
@@ -225,9 +228,17 @@ impl Render for LogItem {
         match self {
             LogItem::Event {
                 time_s,
+                source,
                 label,
                 detail,
-            } => writeln!(out, "{:12.6}  {:<13} {}", time_s, th.value(label), detail),
+            } => writeln!(
+                out,
+                "{:12.6}  {:<15} {:<13} {}",
+                time_s,
+                th.value(source),
+                th.value(label),
+                detail
+            ),
             LogItem::Message(line) => {
                 let r = &line.record;
                 let dir = match r.direction {
@@ -247,7 +258,7 @@ impl Render for LogItem {
                 let device_s = r.device_time_us.map(|us| us as f64 / 1e6).unwrap_or(0.0);
                 write!(
                     out,
-                    "{device_s:12.6}  {:<9} {dir:<2} {outcome:<12} {what}",
+                    "{device_s:12.6}  {:<15} {dir:<2} {outcome:<12} {what}",
                     th.value(r.source)
                 )?;
                 match r.raw.as_slice() {
@@ -262,9 +273,12 @@ impl Render for LogItem {
         match self {
             LogItem::Event {
                 time_s,
+                source,
                 label,
                 detail,
-            } => serde_json::json!({ "t_s": time_s, "event": label, "detail": detail }),
+            } => {
+                serde_json::json!({ "t_s": time_s, "source": source, "event": label, "detail": detail })
+            }
             LogItem::Message(line) => serde_json::to_value(line).unwrap_or_default(),
         }
     }
@@ -296,7 +310,7 @@ fn log(
     super::runtime()?.block_on(async {
         let dongle = super::open(ctx, selector.as_ref()).await?;
         let plug = dongle.plug();
-        let mut messages = plug.pd_messages().await?;
+        let mut messages = dongle.pd_log().await?;
         let source = plug.pd_source().await?;
         if restart {
             if matches!(source, PdSource::Off) {
@@ -423,6 +437,7 @@ mod tests {
     fn record(event: PdEventOwned) -> PdRecordOwned {
         PdRecordOwned {
             time: Second::micro(1_500_000),
+            port: portwright_core::api::PdPort::Plug,
             event,
         }
     }
@@ -444,6 +459,7 @@ mod tests {
         assert_eq!(json["sop"], "sop");
         assert_eq!(json["outcome"], "ok");
         assert_eq!(json["raw"], "6303");
+        assert_eq!(json["source"], "portwright.plug");
         assert_eq!(json["device_time_us"], 1_500_000);
         assert_eq!(json["host_time_us"], 42);
         // decoded with usbpd's real parser, not a guess: `None` only when the bytes don't parse
@@ -467,5 +483,18 @@ mod tests {
         assert_eq!(json["event"], "vbus");
         assert_eq!(json["detail"], "on");
         assert_eq!(json["t_s"], 1.5);
+        assert_eq!(json["source"], "portwright.plug");
+    }
+
+    #[test]
+    fn cable_reset_is_an_event() {
+        let mut decoder = pd_log::Decoder::new();
+        let mut r = record(PdEventOwned::CableResetRx);
+        r.port = portwright_core::api::PdPort::Host;
+        let (item, to_write) = log_item(r, 42, &mut decoder);
+        assert!(to_write.is_none());
+        let json = item.json();
+        assert_eq!(json["event"], "cable_reset");
+        assert_eq!(json["source"], "portwright.host");
     }
 }

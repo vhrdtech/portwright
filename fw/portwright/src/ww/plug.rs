@@ -173,52 +173,7 @@ impl ServerState {
     ) -> GetResult<portwright_api::PdState, CommonError<'_>> {
         Value(pd::phase().to_api())
     }
-
-    pub(super) fn plug_pd_messages(
-        &mut self,
-        _cx: &mut Context<'_, impl EventOut>,
-    ) -> RpcResult<()> {
-        Ready(())
-    }
-
-    pub(super) fn close_plug_pd_messages(&mut self, _cx: &mut Context<'_, impl EventOut>) {}
-
-    pub(super) fn stream_plug_pd_messages(&mut self) -> &mut ww_stream::tx::Counted {
-        &mut self.pd_messages
-    }
-
-    /// Sends the records the PD task logged, a few per turn; with no host they count as lost, so a host that opens
-    /// the stream later sees how many it missed.
-    pub(super) async fn pd_pump(&mut self, server: &mut super::UsbServer) {
-        let mut budget = PD_RECORDS_PER_TURN;
-        while let Some((record, lost)) = pd::take_record() {
-            if lost > 0 {
-                self.pd_messages.lost(u64::from(lost));
-            }
-            let item = record.to_api();
-            let t = item.time;
-            let mut out = server.sink();
-            if super::server_impl::stream_data_ser()
-                .plug()
-                .pd()
-                .messages_send(&mut self.pd_messages, &item, 1, Some(t), &mut out)
-                .await
-                .is_err()
-            {
-                cnt::cnt!(pd_send_errors: u32);
-            }
-            budget -= 1;
-            if budget == 0 {
-                // more may be waiting: come back after the requests had their turn
-                crate::ww::OBSERVE.wake();
-                break;
-            }
-        }
-    }
 }
-
-/// Records of `plug.pd.messages` sent per turn of the server task.
-const PD_RECORDS_PER_TURN: usize = 8;
 
 /// A refused mode write (`plug.vbus_mode`, `header.vbus_sw_mode`) as the property's error.
 pub(super) fn mode_error(e: ModeError) -> CommonError<'static> {

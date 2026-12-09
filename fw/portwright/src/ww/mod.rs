@@ -20,6 +20,7 @@ mod i2c;
 mod inputs;
 mod leds;
 mod meter;
+mod pd;
 mod plug;
 mod sbu;
 mod swd;
@@ -121,8 +122,8 @@ pub struct ServerState {
     uart_rx: [uart::RxState; uart::COUNT],
     /// `uart[0].monitor`: both SBU lines (API-14).
     uart_monitor: Counted,
-    /// `plug.pd.messages`: the PD source's log (API-30, `src/pd.rs`).
-    pd_messages: Counted,
+    /// `pd_log`: the PD log of both ports (FW-58, `src/pd.rs`).
+    pd_log: Counted,
     /// `device.uid.IDS`: the STM32 96-bit UID.
     uid: [UniqueId<'static>; 1],
     /// `device.last_reset`: reset cause and crash record read at boot (`src/last_reset.rs`).
@@ -182,7 +183,7 @@ impl ServerState {
             ],
             uart_rx: uart::RxState::new(),
             uart_monitor: Counted::new(),
-            pd_messages: Counted::new(),
+            pd_log: Counted::new(),
             uid: [UniqueId {
                 kind: UidKind::ChipUnique,
                 source: UidSource::InternalIc,
@@ -521,7 +522,7 @@ async fn server_task(mut server: UsbServer, state: &'static mut ServerState) {
                             ww_stream::codec::CountedState::detach(rx);
                         }
                         ww_stream::codec::CountedState::detach(&mut state.uart_monitor);
-                        state.pd_messages.detach();
+                        state.pd_log.detach();
                     }
                 }
             }

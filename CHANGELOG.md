@@ -15,6 +15,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw power measure -- CMD` or `--for DURATION`, `--repeat N`: time, energy, charge, peak, mean; exits with the command's code (CLI-34).
 - Python `meter.measure(duration)`, `with meter.measuring()`, and `Totals.mean_current` / `mean_power` (CLI-34).
 - Book page "Energy per operation" with `pw power measure` transcripts from the mock (CLI-34).
+- `portwright_api` 0.10.0, wire line w3.0: root `pd_log` stream of both ports; old hosts refuse this firmware (FW-58).
+- PD log records name their port, debug SOPs and received Cable Resets (FW-58).
 
 ### Changed
 
@@ -23,6 +25,11 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Firmware dev builds use opt-level z with fat LTO, so `cargo run` fits with the default features (FW-53).
 - Tested on B153A with fw 0.28.0: `fw update` from the latest release, `fw version` offline, `ww info --effects` (CLI-60, API-68).
 - Tested on B153A: `hub status` and `hub recover`, plug `uart configure`, `sbu` commands without a DUT (API-17, API-14).
+- `pw pd log` reads the root `pd_log`; records are labelled `portwright.plug` or `portwright.host` (FW-58, CLI-55).
+
+### Removed
+
+- `plug.pd.messages`: the PD log moved to the root `pd_log` stream (FW-58).
 
 ## [0.28.0] - 2026-12-09
 

@@ -623,20 +623,6 @@ impl Plug<'_> {
     pub async fn pd_state(&self) -> Result<portwright_api::PdState> {
         read("PlugPd::state", self.c.plug().pd().read_state()).await
     }
-
-    /// The PD source's message log (`plug.pd.messages`): records from now on, [`crate::pd::log_record`] turns them
-    /// into `pd_log::Record`s.
-    pub async fn pd_messages(
-        &self,
-    ) -> Result<wire_weaver_client::PositionedStream<portwright_api::PdRecordOwned>> {
-        self.c
-            .plug()
-            .pd()
-            .messages()
-            .call()
-            .await
-            .map_err(|e| Error::client("PlugPd::messages", e))
-    }
 }
 
 /// Timeout of a call on top of the time it takes on purpose (`vbus_cycle`).
@@ -1205,6 +1191,18 @@ impl crate::Dongle {
 
     pub fn debug(&self) -> Debug<'_> {
         Debug::new(&self.client)
+    }
+
+    /// The PD log of both ports (`pd_log`, FW-58): records from now on, [`crate::pd::log_record`] turns them into
+    /// `pd_log::Record`s.
+    pub async fn pd_log(
+        &self,
+    ) -> Result<wire_weaver_client::PositionedStream<portwright_api::PdRecordOwned>> {
+        self.client
+            .pd_log()
+            .call()
+            .await
+            .map_err(|e| Error::client("pd_log", e))
     }
 }
 

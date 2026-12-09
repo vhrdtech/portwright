@@ -1,6 +1,6 @@
 //! The PD source on the plug CC (`plug.pd`, API-30): usbpd's source policy engine on UCPD2 through embassy's UCPD
-//! driver, plug VBUS through `src/power.rs`, every message into the log ring the server sends as `plug.pd.messages`.
-//! What needs no hardware (the offer, the answer to a Request, the ring, the phases) is `portwright_board::pd`.
+//! driver, plug VBUS through `src/power.rs`, every message into the log ring the server sends as the root `pd_log`
+//! (FW-58). What needs no hardware (the offer, the answer to a Request, the ring, the phases) is `portwright_board::pd`.
 //!
 //! The server sets the source ([`set`]): it claims the plug CC pins (`Holder::PdSource`, so an SWD session's CC drive
 //! and `debug.ucpd_role` stay off them) and hands the offer to [`pd_task`]; `Off` goes the same way and the task gives
@@ -46,7 +46,8 @@ use embassy_time::{Duration, Instant, Timer, with_timeout};
 use portable_atomic::{AtomicU32, Ordering};
 use portwright_api::{PdSource, VbusMode};
 use portwright_board::pd::{
-    CC_DEBOUNCE_MS, Kind, Offer, OfferError, Phase, Record, Ring, Rp, SRC_RECOVER_MS, TxOutcome,
+    CC_DEBOUNCE_MS, Kind, Offer, OfferError, Phase, Port, Record, Ring, Rp, SRC_RECOVER_MS,
+    TxOutcome,
 };
 use portwright_board::pins::Holder;
 use usbpd::protocol_layer::message::data::request::PowerSource;
@@ -143,7 +144,19 @@ fn now_us() -> u64 {
 }
 
 fn log_event(kind: Kind) {
-    log(Record::event(now_us(), kind));
+    log(Record::event(now_us(), Port::Plug, kind));
+}
+
+/// usbpd's SOP as the log's.
+fn sop(sop: Sop) -> portwright_board::pd::Sop {
+    use portwright_board::pd::Sop as S;
+    match sop {
+        Sop::Sop => S::Sop,
+        Sop::SopPrime => S::SopPrime,
+        Sop::SopDoublePrime => S::SopDoublePrime,
+        Sop::SopPrimeDebug => S::SopPrimeDebug,
+        Sop::SopDoublePrimeDebug => S::SopDoublePrimeDebug,
+    }
 }
 
 /// Plug VBUS on in the offer's guarded mode, or off; logged when it changes.
@@ -400,19 +413,37 @@ impl usbpd::observe::Observer for LogTap {
     fn observe(&mut self, observation: usbpd::observe::Observation<'_>) {
         use usbpd::observe::Observation as O;
         match observation {
-            O::Received { frame, .. } => log(Record::message(now_us(), Kind::Rx, frame)),
-            O::Transmitted { frame, result, .. } => {
+            O::Received { sop: s, frame } => log(Record::message(
+                now_us(),
+                Port::Plug,
+                Kind::Rx { sop: sop(s) },
+                frame,
+            )),
+            O::Transmitted {
+                sop: s,
+                frame,
+                result,
+            } => {
                 let outcome = match result {
                     Ok(()) => TxOutcome::Sent,
                     Err(DriverTxError::HardReset) => TxOutcome::HardReset,
                     Err(DriverTxError::Discarded | DriverTxError::Detached) => TxOutcome::Discarded,
                 };
-                log(Record::message(now_us(), Kind::Tx { outcome }, frame));
+                log(Record::message(
+                    now_us(),
+                    Port::Plug,
+                    Kind::Tx {
+                        sop: sop(s),
+                        outcome,
+                    },
+                    frame,
+                ));
             }
             O::ReceiveDiscarded => log_event(Kind::RxDiscarded),
             O::HardResetReceived => log_event(Kind::HardResetRx),
             O::HardResetSent => log_event(Kind::HardResetTx),
-            O::NotAcknowledged { .. } | O::CableResetReceived | O::Detached => {}
+            O::CableResetReceived => log_event(Kind::CableResetRx),
+            O::NotAcknowledged { .. } | O::Detached => {}
         }
     }
 }

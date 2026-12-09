@@ -974,7 +974,7 @@ impl MockServer {
         Value(self.state.cc)
     }
 
-    // ---- portwright_api::PlugPd at plug.pd (API-30): the setting and its state, no sink and no messages ----
+    // ---- portwright_api::PlugPd at plug.pd (API-30): the setting and its state, no sink attaches ----
 
     async fn set_plug_pd_source(
         &mut self,
@@ -1002,13 +1002,15 @@ impl MockServer {
         })
     }
 
-    async fn plug_pd_messages(&mut self, _cx: &mut Context<'_, impl EventOut>) -> RpcResult<()> {
+    // ---- pd_log at the root (FW-58): no PD traffic on the mock ----
+
+    async fn pd_log(&mut self, _cx: &mut Context<'_, impl EventOut>) -> RpcResult<()> {
         RpcResult::Unimplemented
     }
 
-    async fn close_plug_pd_messages(&mut self, _cx: &mut Context<'_, impl EventOut>) {}
+    async fn close_pd_log(&mut self, _cx: &mut Context<'_, impl EventOut>) {}
 
-    async fn stream_plug_pd_messages(&mut self) -> &mut ww_stream::tx::Counted {
+    async fn stream_pd_log(&mut self) -> &mut ww_stream::tx::Counted {
         &mut self.unopened
     }
 

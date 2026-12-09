@@ -30,6 +30,10 @@
 //!
 //! 0.8.3 declares what each item does with `#[effect(..)]` (WireWeaver API-58): `read`, `edit`, `actuate`, `persist`,
 //! `destructive`, `reset`. A host's policy tells `plug.vbus_mode` from `meter.reading` by them. Wire-compatible.
+//!
+//! 0.10.0, wire line `w3.0`, moves the PD log to the root (FW-58): `pd_log` carries both ports, each record names its
+//! [`PdPort`], and `plug.pd.messages` is gone. [`PdSop`] adds the two debug SOPs, [`PdEvent`] a received Cable Reset.
+//! Firmware and host move to 0.10 together.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -80,6 +84,13 @@ pub trait PortwrightApi {
     /// Bring-up and production test: raw pins, hub registers, UCPD, LEDs (API-18). `Unimplemented` in a firmware
     /// built without the `debug-api` feature.
     ww_impl!(debug: Bringup);
+    /// Every USB PD message sent and received on both ports, raw, with the attach, VBUS and reset events between
+    /// them and the device time: one log for the plug (UCPD2) and the receptacle (UCPD1), so a host lines up both
+    /// sides (FW-58). Unit: one record.
+    #[counted]
+    #[since = "w3.0"]
+    #[effect(read)]
+    stream!(pd_log: PdRecord<'i>);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -294,10 +305,6 @@ pub trait PlugPd {
     property!(rw+observe source: PdSource);
     /// Where the source stands: attach, contract, a sink without PD.
     property!(ro+observe state: PdState);
-    /// Every message sent and received on the plug CC, raw, and the attach, VBUS and hard-reset events between them,
-    /// with the device time. Unit: one record.
-    #[counted]
-    stream!(messages: PdRecord<'i>);
 }
 
 /// What `plug.pd.source` is set to. A setting from a newer host is refused.
@@ -347,19 +354,31 @@ pub struct PdContract {
     pub max_current: Ampere,
 }
 
-/// One record of `plug.pd.messages`.
+/// One record of `pd_log`.
 #[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Clone, Debug, PartialEq))]
 pub struct PdRecord<'i> {
     /// Device time (`clock`) in µs, 32 bits: when a message was received or its transmission ended, when an event
     /// happened. Wraps every 71.6 min: a host unwraps it against when it received the record.
     pub time: Second,
+    /// The port the record belongs to.
+    #[since = "w3.0"]
+    pub port: PdPort,
     pub event: PdEvent<'i>,
+}
+
+/// A USB PD port of Portwright.
+#[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Copy, Clone, Debug, PartialEq, Eq), ww_repr = nib, future_version = Other)]
+pub enum PdPort {
+    /// The plug J501 towards the DUT, UCPD2.
+    Plug,
+    /// The receptacle J401 towards the computer or charger, UCPD1.
+    Host,
 }
 
 /// What a [`PdRecord`] records. A host reads an event of a newer firmware as `Unknown`.
 #[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Clone, Debug, PartialEq), ww_repr = nib)]
 pub enum PdEvent<'i> {
-    /// The sink's Rd on `cc`, debounced.
+    /// The partner on `cc`, debounced: a sink's Rd when Portwright is the source.
     Attached { cc: CcPolarity },
     /// Both CC lines open again.
     Detached,
@@ -378,18 +397,30 @@ pub enum PdEvent<'i> {
     },
     /// A received message dropped by the PHY (CRC error, overrun).
     RxDiscarded,
-    /// A hard reset received from the sink.
+    /// A hard reset received from the port partner.
     HardResetRx,
-    /// A hard reset sent by the source.
+    /// A hard reset sent by Portwright.
     HardResetTx,
+    /// A Cable Reset received: the port partner resetting the cable plugs (SOP' and SOP'').
+    #[since = "w3.0"]
+    CableResetRx,
 }
 
 /// Which start of packet a message came with.
 #[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Copy, Clone, Debug, PartialEq, Eq), ww_repr = nib, future_version = Other)]
 pub enum PdSop {
+    /// The port partner.
     Sop,
+    /// The cable plug at the near end (or the only one).
     SopPrime,
+    /// The cable plug at the far end.
     SopDoublePrime,
+    /// SOP'_Debug.
+    #[since = "w3.0"]
+    SopPrimeDebug,
+    /// SOP''_Debug.
+    #[since = "w3.0"]
+    SopDoublePrimeDebug,
 }
 
 /// How a transmission ended.
