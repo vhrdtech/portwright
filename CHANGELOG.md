@@ -37,6 +37,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Changed
 
+- The book name links to the home page in the header and the open menu; kit pin 0.6.0 (PKG-1).
 - Docs use the VHRD look; `just build-docs` is strict and `just test` checks the book (PKG-1).
 - CLI and packaging design notes moved from `docs/design/` to `design/`.
 - `pw power watch` stamps each line with the device's time since the first reading, not the host's (CLI-58).

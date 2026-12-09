@@ -184,6 +184,9 @@ toggle.name = "Switch to system preference"
 primary = "custom"
 accent = "custom"
 
+[project.extra]
+vz_home_link = true
+
 [[project.extra.social]]
 icon = "fontawesome/brands/github"
 link = "https://github.com/vhrdtech"
