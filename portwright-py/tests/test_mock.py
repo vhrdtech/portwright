@@ -212,10 +212,12 @@ def test_device_error(pw, mock):
     pw.settings.button_action = "toggle_data"
 
 
-def test_unimplemented(pw):
-    # the mock models the header UART only, as a firmware without the plug UART would answer
-    with pytest.raises(portwright.Unimplemented):
-        pw.uart.plug.configure()
+def test_plug_uart(pw):
+    # the plug UART takes SBU; the header has no back-feed guard
+    assert pw.uart.plug.configure(prevent_back_feed=True).baud == 115108
+    with pytest.raises(portwright.DeviceError) as e:
+        pw.uart.header.configure(prevent_back_feed=True)
+    assert e.value.kind == "unsupported"
 
 
 def test_dongle_keeps_its_mock():

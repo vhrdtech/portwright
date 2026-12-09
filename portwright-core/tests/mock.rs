@@ -411,7 +411,6 @@ async fn io_levels_unimplemented() {
         "uart[0..2]: {indices:?}"
     );
     for side in [Side::Plug, Side::Header] {
-        unimplemented(dongle.uart(side).capabilities().await);
         unimplemented(dongle.i2c(side).scan().await);
     }
     // the plug GPIO bank is served (API-15), the header's not yet
@@ -848,15 +847,16 @@ async fn scene_phone_charges() {
 /// The booting board prints its boot log on the header UART once VBUS goes on.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn scene_board_boots_and_prints() {
+    use portwright_core::console::{self, ConsoleOptions, End};
     use portwright_core::mock::scene::Scene;
-    use wire_weaver_client::StreamEvent;
     let mock = MockDevice::start_scene("core/scene_board", Scene::BootingBoard);
     let dongle = mock.open().await.unwrap();
     assert_eq!(
         dongle.meter().reading().await.unwrap().current.to_f64(),
         0.0
     );
-    let mut rx = dongle.client().uart(1).rx().call().await.unwrap();
+    // parked by the back-feed guard until the board has VBUS
+    let (_, mut port) = dongle.uart(Side::Plug).open(plug_line(true)).await.unwrap();
     dongle
         .plug()
         .set_vbus_mode(VbusMode::ForceOn {
@@ -864,18 +864,212 @@ async fn scene_board_boots_and_prints() {
         })
         .await
         .unwrap();
-    let mut log = String::new();
-    while !log.ends_with("LED heartbeat 1 Hz\r\n") {
-        let event = tokio::time::timeout(Duration::from_secs(10), rx.recv_event())
-            .await
-            .expect("the board prints its boot log")
-            .unwrap();
-        if let StreamEvent::Item { value, .. } = event {
-            log.push_str(&String::from_utf8_lossy(&value.bytes.into_inner()));
-        }
-    }
+    let mut log = Vec::new();
+    let options = ConsoleOptions {
+        until: Some(b"LED heartbeat 1 Hz\r\n".to_vec()),
+        ..ConsoleOptions::default()
+    };
+    let summary = console::run(
+        &mut port,
+        tokio::io::empty(),
+        &mut log,
+        &options,
+        std::future::pending(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(summary.end, End::Until);
+    let log = String::from_utf8(log).unwrap();
     assert!(log.starts_with("\r\nbootrom v1.2"), "{log}");
     assert_eq!(log.lines().count(), 9, "{log}");
+    // the board's shell answers on the same line
+    let mut out = Vec::new();
+    let options = ConsoleOptions {
+        until: Some(b"> ".to_vec()),
+        ..ConsoleOptions::default()
+    };
+    console::run(
+        &mut port,
+        &b"version\n"[..],
+        &mut out,
+        &options,
+        std::future::pending(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "version\r\ndemo-board firmware 2.4.1\r\n> "
+    );
+}
+
+/// The plug UART's line settings for the tests: 115200 8N1.
+fn plug_line(prevent_back_feed: bool) -> ww_uart::UartConfig {
+    ww_uart::UartConfig {
+        baud_rate: ww_si::Baud::new(Prefix::Unit, 115_200u32),
+        data_bits: ww_uart::DataBits::Eight,
+        parity: ww_uart::Parity::None,
+        stop_bits: ww_uart::StopBits::Stop1,
+        mode: ww_uart::Mode::Asynchronous,
+        prevent_back_feed,
+        io_level: None,
+        idle_chars: ww_si::Fixed::new(ww_uart::IDLE_CHARS_DEFAULT),
+    }
+}
+
+/// `uart[0]` takes SBU (API-14): it loops back without a scene, answers `InUse` while SWD or its monitor has SBU,
+/// and `sbu.release` ends it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plug_uart_owns_sbu() {
+    use portwright_core::console::{self, ConsoleOptions, End};
+    let (mock, dongle) = start("mock/plug_uart").await;
+    let uart = dongle.uart(Side::Plug);
+    let caps = uart.capabilities().await.unwrap();
+    assert!(caps.high_z_mode && caps.test_mode && caps.back_feed_detector);
+    assert!(
+        !dongle
+            .uart(Side::Header)
+            .capabilities()
+            .await
+            .unwrap()
+            .high_z_mode
+    );
+    mock.with(|s| s.sbu_function = SbuFunction::Swd).await;
+    let e = uart.open(plug_line(false)).await.err().unwrap();
+    assert_eq!(device_kind(e), DeviceErrorKind::InUse);
+    dongle.sbu().release().await.unwrap();
+    let (set, mut port) = uart.open(plug_line(false)).await.unwrap();
+    assert_eq!(set.baud_rate.to_f64(), 115_108.0);
+    assert_eq!(
+        dongle.sbu().function().await.unwrap(),
+        SbuFunction::Uart {
+            owner: UartOwner::WireWeaver
+        }
+    );
+    // a jumper SBU1-SBU2: what goes out comes back
+    let mut out = Vec::new();
+    let options = ConsoleOptions {
+        until: Some(b"!".to_vec()),
+        ..ConsoleOptions::default()
+    };
+    let summary = console::run(
+        &mut port,
+        &b"hello!"[..],
+        &mut out,
+        &options,
+        std::future::pending(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (summary.end, summary.sent, summary.lost),
+        (End::Until, 6, 0)
+    );
+    assert_eq!(out, b"hello!");
+    assert_eq!(uart.tx_pending().await.unwrap(), 0);
+    uart.send_break(ms(250)).await.unwrap();
+    let e = uart.send_break(ms(6_000)).await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::Refused);
+    assert_eq!(mock.state().await.plug_breaks, vec![250]);
+    let e = uart
+        .set_pin_level(ww_uart::Pin::Tx, false)
+        .await
+        .unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::WrongState);
+    let config = ww_uart::MonitorConfig {
+        baud_rate: ww_si::Baud::new(Prefix::Unit, 115_200u32),
+        data_bits: ww_uart::DataBits::Eight,
+        parity: ww_uart::Parity::None,
+        stop_bits: ww_uart::StopBits::Stop1,
+        io_level: None,
+        idle_chars: ww_si::Fixed::new(ww_uart::IDLE_CHARS_DEFAULT),
+    };
+    let e = uart.monitor(config.clone()).await.err().unwrap();
+    assert_eq!(device_kind(e), DeviceErrorKind::InUse);
+    dongle.sbu().release().await.unwrap();
+    assert_eq!(dongle.sbu().function().await.unwrap(), SbuFunction::Off);
+    let e = uart.send_break(ms(10)).await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::WrongState);
+    // the monitor holds SBU in turn
+    let (_, monitor) = uart.monitor(config).await.unwrap();
+    let e = uart.configure(plug_line(false)).await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::InUse);
+    drop(monitor);
+    dongle.close().await.unwrap();
+}
+
+/// With `prevent_back_feed` and no plug VBUS, the guard parks the plug UART: nothing goes out, a break answers
+/// `NoPower`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plug_uart_parks_without_vbus() {
+    let (_mock, dongle) = start("mock/plug_uart_parked").await;
+    let uart = dongle.uart(Side::Plug);
+    let (_, mut port) = uart.open(plug_line(true)).await.unwrap();
+    port.tx.send_bytes(b"lost").await.unwrap();
+    port.tx.flush().await.unwrap();
+    let e = uart.send_break(ms(10)).await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::NoPower);
+    let mut test = plug_line(true);
+    test.mode = ww_uart::Mode::Test;
+    uart.configure(test).await.unwrap();
+    let e = uart
+        .set_pin_level(ww_uart::Pin::Tx, true)
+        .await
+        .unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::NoPower);
+    // the header has neither the guard nor the extra modes
+    let e = dongle
+        .uart(Side::Header)
+        .configure(plug_line(true))
+        .await
+        .unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::Unsupported);
+    dongle.close().await.unwrap();
+}
+
+/// The monitor gets the booting board's log on line A (CORE-17).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scene_board_monitor() {
+    use portwright_core::console::{self, End};
+    use portwright_core::mock::scene::Scene;
+    let mock = MockDevice::start_scene("core/scene_monitor", Scene::BootingBoard);
+    let dongle = mock.open().await.unwrap();
+    let config = ww_uart::MonitorConfig {
+        baud_rate: ww_si::Baud::new(Prefix::Unit, 115_200u32),
+        data_bits: ww_uart::DataBits::Eight,
+        parity: ww_uart::Parity::None,
+        stop_bits: ww_uart::StopBits::Stop1,
+        io_level: None,
+        idle_chars: ww_si::Fixed::new(ww_uart::IDLE_CHARS_DEFAULT),
+    };
+    let (_, mut stream) = dongle.uart(Side::Plug).monitor(config).await.unwrap();
+    dongle
+        .plug()
+        .set_vbus_mode(VbusMode::ForceOn {
+            max_voltage: mv(5_500),
+        })
+        .await
+        .unwrap();
+    let mut lines = Vec::new();
+    let summary = console::monitor(
+        &mut stream,
+        Some("radio: ready"),
+        |l| {
+            lines.push(l.clone());
+            Ok(())
+        },
+        std::future::pending(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(summary.end, End::Until);
+    assert!(lines.iter().all(|l| l.line == ww_uart::MonitorLine::A));
+    let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
+    assert_eq!(texts[1], "bootrom v1.2 (c) demo-board");
+    assert_eq!(texts.last(), Some(&"radio: ready, channel 11"));
+    // a line's time is the board's: the first byte of "boot: reset cause" came 31 ms after power-on
+    let t = |i: usize| lines[i].t_us.unwrap();
+    assert_eq!(t(2) - t(1), 27_000);
 }
 
 /// The sensor board answers at 0x48 on the plug I2C bus while powered, and not after VBUS goes off.

@@ -952,13 +952,13 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `cargo update -p cnt_core`.
 - ✅ **CORE-17 Mock bench scenes** (`portwright-core/src/mock/scene.rs`): `MockDevice::start_scene` puts a device
   under test on the mock's receptacle: `phone` (charging at about 1.4 A), `booting-board` (boots when VBUS goes on,
-  prints its boot log on `uart[1]`), `i2c-sensor` (a temperature sensor at 0x48 on `i2c[0]`, served only in scenes).
+  prints its boot log on the plug UART `uart[0]`, its shell answers there), `i2c-sensor` (a temperature sensor at 0x48 on `i2c[0]`, served only in scenes).
   A scene presents a rev B board with a release `portwright` firmware. Readings and totals follow a virtual clock
   (1 ms per mock tick while a host observes, `MockDevice::advance`) and a fixed noise seed, so outputs are the same
   on every run. `portwright-core/tests/mock.rs` drives each scene over the wire. `pw` reaches a scene through
   `PORTWRIGHT_MOCK` and `portwright_bench` (CLI-57); Python through `MockDevice(scene=...)`, `MockDevice.scenes()` and
-  `advance(seconds)` (`portwright-py/tests/test_mock.py`). The UART log and the sensor have no `pw` command yet
-  (CLI-20, CLI-12) and no Python level; only portwright-core reads them. Mock only, no board needed.
+  `advance(seconds)` (`portwright-py/tests/test_mock.py`). The sensor has no `pw` command yet (CLI-12); the UART log
+  and shell have no Python level yet (`portwright_core::console` reads them). Mock only, no board needed.
 - 🐛 **CORE-18 First connect fetches API snapshots**: `Dongle::open` on USB uses WireWeaver's global resolver, which
   fetches snapshots missing from `~/.wire_weaver` over the network. In a fresh home the first `pw` command took 11 s
   on the mock before in-process connections moved to the embedded sets; a USB dongle still goes through the fetch.

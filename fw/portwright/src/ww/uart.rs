@@ -292,6 +292,10 @@ impl ServerState {
         if index_chain[0].get().0 as usize != PLUG {
             return Ready(Err(wrong_state("no test mode on this port")));
         }
+        // `Unsupported` is not in the method's error list
+        if !matches!(pin, ww_uart::Pin::Tx | ww_uart::Pin::Rx) {
+            return Ready(Err(wrong_state("TX and RX only")));
+        }
         Ready(sbu_uart::set_pin(pin, is_high).map_err(|e| port_error(e, "test mode only")))
     }
 

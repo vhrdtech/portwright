@@ -18,6 +18,13 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Firmware serves `uart[0]` on SBU: configure, rx, tx, break, test mode, monitor, back-feed guard (API-14, FW-7).
 - Firmware serves `sbu`: function, release of every SBU function, level, pull-ups, `route_usb` on Plus (API-14).
 - Firmware size (`just fw-size`, release): FLASH 242.64 to 257.07 KiB, RAM 59.60 to 70.39 KiB (API-14, FW-7).
+- Core: `Uart::open`, `monitor`, `send_break`, `tx_pending`, `set_pin_level` and `console` for both UARTs (API-14).
+- Mock serves `uart[0]` with the back-feed guard, SBU ownership and a loopback (API-14, CORE-17).
+
+### Changed
+
+- Mock `booting-board` scene: boot log and a shell on the plug UART `uart[0]`, was `uart[1]` (CORE-17).
+- Firmware: `uart[0].set_pin_level` on a pin other than TX / RX answers `WrongState`, in its error list (API-14).
 
 ### Removed
 

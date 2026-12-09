@@ -4,6 +4,7 @@
 
 pub mod client;
 pub mod config;
+pub mod console;
 pub mod counters;
 pub mod crash;
 pub mod debug;

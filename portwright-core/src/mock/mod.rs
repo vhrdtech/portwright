@@ -28,6 +28,11 @@
 //!   the claim table with what runs at boot and an SWD session, the electrical rules), hub registers (`hub_write`
 //!   refuses STATUS/COMMAND), UCPD roles with the real UCPD_CR bits (`Rp` on UCPD1 refused, rev A), `reg_read` in
 //!   the firmware's peripheral blocks (GPIO from the model, other words answer their address).
+//! - `uart[0]` (the plug, SBU, [PlugUart]): `configure` takes SBU (`InUse` while another function has it) with the
+//!   firmware's modes and back-feed guard: with `prevent_back_feed` and plug VBUS not on the port is parked, sent
+//!   bytes are dropped and `send_break` / `set_pin_level` answer `NoPower`. Bytes sent go to the scene's board (its
+//!   shell echoes and answers) or, without a scene, loop back as a jumper between SBU1 and SBU2 does; `monitor`
+//!   receives the scene board's boot log on line A.
 //! - `uart[1]` (the header): the `tx` credit sink takes 2048 bytes ahead and loops them back to the counted `rx`
 //!   stream, as a jumper between IO7 and IO8 does on the firmware.
 //! - the rest of `uart[]`, `i2c[]`, `gpio[]`, `adc` and the streams answer `Unimplemented`, as the firmware does until their
@@ -153,6 +158,10 @@ pub struct MockState {
     pub sbu_function: SbuFunction,
     pub sbu_level: Volt,
     pub sbu_pullups: bool,
+    /// `uart[0]`: what `configure` or `monitor` started.
+    pub plug_uart: PlugUart,
+    /// `uart[0].send_break` durations in ms, in call order.
+    pub plug_breaks: Vec<u32>,
     pub button: ButtonState,
     pub switch: SwitchPosition,
     pub button_action: ButtonAction,
@@ -175,6 +184,34 @@ pub struct MockState {
     pub settings_fault: Option<u32>,
     /// The bench scene on the receptacle, `None` for a bare dongle whose meter reads what the test puts in.
     pub scene: Option<scene::SceneState>,
+}
+
+/// What runs on `uart[0]`, the plug UART on SBU.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlugUart {
+    /// Nothing: SBU is free for another function.
+    Closed,
+    /// A port set up by `configure`.
+    Port {
+        mode: ww_uart::Mode,
+        prevent_back_feed: bool,
+    },
+    /// The monitor on both lines.
+    Monitor,
+}
+
+impl MockState {
+    /// The back-feed guard keeps `uart[0]` from driving: `prevent_back_feed` while plug VBUS is not on (the mock's
+    /// devices have no supply of their own).
+    pub fn plug_uart_parked(&self) -> bool {
+        match self.plug_uart {
+            PlugUart::Port {
+                prevent_back_feed, ..
+            } => prevent_back_feed && self.plug_vbus != VbusState::On,
+            PlugUart::Monitor => self.plug_vbus != VbusState::On,
+            PlugUart::Closed => false,
+        }
+    }
 }
 
 impl Default for MockState {
@@ -233,6 +270,8 @@ impl Default for MockState {
             sbu_function: SbuFunction::Off,
             sbu_level: Volt::new(Prefix::Milli, 3_300i32),
             sbu_pullups: false,
+            plug_uart: PlugUart::Closed,
+            plug_breaks: Vec::new(),
             button: ButtonState {
                 pressed: false,
                 presses: 0,
@@ -673,12 +712,14 @@ impl MockDevice {
                             if let Some(ww_device::LinkEvent::Down(_)) = server.handle(ready, &mut backend).await {
                                 backend.server.observe.reset();
                                 backend.server.uart_rx.detach();
+                                backend.server.plug_rx.detach();
+                                backend.server.plug_monitor.detach();
                             }
                         }
                         _ = tick.tick() => {
                             // the clock moves only while a host watches, so what it sees depends on nothing else
                             let observed = backend.server.observe.budget_in_use() > 0;
-                            if server.is_up() && (observed || backend.server.uart_rx.is_attached()) {
+                            if server.is_up() && (observed || backend.server.uart_streams_attached()) {
                                 let now_us = backend.server.tick();
                                 let mut sink = server.sink();
                                 let mut out = Noting { inner: &mut sink, sent: false };
