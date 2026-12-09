@@ -3,10 +3,10 @@ source: portwright_bench/tests/it/main.rs
 expression: transcript
 ---
 $ pw device list
-INDEX SERIAL                   PATH API     LABEL
-0     0035002B3133510A37363436 3-2  0.8.1   
+INDEX SERIAL                   PATH  API     LABEL
+0     0035002B3133510A37363436 3-2.1 0.8.1   
 $ pw device info
-path        3-2
+path        3-2.1
 serial      0035002B3133510A37363436
 variant     Main
 board       Portwright B153 rev B

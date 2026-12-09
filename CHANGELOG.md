@@ -18,6 +18,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Fixed
 
+- The mock bench dongle sits at USB path `3-2.1`, port 1 of its own hub, as a rev B board does (CORE-17).
 - `pw header vbus on` writes its VBUS_SW warning through `pw`'s stderr, so in-process runs show it (CLI-16).
 - The mock refuses `Auto` on the header's VBUS_SW, as the firmware does (CORE-6).
 
