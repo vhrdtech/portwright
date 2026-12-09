@@ -334,6 +334,17 @@ async fn header() {
             max_voltage: mv(5_500)
         }
     );
+    // VBUS_SW bypasses the shunt: `Auto` is refused as the firmware refuses it, and changes nothing
+    let e = header
+        .set_vbus_sw_mode(VbusMode::Auto {
+            max_voltage: mv(5_500),
+            max_current: Ampere::new(Prefix::Milli, 1_000),
+            max_power: Watt::new(Prefix::Milli, 5_500),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::InvalidArgument);
+    assert_eq!(header.vbus_sw().await.unwrap(), VbusState::On);
     header.set_relay(true).await.unwrap();
     assert!(header.relay().await.unwrap());
 }

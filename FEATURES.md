@@ -910,6 +910,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - ✅ **CORE-6 Mock's VBUS guard refuses like `portwright_board::power`**: writing a guarded mode while VBUS is over
   `max_voltage` answers `Refused` and changes nothing, on `plug.vbus_mode` and `header.vbus_sw_mode`
   (`portwright-core/src/mock/mod.rs` `MockState::apply`), as `Switch::set_mode` does and `docs/basic/switching_power.md` says.
+  `Auto` on `header.vbus_sw_mode` is `InvalidArgument`, as the firmware's `CurrentNotMeasured`.
   Tested in `portwright-core/tests/mock.rs` (`plug_vbus_guard_and_cycle`); a `Tripped` state for CLI tests is put into the
   mock state directly.
 - ✅ **CORE-7 ELF keeper: `pw` always finds the firmware ELF** (CLI-19's `device counters` / `device log` decode):

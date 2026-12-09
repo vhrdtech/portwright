@@ -16,6 +16,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Reference pages: Python API (generated from the package), exit codes (generated), LED and button, pinout and specifications, installation (PKG-13).
 - Every reference page has an icon (PKG-13).
 
+### Fixed
+
+- The mock refuses `Auto` on the header's VBUS_SW, as the firmware does (CORE-6).
+
 ### Removed
 
 - The "Earlier pages" shelf and its pages `user/`, `about/`, `development/`; their text stays in git history.
