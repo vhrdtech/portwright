@@ -1273,8 +1273,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   Introduction, Basic, Advanced, Nomicon, then Reference and Labs shelves; `just build-docs` is strict, `vz check` is
   part of `just test`, published by `.github/workflows/docs.yml`. Written: the Introduction (`docs/index.md`,
   `docs/intro/`: board tour, first hour with a phone, limits and safety, how to read the book), with figures in
-  `docs/figures/` and transcripts from `book_output_index`, `book_output_first_hour` and `book_output_limits`. The
-  other chapters are one-line stubs. Design notes are in `design/`.
+  `docs/figures/` and transcripts from `book_output_index`, `book_output_first_hour` and `book_output_limits`. Basic, scripting and
+  upkeep: `docs/basic/output_and_exit_codes.md`, `shell_script.md`, `python.md`, `firmware_update.md` and
+  `several_dongles.md`, with transcripts from `portwright_bench/tests/it/book_scripting.rs` (the smoke script in
+  `portwright_bench/scripts/`, run through `Bench::script`) and `portwright-py/tests/test_book_basic_scripting.py`
+  (`portwright-py/examples/first_steps.py`). The other chapters are one-line stubs. Design notes are in `design/`.
 - ✅ **PKG-2 CI and hooks**: `just verify` in GitHub Actions, prek pre-commit / pre-push hooks.
 - 🧪 **PKG-3 Packages**: `.deb` / `.rpm` first, then Homebrew and Chocolatey; man pages, completions and the udev rule
   installed by the package (`design/packaging/`, `docs/reference/installation.md`). `just package` builds both:

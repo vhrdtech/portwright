@@ -1,0 +1,28 @@
+<svg class="vz-svg" viewBox="0 0 680 230" width="680" height="230" role="img" aria-label="Every run of pw has three outputs: data on standard output, messages on standard error, and an exit code for the shell." xmlns="http://www.w3.org/2000/svg">
+  <title>The three outputs of pw</title>
+  <desc>A run of pw sends its data, such as readings, lists, and tables, to standard output, where a redirect or a pipe picks it up. Errors, warnings, and the progress bar go to standard error, which stays on the terminal. When pw ends, it leaves an exit code in the shell variable $?: 0 for success, 1 to 5 for a failure.</desc>
+  <!-- pw -->
+  <rect x="20.5" y="40.5" width="110" height="160" rx="4" class="tint-blue"/>
+  <text x="75.5" y="125" text-anchor="middle" class="strong mono">pw</text>
+  <!-- standard output -->
+  <path d="M130.5 65.5 H420" class="line"/>
+  <path d="M428 65.5 l-10 -5 v10 Z" class="line head"/>
+  <text x="150.5" y="56" class="small">standard output</text>
+  <text x="150.5" y="83" class="soft small">readings, lists, tables</text>
+  <rect x="430.5" y="45.5" width="230" height="40" rx="4" class="tint-green"/>
+  <text x="545.5" y="70" text-anchor="middle" class="small">a file or a pipe: <tspan class="mono">&gt;</tspan>, <tspan class="mono">|</tspan></text>
+  <!-- standard error -->
+  <path d="M130.5 125.5 H420" class="line"/>
+  <path d="M428 125.5 l-10 -5 v10 Z" class="line head"/>
+  <text x="150.5" y="116" class="small">standard error</text>
+  <text x="150.5" y="143" class="soft small">errors, warnings, progress</text>
+  <rect x="430.5" y="105.5" width="230" height="40" rx="4" class="tint-amber"/>
+  <text x="545.5" y="130" text-anchor="middle" class="small">your terminal</text>
+  <!-- exit code -->
+  <path d="M130.5 185.5 H420" class="thin dash"/>
+  <path d="M428 185.5 l-10 -5 v10 Z" class="thin head"/>
+  <text x="150.5" y="176" class="small">exit code, when pw ends</text>
+  <text x="150.5" y="203" class="soft small">0 success, 1 to 5 a failure</text>
+  <rect x="430.5" y="165.5" width="230" height="40" rx="4" class="faint"/>
+  <text x="545.5" y="190" text-anchor="middle" class="small">the shell, in <tspan class="mono">$?</tspan></text>
+</svg>

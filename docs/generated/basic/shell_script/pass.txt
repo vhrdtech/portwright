@@ -1,0 +1,4 @@
+$ ./smoke.sh
+recorded 20 readings in current.jsonl
+0.04 mAh   0.21 mWh   peak 620.6 mA   since 2s 301ms
+PASS

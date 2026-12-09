@@ -1,0 +1,6 @@
+$ pw --device board device label rack-3 --notes "nRF52 board, shelf 3"
+name   "rack-3"
+notes  "nRF52 board, shelf 3"
+$ pw --device board device label
+name   "rack-3"
+notes  "nRF52 board, shelf 3"
