@@ -57,6 +57,9 @@ semver.workspace = true
 serde_json.workspace = true
 # the simulated STM32 ROM bootloader a mock dongle updates through (`mock`)
 ww_stm32_dfu = { package = "stm32_dfu_host", git = "https://github.com/vhrdtech/wire_weaver", features = ["sim"], optional = true }
+# the device under test re-listed by the OS after a USB cycle (src/usb.rs, CLI-26)
+nusb.workspace = true
+futures-core.workspace = true
 
 # ww_date_time is named only by the generated client and mock server (ww_codegen!), which cargo machete does not see
 [package.metadata.cargo-machete]

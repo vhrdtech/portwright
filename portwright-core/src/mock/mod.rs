@@ -21,7 +21,8 @@
 //! - `meter`: the reading, temperature and totals the test puts into the state; window 1 ms..=1 s.
 //! - `plug` / `header`: `vbus_mode` with the guard against the meter's `vbus_in` (above the mode's `max_voltage`
 //!   a write is `Refused` and changes nothing, CORE-6; a `max_voltage` above 21 V is `InvalidArgument`), `vbus_cycle`
-//!   (`WrongState` in `ForceOff`, `OverVoltage` above the limit), data, orientation, relay.
+//!   (`WrongState` in `ForceOff`, `OverVoltage` above the limit), data, `usb_cycle` (the same rules with
+//!   `with_vbus`; in a [scene::Scene] the device under test attaches anew), orientation, relay.
 //! - `sbu`: function, release, pull-ups (`InUse` while SWD holds SBU), `route_usb` (`Unsupported` on Main).
 //! - `inputs`, `hub`, `swd`: state, button action, recover, mode.
 //! - `debug`: a register model of the pins under the firmware's own rules (`portwright_board::pins`: refused pins,
@@ -38,9 +39,8 @@ pub(crate) mod rom;
 pub mod scene;
 mod server;
 
-use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
 
 use portwright_api::*;
 use tokio::sync::{mpsc, oneshot};
@@ -148,6 +148,8 @@ pub struct MockState {
     pub plug_vbus_mode: VbusMode,
     /// `plug.vbus_cycle` calls that switched VBUS.
     pub vbus_cycles: u32,
+    /// `plug.usb_cycle` calls that cut data (CLI-26).
+    pub usb_cycles: u32,
     pub plug_data: DataPath,
     pub orientation: Orientation,
     pub cc: CcState,
@@ -226,6 +228,7 @@ impl Default for MockState {
             plug_vbus: VbusState::Off,
             plug_vbus_mode: VbusMode::ForceOff,
             vbus_cycles: 0,
+            usb_cycles: 0,
             plug_data: DataPath::Connected,
             orientation: Orientation::Auto,
             cc: CcState {
@@ -604,15 +607,16 @@ fn check_window(window: Second) -> core::result::Result<(), CommonError<'static>
 
 type Job = Box<dyn FnOnce(&mut MockServer) + Send>;
 
-/// The running mocks by path, as USB lists the dongles on a bus: a firmware update of an in-process dongle finds
-/// its mock here to put the simulated ROM bootloader in its place (CLI-60). Owned by this module: [MockDevice]
-/// registers itself at start; a dropped mock's entry no longer upgrades.
-static RUNNING: LazyLock<Mutex<HashMap<String, mpsc::WeakUnboundedSender<Job>>>> =
-    LazyLock::new(Mutex::default);
+/// The running mocks by path, as USB lists the dongles on a bus: for the host side's view of USB devices
+/// ([wait_listed]) and for a firmware update that puts the simulated ROM bootloader in a mock's place (CLI-60).
+/// Weak: a dropped [MockDevice] still stops its thread, and its entry no longer upgrades.
+static RUNNING: std::sync::Mutex<
+    std::collections::BTreeMap<String, mpsc::WeakUnboundedSender<Job>>,
+> = std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 /// The mock running under `path`, `None` when none does.
 pub(crate) fn running(path: &str) -> Option<MockHandle> {
-    let running = RUNNING.lock().expect("no code panics holding RUNNING");
+    let running = RUNNING.lock().expect("the registry is not poisoned");
     running.get(path)?.upgrade().map(MockHandle)
 }
 
@@ -645,6 +649,30 @@ async fn run_job<R: Send + 'static>(
     result
         .await
         .expect("the mock's thread runs while MockDevice lives")
+}
+
+/// Waits in the scene of the mock at `path` until the host would list the USB device `(vid, pid)`, at most
+/// `timeout`, on the scene clock (CLI-26): `Some(None)` when it isn't listed by then, `None` when no mock runs at
+/// `path`.
+pub(crate) async fn wait_listed(
+    path: &str,
+    device: (u16, u16),
+    timeout: std::time::Duration,
+) -> Option<Option<std::time::Duration>> {
+    let jobs = RUNNING
+        .lock()
+        .expect("the registry is not poisoned")
+        .get(path)
+        .and_then(mpsc::WeakUnboundedSender::upgrade)?;
+    let timeout_us = u64::try_from(timeout.as_micros()).unwrap_or(u64::MAX);
+    let (done, result) = oneshot::channel();
+    let job: Job = Box::new(move |server| {
+        let listed = server.state.scene_wait_listed(device, timeout_us);
+        server.mark_all_changed();
+        _ = done.send(listed.map(std::time::Duration::from_micros));
+    });
+    jobs.send(job).ok()?;
+    result.await.ok()
 }
 
 /// A running mock dongle, stopped when dropped. Each needs its own `path` (one per test).
@@ -684,6 +712,10 @@ impl MockDevice {
         image_facts: wire_weaver::ww_version::ImageFacts,
     ) -> MockDevice {
         let (jobs, mut job_rx) = mpsc::unbounded_channel::<Job>();
+        RUNNING
+            .lock()
+            .expect("the registry is not poisoned")
+            .insert(path.to_owned(), jobs.downgrade());
         let drop_requests = Arc::new(AtomicBool::new(false));
         // registered before the thread runs, so a connect right after start finds it
         let (tx, rx) = in_process::device(path, MAX_MESSAGE_LEN);
@@ -749,10 +781,6 @@ impl MockDevice {
                 }
             });
         });
-        RUNNING
-            .lock()
-            .expect("no code panics holding RUNNING")
-            .insert(path.to_owned(), jobs.downgrade());
         MockDevice {
             path: path.to_string(),
             jobs,

@@ -3,7 +3,7 @@ resolver = "3"
 members = ["portwright-cli", "portwright-core", "portwright-py", "portwright_api", "portwright_bench", "portwright_board", "portwright_dap", "xtask"]
 
 [workspace.package]
-version = "0.25.0"
+version = "0.26.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 
@@ -17,6 +17,10 @@ thiserror = "2"
 clap = { version = "4", features = ["derive", "env", "wrap_help"] }
 clap_complete = { version = "4", features = ["unstable-dynamic"] }
 humantime = "2"
+# the host's USB device list and hotplug events (portwright-core `usb`, CLI-26); tokio for its async calls
+nusb = { version = "0.2", default-features = false, features = ["tokio"] }
+# `Stream` of nusb's hotplug watch
+futures-core = { version = "0.3", default-features = false }
 # `power plot`'s live chart (CLI-56); crossterm is the only backend
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
 serde = { version = "1", features = ["derive"] }

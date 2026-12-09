@@ -19,7 +19,22 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw fw update` no longer defaults to the locally built ELF; name it to write it (CLI-60).
 - `pw fw update` prints its result on one line; JSON gains `result` and `release` (CLI-60).
 - A firmware ELF writing outside the 512 KiB flash is refused before the dongle reboots (CLI-60).
-- The firmware reports the repository's version (0.25.0, was 0.1.1); FLASH 242.64 -> 242.61 KiB, RAM unchanged (PKG-14).
+- The firmware reports the repository's version (0.26.0, was 0.1.1); FLASH 244.65 -> 244.62 KiB, RAM unchanged (PKG-14).
+
+## [0.26.0] - 2026-12-09
+
+### Added
+
+- API 0.8.2 (wire w2.1): `plug.usb_cycle` cuts plug data, optionally VBUS, for a time; old CLIs still work (API-67).
+- Firmware runs `plug.usb_cycle`; release build FLASH 242.64 to 244.65 KiB, RAM 59.60 to 59.63 KiB (API-67).
+- portwright-core `Dongle::usb_cycle` waits until the OS lists a VID:PID again; mock scenes enumerate the board (CLI-26).
+- `pw usb cycle --off --with-power --wait VID:PID --timeout`: an unplug without touching the cable, exit 5 on timeout (CLI-26).
+- Python `pw.usb.cycle(off, with_power, wait_for, timeout)` answers the re-enumeration time, raises `Timeout` (CLI-26).
+- Book page "Disconnecting USB data" with generated transcripts from the booting-board scene (CLI-26).
+
+### Changed
+
+- Exit code 5 also means a wait ran out, as in `pw usb cycle --wait` (CLI-26).
 
 ## [0.25.0] - 2026-12-09
 

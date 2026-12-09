@@ -10,6 +10,7 @@ use portwright_core::client::observe::{
     BatchedOwned, ObserveEvent, Observer, PowerMeterObserve, PowerMeterUpdate, on_change, periodic,
 };
 use portwright_core::levels::Side;
+use portwright_core::usb::{UsbWait, VidPid, WaitResult};
 use portwright_core::vbus;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -392,6 +393,46 @@ impl Usb {
     /// Cuts USB data without touching VBUS; answers `connected` as read back.
     fn disconnect(&self, py: Python<'_>) -> PyResult<bool> {
         self.set(py, DataPath::Cut)
+    }
+
+    /// Cuts USB data for `off` s and connects it again, an unplug without touching the cable (CLI-26); `with_power`
+    /// turns plug VBUS off for the same time too. With `wait_for` (`"1209:0001"`) it then waits up to `timeout` s
+    /// until the OS lists that device again and answers the seconds it took, raising `Timeout` when it doesn't;
+    /// without, it answers `None` once data is back.
+    #[pyo3(signature = (off=0.5, with_power=false, wait_for=None, timeout=5.0))]
+    fn cycle(
+        &self,
+        py: Python<'_>,
+        off: f64,
+        with_power: bool,
+        wait_for: Option<&str>,
+        timeout: f64,
+    ) -> PyResult<Option<f64>> {
+        let off = duration(off, "off")?;
+        let timeout = duration(timeout, "timeout")?;
+        let wait = wait_for
+            .map(|w| {
+                w.parse::<VidPid>()
+                    .map(|device| UsbWait { device, timeout })
+                    .map_err(|e| PyValueError::new_err(e.to_string()))
+            })
+            .transpose()?;
+        self.shared.run(py, async move |d| {
+            let cycle = d.usb_cycle(off, with_power, wait).await?;
+            match cycle.wait {
+                None => Ok(None),
+                Some(WaitResult {
+                    listed_after: Some(after),
+                    ..
+                }) => Ok(Some(after.as_secs_f64())),
+                Some(WaitResult {
+                    device, timeout, ..
+                }) => Err(portwright_core::Error::Timeout(format!(
+                    "{device} not listed within {:.2} s",
+                    timeout.as_secs_f64()
+                ))),
+            }
+        })
     }
 }
 

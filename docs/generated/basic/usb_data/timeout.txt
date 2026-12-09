@@ -1,0 +1,4 @@
+$ pw usb cycle --wait 1209:0002 --timeout 2s
+data: connected
+1209:0002: not listed within 2.00 s
+[exit 5]
