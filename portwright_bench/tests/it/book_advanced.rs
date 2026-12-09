@@ -95,3 +95,40 @@ fn book_output_pd_limits_charger() {
         book_outputs::check(name, transcript);
     }
 }
+
+#[path = "../../../portwright-core/examples/trip_finder.rs"]
+#[expect(
+    dead_code,
+    reason = "the example's main opens a real dongle; the test calls find_trip on the mock"
+)]
+mod trip_finder;
+
+/// What `cargo run --example trip_finder` prints with the booting board on the plug.
+fn trip_finder_output() -> String {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a thread can build a tokio runtime");
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    // --8<-- [start:mock]
+    let mock = portwright_core::mock::MockDevice::start_scene(
+        &format!("book/rust/{n}"),
+        Scene::BootingBoard,
+    );
+    let found = runtime.block_on(async {
+        let dongle = mock.open().await.expect("open the mock");
+        let found = trip_finder::find_trip(&dongle).await.expect("find_trip");
+        dongle.close().await.expect("close the mock");
+        found
+    });
+    // --8<-- [end:mock]
+    format!("$ cargo run --example trip_finder\n{found}")
+}
+
+#[test]
+fn book_output_rust_trip_finder() {
+    let output = trip_finder_output();
+    assert_eq!(output, trip_finder_output(), "two mocks print the same");
+    book_outputs::check("advanced/rust_library/trip_finder.txt", &output);
+}

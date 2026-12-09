@@ -11,6 +11,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - The mock phone scene is a PD sink: `pw pd status` and `pw pd log` show a negotiation (CORE-17).
 - Mock scenes can put the computer's VBUS above 5 V, so over-voltage trips show (CORE-17).
 - Book Advanced pages on USB PD: Portwright as a power source with a negotiation figure, trip limits and higher voltages (PKG-1).
+- Book Advanced pages on Python in full and the Rust library, with tested trip-finder examples in both (PKG-1).
 
 ## [0.25.0] - 2026-12-09
 

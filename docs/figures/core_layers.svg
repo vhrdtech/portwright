@@ -1,0 +1,37 @@
+<svg class="vz-svg" viewBox="0 0 680 290" width="680" height="290" role="img" aria-label="pw, the Python package, the graphical app, and your own program all call portwright_core. It talks to Portwright over USB through the WireWeaver client, or, with the feature mock, to a simulated dongle in the same process." xmlns="http://www.w3.org/2000/svg">
+  <title>The programs on top of portwright_core</title>
+  <desc>Four boxes in the top row stand for the programs that use the library: pw, the Python package, the graphical app, and your program. An arrow leads from each down to a wide box, portwright_core, with Dongle, its levels, and the errors. From there one arrow leads down to the WireWeaver client, USB, and the firmware on Portwright. A second arrow leads to MockDevice, a simulated dongle in the same process, which a build with the feature mock has.</desc>
+  <!-- programs -->
+  <rect x="20.5" y="20.5" width="146" height="40" rx="4" class="hollow"/>
+  <text x="93.5" y="45" text-anchor="middle" class="strong mono">pw</text>
+  <rect x="182.5" y="20.5" width="146" height="40" rx="4" class="hollow"/>
+  <text x="255.5" y="45" text-anchor="middle" class="strong">Python package</text>
+  <rect x="344.5" y="20.5" width="146" height="40" rx="4" class="hollow"/>
+  <text x="417.5" y="45" text-anchor="middle" class="strong">graphical app</text>
+  <rect x="506.5" y="20.5" width="146" height="40" rx="4" class="tint-green"/>
+  <text x="579.5" y="45" text-anchor="middle" class="strong">your program</text>
+  <path d="M93.5 60.5 V92" class="line"/>
+  <path d="M93.5 100.5 l-5 -10 h10 Z" class="line head"/>
+  <path d="M255.5 60.5 V92" class="line"/>
+  <path d="M255.5 100.5 l-5 -10 h10 Z" class="line head"/>
+  <path d="M417.5 60.5 V92" class="line"/>
+  <path d="M417.5 100.5 l-5 -10 h10 Z" class="line head"/>
+  <path d="M579.5 60.5 V92" class="line"/>
+  <path d="M579.5 100.5 l-5 -10 h10 Z" class="line head"/>
+  <!-- core -->
+  <rect x="20.5" y="100.5" width="632" height="60" rx="4" class="tint-teal"/>
+  <text x="336.5" y="126" text-anchor="middle" class="strong mono">portwright_core</text>
+  <text x="336.5" y="146" text-anchor="middle" class="soft small">Dongle, its levels plug(), meter(), header(), ..., the errors</text>
+  <!-- below -->
+  <path d="M174.5 160.5 V202" class="line"/>
+  <path d="M174.5 210.5 l-5 -10 h10 Z" class="line head"/>
+  <path d="M498.5 160.5 V202" class="line"/>
+  <path d="M498.5 210.5 l-5 -10 h10 Z" class="line head"/>
+  <text x="510.5" y="190" class="soft small">with the feature mock</text>
+  <rect x="20.5" y="210.5" width="308" height="60" rx="4" class="tint-blue"/>
+  <text x="174.5" y="236" text-anchor="middle" class="strong">Portwright on USB</text>
+  <text x="174.5" y="256" text-anchor="middle" class="soft small">over the WireWeaver client</text>
+  <rect x="344.5" y="210.5" width="308" height="60" rx="4" class="tint-amber"/>
+  <text x="498.5" y="236" text-anchor="middle" class="strong mono">MockDevice</text>
+  <text x="498.5" y="256" text-anchor="middle" class="soft small">a simulated dongle in the same process</text>
+</svg>

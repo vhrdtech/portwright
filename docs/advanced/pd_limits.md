@@ -5,9 +5,9 @@ icon: lucide/shield-alert
 
 # Trip limits and higher voltages
 
-The page on [limits and safety](../intro/limits.md) introduced the [[power guard]] and a trip at 1 A. This page
-shows how to choose each limit for a real device, what happens when the computer's VBUS rises above 5 V, and how a
-script finds out why the power was cut. Use it before you power a device that takes more than 5 V, or one whose
+The page on [limits and safety](../intro/limits.md) introduced the [[power guard]] and a trip at 1 A. This page shows
+how to choose each limit for a real device. It also shows what happens when the computer's VBUS rises above 5 V, and how
+a script finds out why the power was cut. Use it before you power a device that takes more than 5 V, or one whose
 current you do not know yet.
 
 ## The three limits of the Auto mode
@@ -21,9 +21,9 @@ of them is exceeded, and it reports which one:
 | Current, in either direction | `--trip` | `over-current` |
 | Power | The voltage limit times the current limit | `over-power` |
 
-`pw power on --trip 1A` gives a power limit of 5.5 W, so the power limit never trips before the voltage or the
-current limit. The current limit applies to both directions, so a device that [[back-feeds]] the
-computer trips it too. The On mode, `pw power on` without `--trip`, has only the voltage limit.
+The command `pw power on --trip 1A` gives a power limit of 5.5 W, so the power limit never trips before the voltage or
+the current limit. The current limit applies to both directions, so a device that [[back-feeds]] the computer trips it
+too. The On mode, `pw power on` without `--trip`, has only the voltage limit.
 
 ## Choosing a trip current
 
@@ -51,23 +51,23 @@ since the totals were last reset:
 cuts it at the start, and a trip current of 1 A lets it run.</figcaption>
 </figure>
 
-The peak is 621 mA, so a trip current of 1 A leaves room for the inrush and still cuts a device that draws far more
+The peak is 621 mA. A trip current of 1 A leaves room for this inrush and still cuts a device that draws far more
 than it should. Choose the trip current above the inrush peak and below the current that the device's fuse or its
 traces can carry.
 
 ## When the computer's VBUS rises
 
-The computer's side does not always stay at 5 V. A lab supply on the [[receptacle]], or a PD charger that
-negotiates a higher voltage, can raise VBUS to 9 V or more while the device on the [[plug]] runs. The [[power guard]]
-sees the new voltage within one measurement and cuts the plug's VBUS. Here the computer's VBUS rose to 9 V:
+The computer's side does not always stay at 5 V. A lab supply on the [[receptacle]] can raise VBUS to 9 V or more while
+the device on the [[plug]] runs. So can a PD charger that negotiates a higher voltage. The [[power guard]] sees the new
+voltage within one measurement and cuts the plug's VBUS. Here the computer's VBUS rose to 9 V:
 
 ```console
 --8<-- "docs/generated/advanced/pd_limits/over_voltage.txt"
 ```
 
-The text output shows `tripped (over-voltage)`, and the JSON output has the same reason in `plug.vbus.tripped`. A
-script reads the reason from there instead of parsing the text. `pw power on` is refused while VBUS is above the
-limit, with [[exit code]] 4, so a script cannot switch 9 V onto a 5 V device by mistake.
+The text output shows `tripped (over-voltage)`, and the JSON output has the same reason in `plug.vbus.tripped`. A script
+reads the reason from there instead of parsing the text. While VBUS is above the limit, the command `pw power on` is
+refused with [[exit code]] 4. A script therefore cannot switch 9 V onto a 5 V device by mistake.
 
 ## Allowing a higher voltage
 
@@ -91,7 +91,7 @@ Do not apply more than 22 V to either connector.
 
 ## Limits on the header
 
-The header's switched VBUS, VBUS_SW, has the same modes and the same limits as the plug. The commands are under
+The header's switched VBUS, VBUS_SW, has the same modes and the same limits as the [[plug]]. The commands are under
 `pw header vbus`, with the same `--trip` and `--allow-voltage` options. The page on
 [power from the header](../basic/header_power.md) shows how to wire it.
 

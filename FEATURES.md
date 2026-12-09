@@ -953,6 +953,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (`Tripped(OverCurrent)` and the others), loses power and stays off until the next mode write; observers of
   `plug.vbus` get the change. `pw power on --trip 1A` on the phone scene shows a real trip for the book. Unit tests
   in `scene.rs`; mock only, no board needed.
+- 🐛 **CORE-20 Mock scene clock runs on after a watch**: the scene clock ticks while a host observes the meter, and it
+  keeps ticking in real time until the host's unsubscribe arrives. A second `meter.watch()` after a first one, in
+  Python or Rust, therefore starts at a scene time that depends on host load: its readings differ from run to run
+  (`booting-board`, `power.on` then two watches). Single-watch transcripts are unaffected. Fix: stop the clock at the
+  last reading a host consumed, or tick only on the host's demand.
 - 💡 **CORE-8 Dongle lock**: a host-side lock per dongle serial (a lock file / advisory lock taken by portwright-core),
   so two CI jobs don't drive the same dongle (exclusive functions are API-33's leases once
   CORE-12 lets several processes share it); `pw device lock --wait`, held for a command or a
@@ -1284,6 +1289,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `portwright_bench/scripts/`, run through `Bench::script`) and `portwright-py/tests/test_book_basic_scripting.py`
   (`portwright-py/examples/first_steps.py`). Advanced, USB PD: `docs/advanced/pd_source.md` and `pd_limits.md`, with
   transcripts from `portwright_bench/tests/it/book_advanced.rs` on the mock phone's PD sink and the booting board.
+  Advanced, libraries: `docs/advanced/python_in_full.md` (examples `portwright-py/examples/trip_finder.py` and
+  `errors.py`, outputs from `portwright-py/tests/test_book_advanced_python.py`) and `rust_library.md` (example
+  `portwright-core/examples/trip_finder.rs`, run on the mock by `book_output_rust_trip_finder`).
   The other chapters are one-line stubs. Design notes are in `design/`.
 - ✅ **PKG-2 CI and hooks**: `just verify` in GitHub Actions, prek pre-commit / pre-push hooks.
 - 🧪 **PKG-3 Packages**: `.deb` / `.rpm` first, then Homebrew and Chocolatey; man pages, completions and the udev rule

@@ -2210,6 +2210,7 @@ dependencies = [
 name = "portwright_bench"
 version = "0.25.0"
 dependencies = [
+ "anyhow",
  "book_outputs",
  "insta",
  "portwright-cli",
