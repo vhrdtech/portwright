@@ -1,0 +1,305 @@
+## `portwright pd`
+
+```text
+USB PD source on the plug: offer 5 V to the DUT and show the contract
+
+Usage: portwright pd [OPTIONS] <COMMAND>
+
+Commands:
+  status  Show the PD source's setting and where it stands
+  source  Start or stop the PD source on the plug
+  log     Log the source's messages as `pd_log` JSON lines (LOG-1), decoded on
+          screen the same way `pd-log print` does; `pd-log merge` lines this up
+          with a rePort sink's log by host time
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+### `portwright pd status`
+
+```text
+Show the PD source's setting and where it stands
+
+Usage: portwright pd status [OPTIONS]
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+### `portwright pd source`
+
+```text
+Start or stop the PD source on the plug
+
+Usage: portwright pd source [OPTIONS] <COMMAND>
+
+Commands:
+  on    Offer 5 V to the DUT over USB PD; plug VBUS comes on once a sink
+        attaches
+  off   Stop the PD source: CC open, plug VBUS off
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+#### `portwright pd source on`
+
+```text
+Offer 5 V to the DUT over USB PD; plug VBUS comes on once a sink attaches
+
+Usage: portwright pd source on [OPTIONS]
+
+Options:
+      --current <CURRENT>
+          Current the 5 V PDO offers, in A (0.1 to 3); no more than the computer
+          side can give
+
+          [default: 0.5]
+
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --sender-response-ms <SENDER_RESPONSE_MS>
+          SenderResponseTimer in ms (24 to 1000) instead of the spec's 30 ms:
+          out of spec, for a slow sink
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+#### `portwright pd source off`
+
+```text
+Stop the PD source: CC open, plug VBUS off
+
+Usage: portwright pd source off [OPTIONS]
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+### `portwright pd log`
+
+```text
+Log the source's messages as `pd_log` JSON lines (LOG-1), decoded on screen the
+same way `pd-log print` does; `pd-log merge` lines this up with a rePort sink's
+log by host time
+
+Usage: portwright pd log [OPTIONS]
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+      --follow
+          Keep logging until interrupted (Ctrl-C), instead of stopping after
+          `--for`
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+  -o, --out <FILE>
+          Write `pd_log` JSON lines to this file as they come in, in addition to
+          the screen
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+      --restart
+          Stop the running source and start it again, to see a negotiation from
+          the attach on
+
+      --for <SECONDS>
+          Stop after this many seconds
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+

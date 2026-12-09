@@ -9,7 +9,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Added
 
 - Book transcripts come from tests against mock scenes; `just book-outputs` rewrites them, a stale one fails `just test` (PKG-11).
-- The Reference page lists every command and option of `pw`, generated from the clap tree by a test (PKG-12).
+- The Reference has a page per `pw` command with every option, generated from the clap tree by a test (PKG-12).
 
 ## [0.24.0] - 2026-12-09
 

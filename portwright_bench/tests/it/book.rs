@@ -31,5 +31,7 @@ fn book_output_measuring_current() {
 
 #[test]
 fn book_output_cli_reference() {
-    book_outputs::check("reference/cli.md", &portwright_cli::reference::markdown());
+    for page in portwright_cli::reference::pages() {
+        book_outputs::check(&format!("reference/cli/{}.md", page.name), &page.markdown);
+    }
 }

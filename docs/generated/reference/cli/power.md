@@ -1,0 +1,483 @@
+## `portwright power`
+
+```text
+Plug VBUS, the power meter and the header's switched VBUS and relay
+
+Usage: portwright power [OPTIONS] <COMMAND>
+
+Commands:
+  status  Plug VBUS, header VBUS_SW and the meter in one table
+  on      Turn plug VBUS on (`ForceOn`, or `Auto` with `--trip`)
+  off     Turn plug VBUS off
+  cycle   Off for a while, then back to the mode it was in
+  meter   One meter reading: VBUS_IN, current to the DUT, power
+  watch   Stream meter readings until interrupted (Ctrl-C) or `--count` readings
+  plot    Live charts of current and power in the terminal, each axis in the
+          unit that suits it (µA, mA, A)
+  totals  Charge and energy totals since boot or the last reset
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+### `portwright power status`
+
+```text
+Plug VBUS, header VBUS_SW and the meter in one table
+
+Usage: portwright power status [OPTIONS]
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+### `portwright power on`
+
+```text
+Turn plug VBUS on (`ForceOn`, or `Auto` with `--trip`)
+
+Usage: portwright power on [OPTIONS]
+
+Options:
+      --allow-voltage <VOLT>
+          Raise the voltage limit above the 5.5 V default (e.g. for a PD
+          charger): `20` or `20V`
+
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --trip <AMPERE>
+          Switch to Auto mode and cut above this current: `2` or `2A`
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+### `portwright power off`
+
+```text
+Turn plug VBUS off
+
+Usage: portwright power off [OPTIONS]
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+### `portwright power cycle`
+
+```text
+Off for a while, then back to the mode it was in
+
+Usage: portwright power cycle [OPTIONS]
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+      --off <DURATION>
+          How long to stay off
+
+          [default: 500ms]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --release-sbu
+          Take the plug SBU lines to Hi-Z first, so nothing on them back-powers
+          the DUT
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+### `portwright power meter`
+
+```text
+One meter reading: VBUS_IN, current to the DUT, power
+
+Usage: portwright power meter [OPTIONS]
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+### `portwright power watch`
+
+```text
+Stream meter readings until interrupted (Ctrl-C) or `--count` readings
+
+Each line is stamped with the device's time since the first reading.
+
+Usage: portwright power watch [OPTIONS]
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -i, --interval <DURATION>
+          Delay between two samples, the on-change debounce with `--on-change`,
+          or how old a batch of samples may get with `--samples`
+
+          [env: PORTWRIGHT_POWER_INTERVAL=]
+          [default: 200ms]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --on-change
+          Send only when the reading moves beyond the meter's deadband, instead
+          of every interval
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+      --samples
+          Every ADC sequence (~1.6 kHz, not averaged over the meter window),
+          each with its device time
+
+  -n, --count <N>
+          Stop after this many readings (CLI-58)
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Examples:
+  pw power watch
+  pw power watch --interval 1s --count 5
+  pw power watch --on-change --format jsonl
+```
+
+### `portwright power plot`
+
+```text
+Live charts of current and power in the terminal, each axis in the unit that
+suits it (µA, mA, A)
+
+VBUS shows as a number on the top line; v adds its chart. Keys: s and S step the
+reading rate from 1s down to the meter window, then every sample (firmware with
+meter-samples), scaling the time window with it; space pauses, + and - zoom the
+time window, q quits.
+
+Usage: portwright power plot [OPTIONS]
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -i, --interval <DURATION>
+          Delay between two readings, the on-change debounce with `--on-change`,
+          or how old a batch of samples may get with `--samples`
+
+          [env: PORTWRIGHT_POWER_INTERVAL=]
+          [default: 100ms]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+  -w, --window <DURATION>
+          How much time the charts show, 100ms to 1h (+ and - zoom it, s and S
+          scale it with the rate)
+
+          [default: 30s]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+      --on-change
+          Plot only when the reading moves beyond the meter's deadband
+
+      --samples
+          Every ADC sequence (~1.6 kHz, not averaged over the meter window), at
+          its device time
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Examples:
+  pw power plot
+  pw power plot --window 5m --interval 1s
+  pw power plot --samples --window 2s
+```
+
+### `portwright power totals`
+
+```text
+Charge and energy totals since boot or the last reset
+
+Usage: portwright power totals [OPTIONS]
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+      --reset
+          Zero the totals first
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+

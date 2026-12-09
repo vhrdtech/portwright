@@ -1,0 +1,218 @@
+## `portwright settings`
+
+```text
+Device settings kept in flash: plug VBUS at boot, button action, meter
+window/deadband, plug UART defaults
+
+Usage: portwright settings [OPTIONS] <COMMAND>
+
+Commands:
+  show   Show every setting
+  set    Change one setting; prints the value actually stored
+  reset  Every setting and the label back to defaults; factory data stays
+  help   Print this message or the help of the given subcommand(s)
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+### `portwright settings show`
+
+```text
+Show every setting
+
+Usage: portwright settings show [OPTIONS]
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+### `portwright settings set`
+
+```text
+Change one setting; prints the value actually stored
+
+Usage: portwright settings set [OPTIONS] <KEY> [VALUE]
+
+Arguments:
+  <KEY>
+          Setting to change
+
+          Possible values:
+          - plug_vbus_at_boot: `plug.vbus_mode` at boot: `off`, `on
+            [--max-voltage V]`, `auto --trip A [--max-voltage V]`
+          - button_action:     Boot value of `inputs.button_action`: `off`,
+            `toggle-vbus`, `cycle-vbus` or `toggle-data`
+          - meter_window:      Boot value of `meter.window`: a duration, 0.9
+            ms..=14.9 ms (one ADC buffer), e.g. `10ms`
+          - meter_deadband:    Boot value of `meter.deadband`: `VOLT,AMPERE`
+            (e.g. `20mV,10mA`), or `--voltage`/`--current`
+          - uart_plug:         Default config of `uart[0]`: `"BAUD
+            BITSPARITYSTOP"` (quoted), e.g. `"115200 8N1"`
+
+  [VALUE]
+          New value; see the key's help for its shape. Quote it if it has a
+          space (`uart_plug`)
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+      --max-voltage <VOLT>
+          `plug_vbus_at_boot on|auto`: the voltage limit of the switch at boot
+          (default 5.5 V)
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --trip <AMPERE>
+          `plug_vbus_at_boot auto`: cut above this current
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+      --voltage <VOLT>
+          `meter_deadband`: the voltage part, instead of VALUE (needs
+          `--current` too)
+
+      --current <AMPERE>
+          `meter_deadband`: the current part, instead of VALUE (needs
+          `--voltage` too)
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+### `portwright settings reset`
+
+```text
+Every setting and the label back to defaults; factory data stays
+
+Usage: portwright settings reset [OPTIONS]
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index or USB path)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+

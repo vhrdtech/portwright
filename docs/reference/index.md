@@ -9,7 +9,7 @@ badge of its own level.
 
 | Page | What it holds |
 |---|---|
-| [Command-line reference](cli.md) | Every command and option of `pw`. |
+| [Command-line reference](cli/index.md) | Every command and option of `pw`. |
 | [Python API](python_api.md) | Every class and method of the Python library. |
 | [Exit codes](exit_codes.md) | What each exit code of `pw` means. |
 | [LED and button](led_and_button.md) | What each pattern and press means. |
