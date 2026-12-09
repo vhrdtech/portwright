@@ -8,10 +8,25 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
+- `pw device lock -- CMD` holds a dongle for a job; `--lock-wait DURATION` makes other `pw` calls wait instead of failing (CORE-8).
+- Exit code 6 `locked`, Python `portwright.Locked`: another job holds the dongle, the message names the holder (CORE-8).
+- Python `portwright.lock()` context manager and `open(lock_wait=...)`; no API change (CORE-8).
+- Tested on the mock only: core, bench and Python tests; not with a USB dongle (CORE-8).
+- `pw power measure -- CMD` or `--for DURATION`, `--repeat N`: time, energy, charge, peak, mean; exits with the command's code (CLI-34).
+- Python `meter.measure(duration)`, `with meter.measuring()`, and `Totals.mean_current` / `mean_power` (CLI-34).
+- Book page "Energy per operation" with `pw power measure` transcripts from the mock (CLI-34).
 - The mock phone scene is a PD sink: `pw pd status` and `pw pd log` show a negotiation (CORE-17).
 - Mock scenes can put the computer's VBUS above 5 V, so over-voltage trips show (CORE-17).
 - Book Advanced pages on USB PD: Portwright as a power source with a negotiation figure, trip limits and higher voltages (PKG-1).
 - Book Advanced pages on Python in full and the Rust library, with tested trip-finder examples in both (PKG-1).
+
+### Changed
+
+- Firmware: `debug-api`, `swd-host`, `header-uart`, `api-docs`, `meter-samples` on by default again; release FLASH 375 of 504 KiB (FW-53).
+- Tested on B153A: loopback and meter samples at opt-level 3 and z; numbers in FEATURES FW-57 (FW-57).
+- Firmware dev builds use opt-level z with fat LTO, so `cargo run` fits with the default features (FW-53).
+- Tested on B153A with fw 0.28.0: `fw update` from the latest release, `fw version` offline, `ww info --effects` (CLI-60, API-68).
+- Tested on B153A: `hub status` and `hub recover`, plug `uart configure`, `sbu` commands without a DUT (API-17, API-14).
 
 ## [0.28.0] - 2026-12-09
 

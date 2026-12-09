@@ -41,6 +41,13 @@ Options:
 
           [default: auto]
 
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
 
@@ -104,6 +111,13 @@ Options:
 
           [default: auto]
 
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
 
@@ -151,6 +165,13 @@ Options:
           - never:  Never emit colour escape sequences
 
           [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
 
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
@@ -224,21 +245,28 @@ Options:
           Start of the RAM region (0x... or decimal); default: the chip's
           largest RAM region
 
-  -v, --verbosity...
-          Increase diagnostic detail on stderr (repeatable)
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
 
-  -q, --quiet
-          Suppress non-essential stderr output
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
 
       --size <SIZE>
           Size of the region in bytes (0x..., decimal, or with K/M); default: up
           to the end of that RAM region
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
 
       --pattern <PATTERN>
           Patterns to run, comma separated; default: all
 
           [possible values: data-bus, address-bus, solid, checkerboard,
           address-in-address, moving-inversions, byte-lanes, random]
+
+  -q, --quiet
+          Suppress non-essential stderr output
 
       --seed <SEED>
           Seed of the random pattern; default: from the clock (printed, so a

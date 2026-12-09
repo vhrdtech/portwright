@@ -20,6 +20,9 @@ from ._portwright import (
     Info,
     Leds,
     LinkError,
+    Lock,
+    Locked,
+    Measuring,
     Meter,
     MeterWatch,
     NoDevice,
@@ -37,6 +40,7 @@ from ._portwright import (
     VbusStatus,
     __version__,
     list,
+    lock,
     open,
 )
 
@@ -51,7 +55,10 @@ __all__ = [
     "Info",
     "Leds",
     "LinkError",
+    "Lock",
+    "Locked",
     "Meter",
+    "Measuring",
     "MeterWatch",
     "NoDevice",
     "Power",
@@ -68,5 +75,6 @@ __all__ = [
     "VbusStatus",
     "__version__",
     "list",
+    "lock",
     "open",
 ]

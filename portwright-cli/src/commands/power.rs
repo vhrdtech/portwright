@@ -18,6 +18,7 @@ use portwright_core::client::observe::{
     BatchedOwned, ObserveEvent, Observer, PowerMeterObserve, PowerMeterUpdate,
     on_change as on_change_mode, periodic,
 };
+use portwright_core::levels::Measurement;
 
 use super::power_plot::{Source, WINDOW_MAX, WINDOW_MIN};
 
@@ -299,6 +300,27 @@ pub enum Power {
         #[arg(long)]
         samples: bool,
     },
+    /// Meter exactly the span of a command, or of a fixed time: time, energy, charge, peak and mean
+    ///
+    /// Zeroes the meter's totals, runs the command (its output goes to stderr, so stdout carries only the result),
+    /// and reads them again. The command's exit code is the exit code of `pw`; with `--repeat` the first non-zero one.
+    Measure {
+        /// Measure this long instead of a command (a multiple of 100ms of the meter's clock, at least this)
+        #[arg(
+            long = "for",
+            value_name = "DURATION",
+            value_parser = parse_interval,
+            conflicts_with = "command",
+            required_unless_present = "command"
+        )]
+        span: Option<Duration>,
+        /// Run and measure N times, with a mean of the runs
+        #[arg(long, value_name = "N", default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=1000))]
+        repeat: u32,
+        /// The command to run, after `--`
+        #[arg(last = true, value_name = "COMMAND")]
+        command: Vec<String>,
+    },
     /// Charge and energy totals since boot or the last reset
     Totals {
         /// Zero the totals first
@@ -326,6 +348,11 @@ pub fn run(ctx: &Context, command: Power) -> anyhow::Result<ExitCode> {
             on_change,
             samples,
         } => super::power_plot::run(ctx, Source::new(interval, on_change, samples), window),
+        Power::Measure {
+            span,
+            repeat,
+            command,
+        } => measure(ctx, span, repeat, &command),
         Power::Totals { reset } => totals(ctx, reset),
     }
 }
@@ -546,6 +573,186 @@ fn totals(ctx: &Context, reset: bool) -> anyhow::Result<ExitCode> {
     })?;
     Output::stdout(ctx).emit(&Totals(totals))?;
     Ok(ExitCode::Success)
+}
+
+/// The tick of the observer a measurement keeps open, and so the grain of `--for`.
+const MEASURE_TICK: Duration = Duration::from_millis(100);
+
+/// One measured run of `power measure`.
+struct Run {
+    measurement: Measurement,
+    /// The command's exit code; 0 for `--for`.
+    exit: u8,
+}
+
+/// `power measure`: every run and their mean.
+struct Measured(Vec<Run>);
+
+impl Measured {
+    fn mean(&self) -> Measurement {
+        let n = self.0.len() as f64;
+        let sum =
+            |f: fn(&Measurement) -> f64| self.0.iter().map(|r| f(&r.measurement)).sum::<f64>() / n;
+        Measurement {
+            time_s: sum(|m| m.time_s),
+            charge_c: sum(|m| m.charge_c),
+            energy_j: sum(|m| m.energy_j),
+            peak_a: self
+                .0
+                .iter()
+                .map(|r| r.measurement.peak_a)
+                .fold(0.0, f64::max),
+        }
+    }
+}
+
+fn measurement_json(m: &Measurement) -> serde_json::Value {
+    serde_json::json!({
+        "time_s": m.time_s,
+        "energy_j": m.energy_j,
+        "charge_c": m.charge_c,
+        "peak_current_a": m.peak_a,
+        "mean_current_a": m.mean_current_a(),
+        "mean_power_w": m.mean_power_w(),
+    })
+}
+
+/// `value` with an SI prefix and three significant digits: `7.00 J`, `14.1 mA`, `820 uJ`.
+fn si(value: f64, unit: &str) -> String {
+    let a = value.abs();
+    let (scale, prefix) = if a >= 1.0 || a == 0.0 {
+        (1.0, "")
+    } else if a >= 1e-3 {
+        (1e3, "m")
+    } else {
+        (1e6, "u")
+    };
+    let x = value * scale;
+    let decimals = match x.abs() {
+        v if v >= 100.0 => 0,
+        v if v >= 10.0 => 1,
+        _ => 2,
+    };
+    format!("{x:.decimals$} {prefix}{unit}")
+}
+
+fn measurement_text(
+    out: &mut dyn Write,
+    th: &Theme,
+    label: &str,
+    m: &Measurement,
+) -> io::Result<()> {
+    writeln!(
+        out,
+        "{label} {}   {} {}   {} {}   {} {}   {} {} {}",
+        th.value(format!("{:.2} s", m.time_s)),
+        th.key("energy"),
+        th.value(si(m.energy_j, "J")),
+        th.key("charge"),
+        th.value(si(m.charge_c, "C")),
+        th.key("peak"),
+        th.value(si(m.peak_a, "A")),
+        th.key("mean"),
+        th.value(si(m.mean_current_a(), "A")),
+        th.value(si(m.mean_power_w(), "W")),
+    )
+}
+
+impl Render for Measured {
+    fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+        for (i, run) in self.0.iter().enumerate() {
+            let label = if self.0.len() > 1 {
+                th.heading(format!("run {}", i + 1)).to_string()
+            } else {
+                th.heading("time").to_string()
+            };
+            measurement_text(out, th, &label, &run.measurement)?;
+        }
+        if self.0.len() > 1 {
+            measurement_text(out, th, &th.heading("mean").to_string(), &self.mean())?;
+        }
+        Ok(())
+    }
+
+    fn json(&self) -> serde_json::Value {
+        let runs = self
+            .0
+            .iter()
+            .map(|r| {
+                let mut v = measurement_json(&r.measurement);
+                v["exit"] = serde_json::json!(r.exit);
+                v
+            })
+            .collect::<Vec<_>>();
+        serde_json::json!({ "runs": runs, "mean": measurement_json(&self.mean()) })
+    }
+}
+
+/// The exit code of a finished command; a signal is 128 + its number, as a shell reports it.
+fn command_exit(status: std::process::ExitStatus) -> u8 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(signal) = status.signal() {
+            return u8::try_from(128 + signal).unwrap_or(255);
+        }
+    }
+    status
+        .code()
+        .and_then(|c| u8::try_from(c).ok())
+        .unwrap_or(1)
+}
+
+/// Starts `command`, its stdout on our stderr so that stdout stays the result's.
+fn spawn_command(command: &[String]) -> anyhow::Result<tokio::process::Child> {
+    let (program, args) = command
+        .split_first()
+        .ok_or_else(|| anyhow::anyhow!("no command"))?;
+    let mut cmd = tokio::process::Command::new(program);
+    cmd.args(args);
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsFd;
+        cmd.stdout(std::process::Stdio::from(
+            io::stderr().as_fd().try_clone_to_owned()?,
+        ));
+    }
+    cmd.spawn()
+        .map_err(|e| anyhow::anyhow!("cannot run {program}: {e}"))
+}
+
+fn measure(
+    ctx: &Context,
+    span: Option<Duration>,
+    repeat: u32,
+    command: &[String],
+) -> anyhow::Result<ExitCode> {
+    let selector = super::selector(ctx)?;
+    let runs = super::runtime()?.block_on(async {
+        let dongle = super::open(ctx, selector.as_ref()).await?;
+        let meter = dongle.meter();
+        let mut runs = Vec::new();
+        for _ in 0..repeat {
+            let mut measuring = meter.begin_measurement(MEASURE_TICK).await?;
+            let exit = match span {
+                Some(span) => {
+                    measuring.wait_device_time(&meter, span).await?;
+                    0
+                }
+                None => command_exit(spawn_command(command)?.wait().await?),
+            };
+            let measurement = measuring.finish(&meter).await?;
+            runs.push(Run { measurement, exit });
+        }
+        dongle.close().await?;
+        Ok::<_, anyhow::Error>(runs)
+    })?;
+    let exit = runs.iter().map(|r| r.exit).find(|&e| e != 0);
+    Output::stdout(ctx).emit(&Measured(runs))?;
+    Ok(match exit {
+        None => ExitCode::Success,
+        Some(code) => ExitCode::Command(code),
+    })
 }
 
 fn watch(ctx: &Context, source: Source, count: Option<u64>) -> anyhow::Result<ExitCode> {
@@ -833,6 +1040,8 @@ mod tests {
             quiet: true,
             config: Vec::new(),
             host: crate::host::Host::isolated(vec![]),
+            lock_wait: std::time::Duration::ZERO,
+            command_line: String::new(),
         };
         let code = report_vbus_state(&ctx, "plug", state, true).unwrap();
         assert!(matches!(code, ExitCode::Failure));

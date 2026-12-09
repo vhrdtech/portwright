@@ -4,9 +4,13 @@
 
 Connected dongles, sorted by USB path, without opening them.
 
-### `open(selector: int | str | None=None) -> Dongle`
+### `open(selector: int | str | None=None, lock_wait: float=0.0) -> Dongle`
 
-Opens a dongle: the only one connected, or the one `selector` picks: an index into `list()`, a serial (or a unique prefix of it), a USB path (`3-1.2`), a label (`"bench-1"`), or a prefixed `index:`, `serial:`, `path:`, `label:` form.
+Opens a dongle: the only one connected, or the one `selector` picks: an index into `list()`, a serial (or a unique prefix of it), a USB path (`3-1.2`), a label (`"bench-1"`), or a prefixed `index:`, `serial:`, `path:`, `label:` form. A dongle a job holds (`lock()`, `pw device lock`) is not opened by another process: `open` waits up to `lock_wait` seconds for the job to end, then raises `Locked`. A script running under the job opens it at once.
+
+### `lock(selector: int | str | None=None, wait: float=0.0, label: str | None=None) -> Lock`
+
+Holds a dongle for a job: `with portwright.lock(): ...`. The dongle is the only one connected, or the one `selector` picks (as `open` takes it). Waits up to `wait` seconds while another job holds it, then raises `Locked`.
 
 ## Exceptions
 
@@ -19,8 +23,16 @@ Opens a dongle: the only one connected, or the one `selector` picks: an index in
 | `Timeout` | The dongle didn't answer in time. Subclass of `Error`. |
 | `Incompatible` | The firmware speaks an API this package can't talk to: update the firmware or the package. Subclass of `Error`. |
 | `LinkError` | The link to the dongle failed: USB, disconnect, protocol. Subclass of `Error`. |
+| `Locked` | Another job holds the dongle (`portwright.lock()`, `pw device lock`): `.serial` is the dongle, `.holder` says who has it (`None` when only running commands do). Subclass of `Error`. |
 
 ## Classes
+
+### `Lock`
+
+A dongle held for a job: nobody else opens it until `release()` or the end of the `with` block. Scripts and `pw` commands the job starts know they run under it.
+
+- `serial: str` (property): The key the dongle is locked under: its serial number.
+- `release() -> None` (method): Lets go of the dongle. Releasing twice is fine.
 
 ### `DeviceInfo`
 
@@ -60,6 +72,8 @@ Charge (C), energy (J) and peak current (A) since boot or `meter.reset_totals()`
 - `energy: float` (attribute)
 - `peak_current: float` (attribute)
 - `since: float` (attribute)
+- `mean_current: float` (property): Mean current over `since`, A; 0 for an empty span.
+- `mean_power: float` (property): Mean power over `since`, W; 0 for an empty span.
 - `charge_mah: float` (property)
 - `energy_wh: float` (property)
 
@@ -124,10 +138,18 @@ The iterator of `meter.watch()`.
 
 - `close() -> None` (method): Stops observing.
 
+### `Measuring`
+
+The context manager of `meter.measuring()`.
+
+- `result: Totals | None` (property): The totals of the block, once it has ended; `None` before.
+
 ### `Meter`
 
 The power meter on the receptacle VBUS: voltage, current to the DUT, power, totals.
 
+- `measure(duration: float) -> Totals` (method): Measures `duration` s of the meter's clock (a multiple of 0.1 s, at least that): zeroes the totals, waits and returns them. `since` is the measured time.
+- `measuring() -> Measuring` (method): A measurement of what the `with` block does: `with meter.measuring() as m: ...`, then `m.result`. The totals are zeroed on entry (as `reset_totals()` does) and read on exit.
 - `read() -> Reading` (method): One reading, averaged over the meter window.
 - `watch(interval: float=0.5, count: int | None=None, on_change: bool=False, samples: bool=False) -> MeterWatch` (method): Readings as an iterator: one every `interval` s, or with `on_change` only when the reading moves beyond the deadband (at most one per `interval`), or with `samples` every ADC sample (~1.6 kHz, in batches at most `interval` old, each with its device time `t`). Stops after `count` readings, or never; `close()` it (or use `with`) to stop early. Ctrl-C works while it waits.
 - `totals() -> Totals` (method): Charge, energy and peak current since boot or `reset_totals()`.

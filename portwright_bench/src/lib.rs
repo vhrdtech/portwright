@@ -220,6 +220,27 @@ impl Bench {
         &self.mocks[0]
     }
 
+    /// Takes the job lock of the first dongle as another job on this PC would (CORE-8, `pw device lock`), in the
+    /// lock folder of this bench's host: `pw` lines on this bench find the dongle held until the lock is dropped.
+    ///
+    /// # Panics
+    ///
+    /// When the lock cannot be taken, e.g. this bench already holds it.
+    pub fn hold(&self, label: &str) -> portwright_core::lock::DongleLock {
+        let options = portwright_core::lock::LockOptions::new(Duration::ZERO, label).in_dir(
+            self.host
+                .lock_dir
+                .clone()
+                .expect("an isolated host has a lock folder"),
+        );
+        self.runtime.block_on(async {
+            let entry = self.mocks[0].bench_entry().await;
+            portwright_core::lock::DongleLock::acquire_job(&entry, &options)
+                .await
+                .expect("the lock of a bench's dongle is free")
+        })
+    }
+
     /// The scene clock of each dongle and its last output, in µs.
     fn clocks(&self) -> Vec<(u64, u64)> {
         self.mocks

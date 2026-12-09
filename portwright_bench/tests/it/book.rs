@@ -30,6 +30,20 @@ fn book_output_measuring_current() {
 }
 
 #[test]
+fn book_output_energy_per_operation() {
+    check_transcript(
+        "advanced/energy_per_operation/for.txt",
+        Scene::Phone,
+        &["pw power measure --for 500ms"],
+    );
+    check_transcript(
+        "advanced/energy_per_operation/repeat.txt",
+        Scene::Phone,
+        &["pw power measure --for 300ms --repeat 3"],
+    );
+}
+
+#[test]
 fn book_output_cli_reference() {
     for page in portwright_cli::reference::pages() {
         book_outputs::check(&format!("reference/cli/{}.inc", page.name), &page.markdown);
