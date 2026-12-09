@@ -14,6 +14,8 @@ pub enum ExitCode {
     DeviceError,
     /// Operation timed out.
     Timeout,
+    /// The exit code of a command `pw` ran for the user (`power measure -- CMD`), passed through as it is.
+    Command(u8),
 }
 
 impl ExitCode {
@@ -31,6 +33,7 @@ impl ExitCode {
             ExitCode::NoDevice => Self::NO_DEVICE,
             ExitCode::DeviceError => Self::DEVICE_ERROR,
             ExitCode::Timeout => Self::TIMEOUT,
+            ExitCode::Command(code) => code,
         }
     }
 
@@ -63,6 +66,7 @@ impl ExitCode {
             ExitCode::Timeout => {
                 "The dongle did not answer in time, or what a command waits for (`usb cycle --wait`) did not happen in time."
             }
+            ExitCode::Command(_) => "The exit code of the command `power measure` ran, as it is.",
         }
     }
 
@@ -75,6 +79,7 @@ impl ExitCode {
             ExitCode::NoDevice => "no_device",
             ExitCode::DeviceError => "device_error",
             ExitCode::Timeout => "timeout",
+            ExitCode::Command(_) => "command",
         }
     }
 }

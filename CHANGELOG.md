@@ -6,6 +6,12 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Added
+
+- `pw power measure -- CMD` or `--for DURATION`, `--repeat N`: time, energy, charge, peak, mean; exits with the command's code (CLI-34).
+- Python `meter.measure(duration)`, `with meter.measuring()`, and `Totals.mean_current` / `mean_power` (CLI-34).
+- Book page "Energy per operation" with `pw power measure` transcripts from the mock (CLI-34).
+
 ## [0.27.0] - 2026-12-09
 
 ### Added

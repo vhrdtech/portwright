@@ -422,6 +422,32 @@ impl Meter<'_> {
         call_plain("PowerMeter::reset_totals", self.c.meter().reset_totals()).await
     }
 
+    /// Starts a measurement (CLI-34): zeroes the totals and observes the meter, so a mock's clock runs while the
+    /// measurement is open. [Measuring::finish] reads what the span cost.
+    pub async fn begin_measurement(&self, tick: Duration) -> Result<Measuring> {
+        self.reset_totals().await?;
+        let observer = self
+            .observe(
+                PowerMeterObserve::default()
+                    .reading(periodic(tick))
+                    .totals(periodic(tick)),
+            )
+            .await?;
+        Ok(Measuring {
+            observer,
+            ended: None,
+        })
+    }
+
+    /// Measures `span` of device time: [begin_measurement](Self::begin_measurement), waits until the meter's clock has
+    /// run `span` (checked every `tick`), then [Measuring::finish]. The measured time is a whole number of ticks long
+    /// at least `span`; the result carries it.
+    pub async fn measure_for(&self, span: Duration, tick: Duration) -> Result<Measurement> {
+        let mut measuring = self.begin_measurement(tick).await?;
+        measuring.wait_device_time(self, span).await?;
+        measuring.finish(self).await
+    }
+
     pub async fn window(&self) -> Result<Second> {
         read("PowerMeter::window", self.c.meter().read_window()).await
     }
@@ -1104,5 +1130,90 @@ impl crate::Dongle {
 
     pub fn debug(&self) -> Debug<'_> {
         Debug::new(&self.client)
+    }
+}
+
+/// An open measurement: the totals were zeroed at its start, and an observer keeps the meter's readings coming.
+pub struct Measuring {
+    observer: Observer<PowerMeterUpdate>,
+    /// The totals read when the span ended.
+    ended: Option<MeterTotals>,
+}
+
+impl Measuring {
+    /// Waits until the meter's totals have run `span`, looking at them with every reading of the observer; a
+    /// firmware's own clock decides, the host's does not. [finish](Self::finish) then answers with those totals.
+    pub async fn wait_device_time(&mut self, meter: &Meter<'_>, span: Duration) -> Result<()> {
+        loop {
+            match self.observer.recv_event().await {
+                Ok(ObserveEvent::Update(u)) => {
+                    // totals sent with the update are the exact ones of its moment; else ask for them
+                    let totals = match u.value.totals {
+                        Some(totals) => totals,
+                        None => meter.totals().await?,
+                    };
+                    if totals.since.to_f64() >= span.as_secs_f64() {
+                        self.ended = Some(totals);
+                        return Ok(());
+                    }
+                }
+                Ok(ObserveEvent::Ended) => return Ok(()),
+                Ok(_) => {}
+                Err(e) => return Err(Error::Link(format!("PowerMeter::observe: {e}"))),
+            }
+        }
+    }
+
+    /// Ends the measurement: the totals of [wait_device_time](Self::wait_device_time), else read now.
+    pub async fn finish(self, meter: &Meter<'_>) -> Result<Measurement> {
+        let totals = match self.ended {
+            Some(totals) => totals,
+            None => meter.totals().await?,
+        };
+        Ok(Measurement::from(&totals))
+    }
+}
+
+/// What a measured span cost: the totals the meter kept since the measurement began.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Measurement {
+    /// Length of the span, s.
+    pub time_s: f64,
+    /// Charge, C.
+    pub charge_c: f64,
+    /// Energy, J.
+    pub energy_j: f64,
+    /// Highest current, A.
+    pub peak_a: f64,
+}
+
+impl From<&MeterTotals> for Measurement {
+    fn from(t: &MeterTotals) -> Self {
+        Measurement {
+            time_s: t.since.to_f64().max(0.0),
+            charge_c: t.charge.to_f64(),
+            energy_j: t.energy.to_f64(),
+            peak_a: t.peak_current.to_f64(),
+        }
+    }
+}
+
+impl Measurement {
+    /// Mean current, A; 0 for an empty span.
+    pub fn mean_current_a(&self) -> f64 {
+        if self.time_s > 0.0 {
+            self.charge_c / self.time_s
+        } else {
+            0.0
+        }
+    }
+
+    /// Mean power, W; 0 for an empty span.
+    pub fn mean_power_w(&self) -> f64 {
+        if self.time_s > 0.0 {
+            self.energy_j / self.time_s
+        } else {
+            0.0
+        }
     }
 }

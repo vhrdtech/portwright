@@ -190,6 +190,27 @@ impl Meter {
         })
     }
 
+    /// Measures `duration` s of the meter's clock (a multiple of 0.1 s, at least that): zeroes the totals, waits and
+    /// returns them. `since` is the measured time.
+    fn measure(&self, py: Python<'_>, duration: f64) -> PyResult<Totals> {
+        let span = self::duration(duration, "duration")?;
+        self.shared.run(py, async move |d| {
+            d.meter()
+                .measure_for(span, MEASURE_TICK)
+                .await
+                .map(|m| Totals::from(&m))
+        })
+    }
+
+    /// A measurement of what the `with` block does: `with meter.measuring() as m: ...`, then `m.result`. The totals
+    /// are zeroed on entry (as `reset_totals()` does) and read on exit.
+    fn measuring(&self) -> Measuring {
+        Measuring {
+            shared: self.shared.clone(),
+            state: Mutex::new(MeasuringState::default()),
+        }
+    }
+
     fn reset_totals(&self, py: Python<'_>) -> PyResult<()> {
         self.shared
             .run(py, async |d| d.meter().reset_totals().await)
@@ -245,6 +266,67 @@ struct WatchState {
 
 /// How long one wait for an update blocks before Python gets to handle signals (Ctrl-C).
 const SIGNAL_CHECK: Duration = Duration::from_millis(100);
+
+/// How often a measurement looks at the meter's clock.
+const MEASURE_TICK: Duration = Duration::from_millis(100);
+
+#[derive(Default)]
+struct MeasuringState {
+    open: Option<portwright_core::levels::Measuring>,
+    result: Option<Totals>,
+}
+
+/// The context manager of `meter.measuring()`.
+#[pyclass(module = "portwright", frozen, skip_from_py_object)]
+pub(crate) struct Measuring {
+    shared: Arc<Shared>,
+    state: Mutex<MeasuringState>,
+}
+
+#[pymethods]
+impl Measuring {
+    fn __enter__(slf: Py<Self>, py: Python<'_>) -> PyResult<Py<Self>> {
+        let this = slf.get();
+        let open = this.shared.run(py, async |d| {
+            d.meter().begin_measurement(MEASURE_TICK).await
+        })?;
+        this.state.lock().unwrap_or_else(|e| e.into_inner()).open = Some(open);
+        Ok(slf)
+    }
+
+    #[pyo3(signature = (_exc_type=None, _exc_value=None, _traceback=None))]
+    fn __exit__(
+        &self,
+        py: Python<'_>,
+        _exc_type: Option<Py<PyAny>>,
+        _exc_value: Option<Py<PyAny>>,
+        _traceback: Option<Py<PyAny>>,
+    ) -> PyResult<bool> {
+        let open = self
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .open
+            .take();
+        if let Some(open) = open {
+            let result = self.shared.run(py, async move |d| {
+                open.finish(&d.meter()).await.map(|m| Totals::from(&m))
+            })?;
+            self.state.lock().unwrap_or_else(|e| e.into_inner()).result = Some(result);
+        }
+        Ok(false)
+    }
+
+    /// The totals of the block, once it has ended; `None` before.
+    #[getter]
+    fn result(&self) -> Option<Totals> {
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .result
+            .clone()
+    }
+}
 
 /// The iterator of `meter.watch()`.
 #[pyclass(module = "portwright", frozen, skip_from_py_object)]
@@ -738,6 +820,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Power>()?;
     m.add_class::<Meter>()?;
     m.add_class::<MeterWatch>()?;
+    m.add_class::<Measuring>()?;
     m.add_class::<Usb>()?;
     m.add_class::<Header>()?;
     m.add_class::<Uarts>()?;

@@ -139,6 +139,7 @@ pw power meter                            # one reading: V, I, P, T, totals
 pw power watch [--interval 100ms|--on-change]
 pw power plot [--window 30s] [--interval 100ms|--on-change|--samples]   # live V / I / P charts (CLI-56)
 pw power totals [--reset]
+pw power measure (--for 2s | -- CMD...) [--repeat N]   # the span's time, energy, charge, peak, mean (CLI-34)
 pw usb status | connect | disconnect      # plug data switch (U701) (CLI-6)
 pw header vbus on|off|status [--allow-voltage V]   # CLI-16 warning + confirmation above 5.5 V
 pw header relay on|off|status
@@ -304,6 +305,8 @@ This preserves the single-front-end user experience while letting features be
 developed, shipped, and versioned independently.
 
 ## Exit codes
+
+`power measure -- CMD` is the exception to the table: it exits with the exit code of `CMD` itself (the first non-zero one with `--repeat`), after printing the result.
 
 A public contract once shipped (`portwright-cli/src/exit.rs`): keep these stable and documented. A new category takes
 the next free number; an existing one is never renumbered. The name is what an error under `--format json` carries

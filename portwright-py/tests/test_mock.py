@@ -257,6 +257,20 @@ def test_phone_charges_while_the_bench_sits():
         assert pw.meter.read().current < 0.01
 
 
+def test_measure_a_span_and_a_block():
+    mock = MockDevice(scene="phone")
+    with mock.open() as pw:
+        totals = pw.meter.measure(1.0)
+        assert 1.0 <= totals.since < 1.2
+        assert 1.3 < totals.mean_current < 1.5
+        assert totals.energy / totals.since == pytest.approx(totals.mean_power)
+        with pw.meter.measuring() as m:
+            assert m.result is None
+            mock.advance(2.0)
+        assert 1.9 < m.result.since < 2.3
+        assert 1.3 < m.result.peak_current < 1.5
+
+
 def test_booting_board_draws_its_inrush():
     mock = MockDevice(scene="booting-board")
     with mock.open() as pw:

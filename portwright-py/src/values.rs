@@ -4,7 +4,7 @@
 use portwright_core::api::{
     GuardTrip, MeterDeadband, MeterReading, MeterTotals, VbusMode, VbusState,
 };
-use portwright_core::levels::DeviceSummary;
+use portwright_core::levels::{DeviceSummary, Measurement};
 use portwright_core::{DeviceEntry, vbus};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -173,8 +173,39 @@ impl From<&MeterTotals> for Totals {
     }
 }
 
+impl From<&Measurement> for Totals {
+    fn from(m: &Measurement) -> Self {
+        Totals {
+            charge: m.charge_c,
+            energy: m.energy_j,
+            peak_current: m.peak_a,
+            since: m.time_s,
+        }
+    }
+}
+
 #[pymethods]
 impl Totals {
+    /// Mean current over `since`, A; 0 for an empty span.
+    #[getter]
+    fn mean_current(&self) -> f64 {
+        if self.since > 0.0 {
+            self.charge / self.since
+        } else {
+            0.0
+        }
+    }
+
+    /// Mean power over `since`, W; 0 for an empty span.
+    #[getter]
+    fn mean_power(&self) -> f64 {
+        if self.since > 0.0 {
+            self.energy / self.since
+        } else {
+            0.0
+        }
+    }
+
     #[getter]
     fn charge_mah(&self) -> f64 {
         self.charge / 3.6

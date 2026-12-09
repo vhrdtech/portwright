@@ -60,6 +60,8 @@ Charge (C), energy (J) and peak current (A) since boot or `meter.reset_totals()`
 - `energy: float` (attribute)
 - `peak_current: float` (attribute)
 - `since: float` (attribute)
+- `mean_current: float` (property): Mean current over `since`, A; 0 for an empty span.
+- `mean_power: float` (property): Mean power over `since`, W; 0 for an empty span.
 - `charge_mah: float` (property)
 - `energy_wh: float` (property)
 
@@ -124,10 +126,18 @@ The iterator of `meter.watch()`.
 
 - `close() -> None` (method): Stops observing.
 
+### `Measuring`
+
+The context manager of `meter.measuring()`.
+
+- `result: Totals | None` (property): The totals of the block, once it has ended; `None` before.
+
 ### `Meter`
 
 The power meter on the receptacle VBUS: voltage, current to the DUT, power, totals.
 
+- `measure(duration: float) -> Totals` (method): Measures `duration` s of the meter's clock (a multiple of 0.1 s, at least that): zeroes the totals, waits and returns them. `since` is the measured time.
+- `measuring() -> Measuring` (method): A measurement of what the `with` block does: `with meter.measuring() as m: ...`, then `m.result`. The totals are zeroed on entry (as `reset_totals()` does) and read on exit.
 - `read() -> Reading` (method): One reading, averaged over the meter window.
 - `watch(interval: float=0.5, count: int | None=None, on_change: bool=False, samples: bool=False) -> MeterWatch` (method): Readings as an iterator: one every `interval` s, or with `on_change` only when the reading moves beyond the deadband (at most one per `interval`), or with `samples` every ADC sample (~1.6 kHz, in batches at most `interval` old, each with its device time `t`). Stops after `count` readings, or never; `close()` it (or use `with`) to stop early. Ctrl-C works while it waits.
 - `totals() -> Totals` (method): Charge, energy and peak current since boot or `reset_totals()`.
