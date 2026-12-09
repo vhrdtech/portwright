@@ -8,6 +8,7 @@
 //! lists what is missing (`ww api scaffold portwright_api --use-async --server ServerState` prints every handler). Items
 //! not implemented yet answer `Unimplemented`. See https://github.com/vhrdtech/wire_weaver (`docs/`).
 
+#[cfg(feature = "adc-api")]
 mod adc;
 mod boot;
 mod clock;
@@ -218,9 +219,13 @@ mod server_impl {
     // To see the generated code, add: debug_to_file = "./target/ww_server.rs"
     // `const_model`: the board record and the chip ids are read at boot, the build id and the counter buffers are
     // known at link time, the defmt encoding at run time (`device.rs`). The optional build record (`bedrock_build_info`) is left out.
-    // one invocation: the introspection with or without the API's doc comments (feature `api-docs`, 13.4 KiB),
+    // one invocation: the introspection with or without the API's doc comments (feature `api-docs`, 54.8 KiB), with
+    // or without the generic `adc` group (feature `adc-api`: its channel units pull the SIExpr decoder and the
+    // channel table, 18.9 KiB), and with or without the observe cells of `meter.reading`'s samples (feature
+    // `meter-samples`, API-39), rows of samples per batch: ~20 ms of its sequences; no cells: no batcher, outbox or
+    // encoder, `Samples` refused (SRV-56)
     macro_rules! server {
-        ($introspect:tt, $($cells:tt)*) => {
+        ($introspect:tt, $omit:tt, $($cells:tt)*) => {
             wire_weaver::ww_codegen!(
                 portwright_api :: PortwrightApi for super::ServerState,
                 server = true, no_alloc = true, use_async = true,
@@ -233,32 +238,144 @@ mod server_impl {
                 $($cells)*
                 const_model = "BOARD|IDS|INFO|BUILD_ID|DEFMT=fn",
                 // no I2C slave mode on Portwright (ww_i2c STD-35): the group answers Unimplemented, clients see it omitted;
-                // the board's reworks list (ww_board_info STD-24, STD-98) isn't served yet
-                omit = ["device.board.REWORKS", "device.board.set_reworks", "device.firmware.BUILD_RECORD", "i2c.slave"],
+                // the board's reworks list (ww_board_info STD-24, STD-98) isn't served yet. Without `adc-api` the whole
+                // `adc` group is omitted the same way.
+                omit = $omit,
                 introspect = $introspect,
+                // the bundle is kept as LZ4 blocks made at build time, no decoder on the device (WireWeaver INT-16);
+                // clients tell the formats apart and decompress, the API hashes stay those of the plain bundle
+                introspect_compression = "lz4",
             );
         };
     }
-    // and with the observe cells of `meter.reading`'s samples (feature `meter-samples`, API-39), rows of samples per
-    // batch: ~20 ms of its sequences; or without any: no batcher, outbox or encoder, `Samples` refused (SRV-56)
-    #[cfg(all(feature = "api-docs", feature = "meter-samples"))]
+    #[cfg(all(feature = "api-docs", feature = "adc-api", feature = "meter-samples"))]
     server!(
         "with_docs",
+        [
+            "device.board.REWORKS",
+            "device.board.set_reworks",
+            "device.firmware.BUILD_RECORD",
+            "i2c.slave"
+        ],
         observe_cells = "root_meter",
         observe_batch = 32,
         observe_outbox = 1024,
     );
-    #[cfg(all(feature = "api-docs", not(feature = "meter-samples")))]
-    server!("with_docs", observe_samples = false,);
-    #[cfg(all(not(feature = "api-docs"), feature = "meter-samples"))]
+    #[cfg(all(
+        feature = "api-docs",
+        feature = "adc-api",
+        not(feature = "meter-samples")
+    ))]
+    server!(
+        "with_docs",
+        [
+            "device.board.REWORKS",
+            "device.board.set_reworks",
+            "device.firmware.BUILD_RECORD",
+            "i2c.slave"
+        ],
+        observe_samples = false,
+    );
+    #[cfg(all(
+        feature = "api-docs",
+        not(feature = "adc-api"),
+        feature = "meter-samples"
+    ))]
+    server!(
+        "with_docs",
+        [
+            "device.board.REWORKS",
+            "device.board.set_reworks",
+            "device.firmware.BUILD_RECORD",
+            "i2c.slave",
+            "adc"
+        ],
+        observe_cells = "root_meter",
+        observe_batch = 32,
+        observe_outbox = 1024,
+    );
+    #[cfg(all(
+        feature = "api-docs",
+        not(feature = "adc-api"),
+        not(feature = "meter-samples")
+    ))]
+    server!(
+        "with_docs",
+        [
+            "device.board.REWORKS",
+            "device.board.set_reworks",
+            "device.firmware.BUILD_RECORD",
+            "i2c.slave",
+            "adc"
+        ],
+        observe_samples = false,
+    );
+    #[cfg(all(
+        not(feature = "api-docs"),
+        feature = "adc-api",
+        feature = "meter-samples"
+    ))]
     server!(
         "no_docs",
+        [
+            "device.board.REWORKS",
+            "device.board.set_reworks",
+            "device.firmware.BUILD_RECORD",
+            "i2c.slave"
+        ],
         observe_cells = "root_meter",
         observe_batch = 32,
         observe_outbox = 1024,
     );
-    #[cfg(all(not(feature = "api-docs"), not(feature = "meter-samples")))]
-    server!("no_docs", observe_samples = false,);
+    #[cfg(all(
+        not(feature = "api-docs"),
+        feature = "adc-api",
+        not(feature = "meter-samples")
+    ))]
+    server!(
+        "no_docs",
+        [
+            "device.board.REWORKS",
+            "device.board.set_reworks",
+            "device.firmware.BUILD_RECORD",
+            "i2c.slave"
+        ],
+        observe_samples = false,
+    );
+    #[cfg(all(
+        not(feature = "api-docs"),
+        not(feature = "adc-api"),
+        feature = "meter-samples"
+    ))]
+    server!(
+        "no_docs",
+        [
+            "device.board.REWORKS",
+            "device.board.set_reworks",
+            "device.firmware.BUILD_RECORD",
+            "i2c.slave",
+            "adc"
+        ],
+        observe_cells = "root_meter",
+        observe_batch = 32,
+        observe_outbox = 1024,
+    );
+    #[cfg(all(
+        not(feature = "api-docs"),
+        not(feature = "adc-api"),
+        not(feature = "meter-samples")
+    ))]
+    server!(
+        "no_docs",
+        [
+            "device.board.REWORKS",
+            "device.board.set_reworks",
+            "device.firmware.BUILD_RECORD",
+            "i2c.slave",
+            "adc"
+        ],
+        observe_samples = false,
+    );
 }
 
 impl WireWeaverAsyncApiBackend for ServerState {

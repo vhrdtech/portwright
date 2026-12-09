@@ -38,6 +38,9 @@
 //! 0.10.0, wire line `w3.0`, moves the PD log to the root (FW-58): `pd_log` carries both ports, each record names its
 //! [`PdPort`], and `plug.pd.messages` is gone. [`PdSop`] adds the two debug SOPs, [`PdEvent`] a received Cable Reset.
 //! Firmware and host move to 0.10 together.
+//!
+//! 0.10.0 also makes `adc` `#[optional]` (FW-78): a firmware without it leaves the group out (`omit = ["adc"]`), hosts
+//! see it missing.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -83,7 +86,9 @@ pub trait PortwrightApi {
     ww_impl!(i2c[]: ww_i2c::I2c);
     /// GPIO banks: 0 = plug SBU1, SBU2, A2, B2; 1 = header IO7..IO10 (API-15).
     ww_impl!(gpio[]: ww_gpio::Bank);
-    /// ADC1 channels by index, with names in the capabilities (API-12).
+    /// ADC1 channels by index, with names in the capabilities (API-12). Optional (FW-78): a firmware built without
+    /// the `adc-api` feature leaves the group out, hosts see it missing in the introspection.
+    #[optional]
     ww_impl!(adc: ww_adc::Adc);
     /// Bring-up and production test: raw pins, hub registers, UCPD, LEDs (API-18). `Unimplemented` in a firmware
     /// built without the `debug-api` feature.

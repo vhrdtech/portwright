@@ -89,6 +89,8 @@ pub enum ChannelSet {
     /// PA3, PA7, PB0, Vtemp, Vrefint
     Base,
     /// PA2, PA3, PA7, PB0, PB1, Vtemp, Vrefint, PB12
+    // only `adc.read` (feature `adc-api`, FW-78) switches to it
+    #[cfg_attr(not(feature = "adc-api"), allow(dead_code))]
     Extended,
 }
 
@@ -314,6 +316,7 @@ static SWITCH: Signal<CriticalSectionRawMutex, ChannelSet> = Signal::new();
 
 /// Switch the sampled channel set. The ADC is reinitialized and recalibrated, so [`latest`] returns `None`
 /// for one DMA half buffer (~15 ms) after the switch. No effect if `set` is already active.
+#[cfg_attr(not(feature = "adc-api"), allow(dead_code))]
 pub fn set_channels(set: ChannelSet) {
     SWITCH.signal(set);
 }

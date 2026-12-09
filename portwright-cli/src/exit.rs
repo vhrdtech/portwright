@@ -128,7 +128,8 @@ impl From<&anyhow::Error> for ExitCode {
 pub fn message(err: &anyhow::Error) -> String {
     match err.downcast_ref::<portwright_core::Error>() {
         Some(portwright_core::Error::Unimplemented { item }) => format!(
-            "the device's firmware does not support this yet ({item} is not implemented); update the firmware (`portwright fw update`) once a release has it"
+            "the device's firmware does not support this yet ({item} is not implemented){}; update the firmware (`portwright fw update`) once a release has it",
+            portwright_core::error::build_hint(item)
         ),
         Some(portwright_core::Error::Locked { waited, .. }) if waited.is_zero() => {
             format!("{err:#}; wait for it with --lock-wait DURATION (e.g. --lock-wait 10m)")
@@ -175,6 +176,19 @@ mod tests {
         assert!(message(&err).contains("Sbu::release"));
         assert!(matches!(ExitCode::from(&err), ExitCode::DeviceError));
         assert_eq!(message(&anyhow::anyhow!("other")), "other");
+    }
+
+    #[test]
+    fn lean_build_items_name_their_feature() {
+        let adc = anyhow::Error::new(portwright_core::Error::Unimplemented {
+            item: "Adc::capabilities".into(),
+        });
+        assert!(message(&adc).contains("`adc-api`"), "{}", message(&adc));
+        let debug = anyhow::Error::new(portwright_core::Error::Unimplemented {
+            item: "Bringup::pins".into(),
+        });
+        assert!(message(&debug).contains("`debug-api`"));
+        assert!(portwright_core::error::build_hint("Sbu::release").is_empty());
     }
 
     #[test]
