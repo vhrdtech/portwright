@@ -5,10 +5,9 @@
 //! in buffers, no config files or environment, only these mocks as devices. State carries from line to line, as on
 //! a real bench. [Bench::script] runs a shell script whose `pw` lines reach the same bench ([script]).
 //!
-//! Every line starts at a fixed scene time, [Bench::pause] after the last reading or log line the host got (or
-//! after the previous line's start when it got none). The mock's clock runs on while a host still observes after
-//! its last reading, for as long as the host takes to stop; starting from the last output instead of from where the
-//! clock stopped keeps that host timing out of the next line. Transcripts are the same on every run and PC.
+//! Every line starts [Bench::pause] of scene time after the previous one ended. The mock's clock moves only as `pw`
+//! takes readings, log lines and PD records (CORE-20), so it stops at the last one `pw` took, whatever the load of
+//! the PC: transcripts are the same on every run and PC.
 //!
 //! Each piece of output carries the scene time it came at ([Piece]), so [Bench::record] also writes a terminal
 //! recording of the session ([cast]), the same on every run as the transcript.
@@ -300,7 +299,7 @@ impl Bench {
     /// # Panics
     ///
     /// When the line does not split or does not start with `pw` (or `echo ... | pw`), when `pw` prints something that
-    /// is not UTF-8, or when the mock's clock ran on past the last output longer than the pause.
+    /// is not UTF-8.
     pub fn run(&self, line: &str) -> Run {
         let mut args =
             shlex::split(line).unwrap_or_else(|| panic!("`{line}` splits as a shell line"));
@@ -339,11 +338,7 @@ impl Bench {
             Some("pw"),
             "`{line}` starts with pw"
         );
-        let starts_us = self
-            .clocks()
-            .into_iter()
-            .map(|(now_us, _)| now_us)
-            .collect::<Vec<_>>();
+        let starts_us = self.clocks();
         self.tape.start(&starts_us);
         let code = portwright_cli::run(args, &self.host);
         let pieces = self.tape.take();
@@ -362,7 +357,7 @@ impl Bench {
             pieces,
             code,
         };
-        self.rest_after(&starts_us);
+        self.rest();
         run
     }
 
@@ -431,8 +426,8 @@ impl Bench {
         })
     }
 
-    /// The scene clock of each dongle and the last reading or log line it sent, in µs.
-    fn clocks(&self) -> Vec<(u64, u64)> {
+    /// The scene clock of each dongle, in µs.
+    fn clocks(&self) -> Vec<u64> {
         self.mocks
             .iter()
             .map(|mock| {
@@ -443,21 +438,10 @@ impl Bench {
             .collect()
     }
 
-    /// Sets each scene clock to the pause after its last output since its start in `starts_us`.
-    fn rest_after(&self, starts_us: &[u64]) {
-        let pause_us = u64::try_from(self.pause.as_micros()).expect("a pause under 584,000 years");
-        for ((mock, (now_us, shown_us)), start_us) in
-            self.mocks.iter().zip(self.clocks()).zip(starts_us)
-        {
-            let from_us = (*start_us).max(shown_us);
-            assert!(
-                now_us <= from_us + pause_us,
-                "the mock's clock ran {} ms past the last output, longer than the {:?} pause: raise it with with_pause",
-                (now_us - from_us) / 1_000,
-                self.pause
-            );
-            self.runtime
-                .block_on(mock.advance(Duration::from_micros(from_us + pause_us - now_us)));
+    /// Moves each scene clock on by the pause.
+    fn rest(&self) {
+        for mock in &self.mocks {
+            self.runtime.block_on(mock.advance(self.pause));
         }
     }
 }

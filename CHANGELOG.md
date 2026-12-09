@@ -6,6 +6,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- Mock: the scene clock moves only as the host takes readings, so transcripts are the same on any load (CORE-20).
+
 ## [0.30.0] - 2026-12-09
 
 ### Added

@@ -1,4 +1,4 @@
 $ pw --format jsonl power watch --interval 1s --count 3
-{"current_ma":1408.905,"power_mw":6986.59364421,"t_s":0.0,"vbus_in_v":4.958882}
-{"current_ma":1385.237,"power_mw":6876.0671253400005,"t_s":1.0,"vbus_in_v":4.96382}
-{"current_ma":1401.21,"power_mw":6953.207568480001,"t_s":2.0,"vbus_in_v":4.962288}
+{"current_ma":1399.9779999999998,"power_mw":6945.153660155999,"t_s":0.0,"vbus_in_v":4.960902}
+{"current_ma":1385.459,"power_mw":6874.970369947,"t_s":1.0,"vbus_in_v":4.962233}
+{"current_ma":1404.836,"power_mw":6970.308753908001,"t_s":2.0,"vbus_in_v":4.961653}

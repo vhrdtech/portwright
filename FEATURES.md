@@ -1021,11 +1021,13 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   test suites at once), `book_output_rust_trip_finder` failed with `find_trip: timed out: PowerMeter::reset_totals:
   Timeout` after 36 s; alone it passes. Fix: give in-process connections a timeout that real time cannot reach, so
   only the scene clock decides an outcome.
-- 🐛 **CORE-20 Mock scene clock runs on after a watch**: the scene clock ticks while a host observes the meter, and it
-  keeps ticking in real time until the host's unsubscribe arrives. A second `meter.watch()` after a first one, in
-  Python or Rust, therefore starts at a scene time that depends on host load: its readings differ from run to run
-  (`booting-board`, `power.on` then two watches). Single-watch transcripts are unaffected. Fix: stop the clock at the
-  last reading a host consumed, or tick only on the host's demand.
+- ✅ **CORE-20 Mock scene clock runs on after a watch**: the scene clock moves only as the host takes events. A
+  receiver of the host library (`portwright-core/src/paced.rs`: observers, UART and PD streams) with nothing queued
+  asks the mock, after a round trip that flushes events already sent, to move the clock to the next event
+  (`portwright-core/src/mock/pace.rs`). The mock has no wall-clock tick; PD records still jump to the next one. The
+  same command lines give the same transcript on any load: `scene_clock_ignores_the_hosts_pauses` in
+  `portwright-core/tests/mock.rs` pauses the host between calls. A host that waits without receiving (`pw power
+  measure -- CMD`) sees no scene time pass.
 - 🧪 **CORE-8 Dongle lock** (`portwright-core/src/lock.rs`): an advisory file lock per dongle serial in the system's
   temporary folder (`PORTWRIGHT_LOCK_DIR`), shared by all users of the PC, so two CI jobs don't drive the same dongle.
   A job takes it exclusively: `pw device lock -- CMD` (`portwright-cli/src/commands/device/lock.rs`) or Python

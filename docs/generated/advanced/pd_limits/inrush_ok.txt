@@ -1,8 +1,8 @@
 $ pw power on --trip 1A
 plug vbus: on
 $ pw power watch --interval 200ms --count 3
-+   0.000s  5.077 V   52.4 mA   266.3 mW
-+   0.200s  5.077 V   40.6 mA   206.1 mW
-+   0.400s  5.075 V   40.6 mA   206.0 mW
++   0.000s  5.075 V   49.9 mA   253.3 mW
++   0.200s  5.076 V   43.2 mA   219.5 mW
++   0.400s  5.076 V   42.6 mA   216.1 mW
 $ pw power totals
-0.07 mAh   0.34 mWh   peak 621.3 mA   since 8s 401ms
+0.07 mAh   0.34 mWh   peak 621.3 mA   since 8s 400ms

@@ -1,4 +1,4 @@
 $ ./hil.sh
 ok    peak  620.9 mA, at most 800 mA
-ok    idle   42.5 mA, at most 50 mA
+ok    idle   43.3 mA, at most 50 mA
 PASS

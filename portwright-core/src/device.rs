@@ -551,10 +551,18 @@ impl Dongle {
         if entry.api_line() == Some(Line::Older) {
             older_line(&entry).await?;
         }
-        let client = PortwrightClient::config(move |c| connect.configure(c))
+        #[cfg_attr(
+            not(feature = "mock"),
+            expect(unused_mut, reason = "only a mock sets the pace")
+        )]
+        let mut client = PortwrightClient::config(move |c| connect.configure(c))
             .connect()
             .await
             .map_err(|e| Error::connect(&entry.location, e))?;
+        #[cfg(feature = "mock")]
+        if let ConnectTo::InProcess(path) = &entry.connect {
+            client.pace = crate::paced::Pace::of(path, &client.cmd);
+        }
         Ok(Dongle {
             client,
             entry,

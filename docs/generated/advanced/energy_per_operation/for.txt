@@ -1,2 +1,2 @@
 $ pw power measure --for 500ms
-time 0.50 s   energy 3.51 J   charge 707 mC   peak 1.43 A   mean 1.41 A 7.00 W
+time 0.50 s   energy 3.50 J   charge 705 mC   peak 1.43 A   mean 1.41 A 7.00 W

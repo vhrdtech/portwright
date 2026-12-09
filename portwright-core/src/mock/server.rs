@@ -59,7 +59,7 @@ pub struct MockServer {
     i2c_read_buf: Vec<u8>,
     i2c_found: Vec<ww_i2c::I2cAddress>,
     /// Observed properties: what the host observes and when it is due, see `poll_properties`; `meter.reading`
-    /// samples (API-39) taken every tick of the mock's loop, see [MockServer::sample_meter]
+    /// samples (API-39) taken every step of the scene clock while observed, see [MockServer::sample_meter]
     pub observe: api_impl::ObserveState<api_impl::ObserveBatches>,
     /// Backing store of borrowed replies (`debug.pins`, `debug.reg_read`, `device.uid.IDS`)
     dump: Vec<PortRegs>,
@@ -144,13 +144,7 @@ impl MockServer {
         );
     }
 
-    /// One tick of the mock's loop while a host observes something: the clock and the scene move on by 1 ms.
-    /// Answers the clock.
-    pub fn tick(&mut self) -> u64 {
-        self.tick_by(1_000)
-    }
-
-    /// A tick of `step_us`.
+    /// Moves the clock and the scene on by `step_us` and marks what changed. Answers the clock.
     pub fn tick_by(&mut self, step_us: u64) -> u64 {
         self.clock_us += step_us;
         if self.state.scene.is_some() {
@@ -171,11 +165,6 @@ impl MockServer {
             }
         }
         self.clock_us
-    }
-
-    /// A UART stream is open, so the mock's clock runs (the scene's board prints as time goes on).
-    pub fn uart_streams_attached(&self) -> bool {
-        self.uart_rx.is_attached() || self.plug_rx.is_attached() || self.plug_monitor.is_attached()
     }
 
     /// Sends the scene's boot log lines that are due on `uart[0]`: on `rx` while a port runs in line mode, on

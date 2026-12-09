@@ -1,5 +1,6 @@
 ---
 source: portwright_bench/tests/it/main.rs
+assertion_line: 34
 expression: transcript
 ---
 $ pw device list
@@ -28,9 +29,9 @@ $ pw power meter
 $ pw power totals
 14.31 mAh   70.98 mWh   peak 1449.5 mA   since 38s
 $ pw power watch --interval 500ms --count 4
-+   0.000s  4.962 V   1406.2 mA   6977.7 mW
-+   0.500s  4.964 V   1389.4 mA   6896.7 mW
-+   1.000s  4.960 V   1420.9 mA   7048.2 mW
-+   1.500s  4.963 V   1389.0 mA   6893.5 mW
++   0.000s  4.962 V   1404.8 mA   6970.3 mW
++   0.500s  4.963 V   1392.5 mA   6911.7 mW
++   1.000s  4.958 V   1429.2 mA   7085.8 mW
++   1.500s  4.962 V   1386.3 mA   6878.9 mW
 $ pw power totals
-16.46 mAh   81.64 mWh   peak 1449.5 mA   since 43s 501ms
+16.46 mAh   81.63 mWh   peak 1449.5 mA   since 43s 500ms
