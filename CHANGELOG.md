@@ -49,7 +49,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Removed
 
 - **Breaking:** `plug.pd.messages`: the PD log moved to the root `pd_log` stream (FW-58).
-- API 0.10.0 (wire w3.0, unreleased): `header.io_function` and `header.release_io` say who has IO7 / IO8, `uart[1]` or `i2c[1]`; old CLIs still work (API-16).
+- API 0.10.1 (wire w3.1): `header.io_function` and `header.release_io` say who has IO7 / IO8, `uart[1]` or `i2c[1]`; old CLIs still work (API-16).
 - Board logic for the I2C buses and the header pin handover, unit-tested (API-16, FW-10).
 - CLI: `pw i2c scan / read / write` with `--bus plug|header` and `--speed`; each command takes the pins and gives them back (CLI-12).
 - Core: `I2c::master`, `write`, `disable`, `Header::io_function` and `release_io`; the mock serves both buses with the sensor board on the plug (API-16).

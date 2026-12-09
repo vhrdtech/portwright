@@ -118,6 +118,15 @@ pub fn spawn(spawner: embassy_executor::Spawner, r: crate::I2cResources) {
 
 type Driver = I2c<'static, Async, Master>;
 
+/// The DMA channels of both controllers: the async driver unwraps them, so one made without DMA panics on its first
+/// transfer.
+struct Dma {
+    i2c1_tx: Peri<'static, peripherals::DMA2_CH2>,
+    i2c1_rx: Peri<'static, peripherals::DMA2_CH3>,
+    i2c3_tx: Peri<'static, peripherals::DMA2_CH4>,
+    i2c3_rx: Peri<'static, peripherals::DMA2_CH5>,
+}
+
 /// A bus's controller while it is on.
 struct On {
     i2c: Driver,
@@ -130,6 +139,12 @@ struct On {
 async fn i2c_task(r: crate::I2cResources) {
     let mut i2c1 = r.i2c1;
     let mut i2c3 = r.i2c3;
+    let mut dma = Dma {
+        i2c1_tx: r.i2c1_tx_dma,
+        i2c1_rx: r.i2c1_rx_dma,
+        i2c3_tx: r.i2c3_tx_dma,
+        i2c3_rx: r.i2c3_rx_dma,
+    };
     let mut plug: Option<On> = None;
     let mut header: Option<On> = None;
     loop {
@@ -154,8 +169,8 @@ async fn i2c_task(r: crate::I2cResources) {
                 *slot = None;
                 off(bus);
                 let drv = match bus {
-                    Bus::Plug => open_plug(&mut i2c1, o, freq_hz, stretch_ms),
-                    Bus::Header => open_header(&mut i2c3, freq_hz, stretch_ms),
+                    Bus::Plug => open_plug(&mut i2c1, &mut dma, o, freq_hz, stretch_ms),
+                    Bus::Header => open_header(&mut i2c3, &mut dma, freq_hz, stretch_ms),
                 };
                 *slot = Some(On {
                     i2c: drv,
@@ -177,8 +192,8 @@ async fn i2c_task(r: crate::I2cResources) {
                     drop(on);
                     let after = wiggle(bus, o, n);
                     let drv = match bus {
-                        Bus::Plug => open_plug(&mut i2c1, o, freq_hz, stretch_ms),
-                        Bus::Header => open_header(&mut i2c3, freq_hz, stretch_ms),
+                        Bus::Plug => open_plug(&mut i2c1, &mut dma, o, freq_hz, stretch_ms),
+                        Bus::Header => open_header(&mut i2c3, &mut dma, freq_hz, stretch_ms),
                     };
                     *slot = Some(On {
                         i2c: drv,
@@ -211,6 +226,7 @@ fn config(freq_hz: u32, stretch_ms: u32) -> Config {
 
 fn open_plug(
     i2c1: &mut Peri<'static, peripherals::I2C1>,
+    dma: &mut Dma,
     o: Orientation,
     freq_hz: u32,
     stretch_ms: u32,
@@ -237,18 +253,22 @@ fn open_plug(
     // analog again.
     unsafe {
         if o == Orientation::Swapped {
-            I2c::new_no_dma(
+            I2c::new(
                 i2c1.clone_unchecked(),
                 peripherals::PB6::steal(),
                 peripherals::PB7::steal(),
+                dma.i2c1_tx.clone_unchecked(),
+                dma.i2c1_rx.clone_unchecked(),
                 Irqs,
                 c,
             )
         } else {
-            I2c::new_no_dma(
+            I2c::new(
                 i2c1.clone_unchecked(),
                 peripherals::PB8::steal(),
                 peripherals::PB9::steal(),
+                dma.i2c1_tx.clone_unchecked(),
+                dma.i2c1_rx.clone_unchecked(),
                 Irqs,
                 c,
             )
@@ -258,15 +278,18 @@ fn open_plug(
 
 fn open_header(
     i2c3: &mut Peri<'static, peripherals::I2C3>,
+    dma: &mut Dma,
     freq_hz: u32,
     stretch_ms: u32,
 ) -> Driver {
     // SAFETY: `clone_unchecked` as above. IO7 / IO8: `uart[1]` stopped and gave them up (`pins::header_take_i2c`), `Holder::HeaderI2c` holds them.
     unsafe {
-        I2c::new_no_dma(
+        I2c::new(
             i2c3.clone_unchecked(),
             peripherals::PB3::steal(),
             peripherals::PB4::steal(),
+            dma.i2c3_tx.clone_unchecked(),
+            dma.i2c3_rx.clone_unchecked(),
             Irqs,
             config(freq_hz, stretch_ms),
         )

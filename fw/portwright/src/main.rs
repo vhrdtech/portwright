@@ -140,6 +140,12 @@ assign_resources! {
         i2c1: I2C1,
         /// `i2c[1]` on the header's IO7 / IO8.
         i2c3: I2C3,
+        /// The async driver needs DMA channels (`new_no_dma` panics in its async calls): DMA2 channels 2 to 5, bound
+        /// in Irqs.
+        i2c1_tx_dma: DMA2_CH2,
+        i2c1_rx_dma: DMA2_CH3,
+        i2c3_tx_dma: DMA2_CH4,
+        i2c3_rx_dma: DMA2_CH5,
     }
     plug_uart: PlugUartResources {
         /// `uart[0]` on SBU (`src/sbu_uart.rs`, API-14): TX on PB8, RX on PB9, CR2.SWAP when swapped; the monitor's
@@ -179,7 +185,9 @@ bind_interrupts!(pub struct Irqs {
     USART3_4_5_6_LPUART1 => usart::InterruptHandler<peripherals::USART3>, usart::InterruptHandler<peripherals::USART5>;
     DMA1_CH4_7_DMA2_CH1_5_DMAMUX1_OVR => dma::InterruptHandler<peripherals::DMA1_CH4>, dma::InterruptHandler<peripherals::DMA1_CH5>,
         dma::InterruptHandler<peripherals::DMA1_CH6>, dma::InterruptHandler<peripherals::DMA1_CH7>,
-        dma::InterruptHandler<peripherals::DMA2_CH1>;
+        dma::InterruptHandler<peripherals::DMA2_CH1>, dma::InterruptHandler<peripherals::DMA2_CH2>,
+        dma::InterruptHandler<peripherals::DMA2_CH3>, dma::InterruptHandler<peripherals::DMA2_CH4>,
+        dma::InterruptHandler<peripherals::DMA2_CH5>;
     // one vector for both: each handler looks at its own flags
     USB_UCPD1_2 => bedrock_usb::v4::embassy::InterruptHandler<peripherals::USB>, pd::phy::InterruptHandler;
 });
