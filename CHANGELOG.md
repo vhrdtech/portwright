@@ -33,6 +33,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `plug.pd.source` is refused while the receptacle VBUS cannot carry the offer (FW-58).
 - Firmware release FLASH +3.85 KiB, dev +3.66 KiB for the two-port PD runtime and log (FW-58).
 - Tested on B153A without a PD partner: boot, plug VBUS on/off/cycle/pulse, meter, source unattached, empty log (FW-58).
+- Tested on B153A, default release image: boot, VBUS on/off/cycle/pulse, meter, introspection; `adc` and `debug` name their feature (FW-78).
 - Firmware: `api-docs` and `debug-api` are off by default; `ww introspect` shows no doc texts, `pw debug` needs a build with `debug-api` (FW-78).
 - Firmware: the generic `adc` API is behind the new feature `adc-api`, off by default; the meter is untouched (FW-78).
 - Release firmware FLASH 379.6 to 294.8 KiB, 298.7 KiB with the PD runtime; dev text 493,180 to 404,024 bytes (FW-78).
