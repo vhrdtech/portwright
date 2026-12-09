@@ -9,9 +9,10 @@ use crate::context::Context;
 use crate::exit::ExitCode;
 use crate::output::{Output, Render};
 use crate::project_config;
-use crate::theme::Theme;
+use crate::theme::{Painted, Theme};
 use clap::Subcommand;
 use clap_complete::engine::ArgValueCandidates;
+use portwright_core::any_line::Line;
 use portwright_core::device::TreeNode;
 use portwright_core::levels::DeviceSummary;
 use portwright_core::{DeviceEntry, Dongle, Selector};
@@ -73,8 +74,14 @@ pub fn run(ctx: &Context, command: Device) -> anyhow::Result<ExitCode> {
             } else {
                 Output::stdout(ctx).emit(&List(&entries))?;
             }
-            if entries.is_empty() && ctx.format == Format::Text && !ctx.quiet {
-                eprintln!("portwright: no Portwright connected");
+            if ctx.format == Format::Text && !ctx.quiet {
+                let mut stderr = ctx.host.stderr.writer();
+                if entries.is_empty() {
+                    writeln!(stderr, "portwright: no Portwright connected")?;
+                }
+                for e in entries.iter().filter(|e| older_line(e)) {
+                    writeln!(stderr, "portwright: {}", older_line_note(e))?;
+                }
             }
             Ok(ExitCode::Success)
         }
@@ -153,13 +160,38 @@ pub(crate) fn runtime() -> anyhow::Result<tokio::runtime::Runtime> {
 }
 
 fn entry_json(e: &DeviceEntry) -> serde_json::Value {
+    let line = e.api_version.as_deref().and_then(Line::from_descriptor);
     serde_json::json!({
         "index": e.index,
         "serial": e.serial,
         "path": e.path,
         "api_version": e.api_version,
+        "api_line": line,
         "label": e.label,
     })
+}
+
+/// The dongle reports a `portwright_api` of an older wire line than this pw's (CLI-66): only `fw` commands reach it.
+fn older_line(e: &DeviceEntry) -> bool {
+    e.api_version.as_deref().and_then(Line::from_descriptor) == Some(Line::Older)
+}
+
+/// The stderr line after `device list` for a dongle on an older line.
+fn older_line_note(e: &DeviceEntry) -> String {
+    format!(
+        "{} runs portwright_api {}, an older wire line than this pw's: `pw fw update` brings it to this line",
+        e.serial,
+        e.api_version.as_deref().unwrap_or("?")
+    )
+}
+
+/// The API column: an older line than this pw's in the warning colour.
+fn api_cell<'a>(e: &'a DeviceEntry, th: &Theme) -> Painted<&'a str> {
+    match e.api_version.as_deref() {
+        Some(api) if older_line(e) => th.warn(api),
+        Some(api) => th.value(api),
+        None => th.warn("?"),
+    }
 }
 
 /// `device list`: a table in text (nothing at all when no dongle is connected), an array in json, a line per
@@ -194,10 +226,7 @@ impl Render for List<'_> {
             th.heading("LABEL")
         )?;
         for e in entries {
-            let api = match e.api_version.as_deref() {
-                Some(api) => th.value(api),
-                None => th.warn("?"),
-            };
+            let api = api_cell(e, th);
             writeln!(
                 out,
                 "{:<5} {:<serial_w$} {:<path_w$} {api:<7} {}",
@@ -254,10 +283,7 @@ fn tree_lines(
         let branch = if last { "└─ " } else { "├─ " };
         let what = match &node.dongle {
             Some(e) => {
-                let api = match e.api_version.as_deref() {
-                    Some(api) => th.value(api).to_string(),
-                    None => th.warn("?").to_string(),
-                };
+                let api = api_cell(e, th);
                 format!("{}  {}  {api}", th.key(&e.label), th.value(&e.serial))
             }
             None if node.path.contains('-') => th.dim("hub").to_string(),

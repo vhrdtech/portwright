@@ -7,6 +7,7 @@ use std::any::Any;
 use std::fmt;
 
 use wire_weaver::ww_api::ww_error::CommonErrorOwned;
+use wire_weaver::ww_version::WireVersion;
 use wire_weaver_client::CallError;
 
 /// Convenience alias
@@ -44,6 +45,11 @@ pub enum Error {
     #[error("incompatible firmware: {0}")]
     Incompatible(String),
 
+    /// The firmware's `portwright_api` is on another wire line than this host's: an older line is updated with a
+    /// firmware update, which works on every line ([crate::any_line]); a newer one needs a newer host.
+    #[error("{0}")]
+    WireLine(WireLine),
+
     /// The link to the dongle failed: USB, disconnect, protocol.
     #[error("link to the device failed: {0}")]
     Link(String),
@@ -70,6 +76,51 @@ pub enum Error {
     /// The latest firmware release could not be found, fetched or trusted (CLI-60).
     #[error("firmware release")]
     Release(#[from] crate::release::ReleaseError),
+}
+
+/// The `portwright_api` of a firmware on another wire line than this host's (WireWeaver EVO-25).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WireLine {
+    /// The firmware's `portwright_api` version, e.g. `0.9.0`.
+    pub device_version: String,
+    /// The firmware's wire version; `None` from a firmware built before wire versions, as old as an older line.
+    pub device_wire: Option<WireVersion>,
+    /// This host's wire version, [portwright_api::PORTWRIGHT_API_WIRE_VERSION].
+    pub host_wire: WireVersion,
+}
+
+impl WireLine {
+    /// The firmware is on an older line than this host: a firmware update brings it to this host's line.
+    pub fn is_older(&self) -> bool {
+        self.device_wire
+            .is_none_or(|w| w.line.0 < self.host_wire.line.0)
+    }
+}
+
+impl fmt::Display for WireLine {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let wire = self
+            .device_wire
+            .map_or_else(|| "no wire version".to_owned(), |w| format!("wire {w}"));
+        let (age, fix) = if self.is_older() {
+            (
+                "an older",
+                "a firmware update brings it to this host's line",
+            )
+        } else {
+            ("a newer", "it needs a newer host")
+        };
+        write!(
+            f,
+            "the firmware speaks portwright_api {} ({wire}), {age} wire line than this host's (wire {}): {fix}",
+            self.device_version, self.host_wire
+        )
+    }
+}
+
+/// `major.minor.patch` of a crate version from link setup.
+pub(crate) fn version_triplet(v: &wire_weaver::ww_version::VersionOwned) -> String {
+    format!("{}.{}.{}", v.major.0, v.minor.0, v.patch.0)
 }
 
 fn waited_note(waited: &std::time::Duration) -> String {
@@ -220,7 +271,7 @@ impl Error {
         match self {
             Error::Device { error, .. } => Some(error.kind.name()),
             Error::Unimplemented { .. } => Some("unimplemented"),
-            Error::Incompatible(_) => Some("incompatible"),
+            Error::Incompatible(_) | Error::WireLine(_) => Some("incompatible"),
             _ => None,
         }
     }
@@ -242,6 +293,17 @@ impl Error {
             E::DeviceNotFound { .. } | E::AmbiguousDeviceChoice(_) => {
                 Error::NoDevice(e.to_string())
             }
+            E::IncompatibleDeviceProtocol {
+                device,
+                device_wire,
+                host,
+                host_wire,
+                ..
+            } if device.crate_id == host.crate_id => Error::WireLine(WireLine {
+                device_version: version_triplet(&device.version),
+                device_wire,
+                host_wire,
+            }),
             E::IncompatibleDeviceProtocol { .. }
             | E::OlderProtocol { .. }
             | E::IncompatibleResource { .. } => Error::Incompatible(e.to_string()),

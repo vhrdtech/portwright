@@ -26,6 +26,9 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Changed
 
+- `fw version` and `device list` name an older API wire line and `pw fw update`; JSON adds `api_line` (CLI-66).
+- A dongle on another wire line exits 4, naming what to update; Python raises `Incompatible` (CLI-66).
+- `fw update --format json` reports `old_api` and `new_api`: version, wire and line (CLI-66).
 - CLI: `pw uart open --format json` is refused with exit code 1 (a console has no end); `text` and `jsonl` work (CLI-20).
 - The book kit comes from a git commit with terminal recordings; its first build compiles the kit's Rust part (PKG-16).
 - `pw pd log` reads the root `pd_log`; records are labelled `portwright.plug` or `portwright.host` (FW-58, CLI-55).
@@ -44,6 +47,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Fixed
 
+- `pw fw update` updates a dongle whose firmware is on an older API wire line, such as 0.29.0's (CLI-66).
+- An `adc` or `debug` item left out of the build names its feature, no longer suggests `pw fw update` (CLI-67).
 - `pw power cycle --after` and `pw power pulse` work on firmware of wire line 3, not only w2.2 (FW-32).
 
 ### Removed

@@ -13,6 +13,8 @@ serde.workspace = true
 # layered config files (CLI-9)
 toml = "0.9"
 portwright_api.workspace = true
+# the device contract of portwright_api 0.9.0, served by the mock of a firmware on an older wire line (CLI-66)
+portwright_api_w2 = { workspace = true, optional = true }
 # the firmware's own debug rules (refused pins, claim table, UCPD roles), modelled by the mock
 portwright_board = { path = "../portwright_board" }
 tokio = { version = "1", features = ["rt", "time", "sync", "macros", "io-util", "net"] }
@@ -20,6 +22,9 @@ tokio = { version = "1", features = ["rt", "time", "sync", "macros", "io-util", 
 wire_weaver = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"] }
 # hub: a pw run in a loop (watch) shares the dongle through the ww hub with other programs
 wire_weaver_client = { git = "https://github.com/vhrdtech/wire_weaver", features = ["hub"] }
+# snapshot_set!: the API snapshots of the lock's crates, embedded for the dynamic client of a firmware update (CLI-66)
+ww_api = { git = "https://github.com/vhrdtech/wire_weaver" }
+ww_snapshots = { git = "https://github.com/vhrdtech/wire_weaver" }
 # firmware update through the STM32 ROM bootloader, following the dongle there and back (CLI-10)
 ww_boot_rom = { git = "https://github.com/vhrdtech/ww_stdlib" }
 ww_device = { git = "https://github.com/vhrdtech/wire_weaver", optional = true }
@@ -76,7 +81,13 @@ ignored = ["ww_date_time"]
 # Run the SWD memtest (CORE-5) through a debug probe
 probe-rs = ["dep:probe-rs"]
 # A PortwrightApi server in the same process (`mock`): the test double for the CLI, GUI and Python (CORE-3)
-mock = ["wire_weaver_client/in_process", "dep:ww_device", "dep:ww_stream", "dep:ww_stm32_dfu"]
+mock = [
+  "wire_weaver_client/in_process",
+  "dep:portwright_api_w2",
+  "dep:ww_device",
+  "dep:ww_stream",
+  "dep:ww_stm32_dfu",
+]
 
 [dev-dependencies]
 tempfile = "3"

@@ -39,6 +39,7 @@
 //! - the rest of `uart[]`, `i2c[]`, `gpio[]`, `adc` and the streams answer `Unimplemented`, as the firmware does until their
 //!   pieces land; the arrays have their shape (`uart[0..2]`, `gpio[0..2].pin[0..4]`).
 
+mod old_line;
 mod pd_sink;
 pub mod release;
 pub(crate) mod rom;
@@ -675,15 +676,35 @@ impl MockHandle {
     ) -> R {
         run_job(&self.0, f).await
     }
+
+    /// The firmware `version` the ROM wrote starts. A mock on an older wire line moves to this line's server: its
+    /// link is registered before this returns, so the host that looks for the dongle next finds the new firmware.
+    pub(crate) async fn boot(&self, version: [u32; 3]) {
+        run_server_job(&self.0, move |server| {
+            server.state.firmware_version = version;
+            server.state.firmware_release = true;
+            if let Some(path) = server.relink.take() {
+                server.next_link = Some(in_process::device(&path, MAX_MESSAGE_LEN));
+            }
+        })
+        .await;
+    }
 }
 
 async fn run_job<R: Send + 'static>(
     jobs: &mpsc::UnboundedSender<Job>,
     f: impl FnOnce(&mut MockState) -> R + Send + 'static,
 ) -> R {
+    run_server_job(jobs, move |server| f(&mut server.state)).await
+}
+
+async fn run_server_job<R: Send + 'static>(
+    jobs: &mpsc::UnboundedSender<Job>,
+    f: impl FnOnce(&mut MockServer) -> R + Send + 'static,
+) -> R {
     let (done, result) = oneshot::channel();
     let job: Job = Box::new(move |server| {
-        let r = f(&mut server.state);
+        let r = f(server);
         server.state.scene_refresh();
         server.mark_all_changed();
         _ = done.send(r);
@@ -727,6 +748,8 @@ pub struct MockDevice {
     drop_requests: Arc<AtomicBool>,
     /// The scene clock when the mock last sent a reading or a log line, in µs.
     sent_us: Arc<AtomicU64>,
+    /// Started on an older wire line ([MockDevice::start_old_line]): its bench entry names that line's API.
+    old_line: bool,
 }
 
 impl MockDevice {
@@ -753,10 +776,26 @@ impl MockDevice {
         MockDevice::start_as(path, MockState::default(), facts)
     }
 
+    /// Starts a mock whose firmware is on an older wire line of `portwright_api` (CLI-66): 0.9.0, wire w2.2, with
+    /// only the device contract, of `state`. This host's [Dongle] is refused at link setup; a firmware update brings
+    /// the mock to this line, as it does a dongle.
+    pub fn start_old_line(path: &str, state: MockState) -> MockDevice {
+        MockDevice::spawn(path, state, None)
+    }
+
     fn start_as(
         path: &str,
         state: MockState,
         image_facts: wire_weaver::ww_version::ImageFacts,
+    ) -> MockDevice {
+        MockDevice::spawn(path, state, Some(image_facts))
+    }
+
+    /// Starts the mock's thread: this line's server with `image_facts`, `None` the old line's first.
+    fn spawn(
+        path: &str,
+        state: MockState,
+        image_facts: Option<wire_weaver::ww_version::ImageFacts>,
     ) -> MockDevice {
         let (jobs, mut job_rx) = mpsc::unbounded_channel::<Job>();
         RUNNING
@@ -765,13 +804,13 @@ impl MockDevice {
             .insert(path.to_owned(), jobs.downgrade());
         let drop_requests = Arc::new(AtomicBool::new(false));
         // registered before the thread runs, so a connect right after start finds it
-        let (tx, rx) = in_process::device(path, MAX_MESSAGE_LEN);
-        let mut backend = Backend {
-            server: MockServer::new(state),
-            drop_requests: drop_requests.clone(),
-        };
-        let sent_us = backend.server.sent_us.clone();
-        let sent_us_mock = sent_us.clone();
+        let link = in_process::device(path, MAX_MESSAGE_LEN);
+        let mut server = MockServer::new(state);
+        if image_facts.is_none() {
+            server.relink = Some(path.to_owned());
+        }
+        let sent_us = server.sent_us.clone();
+        let backend_drop = drop_requests.clone();
         std::thread::spawn(move || {
             let Ok(rt) = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -780,66 +819,18 @@ impl MockDevice {
                 return;
             };
             rt.block_on(async move {
-                let mut scratch = [0u8; MAX_MESSAGE_LEN];
-                let mut event_scratch = [0u8; MAX_MESSAGE_LEN];
-                let mut observe_buf = [0u8; OBSERVE_BUF_LEN];
-                let mut observe_scratch = Box::new(ww_stream::batch::Scratch::<
-                    { ww_stream::batch::scratch_bytes::<portwright_api::MeterReading>(server::api_impl::OBSERVE_BATCH) },
-                >::new());
-                let config = ww_device::LinkConfig::new(
-                    PORTWRIGHT_API_FULL_GID,
-                    portwright_api::PORTWRIGHT_API_WIRE_VERSION,
-                    server::api_impl::api_hash(),
-                    image_facts,
-                    ww_client_server::COMPACT_VERSION,
-                );
-                let clock = TokioClock::new();
-                let mut server =
-                    ww_device::Server::new(config, tx, rx, clock, &mut scratch, &mut event_scratch);
-                let mut tick = tokio::time::interval(std::time::Duration::from_millis(1));
-                loop {
-                    tokio::select! {
-                        ready = server.wait() => {
-                            if let Some(ww_device::LinkEvent::Down(_)) = server.handle(ready, &mut backend).await {
-                                backend.server.observe.reset();
-                                backend.server.uart_rx.detach();
-                                backend.server.pd_log.detach();
-                                backend.server.plug_rx.detach();
-                                backend.server.plug_monitor.detach();
-                            }
-                        }
-                        _ = tick.tick() => {
-                            // the clock moves only while a host watches, so what it sees depends on nothing else
-                            let observed = backend.server.observe.budget_in_use() > 0;
-                            let uart = backend.server.uart_streams_attached();
-                            // a host waiting for PD records only: on to the next one at once, not at the pace of
-                            // the host's clock
-                            let pd_next = backend.server.pd_log.is_attached().then(|| backend.server.state.pd_next_us()).flatten();
-                            if server.is_up() && (observed || uart || pd_next.is_some()) {
-                                let step_us = match (observed || uart, pd_next, backend.server.state.scene.as_ref()) {
-                                    // a record already due goes out without the clock moving, so a host's
-                                    // writes in a row (`pd log --restart`) all land at the same scene time
-                                    (false, Some(next_us), Some(scene)) => next_us.saturating_sub(scene.now_us).div_ceil(1_000) * 1_000,
-                                    _ => 1_000,
-                                };
-                                let now_us = backend.server.tick_by(step_us);
-                                let scene_us = backend.server.state.scene.as_ref().map(|scene| scene.now_us);
-                                let mut sink = server.sink();
-                                let mut out = Noting { inner: &mut sink, scene_us, sent_us: &sent_us_mock };
-                                backend.server.send_due_log(&mut out).await;
-                                backend.server.send_due_pd(&mut out).await;
-                                if observed {
-                                    backend.server.sample_meter(now_us);
-                                    _ = backend.server.poll_properties(&mut out, (), now_us, &mut observe_buf, &mut observe_scratch).await;
-                                }
-                            }
-                        }
-                        job = job_rx.recv() => match job {
-                            Some(job) => job(&mut backend.server),
-                            None => break, // MockDevice dropped
-                        }
-                    }
-                }
+                let (link, server, image_facts) = match image_facts {
+                    Some(facts) => (link, server, facts),
+                    None => match serve_old_line(link, server, &mut job_rx).await {
+                        Some((link, server)) => (link, server, server::api_impl::image_facts()),
+                        None => return, // MockDevice dropped
+                    },
+                };
+                let backend = Backend {
+                    server,
+                    drop_requests: backend_drop,
+                };
+                serve(link, image_facts, backend, job_rx).await;
             });
         });
         MockDevice {
@@ -847,6 +838,7 @@ impl MockDevice {
             jobs,
             drop_requests,
             sent_us,
+            old_line: image_facts.is_none(),
         }
     }
 
@@ -864,7 +856,11 @@ impl MockDevice {
     /// The same entry at the USB path `usb_path`, for a bench with several dongles.
     pub async fn bench_entry_at(&self, usb_path: &str) -> DeviceEntry {
         let state = self.state().await;
-        DeviceEntry::bench(&self.path, &state.serial, &state.label, usb_path)
+        let mut entry = DeviceEntry::bench(&self.path, &state.serial, &state.label, usb_path);
+        if self.old_line {
+            entry.api_version = Some(crate::any_line::triplet(old_line::OLD_API.version));
+        }
+        entry
     }
 
     /// Moves the scene clock on by `by` (nothing without a scene), as if the bench sat that long.
@@ -931,6 +927,127 @@ impl MockDevice {
     /// From now on ignore every request without an answer, as a stuck device.
     pub fn drop_requests(&self, drop: bool) {
         self.drop_requests.store(drop, Ordering::Relaxed);
+    }
+}
+
+/// The two halves of an in-process device link.
+type Link = (in_process::DeviceTx, in_process::DeviceRx);
+
+/// Serves this line's `PortwrightApi` on `link` until the [MockDevice] is dropped.
+async fn serve(
+    (tx, rx): Link,
+    image_facts: wire_weaver::ww_version::ImageFacts,
+    mut backend: Backend,
+    mut job_rx: mpsc::UnboundedReceiver<Job>,
+) {
+    let sent_us_mock = backend.server.sent_us.clone();
+    let mut scratch = [0u8; MAX_MESSAGE_LEN];
+    let mut event_scratch = [0u8; MAX_MESSAGE_LEN];
+    let mut observe_buf = [0u8; OBSERVE_BUF_LEN];
+    let mut observe_scratch = Box::new(ww_stream::batch::Scratch::<
+        {
+            ww_stream::batch::scratch_bytes::<portwright_api::MeterReading>(
+                server::api_impl::OBSERVE_BATCH,
+            )
+        },
+    >::new());
+    let config = ww_device::LinkConfig::new(
+        PORTWRIGHT_API_FULL_GID,
+        portwright_api::PORTWRIGHT_API_WIRE_VERSION,
+        server::api_impl::api_hash(),
+        image_facts,
+        ww_client_server::COMPACT_VERSION,
+    );
+    let clock = TokioClock::new();
+    let mut server =
+        ww_device::Server::new(config, tx, rx, clock, &mut scratch, &mut event_scratch);
+    let mut tick = tokio::time::interval(std::time::Duration::from_millis(1));
+    loop {
+        tokio::select! {
+            ready = server.wait() => {
+                if let Some(ww_device::LinkEvent::Down(_)) = server.handle(ready, &mut backend).await {
+                    backend.server.observe.reset();
+                    backend.server.uart_rx.detach();
+                    backend.server.pd_log.detach();
+                    backend.server.plug_rx.detach();
+                    backend.server.plug_monitor.detach();
+                }
+            }
+            _ = tick.tick() => {
+                // the clock moves only while a host watches, so what it sees depends on nothing else
+                let observed = backend.server.observe.budget_in_use() > 0;
+                let uart = backend.server.uart_streams_attached();
+                // a host waiting for PD records only: on to the next one at once, not at the pace of
+                // the host's clock
+                let pd_next = backend.server.pd_log.is_attached().then(|| backend.server.state.pd_next_us()).flatten();
+                if server.is_up() && (observed || uart || pd_next.is_some()) {
+                    let step_us = match (observed || uart, pd_next, backend.server.state.scene.as_ref()) {
+                        // a record already due goes out without the clock moving, so a host's
+                        // writes in a row (`pd log --restart`) all land at the same scene time
+                        (false, Some(next_us), Some(scene)) => next_us.saturating_sub(scene.now_us).div_ceil(1_000) * 1_000,
+                        _ => 1_000,
+                    };
+                    let now_us = backend.server.tick_by(step_us);
+                    let scene_us = backend.server.state.scene.as_ref().map(|scene| scene.now_us);
+                    let mut sink = server.sink();
+                    let mut out = Noting { inner: &mut sink, scene_us, sent_us: &sent_us_mock };
+                    backend.server.send_due_log(&mut out).await;
+                    backend.server.send_due_pd(&mut out).await;
+                    if observed {
+                        backend.server.sample_meter(now_us);
+                        _ = backend.server.poll_properties(&mut out, (), now_us, &mut observe_buf, &mut observe_scratch).await;
+                    }
+                }
+            }
+            job = job_rx.recv() => match job {
+                Some(job) => job(&mut backend.server),
+                None => break, // MockDevice dropped
+            }
+        }
+    }
+}
+
+/// Serves the device contract of an older wire line on `link` (CLI-66) until the ROM boots an image of this line,
+/// then hands over the link registered for it and the state; `None` when the [MockDevice] is dropped first.
+async fn serve_old_line(
+    (tx, rx): Link,
+    server: MockServer,
+    job_rx: &mut mpsc::UnboundedReceiver<Job>,
+) -> Option<(Link, MockServer)> {
+    let mut scratch = [0u8; MAX_MESSAGE_LEN];
+    let mut event_scratch = [0u8; MAX_MESSAGE_LEN];
+    let config = ww_device::LinkConfig::new(
+        old_line::OLD_API,
+        portwright_api_w2::PORTWRIGHT_API_WIRE_VERSION,
+        old_line::api_impl::api_hash(),
+        old_line::api_impl::image_facts(),
+        ww_client_server::COMPACT_VERSION,
+    );
+    let mut backend = old_line::OldBackend {
+        line: old_line::OldLine { inner: server },
+    };
+    let mut link = ww_device::Server::new(
+        config,
+        tx,
+        rx,
+        TokioClock::new(),
+        &mut scratch,
+        &mut event_scratch,
+    );
+    loop {
+        tokio::select! {
+            ready = link.wait() => {
+                link.handle(ready, &mut backend).await;
+            }
+            job = job_rx.recv() => {
+                let job = job?;
+                job(&mut backend.line.inner);
+                if let Some(next) = backend.line.inner.next_link.take() {
+                    drop(link);
+                    return Some((next, backend.line.inner));
+                }
+            }
+        }
     }
 }
 
