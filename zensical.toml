@@ -98,6 +98,7 @@ nav = [
                 "reference/cli.md",
                 "reference/cli/info.md",
                 "reference/cli/device.md",
+                "reference/cli/each.md",
                 "reference/cli/usb.md",
                 "reference/cli/power.md",
                 "reference/cli/pd.md",
