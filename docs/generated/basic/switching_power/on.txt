@@ -1,0 +1,12 @@
+$ pw power status
+plug    vbus   off
+        mode   off
+        data   connected
+header  vbus   off
+        mode   off
+        relay  open
+meter   5.080 V   0.0 mA   0.0 mW
+$ pw power on
+plug vbus: on
+$ pw power meter
+5.077 V   52.3 mA   265.5 mW

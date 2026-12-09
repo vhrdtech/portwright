@@ -1,0 +1,16 @@
+$ pw --device nosuch info
+portwright: error: no matching device: serial:nosuch matches none of the connected Portwright:
+  0 3-2.1 serial 0035002B3133510A37363436
+[exit 3]
+$ pw --format json --device nosuch info
+{"error":{"code":3,"exit":"no_device","message":"no matching device: serial:nosuch matches none of the connected Portwright:\n  0 3-2.1 serial 0035002B3133510A37363436"}}
+[exit 3]
+$ pw power frobnicate
+error: unrecognized subcommand 'frobnicate'
+
+  tip: a similar subcommand exists: 'on'
+
+Usage: portwright power [OPTIONS] <COMMAND>
+
+For more information, try '--help'.
+[exit 2]

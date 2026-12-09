@@ -6,10 +6,11 @@ icon: lucide/usb
 # Disconnecting USB data
 
 A USB device that stops answering often needs to be unplugged and plugged in again. Portwright does this for you
-without touching the cable. It has a switch on the two USB data lines (D+ and D−) that run to the [[plug]], so it can
-cut the data connection to the [[device under test]] while VBUS stays on. This page shows how to cut and connect the
-data lines, and how to run a whole unplug with one command that also reports how long the computer took to find the
-device again.
+without touching the cable. It has a switch on the two USB data lines (D+ and D−) that run to the [[plug]]. With it,
+Portwright cuts the data connection to the [[device under test]] while VBUS stays on.
+
+This page shows how to cut and connect the data lines. It also shows a whole unplug in one command, which reports
+how long the computer took to find the device again.
 
 The examples use a microcontroller board on the plug. Its firmware starts a USB device with the vendor and product ID
 `1209:0001`, which is how `lsusb` lists it.
@@ -24,7 +25,13 @@ On their way from Portwright's hub to the [[plug]], the data lines pass the data
 | Cut | No device, as if you had pulled the cable. |
 
 When the switch closes again, the computer enumerates the device: it reads its descriptors and loads its driver.
-[The USB hub](hub.md) shows where the switch sits among the hub's ports.
+The figure shows where the switch sits among the ports of Portwright's hub, which [the USB hub](hub.md) explains.
+
+<figure class="vz-figure" markdown="0">
+--8<-- "docs/figures/usb_hub.svg"
+<figcaption>The data switch sits on port 2 of the hub, between the hub and the device on the plug. Ports 1, 3, and 4
+do not pass it.</figcaption>
+</figure>
 
 ## Cutting and connecting the data lines
 
@@ -69,7 +76,7 @@ computer lists after the cycle started, not one that was there all along.
 ## A real unplug, power included
 
 Some faults survive a data reconnect, because the device keeps its power and with it its state. `--with-power` turns
-the plug's VBUS off for the same time as well, as a real unplug does. The device starts again from power-on, so it
+the [[plug]]'s VBUS off for the same time as well, as a real unplug does. The device starts again from power-on, so it
 takes longer to appear:
 
 ```console

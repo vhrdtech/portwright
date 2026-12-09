@@ -1,0 +1,25 @@
+$ pw adc list
+vbus_in        0  V   12 bit, nominal
+current        1  A   12 bit, nominal
+vdda           2  V   12 bit, nominal
+temperature    3  °C  12 bit, nominal
+button         4  V   12 bit, nominal
+io9            5  V   12 bit, nominal
+io7            6  V   12 bit, nominal
+io10           7  V   12 bit, nominal
+sbu1           8  V   12 bit, nominal
+sbu2           9  V   12 bit, nominal
+$ pw adc read
+vbus_in       4.961 V  raw 787
+current       1.422 A  raw 808
+vdda          3.300 V  raw 3753
+temperature   30.0 °C  raw 3117
+button        3.300 V  raw 3753
+io9           0.000 V  raw 0
+io7           0.000 V  raw 0
+io10          0.000 V  raw 0
+$ pw adc read vbus_in current
+vbus_in  4.961 V  raw 787
+current  1.396 A  raw 793
+$ pw adc read temperature --format json
+[{"calibrated":false,"channel":"temperature","index":3,"raw":3117,"t_ms":36000,"unit":"°C","value":30.0}]
