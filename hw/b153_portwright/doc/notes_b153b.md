@@ -408,4 +408,3 @@ U601 AOZ1375DI is rated 3.4–23 V operating, 28 V abs max on VBUS/VINT/CSP/CSN;
   header VBUS (Q702), log it, report to the host. Covers a slow or misbehaving source between 23 and 24 V; not a
   transient (ms, not µs).
 - 🔍 Bench: hot-plug a 20 V PD charger with a 1–2 m cable on J401 and a 20 V source on J501, scope VBUS at U601.
-
