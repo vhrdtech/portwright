@@ -541,7 +541,8 @@ mod cycle_tests {
         assert!(wire_has(Some((2, 2)), TIMED_POWER_WIRE));
         assert!(wire_has(Some((2, 3)), TIMED_POWER_WIRE));
         assert!(!wire_has(Some((2, 1)), TIMED_POWER_WIRE));
-        assert!(!wire_has(Some((3, 0)), TIMED_POWER_WIRE));
+        assert!(wire_has(Some((3, 0)), TIMED_POWER_WIRE));
+        assert!(!wire_has(Some((1, 9)), TIMED_POWER_WIRE));
         assert!(!wire_has(None, TIMED_POWER_WIRE));
     }
 
@@ -570,9 +571,10 @@ fn cycle_timeout(off: &Second, after: Option<&Second>) -> Duration {
 }
 
 /// Whether a device on wire `device` (line, revision) has what wire `wire` added: the same line, the same revision
-/// or a later one. A device that doesn't say is older than any revision.
+/// or a later one, or a later line. A device that doesn't say is older than any revision.
 fn wire_has(device: Option<(u32, u32)>, wire: (u32, u32)) -> bool {
-    device.is_some_and(|v| v.0 == wire.0 && v.1 >= wire.1)
+    // a later line starts from everything the earlier one had
+    device.is_some_and(|v| v.0 > wire.0 || (v.0 == wire.0 && v.1 >= wire.1))
 }
 
 level!(

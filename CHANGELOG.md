@@ -27,6 +27,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `plug.pd.source` is refused while the receptacle VBUS cannot carry the offer (FW-58).
 - Firmware release FLASH +3.85 KiB, dev +3.66 KiB for the two-port PD runtime and log (FW-58).
 
+### Fixed
+
+- `pw power cycle --after` and `pw power pulse` work on firmware of wire line 3, not only w2.2 (FW-32).
+
 ### Removed
 
 - `plug.pd.messages`: the PD log moved to the root `pd_log` stream (FW-58).
