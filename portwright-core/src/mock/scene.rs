@@ -7,6 +7,9 @@
 //!   header UART (`uart[1]`, IO8 RX).
 //! - [Scene::I2cSensor]: a small sensor board with a temperature sensor at `0x48` on the plug I2C bus (`i2c[0]`).
 //!
+//! In a scene the plug's guard runs as the firmware's does: an `Auto` mode whose limit the device under test goes
+//! over trips plug VBUS (`Tripped`) within one ADC update, and the device loses power until the next mode write.
+//!
 //! A scene presents the mock as a rev B board with a release firmware. Everything is deterministic: the scene clock
 //! is virtual and the noise comes from a fixed seed. The clock moves only while a host observes the meter or holds
 //! the UART stream open (1 ms per tick of the mock's loop), and when a test calls [super::MockDevice::advance].
@@ -15,6 +18,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use portwright_api::{MeterReading, MeterTotals, VbusMode, VbusState};
+use portwright_board::power::{Limits, Sample};
 use ww_si::{Ampere, Coulomb, Joule, Prefix, Second, Volt};
 
 use super::MockState;
@@ -24,6 +28,10 @@ pub const FIRMWARE_VERSION: [u32; 3] = [0, 1, 1];
 
 /// Integration step of the scene clock.
 const STEP_US: u64 = 1_000;
+
+/// One ADC update of the firmware (`fw/portwright/src/adc.rs`, about 15 ms): the guard of a scene checks the plug's
+/// limits once per update, against the worst voltage and current of the update, as the firmware's does.
+const GUARD_UPDATE_US: u64 = 15_000;
 
 /// Seed of the scene noise.
 const NOISE_SEED: u64 = 0x5EED_B153_0000_0001;
@@ -136,6 +144,8 @@ pub struct SceneState {
     pub(crate) log_sent: usize,
     /// The sensor's register pointer, set by a write.
     pub(crate) sensor_pointer: u8,
+    /// The worst VBUS_IN and |current| of the guard's update so far.
+    update_worst: Sample,
 }
 
 impl SceneState {
@@ -151,6 +161,10 @@ impl SceneState {
             totals_from_us: 0,
             log_sent: 0,
             sensor_pointer: 0,
+            update_worst: Sample {
+                vbus_mv: 0,
+                current_ma: 0,
+            },
         }
     }
 
@@ -341,6 +355,7 @@ impl MockState {
             scene.energy_j += scene.vbus_in_v(current) * current * dt;
             scene.peak_a = scene.peak_a.max(current);
             scene.now_us += step;
+            self.guard(&mut scene, current);
         }
         self.scene = Some(scene);
         self.scene_refresh();
@@ -392,6 +407,33 @@ impl MockState {
         self.scene_refresh();
     }
 
+    /// The plug's guard, as `portwright_board::power::Switch::on_sample` runs it: the worst values of each update
+    /// against the mode's limits, a trip latched in the state until the next mode write.
+    fn guard(&mut self, scene: &mut SceneState, current_a: f64) {
+        let vbus_mv = milli(scene.vbus_in_v(current_a));
+        let worst = &mut scene.update_worst;
+        worst.vbus_mv = worst.vbus_mv.max(vbus_mv);
+        worst.current_ma = worst.current_ma.max(milli(current_a));
+        if scene.now_us % GUARD_UPDATE_US != 0 {
+            return;
+        }
+        let sample = std::mem::replace(
+            worst,
+            Sample {
+                vbus_mv: 0,
+                current_ma: 0,
+            },
+        );
+        if self.plug_vbus != VbusState::On {
+            return;
+        }
+        if let Ok(Some(limits)) = Limits::from_mode(&self.plug_vbus_mode)
+            && let Some(trip) = limits.check(sample)
+        {
+            self.plug_vbus = VbusState::Tripped(trip);
+        }
+    }
+
     /// Follows plug VBUS: the device under test starts at the moment VBUS goes on.
     fn sync_power(&self, scene: &mut SceneState) {
         let on =
@@ -407,6 +449,11 @@ impl MockState {
     }
 }
 
+/// `value` in milli-units, rounded.
+fn milli(value: f64) -> i32 {
+    (value * 1e3).round() as i32
+}
+
 /// `value` in micro-units, rounded.
 fn micro(value: f64) -> i64 {
     (value * 1e6).round() as i64
@@ -414,6 +461,8 @@ fn micro(value: f64) -> i64 {
 
 #[cfg(test)]
 mod tests {
+    use portwright_api::GuardTrip;
+
     use super::*;
 
     #[test]
@@ -474,6 +523,25 @@ mod tests {
         let idle = state.reading.current.to_f64();
         assert!((0.038..0.056).contains(&idle), "{idle}");
         assert!(state.totals.peak_current.to_f64() > 0.6);
+    }
+
+    #[test]
+    fn phone_over_the_trip_current_trips_the_plug() {
+        let mut state = Scene::Phone.state();
+        state.plug_vbus_mode = crate::vbus::auto(5.5, 1.0);
+        state.scene_advance(GUARD_UPDATE_US);
+        assert_eq!(state.plug_vbus, VbusState::Tripped(GuardTrip::OverCurrent));
+        assert_eq!(state.reading.current.to_f64(), 0.0, "the phone has no power");
+        state.scene_advance(1_000_000);
+        assert_eq!(state.plug_vbus, VbusState::Tripped(GuardTrip::OverCurrent), "a trip latches");
+    }
+
+    #[test]
+    fn phone_under_the_trip_current_charges() {
+        let mut state = Scene::Phone.state();
+        state.plug_vbus_mode = crate::vbus::auto(5.5, 2.0);
+        state.scene_advance(10_000_000);
+        assert_eq!(state.plug_vbus, VbusState::On);
     }
 
     #[test]

@@ -937,6 +937,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   fetches snapshots missing from `~/.wire_weaver` over the network. In a fresh home the first `pw` command took 11 s
   on the mock before in-process connections moved to the embedded sets; a USB dongle still goes through the fetch.
   `WW_OFFLINE=1` skips it. Fix: resolve the API from the embedded sets first and fetch only what they lack.
+- ✅ **CORE-19 Mock scenes keep the plug's limits** (`portwright-core/src/mock/scene.rs`, `MockState::guard`): in a
+  scene the plug's guard runs as the firmware's does, once per ~15 ms ADC update against the worst voltage and
+  current of the update, with `portwright_board::power::Limits`. A device over an `Auto` limit trips plug VBUS
+  (`Tripped(OverCurrent)` and the others), loses power and stays off until the next mode write; observers of
+  `plug.vbus` get the change. `pw power on --trip 1A` on the phone scene shows a real trip for the book. Unit tests
+  in `scene.rs`; mock only, no board needed.
 - 💡 **CORE-8 Dongle lock**: a host-side lock per dongle serial (a lock file / advisory lock taken by portwright-core),
   so two CI jobs don't drive the same dongle (exclusive functions are API-33's leases once
   CORE-12 lets several processes share it); `pw device lock --wait`, held for a command or a

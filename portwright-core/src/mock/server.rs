@@ -104,9 +104,13 @@ impl MockServer {
     pub fn tick(&mut self) -> u64 {
         self.clock_us += 1_000;
         if self.state.scene.is_some() {
+            let plug_vbus = self.state.plug_vbus;
             self.state.scene_advance(1_000);
             self.mark_changed_meter_reading();
             self.mark_changed_meter_totals();
+            if self.state.plug_vbus != plug_vbus {
+                self.mark_changed_plug_vbus();
+            }
         }
         self.clock_us
     }

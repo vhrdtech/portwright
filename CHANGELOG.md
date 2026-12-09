@@ -9,6 +9,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Added
 
 - Book transcripts come from tests against mock scenes; `just book-outputs` rewrites them, a stale one fails `just test` (PKG-11).
+- Mock scenes trip plug VBUS like the firmware when the device goes over an `Auto` limit (CORE-19).
 
 ## [0.24.0] - 2026-12-09
 
