@@ -189,4 +189,3 @@ Examples:
   pw fw update portwright.elf  an ELF built here
   (fw/portwright/target/thumbv6m-none-eabi/release/portwright)
 ```
-

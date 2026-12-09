@@ -44,6 +44,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Fixed
 
+- Book: generated CLI reference pages end with exactly one newline, so the end-of-file hook passes in CI (PKG-12).
+
 - `pw power cycle --after` and `pw power pulse` work on firmware of wire line 3, not only w2.2 (FW-32).
 
 ### Removed
