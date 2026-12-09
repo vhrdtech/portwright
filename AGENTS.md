@@ -115,8 +115,7 @@ and hardware changes were tested on a board, or you say clearly that they weren'
 
 - Host crates: unit tests next to the code, snapshot tests with insta for CLI output once commands print real
   data. Run through `just test`.
-- Device access goes through a trait in `portwright-core` so commands can be tested with a mock transport
-  (FEATURES.md CORE-3).
+- Commands are tested against `portwright-core`'s in-process mock dongle (feature `mock`, FEATURES.md CORE-3).
 - Firmware logic that doesn't need hardware (button decoding, LED animation, conversions) can move to a module that
   also builds for the host, with unit tests. Hardware behaviour is checked on a board and recorded in the CHANGELOG
   entry.
