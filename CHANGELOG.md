@@ -8,7 +8,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Changed
 
-- Firmware: `debug-api`, `swd-host`, `header-uart`, `api-docs` and `meter-samples` are on by default again (FW-53). Release at z: text 303,064 B, FLASH 296 KiB of 504. Dev build overflows FLASH by ~43 KB; not run on a board.
+- Firmware: `debug-api`, `swd-host`, `header-uart`, `api-docs` and `meter-samples` are on by default again (FW-53). Release at z: text 303,064 B, FLASH 296 KiB of 504. Dev build overflows FLASH by ~43 KB. Tested 9 Dec 2026 on B153A: default z image runs, loopback 1 KB 258 round trips/s, 652 / 539 kB/s; 64 B 664/s, 299 / 499 kB/s; opt 3 (`rev_a`, `header-uart`, `meter-samples`): 289/s, 817 / 559 kB/s and 699/s, 414 / 547 kB/s; z costs 20-28 % host to device, 0-9 % device to host. Meter samples 1575/s at z, 1587/s at opt 3. Header UART LZ4 not measured: no jumper on IO7/IO8.
 
 ## [0.25.0] - 2026-12-09
 

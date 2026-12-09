@@ -555,7 +555,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   - So z costs 10-25 % on the loopback (one run each, noisy); s equals opt 3 at +29 KiB over z. Roman chose z (3 Nov
     2026): the full PD stack (FW-58) needs the room, s would leave none. The loopback is the only check done; the header
     UART LZ4 and the meter samples were not measured at either level (no device on the header UART, no meter
-    stream command yet). Open: those two, then the FW-53 features back on.
+    stream command yet). Meter samples measured 9 Dec 2026 on B153A: 1575/s at z, 1587/s at opt 3, same. Loopback again: see CHANGELOG. Open: header UART LZ4 at both levels (needs the IO7/IO8 jumper; opt 3 with `debug-api`, `header-uart`, `uart-replay` is 493,844 B text and fits). FW-53 features are back on.
   Against WireWeaver 512f59e (3 Nov 2026): text+data 314,088 B, −2,796 B against c440491 after SRV-55; see CHANGELOG [Unreleased].
 - 📋 **FW-58 One PD runtime for both UCPDs**: a port-erased PHY so usbpd's engines and the DPMs are compiled once for
   UCPD1 and UCPD2; the driver splits SOP (to the engine) from SOP' / SOP'' (cable role) and taps every message and
