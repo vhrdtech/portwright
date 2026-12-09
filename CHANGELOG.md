@@ -8,6 +8,21 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
+- `portwright_api` 0.10.0, wire line w3.0: root `pd_log` stream of both ports; old hosts refuse this firmware (FW-58).
+- PD log records name their port, debug SOPs and received Cable Resets (FW-58).
+
+### Changed
+
+- `pw pd log` reads the root `pd_log`; records are labelled `portwright.plug` or `portwright.host` (FW-58, CLI-55).
+
+### Removed
+
+- `plug.pd.messages`: the PD log moved to the root `pd_log` stream (FW-58).
+
+## [0.29.0] - 2026-12-09
+
+### Added
+
 - `pw device lock -- CMD` holds a dongle for a job; `--lock-wait DURATION` makes other `pw` calls wait instead of failing (CORE-8).
 - Exit code 6 `locked`, Python `portwright.Locked`: another job holds the dongle, the message names the holder (CORE-8).
 - Python `portwright.lock()` context manager and `open(lock_wait=...)`; no API change (CORE-8).
@@ -15,8 +30,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw power measure -- CMD` or `--for DURATION`, `--repeat N`: time, energy, charge, peak, mean; exits with the command's code (CLI-34).
 - Python `meter.measure(duration)`, `with meter.measuring()`, and `Totals.mean_current` / `mean_power` (CLI-34).
 - Book page "Energy per operation" with `pw power measure` transcripts from the mock (CLI-34).
-- `portwright_api` 0.10.0, wire line w3.0: root `pd_log` stream of both ports; old hosts refuse this firmware (FW-58).
-- PD log records name their port, debug SOPs and received Cable Resets (FW-58).
+- API 0.9.0 (wire w2.2): `plug.vbus_cycle` takes `after`, new `plug.vbus_pulse`; old CLIs and firmware still work (FW-32).
+- Firmware times both edges of plug VBUS cycles and pulses from TIM2, not the executor (FW-32).
+- `pw power cycle --after` and `pw power pulse` with enable-low time and lateness; Python `power.pulse()` (FW-32).
+- Book page Power-cut tests: cuts at a set moment, short dropouts and their limits (FW-32).
 
 ### Changed
 
@@ -25,11 +42,11 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Firmware dev builds use opt-level z with fat LTO, so `cargo run` fits with the default features (FW-53).
 - Tested on B153A with fw 0.28.0: `fw update` from the latest release, `fw version` offline, `ww info --effects` (CLI-60, API-68).
 - Tested on B153A: `hub status` and `hub recover`, plug `uart configure`, `sbu` commands without a DUT (API-17, API-14).
-- `pw pd log` reads the root `pd_log`; records are labelled `portwright.plug` or `portwright.host` (FW-58, CLI-55).
-
-### Removed
-
-- `plug.pd.messages`: the PD log moved to the root `pd_log` stream (FW-58).
+- **Breaking:** Rust callers of `vbus_cycle` (`portwright_api`, `portwright-core` `Plug`) pass `after`; wire unchanged (FW-32).
+- Firmware release FLASH +2.58 KiB, RAM +0.16 KiB for the timed cycle and pulse (FW-32).
+- Tested on B153A: pulses from 10 µs to 1 s keep the switch off 12 to 14 µs longer than asked (FW-32).
+- Not measured on B153A: the shortest dropout plug VBUS shows; needs a scope or a device on the plug (FW-32).
+- The mock takes `plug.vbus_cycle` off times up to 60 s, as the firmware does, and runs them on the scene clock (FW-32).
 
 ## [0.28.0] - 2026-12-09
 

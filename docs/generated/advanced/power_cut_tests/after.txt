@@ -1,0 +1,3 @@
+$ pw power cycle --off 200ms --after 1s
+portwright: error: the device's firmware does not support this yet (Plug::vbus_cycle with after (needs firmware with wire w2.2) is not implemented); update the firmware (`portwright fw update`) once a release has it
+[exit 4]
