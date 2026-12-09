@@ -1,0 +1,10 @@
+$ pw hub status
+phase: attached
+recoveries: 0
+last cause: none
+$ pw hub recover
+recover: requested
+$ pw hub status
+phase: attached
+recoveries: 1
+last cause: requested

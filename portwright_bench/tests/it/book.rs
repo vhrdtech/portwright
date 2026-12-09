@@ -126,6 +126,18 @@ fn book_output_limits() {
     );
 }
 
+/// Checks `docs/generated/<name>` against the transcript of `lines` on a fresh bench from `bench`, after a second
+/// one printed the same.
+pub(super) fn check_bench(name: &str, bench: impl Fn() -> Bench, lines: &[&str]) {
+    let transcript = bench().transcript(lines);
+    assert_eq!(
+        transcript,
+        bench().transcript(lines),
+        "two benches print the same"
+    );
+    book_outputs::check(name, &transcript);
+}
+
 /// The header GPIO and ADC page: the analog channels on the phone scene.
 #[test]
 fn book_output_gpio_adc() {
@@ -138,5 +150,42 @@ fn book_output_gpio_adc() {
             "pw adc read vbus_in current",
             "pw adc read temperature --format json",
         ],
+    );
+}
+
+/// USB data: a board on the plug, powered and booted, its data cut and connected, then cycled with and without its
+/// power while the host waits for it.
+#[test]
+fn book_output_usb_data() {
+    check_session(
+        Scene::BootingBoard,
+        &["pw power on"],
+        &[
+            (
+                "basic/usb_data/switch.txt",
+                &["pw usb status", "pw usb disconnect", "pw usb connect"],
+            ),
+            (
+                "basic/usb_data/cycle.txt",
+                &["pw usb cycle --off 1s --wait 1209:0001"],
+            ),
+            (
+                "basic/usb_data/with_power.txt",
+                &["pw usb cycle --off 1s --with-power --wait 1209:0001"],
+            ),
+            (
+                "basic/usb_data/timeout.txt",
+                &["pw usb cycle --wait 1209:0002 --timeout 2s"],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn book_output_hub() {
+    check_transcript(
+        "basic/hub/status.txt",
+        Scene::Phone,
+        &["pw hub status", "pw hub recover", "pw hub status"],
     );
 }

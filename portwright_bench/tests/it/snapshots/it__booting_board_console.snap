@@ -1,0 +1,43 @@
+---
+source: portwright_bench/tests/it/main.rs
+expression: transcript
+---
+$ pw sbu status
+function: off
+level: 3.3 V
+pullups: off
+$ pw sbu orientation
+orientation: auto
+in use: none, no SWD session
+$ pw power on
+plug vbus: on
+$ echo version | pw uart open --until '> '
+version
+demo-board firmware 2.4.1
+> $ echo help | pw uart open --until '> ' --eol crlf
+help
+commands: help, version, led
+> $ pw sbu status
+function: uart (wireweaver)
+level: 3.3 V
+pullups: off
+$ pw uart break --for 100ms
+break: 100 ms
+$ pw uart break --for 10s
+portwright: error: Uart::send_break: Refused: a break of up to 5 s
+[exit 4]
+$ pw uart monitor --for 10ms
+portwright: error: Uart::monitor: In use by uart[0] port
+[exit 4]
+$ pw sbu release
+function: off
+level: 3.3 V
+pullups: off
+$ pw uart break
+portwright: error: Uart::send_break: Not possible in the current state: the port is not open in line mode
+[exit 4]
+$ pw uart monitor --for 10ms
+$ pw sbu status
+function: off
+level: 3.3 V
+pullups: off

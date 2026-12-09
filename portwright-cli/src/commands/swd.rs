@@ -148,7 +148,10 @@ pub fn run(ctx: &Context, cmd: Swd) -> anyhow::Result<ExitCode> {
 }
 
 /// Shows, or sets and reads back, `plug.orientation`: the one orientation of everything on the plug SBU lines.
-fn orientation_cmd(ctx: &Context, wanted: Option<Orientation>) -> anyhow::Result<ExitCode> {
+pub(crate) fn orientation_cmd(
+    ctx: &Context,
+    wanted: Option<Orientation>,
+) -> anyhow::Result<ExitCode> {
     let report = super::with_dongle(ctx, async |dongle| {
         let setting = orientation_on(dongle, wanted).await?;
         let session = super::optional(dongle.swd().session().await)?;
@@ -243,23 +246,10 @@ async fn release_on(dongle: &Dongle) -> portwright_core::Result<api::SbuFunction
     dongle.sbu().function().await
 }
 
-fn fmt_function(f: api::SbuFunction) -> &'static str {
-    match f {
-        api::SbuFunction::Off => "off",
-        api::SbuFunction::Swd => "swd",
-        api::SbuFunction::Uart { .. } => "uart",
-        api::SbuFunction::I2c => "i2c",
-        api::SbuFunction::Gpio => "gpio",
-        api::SbuFunction::Usb => "usb",
-        #[allow(unreachable_patterns)] // a function of a newer firmware
-        _ => "unknown",
-    }
-}
-
 /// `sbu.release`, then reads back who owns SBU: anything but `off` is a failure.
 fn release(ctx: &Context) -> anyhow::Result<ExitCode> {
     let function = super::with_dongle(ctx, async |dongle| release_on(dongle).await)?;
-    Output::stdout(ctx).emit(&KeyValue("sbu", fmt_function(function)))?;
+    Output::stdout(ctx).emit(&KeyValue("sbu", super::sbu::fmt_function(function)))?;
     Ok(if matches!(function, api::SbuFunction::Off) {
         ExitCode::Success
     } else {

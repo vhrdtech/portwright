@@ -10,6 +10,74 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - Firmware: `debug-api`, `swd-host`, `header-uart`, `api-docs` and `meter-samples` are on by default again (FW-53). Release at z: text 303,064 B, FLASH 296 KiB of 504. Dev build overflows FLASH by ~43 KB. Tested 9 Dec 2026 on B153A: default z image runs, loopback 1 KB 258 round trips/s, 652 / 539 kB/s; 64 B 664/s, 299 / 499 kB/s; opt 3 (`rev_a`, `header-uart`, `meter-samples`): 289/s, 817 / 559 kB/s and 699/s, 414 / 547 kB/s; z costs 20-28 % host to device, 0-9 % device to host. Meter samples 1575/s at z, 1587/s at opt 3. Header UART LZ4 not measured: no jumper on IO7/IO8.
 
+## [0.28.0] - 2026-12-09
+
+### Added
+
+- Firmware serves `uart[0]` on SBU: configure, rx, tx, break, test mode, monitor, back-feed guard (API-14, FW-7).
+- Firmware serves `sbu`: function, release of every SBU function, level, pull-ups, `route_usb` on Plus (API-14).
+- Firmware size (`just fw-size`, release): FLASH 244.65 to 259.05 KiB, RAM 59.63 to 70.43 KiB (API-14, FW-7).
+- Core: `Uart::open`, `monitor`, `send_break`, `tx_pending`, `set_pin_level` and `console` for both UARTs (API-14).
+- Mock serves `uart[0]` with the back-feed guard, SBU ownership and a loopback (API-14, CORE-17).
+- CLI: `pw sbu status / release / orientation` (CLI-20).
+- CLI: `pw uart open` (a terminal, works in pipes), `uart monitor`, `uart break`; plug by default (CLI-20).
+- `pw fw update` without a file takes the latest GitHub release and refuses an image whose SHA-256 differs (CLI-60).
+- `pw fw update --all` updates every connected dongle in turn, one result line each (CLI-60).
+- `pw fw version` shows the latest release, or says it could not check (CLI-60).
+- Every GitHub release carries the firmware ELF and its SHA-256; `just fw-release TAG` builds them (PKG-14).
+- Book page Firmware update: updates from the latest release, `--all`, what is trusted, offline use (CLI-60).
+
+- `pw hub status` shows the hub's phase, recoveries since boot and last cause; `pw hub recover` resets it (CLI-22, API-17).
+- Firmware: `hub.state` and `hub.recover` served, `portwright_api` unchanged, old CLIs work; release text 247,608 to 248,240 B, RAM 61,044 to 61,104 B; not run on a board (API-17).
+- Book Advanced pages on automation: a CI runner, a pytest fixture, power-cut and hotplug tests, energy per operation (PKG-1).
+- Book automation sources: CI and hotplug scripts, a pytest fixture, power-cut and energy examples, tested on the mock (PKG-11).
+
+### Changed
+
+- Mock `booting-board` scene: boot log and a shell on the plug UART `uart[0]`, was `uart[1]` (CORE-17).
+- Firmware: `uart[0].set_pin_level` on a pin other than TX / RX answers `WrongState`, in its error list (API-14).
+- CLI: `pw uart --port` help no longer calls the plug UART unimplemented (CLI-20).
+- `pw fw update` no longer defaults to the locally built ELF; name it to write it (CLI-60).
+- `pw fw update` prints its result on one line; JSON gains `result` and `release` (CLI-60).
+- A firmware ELF writing outside the 512 KiB flash is refused before the dongle reboots (CLI-60).
+- The firmware reports the repository's version (was 0.1.1); FLASH 244.65 -> 244.62 KiB, RAM unchanged (PKG-14).
+
+### Fixed
+
+- Firmware: no hub probe in the first 3 s after boot, ending recoveries 200-400 ms after a cold boot (FW-18).
+
+## [0.27.0] - 2026-12-09
+
+### Added
+
+- API 0.8.3 (wire w2.1): every item declares its effects (`read`, `edit`, `actuate`, `persist`, ...); old CLIs still work (API-68).
+
+### Changed
+
+- Built on current wire_weaver and ww_stdlib: firmware release FLASH 244.65 to 259.49 KiB, RAM 59.63 to 59.64 KiB (API-68).
+
+## [0.26.1] - 2026-12-09
+
+### Changed
+
+- Firmware builds on the romixlab/usbpd fork: SOP in the driver, VDM hook, per-timer Sender Response override (FW-59).
+- The PD log tap is a usbpd observer, not a wrapper around the driver; a hard reset received mid-transmit is logged too (FW-59).
+
+## [0.26.0] - 2026-12-09
+
+### Added
+
+- API 0.8.2 (wire w2.1): `plug.usb_cycle` cuts plug data, optionally VBUS, for a time; old CLIs still work (API-67).
+- Firmware runs `plug.usb_cycle`; release build FLASH 242.64 to 244.65 KiB, RAM 59.60 to 59.63 KiB (API-67).
+- portwright-core `Dongle::usb_cycle` waits until the OS lists a VID:PID again; mock scenes enumerate the board (CLI-26).
+- `pw usb cycle --off --with-power --wait VID:PID --timeout`: an unplug without touching the cable, exit 5 on timeout (CLI-26).
+- Python `pw.usb.cycle(off, with_power, wait_for, timeout)` answers the re-enumeration time, raises `Timeout` (CLI-26).
+- Book page "Disconnecting USB data" with generated transcripts from the booting-board scene (CLI-26).
+
+### Changed
+
+- Exit code 5 also means a wait ran out, as in `pw usb cycle --wait` (CLI-26).
+
 ## [0.25.0] - 2026-12-09
 
 ### Added

@@ -1,47 +1,74 @@
-//! `portwright fw` - firmware version and update over USB, no debug probe (CLI-10, FW-12).
+//! `portwright fw` - firmware version and update over USB, no debug probe (CLI-10, FW-12), from the latest release
+//! (CLI-60).
 
 use std::io::{self, IsTerminal, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use clap::{Args, Subcommand};
 use clap_complete::engine::ArgValueCompleter;
 use indicatif::{ProgressBar, ProgressStyle};
+use portwright_core::release::{self, FirmwareRelease, Freshness, ReleaseError};
 use portwright_core::update::{FirmwareImage, FirmwareVersion, UpdateReport, UpdateStep};
+use portwright_core::{DeviceEntry, Dongle};
 
+use crate::cli::Format;
 use crate::completion;
 use crate::context::Context;
 use crate::exit::ExitCode;
 use crate::output::{Output, Render};
 use crate::theme::{self, Theme};
 
-/// Where `cargo build --release` in a checkout of this repository puts the firmware.
-const DEFAULT_ELF: &str = "fw/portwright/target/thumbv6m-none-eabi/release/portwright";
-
 #[derive(Debug, Subcommand)]
 pub enum Fw {
-    /// Show the running firmware: name, version, git commit, build profile and API version
-    Version,
-    /// Write a firmware ELF over USB and wait for it to start
+    /// Show the running firmware and the latest release's: name, version, git commit, build profile, API version
     ///
-    /// Reboots the dongle into the STM32 ROM bootloader, erases, writes and verifies the image, starts it and
-    /// prints the old and the new version. Takes about 45 seconds. The USB hub in the dongle stays up, so devices
-    /// behind it are not disturbed until the new firmware starts.
+    /// The latest release is asked from GitHub. Without network the line says it could not check, and the exit
+    /// code stays 0.
+    Version,
+    /// Write the latest firmware release, or a firmware ELF, over USB and wait for it to start
+    ///
+    /// Without ELF, takes the latest release from GitHub, downloads its image and SHA-256 and compares them before
+    /// anything is written: a mismatch writes nothing. A dongle that already runs the latest release is left alone
+    /// unless --force.
+    ///
+    /// Reboots the dongle into the STM32 ROM bootloader, erases, writes and verifies the image, starts it and prints
+    /// the old and the new version. Takes about 45 seconds. The USB hub in the dongle stays
+    /// up, so devices behind it are not disturbed until the new firmware starts.
+    #[command(after_help = "Examples:
+  pw fw update                 the latest release on the selected dongle
+  pw fw update --all           the latest release on every connected dongle, one after another
+  pw fw update portwright.elf  an ELF built here (fw/portwright/target/thumbv6m-none-eabi/release/portwright)")]
     Update(Update),
 }
 
 #[derive(Debug, Args)]
 pub struct Update {
-    /// Firmware ELF, `-` for stdin [default: fw/portwright/target/thumbv6m-none-eabi/release/portwright]
+    /// Firmware ELF, `-` for stdin [default: the latest release]
     #[arg(value_name = "ELF", add = ArgValueCompleter::new(completion::elf_files))]
     elf: Option<PathBuf>,
+    /// Update every connected dongle, one after another, a result line each; --device is not used
+    #[arg(long)]
+    all: bool,
+    /// Write the latest release also to a dongle that already runs it
+    #[arg(long)]
+    force: bool,
 }
 
 pub fn run(ctx: &Context, cmd: Fw) -> anyhow::Result<ExitCode> {
     match cmd {
         Fw::Version => version(ctx),
-        Fw::Update(args) => update(ctx, args),
+        Fw::Update(args) => update(ctx, &args),
     }
+}
+
+/// The latest release on the host's release source.
+fn latest(ctx: &Context) -> Result<FirmwareRelease, ReleaseError> {
+    ctx.host
+        .releases
+        .as_deref()
+        .ok_or(ReleaseError::NoSource)?
+        .latest()
 }
 
 fn version(ctx: &Context) -> anyhow::Result<ExitCode> {
@@ -49,17 +76,32 @@ fn version(ctx: &Context) -> anyhow::Result<ExitCode> {
         let fw = dongle.device().firmware_version().await?;
         Ok((dongle.entry().clone(), fw))
     })?;
+    let latest = latest(ctx);
     Output::stdout(ctx).emit(&Version {
         api: entry.api_version.as_deref(),
         fw: &fw,
+        latest: &latest,
     })?;
     Ok(ExitCode::Success)
 }
 
-/// The running firmware and the API version it answers with.
+/// An error with its causes on one line, `a: b: c`.
+fn chain(e: &dyn std::error::Error) -> String {
+    let mut text = e.to_string();
+    let mut cause = e.source();
+    while let Some(c) = cause {
+        text.push_str(": ");
+        text.push_str(&c.to_string());
+        cause = c.source();
+    }
+    text
+}
+
+/// The running firmware, the API version it answers with and the latest release.
 struct Version<'a> {
     api: Option<&'a str>,
     fw: &'a FirmwareVersion,
+    latest: &'a Result<FirmwareRelease, ReleaseError>,
 }
 
 impl Render for Version<'_> {
@@ -68,47 +110,317 @@ impl Render for Version<'_> {
         if let Some(api) = self.api {
             writeln!(out, "{} {}", th.key("portwright_api"), th.value(api))?;
         }
-        Ok(())
+        match self.latest {
+            Ok(r) => {
+                let freshness = Freshness::of(self.fw, r);
+                let state = match freshness {
+                    Freshness::UpToDate => th.ok(freshness.to_string()),
+                    Freshness::UpdateAvailable => th.warn(format!("{freshness}: pw fw update")),
+                    _ => th.dim(freshness.to_string()),
+                };
+                writeln!(
+                    out,
+                    "{} {} {}, {state}",
+                    th.key("latest"),
+                    th.value(&r.version),
+                    th.dim(format!("({})", r.tag))
+                )
+            }
+            Err(e) => writeln!(
+                out,
+                "{} {}",
+                th.key("latest"),
+                th.dim(format!("could not check: {}", chain(e)))
+            ),
+        }
     }
 
     fn json(&self) -> serde_json::Value {
         let mut v = serde_json::to_value(self.fw).unwrap_or_default();
         v["api_version"] = self.api.into();
+        match self.latest {
+            Ok(r) => {
+                v["latest"] = serde_json::json!({
+                    "version": r.version.to_string(),
+                    "tag": r.tag,
+                    "freshness": Freshness::of(self.fw, r),
+                });
+            }
+            Err(e) => {
+                v["latest"] = serde_json::Value::Null;
+                v["latest_error"] = chain(e).into();
+            }
+        }
         v
     }
 }
 
-fn update(ctx: &Context, args: Update) -> anyhow::Result<ExitCode> {
-    let image = read_image(args.elf)?;
-    let selector = super::selector(ctx)?;
+/// Where the image comes from.
+enum Source {
+    File(FirmwareImage),
+    /// The latest release, downloaded once a dongle needs it.
+    Release(FirmwareRelease),
+}
+
+fn update(ctx: &Context, args: &Update) -> anyhow::Result<ExitCode> {
+    let source = match &args.elf {
+        Some(path) => Source::File(read_image(path)?),
+        None => Source::Release(latest(ctx)?),
+    };
+    let runtime = super::runtime()?;
+    let entries = runtime.block_on(targets(ctx, args.all))?;
+    let planned = plan(&runtime, &entries, &source, args.force);
+
+    let mut out = Output::stdout(ctx);
+    let downloaded;
+    let (image, release) = match &source {
+        Source::File(image) => (Some(image), None),
+        Source::Release(r) if planned.iter().any(Option::is_none) => {
+            downloaded = download(ctx, r)?;
+            if ctx.format == Format::Text {
+                out.record(&Checked(r))?;
+            }
+            (Some(&downloaded), Some(r.tag.as_str()))
+        }
+        Source::Release(_) => (None, None),
+    };
+
+    let mut outcomes = entries.iter().zip(planned).map(|(entry, planned)| {
+        planned.unwrap_or_else(|| {
+            let image = image.expect("an image is ready when a dongle needs one");
+            write(ctx, &runtime, entry, image, release)
+        })
+    });
+    if args.all {
+        report_all(ctx.format, &mut out, outcomes)
+    } else {
+        let outcome = outcomes
+            .next()
+            .expect("one dongle is selected without --all");
+        if let Err(Skip::Failed(e)) = outcome.result {
+            return Err(e);
+        }
+        out.emit(&outcome)?;
+        Ok(ExitCode::Success)
+    }
+}
+
+/// The dongles to update: every listed one with `--all`, else the one `--device` selects.
+async fn targets(ctx: &Context, all: bool) -> anyhow::Result<Vec<DeviceEntry>> {
+    let listed = super::list(ctx).await?;
+    if !all {
+        let selector = super::selector(ctx)?;
+        return Ok(vec![
+            portwright_core::device::select(&listed, selector.as_ref())?.clone(),
+        ]);
+    }
+    if listed.is_empty() {
+        return Err(
+            portwright_core::Error::NoDevice("no Portwright is connected".to_owned()).into(),
+        );
+    }
+    Ok(listed)
+}
+
+/// What happens to each dongle before anything is written: `None` gets the image. With a release and without
+/// `--force`, a dongle already on it is left alone.
+fn plan(
+    runtime: &tokio::runtime::Runtime,
+    entries: &[DeviceEntry],
+    source: &Source,
+    force: bool,
+) -> Vec<Option<Outcome>> {
+    let Source::Release(latest) = source else {
+        return entries.iter().map(|_| None).collect();
+    };
+    if force {
+        return entries.iter().map(|_| None).collect();
+    }
+    entries
+        .iter()
+        .map(|entry| {
+            let skip = match runtime.block_on(running_version(entry)) {
+                Ok(fw) if !Freshness::of(&fw, latest).wants_update() => Skip::UpToDate(fw),
+                Ok(_) => return None,
+                Err(e) => Skip::Failed(e.into()),
+            };
+            Some(Outcome {
+                serial: entry.serial.clone(),
+                result: Err(skip),
+                release: None,
+            })
+        })
+        .collect()
+}
+
+/// Writes `image` to the listed dongle `entry`, with a progress bar on stderr.
+fn write(
+    ctx: &Context,
+    runtime: &tokio::runtime::Runtime,
+    entry: &DeviceEntry,
+    image: &FirmwareImage,
+    release: Option<&str>,
+) -> Outcome {
     let bar = Bar::new(ctx);
-    let report = super::runtime()?.block_on(async {
-        let dongle = super::open(ctx, selector.as_ref()).await?;
+    let report = runtime.block_on(async {
+        let dongle = Dongle::open_entry(entry.clone()).await?;
         dongle
-            .update_firmware(&image, |step, done, total| bar.step(step, done, total))
+            .update_firmware(image, |step, done, total| bar.step(step, done, total))
             .await
     });
     bar.finish();
-    let report = report?;
-    Output::stdout(ctx).emit(&Report(&report))?;
-    Ok(ExitCode::Success)
+    Outcome {
+        serial: entry.serial.clone(),
+        result: report.map_err(|e| Skip::Failed(e.into())),
+        release: release.map(str::to_owned),
+    }
 }
 
-fn read_image(elf: Option<PathBuf>) -> anyhow::Result<FirmwareImage> {
-    match elf {
-        Some(p) if p.as_os_str() == "-" => {
-            let mut bytes = Vec::new();
-            std::io::stdin().read_to_end(&mut bytes)?;
-            Ok(FirmwareImage::from_elf(&bytes)?)
+/// The outcomes of `--all`: text and jsonl a line per dongle as it is done, json one array at the end. The exit
+/// code is the first failure's, after every dongle had its turn.
+fn report_all(
+    format: Format,
+    out: &mut Output<Box<dyn Write + Send>>,
+    outcomes: impl Iterator<Item = Outcome>,
+) -> anyhow::Result<ExitCode> {
+    let mut code = ExitCode::Success;
+    let mut done = Vec::new();
+    for outcome in outcomes {
+        if let Err(Skip::Failed(e)) = &outcome.result
+            && code == ExitCode::Success
+        {
+            code = ExitCode::from(e);
         }
-        Some(p) => Ok(FirmwareImage::from_elf_file(&p)?),
-        None => {
-            let p = PathBuf::from(DEFAULT_ELF);
-            anyhow::ensure!(
-                p.is_file(),
-                "no firmware ELF given and {DEFAULT_ELF} does not exist here: `portwright fw update FILE.elf`"
-            );
-            Ok(FirmwareImage::from_elf_file(&p)?)
+        if format == Format::Json {
+            done.push(outcome);
+        } else {
+            out.record(&outcome)?;
+        }
+    }
+    if format == Format::Json {
+        out.emit(&Outcomes(&done))?;
+    }
+    Ok(code)
+}
+
+/// The firmware a listed dongle runs.
+async fn running_version(entry: &DeviceEntry) -> portwright_core::Result<FirmwareVersion> {
+    let dongle = Dongle::open_entry(entry.clone()).await?;
+    let fw = dongle.device().firmware_version().await;
+    dongle.close().await?;
+    fw
+}
+
+/// The release's image, its SHA-256 compared with the release's checksum file.
+fn download(ctx: &Context, r: &FirmwareRelease) -> anyhow::Result<FirmwareImage> {
+    let source = ctx.host.releases.as_deref().ok_or(ReleaseError::NoSource)?;
+    let bar = Bar::new(ctx);
+    let image = release::download(source, r, &mut |done, total| {
+        bar.download(&r.elf.name, done, total);
+    });
+    bar.finish();
+    Ok(image.map_err(portwright_core::Error::from)?)
+}
+
+/// A downloaded release whose SHA-256 matched: the first line of `--format text`, before any dongle's.
+struct Checked<'a>(&'a FirmwareRelease);
+
+impl Render for Checked<'_> {
+    fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+        writeln!(
+            out,
+            "{} {}: {}, SHA-256 {}",
+            th.key("release"),
+            th.value(&self.0.tag),
+            self.0.elf.name,
+            th.ok("matches")
+        )
+    }
+
+    fn json(&self) -> serde_json::Value {
+        serde_json::to_value(self.0).unwrap_or_default()
+    }
+}
+
+fn read_image(elf: &Path) -> anyhow::Result<FirmwareImage> {
+    if elf.as_os_str() == "-" {
+        let mut bytes = Vec::new();
+        std::io::stdin()
+            .take(release::ELF_SIZE_MAX_BYTES)
+            .read_to_end(&mut bytes)?;
+        return Ok(FirmwareImage::from_elf(&bytes)?);
+    }
+    Ok(FirmwareImage::from_elf_file(elf)?)
+}
+
+/// Why a dongle got no new firmware.
+enum Skip {
+    /// It runs the latest release already.
+    UpToDate(FirmwareVersion),
+    Failed(anyhow::Error),
+}
+
+/// What happened to one dongle.
+struct Outcome {
+    serial: String,
+    result: Result<UpdateReport, Skip>,
+    /// The tag of the release written, `None` for a file.
+    release: Option<String>,
+}
+
+/// The outcomes of `--all`, one JSON array.
+struct Outcomes<'a>(&'a [Outcome]);
+
+impl Render for Outcomes<'_> {
+    fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+        self.0.iter().try_for_each(|o| o.text(out, th))
+    }
+
+    fn json(&self) -> serde_json::Value {
+        self.0.iter().map(Render::json).collect()
+    }
+}
+
+impl Render for Outcome {
+    fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+        match &self.result {
+            Ok(r) => Report(r).text(out, th),
+            Err(Skip::UpToDate(fw)) => writeln!(
+                out,
+                "{}: {}, {}",
+                th.key(&self.serial),
+                th.ok("up to date"),
+                th.value(fw)
+            ),
+            Err(Skip::Failed(e)) => writeln!(
+                out,
+                "{}: {} {}",
+                th.key(&self.serial),
+                th.bad("failed:"),
+                crate::exit::message(e)
+            ),
+        }
+    }
+
+    fn json(&self) -> serde_json::Value {
+        match &self.result {
+            Ok(r) => {
+                let mut v = Report(r).json();
+                v["release"] = self.release.as_deref().into();
+                v
+            }
+            Err(Skip::UpToDate(fw)) => serde_json::json!({
+                "serial": self.serial,
+                "result": "up_to_date",
+                "old": fw,
+                "new": fw,
+            }),
+            Err(Skip::Failed(e)) => serde_json::json!({
+                "serial": self.serial,
+                "result": "failed",
+                "error": crate::exit::message(e),
+                "exit": ExitCode::from(e).name(),
+            }),
         }
     }
 }
@@ -117,24 +429,28 @@ fn read_image(elf: Option<PathBuf>) -> anyhow::Result<FirmwareImage> {
 struct Report<'a>(&'a UpdateReport);
 
 impl Render for Report<'_> {
+    /// One line: `SERIAL: old -> new, N bytes in S s`.
     fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
         let r = self.0;
         let old = r
             .old
             .as_ref()
-            .map_or("(unknown)".to_string(), |o| o.to_string());
+            .map_or("(unknown)".to_owned(), ToString::to_string);
         writeln!(
             out,
-            "{}: {} -> {}",
+            "{}: {} -> {}, {} bytes in {:.1} s",
             th.key(&r.serial),
             th.dim(old),
-            th.ok(&r.new)
-        )?;
-        writeln!(out, "{} bytes in {:.1} s", th.value(r.bytes), r.seconds)
+            th.ok(&r.new),
+            th.value(r.bytes),
+            r.seconds
+        )
     }
 
     fn json(&self) -> serde_json::Value {
-        serde_json::to_value(self.0).unwrap_or_default()
+        let mut v = serde_json::to_value(self.0).unwrap_or_default();
+        v["result"] = "updated".into();
+        v
     }
 }
 
@@ -181,6 +497,13 @@ impl Bar {
         }
     }
 
+    /// The download of `name`: `done` of `total` bytes, `total` 0 when unknown.
+    fn download(&self, name: &str, done: u64, total: u64) {
+        self.bar.set_message(format!("download {name}"));
+        self.bar.set_length(total.max(done));
+        self.bar.set_position(done);
+    }
+
     fn finish(&self) {
         self.bar.finish_and_clear();
     }
@@ -189,7 +512,6 @@ impl Bar {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cli::Format;
     use crate::output::render;
 
     fn fw() -> FirmwareVersion {
@@ -202,21 +524,77 @@ mod tests {
         }
     }
 
+    fn release(version: &str) -> FirmwareRelease {
+        let asset = |name: String| release::Asset {
+            url: format!(
+                "https://github.com/vhrdtech/portwright/releases/download/v{version}/{name}"
+            ),
+            name,
+            size_bytes: 1,
+        };
+        FirmwareRelease {
+            tag: format!("v{version}"),
+            version: version.parse().unwrap(),
+            elf: asset(format!("portwright-fw-{version}.elf")),
+            checksum: asset(format!("portwright-fw-{version}.elf.sha256")),
+        }
+    }
+
     #[test]
     fn version_text_and_json() {
         let fw = fw();
+        let latest = Ok(release("0.20.19"));
         let v = Version {
             api: Some("0.5.1"),
             fw: &fw,
+            latest: &latest,
         };
         assert_eq!(
             render(Format::Text, &v),
-            "portwright 0.20.18 (841ef1f-dirty, release)\nportwright_api 0.5.1\n"
+            "portwright 0.20.18 (841ef1f-dirty, release)\nportwright_api 0.5.1\nlatest 0.20.19 (v0.20.19), update available: pw fw update\n"
         );
         let v: serde_json::Value = serde_json::from_str(&render(Format::Json, &v)).unwrap();
         assert_eq!(v["version"], "0.20.18");
         assert_eq!(v["git"], "841ef1f");
         assert_eq!(v["api_version"], "0.5.1");
+        assert_eq!(v["latest"]["version"], "0.20.19");
+        assert_eq!(v["latest"]["freshness"], "update_available");
+    }
+
+    #[test]
+    fn version_without_the_latest_release_says_why() {
+        let fw = fw();
+        let latest = Err(ReleaseError::NoSource);
+        let v = Version {
+            api: None,
+            fw: &fw,
+            latest: &latest,
+        };
+        let text = render(Format::Text, &v);
+        assert!(
+            text.ends_with("latest could not check: this host has no release source\n"),
+            "{text}"
+        );
+        let v: serde_json::Value = serde_json::from_str(&render(Format::Json, &v)).unwrap();
+        assert_eq!(v["latest"], serde_json::Value::Null);
+        assert!(v["latest_error"].is_string(), "{v}");
+    }
+
+    #[test]
+    fn a_failed_dongle_is_one_line_with_its_exit_code() {
+        let o = Outcome {
+            serial: "204B319B5431".into(),
+            result: Err(Skip::Failed(
+                portwright_core::Error::Timeout("the ROM bootloader".into()).into(),
+            )),
+            release: None,
+        };
+        let text = render(Format::Text, &o);
+        assert!(text.starts_with("204B319B5431: failed: "), "{text}");
+        assert_eq!(text.lines().count(), 1, "{text}");
+        let v: serde_json::Value = serde_json::from_str(&render(Format::Json, &o)).unwrap();
+        assert_eq!(v["result"], "failed");
+        assert_eq!(v["exit"], "timeout");
     }
 
     #[test]
@@ -234,11 +612,12 @@ mod tests {
         };
         assert_eq!(
             render(Format::Text, &Report(&r)),
-            "204B319B5431: portwright 0.20.18 (841ef1f-dirty, release) -> portwright 0.20.19 (841ef1f, release)\n415000 bytes in 43.2 s\n"
+            "204B319B5431: portwright 0.20.18 (841ef1f-dirty, release) -> portwright 0.20.19 (841ef1f, release), 415000 bytes in 43.2 s\n"
         );
         let v: serde_json::Value =
             serde_json::from_str(&render(Format::Json, &Report(&r))).unwrap();
         assert_eq!(v["new"]["version"], "0.20.19");
         assert_eq!(v["serial"], "204B319B5431");
+        assert_eq!(v["result"], "updated");
     }
 }

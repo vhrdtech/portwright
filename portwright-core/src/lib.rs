@@ -5,6 +5,7 @@
 pub mod adc;
 pub mod client;
 pub mod config;
+pub mod console;
 pub mod counters;
 pub mod crash;
 pub mod debug;
@@ -17,9 +18,11 @@ pub mod meter_trace;
 pub mod mock;
 pub mod nets;
 pub mod pd;
+pub mod release;
 pub mod swd_memtest;
 pub mod udev;
 pub mod update;
+pub mod usb;
 pub mod vbus;
 
 pub use device::{DeviceEntry, Dongle, Selector, set_client_kind};

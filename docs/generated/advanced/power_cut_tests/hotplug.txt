@@ -1,0 +1,7 @@
+$ ./hotplug.sh 1209:0001 5
+  1  1209:0001: listed again after 0.31 s
+  2  1209:0001: listed again after 0.33 s
+  3  1209:0001: listed again after 0.33 s
+  4  1209:0001: listed again after 0.32 s
+  5  1209:0001: listed again after 0.34 s
+1209:0001 came back 5 times

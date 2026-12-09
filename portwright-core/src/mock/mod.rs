@@ -21,18 +21,26 @@
 //! - `meter`: the reading, temperature and totals the test puts into the state; window 1 ms..=1 s.
 //! - `plug` / `header`: `vbus_mode` with the guard against the meter's `vbus_in` (above the mode's `max_voltage`
 //!   a write is `Refused` and changes nothing, CORE-6; a `max_voltage` above 21 V is `InvalidArgument`), `vbus_cycle`
-//!   (`WrongState` in `ForceOff`, `OverVoltage` above the limit), data, orientation, relay.
+//!   (`WrongState` in `ForceOff`, `OverVoltage` above the limit), data, `usb_cycle` (the same rules with
+//!   `with_vbus`; in a [scene::Scene] the device under test attaches anew), orientation, relay.
 //! - `sbu`: function, release, pull-ups (`InUse` while SWD holds SBU), `route_usb` (`Unsupported` on Main).
 //! - `inputs`, `hub`, `swd`: state, button action, recover, mode.
 //! - `debug`: a register model of the pins under the firmware's own rules (`portwright_board::pins`: refused pins,
 //!   the claim table with what runs at boot and an SWD session, the electrical rules), hub registers (`hub_write`
 //!   refuses STATUS/COMMAND), UCPD roles with the real UCPD_CR bits (`Rp` on UCPD1 refused, rev A), `reg_read` in
 //!   the firmware's peripheral blocks (GPIO from the model, other words answer their address).
+//! - `uart[0]` (the plug, SBU, [PlugUart]): `configure` takes SBU (`InUse` while another function has it) with the
+//!   firmware's modes and back-feed guard: with `prevent_back_feed` and plug VBUS not on the port is parked, sent
+//!   bytes are dropped and `send_break` / `set_pin_level` answer `NoPower`. Bytes sent go to the scene's board (its
+//!   shell echoes and answers) or, without a scene, loop back as a jumper between SBU1 and SBU2 does; `monitor`
+//!   receives the scene board's boot log on line A.
 //! - `uart[1]` (the header): the `tx` credit sink takes 2048 bytes ahead and loops them back to the counted `rx`
 //!   stream, as a jumper between IO7 and IO8 does on the firmware.
 //! - the rest of `uart[]`, `i2c[]`, `gpio[]`, `adc` and the streams answer `Unimplemented`, as the firmware does until their
 //!   pieces land; the arrays have their shape (`uart[0..2]`, `gpio[0..2].pin[0..4]`).
 
+pub mod release;
+pub(crate) mod rom;
 pub mod scene;
 mod server;
 
@@ -145,6 +153,8 @@ pub struct MockState {
     pub plug_vbus_mode: VbusMode,
     /// `plug.vbus_cycle` calls that switched VBUS.
     pub vbus_cycles: u32,
+    /// `plug.usb_cycle` calls that cut data (CLI-26).
+    pub usb_cycles: u32,
     pub plug_data: DataPath,
     pub orientation: Orientation,
     pub cc: CcState,
@@ -156,6 +166,10 @@ pub struct MockState {
     pub sbu_function: SbuFunction,
     pub sbu_level: Volt,
     pub sbu_pullups: bool,
+    /// `uart[0]`: what `configure` or `monitor` started.
+    pub plug_uart: PlugUart,
+    /// `uart[0].send_break` durations in ms, in call order.
+    pub plug_breaks: Vec<u32>,
     pub button: ButtonState,
     pub switch: SwitchPosition,
     pub button_action: ButtonAction,
@@ -178,6 +192,34 @@ pub struct MockState {
     pub settings_fault: Option<u32>,
     /// The bench scene on the receptacle, `None` for a bare dongle whose meter reads what the test puts in.
     pub scene: Option<scene::SceneState>,
+}
+
+/// What runs on `uart[0]`, the plug UART on SBU.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlugUart {
+    /// Nothing: SBU is free for another function.
+    Closed,
+    /// A port set up by `configure`.
+    Port {
+        mode: ww_uart::Mode,
+        prevent_back_feed: bool,
+    },
+    /// The monitor on both lines.
+    Monitor,
+}
+
+impl MockState {
+    /// The back-feed guard keeps `uart[0]` from driving: `prevent_back_feed` while plug VBUS is not on (the mock's
+    /// devices have no supply of their own).
+    pub fn plug_uart_parked(&self) -> bool {
+        match self.plug_uart {
+            PlugUart::Port {
+                prevent_back_feed, ..
+            } => prevent_back_feed && self.plug_vbus != VbusState::On,
+            PlugUart::Monitor => self.plug_vbus != VbusState::On,
+            PlugUart::Closed => false,
+        }
+    }
 }
 
 impl Default for MockState {
@@ -223,6 +265,7 @@ impl Default for MockState {
             plug_vbus: VbusState::Off,
             plug_vbus_mode: VbusMode::ForceOff,
             vbus_cycles: 0,
+            usb_cycles: 0,
             plug_data: DataPath::Connected,
             orientation: Orientation::Auto,
             cc: CcState {
@@ -236,6 +279,8 @@ impl Default for MockState {
             sbu_function: SbuFunction::Off,
             sbu_level: Volt::new(Prefix::Milli, 3_300i32),
             sbu_pullups: false,
+            plug_uart: PlugUart::Closed,
+            plug_breaks: Vec::new(),
             button: ButtonState {
                 pressed: false,
                 presses: 0,
@@ -601,6 +646,74 @@ fn check_window(window: Second) -> core::result::Result<(), CommonError<'static>
 
 type Job = Box<dyn FnOnce(&mut MockServer) + Send>;
 
+/// The running mocks by path, as USB lists the dongles on a bus: for the host side's view of USB devices
+/// ([wait_listed]) and for a firmware update that puts the simulated ROM bootloader in a mock's place (CLI-60).
+/// Weak: a dropped [MockDevice] still stops its thread, and its entry no longer upgrades.
+static RUNNING: std::sync::Mutex<
+    std::collections::BTreeMap<String, mpsc::WeakUnboundedSender<Job>>,
+> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// The mock running under `path`, `None` when none does.
+pub(crate) fn running(path: &str) -> Option<MockHandle> {
+    let running = RUNNING.lock().expect("the registry is not poisoned");
+    running.get(path)?.upgrade().map(MockHandle)
+}
+
+/// A running mock reached by its path, for what the host side of the library simulates around it.
+pub(crate) struct MockHandle(mpsc::UnboundedSender<Job>);
+
+impl MockHandle {
+    /// Runs `f` on the mock's state, as [MockDevice::with].
+    pub(crate) async fn with<R: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut MockState) -> R + Send + 'static,
+    ) -> R {
+        run_job(&self.0, f).await
+    }
+}
+
+async fn run_job<R: Send + 'static>(
+    jobs: &mpsc::UnboundedSender<Job>,
+    f: impl FnOnce(&mut MockState) -> R + Send + 'static,
+) -> R {
+    let (done, result) = oneshot::channel();
+    let job: Job = Box::new(move |server| {
+        let r = f(&mut server.state);
+        server.state.scene_refresh();
+        server.mark_all_changed();
+        _ = done.send(r);
+    });
+    jobs.send(job)
+        .expect("the mock's thread runs while MockDevice lives");
+    result
+        .await
+        .expect("the mock's thread runs while MockDevice lives")
+}
+
+/// Waits in the scene of the mock at `path` until the host would list the USB device `(vid, pid)`, at most
+/// `timeout`, on the scene clock (CLI-26): `Some(None)` when it isn't listed by then, `None` when no mock runs at
+/// `path`.
+pub(crate) async fn wait_listed(
+    path: &str,
+    device: (u16, u16),
+    timeout: std::time::Duration,
+) -> Option<Option<std::time::Duration>> {
+    let jobs = RUNNING
+        .lock()
+        .expect("the registry is not poisoned")
+        .get(path)
+        .and_then(mpsc::WeakUnboundedSender::upgrade)?;
+    let timeout_us = u64::try_from(timeout.as_micros()).unwrap_or(u64::MAX);
+    let (done, result) = oneshot::channel();
+    let job: Job = Box::new(move |server| {
+        let listed = server.state.scene_wait_listed(device, timeout_us);
+        server.mark_all_changed();
+        _ = done.send(listed.map(std::time::Duration::from_micros));
+    });
+    jobs.send(job).ok()?;
+    result.await.ok()
+}
+
 /// A running mock dongle, stopped when dropped. Each needs its own `path` (one per test).
 pub struct MockDevice {
     path: String,
@@ -638,6 +751,10 @@ impl MockDevice {
         image_facts: wire_weaver::ww_version::ImageFacts,
     ) -> MockDevice {
         let (jobs, mut job_rx) = mpsc::unbounded_channel::<Job>();
+        RUNNING
+            .lock()
+            .expect("the registry is not poisoned")
+            .insert(path.to_owned(), jobs.downgrade());
         let drop_requests = Arc::new(AtomicBool::new(false));
         // registered before the thread runs, so a connect right after start finds it
         let (tx, rx) = in_process::device(path, MAX_MESSAGE_LEN);
@@ -676,12 +793,14 @@ impl MockDevice {
                             if let Some(ww_device::LinkEvent::Down(_)) = server.handle(ready, &mut backend).await {
                                 backend.server.observe.reset();
                                 backend.server.uart_rx.detach();
+                                backend.server.plug_rx.detach();
+                                backend.server.plug_monitor.detach();
                             }
                         }
                         _ = tick.tick() => {
                             // the clock moves only while a host watches, so what it sees depends on nothing else
                             let observed = backend.server.observe.budget_in_use() > 0;
-                            if server.is_up() && (observed || backend.server.uart_rx.is_attached()) {
+                            if server.is_up() && (observed || backend.server.uart_streams_attached()) {
                                 let now_us = backend.server.tick();
                                 let mut sink = server.sink();
                                 let mut out = Noting { inner: &mut sink, sent: false };
@@ -730,7 +849,14 @@ impl MockDevice {
     /// Moves the scene clock on by `by` (nothing without a scene), as if the bench sat that long.
     pub async fn advance(&self, by: std::time::Duration) {
         let us = u64::try_from(by.as_micros()).unwrap_or(u64::MAX);
-        self.with(move |s| s.scene_advance(us)).await;
+        self.with(move |s| {
+            s.scene_advance(us);
+            // nobody listens while the bench sits: what the board prints meanwhile is lost, as on a wire
+            if let Some(scene) = &mut s.scene {
+                scene.log_sent += scene.log_due().len();
+            }
+        })
+        .await;
     }
 
     /// The scene clock and when the host last got a reading or a log line from it, in µs; `None` without a scene.
@@ -752,19 +878,7 @@ impl MockDevice {
         &self,
         f: impl FnOnce(&mut MockState) -> R + Send + 'static,
     ) -> R {
-        let (done, result) = oneshot::channel();
-        let job: Job = Box::new(move |server| {
-            let r = f(&mut server.state);
-            server.state.scene_refresh();
-            server.mark_all_changed();
-            _ = done.send(r);
-        });
-        self.jobs
-            .send(job)
-            .expect("the mock's thread runs while MockDevice lives");
-        result
-            .await
-            .expect("the mock's thread runs while MockDevice lives")
+        run_job(&self.jobs, f).await
     }
 
     /// A copy of the state.

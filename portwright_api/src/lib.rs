@@ -24,6 +24,12 @@
 //! 0.8.0, wire line `w2.0`: common errors leave the error enums (WireWeaver STD-16). `PowerError` and `DebugError`
 //! keep their own variants, `SbuError` is gone; items that fail only with common errors have no error type. The
 //! stdlib traits moved to new wire lines too, so firmware and host move to 0.8 together.
+//!
+//! 0.8.2 adds `plug.usb_cycle` (CLI-26): data cut for an off time, plug VBUS too on request. Wire `w2.1`: older hosts
+//! and devices keep connecting; a host refuses `usb_cycle` on a `w2.0` device (`OlderProtocol`).
+//!
+//! 0.8.3 declares what each item does with `#[effect(..)]` (WireWeaver API-58): `read`, `edit`, `actuate`, `persist`,
+//! `destructive`, `reset`. A host's policy tells `plug.vbus_mode` from `meter.reading` by them. Wire-compatible.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -134,6 +140,7 @@ pub enum BoardVariant {
 /// counterpart (`inputs.button_action`, `meter.window`, `meter.deadband`) and persists it; writing a live property
 /// does not persist it. The label is `device.label`, persisted the same way.
 #[ww_trait]
+#[effect(persist)]
 pub trait Settings {
     /// `plug.vbus_mode` at boot, default `ForceOff`.
     #[errors(CommonError(InvalidArgument, Fault))]
@@ -152,6 +159,7 @@ pub trait Settings {
     property!(rw uart_plug: UartConfig);
     /// Every setting back to its default, the label too. Factory data (calibration) stays.
     #[errors(CommonError(Fault))]
+    #[effect(persist, destructive)]
     fn reset();
 }
 
@@ -170,12 +178,15 @@ pub trait PowerMeter {
     /// Charge and energy since boot or `reset_totals`.
     property!(ro+observe totals: MeterTotals);
     /// Restarts `totals` from zero.
+    #[effect(destructive)]
     fn reset_totals();
     /// Averaging window behind `reading`, default 10 ms.
     #[errors(CommonError(InvalidArgument))]
+    #[effect(edit)]
     property!(rw window: Second);
     /// The change that counts for `OnChange` observers, default 20 mV and 10 mA.
     #[errors(CommonError(InvalidArgument))]
+    #[effect(edit)]
     property!(rw deadband: MeterDeadband);
     /// Calibration in use: offset and gain per channel, defaults until FW-9.
     property!(ro calibration: MeterCalibration);
@@ -237,23 +248,35 @@ pub trait Plug {
     /// How the firmware drives plug VBUS (U601). The limits are kept by the firmware: a software trip takes
     /// milliseconds, it is no fuse. A mode from a newer host is refused.
     #[errors(CommonError(InvalidArgument, Refused))]
+    #[effect(actuate)]
     property!(rw+observe vbus_mode: VbusMode);
     /// Off for `off`, then back to `vbus_mode`; with `release_sbu` SBU goes to Hi-Z first so nothing back-powers the
     /// DUT. Answered when VBUS is back on. `WrongState` in `ForceOff`.
     #[errors(CommonError(Refused, InvalidArgument, WrongState), OverVoltage)]
+    #[effect(actuate)]
     fn vbus_cycle(off: Second, release_sbu: bool) -> Result<VbusState, PowerError>;
-    /// USB data to the DUT (U701, DATA_CUT PA9).
+    /// USB data to the DUT (U701, DATA_CUT PA9). A write ends the data part of a running `usb_cycle`.
     #[errors(CommonError(Refused))]
+    #[effect(actuate)]
     property!(rw+observe data: DataPath);
     /// Cable orientation for everything on SBU (SWD, UART, I2C, GPIO). Takes effect on the next connect or
     /// configure. `Auto` is resolved at each SWD connect from the SBU levels (`swd.session` shows the result) and
     /// acts as `Normal` everywhere else.
+    #[effect(edit)]
     property!(rw+observe orientation: Orientation);
     /// Detected CC polarity and pull, `Unknown` until UCPD2 is used.
     property!(ro+observe cc: CcState);
     /// USB Power Delivery on the plug CC (UCPD2): Portwright as the source towards the DUT, with every message logged
     /// (API-30).
     ww_impl!(pd: PlugPd);
+    /// An unplug without touching the cable (CLI-26): data cut for `off`, then connected. With `with_vbus` SBU goes
+    /// to Hi-Z and plug VBUS goes off for the same time, then back to `vbus_mode` before data connects. Answered when
+    /// data is connected again, with the plug VBUS state then. `Refused` while a cycle runs, `WrongState` with
+    /// `with_vbus` in `ForceOff`.
+    #[errors(CommonError(Refused, InvalidArgument, WrongState), OverVoltage)]
+    #[since = "w2.1"]
+    #[effect(actuate)]
+    fn usb_cycle(off: Second, with_vbus: bool) -> Result<VbusState, PowerError>;
 }
 
 /// USB PD on the plug CC lines (UCPD2), Portwright as the source (API-30). The source offers one PDO, vSafe5V from the
@@ -267,6 +290,7 @@ pub trait PlugPd {
     /// lines open. A current above what the receptacle side can give, or a sender-response time out of range, is
     /// `InvalidArgument`.
     #[errors(CommonError(InvalidArgument, Refused, InUse))]
+    #[effect(actuate)]
     property!(rw+observe source: PdSource);
     /// Where the source stands: attach, contract, a sink without PD.
     property!(ro+observe state: PdState);
@@ -386,8 +410,10 @@ pub trait Header {
     property!(ro+observe vbus_sw: VbusState);
     /// How the firmware drives VBUS_SW, as [`Plug::vbus_mode`].
     #[errors(CommonError(InvalidArgument, Refused))]
+    #[effect(actuate)]
     property!(rw+observe vbus_sw_mode: VbusMode);
     /// Relay U101 closed (PA5).
+    #[effect(actuate)]
     property!(rw+observe relay: bool);
 }
 
@@ -502,14 +528,17 @@ pub trait Sbu {
     property!(ro+observe function: SbuFunction);
     /// All SBU pins Hi-Z, level shifter off, pull-ups off, CC drive off; ends a CMSIS-DAP session and either UART
     /// owner.
+    #[effect(actuate)]
     fn release();
     /// V_SBU as selected (PD3), set through `io_level` of a function.
     property!(ro+observe level: Volt);
     /// 3K3 pull-ups to V_SBU (PC15).
     #[errors(CommonError(InUse))]
+    #[effect(actuate)]
     property!(rw pullups: bool);
     /// Plus: plug SBU to hub port 4 as USB. Main: `Unsupported`.
     #[errors(CommonError(InUse, Unsupported))]
+    #[effect(actuate)]
     fn route_usb(enabled: bool);
 }
 
@@ -550,6 +579,7 @@ pub trait Inputs {
     stream!(events: InputEvent);
     /// What a button press does on the device itself, default nothing.
     #[errors(CommonError(InvalidArgument))]
+    #[effect(edit)]
     property!(rw button_action: ButtonAction);
 }
 
@@ -594,6 +624,7 @@ pub trait Hub {
     /// Hub state and recoveries (FW-18).
     property!(ro+observe state: HubState);
     /// Reset, configure and attach the hub. Answered first, done 100 ms later: our own USB link drops for ~2 s.
+    #[effect(actuate, reset)]
     fn recover();
 }
 
@@ -637,6 +668,7 @@ pub trait Swd {
     /// How the SWD-host drives the plug SBU lines (FW-21), from the next transfer on. A mode from a newer host
     /// is refused.
     #[errors(CommonError(InvalidArgument))]
+    #[effect(actuate)]
     property!(rw mode: SwdMode);
     /// CMSIS-DAP session.
     property!(ro+observe session: SwdSession);
@@ -669,19 +701,23 @@ pub enum SwdSession {
 /// Bring-up and production test. Refused always: NRST, supply pins, our USB and SWD, PA15, the VBUS enables (use
 /// `plug` / `header`), the hub reset and I2C (use `hub_*`). `InUse` for a pin a running function owns.
 #[ww_trait]
+#[effect(destructive)]
 pub trait Bringup {
     /// Sets a pin's mode and, for outputs, its level.
     #[errors(CommonError(Refused, InUse, InvalidArgument))]
     fn pin_set(pin: McuPin, mode: PinMode, level: Option<Level>) -> Result<PinState, DebugError>;
     /// Reads a pin's registers.
     #[errors(CommonError(InvalidArgument))]
+    #[effect(read)]
     fn pin_get(pin: McuPin) -> Result<PinState, DebugError>;
     /// Puts a pin on alternate function `af`.
     #[errors(CommonError(Refused, InUse, InvalidArgument))]
     fn pin_af(pin: McuPin, af: u8) -> Result<PinState, DebugError>;
     /// GPIOA..F registers now.
+    #[effect(read)]
     fn pins() -> PinDump<'i>;
     /// GPIOA..F registers as captured first thing in main, before init.
+    #[effect(read)]
     fn boot_pins() -> PinDump<'i>;
     /// SMBus block read from the hub.
     #[errors(CommonError(Busy, Timeout), Nack)]
@@ -690,6 +726,7 @@ pub trait Bringup {
     #[errors(CommonError(Busy, Timeout, Refused), Nack)]
     fn hub_write(reg: u8, data: MaxLen<RefVec<'i, u8>, 32>) -> Result<(), DebugError>;
     /// UCPD registers and CC line states.
+    #[effect(read)]
     fn ucpd(port: UcpdPort) -> UcpdState;
     /// Sets a UCPD port's CC role. `Rp` refused on UCPD1 on rev A.
     #[errors(CommonError(Refused))]

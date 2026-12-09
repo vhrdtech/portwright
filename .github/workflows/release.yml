@@ -1,0 +1,48 @@
+name: Release
+
+# A pushed tag vX.Y.Z gets a GitHub release carrying the firmware image and its SHA-256 (PKG-14), the files
+# `pw fw update` downloads (CLI-60). The build is a `just` target, so it also runs locally.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  # create the release and upload its assets
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  firmware:
+    name: firmware assets
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.2.0
+
+      - name: Install just
+        run: uv tool install rust-just
+
+      # the workspace's toolchain for xtask, the firmware's pinned nightly (rust-toolchain.toml in fw/portwright)
+      # and flip-link, its linker
+      - name: Install Rust toolchains and flip-link
+        run: |
+          rustup toolchain install
+          (cd fw/portwright && rustup toolchain install)
+          cargo install --locked flip-link
+
+      - name: just fw-release
+        run: just fw-release "${GITHUB_REF_NAME}"
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 \
+            || gh release create "${GITHUB_REF_NAME}" --verify-tag --title "${GITHUB_REF_NAME}" --notes "See CHANGELOG.md."
+          gh release upload "${GITHUB_REF_NAME}" target/dist/fw/* --clobber
