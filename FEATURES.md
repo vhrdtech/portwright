@@ -1375,7 +1375,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   re-run on a board. Open: `pw fw version` right after an update in a network-less namespace once exited 5
   `timed out: FirmwareInfo::FIRMWARE`, 3 repeats were fine; a separate process after the update finished, so not this
   cause; not reproduced, probably the new firmware still booting. Watch for it.
-- 🧪 **CLI-66 Firmware update on any wire line** (`portwright-core/src/any_line.rs`, `update.rs`): `fw update`,
+- ✅ **CLI-66 Firmware update on any wire line** (`portwright-core/src/any_line.rs`, `update.rs`): `fw update`,
   `fw version` and `fw write` connect through WireWeaver's dynamic client (`AnyLine`), which takes a firmware on any
   `portwright_api` wire line, and call the device contract (`device.firmware`, `device.uid`, `device.boot.reboot`) by
   path. The `portwright_api` version in the USB descriptors decides the line before anything connects
@@ -1386,8 +1386,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   update; `fw version` and `device list` name an older line and `pw fw update`. Mock tests: `portwright_api_w2` is
   the device contract of API 0.9.0 (wire w2.2), served by `MockDevice::start_old_line` until an update brings the mock
   to this line; its descriptors follow (`mock_on_an_older_line_is_updated_to_this_line`, bench
-  `fw_update_brings_an_older_line_to_this_line`). Tested on B153A (9 Dec 2026): 0.29.0 updated to this line by this
-  pw; an update back to 0.29.0 exited 1 at the reconnect, fixed since, not yet re-run on a board.
+  `fw_update_brings_an_older_line_to_this_line`). Tested on B153A rev A (9 Dec 2026, 6bf9f25): this line to 0.29.0
+  (wire w2.2) and back, both exit 0 with the old and the new version.
 - ✅ **CLI-67 Hint for an item a lean build leaves out**: an `adc` or `debug` item answering `Unimplemented`
   (FW-78) names the cargo feature to build with and no longer ends with "update the firmware once a release has it",
   which no release would change (`portwright-cli/src/exit.rs`, test `lean_build_items_name_their_feature`).
