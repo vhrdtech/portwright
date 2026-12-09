@@ -35,7 +35,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Tested on B153A without a PD partner: boot, plug VBUS on/off/cycle/pulse, meter, source unattached, empty log (FW-58).
 - Firmware: `api-docs` and `debug-api` are off by default; `ww introspect` shows no doc texts, `pw debug` needs a build with `debug-api` (FW-78).
 - Firmware: the generic `adc` API is behind the new feature `adc-api`, off by default; the meter is untouched (FW-78).
-- Release firmware 379.6 KiB to 301.1 KiB FLASH; dev build text 493,180 to 404,024 bytes (with the compression below) (FW-78).
+- Release firmware FLASH 379.6 to 294.8 KiB, 298.7 KiB with the PD runtime; dev text 493,180 to 404,024 bytes (FW-78).
 - Firmware keeps its introspection data as LZ4 blocks (`introspect_compression = "lz4"`, WireWeaver INT-16); `pw`, `ww` and the mock still read the tree (FW-78).
 - That alone: release text 308,296 to 301,864 bytes (-6.3 KiB), on top of the 78.5 KiB above (FW-78).
 - API 0.10.0 also makes `adc` `#[optional]`: a firmware without it leaves the group out (FW-78).

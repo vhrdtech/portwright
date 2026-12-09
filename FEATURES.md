@@ -158,9 +158,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **FW-78 lean-default**: `api-docs`, `debug-api` and the generic ADC API (new feature `adc-api`, `adc` is
   `#[optional]` and left out with `omit = ["adc"]` in `fw/portwright/src/ww/mod.rs`) are off in the default build. The
   meter's sampling and its fixed units are untouched. Measured 9 Dec 2026, release (`just fw-size`): FLASH 379.6 to
-  301.1 KiB; dev build (`llvm-size` text) 493,180 to 404,024 bytes; `adc-api` costs 18.9 KiB. Host: `Unimplemented`
+  294.8 KiB (298.7 KiB with FW-58's PD runtime, 0.30.0 tip); dev build (`llvm-size` text) 493,180 to 404,024 bytes; `adc-api` costs 18.9 KiB. Host: `Unimplemented`
   for `Adc::` and `Bringup::` items names the feature (`portwright_core::error::build_hint`, `exit::message`), book
-  notes on `docs/basic/gpio_adc.md` and the `pw adc` / `pw debug` reference. API 0.9.2. The server also keeps its introspection bundle
+  notes on `docs/basic/gpio_adc.md` and the `pw adc` / `pw debug` reference. API 0.10.0. The server also keeps its introspection bundle
   LZ4-compressed (`introspect_compression = "lz4"`, INT-16): release text 308,296 to 301,864 bytes on its own; the
   mock does the same and `portwright-core/tests/mock.rs` reads the tree through it. Not run on a board: check
   `pw adc list` says `adc-api` on a default image and works on one built with `--features adc-api`.
