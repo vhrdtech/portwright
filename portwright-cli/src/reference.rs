@@ -48,6 +48,20 @@ pub fn pages() -> Vec<Page> {
     pages
 }
 
+/// The table of exit codes of the book's exit code page: number, name and meaning, from [crate::exit::ExitCode::ALL].
+pub fn exit_codes() -> String {
+    let mut out = String::from("| Code | Name | Meaning |\n|---|---|---|\n");
+    for code in crate::exit::ExitCode::ALL {
+        out.push_str(&format!(
+            "| {} | `{}` | {} |\n",
+            code.code(),
+            code.name(),
+            code.meaning()
+        ));
+    }
+    out
+}
+
 fn listed(command: &Command) -> bool {
     !command.is_hide_set() && command.get_name() != "help"
 }

@@ -1,5 +1,6 @@
 ---
 level: basic
+icon: lucide/hard-drive-download
 ---
 
 # pw fw

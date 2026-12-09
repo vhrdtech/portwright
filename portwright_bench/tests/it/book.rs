@@ -35,3 +35,20 @@ fn book_output_cli_reference() {
         book_outputs::check(&format!("reference/cli/{}.inc", page.name), &page.markdown);
     }
 }
+
+#[test]
+fn book_output_exit_codes() {
+    book_outputs::check(
+        "reference/exit_codes/table.inc",
+        &portwright_cli::reference::exit_codes(),
+    );
+    check_transcript(
+        "reference/exit_codes/failures.txt",
+        Scene::Phone,
+        &[
+            "pw --device nosuch info",
+            "pw --format json --device nosuch info",
+            "pw power frobnicate",
+        ],
+    );
+}

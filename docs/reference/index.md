@@ -1,5 +1,6 @@
 ---
 level: basic
+icon: lucide/book-open
 ---
 
 # Reference
@@ -17,5 +18,4 @@ badge of its own level.
 | [Installation](installation.md) | How to install `pw` on each system. |
 | [Glossary](../glossary.md) | One short entry for each term of the book. |
 
-The feature tracker and the changelog are on GitHub, linked from the navigation. The earlier pages of this site stay
-under "Earlier pages" until the chapters that replace them are written.
+The feature tracker and the changelog are on GitHub, linked from the navigation.

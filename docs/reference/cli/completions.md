@@ -1,5 +1,6 @@
 ---
 level: basic
+icon: lucide/text-cursor-input
 ---
 
 # pw completions

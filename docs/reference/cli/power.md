@@ -1,5 +1,6 @@
 ---
 level: basic
+icon: lucide/power
 ---
 
 # pw power
