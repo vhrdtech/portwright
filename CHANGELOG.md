@@ -10,6 +10,49 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - `pw each PATTERN -- COMMAND` runs a command on every dongle whose label matches; `pw device list --tree` shows hub and port (CLI-36).
 - Several dongles page: running one command on a group, with transcripts from a three-dongle mock bench (CLI-36).
+- CLI: `pw uart pty [--link PATH]` bridges a UART to a pseudo-terminal for picocom or pyserial; Unix only (CLI-63).
+- Core: `console::pty` and `console::TextLines`; mock round trip test through the header loopback (CLI-63, CLI-20).
+- CLI: `pw uart open --format jsonl` prints one `{"dir","text"}` record per received line (CLI-20).
+- Book page The serial console: SBU, `uart open`, jsonl, `uart pty`, `sbu release`, transcripts from bench tests (CLI-20).
+- The mock phone scene is a PD sink: `pw pd status` and `pw pd log` show a negotiation (CORE-17).
+- Mock scenes can put the computer's VBUS above 5 V, so over-voltage trips show (CORE-17).
+- Book Advanced pages on USB PD: Portwright as a power source with a negotiation figure, trip limits and higher voltages (PKG-1).
+- Book Advanced pages on Python in full and the Rust library, with tested trip-finder examples in both (PKG-1).
+
+### Changed
+
+- CLI: `pw uart open --format json` is refused with exit code 1 (a console has no end); `text` and `jsonl` work (CLI-20).
+
+## [0.29.0] - 2026-12-09
+
+### Added
+
+- GitHub Action `vhrdtech/portwright/action`: installs `pw`, holds the dongle's lock for a command, uploads the recording (PKG-7).
+- The book's CI runner page and `hil.yml` use the action; tested with the mock, not on a self-hosted runner (PKG-7).
+- `pw device lock -- CMD` holds a dongle for a job; `--lock-wait DURATION` makes other `pw` calls wait instead of failing (CORE-8).
+- Exit code 6 `locked`, Python `portwright.Locked`: another job holds the dongle, the message names the holder (CORE-8).
+- Python `portwright.lock()` context manager and `open(lock_wait=...)`; no API change (CORE-8).
+- Tested on the mock only: core, bench and Python tests; not with a USB dongle (CORE-8).
+- `pw power measure -- CMD` or `--for DURATION`, `--repeat N`: time, energy, charge, peak, mean; exits with the command's code (CLI-34).
+- Python `meter.measure(duration)`, `with meter.measuring()`, and `Totals.mean_current` / `mean_power` (CLI-34).
+- Book page "Energy per operation" with `pw power measure` transcripts from the mock (CLI-34).
+- API 0.9.0 (wire w2.2): `plug.vbus_cycle` takes `after`, new `plug.vbus_pulse`; old CLIs and firmware still work (FW-32).
+- Firmware times both edges of plug VBUS cycles and pulses from TIM2, not the executor (FW-32).
+- `pw power cycle --after` and `pw power pulse` with enable-low time and lateness; Python `power.pulse()` (FW-32).
+- Book page Power-cut tests: cuts at a set moment, short dropouts and their limits (FW-32).
+
+### Changed
+
+- Firmware: `debug-api`, `swd-host`, `header-uart`, `api-docs`, `meter-samples` on by default again; release FLASH 375 of 504 KiB (FW-53).
+- Tested on B153A: loopback and meter samples at opt-level 3 and z; numbers in FEATURES FW-57 (FW-57).
+- Firmware dev builds use opt-level z with fat LTO, so `cargo run` fits with the default features (FW-53).
+- Tested on B153A with fw 0.28.0: `fw update` from the latest release, `fw version` offline, `ww info --effects` (CLI-60, API-68).
+- Tested on B153A: `hub status` and `hub recover`, plug `uart configure`, `sbu` commands without a DUT (API-17, API-14).
+- **Breaking:** Rust callers of `vbus_cycle` (`portwright_api`, `portwright-core` `Plug`) pass `after`; wire unchanged (FW-32).
+- Firmware release FLASH +2.58 KiB, RAM +0.16 KiB for the timed cycle and pulse (FW-32).
+- Tested on B153A: pulses from 10 µs to 1 s keep the switch off 12 to 14 µs longer than asked (FW-32).
+- Not measured on B153A: the shortest dropout plug VBUS shows; needs a scope or a device on the plug (FW-32).
+- The mock takes `plug.vbus_cycle` off times up to 60 s, as the firmware does, and runs them on the scene clock (FW-32).
 
 ## [0.28.0] - 2026-12-09
 

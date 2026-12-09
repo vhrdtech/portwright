@@ -11,6 +11,11 @@ use ww_firmware_info::{BuildProfile, FirmwareSummary, Version};
 use super::{MockSettings, MockState, PlugUart, check_mode, check_window, denied, max_voltage};
 use portwright_board::pins::{Change, Denied, HUB_REG_STATUS_COMMAND, Holder, check_reg_read};
 
+/// `plug.vbus_mode` and `vbus_cycle` while the PD source runs, as the firmware answers them.
+const PD_HOLDS_VBUS: CommonError<'static> = CommonError::Refused {
+    reason: MaxLen::new_unchecked("the PD source drives plug VBUS (plug.pd)"),
+};
+
 /// Bytes the mock's `uart[1].tx` accepts ahead, as the firmware's
 const UART_TX_BUF: u32 = 2048;
 /// Bytes the mock's `uart[0].tx` accepts ahead, as the firmware's (`fw/portwright/src/sbu_uart.rs`)
@@ -35,6 +40,8 @@ pub struct MockServer {
     pub uart_tx_credit: [ww_stream::sink::SinkCredit; 2],
     /// `uart[1].rx`
     pub uart_rx: ww_stream::tx::Counted,
+    /// `plug.pd.messages`
+    pub pd_messages: ww_stream::tx::Counted,
     /// `uart[0].rx`
     pub plug_rx: ww_stream::tx::Counted,
     /// `uart[0].monitor`
@@ -77,6 +84,7 @@ impl MockServer {
                 ),
             ],
             uart_rx: ww_stream::tx::Counted::new(),
+            pd_messages: ww_stream::tx::Counted::new(),
             plug_rx: ww_stream::tx::Counted::new(),
             plug_monitor: ww_stream::tx::Counted::new(),
             stream_sessions: 0,
@@ -115,14 +123,27 @@ impl MockServer {
     /// One tick of the mock's loop while a host observes something: the clock and the scene move on by 1 ms.
     /// Answers the clock.
     pub fn tick(&mut self) -> u64 {
-        self.clock_us += 1_000;
+        self.tick_by(1_000)
+    }
+
+    /// A tick of `step_us`.
+    pub fn tick_by(&mut self, step_us: u64) -> u64 {
+        self.clock_us += step_us;
         if self.state.scene.is_some() {
             let plug_vbus = self.state.plug_vbus;
-            self.state.scene_advance(1_000);
+            let plug_vbus_mode = self.state.plug_vbus_mode.clone();
+            let pd_phase = self.state.pd_phase();
+            self.state.scene_advance(step_us);
             self.mark_changed_meter_reading();
             self.mark_changed_meter_totals();
             if self.state.plug_vbus != plug_vbus {
                 self.mark_changed_plug_vbus();
+            }
+            if self.state.plug_vbus_mode != plug_vbus_mode {
+                self.mark_changed_plug_vbus_mode();
+            }
+            if self.state.pd_phase() != pd_phase {
+                self.mark_changed_plug_pd_state();
             }
         }
         self.clock_us
@@ -820,6 +841,9 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::VbusMode,
     ) -> SetResult<wire_weaver::CommonError<'_>> {
+        if self.state.pd_holds_vbus() {
+            return SetError(PD_HOLDS_VBUS);
+        }
         if let Err(e) = check_mode(&value) {
             return SetError(e);
         }
@@ -847,39 +871,43 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         off: ww_si::Second,
         release_sbu: bool,
+        after: Option<ww_si::Second>,
     ) -> RpcResult<
         Result<portwright_api::VbusState, wire_weaver::Error<'_, portwright_api::PowerError>>,
     > {
-        if matches!(self.state.plug_vbus_mode, VbusMode::ForceOff) {
-            return Ready(Err(wire_weaver::Error::Common(CommonError::WrongState {
-                reason: MaxLen::new_unchecked("vbus_mode is ForceOff"),
-            })));
-        }
-        if off.to_f64() < 0.0 || off.to_f64() > 10.0 {
-            return Ready(Err(wire_weaver::Error::Common(
-                CommonError::InvalidArgument {
-                    arg: ww_si::Index::new(0),
-                    reason: MaxLen::new_unchecked("0 to 10 s"),
-                },
-            )));
-        }
-        let max = max_voltage(&self.state.plug_vbus_mode);
-        if self.state.reading.vbus_in.to_f64() > max {
-            return Ready(Err(PowerError::OverVoltage {
-                measured: self.state.reading.vbus_in,
-            }
-            .into()));
-        }
-        if release_sbu {
-            self.state.sbu_function = SbuFunction::Off;
-            self.mark_changed_sbu_function();
+        let timed = match portwright_board::power::Timed::cycle(&off, after.as_ref()) {
+            Ok(t) => t,
+            Err(e) => return Ready(Err(cycle_refused(e, "off: 0..=60 s"))),
+        };
+        if let Err(e) = self.timed_cycle(timed, release_sbu) {
+            return Ready(Err(e));
         }
         self.state.vbus_cycles += 1;
-        self.state.plug_vbus = VbusState::On;
-        self.state.scene_power_cycled();
-        self.mark_changed_plug_vbus();
-        self.mark_changed_meter_reading();
-        Ready(Ok(VbusState::On))
+        Ready(Ok(self.state.plug_vbus))
+    }
+
+    async fn plug_vbus_pulse(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+        off: ww_si::Second,
+        after: Option<ww_si::Second>,
+    ) -> RpcResult<
+        Result<portwright_api::VbusPulse, wire_weaver::Error<'_, portwright_api::PowerError>>,
+    > {
+        let timed = match portwright_board::power::Timed::pulse(&off, after.as_ref()) {
+            Ok(t) => t,
+            Err(e) => return Ready(Err(cycle_refused(e, "off: 10 us..=1 s"))),
+        };
+        if let Err(e) = self.timed_cycle(timed, false) {
+            return Ready(Err(e));
+        }
+        self.state.vbus_pulses += 1;
+        // the mock's timer is exact: the enable pin is low for the time asked, the off edge on time
+        Ready(Ok(portwright_api::VbusPulse {
+            state: self.state.plug_vbus,
+            off: portwright_board::power::second_us(timed.off_us),
+            late: portwright_board::power::second_us(0),
+        }))
     }
 
     async fn plug_usb_cycle(
@@ -974,14 +1002,21 @@ impl MockServer {
         Value(self.state.cc)
     }
 
-    // ---- portwright_api::PlugPd at plug.pd (API-30): the setting and its state, no sink and no messages ----
+    // ---- portwright_api::PlugPd at plug.pd (API-30): the source, and the phone scene's sink (pd_sink) ----
 
     async fn set_plug_pd_source(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::PdSource,
     ) -> SetResult<wire_weaver::CommonError<'_>> {
-        self.state.pd_source = value;
+        if let Err(e) = self.state.pd_set(value) {
+            return SetError(e);
+        }
+        self.mark_changed_plug_pd_source();
+        self.mark_changed_plug_pd_state();
+        self.mark_changed_plug_vbus_mode();
+        self.mark_changed_plug_vbus();
+        self.mark_changed_meter_reading();
         Set
     }
 
@@ -996,20 +1031,18 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<portwright_api::PdState, CommonError<'_>> {
-        Value(match self.state.pd_source {
-            portwright_api::PdSource::Off => portwright_api::PdState::Off,
-            _ => portwright_api::PdState::Unattached,
-        })
+        Value(self.state.pd_phase().to_api())
     }
 
     async fn plug_pd_messages(&mut self, _cx: &mut Context<'_, impl EventOut>) -> RpcResult<()> {
-        RpcResult::Unimplemented
+        self.pd_open();
+        RpcResult::Ready(())
     }
 
     async fn close_plug_pd_messages(&mut self, _cx: &mut Context<'_, impl EventOut>) {}
 
     async fn stream_plug_pd_messages(&mut self) -> &mut ww_stream::tx::Counted {
-        &mut self.unopened
+        &mut self.pd_messages
     }
 
     // ---- portwright_api::Header at header ----
@@ -2567,3 +2600,68 @@ static ADC_INFO: [ww_adc::ChannelInfo<'static>; 10] = [
     adc_channel_info(8),
     adc_channel_info(9),
 ];
+
+impl MockServer {
+    /// A timed cycle as the firmware runs it (FW-32): refused in ForceOff or above `max_voltage`, else plug VBUS
+    /// off after `t.after_us` and back on `t.off_us` later, both on the scene clock.
+    fn timed_cycle(
+        &mut self,
+        t: portwright_board::power::Timed,
+        release_sbu: bool,
+    ) -> Result<(), wire_weaver::Error<'static, portwright_api::PowerError>> {
+        if self.state.pd_holds_vbus() {
+            return Err(wire_weaver::Error::Common(PD_HOLDS_VBUS));
+        }
+        if matches!(self.state.plug_vbus_mode, VbusMode::ForceOff) {
+            return Err(cycle_refused(
+                portwright_board::power::CycleError::WrongState,
+                "",
+            ));
+        }
+        let max = max_voltage(&self.state.plug_vbus_mode);
+        if self.state.reading.vbus_in.to_f64() > max {
+            return Err(PowerError::OverVoltage {
+                measured: self.state.reading.vbus_in,
+            }
+            .into());
+        }
+        if release_sbu {
+            self.state.sbu_function = SbuFunction::Off;
+            self.mark_changed_sbu_function();
+        }
+        self.state.scene_advance(u64::from(t.after_us));
+        self.state.plug_vbus = VbusState::Off;
+        self.state.scene_advance(u64::from(t.off_us));
+        self.state.plug_vbus = VbusState::On;
+        self.state.scene_power_cycled();
+        self.mark_changed_plug_vbus();
+        self.mark_changed_meter_reading();
+        Ok(())
+    }
+}
+
+/// A cycle that didn't start, as the firmware answers it (`fw/portwright/src/ww/plug.rs`); `off_range` names the
+/// off times the method takes.
+fn cycle_refused(
+    e: portwright_board::power::CycleError,
+    off_range: &'static str,
+) -> wire_weaver::Error<'static, portwright_api::PowerError> {
+    use portwright_board::power::CycleError;
+    let common = match e {
+        CycleError::WrongState => CommonError::WrongState {
+            reason: MaxLen::new_unchecked("vbus_mode is ForceOff"),
+        },
+        CycleError::Busy => CommonError::Refused {
+            reason: MaxLen::new_unchecked("a cycle is running"),
+        },
+        CycleError::Invalid => CommonError::InvalidArgument {
+            arg: ww_si::Index::new(0),
+            reason: MaxLen::new_unchecked(off_range),
+        },
+        CycleError::InvalidAfter => CommonError::InvalidArgument {
+            arg: ww_si::Index::new(0),
+            reason: MaxLen::new_unchecked("after: 0..=60 s"),
+        },
+    };
+    wire_weaver::Error::Common(common)
+}

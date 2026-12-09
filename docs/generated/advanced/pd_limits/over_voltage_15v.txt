@@ -1,0 +1,8 @@
+$ pw power status
+plug    vbus   tripped (over-voltage)
+        mode   auto, max 12.00 V / 1.000 A / 12.00 W
+        data   connected
+header  vbus   off
+        mode   off
+        relay  open
+meter   14.999 V   0.0 mA   0.0 mW

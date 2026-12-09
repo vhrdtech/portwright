@@ -215,6 +215,8 @@ mod tests {
             quiet: true,
             config: Vec::new(),
             host: crate::host::Host::isolated(vec![]),
+            lock_wait: std::time::Duration::ZERO,
+            command_line: String::new(),
         };
         let env = plugin_env(&ctx);
         assert_eq!(env[0], ("PORTWRIGHT_DEVICE", Some("serial:X".to_string())));

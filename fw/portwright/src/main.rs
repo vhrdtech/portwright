@@ -91,6 +91,8 @@ assign_resources! {
         pa9: PA9,
         /// RELAY_EN: U101 photo-MOS LED through R106, high closes RL1-RL2.
         pa5: PA5,
+        /// The microsecond clock of the timed plug VBUS edges (FW-32): 32 bits, its compare interrupts.
+        tim2: TIM2,
     }
     swd: SwdResources {
         /// SBU1 net, plug side of the level shifter (hw_b153a.md §8): SWCLK in [`portwright_api::Orientation::Normal`],

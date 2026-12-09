@@ -18,11 +18,13 @@ use portwright_core::{DeviceEntry, Dongle, Selector};
 
 mod counters;
 mod label;
+mod lock;
 mod log;
 mod reset_cause;
 
 pub use counters::Counters;
 pub use label::Label;
+pub use lock::Lock;
 pub use log::Log;
 pub use reset_cause::ResetCause;
 
@@ -48,6 +50,12 @@ pub enum Device {
     },
     /// Show or set the user label (`UserInfo`): a name and free-text notes
     Label(Label),
+    /// Run a command while this dongle is locked: other `pw` runs wait or are refused (CORE-8)
+    ///
+    /// For jobs that must have the dongle to themselves, e.g. a CI job on a shared runner. `pw` and Python scripts
+    /// the command starts know they run under the lock. Another user of the dongle fails with exit code 6 and the
+    /// name of the holder, or waits with `--lock-wait`.
+    Lock(Lock),
     /// Stored defmt log, decoded with the firmware's ELF (API-10)
     Log(Log),
     /// `cnt` counters, decoded with the firmware's ELF (API-9)
@@ -92,6 +100,7 @@ pub fn run(ctx: &Context, command: Device) -> anyhow::Result<ExitCode> {
             Ok(ExitCode::Success)
         }
         Device::Label(cmd) => label::run(ctx, cmd),
+        Device::Lock(cmd) => lock::run(ctx, cmd),
         Device::Log(cmd) => log::run(ctx, cmd),
         Device::Counters(cmd) => counters::run(ctx, cmd),
         Device::ResetCause(cmd) => reset_cause::run(ctx, cmd),

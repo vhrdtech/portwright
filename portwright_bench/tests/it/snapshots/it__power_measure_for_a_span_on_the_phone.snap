@@ -1,0 +1,10 @@
+---
+source: portwright_bench/tests/it/main.rs
+expression: transcript
+---
+$ pw power measure --for 500ms
+time 0.50 s   energy 3.51 J   charge 707 mC   peak 1.43 A   mean 1.41 A 7.00 W
+$ pw power measure --for 300ms --repeat 2
+run 1 0.30 s   energy 2.08 J   charge 420 mC   peak 1.41 A   mean 1.39 A 6.92 W
+run 2 0.30 s   energy 2.12 J   charge 427 mC   peak 1.43 A   mean 1.42 A 7.03 W
+mean 0.30 s   energy 2.10 J   charge 423 mC   peak 1.43 A   mean 1.41 A 6.97 W

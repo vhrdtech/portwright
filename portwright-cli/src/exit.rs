@@ -14,6 +14,10 @@ pub enum ExitCode {
     DeviceError,
     /// Operation timed out.
     Timeout,
+    /// Another job holds the dongle (CORE-8).
+    Locked,
+    /// The exit code of a command `pw` ran for the user (`power measure -- CMD`), passed through as it is.
+    Command(u8),
 }
 
 impl ExitCode {
@@ -21,6 +25,7 @@ impl ExitCode {
     pub const NO_DEVICE: u8 = 3;
     pub const DEVICE_ERROR: u8 = 4;
     pub const TIMEOUT: u8 = 5;
+    pub const LOCKED: u8 = 6;
 
     /// The number the process exits with.
     pub const fn code(self) -> u8 {
@@ -31,17 +36,20 @@ impl ExitCode {
             ExitCode::NoDevice => Self::NO_DEVICE,
             ExitCode::DeviceError => Self::DEVICE_ERROR,
             ExitCode::Timeout => Self::TIMEOUT,
+            ExitCode::Locked => Self::LOCKED,
+            ExitCode::Command(code) => code,
         }
     }
 
     /// Every category in number order: the book's exit code table is written from this list.
-    pub const ALL: [ExitCode; 6] = [
+    pub const ALL: [ExitCode; 7] = [
         ExitCode::Success,
         ExitCode::Failure,
         ExitCode::BadArgs,
         ExitCode::NoDevice,
         ExitCode::DeviceError,
         ExitCode::Timeout,
+        ExitCode::Locked,
     ];
 
     /// What the category means, for the book's exit code table.
@@ -63,6 +71,10 @@ impl ExitCode {
             ExitCode::Timeout => {
                 "The dongle did not answer in time, or what a command waits for (`usb cycle --wait`) did not happen in time."
             }
+            ExitCode::Locked => {
+                "Another job holds the dongle (`device lock`) and did not let go within `--lock-wait`; the message names the holder."
+            }
+            ExitCode::Command(_) => "The exit code of the command `power measure` ran, as it is.",
         }
     }
 
@@ -75,6 +87,8 @@ impl ExitCode {
             ExitCode::NoDevice => "no_device",
             ExitCode::DeviceError => "device_error",
             ExitCode::Timeout => "timeout",
+            ExitCode::Locked => "locked",
+            ExitCode::Command(_) => "command",
         }
     }
 }
@@ -103,6 +117,7 @@ impl From<&anyhow::Error> for ExitCode {
                 | portwright_core::Error::Incompatible(_),
             ) => ExitCode::DeviceError,
             Some(portwright_core::Error::Timeout(_)) => ExitCode::Timeout,
+            Some(portwright_core::Error::Locked { .. }) => ExitCode::Locked,
             _ => ExitCode::Failure,
         }
     }
@@ -115,6 +130,9 @@ pub fn message(err: &anyhow::Error) -> String {
         Some(portwright_core::Error::Unimplemented { item }) => format!(
             "the device's firmware does not support this yet ({item} is not implemented); update the firmware (`portwright fw update`) once a release has it"
         ),
+        Some(portwright_core::Error::Locked { waited, .. }) if waited.is_zero() => {
+            format!("{err:#}; wait for it with --lock-wait DURATION (e.g. --lock-wait 10m)")
+        }
         _ => format!("{err:#}"),
     }
 }
@@ -141,6 +159,7 @@ mod tests {
             (ExitCode::NoDevice, 3, "no_device"),
             (ExitCode::DeviceError, 4, "device_error"),
             (ExitCode::Timeout, 5, "timeout"),
+            (ExitCode::Locked, 6, "locked"),
         ];
         for (code, n, name) in all {
             assert_eq!((code.code(), code.name()), (n, name));

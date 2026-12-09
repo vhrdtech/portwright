@@ -97,10 +97,10 @@ usbpd-traits = { version = "100", default-features = false }
 ignored = ["ww_date_time"]
 
 [features]
-# Off by default since the PD source (API-30) came in: with them the image doesn't fit the 504 KiB (FW-53). Each is a
-# build choice, not a removal: `just fw-lint` builds with all features, and one image can still take any of them
-# while it fits (`cargo build --release --features swd-host`, `just fw-size` shows the room).
-default = ["rev_a", "debug-button"]
+# The five FW-53 features are on by default again since the release build is at opt-level z (FW-57): all of them fit
+# with room to spare. Each is still a build choice (`--no-default-features --features rev_a,debug-button` drops
+# them, `just fw-size` shows the room).
+default = ["rev_a", "debug-button", "debug-api", "swd-host", "header-uart", "api-docs", "meter-samples"]
 # B153A, the boards built so far: the workarounds for its known bugs (hw/b153_portwright/doc/hw_b153a.md §0,
 # change/change_b153b.md), FW-47. A release firmware for rev B is built without it; the first boards keep it for
 # testing and jigs. Without it the firmware follows rev B's schematic where it is known, `TODO(ID)` where not.
@@ -158,7 +158,8 @@ codegen-units = 1
 debug = 2
 debug-assertions = true
 incremental = false
-opt-level = 3           # embedded dev builds are usually unusable at opt-level 0
+lto = "fat"
+opt-level = "z"         # with the FW-53 features on by default, opt-level 3 overflows FLASH by ~120 KB; z with LTO fits (~488 KB of 504)
 overflow-checks = true
 trim-paths = "all"      # no home or registry paths in the binary (panic locations, debug info), FW-63
 

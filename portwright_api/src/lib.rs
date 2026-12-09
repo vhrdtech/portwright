@@ -30,6 +30,10 @@
 //!
 //! 0.8.3 declares what each item does with `#[effect(..)]` (WireWeaver API-58): `read`, `edit`, `actuate`, `persist`,
 //! `destructive`, `reset`. A host's policy tells `plug.vbus_mode` from `meter.reading` by them. Wire-compatible.
+//!
+//! 0.9.0 times plug VBUS from a hardware timer (FW-32): `plug.vbus_cycle` takes `after`, the delay of the off edge
+//! from the call, and `plug.vbus_pulse` is a dropout of 10 us to 1 s. Wire `w2.2`; the new argument breaks Rust code
+//! only. A `w2.1` device ignores `after`, so a host checks the device's wire revision before it sends one.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -251,10 +255,16 @@ pub trait Plug {
     #[effect(actuate)]
     property!(rw+observe vbus_mode: VbusMode);
     /// Off for `off`, then back to `vbus_mode`; with `release_sbu` SBU goes to Hi-Z first so nothing back-powers the
-    /// DUT. Answered when VBUS is back on. `WrongState` in `ForceOff`.
+    /// DUT. `after` (up to 60 s) puts the off edge that long after the call, timed by a hardware timer, so a step the
+    /// host starts right after the call meets the cut at a known point; without it VBUS goes off at once. Both edges
+    /// come from the timer. Answered when VBUS is back on. `Refused` while a cycle runs, `WrongState` in `ForceOff`.
     #[errors(CommonError(Refused, InvalidArgument, WrongState), OverVoltage)]
     #[effect(actuate)]
-    fn vbus_cycle(off: Second, release_sbu: bool) -> Result<VbusState, PowerError>;
+    fn vbus_cycle(
+        off: Second,
+        release_sbu: bool,
+        after: Option<Second>,
+    ) -> Result<VbusState, PowerError>;
     /// USB data to the DUT (U701, DATA_CUT PA9). A write ends the data part of a running `usb_cycle`.
     #[errors(CommonError(Refused))]
     #[effect(actuate)]
@@ -277,6 +287,15 @@ pub trait Plug {
     #[since = "w2.1"]
     #[effect(actuate)]
     fn usb_cycle(off: Second, with_vbus: bool) -> Result<VbusState, PowerError>;
+    /// A short dropout (FW-32): plug VBUS off for `off`, 10 us to 1 s at microsecond resolution, then back to
+    /// `vbus_mode`. Both edges come from a hardware timer, the off edge `after` the call (up to 60 s; at once without
+    /// it). SBU stays as it is. What the DUT sees is longer than `off`: U601 turns on again with its soft start.
+    /// Answered when VBUS is back on, with the edges as the timer saw them. `Refused` while a cycle runs,
+    /// `WrongState` in `ForceOff`.
+    #[errors(CommonError(Refused, InvalidArgument, WrongState), OverVoltage)]
+    #[since = "w2.2"]
+    #[effect(actuate)]
+    fn vbus_pulse(off: Second, after: Option<Second>) -> Result<VbusPulse, PowerError>;
 }
 
 /// USB PD on the plug CC lines (UCPD2), Portwright as the source (API-30). The source offers one PDO, vSafe5V from the
@@ -468,6 +487,17 @@ pub enum PowerError {
 }
 
 ww_api::api_error!(PowerError);
+
+/// The answer of [`Plug::vbus_pulse`]: the state after the pulse and its edges as the timer saw them.
+#[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Clone, Debug, PartialEq))]
+pub struct VbusPulse {
+    /// Plug VBUS after the pulse, as `plug.vbus` reports it.
+    pub state: VbusState,
+    /// How long the enable pin stayed low: the timer's count between the two pin writes, in microseconds.
+    pub off: Second,
+    /// How much later than asked the off edge came (interrupt latency), in microseconds.
+    pub late: Second,
+}
 
 /// The plug's USB data lines to the DUT.
 #[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Copy, Clone, Debug, PartialEq, Eq), ww_repr = nib, no_future_version)]

@@ -207,9 +207,38 @@ impl Bench {
         }
     }
 
+    /// Sets the computer's VBUS at no load on every dongle's receptacle, as a PD charger on the host side would
+    /// after it raised VBUS.
+    pub fn set_host_vbus(&self, volts: f64) {
+        for mock in &self.mocks {
+            self.runtime.block_on(mock.set_host_vbus(volts));
+        }
+    }
+
     /// The mock of the first dongle in `pw device list`, for what `pw` cannot reach.
     pub fn mock(&self) -> &MockDevice {
         &self.mocks[0]
+    }
+
+    /// Takes the job lock of the first dongle as another job on this PC would (CORE-8, `pw device lock`), in the
+    /// lock folder of this bench's host: `pw` lines on this bench find the dongle held until the lock is dropped.
+    ///
+    /// # Panics
+    ///
+    /// When the lock cannot be taken, e.g. this bench already holds it.
+    pub fn hold(&self, label: &str) -> portwright_core::lock::DongleLock {
+        let options = portwright_core::lock::LockOptions::new(Duration::ZERO, label).in_dir(
+            self.host
+                .lock_dir
+                .clone()
+                .expect("an isolated host has a lock folder"),
+        );
+        self.runtime.block_on(async {
+            let entry = self.mocks[0].bench_entry().await;
+            portwright_core::lock::DongleLock::acquire_job(&entry, &options)
+                .await
+                .expect("the lock of a bench's dongle is free")
+        })
     }
 
     /// The scene clock of each dongle and its last output, in µs.

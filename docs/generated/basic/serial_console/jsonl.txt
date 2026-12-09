@@ -1,0 +1,4 @@
+$ echo help | pw uart open --until '> ' --format jsonl
+{"dir":"rx","text":"help"}
+{"dir":"rx","text":"commands: help, version, led"}
+{"dir":"rx","text":"> "}
