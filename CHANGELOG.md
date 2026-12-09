@@ -6,6 +6,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-09
+
 ### Added
 
 - API 0.10.1 (wire w3.1): `header.io_function` and `header.release_io` say who has IO7 / IO8, `uart[1]` or `i2c[1]` (API-70).
