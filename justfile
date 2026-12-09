@@ -19,9 +19,10 @@ default:
 cheatsheet:
     uv run python -m webbrowser -t https://cheatography.com/linux-china/cheat-sheets/justfile/
 
-# The book kit: cards, glossary, abbreviations, lexers, figures, the footer stamp and the `vz` command, with its
-# tested Zensical pinned as an extra, so this one pin covers both
-kit := "vhrd-zensical[zensical]==0.7.0"
+# The book kit: cards, glossary, abbreviations, lexers, figures, terminal recordings, the footer stamp and the `vz`
+# command, with its tested Zensical pinned as an extra, so this one pin covers both. A commit from git until the kit
+# releases the recordings: the first run of a new commit builds the kit's Rust part (1-2 minutes, needs rustup)
+kit := "vhrd-zensical[zensical] @ git+https://github.com/vhrdtech/vhrd_zensical@e597509002ab513c395a55935a2b4f7b16ca7d0d"
 
 # Build the book into site/, warnings are errors: a link to a missing page, anchor or figure fails
 [group: 'docs']
