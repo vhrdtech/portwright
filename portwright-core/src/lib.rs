@@ -19,6 +19,7 @@ pub mod pd;
 pub mod swd_memtest;
 pub mod udev;
 pub mod update;
+pub mod usb;
 pub mod vbus;
 
 pub use device::{DeviceEntry, Dongle, Selector, set_client_kind};

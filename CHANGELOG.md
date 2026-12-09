@@ -15,6 +15,9 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Every page of Basic, Advanced, the Nomicon, the glossary and the labs carries a lucide icon.
 - Reference pages: Python API (generated from the package), exit codes (generated), LED and button, pinout and specifications, installation (PKG-13).
 - Every reference page has an icon (PKG-13).
+- API 0.8.2 (wire w2.1): `plug.usb_cycle` cuts plug data, optionally VBUS, for a time; old CLIs still work (API-67).
+- Firmware runs `plug.usb_cycle`; release build FLASH 242.64 to 244.65 KiB, RAM 59.60 to 59.63 KiB (API-67).
+- portwright-core `Dongle::usb_cycle` waits until the OS lists a VID:PID again; mock scenes enumerate the board (CLI-26).
 
 ### Removed
 

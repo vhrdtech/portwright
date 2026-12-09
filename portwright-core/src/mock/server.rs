@@ -805,6 +805,50 @@ impl MockServer {
         Ready(Ok(VbusState::On))
     }
 
+    async fn plug_usb_cycle(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+        off: ww_si::Second,
+        with_vbus: bool,
+    ) -> RpcResult<
+        Result<portwright_api::VbusState, wire_weaver::Error<'_, portwright_api::PowerError>>,
+    > {
+        if portwright_board::power::cycle_off_ms(&off).is_err() {
+            return Ready(Err(wire_weaver::Error::Common(
+                CommonError::InvalidArgument {
+                    arg: ww_si::Index::new(0),
+                    reason: MaxLen::new_unchecked("off: 0..=60 s"),
+                },
+            )));
+        }
+        if with_vbus {
+            if matches!(self.state.plug_vbus_mode, VbusMode::ForceOff) {
+                return Ready(Err(wire_weaver::Error::Common(CommonError::WrongState {
+                    reason: MaxLen::new_unchecked("vbus_mode is ForceOff"),
+                })));
+            }
+            let max = max_voltage(&self.state.plug_vbus_mode);
+            if self.state.reading.vbus_in.to_f64() > max {
+                return Ready(Err(PowerError::OverVoltage {
+                    measured: self.state.reading.vbus_in,
+                }
+                .into()));
+            }
+            self.state.sbu_function = SbuFunction::Off;
+            self.mark_changed_sbu_function();
+            self.state.vbus_cycles += 1;
+            self.state.plug_vbus = VbusState::On;
+            self.state.scene_power_cycled();
+            self.mark_changed_plug_vbus();
+            self.mark_changed_meter_reading();
+        }
+        self.state.usb_cycles += 1;
+        self.state.plug_data = portwright_api::DataPath::Connected;
+        self.state.scene_data_cycled();
+        self.mark_changed_plug_data();
+        Ready(Ok(self.state.plug_vbus))
+    }
+
     async fn set_plug_data(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
