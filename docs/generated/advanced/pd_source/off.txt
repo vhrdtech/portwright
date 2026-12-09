@@ -1,0 +1,5 @@
+$ pw pd source off
+source: off
+state: off
+$ pw power on
+plug vbus: on

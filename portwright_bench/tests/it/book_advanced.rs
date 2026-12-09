@@ -1,0 +1,97 @@
+//! The `pw` transcripts of the book's Advanced part: the PD source and the trip limits, on the mock phone and the
+//! booting board. Named `book_output_*` like those in `book.rs`, so `just book-outputs` writes them.
+
+use std::time::Duration;
+
+use portwright_bench::{Bench, Scene};
+
+use super::book::check_session;
+
+#[test]
+fn book_output_pd_source() {
+    check_session(
+        Scene::Phone,
+        &[],
+        &[
+            (
+                "advanced/pd_source/start.txt",
+                &["pw pd status", "pw pd source on", "pw pd status"],
+            ),
+            (
+                "advanced/pd_source/vbus.txt",
+                &["pw power status", "pw power on"],
+            ),
+            (
+                "advanced/pd_source/log.txt",
+                &["pw pd log --restart --for 1"],
+            ),
+            (
+                "advanced/pd_source/current.txt",
+                &["pw pd source on --current 3", "pw pd status"],
+            ),
+            (
+                "advanced/pd_source/off.txt",
+                &["pw pd source off", "pw power on"],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn book_output_pd_limits_inrush() {
+    check_session(
+        Scene::BootingBoard,
+        &[],
+        &[
+            (
+                "advanced/pd_limits/inrush_trip.txt",
+                &["pw power on --trip 0.3A", "pw power status"],
+            ),
+            (
+                "advanced/pd_limits/inrush_ok.txt",
+                &[
+                    "pw power on --trip 1A",
+                    "pw power watch --interval 200ms --count 3",
+                    "pw power totals",
+                ],
+            ),
+        ],
+    );
+}
+
+/// The booting board running at 5 V while the computer's VBUS goes to 9 V and then to 15 V, as a charger on the
+/// computer side would raise it.
+fn charger_session() -> Vec<String> {
+    let bench = Bench::new(Scene::BootingBoard);
+    bench.run("pw power on");
+    bench.wait(Duration::from_secs(2));
+    bench.set_host_vbus(9.0);
+    let nine = bench.transcript(&[
+        "pw power status",
+        "pw power status --format json",
+        "pw power on",
+    ]);
+    let allowed = bench.transcript(&[
+        "pw power on --allow-voltage 12V --trip 1A",
+        "pw power status",
+    ]);
+    bench.set_host_vbus(15.0);
+    let fifteen = bench.transcript(&["pw power status"]);
+    vec![nine, allowed, fifteen]
+}
+
+#[test]
+fn book_output_pd_limits_charger() {
+    let session = charger_session();
+    assert_eq!(session, charger_session(), "two benches print the same");
+    for (name, transcript) in [
+        "advanced/pd_limits/over_voltage.txt",
+        "advanced/pd_limits/allow_voltage.txt",
+        "advanced/pd_limits/over_voltage_15v.txt",
+    ]
+    .iter()
+    .zip(&session)
+    {
+        book_outputs::check(name, transcript);
+    }
+}
