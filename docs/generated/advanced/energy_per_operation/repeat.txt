@@ -1,5 +1,5 @@
 $ pw power measure --for 300ms --repeat 3
-run 1 0.30 s   energy 2.10 J   charge 422 mC   peak 1.42 A   mean 1.40 A 6.96 W
-run 2 0.30 s   energy 2.13 J   charge 429 mC   peak 1.44 A   mean 1.43 A 7.07 W
-run 3 0.30 s   energy 2.12 J   charge 427 mC   peak 1.43 A   mean 1.42 A 7.03 W
-mean 0.30 s   energy 2.11 J   charge 426 mC   peak 1.44 A   mean 1.42 A 7.02 W
+run 1 0.30 s   energy 2.09 J   charge 421 mC   peak 1.42 A   mean 1.40 A 6.96 W
+run 2 0.30 s   energy 2.12 J   charge 428 mC   peak 1.44 A   mean 1.43 A 7.07 W
+run 3 0.30 s   energy 2.11 J   charge 426 mC   peak 1.43 A   mean 1.42 A 7.03 W
+mean 0.30 s   energy 2.11 J   charge 425 mC   peak 1.44 A   mean 1.42 A 7.02 W

@@ -399,10 +399,18 @@ impl Dongle {
                 })
             }
         };
-        let client = connection
+        #[cfg_attr(
+            not(feature = "mock"),
+            expect(unused_mut, reason = "only a mock sets the pace")
+        )]
+        let mut client = connection
             .connect()
             .await
             .map_err(|e| Error::connect(&entry.location, e))?;
+        #[cfg(feature = "mock")]
+        if let ConnectTo::InProcess(path) = &entry.connect {
+            client.pace = crate::paced::Pace::of(path, &client.cmd);
+        }
         Ok(Dongle {
             client,
             entry,

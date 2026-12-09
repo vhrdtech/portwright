@@ -18,6 +18,7 @@ pub mod meter_trace;
 #[cfg(feature = "mock")]
 pub mod mock;
 pub mod nets;
+pub mod paced;
 pub mod pd;
 pub mod release;
 pub mod swd_memtest;

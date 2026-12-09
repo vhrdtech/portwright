@@ -20,6 +20,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Changed
 
 - CLI: `pw uart open --format json` is refused with exit code 1 (a console has no end); `text` and `jsonl` work (CLI-20).
+- Mock: the scene clock moves only as the host takes readings, so transcripts are the same on any load (CORE-20).
 
 ## [0.29.0] - 2026-12-09
 

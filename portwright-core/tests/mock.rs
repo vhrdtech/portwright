@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use portwright_core::api::*;
 use portwright_core::client::observe::{BatchedOwned, PlugObserve, PowerMeterObserve, on_change};
-use portwright_core::levels::Side;
+use portwright_core::levels::{Measurement, Side};
 use portwright_core::mock::MockDevice;
 use portwright_core::{DeviceErrorKind, Dongle, Error};
 use ww_si::Prefix;
@@ -700,7 +700,7 @@ async fn meter_samples_on_an_image_without_them() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn meter_reading_samples() {
-    // the mock takes one sample per tick of its loop (1 ms), as the firmware takes one per ADC sequence
+    // the mock takes one sample per step of its clock (1 ms), as the firmware takes one per ADC sequence
     let (mock, dongle) = start("core/meter-samples").await;
     mock.with(|s| s.reading.vbus_in = mv(5_200)).await;
     let mut meter = dongle
@@ -1346,4 +1346,33 @@ async fn pty_round_trip_through_the_header_loopback() {
     );
     drop(port);
     dongle.close().await.unwrap();
+}
+/// Two measurements in a row on the phone (CORE-20): a host that pauses before it ends each one sees the same scene
+/// as a host that does not, because the scene clock moves only as the host takes readings.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scene_clock_ignores_the_hosts_pauses() {
+    use portwright_core::mock::scene::Scene;
+    async fn twice(path: &str, pause: Duration) -> (Vec<Measurement>, Option<u64>) {
+        let mock = MockDevice::start_scene(path, Scene::Phone);
+        let dongle = mock.open().await.unwrap();
+        let meter = dongle.meter();
+        let mut runs = Vec::new();
+        for _ in 0..2 {
+            let mut measuring = meter
+                .begin_measurement(Duration::from_millis(100))
+                .await
+                .unwrap();
+            measuring
+                .wait_device_time(&meter, Duration::from_millis(300))
+                .await
+                .unwrap();
+            // a slow host: a busy runtime or scheduler between its last reading and its next call
+            tokio::time::sleep(pause).await;
+            runs.push(measuring.finish(&meter).await.unwrap());
+        }
+        (runs, mock.scene_clock().await)
+    }
+    let quick = twice("core/pause_none", Duration::ZERO).await;
+    let slow = twice("core/pause_200ms", Duration::from_millis(200)).await;
+    assert_eq!(quick, slow);
 }

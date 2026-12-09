@@ -66,10 +66,15 @@ where
 pub const METER_SAMPLES_BUDGET: u32 = 16_000;
 
 async fn subscribe<U: wire_weaver_client::observe::LevelUpdate>(
+    c: &PortwrightClient,
     item: &str,
     p: PreparedObserve<U, U>,
-) -> Result<Observer<U, U>> {
-    p.subscribe().await.map_err(|e| Error::client(item, e))
+) -> Result<Observer<U, U>>
+where
+    wire_weaver_client::observe::Observer<U, U>: crate::paced::Receive,
+{
+    let observer = p.subscribe().await.map_err(|e| Error::client(item, e))?;
+    Ok(crate::paced::Paced::new(observer, c))
 }
 
 macro_rules! level {
@@ -422,8 +427,8 @@ impl Meter<'_> {
         call_plain("PowerMeter::reset_totals", self.c.meter().reset_totals()).await
     }
 
-    /// Starts a measurement (CLI-34): zeroes the totals and observes the meter, so a mock's clock runs while the
-    /// measurement is open. [Measuring::finish] reads what the span cost.
+    /// Starts a measurement (CLI-34): zeroes the totals and observes the meter. A mock's clock moves only as the
+    /// observer's readings are taken ([Measuring::wait_device_time]). [Measuring::finish] reads what the span cost.
     pub async fn begin_measurement(&self, tick: Duration) -> Result<Measuring> {
         self.reset_totals().await?;
         let observer = self
@@ -474,7 +479,7 @@ impl Meter<'_> {
 
     /// Observes `reading`, `temperature` and `totals` as `cfg` asks.
     pub async fn observe(&self, cfg: PowerMeterObserve) -> Result<Observer<PowerMeterUpdate>> {
-        subscribe("PowerMeter", self.c.meter().observe(cfg)).await
+        subscribe(self.c, "PowerMeter", self.c.meter().observe(cfg)).await
     }
 
     /// Observes every `reading` sample (one per ADC sequence, ~1.6 kHz, API-39) in batches at most `max_age` old,
@@ -484,7 +489,7 @@ impl Meter<'_> {
     pub async fn observe_samples(&self, max_age: Duration) -> Result<Observer<PowerMeterUpdate>> {
         let cfg = PowerMeterObserve::default().reading(samples(max_age));
         let p = self.c.meter().observe(cfg).budget(METER_SAMPLES_BUDGET);
-        let observer = subscribe(METER_SAMPLES_ITEM, p).await?;
+        let observer = subscribe(self.c, METER_SAMPLES_ITEM, p).await?;
         samples_granted(observer.granted().as_ref())?;
         Ok(observer)
     }
@@ -681,7 +686,7 @@ impl Plug<'_> {
     }
 
     pub async fn observe(&self, cfg: PlugObserve) -> Result<Observer<PlugUpdate>> {
-        subscribe("Plug", self.c.plug().observe(cfg)).await
+        subscribe(self.c, "Plug", self.c.plug().observe(cfg)).await
     }
 
     /// The PD source's setting (`plug.pd.source`, API-30).
@@ -702,16 +707,16 @@ impl Plug<'_> {
 
     /// The PD source's message log (`plug.pd.messages`): records from now on, [`crate::pd::log_record`] turns them
     /// into `pd_log::Record`s.
-    pub async fn pd_messages(
-        &self,
-    ) -> Result<wire_weaver_client::PositionedStream<portwright_api::PdRecordOwned>> {
-        self.c
+    pub async fn pd_messages(&self) -> Result<Stream<portwright_api::PdRecordOwned>> {
+        let stream = self
+            .c
             .plug()
             .pd()
             .messages()
             .call()
             .await
-            .map_err(|e| Error::client("PlugPd::messages", e))
+            .map_err(|e| Error::client("PlugPd::messages", e))?;
+        Ok(crate::paced::Paced::new(stream, self.c))
     }
 }
 
@@ -750,7 +755,7 @@ impl Header<'_> {
     }
 
     pub async fn observe(&self, cfg: HeaderObserve) -> Result<Observer<HeaderUpdate>> {
-        subscribe("Header", self.c.header().observe(cfg)).await
+        subscribe(self.c, "Header", self.c.header().observe(cfg)).await
     }
 }
 
@@ -806,7 +811,7 @@ impl Sbu<'_> {
     }
 
     pub async fn observe(&self, cfg: SbuObserve) -> Result<Observer<SbuUpdate>> {
-        subscribe("Sbu", self.c.sbu().observe(cfg)).await
+        subscribe(self.c, "Sbu", self.c.sbu().observe(cfg)).await
     }
 }
 
@@ -844,7 +849,7 @@ impl<'a> Inputs<'a> {
     }
 
     pub async fn observe(&self, cfg: InputsObserve) -> Result<Observer<InputsUpdate>> {
-        subscribe("Inputs", self.c.inputs().observe(cfg)).await
+        subscribe(self.c, "Inputs", self.c.inputs().observe(cfg)).await
     }
 
     /// The generated client, for the `events` stream.
@@ -869,7 +874,7 @@ impl Hub<'_> {
     }
 
     pub async fn observe(&self, cfg: HubObserve) -> Result<Observer<HubUpdate>> {
-        subscribe("Hub", self.c.hub().observe(cfg)).await
+        subscribe(self.c, "Hub", self.c.hub().observe(cfg)).await
     }
 }
 
@@ -892,7 +897,7 @@ impl Swd<'_> {
     }
 
     pub async fn observe(&self, cfg: SwdObserve) -> Result<Observer<SwdUpdate>> {
-        subscribe("Swd", self.c.swd().observe(cfg)).await
+        subscribe(self.c, "Swd", self.c.swd().observe(cfg)).await
     }
 }
 
@@ -952,6 +957,7 @@ impl<'a> Uart<'a> {
             .tx()
             .await
             .map_err(|e| Error::client("Uart::tx", e))?;
+        let rx = crate::paced::Paced::new(rx, self.c);
         Ok((set, UartPort { rx, tx }))
     }
 
@@ -977,11 +983,13 @@ impl<'a> Uart<'a> {
         &self,
         config: ww_uart::MonitorConfig,
     ) -> Result<(ww_uart::MonitorConfig, MonitorStream)> {
-        self.raw()
+        let (set, stream) = self
+            .raw()
             .monitor(config)
             .call()
             .await
-            .map_err(|e| Error::client("Uart::monitor", e))
+            .map_err(|e| Error::client("Uart::monitor", e))?;
+        Ok((set, crate::paced::Paced::new(stream, self.c)))
     }
 
     /// The generated client of this UART: configure, tx sink, rx and monitor streams, break.
@@ -992,12 +1000,12 @@ impl<'a> Uart<'a> {
 
 /// An open UART: its receive stream and its send sink.
 pub struct UartPort {
-    pub rx: wire_weaver_client::PositionedStream<ww_uart::RxChunkOwned>,
+    pub rx: Stream<ww_uart::RxChunkOwned>,
     pub tx: wire_weaver_client::Sink<wire_weaver::shrink_wrap::tail_bytes::TailBytesOwned>,
 }
 
 /// The monitor's stream: chunks tagged by the line they came on.
-pub type MonitorStream = wire_weaver_client::PositionedStream<ww_uart::MonitorChunkOwned>;
+pub type MonitorStream = Stream<ww_uart::MonitorChunkOwned>;
 
 /// `i2c[side]`: `ww_i2c::I2c`.
 #[derive(Copy, Clone)]
