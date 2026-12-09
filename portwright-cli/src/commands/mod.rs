@@ -7,6 +7,7 @@ pub mod external;
 pub mod fw;
 pub mod gpio;
 pub mod header;
+pub mod hub;
 pub mod info;
 pub mod led;
 pub mod pd;
@@ -31,6 +32,7 @@ pub fn dispatch(ctx: &Context, command: Command) -> anyhow::Result<ExitCode> {
         Command::Pd(cmd) => pd::run(ctx, cmd),
         Command::Power(cmd) => power::run(ctx, cmd),
         Command::Header(cmd) => header::run(ctx, cmd),
+        Command::Hub(cmd) => hub::run(ctx, cmd),
         Command::Gpio(cmd) => gpio::run(ctx, cmd),
         Command::Adc(cmd) => adc::run(ctx, cmd),
         Command::Swd(cmd) => swd::run(ctx, cmd),

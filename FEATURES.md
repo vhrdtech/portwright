@@ -713,9 +713,17 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   and SBU2 drive and read back, `cnt read` and `probe-rs info` refused while the bank holds SBU2, SWD works again
   after `gpio mode sbu2 off`.
 - 📋 **API-16 I2C buses**: plug SBU (I2C1) and header (I2C3) as `ww_i2c::I2c`. With FW-10. ^v1.0
-- 📋 **API-17 Hub and SWD state**: observable hub state and recoveries, `hub.recover`, observable SWD session (🧪 served
-  since FW-70: `swd.session` with the clock and the orientation in use); FW-18's
-  spurious recoveries after a cold boot fixed. ^revB
+- 🧪 **API-17 Hub and SWD state**: observable hub state and recoveries, `hub.recover`, observable SWD session
+  (`swd.session` with the clock and the orientation in use since FW-70); FW-18's spurious recoveries after a cold boot
+  fixed. ^revB Done: `hub.state` (phase Reset / Configuring / Attached / Lost, recoveries since boot, last cause) is
+  stepped by `fw/portwright/src/hub.rs` through `portwright_board::hub::HubLife` (unit-tested) and observable;
+  `hub.recover` answers first, the watchdog resets the hub 100 ms later without a read-back; a 3 s grace after boot
+  before the first I2C probe (`BOOT_GRACE`); `Hub` in core and the mock (CORE-17). No API change, `portwright_api`
+  stays 0.8.1. Check on B153A: `pw hub status` reads `attached`, 0 recoveries; `cnt read` `hub_*` stays 0 over 5 cold
+  boots; a J-Link forced hub reset (RTC_CR, as FW-18) shows `lost`, then `attached` with recoveries +1 and cause
+  `i2c-probe` or `device-dropped`; `pw hub recover` answers, the dongle is back on USB within ~3 s, recoveries +1,
+  cause `requested`; `pw swd` session: `ww` reads `swd.session` `Connected` with the clock and orientation while a
+  probe-rs session runs, `Idle` after.
 - 🧪 **API-18 Bring-up API**: MCU pins by port and number (refused list, no memory write), boot-time pin snapshot,
   Feature `debug-api`, off in the default build since FW-53.
   hub SMBus registers, UCPD1/2 state and role, raw LEDs, peripheral register reads. ^revB
@@ -1109,7 +1117,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (`portwright-cli/src/commands/adc.rs`, `portwright_core::adc`), the mock serves every channel in every scene
   (`mock/server.rs`), book transcript `docs/generated/basic/gpio_adc/adc.txt`. On B153A check: `vbus_in` and
   `current` match a bench meter, `vdda` is about 3.3 V, `temperature` is near room temperature, `io7`/`io9`/`io10`
-  follow a wire to 3.3 V (the first read takes a few ms longer), `sbu1` exits 4 busy. Still to do: `input`, `hub`.
+  follow a wire to 3.3 V (the first read takes a few ms longer), `sbu1` exits 4 busy. `pw hub status` / `recover` (`portwright-cli/src/commands/hub.rs`, insta snapshots against the mock, book transcript `docs/generated/basic/hub/status.txt`, check list under API-17). Still to do: `input`.
 - 🧪 **CLI-23 `debug`**: pins by net name or port pin, boot-state diff, hub registers, UCPD, register reads (API-18).
   ^revB Done: `pw debug pin get|set|af PIN`, `pins [--boot] [--diff]`, `hub read|write`, `ucpd [1|2] [--role]`,
   `reg ADDR [N]` (`portwright-cli/src/commands/debug.rs`, net-name completion), decode and reset diff in

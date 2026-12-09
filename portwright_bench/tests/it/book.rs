@@ -168,3 +168,12 @@ fn book_output_usb_data() {
         ],
     );
 }
+
+#[test]
+fn book_output_hub() {
+    check_transcript(
+        "basic/hub/status.txt",
+        Scene::Phone,
+        &["pw hub status", "pw hub recover", "pw hub status"],
+    );
+}
