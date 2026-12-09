@@ -83,6 +83,55 @@ fn booting_board_console() {
     insta::assert_snapshot!(transcript);
 }
 
+/// Every io stream prints one JSON object per line under `--format jsonl` and refuses `--format json` where it
+/// cannot make one value (CLI-20): the records are what a script reads.
+#[test]
+fn io_streams_print_jsonl() {
+    let bench = Bench::new(Scene::BootingBoard);
+    assert_eq!(bench.run("pw power on").code, ExitCode::Success);
+    let streams = [
+        "pw power watch --interval 100ms --count 3 --format jsonl",
+        "echo version | pw uart open --until '> ' --format jsonl",
+        "pw sbu status --format jsonl",
+    ];
+    for line in streams {
+        let run = bench.run(line);
+        assert_eq!(run.code, ExitCode::Success, "{line}: {run:?}");
+        assert!(!run.stdout.is_empty(), "{line}: {run:?}");
+        for record in run.stdout.lines() {
+            let json: serde_json::Value = serde_json::from_str(record)
+                .unwrap_or_else(|e| panic!("{line}: `{record}` is not JSON: {e}"));
+            assert!(json.is_object(), "{line}: {record}");
+        }
+    }
+    let version = bench.run("echo version | pw uart open --until '> ' --format jsonl");
+    insta::assert_snapshot!(version.stdout);
+    let json = bench.run("echo version | pw uart open --until '> ' --format json");
+    assert_eq!(json.code, ExitCode::Failure, "{json:?}");
+    assert!(json.stdout.is_empty(), "{json:?}");
+}
+
+/// `uart pty` opens a pty, names it on stdout and ends at `--for`; the path differs on every run, so only its shape
+/// is checked here (the round trip is `portwright-core`'s `pty_round_trip_through_the_header_loopback`).
+#[cfg(unix)]
+#[test]
+fn uart_pty_names_its_path() {
+    let bench = Bench::new(Scene::BootingBoard);
+    let run = bench.run("pw uart pty --port header --for 50ms");
+    assert_eq!(run.code, ExitCode::Success, "{run:?}");
+    assert!(run.stdout.trim().starts_with("/dev/"), "{run:?}");
+    let jsonl = bench.run("pw uart pty --port header --for 50ms --format jsonl");
+    assert_eq!(jsonl.code, ExitCode::Success, "{jsonl:?}");
+    let json: serde_json::Value = serde_json::from_str(jsonl.stdout.trim()).unwrap();
+    assert_eq!(json["port"], "header");
+    // the dongle says which rate its divider settled on
+    assert!(json["line"].as_str().unwrap().ends_with(" 8N1"), "{json}");
+    assert!(
+        json["path"].as_str().unwrap().starts_with("/dev/"),
+        "{json}"
+    );
+}
+
 #[test]
 fn i2c_sensor_draws_little() {
     let transcript = stable_transcript(

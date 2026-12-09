@@ -1,0 +1,5 @@
+---
+source: portwright-cli/src/commands/uart.rs
+expression: "crate::output::render(crate::cli::Format::Text, &ready)"
+---
+/dev/pts/5

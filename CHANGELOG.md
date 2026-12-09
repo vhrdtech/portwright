@@ -6,6 +6,17 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Added
+
+- CLI: `pw uart pty [--link PATH]` bridges a UART to a pseudo-terminal for picocom or pyserial; Unix only (CLI-63).
+- Core: `console::pty` and `console::TextLines`; mock round trip test through the header loopback (CLI-63, CLI-20).
+- CLI: `pw uart open --format jsonl` prints one `{"dir","text"}` record per received line (CLI-20).
+- Book page The serial console: SBU, `uart open`, jsonl, `uart pty`, `sbu release`, transcripts from bench tests (CLI-20).
+
+### Changed
+
+- CLI: `pw uart open --format json` is refused with exit code 1 (a console has no end); `text` and `jsonl` work (CLI-20).
+
 ## [0.28.0] - 2026-12-09
 
 ### Added

@@ -1128,7 +1128,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   API-14): `sbu status / release / orientation`; `uart open [--port plug|header] [--baud] [--framing] [--until]
   [--linger] [--eol] [--allow-back-feed]` is a terminal that also works in pipes (`echo help | pw uart open`), the plug
   line from `settings.uart_plug` with the back-feed guard; `uart monitor` prints both SBU lines tagged A / B (jsonl
-  with the dongle's time); `uart break [--for 250ms]`; `uart configure BAUD [8N1]`. `uart pty` is CLI-63. Mock-tested
+  with the dongle's time); `uart break [--for 250ms]`; `uart configure BAUD [8N1]`. `uart pty` is CLI-63. `uart open --format jsonl` prints one record per received line, `--format json` is refused (bench `io_streams_print_jsonl`); the book page is `docs/basic/serial_console.md`. Mock-tested
   (`portwright_bench` `booting_board_console`, `sbu::tests`, `uart::tests`). ^revB On B153A check with a board on
   the plug: `echo version | pw uart open --until '> '` in both cable orientations; Ctrl-C ends an interactive
   session and the terminal stays usable; a 1 MB pipe at 1 Mbaud through a SBU1-SBU2 jumper comes back whole;
@@ -1301,8 +1301,13 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **CLI-58 `pw power watch --count N`**: stops after N readings (or samples with `--samples`). Each line is
   stamped with the device's time since the first reading (FW-75), the host clock only for a firmware that sends
   none. Bench tests on the mock; not yet run on a board.
-- 📋 **CLI-63 `pw uart pty`**: the plug or header UART as a local pseudo-terminal for tools that want a tty
-  (picocom, pyserial), from CLI-20's console bridge (`portwright_core::console`).
+- 🧪 **CLI-63 `pw uart pty`** (`portwright-cli/src/commands/uart.rs`, `portwright-core/src/console/pty.rs`): the plug
+  or header UART as a raw pseudo-terminal for tools that want a tty (picocom, pyserial); prints the path (or the
+  `--link` symlink), runs until Ctrl-C or `--for`, counts bytes dropped while nothing reads the pty. Unix only.
+  Mock-tested (`pty_round_trip_through_the_header_loopback`, bench `uart_pty_names_its_path`). ^revB On B153A check:
+  `pw uart pty --link /tmp/dut` and `picocom /tmp/dut` against a board's shell on the plug, both orientations; a
+  1 MB file written to the pty through a SBU1-SBU2 jumper comes back whole; closing and reopening picocom keeps
+  the pty.
 - 🧪 **CLI-60 `fw update` from the latest release** (`portwright-core/src/release.rs`,
   `portwright-cli/src/commands/fw.rs`): `fw update` without ELF asks GitHub for the latest release of
   `vhrdtech/portwright`, downloads `portwright-fw-X.Y.Z.elf` and its `.sha256` (PKG-14), and writes nothing unless
