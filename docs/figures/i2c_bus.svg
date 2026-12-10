@@ -1,0 +1,38 @@
+<svg class="vz-svg" viewBox="0 0 680 250" width="680" height="250" role="img" aria-label="The plug I2C bus. Portwright's I2C controller drives SCL on SBU1 and SDA on SBU2. Two switchable pull-ups connect the lines to VIO. On the device under test, a sensor at address 0x48 and an EEPROM at address 0x50 share both lines." xmlns="http://www.w3.org/2000/svg">
+  <title>The plug I2C bus</title>
+  <desc>Left: Portwright, with its I2C controller and two pull-up resistors from VIO to the lines, which pw sbu pullups switches on and off. Two lines run through the cable: SCL on SBU1 and SDA on SBU2, in the normal orientation. Right: the device under test, where a sensor at address 0x48 and an EEPROM at address 0x50 both connect to SCL and SDA.</desc>
+  <rect x="20.5" y="30" width="200" height="200" rx="4" class="faint"/>
+  <rect x="40.5" y="92" width="80" height="76" rx="4" class="hollow"/>
+  <text x="80.5" y="126" text-anchor="middle" class="small">I2C</text>
+  <text x="80.5" y="144" text-anchor="middle" class="small">controller</text>
+  <text x="120.5" y="222" text-anchor="middle" class="soft small">Portwright</text>
+  <!-- pull-ups to VIO -->
+  <text x="175.5" y="46" text-anchor="middle" class="soft small">pull-ups</text>
+  <text x="146.5" y="60" text-anchor="end" class="small">VIO</text>
+  <path d="M150 56.5 H200" class="line"/>
+  <path d="M160.5 56 V66 M160.5 92 V110" class="line"/>
+  <rect x="155.5" y="66" width="10" height="26" class="hollow"/>
+  <path d="M190.5 56 V66 M190.5 92 V150" class="line"/>
+  <rect x="185.5" y="66" width="10" height="26" class="hollow"/>
+  <!-- the bus -->
+  <path d="M120.5 110.5 H640" class="line"/>
+  <path d="M120.5 150.5 H640" class="line"/>
+  <circle cx="160.5" cy="110.5" r="3" class="ink"/>
+  <circle cx="190.5" cy="150.5" r="3" class="ink"/>
+  <text x="300.5" y="104" text-anchor="middle" class="small">SCL on SBU1</text>
+  <text x="300.5" y="144" text-anchor="middle" class="small">SDA on SBU2</text>
+  <!-- the device under test -->
+  <rect x="380.5" y="30" width="280" height="200" rx="4" class="tint-green"/>
+  <text x="520.5" y="222" text-anchor="middle" class="soft small">device under test</text>
+  <path d="M445.5 110 V172 M485.5 150 V172 M565.5 110 V172 M605.5 150 V172" class="line"/>
+  <circle cx="445.5" cy="110.5" r="3" class="ink"/>
+  <circle cx="485.5" cy="150.5" r="3" class="ink"/>
+  <circle cx="565.5" cy="110.5" r="3" class="ink"/>
+  <circle cx="605.5" cy="150.5" r="3" class="ink"/>
+  <rect x="420.5" y="172" width="90" height="34" rx="4" class="hollow"/>
+  <text x="465.5" y="186" text-anchor="middle" class="small">sensor</text>
+  <text x="465.5" y="201" text-anchor="middle" class="small mono">0x48</text>
+  <rect x="540.5" y="172" width="90" height="34" rx="4" class="hollow"/>
+  <text x="585.5" y="186" text-anchor="middle" class="small">EEPROM</text>
+  <text x="585.5" y="201" text-anchor="middle" class="small mono">0x50</text>
+</svg>

@@ -1,0 +1,43 @@
+<svg class="vz-svg" viewBox="0 0 680 280" width="680" height="280" role="img" aria-label="One byte on a UART line and a break. The line idles high. The byte 0x41 in 8N1 is a low start bit, eight data bits with the lowest bit first, and a high stop bit. A break holds the line low for longer than a whole byte." xmlns="http://www.w3.org/2000/svg">
+  <title>One UART byte, and a break</title>
+  <desc>Top: the byte 0x41, the letter A, sent in 8N1. The line idles high. A low start bit begins the byte, then come the eight data bits, lowest bit first: 1, 0, 0, 0, 0, 0, 1, 0. A high stop bit ends it, and the line idles high again. Each bit lasts one bit time, the inverse of the baud rate. Bottom: a break, where the transmitter holds the line low for longer than a whole byte.</desc>
+  <text x="20.5" y="22" class="strong small">One byte, 0x41, in 8N1</text>
+  <path d="M80.5 48 V112" class="thin dash"/>
+  <path d="M132.5 48 V112" class="thin dash"/>
+  <path d="M184.5 48 V112" class="thin dash"/>
+  <path d="M236.5 48 V112" class="thin dash"/>
+  <path d="M288.5 48 V112" class="thin dash"/>
+  <path d="M340.5 48 V112" class="thin dash"/>
+  <path d="M392.5 48 V112" class="thin dash"/>
+  <path d="M444.5 48 V112" class="thin dash"/>
+  <path d="M496.5 48 V112" class="thin dash"/>
+  <path d="M548.5 48 V112" class="thin dash"/>
+  <path d="M600.5 48 V112" class="thin dash"/>
+  <path d="M30 64 H80.5 V100 H132.5 V64 H184.5 V100 H444.5 V64 H496.5 V100 H548.5 V64 H650" class="line"/>
+  <text x="106.5" y="44" text-anchor="middle" class="soft small mono">0</text>
+  <text x="106.5" y="130" text-anchor="middle" class="small">start</text>
+  <text x="158.5" y="44" text-anchor="middle" class="soft small mono">1</text>
+  <text x="158.5" y="130" text-anchor="middle" class="small">0</text>
+  <text x="210.5" y="44" text-anchor="middle" class="soft small mono">0</text>
+  <text x="210.5" y="130" text-anchor="middle" class="small">1</text>
+  <text x="262.5" y="44" text-anchor="middle" class="soft small mono">0</text>
+  <text x="262.5" y="130" text-anchor="middle" class="small">2</text>
+  <text x="314.5" y="44" text-anchor="middle" class="soft small mono">0</text>
+  <text x="314.5" y="130" text-anchor="middle" class="small">3</text>
+  <text x="366.5" y="44" text-anchor="middle" class="soft small mono">0</text>
+  <text x="366.5" y="130" text-anchor="middle" class="small">4</text>
+  <text x="418.5" y="44" text-anchor="middle" class="soft small mono">0</text>
+  <text x="418.5" y="130" text-anchor="middle" class="small">5</text>
+  <text x="470.5" y="44" text-anchor="middle" class="soft small mono">1</text>
+  <text x="470.5" y="130" text-anchor="middle" class="small">6</text>
+  <text x="522.5" y="44" text-anchor="middle" class="soft small mono">0</text>
+  <text x="522.5" y="130" text-anchor="middle" class="small">7</text>
+  <text x="574.5" y="44" text-anchor="middle" class="soft small mono">1</text>
+  <text x="574.5" y="130" text-anchor="middle" class="small">stop</text>
+  <text x="55.5" y="130" text-anchor="middle" class="soft small">idle</text>
+  <text x="625.5" y="130" text-anchor="middle" class="soft small">idle</text>
+  <text x="340.5" y="152" text-anchor="middle" class="soft small">Each bit lasts one bit time: 8.7 µs at 115200 Bd</text>
+  <text x="20.5" y="196" class="strong small">A break</text>
+  <path d="M30 214 H80.5 V250 H600.5 V214 H650" class="accent-line"/>
+  <text x="340.5" y="240" text-anchor="middle" class="small">TX held low for longer than a whole byte</text>
+</svg>

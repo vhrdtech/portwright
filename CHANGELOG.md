@@ -9,6 +9,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Added
 
 - `pw sbu pullups status|on|off` switches the SBU pull-ups for I2C targets without their own (CLI-72).
+- Book pages on the serial console, I2C, and GPIO and ADC, rewritten for rev B with four figures (PKG-1).
 
 ## [0.31.0] - 2026-12-09
 

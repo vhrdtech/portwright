@@ -1,3 +1,9 @@
+$ pw uart break
+break: 250 ms
+$ pw sbu status
+function: uart (wireweaver)
+level: 3.3 V
+pullups: off
 $ pw sbu release
 function: off
 level: 3.3 V

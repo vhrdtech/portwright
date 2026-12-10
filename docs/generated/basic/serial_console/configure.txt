@@ -1,0 +1,6 @@
+$ pw uart configure 115200 --port plug
+115108 8N1  (-0.08 % from 115200)
+$ pw uart configure 6000000 --port plug
+5818182 8N1  (-3.03 % from 6000000)
+$ pw uart configure 115200 --port plug
+115108 8N1  (-0.08 % from 115200)

@@ -1,0 +1,8 @@
+$ pw gpio mode sbu1 input --pull up
+sbu1  input      pull up                 reads high
+$ pw gpio read sbu1
+sbu1 high
+$ pw gpio write sbu2 high
+sbu2  output     pull none  drives high  reads high
+$ pw gpio toggle sbu2
+sbu2  output     pull none  drives low   reads low

@@ -1,0 +1,6 @@
+$ pw sbu pullups on
+pullups: on
+$ pw i2c scan
+0x48
+$ pw sbu pullups off
+pullups: off

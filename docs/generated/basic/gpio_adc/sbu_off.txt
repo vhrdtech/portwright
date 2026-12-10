@@ -1,0 +1,4 @@
+$ pw gpio mode sbu1 off
+sbu1  off        pull none               reads low
+$ pw gpio mode sbu2 off
+sbu2  off        pull none               reads low
