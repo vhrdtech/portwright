@@ -6,6 +6,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Added
+
+- `pw sbu pullups status|on|off` switches the SBU pull-ups for I2C targets without their own (CLI-72).
+
 ## [0.31.0] - 2026-12-09
 
 ### Added

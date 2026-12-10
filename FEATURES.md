@@ -1406,6 +1406,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   to this line; its descriptors follow (`mock_on_an_older_line_is_updated_to_this_line`, bench
   `fw_update_brings_an_older_line_to_this_line`). Tested on B153A rev A (9 Dec 2026, 6bf9f25): this line to 0.29.0
   (wire w2.2) and back, both exit 0 with the old and the new version.
+- 🧪 **CLI-72 `pw sbu pullups status / on / off`** (`portwright-cli/src/commands/sbu.rs`): the switched pull-ups to the
+  SBU level over `sbu.pullups` (API-14), for an I2C target without its own; reads them back after a switch (exit 1 when
+  they did not change); an SWD session refuses them (exit 4); `sbu release` switches them off. Mock-tested
+  (`pullups_refused_during_swd`, bench `sbu_pullups_switch_and_release`), shown on the I2C page. ^revB On B153A
+  check: `pw sbu pullups on` with nothing on the plug, both SBU lines at V_SBU on a meter; off, both float.
 - ✅ **CLI-67 Hint for an item a lean build leaves out**: an `adc` or `debug` item answering `Unimplemented`
   (FW-78) names the cargo feature to build with and no longer ends with "update the firmware once a release has it",
   which no release would change (`portwright-cli/src/exit.rs`, test `lean_build_items_name_their_feature`).

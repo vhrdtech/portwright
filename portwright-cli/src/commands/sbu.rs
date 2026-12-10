@@ -1,6 +1,6 @@
 //! `portwright sbu` - who owns the plug SBU lines (CLI-20, API-14): SWD, the plug UART, its monitor, GPIO, I2C or
 //! the Plus hub port; the V_SBU level and the pull-ups; the cable orientation; and the release of all of them to
-//! Hi-Z.
+//! Hi-Z. `sbu pullups` is CLI-72.
 
 use std::io::{self, Write};
 
@@ -31,11 +31,30 @@ pub enum Sbu {
         orientation: Option<super::swd::Orientation>,
     },
 
+    /// Show or switch the SBU pull-ups to the SBU level, for an I2C bus without pull-ups of its own
+    ///
+    /// Examples: `pw sbu pullups on`, `pw sbu pullups status --format json`.
+    #[command(subcommand)]
+    Pullups(Pullups),
+
     /// Release everything on SBU to Hi-Z: ends an SWD session, the plug UART and its monitor
     ///
     /// For a test harness to call right before cutting the DUT's power, so nothing on the plug SBU lines can
     /// back-power it. Exit code 1 when SBU is still owned afterwards.
     Release,
+}
+
+/// `pw sbu pullups` (CLI-72).
+#[derive(Debug, Subcommand)]
+pub enum Pullups {
+    /// Whether the pull-ups are on
+    Status,
+    /// Switch the pull-ups on; an SWD session refuses it (exit 4)
+    ///
+    /// For an I2C target without pull-ups of its own. `pw sbu release` switches them off again.
+    On,
+    /// Switch the pull-ups off
+    Off,
 }
 
 pub fn run(ctx: &Context, command: Sbu) -> anyhow::Result<ExitCode> {
@@ -46,6 +65,13 @@ pub fn run(ctx: &Context, command: Sbu) -> anyhow::Result<ExitCode> {
             Output::stdout(ctx).emit(&Status(status))?;
             Ok(ExitCode::Success)
         }
+        Sbu::Pullups(Pullups::Status) => {
+            let on = super::with_dongle(ctx, async |dongle| dongle.sbu().pullups().await)?;
+            Output::stdout(ctx).emit(&PullupsState(on))?;
+            Ok(ExitCode::Success)
+        }
+        Sbu::Pullups(Pullups::On) => pullups_set(ctx, true),
+        Sbu::Pullups(Pullups::Off) => pullups_set(ctx, false),
         Sbu::Release => {
             let status = super::with_dongle(ctx, async |dongle| {
                 dongle.sbu().release().await?;
@@ -58,6 +84,38 @@ pub fn run(ctx: &Context, command: Sbu) -> anyhow::Result<ExitCode> {
                 ExitCode::Failure
             })
         }
+    }
+}
+
+/// Switches the pull-ups and reads them back: exit 1 when they did not change.
+fn pullups_set(ctx: &Context, on: bool) -> anyhow::Result<ExitCode> {
+    let got = super::with_dongle(ctx, async |dongle| {
+        dongle.sbu().set_pullups(on).await?;
+        dongle.sbu().pullups().await
+    })?;
+    Output::stdout(ctx).emit(&PullupsState(got))?;
+    Ok(if got == on {
+        ExitCode::Success
+    } else {
+        ExitCode::Failure
+    })
+}
+
+/// `sbu pullups`: on or off.
+struct PullupsState(bool);
+
+impl Render for PullupsState {
+    fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+        writeln!(
+            out,
+            "{}: {}",
+            th.key("pullups"),
+            th.value(if self.0 { "on" } else { "off" })
+        )
+    }
+
+    fn json(&self) -> serde_json::Value {
+        serde_json::json!({ "pullups": self.0 })
     }
 }
 
@@ -147,6 +205,18 @@ mod tests {
         dongle.sbu().release().await.unwrap();
         let released = Status(dongle.sbu().status().await.unwrap());
         insta::assert_snapshot!(crate::output::render(crate::cli::Format::Text, &released));
+        dongle.close().await.unwrap();
+    }
+
+    /// An SWD session keeps the pull-ups off: switching them answers `InUse`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn pullups_refused_during_swd() {
+        let mock = MockDevice::start("cli/sbu-pullups");
+        mock.with(|s| s.sbu_function = SbuFunction::Swd).await;
+        let dongle = mock.open().await.unwrap();
+        let refused = dongle.sbu().set_pullups(true).await.unwrap_err();
+        assert!(refused.to_string().contains("In use"), "{refused}");
+        assert!(!dongle.sbu().pullups().await.unwrap());
         dongle.close().await.unwrap();
     }
 }
