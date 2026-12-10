@@ -1558,16 +1558,22 @@ async fn trace_puts_console_and_meter_on_one_clock() {
     );
     assert!(texts.contains(&"wake #2"), "{texts:?}");
     assert!(summary.readings > 1_000, "{summary:?}");
+    let covered = t.end_s().unwrap() - t.start_s().unwrap();
+    assert_eq!(
+        summary.span_s, covered,
+        "the summary covers what was recorded"
+    );
+    assert!(summary.span_s < 2.5, "{summary:?}");
     let spans = trace::spans::spans(&t);
     let tx = spans
         .iter()
-        .find(|s| s.text == "radio: tx 16 bytes")
+        .find(|s| s.text.as_deref() == Some("radio: tx 16 bytes"))
         .expect("a tx line");
     let tx_a = tx.current.peak_a.expect("readings during tx");
     assert!((0.028..0.034).contains(&tx_a), "tx peak {tx_a}");
     let sleep = spans
         .iter()
-        .find(|s| s.text == "sleep")
+        .find(|s| s.text.as_deref() == Some("sleep"))
         .expect("a sleep line");
     let sleep_a = sleep.current.mean_a.expect("readings during sleep");
     assert!(sleep_a < 0.001, "sleep mean {sleep_a}");

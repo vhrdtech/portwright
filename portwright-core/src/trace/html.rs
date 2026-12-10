@@ -58,6 +58,7 @@ table { border-collapse: collapse; margin-top: 16px; font-variant-numeric: tabul
 th, td { padding: 2px 10px; text-align: right; white-space: nowrap; }
 th { color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--grid); }
 td.text { text-align: left; font-family: ui-monospace, monospace; white-space: pre; }
+.lead { color: var(--muted); font-style: italic; font-family: inherit; }
 tr:target { background: var(--row); outline: 1px solid var(--mark); }
 tbody tr:hover { background: var(--row); }
 ";
@@ -70,7 +71,10 @@ fn facts(trace: &Trace, spans: &[Span], total: Current) -> String {
     };
     let mut parts = vec![
         format!("{} of device time", format_value(span_s, "s")),
-        format!("{} console lines", spans.len()),
+        format!(
+            "{} console lines",
+            spans.iter().filter(|s| s.text.is_some()).count()
+        ),
         format!("{} readings ({})", trace.readings.len(), escape(&h.meter)),
         format!("charge {}", format_value(total.charge_c, "C")),
     ];
@@ -148,12 +152,14 @@ fn plot(trace: &Trace, spans: &[Span], start: f64) -> String {
         k += 1.0;
     }
     for (i, span) in spans.iter().enumerate() {
+        let Some(text) = &span.text else { continue };
         let mx = xs.x(span.t_s);
-        svg.push_str(&format!("<a href=\"#l{i}\"><line class=\"mark\" x1=\"{mx:.1}\" x2=\"{mx:.1}\" y1=\"{TOP}\" y2=\"{yb}\">\
-             <title>{t:.3} s  {text}</title></line></a>\n",
+        svg.push_str(&format!(
+            "<a href=\"#l{i}\"><line class=\"mark\" x1=\"{mx:.1}\" x2=\"{mx:.1}\" y1=\"{TOP}\" \
+             y2=\"{yb}\"><title>{t:.3} s  {text}</title></line></a>\n",
             yb = TOP + PLOT_H,
             t = span.t_s - start,
-            text = escape(&span.text),
+            text = escape(text),
         ));
     }
     svg.push_str("<path class=\"current\" d=\"");
@@ -212,14 +218,24 @@ fn table(spans: &[Span], start: f64) -> String {
          <th class=\"text\">console line</th></tr></thead>\n<tbody>\n",
     );
     for (i, s) in spans.iter().enumerate() {
-        t.push_str(&format!("<tr id=\"l{i}\"><td>{t:.3} s</td><td>{span}</td><td>{mean}</td><td>{peak}</td><td>{charge}</td>\
-             <td class=\"text\">{text}</td></tr>\n",
+        t.push_str(&format!(
+            "<tr id=\"l{i}\"><td>{t:.3} s</td><td>{span}</td><td>{mean}</td><td>{peak}</td>\
+             <td>{charge}</td>{text}</tr>\n",
             t = s.t_s - start,
             span = format_value(s.duration_s(), "s"),
-            mean = s.current.mean_a.map_or_else(|| "-".to_owned(), |a| format_value(a, "A")),
-            peak = s.current.peak_a.map_or_else(|| "-".to_owned(), |a| format_value(a, "A")),
+            mean = s
+                .current
+                .mean_a
+                .map_or_else(|| "-".to_owned(), |a| format_value(a, "A")),
+            peak = s
+                .current
+                .peak_a
+                .map_or_else(|| "-".to_owned(), |a| format_value(a, "A")),
             charge = format_value(s.current.charge_c, "C"),
-            text = escape(&s.text),
+            text = match &s.text {
+                Some(text) => format!("<td class=\"text\">{}</td>", escape(text)),
+                None => "<td class=\"text lead\">before the first line</td>".to_owned(),
+            },
         ));
     }
     t.push_str("</tbody>\n</table>\n");

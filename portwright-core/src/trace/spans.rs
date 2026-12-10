@@ -10,7 +10,8 @@ pub struct Span {
     pub t_s: f64,
     /// Device time of the next line, or the end of the trace, s.
     pub end_s: f64,
-    pub text: String,
+    /// The line; `None` for the time from the trace's start to its first line.
+    pub text: Option<String>,
     /// The current over the span.
     pub current: Current,
 }
@@ -33,25 +34,29 @@ impl Span {
     }
 }
 
-/// The trace's spans, one per console line, by time.
+/// The trace's spans by time: one per console line, after one for the time before the first line when the trace
+/// starts before it (the meter reads from the start, so a boot's inrush comes before the boot's first line).
 pub fn spans(trace: &Trace) -> Vec<Span> {
-    let Some(trace_end) = trace.end_s() else {
+    let (Some(trace_start), Some(trace_end)) = (trace.start_s(), trace.end_s()) else {
         return Vec::new();
     };
-    trace
-        .lines
-        .iter()
-        .enumerate()
-        .map(|(i, line)| {
-            let end_s = trace.lines.get(i + 1).map_or(trace_end, |next| next.t_s);
-            Span {
-                t_s: line.t_s,
-                end_s,
-                text: line.text.clone(),
-                current: current_between(&trace.readings, line.t_s, end_s),
-            }
-        })
-        .collect()
+    let first_line = trace.lines.first().map_or(trace_end, |l| l.t_s);
+    let lead = (first_line > trace_start).then(|| Span {
+        t_s: trace_start,
+        end_s: first_line,
+        text: None,
+        current: current_between(&trace.readings, trace_start, first_line),
+    });
+    let lines = trace.lines.iter().enumerate().map(|(i, line)| {
+        let end_s = trace.lines.get(i + 1).map_or(trace_end, |next| next.t_s);
+        Span {
+            t_s: line.t_s,
+            end_s,
+            text: Some(line.text.clone()),
+            current: current_between(&trace.readings, line.t_s, end_s),
+        }
+    });
+    lead.into_iter().chain(lines).collect()
 }
 
 /// The current over the whole trace.
@@ -87,17 +92,6 @@ pub fn current_between(readings: &[Reading], from_s: f64, to_s: f64) -> Current 
         current.mean_a = Some(current.charge_c / covered_s);
     }
     current
-}
-
-/// The highest reading in each of `bins` equal parts of `from_s..to_s`; `None` for a part no reading covers.
-pub fn peaks(readings: &[Reading], from_s: f64, to_s: f64, bins: usize) -> Vec<Option<f64>> {
-    let width = (to_s - from_s) / bins as f64;
-    (0..bins)
-        .map(|b| {
-            let a = from_s + width * b as f64;
-            current_between(readings, a, a + width).peak_a
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -140,8 +134,12 @@ mod tests {
     #[test]
     fn spans_take_the_readings_that_hold_in_them() {
         let spans = spans(&trace());
-        assert_eq!(spans.len(), 3);
-        assert_eq!(spans[0].text, "wake");
+        assert_eq!(spans.len(), 4);
+        // the trace starts at its first reading, before the first line
+        assert_eq!(spans[0].text, None);
+        assert!(close(spans[0].current.charge_c, 0.001 * 0.1));
+        let spans = &spans[1..];
+        assert_eq!(spans[0].text.as_deref(), Some("wake"));
         assert!(close(spans[0].current.charge_c, 0.010 * 0.1));
         assert!(close(spans[1].current.charge_c, 0.030 * 0.1));
         assert_eq!(spans[1].current.peak_a, Some(0.030));
@@ -161,9 +159,5 @@ mod tests {
         assert_eq!(c.peak_a, Some(0.002));
         let none = current_between(&readings[..0], 0.0, 1.0);
         assert_eq!(none, Current::default());
-        assert_eq!(
-            peaks(&readings, 0.0, 2.0, 2),
-            vec![Some(0.002), Some(0.004)]
-        );
     }
 }
