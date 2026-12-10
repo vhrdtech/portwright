@@ -31,6 +31,8 @@ Commands:
                this dongle
   uart         Serial ports: a terminal on the plug (SBU) or header UART, the
                SBU monitor, break, line settings
+  trace        The console and the meter on one time axis: record a trace, see
+               the current of each console line
   debug        Bring-up and production test: MCU pins by net name, boot pins,
                hub SMBus, UCPD, peripheral registers
   settings     Device settings kept in flash: plug VBUS at boot, button action,
@@ -106,6 +108,7 @@ Options:
 - [`swd`](cli/swd.md): SWD-host pins on the plug SBU lines: cable orientation and the Hi-Z release
 - [`led`](cli/led.md): The power and status LEDs: mode, brightness, and a blink to find this dongle
 - [`uart`](cli/uart.md): Serial ports: a terminal on the plug (SBU) or header UART, the SBU monitor, break, line settings
+- [`trace`](cli/trace.md): The console and the meter on one time axis: record a trace, see the current of each console line
 - [`settings`](cli/settings.md): Device settings kept in flash: plug VBUS at boot, button action, meter window/deadband, plug UART defaults
 - [`debug`](cli/debug.md): Bring-up and production test: MCU pins by net name, boot pins, hub SMBus, UCPD, peripheral registers
 - [`fw`](cli/fw.md): Firmware version, and update over USB without a debug probe

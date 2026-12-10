@@ -71,8 +71,8 @@ Call `pw.power.off()` at the end if your test needs the power off afterwards.
 ## Testing without a dongle
 
 The package includes a simulated [[dongle]], `portwright.mock.MockDevice`. It runs in the same process and answers
-like a real dongle with a device on its [[plug]]. A scene picks that device: `"phone"`, `"booting-board"`, or
-`"i2c-sensor"`.
+like a real dongle with a device on its [[plug]]. A scene picks that device: `"phone"`, `"booting-board"`,
+`"i2c-sensor"`, or `"sensor-node"`.
 
 Because `main` takes the dongle as an argument, a test can pass it a simulated one.
 

@@ -1,0 +1,2 @@
+$ pw trace view node.jsonl --html node.html
+portwright: page written to node.html

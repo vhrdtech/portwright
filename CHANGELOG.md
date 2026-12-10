@@ -14,6 +14,9 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Firmware: the header bank on the board revision's pins (rev B PB1, PB3, PB4, PB5; rev A IO9, IO7, IO8, IO10); H1 / H2 stop the header UART and give its pins back when both are off or on `header.release_io` (FW-10).
 - CLI: `pw gpio` pins `h0..h3`; `gpio status` lists both banks and says `used by uart` / `used by i2c` (json `used_by`) (CLI-70).
 - Book: "The header pins" on the GPIO and ADC page, with a transcript from the bench (CLI-70).
+- Mock scene `sensor-node`: a radio node whose console log marks each change of its current (CORE-17, CLI-38).
+- CLI: `pw trace record` and `pw trace view [--html]`: console lines with the current of each, on the dongle's clock (CLI-38).
+- Book page Logs and current together, with transcripts from the bench (CLI-38).
 
 ### Changed
 

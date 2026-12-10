@@ -132,3 +132,29 @@ fn book_output_rust_trip_finder() {
     assert_eq!(output, trip_finder_output(), "two mocks print the same");
     book_outputs::check("advanced/rust_library/trip_finder.txt", &output);
 }
+
+/// The logs and current page: a trace of the sensor node from its boot, then the current of each of its log lines.
+#[test]
+fn book_output_logs_and_current() {
+    check_session(
+        Scene::SensorNode,
+        &[],
+        &[
+            (
+                "advanced/logs_and_current/record.txt",
+                &[
+                    "pw power on",
+                    "pw trace record --power-cycle --for 4s --out node.jsonl",
+                ],
+            ),
+            (
+                "advanced/logs_and_current/view.txt",
+                &["pw trace view node.jsonl"],
+            ),
+            (
+                "advanced/logs_and_current/html.txt",
+                &["pw trace view node.jsonl --html node.html"],
+            ),
+        ],
+    );
+}

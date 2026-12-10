@@ -186,7 +186,12 @@ impl MockServer {
         };
         let due = scene.log_due();
         scene.log_sent += due.len();
+        let node_due = scene.node_log_due();
+        scene.log_sent += node_due.len();
         for (_, line) in due {
+            self.plug_receive(line.as_bytes(), out).await;
+        }
+        for line in node_due {
             self.plug_receive(line.as_bytes(), out).await;
         }
     }

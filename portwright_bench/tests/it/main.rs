@@ -147,6 +147,70 @@ fn io_streams_print_jsonl() {
     assert!(json.stdout.is_empty(), "{json:?}");
 }
 
+/// `trace record` writes the file `trace view` reads (CLI-38): its stdout is the console under text, one JSON
+/// record per line under jsonl, and refused under json; the view comes as a table, JSON, or an HTML page.
+#[test]
+fn trace_record_and_view() {
+    let bench = Bench::new(Scene::SensorNode);
+    assert_eq!(bench.run("pw power on").code, ExitCode::Success);
+    let refused = bench.run("pw trace record --for 1s --format json");
+    assert_eq!(refused.code, ExitCode::Failure, "{refused:?}");
+    assert!(refused.stdout.is_empty(), "{refused:?}");
+
+    let run =
+        bench.run("pw trace record --power-cycle --for 1500ms --out node.jsonl --format jsonl");
+    assert_eq!(run.code, ExitCode::Success, "{run:?}");
+    let records: Vec<serde_json::Value> = run
+        .stdout
+        .lines()
+        .map(|r| serde_json::from_str(r).unwrap_or_else(|e| panic!("`{r}` is not JSON: {e}")))
+        .collect();
+    assert_eq!(records[0]["kind"], "header", "{records:?}");
+    assert!(records.iter().any(|r| r["kind"] == "meter"));
+    assert!(
+        records
+            .iter()
+            .any(|r| r["kind"] == "line" && r["text"] == "wake #1")
+    );
+    let file = std::fs::read_to_string(bench.dir().join("node.jsonl")).unwrap();
+    assert_eq!(
+        file.lines().count(),
+        records.len(),
+        "the file holds what stdout showed"
+    );
+
+    let text = bench.run("pw trace view node.jsonl");
+    assert_eq!(text.code, ExitCode::Success, "{text:?}");
+    assert!(text.stdout.contains("(before the first line)"), "{text:?}");
+    assert!(text.stdout.contains("radio: tx 16 bytes"), "{text:?}");
+
+    let json = bench.run("pw trace view node.jsonl --format json");
+    assert_eq!(json.code, ExitCode::Success, "{json:?}");
+    let view: serde_json::Value = serde_json::from_str(&json.stdout).unwrap();
+    let spans = view["spans"].as_array().unwrap();
+    assert!(
+        spans[0]["text"].is_null(),
+        "the span before the first line: {view}"
+    );
+    let tx = spans
+        .iter()
+        .find(|l| l["text"] == "radio: tx 16 bytes")
+        .unwrap();
+    assert_eq!(tx["span_s"], 0.04, "{tx}");
+    assert!(tx["peak_a"].as_f64().unwrap() > 0.02, "{tx}");
+
+    let html = bench.run("pw trace view node.jsonl --html node.html");
+    assert_eq!(html.code, ExitCode::Success, "{html:?}");
+    assert!(html.stdout.is_empty(), "{html:?}");
+    let page = std::fs::read_to_string(bench.dir().join("node.html")).unwrap();
+    assert!(page.starts_with("<!DOCTYPE html>"), "{page}");
+    assert!(page.contains("radio: tx 16 bytes"));
+
+    let missing = bench.run("pw trace view nosuch.jsonl");
+    assert_eq!(missing.code, ExitCode::Failure, "{missing:?}");
+    assert!(missing.stderr.contains("nosuch.jsonl"), "{missing:?}");
+}
+
 /// `uart pty` opens a pty, names it on stdout and ends at `--for`; the path differs on every run, so only its shape
 /// is checked here (the round trip is `portwright-core`'s `pty_round_trip_through_the_header_loopback`).
 #[cfg(unix)]

@@ -41,6 +41,8 @@ pub struct Bench {
     host: Host,
     tape: Arc<Tape>,
     pause: Duration,
+    /// The folder `pw` writes and reads relative file arguments in.
+    dir: tempfile::TempDir,
 }
 
 /// What one command line printed and its exit code.
@@ -185,7 +187,7 @@ impl Bench {
     ///
     /// # Panics
     ///
-    /// When the thread cannot get a tokio runtime.
+    /// When the thread cannot get a tokio runtime or the system has no temporary folder.
     pub fn new(scene: Scene) -> Self {
         Self::with_dongles(&[Slot {
             scene,
@@ -199,7 +201,8 @@ impl Bench {
     ///
     /// # Panics
     ///
-    /// When `slots` is empty, two slots share a USB path, or the thread cannot get a tokio runtime.
+    /// When `slots` is empty, two slots share a USB path, the thread cannot get a tokio runtime, or the system has no
+    /// temporary folder.
     pub fn with_dongles(slots: &[Slot]) -> Self {
         Self::build(slots, MockDevice::start_with)
     }
@@ -209,7 +212,7 @@ impl Bench {
     ///
     /// # Panics
     ///
-    /// When the thread cannot get a tokio runtime.
+    /// When the thread cannot get a tokio runtime or the system has no temporary folder.
     pub fn old_line(scene: Scene) -> Self {
         let slot = Slot {
             scene,
@@ -269,7 +272,10 @@ impl Bench {
         }
         host.stdout = sink(Stream::Stdout);
         host.stderr = sink(Stream::Stderr);
+        let dir = tempfile::tempdir().expect("the system has a temporary folder");
+        host.dir = Some(dir.path().to_path_buf());
         Bench {
+            dir,
             mocks,
             runtime,
             host,
@@ -290,6 +296,11 @@ impl Bench {
     pub fn with_pause(mut self, pause: Duration) -> Self {
         self.pause = pause;
         self
+    }
+
+    /// The folder `pw` writes and reads relative file arguments in (`--out run.jsonl`), removed with the bench.
+    pub fn dir(&self) -> &std::path::Path {
+        self.dir.path()
     }
 
     /// The scene time between command lines.

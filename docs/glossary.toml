@@ -69,6 +69,12 @@ short = "The microcontroller on the device under test that a debug probe reaches
 chapter = "../advanced/swd/"
 
 [[term]]
+name = "trace"
+forms = ["traces"]
+short = "A recording of the console of the device under test and the meter's readings, both stamped with the dongle's clock."
+chapter = "../advanced/logs_and_current/"
+
+[[term]]
 name = "udev rule"
 forms = ["udev rules"]
 short = "A Linux rule that gives a user permission to open the dongle's USB device without administrator rights."

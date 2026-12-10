@@ -232,6 +232,10 @@ pub enum Command {
     #[command(subcommand)]
     Uart(crate::commands::uart::Uart),
 
+    /// The console and the meter on one time axis: record a trace, see the current of each console line
+    #[command(subcommand)]
+    Trace(crate::commands::trace::TraceCmd),
+
     /// Device settings kept in flash: plug VBUS at boot, button action, meter window/deadband, plug UART defaults
     #[command(subcommand, display_order = 65)]
     Settings(crate::commands::settings::Settings),

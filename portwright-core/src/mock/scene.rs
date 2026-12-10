@@ -9,6 +9,8 @@
 //!   starts a USB device, [BOARD_USB], which the host lists a few hundred ms later while the plug's data is
 //!   connected (CLI-26).
 //! - [Scene::I2cSensor]: a small sensor board with a temperature sensor at `0x48` on the plug I2C bus (`i2c[0]`).
+//! - [Scene::SensorNode]: a battery radio node that wakes once a second to measure and send, and logs each phase of
+//!   a wake on the plug UART as it starts it, so its current follows its log (`sensor_node`, CLI-38).
 //!
 //! In a scene the plug's guard runs as the firmware's does: an `Auto` mode whose limit the device under test goes
 //! over trips plug VBUS (`Tripped`) within one ADC update, and the device loses power until the next mode write.
@@ -25,6 +27,8 @@ use portwright_board::power::{Limits, Sample};
 use ww_si::{Ampere, Coulomb, Joule, Prefix, Second, Volt};
 
 use super::MockState;
+
+mod sensor_node;
 
 /// Firmware version a scene reports: fixed, so the book's transcripts stay the same from release to release, and
 /// one minor behind the latest release the bench offers (`portwright_bench`), so `pw fw update` has work to do.
@@ -65,17 +69,23 @@ pub enum Scene {
     Phone,
     BootingBoard,
     I2cSensor,
+    SensorNode,
 }
 
 impl Scene {
     /// Every scene, in the order of [Scene::name]'s list.
-    pub const ALL: [Scene; 3] = [Scene::Phone, Scene::BootingBoard, Scene::I2cSensor];
+    pub const ALL: [Scene; 4] = [
+        Scene::Phone,
+        Scene::BootingBoard,
+        Scene::I2cSensor,
+        Scene::SensorNode,
+    ];
 
     /// The USB device (VID, PID) the device under test enumerates as on the host, `None` for one without USB data.
     pub fn usb_device(self) -> Option<(u16, u16)> {
         match self {
             Scene::BootingBoard => Some(BOARD_USB),
-            Scene::Phone | Scene::I2cSensor => None,
+            Scene::Phone | Scene::I2cSensor | Scene::SensorNode => None,
         }
     }
 
@@ -85,11 +95,12 @@ impl Scene {
             Scene::Phone => "phone",
             Scene::BootingBoard => "booting-board",
             Scene::I2cSensor => "i2c-sensor",
+            Scene::SensorNode => "sensor-node",
         }
     }
 
     /// The dongle with this scene on its receptacle, as a bench has it when the session starts: the phone charging
-    /// for 30 s, the board not powered, the sensor board powered for 5 s.
+    /// for 30 s, the board not powered, the sensor board powered for 5 s, the sensor node not powered.
     pub fn state(self) -> MockState {
         let uid = [
             0x00, 0x35, 0x00, 0x2B, 0x31, 0x33, 0x51, 0x0A, 0x37, 0x36, 0x34, 0x36,
@@ -106,6 +117,7 @@ impl Scene {
             Scene::Phone => (true, 30),
             Scene::BootingBoard => (false, 0),
             Scene::I2cSensor => (true, 5),
+            Scene::SensorNode => (false, 0),
         };
         if powered {
             state.plug_vbus_mode = crate::vbus::force_on(crate::vbus::DEFAULT_MAX_VOLTAGE_V);
@@ -462,6 +474,7 @@ fn dut_current_a(scene: Scene, t: f64) -> f64 {
                 0.0019
             }
         }
+        Scene::SensorNode => sensor_node::current_a((t * 1e6).round() as u64),
     }
 }
 
@@ -470,6 +483,7 @@ fn noise_amplitude_a(scene: Scene) -> f64 {
         Scene::Phone => 0.006,
         Scene::BootingBoard => 0.0015,
         Scene::I2cSensor => 0.000_05,
+        Scene::SensorNode => 0.000_04,
     }
 }
 
@@ -662,7 +676,7 @@ mod tests {
         let err = "toaster".parse::<Scene>().unwrap_err();
         assert_eq!(
             err.to_string(),
-            "no mock scene `toaster`: phone, booting-board, i2c-sensor"
+            "no mock scene `toaster`: phone, booting-board, i2c-sensor, sensor-node"
         );
     }
 
