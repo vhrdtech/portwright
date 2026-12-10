@@ -195,5 +195,6 @@ debug/
 /docs/javascripts/vz-*.js
 /docs/javascripts/vz-*.LICENSE.txt
 /overrides/partials/vz-stamp.html
+/overrides/partials/vz-social.html
 /overrides/partials/header.html
 /overrides/partials/nav.html
