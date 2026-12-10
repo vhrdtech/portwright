@@ -192,6 +192,7 @@ accent = "custom"
 
 [project.extra]
 vz_home_link = true
+vz_social = { image = "assets/images/social.jpg", twitter_image = "assets/images/social.png", alt = "Portwright docs, with the Portwright board" }
 
 [[project.extra.social]]
 icon = "fontawesome/brands/github"

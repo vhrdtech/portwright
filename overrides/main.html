@@ -1,5 +1,9 @@
 {#- Reading level badge above the page title, from the page's `level:` front matter (docs/intro/levels.md) -#}
 {% extends "base.html" %}
+{% block extrahead %}
+  {{ super() }}
+  {% include "partials/vz-social.html" %}
+{% endblock %}
 {% block content %}
   {% if page.meta and page.meta.level %}
     {% include "partials/level.html" %}
