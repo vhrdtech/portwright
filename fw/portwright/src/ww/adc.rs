@@ -1,14 +1,16 @@
 //! `adc`: ADC1 channels by index with names (`ww_adc::Adc`, API-12), from the same sequence as the meter
 //! (`src/adc.rs`). Calibrated values are integers in the channel's prefix (mV, mA, m°C).
 //!
-//! The channels of the extended set (`io7`, `io9`, `io10`) are not sampled while the base set runs: a read of one
-//! switches the ADC task to the extended set (a few ms gap in `meter.reading`) and it stays there.
+//! The extended set's channel, `h0` (the header's H0), is not sampled while the base set runs: a read of it switches
+//! the ADC task to the extended set (a few ms gap in `meter.reading`) and it stays there. A read of `h0` answers
+//! `InUse` while the GPIO bank `gpio[1]` holds H0: the switch would set the pin analog under it.
 //! `sbu1` / `sbu2` (PA1 / PA0) answer `Busy` until the SBU level (API-14) says who owns the pins.
 
 use super::ServerState;
 use super::meter::readings;
 use crate::adc::{self, ChannelSet, Readings};
 use embassy_time::{Duration, Instant, Timer};
+use portwright_board::pins::{Denied, Holder};
 use wire_weaver::CommonError;
 use wire_weaver::prelude::*;
 use ww_adc::{AdcCapabilities, AdcError, ChannelInfo, Reading};
@@ -25,23 +27,19 @@ enum Ch {
     Vdda,
     Temperature,
     Button,
-    Io9,
-    Io7,
-    Io10,
+    H0,
     Sbu1,
     Sbu2,
 }
 
 /// In API order: `adc.read(n)` is `CHANNELS[n]`.
-const CHANNELS: [(Ch, &str, Unit); 10] = [
+const CHANNELS: [(Ch, &str, Unit); 8] = [
     (Ch::VbusIn, "vbus_in", Unit::Volt),
     (Ch::Current, "current", Unit::Ampere),
     (Ch::Vdda, "vdda", Unit::Volt),
     (Ch::Temperature, "temperature", Unit::Kelvin),
     (Ch::Button, "button", Unit::Volt),
-    (Ch::Io9, "io9", Unit::Volt),
-    (Ch::Io7, "io7", Unit::Volt),
-    (Ch::Io10, "io10", Unit::Volt),
+    (Ch::H0, "h0", Unit::Volt),
     (Ch::Sbu1, "sbu1", Unit::Volt),
     (Ch::Sbu2, "sbu2", Unit::Volt),
 ];
@@ -73,9 +71,7 @@ fn value_of(ch: Ch, r: &Readings) -> Option<(i32, u16)> {
         Ch::Vdda => (r.vdda_mv as i32, r.raw.vref),
         Ch::Temperature => (r.temp_cdeg as i32 * 10 + 273_150, r.raw.temp),
         Ch::Button => (r.button_switch_mv as i32, r.raw.button_switch),
-        Ch::Io9 => (r.p2_mv? as i32, r.raw.p2),
-        Ch::Io7 => (r.p0_mv? as i32, r.raw.p0),
-        Ch::Io10 => (r.p3_mv? as i32, r.raw.p3),
+        Ch::H0 => (r.h0_mv? as i32, r.raw.h0),
         Ch::Sbu1 | Ch::Sbu2 => return None,
     })
 }
@@ -104,7 +100,7 @@ const fn info(index: usize) -> ChannelInfo<'static> {
     }
 }
 
-static CHANNEL_INFO: [ChannelInfo<'static>; 10] = [
+static CHANNEL_INFO: [ChannelInfo<'static>; 8] = [
     info(0),
     info(1),
     info(2),
@@ -113,8 +109,6 @@ static CHANNEL_INFO: [ChannelInfo<'static>; 10] = [
     info(5),
     info(6),
     info(7),
-    info(8),
-    info(9),
 ];
 
 impl ServerState {
@@ -131,10 +125,14 @@ impl ServerState {
         if matches!(ch, Ch::Sbu1 | Ch::Sbu2) {
             return Ready(Err(wire_weaver::Error::Common(CommonError::Busy)));
         }
+        if ch == Ch::H0 && crate::pins::holds(Holder::HeaderGpioH0) {
+            cnt::cnt!(adc_h0_in_use: u32);
+            return Ready(Err(wire_weaver::Error::Common(super::debug::common_error(
+                Denied::InUse(Holder::HeaderGpioH0),
+            ))));
+        }
         let mut r = readings().await;
-        if matches!(ch, Ch::Io9 | Ch::Io7 | Ch::Io10)
-            && r.is_none_or(|r| value_of(ch, &r).is_none())
-        {
+        if ch == Ch::H0 && r.is_none_or(|r| value_of(ch, &r).is_none()) {
             adc::set_channels(ChannelSet::Extended);
             let deadline = Instant::now() + SWITCH_WAIT;
             r = loop {

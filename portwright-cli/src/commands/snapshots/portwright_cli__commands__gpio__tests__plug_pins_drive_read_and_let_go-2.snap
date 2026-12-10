@@ -4,5 +4,7 @@ expression: "render(Format::Text, &all)"
 ---
 sbu1  output     pull none  drives low   reads low
 sbu2  input      pull up                 reads high
-a2    open-drain pull up    drives low   reads low
-b2    off        pull none               reads low
+h0    open-drain pull up    drives low   reads low
+h1    alternate  pull none  used by uart reads high
+h2    alternate  pull none  used by uart reads low
+h3    off        pull none               reads low

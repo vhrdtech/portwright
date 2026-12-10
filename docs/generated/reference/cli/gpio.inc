@@ -6,7 +6,7 @@ Read and drive general-purpose I/O pins
 Usage: portwright gpio [OPTIONS] <COMMAND>
 
 Commands:
-  status  Every plug pin: mode, pull, the level it drives and the level it reads
+  status  Every pin: mode, pull, the level it drives and the level it reads
   read    Read the input level of one or more pins
   write   Drive a pin high or low
   toggle  Flip an output's level
@@ -61,7 +61,7 @@ Options:
 ### `portwright gpio status`
 
 ```help
-Every plug pin: mode, pull, the level it drives and the level it reads
+Every pin: mode, pull, the level it drives and the level it reads
 
 Usage: portwright gpio status [OPTIONS]
 
@@ -120,17 +120,15 @@ Usage: portwright gpio read [OPTIONS] <PIN>...
 
 Arguments:
   <PIN>...
-          Pin(s): sbu1, sbu2, a2, b2 on the plug; io7..io10 on the header
+          Pin(s): sbu1, sbu2 on the plug; h0..h3 on the header
 
           Possible values:
           - sbu1: Plug SBU1 (A8)
           - sbu2: Plug SBU2 (B8)
-          - a2:   Plug A2 (TX1+)
-          - b2:   Plug B2 (TX2+)
-          - io7:  Header IO7
-          - io8:  Header IO8
-          - io9:  Header IO9
-          - io10: Header IO10
+          - h0:   Header H0, also the analog input `adc read h0`
+          - h1:   Header H1, the header UART's TX and I2C's SCL
+          - h2:   Header H2, the header UART's RX and I2C's SDA
+          - h3:   Header H3
 
 Options:
   -d, --device <SELECTOR>
@@ -184,8 +182,9 @@ Example: pw gpio read sbu1 sbu2
 Drive a pin high or low
 
 A pin that is not an output yet becomes a push-pull output at that level; an
-open-drain output stays open drain. The plug pins drive 3.3 V: power the DUT
-first, or it is fed through them.
+open-drain output stays open drain. The pins drive 3.3 V: power the DUT first,
+or it is fed through them. H1 / H2 stop the header UART until both are off
+again.
 
 Usage: portwright gpio write [OPTIONS] <PIN> <LEVEL>
 
@@ -194,12 +193,10 @@ Arguments:
           Possible values:
           - sbu1: Plug SBU1 (A8)
           - sbu2: Plug SBU2 (B8)
-          - a2:   Plug A2 (TX1+)
-          - b2:   Plug B2 (TX2+)
-          - io7:  Header IO7
-          - io8:  Header IO8
-          - io9:  Header IO9
-          - io10: Header IO10
+          - h0:   Header H0, also the analog input `adc read h0`
+          - h1:   Header H1, the header UART's TX and I2C's SCL
+          - h2:   Header H2, the header UART's RX and I2C's SDA
+          - h3:   Header H3
 
   <LEVEL>
           Possible values:
@@ -251,7 +248,7 @@ Options:
 
 Examples:
   pw gpio write sbu1 low
-  pw gpio write sbu2 high
+  pw gpio write h3 high
 ```
 
 ### `portwright gpio toggle`
@@ -266,12 +263,10 @@ Arguments:
           Possible values:
           - sbu1: Plug SBU1 (A8)
           - sbu2: Plug SBU2 (B8)
-          - a2:   Plug A2 (TX1+)
-          - b2:   Plug B2 (TX2+)
-          - io7:  Header IO7
-          - io8:  Header IO8
-          - io9:  Header IO9
-          - io10: Header IO10
+          - h0:   Header H0, also the analog input `adc read h0`
+          - h1:   Header H1, the header UART's TX and I2C's SCL
+          - h2:   Header H2, the header UART's RX and I2C's SDA
+          - h3:   Header H3
 
 Options:
   -d, --device <SELECTOR>
@@ -329,12 +324,10 @@ Arguments:
           Possible values:
           - sbu1: Plug SBU1 (A8)
           - sbu2: Plug SBU2 (B8)
-          - a2:   Plug A2 (TX1+)
-          - b2:   Plug B2 (TX2+)
-          - io7:  Header IO7
-          - io8:  Header IO8
-          - io9:  Header IO9
-          - io10: Header IO10
+          - h0:   Header H0, also the analog input `adc read h0`
+          - h1:   Header H1, the header UART's TX and I2C's SCL
+          - h2:   Header H2, the header UART's RX and I2C's SDA
+          - h3:   Header H3
 
   <MODE>
           Possible values:
@@ -342,7 +335,7 @@ Arguments:
           - output:     Push-pull output: drives high and low
           - open-drain: Open-drain output: drives low, lets go for high
           - off:        Let go of the pin: analog, high impedance, free for an
-            SWD session again
+            SWD session or the header UART again
 
 Options:
   -d, --device <SELECTOR>
@@ -395,7 +388,7 @@ Options:
 
 Examples:
   pw gpio mode sbu1 input --pull up
-  pw gpio mode sbu1 off
+  pw gpio mode h1 off
 ```
 
 ### `portwright gpio watch`
@@ -410,17 +403,15 @@ Usage: portwright gpio watch [OPTIONS] <PIN>...
 
 Arguments:
   <PIN>...
-          Pin(s): sbu1, sbu2, a2, b2 on the plug; io7..io10 on the header
+          Pin(s): sbu1, sbu2 on the plug; h0..h3 on the header
 
           Possible values:
           - sbu1: Plug SBU1 (A8)
           - sbu2: Plug SBU2 (B8)
-          - a2:   Plug A2 (TX1+)
-          - b2:   Plug B2 (TX2+)
-          - io7:  Header IO7
-          - io8:  Header IO8
-          - io9:  Header IO9
-          - io10: Header IO10
+          - h0:   Header H0, also the analog input `adc read h0`
+          - h1:   Header H1, the header UART's TX and I2C's SCL
+          - h2:   Header H2, the header UART's RX and I2C's SDA
+          - h3:   Header H3
 
 Options:
   -d, --device <SELECTOR>
@@ -471,5 +462,5 @@ Options:
   -h, --help
           Print help (see a summary with '-h')
 
-Example: pw gpio watch sbu1 sbu2 -i 50ms
+Example: pw gpio watch sbu1 h0 -i 50ms
 ```

@@ -1,0 +1,31 @@
+$ pw gpio status
+sbu1  off        pull none               reads low
+sbu2  off        pull none               reads low
+h0    off        pull none               reads low
+h1    alternate  pull none  used by uart reads high
+h2    alternate  pull none  used by uart reads low
+h3    off        pull none               reads low
+$ pw gpio write h3 high
+h3    output     pull none  drives high  reads high
+$ pw gpio mode h0 input --pull up
+h0    input      pull up                 reads high
+$ pw gpio read h0 h3
+h0 high  h3 high
+$ pw adc read h0
+portwright: error: Adc::read: In use by gpio on H0
+[exit 4]
+$ pw gpio write h1 low
+h1    output     pull none  drives low   reads low
+$ pw gpio status
+sbu1  off        pull none               reads low
+sbu2  off        pull none               reads low
+h0    input      pull up                 reads high
+h1    output     pull none  drives low   reads low
+h2    off        pull none               reads low
+h3    output     pull none  drives high  reads high
+$ pw gpio mode h1 off
+h1    alternate  pull none  used by uart reads high
+$ pw gpio mode h0 off
+h0    off        pull none               reads low
+$ pw adc read h0
+h0  0.000 V  raw 0

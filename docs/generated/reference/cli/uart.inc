@@ -90,7 +90,7 @@ Options:
           Which UART
 
           Possible values:
-          - header: Header J101: IO7 (pin 1) TX, IO8 (pin 2) RX
+          - header: Header H1 TX, H2 RX
           - plug:   The plug SBU lines (SBU1 / SBU2, TX and RX follow the cable
             orientation)
 
@@ -243,7 +243,7 @@ Options:
           Which UART
 
           Possible values:
-          - header: Header J101: IO7 (pin 1) TX, IO8 (pin 2) RX
+          - header: Header H1 TX, H2 RX
           - plug:   The plug SBU lines (SBU1 / SBU2, TX and RX follow the cable
             orientation)
 
@@ -301,7 +301,7 @@ Options:
           Which UART
 
           Possible values:
-          - header: Header J101: IO7 (pin 1) TX, IO8 (pin 2) RX
+          - header: Header H1 TX, H2 RX
           - plug:   The plug SBU lines (SBU1 / SBU2, TX and RX follow the cable
             orientation)
 
@@ -456,7 +456,7 @@ Options:
           Which UART
 
           Possible values:
-          - header: Header J101: IO7 (pin 1) TX, IO8 (pin 2) RX
+          - header: Header H1 TX, H2 RX
           - plug:   The plug SBU lines (SBU1 / SBU2, TX and RX follow the cable
             orientation)
 
@@ -535,7 +535,7 @@ Options:
           Which UART
 
           Possible values:
-          - header: Header J101: IO7 (pin 1) TX, IO8 (pin 2) RX
+          - header: Header H1 TX, H2 RX
           - plug:   The plug SBU lines (SBU1 / SBU2, TX and RX follow the cable
             orientation)
 

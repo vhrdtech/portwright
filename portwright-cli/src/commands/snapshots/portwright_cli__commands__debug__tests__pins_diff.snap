@@ -3,4 +3,6 @@ source: portwright-cli/src/commands/debug.rs
 expression: "text(|o| print_pins(Format::Text, &now.ports, true, o))"
 ---
 PA5   RELAY_EN       output high                      (reset: analog)
+PB3   IO7            AF3                              (reset: analog)
+PB4   IO8            AF3                              (reset: analog)
 PD3   VSBU_SEL       output high                      (reset: analog)

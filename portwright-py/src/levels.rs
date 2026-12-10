@@ -609,7 +609,7 @@ impl Header {
 // ---------------------------------------------------------------------------------------------------------------
 
 level!(
-    /// The UARTs: `plug` on the SBU lines (TX/RX flip by orientation) and `header` on IO7/IO8.
+    /// The UARTs: `plug` on the SBU lines (TX/RX flip by orientation) and `header` on H1/H2.
     Uarts,
     "Uarts"
 );

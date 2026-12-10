@@ -1,5 +1,5 @@
 //! The I2C buses (API-16): `i2c[0]` on the plug SBU lines (I2C1 on the level shifter's B side), `i2c[1]` on the
-//! header's IO7 / IO8 (I2C3). Pins, the checks a request passes before the controller is touched, the failures a bus
+//! header's H1 / H2 (I2C3). Pins, the checks a request passes before the controller is touched, the failures a bus
 //! reports and how the HAL's errors become them.
 //!
 //! Everything here takes plain numbers: the firmware converts the WireWeaver types, the mock does the same.
@@ -43,10 +43,10 @@ pub const fn plug_pins(orientation: Orientation) -> PlugPins {
     }
 }
 
-/// The header bus: IO7 (PB3) is SCL, IO8 (PB4) is SDA (I2C3, AF6).
-pub const HEADER_SCL: McuPin = crate::header::IO7;
+/// The header bus: H1 (PB3, IO7 on rev A) is SCL, H2 (PB4, IO8) is SDA (I2C3, AF6).
+pub const HEADER_SCL: McuPin = crate::header::H1;
 /// See [`HEADER_SCL`].
-pub const HEADER_SDA: McuPin = crate::header::IO8;
+pub const HEADER_SDA: McuPin = crate::header::H2;
 
 /// Which bus: the index in `i2c[]`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -87,7 +87,7 @@ pub const SPEEDS_HZ: [u32; 2] = [100_000, 400_000];
 pub const STRETCH_DEFAULT_MS: u32 = 25;
 /// The range of the stretch timeout, in ms.
 pub const STRETCH_MS_RANGE: (u32, u32) = (1, 1_000);
-/// IO level of both buses in mV: V_SBU is held at 3.3 V (hw_b153a.md §8), IO7 / IO8 are the MCU's 3.3 V.
+/// IO level of both buses in mV: V_SBU is held at 3.3 V (hw_b153a.md §8), H1 / H2 are the MCU's 3.3 V.
 pub const IO_LEVEL_MV: u16 = 3300;
 /// Largest write of one call, in bytes (`ww_i2c::MAX_WRITE_LEN`).
 pub const WRITE_LEN_MAX: usize = 512;
@@ -302,6 +302,7 @@ pub fn classify(fault: Fault, op: u8, after: Lines) -> Failure {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Revision;
 
     #[test]
     fn the_plug_pins_follow_the_orientation() {
@@ -319,15 +320,15 @@ mod tests {
         for o in [Orientation::Normal, Orientation::Swapped] {
             let p = plug_pins(o);
             for m in [p.scl, p.sda, p.scl_direct, p.sda_direct] {
-                assert!(Holder::SbuI2c.pins().contains(&m), "{m:?}");
+                assert!(Holder::SbuI2c.pins(Revision::A).contains(&m), "{m:?}");
             }
         }
     }
 
     #[test]
     fn the_header_pins_are_held_by_the_header_i2c() {
-        assert!(Holder::HeaderI2c.pins().contains(&HEADER_SCL));
-        assert!(Holder::HeaderI2c.pins().contains(&HEADER_SDA));
+        assert!(Holder::HeaderI2c.pins(Revision::A).contains(&HEADER_SCL));
+        assert!(Holder::HeaderI2c.pins(Revision::A).contains(&HEADER_SDA));
     }
 
     #[test]

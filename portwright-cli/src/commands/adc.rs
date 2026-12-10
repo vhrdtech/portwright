@@ -1,9 +1,9 @@
 //! `portwright adc` - read the analog channels by name (CLI-22, API-12): the meter's VBUS and current, the supply,
-//! the die temperature, the button and the header's IO7, IO9 and IO10.
+//! the die temperature, the button and the header's H0 (`h0`), the one header pin on an analog input.
 //!
-//! The firmware samples the extended set (the header pins) only once one is asked for; the first read of an
-//! `io*` channel takes a few milliseconds longer. `sbu1` and `sbu2` answer "busy" while the SBU pins have a
-//! function (API-14).
+//! The firmware samples H0 only once it is asked for; the first read of `h0` takes a few milliseconds longer, and
+//! `h0` answers "in use" while `pw gpio` has H0. `sbu1` and `sbu2` answer "busy" while the SBU pins have a function
+//! (API-14).
 
 use std::io::{self, Write};
 
@@ -12,6 +12,7 @@ use crate::exit::ExitCode;
 use crate::output::{Output, Render};
 use crate::theme::Theme;
 use clap::Subcommand;
+use portwright_core::DeviceErrorKind;
 use portwright_core::Dongle;
 use portwright_core::adc::{Channel, Sample, channels, read};
 use serde_json::json;
@@ -23,10 +24,11 @@ const DEFAULT_SKIP: [&str; 2] = ["sbu1", "sbu2"];
 pub enum Adc {
     /// Read analog channels: value with unit and the converter's raw code
     ///
-    /// Without a channel, every channel except sbu1 and sbu2. A channel is a name (`vbus_in`, `current`, `vdda`,
-    /// `temperature`, `button`, `io7`, `io9`, `io10`, `sbu1`, `sbu2`) or its index; `adc list` shows them.
+    /// Without a channel, every channel except sbu1 and sbu2, and h0 while `pw gpio` has it. A channel is a name
+    /// (`vbus_in`, `current`, `vdda`, `temperature`, `button`, `h0`, `sbu1`, `sbu2`) or its index; `adc list` shows
+    /// them.
     #[command(
-        after_help = "Examples:\n  pw adc read\n  pw adc read vbus_in current\n  pw adc read io7 --format json"
+        after_help = "Examples:\n  pw adc read\n  pw adc read vbus_in current\n  pw adc read h0 --format json"
     )]
     Read {
         /// Channel name or index; several allowed
@@ -154,7 +156,12 @@ async fn read_channels(
     };
     let mut samples = Vec::with_capacity(wanted.len());
     for c in &wanted {
-        samples.push(read(dongle, c).await?);
+        match read(dongle, c).await {
+            Ok(sample) => samples.push(sample),
+            // a bare read leaves out the channel of a pin another function has, as it does sbu1 / sbu2
+            Err(e) if names.is_empty() && e.device_kind() == Some(DeviceErrorKind::InUse) => {}
+            Err(e) => return Err(e),
+        }
     }
     Ok(Ok(samples))
 }
@@ -195,7 +202,7 @@ mod tests {
         assert_eq!(samples[1].text(), "30.0 °C");
         // no channel: every one but the SBU pair
         let all = read_channels(&dongle, &[]).await.unwrap().unwrap();
-        assert_eq!(all.len(), 8);
+        assert_eq!(all.len(), 6);
         // by index and by a wrong name
         assert!(
             read_channels(&dongle, &["1".to_owned()])
@@ -210,6 +217,18 @@ mod tests {
         assert!(err.to_string().contains("vbus_in"), "{err}");
         // the SBU pins are busy, as on the firmware
         assert!(read_channels(&dongle, &["sbu1".to_owned()]).await.is_err());
+        // H0 driven by the GPIO bank: named it is in use, a bare read leaves it out
+        dongle
+            .gpio(portwright_core::levels::Side::Header)
+            .set_mode(0, portwright_core::ww_gpio::Mode::Input, None)
+            .await
+            .unwrap();
+        let err = read_channels(&dongle, &["h0".to_owned()])
+            .await
+            .unwrap_err();
+        assert_eq!(err.device_kind(), Some(DeviceErrorKind::InUse), "{err}");
+        let all = read_channels(&dongle, &[]).await.unwrap().unwrap();
+        assert_eq!(all.len(), 5);
         dongle.close().await.unwrap();
     }
 }

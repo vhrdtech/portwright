@@ -382,7 +382,10 @@ impl super::server_impl::PortwrightApiConsts for ServerState {
         };
         BoardSummary {
             name: MaxLen::new_unchecked("Portwright B153"),
-            revision: MaxLen::new_unchecked(if cfg!(feature = "rev_a") { "A" } else { "B" }),
+            revision: MaxLen::new_unchecked(match crate::pins::REV {
+                portwright_board::Revision::A => "A",
+                portwright_board::Revision::B => "B",
+            }),
             revision_source: RevisionSource::Assumed,
             variant: MaxLen::new_unchecked(variant),
             bom_variant: MaxLen::new_unchecked(""),

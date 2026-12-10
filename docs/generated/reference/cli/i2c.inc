@@ -68,7 +68,7 @@ Options:
 
           Possible values:
           - plug:   The plug SBU lines
-          - header: Header J101 IO7 (SCL) and IO8 (SDA)
+          - header: Header H1 (SCL) and H2 (SDA)
 
           [default: plug]
 
@@ -152,7 +152,7 @@ Options:
 
           Possible values:
           - plug:   The plug SBU lines
-          - header: Header J101 IO7 (SCL) and IO8 (SDA)
+          - header: Header H1 (SCL) and H2 (SDA)
 
           [default: plug]
 
@@ -223,7 +223,7 @@ Options:
 
           Possible values:
           - plug:   The plug SBU lines
-          - header: Header J101 IO7 (SCL) and IO8 (SDA)
+          - header: Header H1 (SCL) and H2 (SDA)
 
           [default: plug]
 

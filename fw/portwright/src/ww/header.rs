@@ -1,7 +1,10 @@
-//! `header`: J101 VBUS_SW switch and the relay (`Header`, API-11).
+//! `header`: J101 VBUS_SW switch and the relay (`Header`, API-11), who has H1 / H2 (API-16).
 
 use super::ServerState;
 use crate::power::{self, Which};
+use portwright_api::PinMode;
+use portwright_board::header;
+use portwright_board::pins::{Change, Holder};
 use wire_weaver::prelude::*;
 
 impl ServerState {
@@ -60,13 +63,24 @@ impl ServerState {
         Value(crate::pins::header_function())
     }
 
-    // `i2c[1]` ends and `uart[1]` starts again with its last line setting.
+    // `i2c[1]` ends, or the GPIO bank's H1 / H2 go analog, and `uart[1]` starts again with its last line setting.
     pub(super) async fn header_release_io(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> RpcResult<()> {
         cnt::cnt!(header_release_io_calls: u32);
         crate::i2c::release(portwright_board::i2c::Bus::Header).await;
+        if crate::pins::holds(Holder::HeaderGpioH1H2) {
+            let analog = Change::Mode {
+                mode: PinMode::Analog,
+                level: None,
+            };
+            for p in [header::H1, header::H2] {
+                if crate::pins::set_held(p, analog, Holder::HeaderGpioH1H2).is_err() {
+                    cnt::cnt!(header_release_gpio_refused: u32, warn);
+                }
+            }
+        }
         Ready(())
     }
 }

@@ -1,5 +1,5 @@
 //! `portwright uart` - the UARTs of `uart[]` (CLI-20): the plug UART on SBU (`uart[0]`) and the header UART
-//! (`uart[1]`, IO7 TX / IO8 RX). `uart open` is a terminal that also works in pipes, `uart monitor` listens on
+//! (`uart[1]`, H1 TX / H2 RX). `uart open` is a terminal that also works in pipes, `uart monitor` listens on
 //! both SBU lines, `uart break` holds TX low, `uart configure` sets the line. The bridging is
 //! `portwright_core::console`.
 
@@ -23,7 +23,7 @@ use crate::theme::Theme;
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum Port {
-    /// Header J101: IO7 (pin 1) TX, IO8 (pin 2) RX
+    /// Header H1 TX, H2 RX
     Header,
     /// The plug SBU lines (SBU1 / SBU2, TX and RX follow the cable orientation)
     Plug,

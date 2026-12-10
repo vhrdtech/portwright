@@ -83,8 +83,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   plug data (U701) and the relay through API-11 (`fw/portwright/src/power.rs`), all off / connected / open at boot.
   Tested 15 Oct 2026 on B153A (API-11). Open: the Plus variant's hub port 3 / 4 (no per-port hub control in v1). ^revB
 - 📋 **FW-9 Power meter calibration**: offsets and gain per board, stored in the config page. ^v1.0
-- 🚧 **FW-10 GPIO and I2C** on the external pins. ^v1.0 GPIO on the plug's SBU1, SBU2, A2, B2 is served (API-15);
-  I2C on the plug and the header is built (API-16, 🧪); the header GPIO bank IO7..IO10 is still to come.
+- 🧪 **FW-10 GPIO and I2C** on the external pins. ^v1.0 GPIO on the plug's SBU1, SBU2 (and A2, B2 on rev A) and on
+  the header's H0..H3 is served (API-15); I2C on the plug and the header is built (API-16, 🧪). The pin map is the
+  board revision's (`portwright_board::gpio::Bank::pins`), chosen by `pins::REV` (`rev_a` until FW-47 reads it at run
+  time).
 - ✅ **FW-11 `fw_info` / `hw_info`** (embedded_bedrock device contract): served as `device.firmware`
   (`ww_firmware_info::FirmwareInfo`: name, version, git SHA, build time, profile, GNU build id kept in flash by
   `memory.x`) and `device.board` (`ww_board_info`: "Portwright B153" rev A assumed, variant from the PA10 strap, UID as
@@ -155,6 +157,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (PA3) does the same for over- and under-voltage (`hw/b153_portwright/doc/notes_b153b.md`). The datasheet lists it
   as the middle protection layer; the firmware does not set it up yet, so only the ~15 ms guard and U601's own
   limit cut today. Needs the trip current in comparator threshold steps (DAC channel 2 or VREFINT).
+- 📋 **FW-81 Header IO level on rev B**: rev B's H1..H3 run at VIO, 1.2 to 3.3 V from the MCU's DAC through an
+  op-amp follower (`hw/b153_portwright/spec/datasheet/b153_datasheet.typ`, "Header J701"); H0 stays 3.3 V. The
+  header bank `gpio[1]` (API-15) reports one fixed level, 3.3 V, and the firmware does not set VIO yet. Needs the
+  DAC output, a `gpio[1]` IO level per pin or a settable one, and a check against the switchable 1.8 kΩ pull-ups.
 - ✅ **FW-78 lean-default**: `api-docs`, `debug-api` and the generic ADC API (new feature `adc-api`, `adc` is
   `#[optional]` and left out with `omit = ["adc"]` in `fw/portwright/src/ww/mod.rs`) are off in the default build. The
   meter's sampling and its fixed units are untouched. Measured 9 Dec 2026, release (`just fw-size`): FLASH 379.6 to
@@ -697,8 +703,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   observe quiet under the steady load. Not compared with a DMM: the ~6 mA idle offset is what FW-9 calibration
   removes. FLASH 259.5 KiB. Open: `adc.sbu1` / `sbu2` answer
   `Busy` until the SBU level (API-14) owns PA0 / PA1; `window` is 0.9 .. 14.9 ms (one sequence up to one half DMA buffer of
-  sequences), longer needs averaging across updates. A read of `io7` / `io9` / `io10` switches the ADC to the
-  extended set and stays there (meter keeps working, sequence 0.62 -> 0.90 ms). With FW-3. ^revB
+  sequences), longer needs averaging across updates; the minimum is 0.7 ms since 0.10.2. A read of `h0` (PA2 on rev
+  A, PB1 on rev B) switches the ADC to the extended set and stays there (meter keeps working, sequence 0.62 -> 0.71
+  ms); `h0` answers `InUse` while the GPIO bank holds H0, and the base set leaves the pin alone (rev B's PA2 is
+  SBU2_DIR). With FW-3. ^revB
   Samples: feature `meter-samples`, off in the default build since FW-53.
   🧪 Samples (19 Oct 2026, `portwright_api` 0.3.0): `meter.reading` is `ro+observe+batched` (WireWeaver API-39);
   observed in `Samples` mode it sends every ADC sequence (622 µs, 32x oversampled, not averaged over `window`) with
@@ -749,14 +757,19 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   2 or 8 KiB credit alike): one `tx` item of at most 256 B (`ww_uart::UART_TX_MAX`) per message, ~470 messages/s over
   USB. Several items per USB transfer (WireWeaver) or bigger items would lift it towards the ~620 kB/s USB carries.
   Enough for typed commands; a fast DUT input path needs it.
-- 🚧 **API-15 GPIO banks**: plug (SBU1, SBU2, A2, B2) and header (IO7..IO10) as `ww_gpio::Bank` with pin events.
+- 🚧 **API-15 GPIO banks**: plug (SBU1, SBU2; A2, B2 on rev A only) and header (H0..H3) as `ww_gpio::Bank` with pin
+  events.
   With FW-10. ^v1.0 🧪 `gpio[0]`, the plug, is served (`fw/portwright/src/ww/gpio.rs`, `portwright_board::gpio`, also
   in the mock): modes push-pull, open drain, input, analog; pulls none / up / down; output and input levels, toggle,
   speed; one IO level, 3.3 V. The pins are the plug's own contacts, `plug.orientation` doesn't move them. A pin out
   of analog mode is held (`Holder::PlugSbu` PA1 / PA0, `Holder::PlugIo` PB13 / PB5), so an SWD session and the
   bank refuse each other: the bank answers `InUse`, and while it holds SBU every CMSIS-DAP command that moves the
-  pins gets its failure answer (`portwright_dap::refusal`). Every change passes the board's pin rules. Still to come: the header bank
-  `gpio[1]` and the pin events (both `Unimplemented`). Plug bank tested on B153A with a B129A on the plug: SBU1
+  pins gets its failure answer (`portwright_dap::refusal`). Every change passes the board's pin rules. 🧪 `gpio[1]`,
+  the header (0.10.2, wire w3.2): H0..H3 are PB1, PB3, PB4, PB5 on rev B and IO9 (PA2), IO7 (PB3), IO8 (PB4), IO10
+  (PB12) on rev A, one IO level 3.3 V (rev B's H1..H3 follow VIO: FW-81). H1 / H2 out of analog mode take both pins
+  from `uart[1]` (`Holder::HeaderGpioH1H2`, `HeaderFunction::Gpio`; the firmware stops USART5 first) and give them
+  back once both are analog or on `header.release_io`; H0 and H3 are held alone (`HeaderGpioH0`, `HeaderGpioH3`).
+  Still to come: the pin events (`Unimplemented`). Plug bank tested on B153A with a B129A on the plug: SBU1
   and SBU2 drive and read back, `cnt read` and `probe-rs info` refused while the bank holds SBU2, SWD works again
   after `gpio mode sbu2 off`.
 - 🧪 **API-16 I2C buses**: plug SBU (I2C1) and header (I2C3) as `ww_i2c::I2c`. With FW-10. ^v1.0
@@ -771,7 +784,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   reads one byte). Check on B153A: scan and a register read on the header and the SBU (a sensor on each), NACK on a
   wrong address, a timeout with SCL held low, `uart[1]` works again after `i2c[1]` is disabled, `sbu release` ends `i2c[0]`.
 - 🧪 **API-70 header-pin-owner**: `header.io_function` (`Uart` or `I2c`, observable) and `header.release_io`
-  (`#[effect(actuate)]`): who has IO7 / IO8. `uart[1]` has them at boot; `i2c[1]` takes them and gives them back
+  (`#[effect(actuate)]`): who has H1 / H2 (IO7 / IO8 on rev A). `uart[1]` has them at boot; `i2c[1]` or the GPIO
+  bank (`Gpio`, 0.10.2) takes them and gives them back
   (`portwright_board::header`, unit-tested; `uart.rs` supervisor stops and restarts USART5, `cnt!` on a refused or odd
   handover). Built, not tested on a board. ^v1.0
 - 🧪 **API-17 Hub and SWD state**: observable hub state and recoveries, `hub.recover`, observable SWD session
@@ -1042,6 +1056,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   same command lines give the same transcript on any load: `scene_clock_ignores_the_hosts_pauses` in
   `portwright-core/tests/mock.rs` pauses the host between calls. A host that waits without receiving (`pw power
   measure -- CMD`) sees no scene time pass.
+- ✅ **CORE-24 Mock GPIO on SBU takes SBU**: GPIO on `sbu1` / `sbu2` holds the SBU lines in the mock as the firmware's
+  claim table does (`Holder::PlugSbu` on PA1 / PA0): `sbu.function` says `Gpio`, the plug UART and `i2c[0]` answer
+  `InUse` until both pins are off or `sbu.release` ends the hold (pins analog), and the bank answers `InUse` while
+  another SBU function runs (`MockState::bank_gpio_change`, `plug_gpio_takes_sbu` in `portwright-core/tests/mock.rs`).
+  Before, `sbu status` read off while GPIO held SBU1 and `uart open` / `i2c scan` ran alongside. Found by the book's
+  SBU page.
 - 🧪 **CORE-8 Dongle lock** (`portwright-core/src/lock.rs`): an advisory file lock per dongle serial in the system's
   temporary folder (`PORTWRIGHT_LOCK_DIR`), shared by all users of the PC, so two CI jobs don't drive the same dongle.
   A job takes it exclusively: `pw device lock -- CMD` (`portwright-cli/src/commands/device/lock.rs`) or Python
@@ -1083,10 +1103,16 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   context (the design doc's names); an unknown name exits 2 with a "did you mean" hint over built-ins and plugins;
   `portwright help` lists the plugins found. Host-only, tested with fake plugins.
 - 🧪 **CLI-5 `gpio status / read / write / toggle / mode / watch`** (`portwright-cli/src/commands/gpio.rs`): pins
-  `sbu1 sbu2 a2 b2` (plug, API-15) and `io7..io10` (header, refused as not implemented until the firmware serves
-  it). `write` makes a pin a push-pull output at that level unless it is an output already; `toggle` refuses a pin
+  `sbu1 sbu2` (plug, API-15) and `h0..h3` (header, CLI-70). `write` makes a pin a push-pull output at that level unless it is an output already; `toggle` refuses a pin
   that is not an output; `mode PIN input|output|open-drain|off [--pull up|down|none]`; `watch` samples inputs and
   prints changes. Tested against the mock (snapshots) and on B153A (status, read, write, toggle, mode, json).
+- 🧪 **CLI-70 Header pins by their rev B names**: `pw gpio` takes `h0..h3` (the header bank `gpio[1]`, API-15) and
+  drops rev A's `a2` / `b2` and `io7..io10`; `gpio status` lists both banks and says `used by uart` / `used by i2c`
+  for H1 / H2 while a bus has them (json `used_by`). `pw adc` names the header channel `h0` (was `io7`, `io9`,
+  `io10`); a bare `adc read` leaves `h0` out while the GPIO bank has it. The mock (rev B in scenes) serves the bank
+  and moves H1 / H2 between USART5, I2C3 and GPIO as the firmware does; book section "The header pins" in
+  `docs/basic/gpio_adc.md` with `docs/generated/basic/gpio_adc/header.txt`. Rev A dongles answer the same names on
+  their own pins (IO9, IO7, IO8, IO10).
 - 🧪 **CLI-6 `usb status / connect / disconnect`**: the plug's USB data switch (U701) over `plug.data`
   (`portwright-cli/src/commands/usb.rs`); exit code reflects the data path actually ending up where asked, not just
   that the call succeeded. Replaces the earlier `usb list / attach / detach / power / data` sketch (no per-port hub
@@ -1214,8 +1240,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   API-17). `adc` needs a firmware with the feature `adc-api` since FW-78; without it the error names the feature. Done: `pw adc read [CHANNEL...]` (name or index; bare = all but `sbu1` / `sbu2`) and `pw adc list`
   (`portwright-cli/src/commands/adc.rs`, `portwright_core::adc`), the mock serves every channel in every scene
   (`mock/server.rs`), book transcript `docs/generated/basic/gpio_adc/adc.txt`. On B153A check: `vbus_in` and
-  `current` match a bench meter, `vdda` is about 3.3 V, `temperature` is near room temperature, `io7`/`io9`/`io10`
-  follow a wire to 3.3 V (the first read takes a few ms longer), `sbu1` exits 4 busy. `pw hub status` / `recover` (`portwright-cli/src/commands/hub.rs`, insta snapshots against the mock, book transcript `docs/generated/basic/hub/status.txt`, check list under API-17). Still to do: `input`.
+  `current` match a bench meter, `vdda` is about 3.3 V, `temperature` is near room temperature, `h0`
+  follows a wire to 3.3 V (the first read takes a few ms longer), `sbu1` exits 4 busy. `pw hub status` / `recover` (`portwright-cli/src/commands/hub.rs`, insta snapshots against the mock, book transcript `docs/generated/basic/hub/status.txt`, check list under API-17). Still to do: `input`.
 - 🧪 **CLI-23 `debug`**: pins by net name or port pin, boot-state diff, hub registers, UCPD, register reads (API-18).
   ^revB Done: `pw debug pin get|set|af PIN`, `pins [--boot] [--diff]`, `hub read|write`, `ucpd [1|2] [--role]`,
   `reg ADDR [N]` (`portwright-cli/src/commands/debug.rs`, net-name completion), decode and reset diff in
@@ -1296,7 +1322,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - ✅ **CLI-47 `pw settings show / set KEY VALUE / reset`** (`portwright-cli/src/commands/settings.rs`, API-19):
   `show` prints every setting (text/json/jsonl); `set` changes one: `plug_vbus_at_boot off|on [--max-voltage
   V]|auto --trip A [--max-voltage V]` (reuses `portwright_core::vbus`, as `pw power on`), `button_action
-  off|toggle-vbus|cycle-vbus|toggle-data`, `meter_window DURATION` (0.9 ms..=14.9 ms, one ADC DMA half buffer, FW-3; e.g. `10ms`), `meter_deadband
+  off|toggle-vbus|cycle-vbus|toggle-data`, `meter_window DURATION` (0.7 ms..=14.9 ms, one ADC DMA half buffer, FW-3; e.g. `10ms`), `meter_deadband
   VOLT,AMPERE` (e.g. `20mV,10mA`) or `--voltage`/`--current`, `uart_plug "BAUD BITSPARITYSTOP"` (e.g. `"115200
   8N1"`, read-modify-write: only baud/bits/parity/stop change, the rest of `UartConfig` stays); `reset` calls
   `settings.reset` with no confirmation, printing what it resets first (every setting and the label; factory data

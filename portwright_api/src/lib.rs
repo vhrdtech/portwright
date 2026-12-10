@@ -44,6 +44,10 @@
 //!
 //! 0.10.1 adds `header.io_function` and `header.release_io` (API-16): who has IO7 / IO8, `uart[1]` or `i2c[1]`. Wire
 //! `w3.1`: older hosts and devices keep connecting; a host refuses them on a `w3.0` device.
+//!
+//! 0.10.2 serves the header GPIO bank `gpio[1]` on H0..H3, rev B's names (API-15): `header.io_function` says `Gpio`
+//! while the bank has H1 / H2, and `header.release_io` ends that too. The plug bank has SBU1 / SBU2 only on rev B. Wire
+//! `w3.2`: older hosts and devices keep connecting.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -83,11 +87,12 @@ pub trait PortwrightApi {
     ww_impl!(hub: Hub);
     /// SWD-host on the plug SBU lines, used through the CMSIS-DAP v2 interface (API-17).
     ww_impl!(swd: Swd);
-    /// UARTs: 0 = plug SBU (USART3 / USART1), 1 = header IO7/IO8 (USART5) (API-14).
+    /// UARTs: 0 = plug SBU (USART3 / USART1), 1 = header H1 / H2 (USART5) (API-14).
     ww_impl!(uart[]: ww_uart::Uart);
-    /// I2C buses: 0 = plug SBU (I2C1 through the TXS0102), 1 = header IO7/IO8 (I2C3) (API-16).
+    /// I2C buses: 0 = plug SBU (I2C1 through the TXS0102), 1 = header H1 / H2 (I2C3) (API-16).
     ww_impl!(i2c[]: ww_i2c::I2c);
-    /// GPIO banks: 0 = plug SBU1, SBU2, A2, B2; 1 = header IO7..IO10 (API-15).
+    /// GPIO banks: 0 = plug SBU1, SBU2 (and A2, B2 on rev A); 1 = header H0..H3 (API-15). Rev A maps H0..H3 to its
+    /// header pins IO9, IO7, IO8, IO10.
     ww_impl!(gpio[]: ww_gpio::Bank);
     /// ADC1 channels by index, with names in the capabilities (API-12). Optional (FW-78): a firmware built without
     /// the `adc-api` feature leaves the group out, hosts see it missing in the introspection.
@@ -193,7 +198,7 @@ pub trait Settings {
 #[ww_trait]
 pub trait PowerMeter {
     /// The latest reading, averaged over `window`. `OnChange` means a move beyond `deadband`. Observed in
-    /// `Samples` mode: every ADC sequence (622 µs, ~1.6 kHz; 898 µs while `adc` samples the extended set), each
+    /// `Samples` mode: every ADC sequence (622 µs, ~1.6 kHz; 714 µs while `adc` samples H0), each
     /// 32x oversampled in hardware but not averaged over `window`, with its own time.
     property!(ro+observe+batched reading: MeterReading);
     /// MCU die temperature.
@@ -473,23 +478,27 @@ pub trait Header {
     /// Relay U101 closed (PA5).
     #[effect(actuate)]
     property!(rw+observe relay: bool);
-    /// Who has IO7 / IO8 (PB3 / PB4) now: `uart[1]` from boot, `i2c[1]` while it is a master. `uart[1]` waits and
-    /// restarts with its last line setting when `i2c[1]` lets go.
+    /// Who has H1 / H2 (PB3 / PB4, IO7 / IO8 on rev A) now: `uart[1]` from boot, `i2c[1]` while it is a master, the
+    /// GPIO bank while H1 or H2 is out of analog mode. `uart[1]` waits and restarts with its last line setting when
+    /// the other lets go.
     #[since = "w3.1"]
     property!(ro+observe io_function: HeaderFunction);
-    /// Ends `i2c[1]` and gives IO7 / IO8 back to `uart[1]`.
+    /// Ends `i2c[1]`, or sets the GPIO bank's H1 / H2 to analog, and gives them back to `uart[1]`.
     #[since = "w3.1"]
     #[effect(actuate)]
     fn release_io();
 }
 
-/// Who owns the header's IO7 / IO8 pins.
+/// Who owns the header's H1 / H2 pins.
 #[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Copy, Clone, Debug, PartialEq, Eq), ww_repr = nib)]
 pub enum HeaderFunction {
     /// `uart[1]`, the default.
     Uart,
-    /// `i2c[1]`: IO7 is SCL, IO8 is SDA.
+    /// `i2c[1]`: H1 is SCL, H2 is SDA.
     I2c,
+    /// The GPIO bank `gpio[1]`: H1 or H2 is out of analog mode.
+    #[since = "w3.2"]
+    Gpio,
 }
 
 /// State of a VBUS switch.

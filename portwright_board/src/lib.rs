@@ -2,10 +2,11 @@
 //! apart so they are unit-tested on the host, as `portwright_dap` does for the CMSIS-DAP framing. The firmware owns the
 //! pins and peripherals and calls through here with what it read.
 //!
-//! - [`gpio`]: the plug GPIO bank: its contacts as MCU pins, host modes as pin changes and back.
+//! - [`gpio`]: the GPIO banks, plug and header: their pins as MCU pins per [`Revision`], host modes as pin changes and
+//!   back.
 //! - [`boot`]: the early boot: ROM bootloader request, boot-loop count, start after a jump, the hub hold on RTC_OUT1 (rev A), the
 //!   USB serial number the ROM reports.
-//! - [`header`]: who has the header's IO7 / IO8 (`uart[1]` or `i2c[1]`) and the handover between them.
+//! - [`header`]: who has the header's H1 / H2 (`uart[1]`, `i2c[1]` or the GPIO bank) and the handover between them.
 //! - [`hub`]: the USB hub U301, board variant from its strap and the per-variant hub configuration.
 //! - [`i2c`]: the I2C buses: pins, set-up checks, request shapes and the failures a bus reports.
 //! - [`pd`]: the PD source on the plug CC: the offer, the answer to a Request, the message log ring.
@@ -26,3 +27,14 @@ pub mod pins;
 pub mod power;
 pub mod sbu;
 pub mod ucpd;
+
+/// The board revision: which MCU pins the header lines and the plug bank are on. The firmware knows it from its build
+/// (feature `rev_a`), the mock from its scene.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum Revision {
+    /// B153A: header IO7..IO10 (pins 1..4), A2 / B2 on the plug, PB1 tied to IO7 (NT201).
+    A,
+    /// B153B: header H0..H3 (PB1, PB3, PB4, PB5), A2 / B2 on test pads only.
+    B,
+}

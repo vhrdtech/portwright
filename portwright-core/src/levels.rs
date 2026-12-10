@@ -733,12 +733,12 @@ impl Header<'_> {
         .await
     }
 
-    /// What has IO7 / IO8: `uart[1]` (the default) or `i2c[1]`.
+    /// What has H1 / H2: `uart[1]` (the default), `i2c[1]` or the GPIO bank `gpio[1]`.
     pub async fn io_function(&self) -> Result<portwright_api::HeaderFunction> {
         read("Header::io_function", self.c.header().read_io_function()).await
     }
 
-    /// Ends `i2c[1]` and gives IO7 / IO8 back to `uart[1]`.
+    /// Ends `i2c[1]` or the GPIO bank's hold and gives H1 / H2 back to `uart[1]`.
     pub async fn release_io(&self) -> Result<()> {
         call_plain("Header::release_io", self.c.header().release_io()).await
     }
@@ -907,7 +907,7 @@ impl Swd<'_> {
 pub enum Side {
     /// The plug SBU lines (index 0).
     Plug,
-    /// Header J101 IO7..IO10 (index 1).
+    /// The header's H0..H3 (index 1).
     Header,
 }
 
@@ -1021,8 +1021,8 @@ impl<'a> I2c<'a> {
         call::<_, ww_i2c::I2cError>("I2c::i2c_configure", self.raw().i2c_configure(config)).await
     }
 
-    /// Master at `hz` with the firmware's default clock stretching: takes the bus's pins (the SBU for the plug, IO7 /
-    /// IO8 for the header). Answers the speed set.
+    /// Master at `hz` with the firmware's default clock stretching: takes the bus's pins (the SBU for the plug, H1 /
+    /// H2 for the header). Answers the speed set.
     pub async fn master(&self, hz: u32) -> Result<ww_si::Hertz> {
         let cfg = self
             .configure(ww_i2c::I2cConfig {

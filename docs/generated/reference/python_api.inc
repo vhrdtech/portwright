@@ -195,7 +195,7 @@ One UART.
 
 ### `Uarts`
 
-The UARTs: `plug` on the SBU lines (TX/RX flip by orientation) and `header` on IO7/IO8.
+The UARTs: `plug` on the SBU lines (TX/RX flip by orientation) and `header` on H1/H2.
 
 - `plug: UartPort` (property)
 - `header: UartPort` (property)
@@ -230,7 +230,7 @@ A connected Portwright: the levels as attributes (`power`, `meter`, `usb`, `head
 - `meter: Meter` (property): The power meter on the receptacle VBUS.
 - `usb: Usb` (property): USB data (D+/D-) to the DUT (switch U701).
 - `header: Header` (property): Header J101: its switched VBUS_SW and the relay.
-- `uart: Uarts` (property): The UARTs: `uart.plug` (SBU) and `uart.header` (IO7/IO8).
+- `uart: Uarts` (property): The UARTs: `uart.plug` (SBU) and `uart.header` (H1/H2).
 - `settings: Settings` (property): Settings kept in flash.
 - `leds: Leds` (property): The LEDs.
 - `close() -> None` (method): Closes the link; the object can't be used afterwards. Closing twice is fine.
