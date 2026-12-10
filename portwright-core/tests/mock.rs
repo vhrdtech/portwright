@@ -1510,3 +1510,65 @@ async fn introspection_of_a_compressed_bundle_is_read() {
         assert!(text.contains(name), "{name} is not in the tree");
     }
 }
+
+/// A trace of the sensor node: its log lines and the meter on the dongle's clock, so a line's span holds the
+/// current of the phase it announces.
+#[tokio::test]
+async fn trace_puts_console_and_meter_on_one_clock() {
+    use portwright_core::mock::scene::Scene;
+    use portwright_core::trace::{self, Event, Header, Trace, record};
+    let mock = MockDevice::start_scene("core/trace", Scene::SensorNode);
+    let dongle = mock.open().await.unwrap();
+    let (_, mut port) = dongle.uart(Side::Plug).open(plug_line(true)).await.unwrap();
+    let mut meter = dongle
+        .meter()
+        .observe_samples(Duration::from_millis(50))
+        .await
+        .unwrap();
+    dongle
+        .plug()
+        .set_vbus_mode(VbusMode::ForceOn {
+            max_voltage: mv(5_500),
+        })
+        .await
+        .unwrap();
+    let mut t = Trace::new(Header::default());
+    let options = record::RecordOptions {
+        span: Some(Duration::from_millis(2_500)),
+    };
+    let summary = record::record(
+        &mut port,
+        &mut meter,
+        options,
+        |e: &Event| {
+            t.push(e.clone());
+            Ok(())
+        },
+        std::future::pending(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(summary.end, record::End::Span);
+    assert_eq!(summary.untimed, 0);
+    assert_eq!(summary.missed_readings, 0, "{summary:?}");
+    let texts: Vec<&str> = t.lines.iter().map(|l| l.text.as_str()).collect();
+    assert_eq!(
+        texts[0], "node: sensor-node 1.3.0, reset: power-on",
+        "{texts:?}"
+    );
+    assert!(texts.contains(&"wake #2"), "{texts:?}");
+    assert!(summary.readings > 1_000, "{summary:?}");
+    let spans = trace::spans::spans(&t);
+    let tx = spans
+        .iter()
+        .find(|s| s.text == "radio: tx 16 bytes")
+        .expect("a tx line");
+    let tx_a = tx.current.peak_a.expect("readings during tx");
+    assert!((0.028..0.034).contains(&tx_a), "tx peak {tx_a}");
+    let sleep = spans
+        .iter()
+        .find(|s| s.text == "sleep")
+        .expect("a sleep line");
+    let sleep_a = sleep.current.mean_a.expect("readings during sleep");
+    assert!(sleep_a < 0.001, "sleep mean {sleep_a}");
+}

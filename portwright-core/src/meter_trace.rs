@@ -403,7 +403,7 @@ impl Axis {
 }
 
 /// The smallest 1, 2 or 5 x 10^k at or above `rough`.
-fn nice_step(rough: f64) -> f64 {
+pub(crate) fn nice_step(rough: f64) -> f64 {
     if !rough.is_finite() || rough <= 0.0 {
         return 1.0;
     }
