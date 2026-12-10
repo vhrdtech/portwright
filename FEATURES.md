@@ -1276,8 +1276,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   led blink` blinks both, and `device list --tree` shows the hub and ports as `lsusb -t` does. Lab `test-farm`.
 - 💡 **CLI-37 `pw seq load | run | result`**: sequences (FW-33) from a TOML file, run now or standalone, results as
   csv / json. Lab `voltage-sweep`.
-- 💡 **CLI-38 `pw trace`**: the DUT's RTT / defmt log (FW-34) and the meter on one timeline: `--elf`, `--for`, a jsonl
-  record, `trace view` in the terminal or as HTML. Lab `logs-and-current`.
+- 🧪 **CLI-38 `pw trace record | view`** (`portwright-cli/src/commands/trace.rs`, `portwright-core/src/trace/`): the
+  console on the plug or header UART and the meter on the dongle's clock (rx chunks and FW-75 observe times), one jsonl
+  file. `record --for` (device time) or until Ctrl-C, `--power-cycle`, every meter sample by default (20 ms readings
+  with a warning on a firmware without samples), `--every` for long runs. `view` prints the current of each line's
+  span (mean, peak, charge, a span before the first line), as json / jsonl, or `--html` as one self-contained page.
+  Tested on the mock scene `sensor-node` (`trace_record_and_view`, `trace_puts_console_and_meter_on_one_clock`).
+  Still to do: the RTT / defmt source with `--elf` (FW-34). Check on
+  B153A: a board printing on SBU at 115200 Bd, a line's span matches the current step on a scope. Lab
+  `logs-and-current`.
 - 💡 **CLI-39 `pw call PATH ARGS`**: dynamic call of any firmware item (CORE-11), json in and out. Lab
   `own-api-method`.
 - 💡 **CLI-40 `pw probe pins` and `pw uart detect`**: measure each plug pin floating / with a weak pull-up / with a
@@ -1440,6 +1447,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 📋 **CLI-61 Signed firmware releases**: the release workflow signs the image (minisign or Sigstore); `fw update`
   checks the signature against a key built into the CLI before writing, so a compromised GitHub account or release
   cannot ship firmware. Until then the trust is the CLI-60 one.
+- 💡 **CLI-71 Commands register themselves**: each command group registers its clap subcommand and its dispatch in its
+  own module (inventory, clap's builder API) instead of the central `Command` enum in `cli.rs` and the match in
+  `commands/mod.rs`; help, completion, and the reference pages read the same registry, and a test checks the
+  registered commands against the expected list.
 
 ## GUI (`GUI`)
 

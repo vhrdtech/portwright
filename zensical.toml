@@ -111,6 +111,7 @@ nav = [
                 "reference/cli/swd.md",
                 "reference/cli/led.md",
                 "reference/cli/uart.md",
+                "reference/cli/trace.md",
                 "reference/cli/settings.md",
                 "reference/cli/debug.md",
                 "reference/cli/fw.md",

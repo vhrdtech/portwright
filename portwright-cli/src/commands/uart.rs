@@ -73,7 +73,7 @@ impl From<Eol> for console::Eol {
 }
 
 #[derive(Debug, Args)]
-pub struct Line {
+pub(crate) struct Line {
     /// Baud rate; the plug UART takes `settings.uart_plug` when omitted, the header 115200
     #[arg(long, value_name = "BAUD", add = ArgValueCandidates::new(completion::bauds))]
     baud: Option<u32>,
@@ -173,7 +173,7 @@ pub struct Break {
     for_: Duration,
 }
 
-fn parse_duration(s: &str) -> Result<Duration, String> {
+pub(crate) fn parse_duration(s: &str) -> Result<Duration, String> {
     humantime::parse_duration(s).map_err(|e| e.to_string())
 }
 
@@ -244,7 +244,7 @@ pub fn run(ctx: &Context, command: Uart) -> anyhow::Result<ExitCode> {
 
 /// The line `open` and `monitor` ask for: `settings.uart_plug` for the plug (115200 8N1 with the guard on a
 /// firmware without settings), 115200 8N1 for the header, then the flags.
-async fn line_for(
+pub(crate) async fn line_for(
     dongle: &portwright_core::Dongle,
     side: Side,
     line: &Line,
@@ -287,7 +287,7 @@ fn default_line(plug: bool) -> UartConfig {
 }
 
 /// Ctrl-C, or `limit` running out.
-async fn stop_on(limit: Option<Duration>) {
+pub(crate) async fn stop_on(limit: Option<Duration>) {
     let limit = async {
         match limit {
             Some(d) => tokio::time::sleep(d).await,
@@ -300,7 +300,7 @@ async fn stop_on(limit: Option<Duration>) {
     }
 }
 
-fn port_name(side: Side) -> &'static str {
+pub(crate) fn port_name(side: Side) -> &'static str {
     match side {
         Side::Plug => "plug",
         Side::Header => "header",
@@ -308,7 +308,7 @@ fn port_name(side: Side) -> &'static str {
 }
 
 /// What the receiver flagged and the dongle lost, as warnings on stderr.
-fn warn_rx(ctx: &Context, lost: u64, errors: &RxErrors) -> io::Result<()> {
+pub(crate) fn warn_rx(ctx: &Context, lost: u64, errors: &RxErrors) -> io::Result<()> {
     let mut err = ctx.host.stderr.writer();
     if lost > 0 {
         writeln!(
