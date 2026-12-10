@@ -769,6 +769,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (PB12) on rev A, one IO level 3.3 V (rev B's H1..H3 follow VIO: FW-81). H1 / H2 out of analog mode take both pins
   from `uart[1]` (`Holder::HeaderGpioH1H2`, `HeaderFunction::Gpio`; the firmware stops USART5 first) and give them
   back once both are analog or on `header.release_io`; H0 and H3 are held alone (`HeaderGpioH0`, `HeaderGpioH3`).
+  Header bank built, not tested on a board (the B153A was not connected, 10 Dec 2026). Check on B153A: `gpio write
+  h0..h3 high/low` and `read` with a jumper or a meter on IO9, IO7, IO8, IO10; `gpio write h1` stops the header UART
+  (`header.io_function` Gpio), both off gives it back, `header.release_io` too; `adc read h0` answers in use while the
+  bank has H0 and follows a wire to 3.3 V after `gpio mode h0 off`; IO7 and PB1 never drive together (NT201).
   Still to come: the pin events (`Unimplemented`). Plug bank tested on B153A with a B129A on the plug: SBU1
   and SBU2 drive and read back, `cnt read` and `probe-rs info` refused while the bank holds SBU2, SWD works again
   after `gpio mode sbu2 off`.
