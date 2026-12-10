@@ -6,6 +6,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-10
+
 ### Added
 
 - Book pages SWD over USB-C, Testing the debug link, and Crash reports, with transcripts from the bench (PKG-1).
