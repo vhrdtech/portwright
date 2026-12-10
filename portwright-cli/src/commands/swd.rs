@@ -9,7 +9,9 @@ use crate::exit::ExitCode;
 use crate::output::{KeyValue, Output, Render, Spinner};
 use crate::theme::Theme;
 use clap::{Args, Subcommand, ValueEnum};
-use portwright_core::swd_memtest::{MemtestTarget, PORTWRIGHT_PROBE, Pattern, PatternResult, Region};
+use portwright_core::swd_memtest::{
+    MemtestTarget, PORTWRIGHT_PROBE, Pattern, PatternResult, Region,
+};
 use portwright_core::{Dongle, api};
 use std::io::{self, Write};
 

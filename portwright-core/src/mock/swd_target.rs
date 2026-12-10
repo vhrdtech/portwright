@@ -90,13 +90,17 @@ impl ProbeSource for MockProbes {
         let answer = self.with(move |s| {
             let scene = s.scene.as_ref().map(|sc| sc.scene);
             if scene != Some(Scene::BootingBoard) {
-                return Err("no target answers on SWD: the device under test has no SWD on its SBU pins");
+                return Err(
+                    "no target answers on SWD: the device under test has no SWD on its SBU pins",
+                );
             }
             if !matches!(s.plug_vbus, portwright_api::VbusState::On) {
                 return Err("the target does not answer: it has no power (`pw power on`)");
             }
             if !matches!(s.sbu_function, SbuFunction::Off | SbuFunction::Swd) {
-                return Err("the probe cannot connect: another function holds SBU (`pw sbu release`)");
+                return Err(
+                    "the probe cannot connect: another function holds SBU (`pw sbu release`)",
+                );
             }
             s.sbu_function = SbuFunction::Swd;
             s.swd_session = SwdSession::Connected {
@@ -216,7 +220,8 @@ impl Link<'_> {
     /// The RAM index of `words` words from `addr`, or the fault the target answers.
     fn index(&self, addr: u64, words: usize) -> Result<usize, Fault> {
         let end = addr + 4 * words as u64;
-        if addr < RAM_BASE || end > RAM_BASE + 4 * self.ram.len() as u64 || !addr.is_multiple_of(4) {
+        if addr < RAM_BASE || end > RAM_BASE + 4 * self.ram.len() as u64 || !addr.is_multiple_of(4)
+        {
             return Err(Fault { addr });
         }
         Ok(((addr - RAM_BASE) / 4) as usize)
@@ -292,7 +297,9 @@ mod tests {
     #[test]
     fn errors_come_about_once_in_the_stated_words() {
         let mut errors = ErrorStream(ERROR_SEED);
-        let flips = (0..2_000_000).filter(|_| errors.next_flip().is_some()).count();
+        let flips = (0..2_000_000)
+            .filter(|_| errors.next_flip().is_some())
+            .count();
         // 100 expected
         assert!((70..130).contains(&flips), "{flips}");
     }

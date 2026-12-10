@@ -731,7 +731,10 @@ mod tests {
         state.scene_advance(2_000_000);
         let log = state.scene.unwrap().log_due();
         assert_eq!(log.len(), BOOT_LOG_LINES);
-        assert_eq!(log[2].1, "boot: reset cause: software reset after a fault\r\n");
+        assert_eq!(
+            log[2].1,
+            "boot: reset cause: software reset after a fault\r\n"
+        );
     }
 
     #[test]

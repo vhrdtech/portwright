@@ -478,8 +478,7 @@ fn reset_cause_clear_says_so_on_stderr() {
     let run = bench.run("pw device reset-cause --clear");
     assert_eq!(run.code, ExitCode::Success, "{run:?}");
     assert_eq!(
-        run.stderr,
-        "portwright: crash record and boot counter cleared\n",
+        run.stderr, "portwright: crash record and boot counter cleared\n",
         "{run:?}"
     );
 }
