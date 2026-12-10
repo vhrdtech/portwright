@@ -384,7 +384,12 @@ impl Render for Run<'_> {
             if r.passed() {
                 String::new()
             } else {
-                format!("  {} mismatches", th.bad(r.mismatches))
+                let noun = if r.mismatches == 1 {
+                    "mismatch"
+                } else {
+                    "mismatches"
+                };
+                format!("  {} {noun}", th.bad(r.mismatches))
             }
         )?;
         for m in &r.first_mismatches {

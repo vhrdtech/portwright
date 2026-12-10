@@ -10,6 +10,11 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - Mock: the booting-board scene has an SWD target for `pw swd memtest` and a `selftest` command that faults (CORE-22).
 
+### Fixed
+
+- `pw device reset-cause` writes its notes to the same stderr as other diagnostics, so scripts and transcripts see them (CLI-19).
+- `pw swd memtest` says "1 mismatch", not "1 mismatches" (CLI-18).
+
 ## [0.31.0] - 2026-12-09
 
 ### Added

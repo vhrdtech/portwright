@@ -45,7 +45,7 @@ pub fn run(ctx: &Context, args: ResetCause) -> anyhow::Result<ExitCode> {
         })) = &call_chain
             && !ctx.quiet
         {
-            eprintln!("portwright: {w}");
+            writeln!(ctx.host.stderr.writer(), "portwright: {w}")?;
         }
         Output::stdout(ctx).emit(&Shown {
             record: &record,
@@ -55,7 +55,10 @@ pub fn run(ctx: &Context, args: ResetCause) -> anyhow::Result<ExitCode> {
         if args.clear {
             device.clear_last_reset().await?;
             if ctx.format == Format::Text && !ctx.quiet {
-                eprintln!("portwright: crash record and boot counter cleared");
+                writeln!(
+                    ctx.host.stderr.writer(),
+                    "portwright: crash record and boot counter cleared"
+                )?;
             }
         }
         dongle.close().await?;
