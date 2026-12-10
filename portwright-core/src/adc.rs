@@ -11,7 +11,7 @@ use ww_si::AnyQuantityOwned;
 pub struct Channel {
     /// The index `adc.read` takes.
     pub index: u8,
-    /// Name for the user: `vbus_in`, `current`, `io7`, ...
+    /// Name for the user: `vbus_in`, `current`, `h0`, ...
     pub name: String,
     /// Symbol of the unit a [Sample] of this channel is in: `V`, `A`, `°C`.
     pub unit: String,

@@ -21,8 +21,8 @@ PA15  CC_DA_EN       analog                           reads low
 PB0   AN0            analog                           reads low
 PB1   PB1            analog                           reads low
 PB2   SBU_OE         analog                           reads low
-PB3   IO7            analog                           reads low
-PB4   IO8            analog                           reads low
+PB3   IO7            AF3                              reads high
+PB4   IO8            AF3                              reads low
 PB5   IO6            analog                           reads low
 PB6   PB6            analog                           reads low
 PB7   PB7            analog                           reads low

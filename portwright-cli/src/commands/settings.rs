@@ -27,7 +27,7 @@ pub enum SettingKey {
     PlugVbusAtBoot,
     /// Boot value of `inputs.button_action`: `off`, `toggle-vbus`, `cycle-vbus` or `toggle-data`
     ButtonAction,
-    /// Boot value of `meter.window`: a duration, 0.9 ms..=14.9 ms (one ADC buffer), e.g. `10ms`
+    /// Boot value of `meter.window`: a duration, 0.7 ms..=14.9 ms (one ADC buffer), e.g. `10ms`
     MeterWindow,
     /// Boot value of `meter.deadband`: `VOLT,AMPERE` (e.g. `20mV,10mA`), or `--voltage`/`--current`
     MeterDeadband,

@@ -1,5 +1,5 @@
 //! `portwright i2c` - scan a bus, read and write devices (CLI-12): the plug's SBU lines (`i2c[0]`, through the SBU
-//! owner) or the header's IO7 / IO8 (`i2c[1]`, taken from `uart[1]`).
+//! owner) or the header's H1 / H2 (`i2c[1]`, taken from `uart[1]`).
 //!
 //! Every command makes the bus a master for its own duration and gives the pins back after, so `uart[1]` and the SBU
 //! are free again when it returns. On the plug the pull-ups are `pw sbu pullups on` (the DUT usually has its own).
@@ -19,7 +19,7 @@ use portwright_core::{Dongle, Result};
 pub enum Bus {
     /// The plug SBU lines
     Plug,
-    /// Header J101 IO7 (SCL) and IO8 (SDA)
+    /// Header H1 (SCL) and H2 (SDA)
     Header,
 }
 

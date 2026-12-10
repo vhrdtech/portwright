@@ -11,7 +11,12 @@ use wire_weaver::prelude::*;
 use ww_board_info::{BoardSummary, RevisionSource};
 use ww_firmware_info::{BuildProfile, FirmwareSummary, Version};
 
-use super::{MockSettings, MockState, PlugUart, check_mode, check_window, denied, max_voltage};
+use super::{
+    MockSettings, MockState, PlugUart, check_mode, check_window, common_error, denied, max_voltage,
+    sbu_holder,
+};
+use portwright_board::Revision;
+use portwright_board::gpio::Bank;
 use portwright_board::i2c::{self as i2c_rules, Bus as I2cBus, Reject as I2cReject};
 use portwright_board::pins::{Change, Denied, HUB_REG_STATUS_COMMAND, Holder, check_reg_read};
 
@@ -223,15 +228,26 @@ impl MockServer {
         }
     }
 
+    /// [MockState::bank_gpio_change], with the change of `sbu.function` it makes on SBU1 / SBU2 marked.
+    fn bank_gpio_change(
+        &mut self,
+        bank: Bank,
+        index: u32,
+        mode: ww_gpio::Mode,
+        pull: ww_gpio::Pull,
+        level: Option<bool>,
+    ) -> Result<PinState, CommonError<'static>> {
+        let sbu = self.state.sbu_function;
+        let result = self.state.bank_gpio_change(bank, index, mode, pull, level);
+        if self.state.sbu_function != sbu {
+            self.mark_changed_sbu_function();
+        }
+        result
+    }
+
     /// Takes SBU for `uart[0]`, or names the function that has it.
     fn take_sbu_for_uart(&mut self) -> Result<(), CommonError<'static>> {
-        let by = match self.state.sbu_function {
-            SbuFunction::Off | SbuFunction::Uart { .. } => None,
-            SbuFunction::Swd => Some(Holder::Swd),
-            SbuFunction::Gpio => Some(Holder::PlugSbu),
-            SbuFunction::Usb => Some(Holder::SbuUsb),
-            SbuFunction::I2c | SbuFunction::Unknown(_) => Some(Holder::PlugSbu),
-        };
+        let by = sbu_holder(self.state.sbu_function).filter(|&h| h != Holder::SbuUart);
         if let Some(by) = by {
             return Err(CommonError::InUse {
                 by: MaxLen::new_unchecked(by.name()),
@@ -1115,6 +1131,19 @@ impl MockServer {
 
     async fn header_release_io(&mut self, _cx: &mut Context<'_, impl EventOut>) -> RpcResult<()> {
         self.i2c_release(I2cBus::Header);
+        if portwright_board::header::function(&self.state.claims) == HeaderFunction::Gpio {
+            // H1 / H2 analog: the bank lets go, `uart[1]` has them again
+            for index in [1, 2] {
+                let _ = self.bank_gpio_change(
+                    Bank::Header,
+                    index,
+                    ww_gpio::Mode::Analog,
+                    ww_gpio::Pull::None,
+                    None,
+                );
+            }
+            self.mark_changed_header_io_function();
+        }
         Ready(())
     }
 
@@ -1148,6 +1177,7 @@ impl MockServer {
         self.state.plug_uart = PlugUart::Closed;
         self.i2c[I2cBus::Plug as usize] = None;
         self.state.sbu_function = SbuFunction::Off;
+        self.state.release_sbu_gpio();
         self.state.sbu_pullups = false;
         self.mark_changed_sbu_function();
         Ready(())
@@ -1363,8 +1393,8 @@ impl MockServer {
             return;
         }
         self.uart_tx_credit[1].free(data.0.len() as u32);
-        if portwright_board::header::function(&self.state.claims) == HeaderFunction::I2c {
-            // `i2c[1]` has IO7 / IO8: the bytes go nowhere, the host gets its credit back
+        if portwright_board::header::function(&self.state.claims) != HeaderFunction::Uart {
+            // `i2c[1]` or the GPIO bank has H1 / H2: the bytes go nowhere, the host gets its credit back
             return;
         }
         let chunk = ww_uart::RxChunk {
@@ -1923,13 +1953,16 @@ impl MockServer {
     }
 
     // ---- ww_gpio::Bank at gpio[] ----
-    // gpio[0], the plug, as the firmware serves it (`portwright_board::gpio`); gpio[1] answers Unimplemented.
+    // gpio[0], the plug, and gpio[1], the header, as the firmware serves them (`portwright_board::gpio`) for the
+    // mock's board revision.
 
     fn valid_indices_root_gpio_pin(
         &mut self,
-        _index_chain: [ww_client_server::ResourceIndex; 1],
+        index_chain: [ww_client_server::ResourceIndex; 1],
     ) -> ValidIndices<'_> {
-        ValidIndices::range_u32(0..4)
+        let pins =
+            Bank::at(index_chain[0].get().0).map_or(0, |b| b.pins(self.state.revision).len());
+        ValidIndices::range_u32(0..pins as u32)
     }
 
     async fn gpio_capabilities(
@@ -1937,15 +1970,14 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 1],
     ) -> RpcResult<ww_gpio::BankCapabilities<'_>> {
-        if index_chain[0].get().0 != 0 {
+        let Some(bank) = Bank::at(index_chain[0].get().0) else {
             return Unimplemented.into();
-        }
+        };
         Ready(ww_gpio::BankCapabilities {
             io_levels: MaxLen::new_unchecked(RefVec::Slice {
-                slice: &const {
-                    [ww_gpio::IoLevel::new(
-                        portwright_board::gpio::PLUG_IO_LEVEL_MV,
-                    )]
+                slice: match bank {
+                    Bank::Plug => &const { [ww_gpio::IoLevel::new(Bank::Plug.io_level_mv())] },
+                    Bank::Header => &const { [ww_gpio::IoLevel::new(Bank::Header.io_level_mv())] },
                 },
             }),
             io_level_min: None,
@@ -1966,10 +1998,10 @@ impl MockServer {
         index_chain: [ww_client_server::ResourceIndex; 1],
         config: ww_gpio::BankConfig,
     ) -> RpcResult<Result<ww_gpio::BankConfig, wire_weaver::Error<'_, ww_gpio::GpioError>>> {
-        if index_chain[0].get().0 != 0 {
+        let Some(bank) = Bank::at(index_chain[0].get().0) else {
             return Unimplemented.into();
-        }
-        let level = ww_gpio::IoLevel::new(portwright_board::gpio::PLUG_IO_LEVEL_MV);
+        };
+        let level = ww_gpio::IoLevel::new(bank.io_level_mv());
         Ready(match config.io_level {
             None => Ok(ww_gpio::BankConfig {
                 io_level: Some(level),
@@ -1984,10 +2016,10 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 1],
     ) -> RpcResult<&'_ str> {
-        if index_chain[0].get().0 != 0 {
+        let Some(bank) = Bank::at(index_chain[0].get().0) else {
             return Unimplemented.into();
-        }
-        Ready("plug")
+        };
+        Ready(bank.name())
     }
 
     // ---- ww_gpio::Pin at gpio[].pin[] ----
@@ -2014,7 +2046,8 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
     ) -> RpcResult<ww_gpio::Level> {
-        let Some((port, pin)) = plug_index(index_chain).and_then(|i| self.state.plug_gpio(i))
+        let Some((port, pin)) =
+            bank_index(index_chain).and_then(|(b, i)| self.state.bank_gpio(b, i))
         else {
             return Unimplemented.into();
         };
@@ -2026,7 +2059,8 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
     ) -> RpcResult<ww_gpio::Level> {
-        let Some(p) = plug_index(index_chain).and_then(portwright_board::gpio::plug) else {
+        let Some(p) = bank_index(index_chain).and_then(|(b, i)| b.pin(self.state.revision, i))
+        else {
             return Unimplemented.into();
         };
         Ready(gpio_level(self.state.pin(p.mcu).input))
@@ -2062,10 +2096,10 @@ impl MockServer {
         mode: ww_gpio::Mode,
         initial: Option<ww_gpio::Level>,
     ) -> RpcResult<Result<(), wire_weaver::Error<'_, ww_gpio::GpioError>>> {
-        let Some(index) = plug_index(index_chain) else {
+        let Some((bank, index)) = bank_index(index_chain) else {
             return Unimplemented.into();
         };
-        let Some((port, pin)) = self.state.plug_gpio(index) else {
+        let Some((port, pin)) = self.state.bank_gpio(bank, index) else {
             return Unimplemented.into();
         };
         // the pull stays where the new mode can keep it, as on the firmware
@@ -2077,8 +2111,7 @@ impl MockServer {
         };
         let initial = initial.map(|l| l.is_high());
         Ready(
-            self.state
-                .plug_gpio_change(index, mode, pull, initial)
+            self.bank_gpio_change(bank, index, mode, pull, initial)
                 .map(|_| ())
                 .map_err(wire_weaver::Error::Common),
         )
@@ -2089,7 +2122,8 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
     ) -> RpcResult<ww_gpio::Mode> {
-        let Some((port, pin)) = plug_index(index_chain).and_then(|i| self.state.plug_gpio(i))
+        let Some((port, pin)) =
+            bank_index(index_chain).and_then(|(b, i)| self.state.bank_gpio(b, i))
         else {
             return Unimplemented.into();
         };
@@ -2102,14 +2136,14 @@ impl MockServer {
         index_chain: [ww_client_server::ResourceIndex; 2],
         value: ww_gpio::Pull,
     ) -> SetResult<wire_weaver::Error<'_, ww_gpio::GpioError>> {
-        let Some(index) = plug_index(index_chain) else {
+        let Some((bank, index)) = bank_index(index_chain) else {
             return Unimplemented.into();
         };
-        let Some((port, pin)) = self.state.plug_gpio(index) else {
+        let Some((port, pin)) = self.state.bank_gpio(bank, index) else {
             return Unimplemented.into();
         };
         let mode = portwright_board::gpio::mode(&port, pin);
-        match self.state.plug_gpio_change(index, mode, value, None) {
+        match self.bank_gpio_change(bank, index, mode, value, None) {
             Ok(_) => SetResult::Set,
             Err(e) => SetResult::SetError(wire_weaver::Error::Common(e)),
         }
@@ -2120,7 +2154,8 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
     ) -> GetResult<ww_gpio::Pull, wire_weaver::Error<'_, ww_gpio::GpioError>> {
-        let Some((port, pin)) = plug_index(index_chain).and_then(|i| self.state.plug_gpio(i))
+        let Some((port, pin)) =
+            bank_index(index_chain).and_then(|(b, i)| self.state.bank_gpio(b, i))
         else {
             return Unimplemented.into();
         };
@@ -2141,7 +2176,8 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
     ) -> GetResult<ww_gpio::Speed, wire_weaver::Error<'_, ww_gpio::GpioError>> {
-        let Some((port, pin)) = plug_index(index_chain).and_then(|i| self.state.plug_gpio(i))
+        let Some((port, pin)) =
+            bank_index(index_chain).and_then(|(b, i)| self.state.bank_gpio(b, i))
         else {
             return Unimplemented.into();
         };
@@ -2153,7 +2189,8 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
     ) -> RpcResult<ww_gpio::PinCapabilities<'_>> {
-        let Some(p) = plug_index(index_chain).and_then(portwright_board::gpio::plug) else {
+        let Some(p) = bank_index(index_chain).and_then(|(b, i)| b.pin(self.state.revision, i))
+        else {
             return Unimplemented.into();
         };
         use ww_gpio::{Mode, Pull, Speed};
@@ -2192,6 +2229,18 @@ impl MockServer {
         if name.starts_with("sbu") {
             return Ready(Err(wire_weaver::Error::Common(CommonError::Busy)));
         }
+        // as the firmware: the switch to the extended set would set H0 analog under the GPIO bank
+        if name == "h0"
+            && self
+                .state
+                .claims
+                .holder(Bank::Header.pins(self.state.revision)[0].mcu)
+                == Some(Holder::HeaderGpioH0)
+        {
+            return Ready(Err(wire_weaver::Error::Common(common_error(
+                Denied::InUse(Holder::HeaderGpioH0),
+            ))));
+        }
         let s = &self.state;
         let (milli, max): (i32, i32) = match name {
             "vbus_in" => ((s.reading.vbus_in.to_f64() * 1e3).round() as i32, 25_800),
@@ -2200,7 +2249,7 @@ impl MockServer {
             "temperature" => (s.temperature.coord.value + 273_150, 398_150),
             // PA7 with its pull-up: low while the button is held
             "button" => (if s.button.pressed { 0 } else { 3_300 }, 3_600),
-            // header pins nothing drives: floating low
+            // H0 with nothing on it: floating low
             _ => (0, 3_600),
         };
         let raw = (i64::from(milli.max(0)) * 4095 / i64::from(max)).clamp(0, 4095) as u32;
@@ -2490,18 +2539,12 @@ impl MockServer {
         }
     }
 
-    /// Takes the pins for `bus` as the firmware does: `i2c[0]` needs SBU free (or its own), `i2c[1]` takes IO7 / IO8
+    /// Takes the pins for `bus` as the firmware does: `i2c[0]` needs SBU free (or its own), `i2c[1]` takes H1 / H2
     /// from `uart[1]`. `Err` names the holder.
     fn i2c_take(&mut self, bus: I2cBus) -> Result<(), Holder> {
         match bus {
             I2cBus::Plug => {
-                let by = match self.state.sbu_function {
-                    SbuFunction::Off | SbuFunction::I2c => None,
-                    SbuFunction::Swd => Some(Holder::Swd),
-                    SbuFunction::Usb => Some(Holder::SbuUsb),
-                    SbuFunction::Uart { .. } => Some(Holder::SbuUart),
-                    SbuFunction::Gpio | SbuFunction::Unknown(_) => Some(Holder::PlugSbu),
-                };
+                let by = sbu_holder(self.state.sbu_function).filter(|&h| h != Holder::SbuI2c);
                 if let Some(by) = by {
                     return Err(by);
                 }
@@ -2512,14 +2555,16 @@ impl MockServer {
                 Ok(())
             }
             I2cBus::Header => {
-                portwright_board::header::take_i2c(&mut self.state.claims)?;
+                let before = portwright_board::header::function(&self.state.claims);
+                portwright_board::header::take(&mut self.state.claims, Holder::HeaderI2c)?;
+                self.state.header_bus_follows(Some(before));
                 self.mark_changed_header_io_function();
                 Ok(())
             }
         }
     }
 
-    /// Ends `bus` and gives its pins back: SBU free, IO7 / IO8 to `uart[1]`.
+    /// Ends `bus` and gives its pins back: SBU free, H1 / H2 to `uart[1]`.
     fn i2c_release(&mut self, bus: I2cBus) {
         self.i2c[bus as usize] = None;
         match bus {
@@ -2530,7 +2575,10 @@ impl MockServer {
                 }
             }
             I2cBus::Header => {
-                if portwright_board::header::give_back(&mut self.state.claims) {
+                if self.state.claims.holder(portwright_board::header::H1) == Some(Holder::HeaderI2c)
+                    && portwright_board::header::give_back(&mut self.state.claims)
+                {
+                    self.state.header_bus_follows(Some(HeaderFunction::I2c));
                     self.mark_changed_header_io_function();
                 }
             }
@@ -2629,7 +2677,10 @@ impl api_impl::PortwrightApiConsts for MockServer {
     fn device_board_board(&self) -> BoardSummary<'_> {
         BoardSummary {
             name: MaxLen::new_unchecked("Portwright B153"),
-            revision: MaxLen::new_unchecked(self.state.board_revision.as_str()),
+            revision: MaxLen::new_unchecked(match self.state.revision {
+                Revision::A => "A",
+                Revision::B => "B",
+            }),
             revision_source: RevisionSource::Assumed,
             variant: MaxLen::new_unchecked(match self.state.variant {
                 BoardVariant::Main => "Main",
@@ -2690,8 +2741,8 @@ pub mod api_impl {
 }
 
 /// The plug bank's pin index at `chain`, `None` for the header bank.
-fn plug_index(chain: [ww_client_server::ResourceIndex; 2]) -> Option<u32> {
-    (chain[0].get().0 == 0).then(|| chain[1].get().0)
+fn bank_index(chain: [ww_client_server::ResourceIndex; 2]) -> Option<(Bank, u32)> {
+    Some((Bank::at(chain[0].get().0)?, chain[1].get().0))
 }
 
 fn gpio_level(high: bool) -> ww_gpio::Level {
@@ -2703,16 +2754,16 @@ fn gpio_level(high: bool) -> ww_gpio::Level {
 }
 
 impl MockServer {
-    /// `set_output_level` / `toggle` of a plug pin: its output register to `to(was)`, in its current mode.
+    /// `set_output_level` / `toggle` of a bank pin: its output register to `to(was)`, in its current mode.
     fn plug_output(
         &mut self,
         chain: [ww_client_server::ResourceIndex; 2],
         to: impl FnOnce(bool) -> bool,
     ) -> RpcResult<Result<(), CommonError<'static>>> {
-        let Some(index) = plug_index(chain) else {
+        let Some((bank, index)) = bank_index(chain) else {
             return Unimplemented.into();
         };
-        let Some((port, pin)) = self.state.plug_gpio(index) else {
+        let Some((port, pin)) = self.state.bank_gpio(bank, index) else {
             return Unimplemented.into();
         };
         let mode = portwright_board::gpio::mode(&port, pin);
@@ -2724,8 +2775,7 @@ impl MockServer {
         let pull = portwright_board::gpio::pull(&port, pin);
         let high = to(port.output(pin));
         Ready(
-            self.state
-                .plug_gpio_change(index, mode, pull, Some(high))
+            self.bank_gpio_change(bank, index, mode, pull, Some(high))
                 .map(|_| ()),
         )
     }
@@ -2767,25 +2817,17 @@ fn no_power() -> CommonError<'static> {
 
 /// The name `InUse` gives for the holder of SBU, as the firmware's claim table names it.
 fn sbu_holder_name(function: SbuFunction) -> &'static str {
-    match function {
-        SbuFunction::Swd => Holder::Swd.name(),
-        SbuFunction::Uart { .. } => Holder::SbuUart.name(),
-        SbuFunction::Usb => Holder::SbuUsb.name(),
-        SbuFunction::Gpio | SbuFunction::I2c | SbuFunction::Unknown(_) => Holder::PlugSbu.name(),
-        SbuFunction::Off => "",
-    }
+    sbu_holder(function).map_or("", Holder::name)
 }
 
 /// The channels of the firmware's `adc` (`fw/portwright/src/ww/adc.rs`, API-12), in its order.
-const ADC_CHANNELS: [(&str, AdcUnit); 10] = [
+const ADC_CHANNELS: [(&str, AdcUnit); 8] = [
     ("vbus_in", AdcUnit::Volt),
     ("current", AdcUnit::Ampere),
     ("vdda", AdcUnit::Volt),
     ("temperature", AdcUnit::Kelvin),
     ("button", AdcUnit::Volt),
-    ("io9", AdcUnit::Volt),
-    ("io7", AdcUnit::Volt),
-    ("io10", AdcUnit::Volt),
+    ("h0", AdcUnit::Volt),
     ("sbu1", AdcUnit::Volt),
     ("sbu2", AdcUnit::Volt),
 ];
@@ -2828,7 +2870,7 @@ const fn adc_channel_info(index: usize) -> ww_adc::ChannelInfo<'static> {
     }
 }
 
-static ADC_INFO: [ww_adc::ChannelInfo<'static>; 10] = [
+static ADC_INFO: [ww_adc::ChannelInfo<'static>; 8] = [
     adc_channel_info(0),
     adc_channel_info(1),
     adc_channel_info(2),
@@ -2837,8 +2879,6 @@ static ADC_INFO: [ww_adc::ChannelInfo<'static>; 10] = [
     adc_channel_info(5),
     adc_channel_info(6),
     adc_channel_info(7),
-    adc_channel_info(8),
-    adc_channel_info(9),
 ];
 
 impl MockServer {

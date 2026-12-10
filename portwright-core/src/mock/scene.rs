@@ -97,11 +97,10 @@ impl Scene {
         let mut state = MockState {
             uid,
             serial: uid.iter().map(|b| format!("{b:02X}")).collect(),
-            board_revision: "B".to_owned(),
             firmware_name: "portwright".to_owned(),
             firmware_version: FIRMWARE_VERSION,
             firmware_release: true,
-            ..MockState::default()
+            ..MockState::at(portwright_board::Revision::B)
         };
         let (powered, start_s) = match self {
             Scene::Phone => (true, 30),

@@ -52,12 +52,13 @@ assign_resources! {
         adc: ADC1,
         /// Must match the DMA interrupt bound in Irqs
         dma: DMA1_CH1,
+        /// H0 on rev A (IO9): only used there
         pa2: PA2,
         pa3: PA3,
         pa7: PA7,
         pb0: PB0,
+        /// H0 on rev B: only used there
         pb1: PB1,
-        pb12: PB12,
     }
     usb: UsbResources {
         usb: USB,

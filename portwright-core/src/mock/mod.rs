@@ -35,7 +35,7 @@
 //!   shell echoes and answers) or, without a scene, loop back as a jumper between SBU1 and SBU2 does; `monitor`
 //!   receives the scene board's boot log on line A.
 //! - `uart[1]` (the header): the `tx` credit sink takes 2048 bytes ahead and loops them back to the counted `rx`
-//!   stream, as a jumper between IO7 and IO8 does on the firmware.
+//!   stream, as a jumper between H1 and H2 does on the firmware.
 //! - the rest of `uart[]`, `i2c[]`, `gpio[]`, `adc` and the streams answer `Unimplemented`, as the firmware does until their
 //!   pieces land; the arrays have their shape (`uart[0..2]`, `gpio[0..2].pin[0..4]`).
 
@@ -61,9 +61,11 @@ use wire_weaver_client::in_process::{self, TokioClock};
 pub use ww_firmware_info::ResetCause;
 use ww_si::{Ampere, Baud, Coulomb, Fixed, Joule, Point, Prefix, Second, Volt};
 
+use portwright_board::Revision;
+use portwright_board::gpio::Bank;
 use portwright_board::pins::{
-    Change, Claims, Denied, Holder, MODE_ANALOG, MODE_INPUT, MODE_OUTPUT, PORTS, Port, Ports,
-    bonded, check_by, port_index, reset_state,
+    Change, Claims, Denied, Holder, MODE_ALTERNATE, MODE_ANALOG, MODE_INPUT, MODE_OUTPUT, PORTS,
+    Port, Ports, bonded, check_by, port_index, reset_state,
 };
 use portwright_board::ucpd::{self, role_fields};
 
@@ -135,8 +137,9 @@ pub struct MockState {
     /// The chip UID; [serial](MockState::serial) is its hex.
     pub uid: [u8; 12],
     pub serial: String,
-    /// `device.board`'s revision: `A` at boot, `B` in a [scene::Scene].
-    pub board_revision: String,
+    /// `device.board`'s revision: `A` at boot, `B` in a [scene::Scene]. It decides the pin tables, as the
+    /// firmware's build does: [MockState::at] starts the claim table for it.
+    pub revision: Revision,
     /// `device.firmware`: the mock's own name at boot, a release `portwright` in a [scene::Scene].
     pub firmware_name: String,
     /// `device.firmware`'s version: major, minor, patch.
@@ -242,14 +245,21 @@ impl MockState {
 impl Default for MockState {
     /// A B153A Main at boot: everything off, data connected, SBU Hi-Z, 5 V on the receptacle, nothing drawn.
     fn default() -> Self {
+        MockState::at(Revision::A)
+    }
+}
+
+impl MockState {
+    /// A Main of revision `rev` at boot, as [MockState::default] is for rev A.
+    pub fn at(rev: Revision) -> Self {
         let uid = [
             0x00, 0x49, 0x00, 0x2A, 0x31, 0x33, 0x51, 0x0B, 0x37, 0x36, 0x34, 0x36,
         ];
-        MockState {
+        let mut state = MockState {
             variant: BoardVariant::Main,
             uid,
             serial: uid.iter().map(|b| format!("{b:02X}")).collect(),
-            board_revision: "A".to_owned(),
+            revision: rev,
             firmware_name: "portwright-mock".to_owned(),
             firmware_version: [0, 2, 0],
             firmware_release: false,
@@ -314,13 +324,15 @@ impl Default for MockState {
             swd_mode: SwdMode::BitBang,
             swd_session: SwdSession::Idle,
             pins: pins_of(&running_state()),
-            claims: Claims::boot(),
+            claims: Claims::boot(rev),
             hub_regs: (0..=255).collect(),
             ucpd_role: [CcRole::Off, CcRole::Off],
             leds: [LedMode::Off, LedMode::Off],
             settings_fault: None,
             scene: None,
-        }
+        };
+        state.header_bus_follows(None);
+        state
     }
 }
 
@@ -403,40 +415,94 @@ impl MockState {
         self.pin_change_by(pin, change, None)
     }
 
-    /// `gpio[0]`'s change of plug pin `index`, as the firmware's `pins::set_held`: the bank holds the pin's pair
-    /// while one of them is out of analog mode.
-    fn plug_gpio_change(
+    /// A GPIO bank's change of its pin `index`, as the firmware's `pins::set_held`: the bank holds the pin's
+    /// holder's pins while one of them is out of analog mode. H1 / H2 come from `uart[1]` for a change out of analog
+    /// mode and go back to it once both are analog.
+    pub(super) fn bank_gpio_change(
         &mut self,
+        bank: Bank,
         index: u32,
         mode: ww_gpio::Mode,
         pull: ww_gpio::Pull,
         level: Option<bool>,
     ) -> core::result::Result<PinState, CommonError<'static>> {
-        let Some(p) = portwright_board::gpio::plug(index) else {
+        let Some(p) = bank.pin(self.revision, index) else {
             return Err(common_error(Denied::Invalid {
                 arg: 0,
-                reason: "pin 0..=3",
+                reason: "no such pin in the bank",
             }));
         };
         let Some(mode) = portwright_board::gpio::pin_mode(mode, pull) else {
             return Err(CommonError::Unsupported);
         };
-        let held_before = self.claims.holder(p.mcu) == Some(p.holder);
         let in_use = |h: Holder| common_error(Denied::InUse(h));
+        if p.holder == Holder::PlugSbu
+            && let Some(by) = sbu_holder(self.sbu_function)
+            && by != Holder::PlugSbu
+        {
+            // the firmware's claim table has the SBU function on SBU1 / SBU2: the bank waits for it to end
+            return Err(in_use(by));
+        }
+        let function = portwright_board::header::function(&self.claims);
+        if p.holder == Holder::HeaderGpioH1H2 && mode != PinMode::Analog {
+            // the firmware stops `uart[1]` first, which leaves both pins analog
+            portwright_board::header::take(&mut self.claims, p.holder).map_err(in_use)?;
+            self.header_bus_follows(Some(function));
+        }
+        let held_before = self.claims.holder(p.mcu) == Some(p.holder);
         self.claims_now().claim(p.holder).map_err(in_use)?;
         self.claims.claim(p.holder).map_err(in_use)?;
         let result = self.pin_change_by(p.mcu, Change::Mode { mode, level }, Some(p.holder));
-        if portwright_board::gpio::idle(p.holder, &self.ports())
+        if portwright_board::gpio::idle(p.holder, &self.ports(), self.revision)
             || (!held_before && result.is_err())
         {
-            self.claims.release(p.holder);
+            portwright_board::header::let_go(&mut self.claims, p.holder);
+            self.header_bus_follows(Some(HeaderFunction::Gpio));
+        }
+        if p.holder == Holder::PlugSbu {
+            // `sbu.function` is the holder of the SBU pins on the firmware: Gpio while the bank has one
+            self.sbu_function = match (self.claims.holder(p.mcu), self.sbu_function) {
+                (Some(Holder::PlugSbu), _) => SbuFunction::Gpio,
+                (_, SbuFunction::Gpio) => SbuFunction::Off,
+                (_, other) => other,
+            };
         }
         result.map_err(common_error)
     }
 
-    /// The plug pin `index`'s registers in the rules' form, `None` past the bank.
-    fn plug_gpio(&self, index: u32) -> Option<(Port, u8)> {
-        let p = portwright_board::gpio::plug(index)?;
+    /// `sbu.release` on the firmware: ends the GPIO bank's hold on SBU1 / SBU2 too and leaves both analog.
+    pub(super) fn release_sbu_gpio(&mut self) {
+        self.claims.release(Holder::PlugSbu);
+        for p in [portwright_board::sbu::SBU1, portwright_board::sbu::SBU2] {
+            let pin = &mut self.pins[port_index(p.port)][p.pin as usize];
+            (pin.moder, pin.pull) = (MODE_ANALOG, 0);
+        }
+    }
+
+    /// H1 / H2's registers as their function sets them up once it changed from `before` (`None`: at boot): USART5
+    /// (AF3) for `uart[1]`, I2C3 (AF6, open drain) for `i2c[1]`, both analog when the GPIO bank has just taken them,
+    /// as the firmware's `uart[1]` leaves them when it stops.
+    pub(super) fn header_bus_follows(&mut self, before: Option<HeaderFunction>) {
+        let now = portwright_board::header::function(&self.claims);
+        if before == Some(now) {
+            return;
+        }
+        for p in [portwright_board::header::H1, portwright_board::header::H2] {
+            let pin = &mut self.pins[port_index(p.port)][p.pin as usize];
+            pin.pull = 0;
+            (pin.moder, pin.af, pin.open_drain) = match now {
+                HeaderFunction::Uart => (MODE_ALTERNATE, 3, false),
+                HeaderFunction::I2c => (MODE_ALTERNATE, 6, true),
+                _ => (MODE_ANALOG, 0, false),
+            };
+            // the UART's TX idles high
+            pin.input = now == HeaderFunction::Uart && p == portwright_board::header::H1;
+        }
+    }
+
+    /// The bank pin's registers in the rules' form, `None` past the bank.
+    fn bank_gpio(&self, bank: Bank, index: u32) -> Option<(Port, u8)> {
+        let p = bank.pin(self.revision, index)?;
         Some((self.ports()[port_index(p.mcu.port)], p.mcu.pin))
     }
 
@@ -577,7 +643,7 @@ fn denied(d: Denied) -> wire_weaver::Error<'static, DebugError> {
 }
 
 /// The common error of a refused pin change, also `gpio[]`'s.
-fn common_error(d: Denied) -> CommonError<'static> {
+pub(super) fn common_error(d: Denied) -> CommonError<'static> {
     match d {
         Denied::Invalid { arg, reason } => CommonError::InvalidArgument {
             arg: ww_si::Index::new(arg),
@@ -589,6 +655,18 @@ fn common_error(d: Denied) -> CommonError<'static> {
         Denied::InUse(holder) => CommonError::InUse {
             by: MaxLen::new_unchecked(holder.name()),
         },
+    }
+}
+
+/// The holder the firmware's claim table has on the SBU pins for `function`, `None` while they are free.
+pub(super) fn sbu_holder(function: SbuFunction) -> Option<Holder> {
+    match function {
+        SbuFunction::Off => None,
+        SbuFunction::Swd => Some(Holder::Swd),
+        SbuFunction::Uart { .. } => Some(Holder::SbuUart),
+        SbuFunction::Usb => Some(Holder::SbuUsb),
+        SbuFunction::I2c => Some(Holder::SbuI2c),
+        SbuFunction::Gpio | SbuFunction::Unknown(_) => Some(Holder::PlugSbu),
     }
 }
 

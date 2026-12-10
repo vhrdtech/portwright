@@ -272,7 +272,7 @@ async fn run_attach(port: &mut PdPort<'_>, offer: &Offer) {
     let p = port.port();
     // the CC pins are claimed (`set`), so nothing else drives them; the SWD host keeps them as Flex inputs while
     // it doesn't drive them, so analog only hands them to the CC PHY
-    pins::set_analog(Holder::PdSource.pins());
+    pins::set_analog(Holder::PdSource.pins(crate::pins::REV));
     let (ucpd, rx, tx) = port.on();
     // CC1 only: CC2 is the plug's VCONN contact (a sink's Rd on its other receptacle pin would otherwise read as a
     // debug accessory)

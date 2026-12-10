@@ -17,11 +17,19 @@ use portwright_api::{GpioPort, McuPin, PinState, PortRegs};
 use portwright_board::pins::{
     self as rules, Change, Claims, Denied, Holder, PORTS, PinWrite, Port, Ports,
 };
-use portwright_board::sbu;
+use portwright_board::{Revision, header, sbu};
+
+/// The board revision this firmware is built for: B153A with the feature `rev_a`, else B153B. Pin tables that differ
+/// between the revisions take it as an argument. TODO(FW-47): from the board record at boot once the revision is known at run time.
+pub const REV: Revision = if cfg!(feature = "rev_a") {
+    Revision::A
+} else {
+    Revision::B
+};
 
 /// Who holds which pin now: what runs from boot, and an SWD session or a UCPD role while it runs.
 static CLAIMS: Mutex<CriticalSectionRawMutex, RefCell<Claims>> =
-    Mutex::new(RefCell::new(Claims::boot()));
+    Mutex::new(RefCell::new(Claims::boot(REV)));
 
 /// GPIOA..F as [capture_boot] found them.
 static BOOT: Mutex<CriticalSectionRawMutex, Cell<Option<[PortRegs; 6]>>> =
@@ -124,23 +132,32 @@ pub fn set(p: McuPin, change: Change) -> Result<PinState, Denied> {
 }
 
 /// Makes `change` on `p`, one of `holder`'s pins, for that function: it takes its pins for a change out of analog
-/// mode, and lets go of them once every one of them is analog again. Same rules as [set], but the pins `holder`
-/// holds are its own.
+/// mode, and lets go of them once every one of them is analog again (H1 / H2 go back to `uart[1]`, which starts
+/// again). Same rules as [set], but the pins `holder` holds are its own. H1 / H2 are taken from `uart[1]` by
+/// [header_take] first: here `uart[1]` holding them refuses the change.
 pub fn set_held(p: McuPin, change: Change, holder: Holder) -> Result<PinState, Denied> {
-    self::change(|claims| {
+    let (result, uart_back) = self::change(|claims| {
         let held_before = holder_holds(claims, holder);
         claims.claim(holder).map_err(Denied::InUse)?;
         let result = rules::check_by(p, change, claims, &rule_ports(&dump()), Some(holder));
         if let Ok(write) = result {
             apply(p, write);
         }
-        if portwright_board::gpio::idle(holder, &rule_ports(&dump()))
+        let mut uart_back = false;
+        if portwright_board::gpio::idle(holder, &rule_ports(&dump()), REV)
             || (!held_before && result.is_err())
         {
-            claims.release(holder);
+            uart_back = header::let_go(claims, holder);
         }
-        result.map(|_| pin_state(&read_port(p.port), p.pin))
-    })
+        Ok((
+            result.map(|_| pin_state(&read_port(p.port), p.pin)),
+            uart_back,
+        ))
+    })?;
+    if uart_back {
+        crate::uart::resume();
+    }
+    result
 }
 
 /// Sets `p`'s drive strength (OSPEEDR 0..=3) for `holder`: refused while another function holds the pin.
@@ -166,7 +183,7 @@ pub fn rule_port(port: GpioPort) -> Port {
 
 fn holder_holds(claims: &Claims, holder: Holder) -> bool {
     holder
-        .pins()
+        .pins(REV)
         .first()
         .is_some_and(|p| claims.holder(*p) == Some(holder))
 }
@@ -210,53 +227,71 @@ pub fn release(holder: Holder) {
     change(|c| c.release(holder))
 }
 
-/// Changes the claim table with `f`; a change of who holds SBU is a change of `sbu.function` for its observers.
+/// Changes the claim table with `f`; a change of who holds SBU or H1 / H2 is a change of `sbu.function` or
+/// `header.io_function` for its observers.
 fn change<R>(f: impl FnOnce(&mut Claims) -> R) -> R {
-    let (r, changed) = CLAIMS.lock(|c| {
+    let (r, sbu_changed, header_changed) = CLAIMS.lock(|c| {
         let mut c = c.borrow_mut();
-        let before = sbu::function(&c);
+        let before = (sbu::function(&c), header::function(&c));
         let r = f(&mut c);
-        (r, sbu::function(&c) != before)
+        (
+            r,
+            sbu::function(&c) != before.0,
+            header::function(&c) != before.1,
+        )
     });
-    if changed {
+    if sbu_changed {
         crate::ww::OBSERVE.mark_changed_sbu_function();
+    }
+    if header_changed {
+        crate::ww::OBSERVE.mark_changed_header_io_function();
     }
     r
 }
 
-/// `i2c[1]` takes IO7 / IO8 from `uart[1]` (stopped by the caller), `Err` names who holds them now. Counts a take
-/// that finds them with neither.
-pub fn header_take_i2c() -> Result<(), Holder> {
-    let r = CLAIMS.lock(|c| portwright_board::header::take_i2c(&mut c.borrow_mut()));
-    match r {
+/// `holder`, `i2c[1]` or the GPIO bank, takes H1 / H2: `uart[1]` stops first when it has them, and starts again
+/// when the take fails. `Err` names who holds them now; a function other than `uart[1]` keeps them.
+pub async fn header_take(holder: Holder) -> Result<(), Holder> {
+    match CLAIMS.lock(|c| c.borrow().holder(header::H1)) {
+        Some(h) if h == holder => return Ok(()),
+        Some(Holder::HeaderUart) | None => {}
+        Some(other) => {
+            cnt::cnt!(header_take_in_use: u32);
+            return Err(other);
+        }
+    }
+    // the UART stops first: its halves are dropped, the pins analog, only then the claim moves
+    crate::uart::suspend().await;
+    match change(|c| header::take(c, holder)) {
         Ok(t) => {
-            if t == portwright_board::header::Taken::AlreadyHeld {
+            if t == header::Taken::AlreadyHeld {
                 cnt::cnt!(header_take_already_held: u32);
             }
-            crate::ww::OBSERVE.mark_changed_header_io_function();
             Ok(())
         }
         Err(by) => {
             cnt::cnt!(header_take_refused: u32, warn);
+            crate::uart::resume();
             Err(by)
         }
     }
 }
 
-/// `i2c[1]` lets go: IO7 / IO8 are `uart[1]`'s again. `false` when `i2c[1]` did not hold them (counted).
+/// `i2c[1]` or the GPIO bank lets go: H1 / H2 are `uart[1]`'s again, and it starts. `false` when neither held them
+/// (counted).
 pub fn header_give_back() -> bool {
-    let ok = CLAIMS.lock(|c| portwright_board::header::give_back(&mut c.borrow_mut()));
+    let ok = change(header::give_back);
     if ok {
-        crate::ww::OBSERVE.mark_changed_header_io_function();
+        crate::uart::resume();
     } else {
         cnt::cnt!(header_give_back_unheld: u32, warn);
     }
     ok
 }
 
-/// Who has IO7 / IO8 (`header.io_function`).
+/// Who has H1 / H2 (`header.io_function`).
 pub fn header_function() -> portwright_api::HeaderFunction {
-    CLAIMS.lock(|c| portwright_board::header::function(&c.borrow()))
+    CLAIMS.lock(|c| header::function(&c.borrow()))
 }
 
 /// Who has the plug SBU lines (`sbu.function`).

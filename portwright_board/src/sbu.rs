@@ -177,6 +177,7 @@ pub const BREAK_MS_MAX: u32 = 5_000;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Revision;
 
     /// One SBU function each, as the firmware takes them.
     const FUNCTIONS: [(Holder, SbuFunction); 5] = [
@@ -218,7 +219,7 @@ mod tests {
     #[test]
     fn free_lines_are_off_and_taken_by_any_function() {
         for (holder, f) in FUNCTIONS {
-            let mut c = Claims::boot();
+            let mut c = Claims::boot(Revision::A);
             assert_eq!(function(&c), SbuFunction::Off);
             assert_eq!(take(&mut c, holder), Ok(()));
             assert_eq!(function(&c), f);
@@ -232,7 +233,7 @@ mod tests {
     fn a_held_line_is_in_use_for_every_other_function() {
         for (holder, f) in FUNCTIONS {
             for (other, _) in FUNCTIONS.iter().filter(|(o, _)| *o != holder) {
-                let mut c = Claims::boot();
+                let mut c = Claims::boot(Revision::A);
                 take(&mut c, holder).unwrap();
                 assert_eq!(
                     take(&mut c, *other),
@@ -252,13 +253,17 @@ mod tests {
             states[i] = Some(*h);
         }
         for state in states {
-            let mut c = Claims::boot();
+            let mut c = Claims::boot(Revision::A);
             if let Some(h) = state {
                 take(&mut c, h).unwrap();
             }
             release(&mut c);
             assert_eq!(function(&c), SbuFunction::Off);
-            assert_eq!(c, Claims::boot(), "only the boot functions keep pins");
+            assert_eq!(
+                c,
+                Claims::boot(Revision::A),
+                "only the boot functions keep pins"
+            );
             // and every function can start from there
             for (h, f) in FUNCTIONS {
                 let mut next = c;
@@ -270,16 +275,16 @@ mod tests {
 
     #[test]
     fn release_frees_the_swd_cc_drive_too() {
-        let mut c = Claims::boot();
+        let mut c = Claims::boot(Revision::A);
         c.claim(Holder::Swd).unwrap();
         c.claim(Holder::SwdCc).unwrap();
         release(&mut c);
-        assert_eq!(c, Claims::boot());
+        assert_eq!(c, Claims::boot(Revision::A));
     }
 
     #[test]
     fn pullups_are_kept_by_an_swd_session_only() {
-        let mut c = Claims::boot();
+        let mut c = Claims::boot(Revision::A);
         assert_eq!(pullups_free(&c), Ok(()));
         take(&mut c, Holder::SbuUart).unwrap();
         assert_eq!(pullups_free(&c), Ok(()));
@@ -336,10 +341,10 @@ mod tests {
             SBU2_VT_USART3,
             SBU1_VT_USART1,
         ] {
-            assert!(Holder::SbuUart.pins().contains(&p), "{p:?}");
+            assert!(Holder::SbuUart.pins(Revision::A).contains(&p), "{p:?}");
         }
         // the pull-ups are `sbu.pullups`' own
-        assert!(!Holder::SbuUart.pins().contains(&SBU_PU_EN));
+        assert!(!Holder::SbuUart.pins(Revision::A).contains(&SBU_PU_EN));
     }
 
     #[test]

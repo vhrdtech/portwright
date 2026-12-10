@@ -534,20 +534,7 @@ async fn scan(bus: Bus, on: &mut On) -> Reply {
 pub async fn take(bus: Bus) -> Result<(), portwright_board::pins::Holder> {
     match bus {
         Bus::Plug => pins::claim(portwright_board::pins::Holder::SbuI2c),
-        Bus::Header => {
-            if pins::holds(Bus::Header.holder()) {
-                return Ok(());
-            }
-            // the UART stops first: its halves are dropped, the pins analog, only then the claim moves
-            crate::uart::suspend().await;
-            match pins::header_take_i2c() {
-                Ok(()) => Ok(()),
-                Err(by) => {
-                    crate::uart::resume();
-                    Err(by)
-                }
-            }
-        }
+        Bus::Header => pins::header_take(Bus::Header.holder()).await,
     }
 }
 
@@ -559,8 +546,8 @@ pub async fn release(bus: Bus) {
     match bus {
         Bus::Plug => pins::release(portwright_board::pins::Holder::SbuI2c),
         Bus::Header => {
-            if pins::header_give_back() {
-                crate::uart::resume();
+            if pins::holds(Bus::Header.holder()) {
+                pins::header_give_back();
             }
         }
     }

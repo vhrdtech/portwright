@@ -32,14 +32,6 @@ fn device_kind(e: Error) -> DeviceErrorKind {
         .unwrap_or_else(|| panic!("expected a device error, got {e:?}"))
 }
 
-#[track_caller]
-fn unimplemented<T: std::fmt::Debug>(r: portwright_core::Result<T>) {
-    match r {
-        Err(e) if e.is_unimplemented() => {}
-        other => panic!("expected Unimplemented, got {other:?}"),
-    }
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn device_contract() {
     let (mock, dongle) = start("core/device").await;
@@ -460,7 +452,7 @@ async fn inputs_hub_swd() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn io_levels_unimplemented() {
+async fn io_levels_served() {
     let (_mock, dongle) = start("core/io").await;
     // the arrays have their shape, the items answer Unimplemented until their pieces land
     let indices = dongle.client().uart_valid_indices().read().await.unwrap();
@@ -473,10 +465,10 @@ async fn io_levels_unimplemented() {
         let e = dongle.i2c(side).scan().await.unwrap_err();
         assert_eq!(device_kind(e), DeviceErrorKind::WrongState);
     }
-    // the plug GPIO bank is served (API-15), the header's not yet
+    // both GPIO banks are served (API-15)
     assert_eq!(dongle.gpio(Side::Plug).name().await.unwrap(), "plug");
-    unimplemented(dongle.gpio(Side::Header).name().await);
-    unimplemented(dongle.gpio(Side::Header).input_level(0).await);
+    assert_eq!(dongle.gpio(Side::Header).name().await.unwrap(), "header");
+    dongle.gpio(Side::Header).input_level(3).await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -498,7 +490,7 @@ async fn debug() {
     let led = portwright_core::nets::pin("LED_RED").expect("LED_RED in the table");
     let e = debug.pin_set(led, PinMode::Input, None).await.unwrap_err();
     assert_eq!(device_kind(e), DeviceErrorKind::InUse, "the LEDs hold PF0");
-    // PB1 and PB3 are both IO7: PB3 belongs to the header UART, PB1 is held with it
+    // PB1 and PB3 are both IO7 (H1) on rev A: PB3 belongs to the header UART, PB1 is held with it
     let e = debug
         .pin_set(
             McuPin {
@@ -1230,7 +1222,7 @@ fn i2c_master(khz: u16) -> ww_i2c::I2cConfig {
     }
 }
 
-/// `i2c[0]` takes SBU through the owner, `i2c[1]` takes IO7 / IO8 from `uart[1]` and gives them back.
+/// `i2c[0]` takes SBU through the owner, `i2c[1]` takes H1 / H2 from `uart[1]` and gives them back.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn i2c_owns_the_pins_it_runs_on() {
     let (_mock, dongle) = start("core/i2c_owners").await;
@@ -1273,6 +1265,59 @@ async fn i2c_owns_the_pins_it_runs_on() {
         dongle.header().io_function().await.unwrap(),
         HeaderFunction::Uart
     );
+}
+
+/// GPIO on SBU1 / SBU2 is an SBU function, as in the firmware's claim table: `sbu.function` says Gpio, the plug
+/// UART and I2C refuse until both pins are off or `sbu.release` ends it, and the bank waits for them in turn.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plug_gpio_takes_sbu() {
+    use portwright_core::ww_gpio;
+    let (_mock, dongle) = start("core/plug_gpio_sbu").await;
+    let gpio = dongle.gpio(Side::Plug);
+    gpio.set_mode(0, ww_gpio::Mode::Input, None).await.unwrap();
+    assert_eq!(dongle.sbu().function().await.unwrap(), SbuFunction::Gpio);
+    let e = dongle
+        .uart(Side::Plug)
+        .open(plug_line(false))
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(device_kind(e), DeviceErrorKind::InUse);
+    let e = dongle
+        .i2c(Side::Plug)
+        .configure(i2c_master(100))
+        .await
+        .unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::InUse);
+    // SBU2 joins, SBU1 lets go: still the bank's until both are off
+    gpio.set_mode(1, ww_gpio::Mode::PushPullOutput, None)
+        .await
+        .unwrap();
+    gpio.set_mode(0, ww_gpio::Mode::Analog, None).await.unwrap();
+    assert_eq!(dongle.sbu().function().await.unwrap(), SbuFunction::Gpio);
+    gpio.set_mode(1, ww_gpio::Mode::Analog, None).await.unwrap();
+    assert_eq!(dongle.sbu().function().await.unwrap(), SbuFunction::Off);
+
+    // `sbu.release` ends the bank's hold and leaves the pins analog
+    gpio.set_mode(0, ww_gpio::Mode::PushPullOutput, None)
+        .await
+        .unwrap();
+    dongle.sbu().release().await.unwrap();
+    assert_eq!(dongle.sbu().function().await.unwrap(), SbuFunction::Off);
+    assert_eq!(gpio.mode(0).await.unwrap(), ww_gpio::Mode::Analog);
+
+    // and the other way round: the bank waits for the plug I2C
+    dongle
+        .i2c(Side::Plug)
+        .configure(i2c_master(100))
+        .await
+        .unwrap();
+    let e = gpio
+        .set_mode(1, ww_gpio::Mode::Input, None)
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("plug I2C"), "{e}");
+    assert_eq!(device_kind(e), DeviceErrorKind::InUse);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

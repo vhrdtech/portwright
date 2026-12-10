@@ -150,7 +150,7 @@ pw uart monitor                           # both SBU lines, tagged A / B
 pw uart pty                               # a pty for tools that want a tty (picocom, pyserial)
 pw uart break [--for 250ms]
 pw i2c scan | read | write | transfer [--bus plug|header]   (CLI-12)
-pw gpio status|read|write|toggle|mode|watch <pin>  # pins: sbu1, sbu2, a2, b2; io7..io10 later (CLI-5)
+pw gpio status|read|write|toggle|mode|watch <pin>  # pins: sbu1, sbu2; h0..h3 on the header (CLI-5)
 pw adc read [CHANNEL..] [--raw]           # named channels (CLI-22)
 pw input status | watch                   # button, switch, events (CLI-22)
 pw hub status | recover                   # (CLI-22)

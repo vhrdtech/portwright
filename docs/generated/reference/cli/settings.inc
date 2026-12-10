@@ -123,7 +123,7 @@ Arguments:
             [--max-voltage V]`, `auto --trip A [--max-voltage V]`
           - button_action:     Boot value of `inputs.button_action`: `off`,
             `toggle-vbus`, `cycle-vbus` or `toggle-data`
-          - meter_window:      Boot value of `meter.window`: a duration, 0.9
+          - meter_window:      Boot value of `meter.window`: a duration, 0.7
             ms..=14.9 ms (one ADC buffer), e.g. `10ms`
           - meter_deadband:    Boot value of `meter.deadband`: `VOLT,AMPERE`
             (e.g. `20mV,10mA`), or `--voltage`/`--current`

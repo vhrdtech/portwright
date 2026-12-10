@@ -2,7 +2,7 @@
 //!
 //! Inputs, selected by [`ChannelSet`]:
 //! - [`ChannelSet::Base`]: PA3, PA7, PB0, Vtemp, Vrefint
-//! - [`ChannelSet::Extended`]: the above plus PA2, PB1, PB12
+//! - [`ChannelSet::Extended`]: the above plus the header's H0: PA2 on rev A (IO9), PB1 on rev B
 //!
 //! Averaging is done in hardware (oversampling), and each update uses the newest sequence of a DMA half buffer.
 //! Software averaging over the whole half buffer is left commented out in [`run`].
@@ -31,6 +31,7 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, block_for};
+use portwright_board::Revision;
 use static_cell::StaticCell;
 
 use crate::{AdcResources, Irqs};
@@ -45,17 +46,17 @@ const ADC_CLOCK_MAX_HZ: u32 = 35_000_000;
 const SAMPLE_TIME_INTERNAL: SampleTime = SampleTime::Cycles1605;
 const INTERNAL_SAMPLE_MIN_NS: u32 = 5_000;
 /// External pins. 79.5 cycles = 2.48 us at 32 MHz. 39.5 cycles (1.23 us) was too short for PA7 (button switch,
-/// read ~20 mV low), so keep this unless all sources on PA2, PA7, PB1, PB12 are low impedance.
+/// read ~20 mV low), so keep this unless all sources on PA3, PA7, PB0 and H0 are low impedance.
 const SAMPLE_TIME_EXTERNAL: SampleTime = SampleTime::Cycles795;
 /// Hardware oversampling: 32 conversions summed and shifted right by 1, so each DMA value is the channel
 /// average in 1/16 LSB (<= 65520, the 16 bit data register limit), the unit the conversions below work in.
 /// Conversion = sample time + 12.5 cycles, so at 32 MHz one oversampled channel takes 173 us (internal) or
-/// 92 us (external): one sequence every 622 us (Base, ~1.6 kHz) or 898 us (Extended, ~1.1 kHz).
+/// 92 us (external): one sequence every 622 us (Base, ~1.6 kHz) or 714 us (Extended, ~1.4 kHz).
 const OVERSAMPLING: Oversampling = Oversampling::new(OversamplingRatio::X32, 1);
 /// Averaged calibration runs.
 const CAL_ITERATIONS: u32 = 8;
-/// DMA ring buffer length in samples. Every half (120) holds whole sequences of both sets (24 x 5, 15 x 8),
-/// giving one [`Readings`] update per ~15 ms (Base) or ~13.5 ms (Extended) at 32 MHz.
+/// DMA ring buffer length in samples. Every half (120) holds whole sequences of both sets (24 x 5, 20 x 6),
+/// giving one [`Readings`] update per ~15 ms (Base) or ~14.3 ms (Extended) at 32 MHz.
 const DMA_BUF_LEN: usize = 240;
 const HALF_LEN: usize = DMA_BUF_LEN / 2;
 const _: () =
@@ -78,7 +79,7 @@ const PA3_R_TOP_OHM: u32 = 10_000;
 const PA3_R_BOT_OHM: u32 = 1_620;
 /// One sequence takes this long (see `OVERSAMPLING`), per [`ChannelSet`]: sets how many sequences make a window.
 const BASE_SEQUENCE_US: u32 = 622;
-const EXTENDED_SEQUENCE_US: u32 = 898;
+const EXTENDED_SEQUENCE_US: u32 = 714;
 /// Default averaging window of the meter reading (API-12 `meter.window`).
 pub const DEFAULT_WINDOW_US: u32 = 10_000;
 #[cfg(feature = "debug-adc")]
@@ -88,7 +89,7 @@ const LOG_PERIOD: Duration = Duration::from_secs(1);
 pub enum ChannelSet {
     /// PA3, PA7, PB0, Vtemp, Vrefint
     Base,
-    /// PA2, PA3, PA7, PB0, PB1, Vtemp, Vrefint, PB12
+    /// The base set and H0
     // only `adc.read` (feature `adc-api`, FW-78) switches to it
     #[cfg_attr(not(feature = "adc-api"), allow(dead_code))]
     Extended,
@@ -112,19 +113,15 @@ pub struct Readings {
     pub peak_input_voltage_mv: u16,
     /// [`Readings::input_current_ma`] of the biggest magnitude in the half buffer, either sign.
     pub peak_input_current_ma: i16,
-    /// PB1. P0, P2 and P3 are `None` with [`ChannelSet::Base`]; P1 is not on an ADC capable pin.
-    pub p0_mv: Option<u16>,
-    /// PA2
-    pub p2_mv: Option<u16>,
-    /// PB12
-    pub p3_mv: Option<u16>,
+    /// The header's H0 ([`H0`]), `None` with [`ChannelSet::Base`]. H1..H3 are not on ADC capable pins on rev B.
+    pub h0_mv: Option<u16>,
     /// The converter codes the values above come from (12 bit, averaged), for `adc.read`'s `raw`.
     pub raw: Raw,
     /// Boot-relative time of the update, ms.
     pub t_ms: u32,
 }
 
-/// 12 bit codes, averaged like the values. `p*` are 0 when their channel is not in the sequence.
+/// 12 bit codes, averaged like the values. `h0` is 0 when its channel is not in the sequence.
 #[derive(Clone, Copy, Default, defmt::Format)]
 pub struct Raw {
     pub vref: u16,
@@ -132,9 +129,7 @@ pub struct Raw {
     pub input_voltage: u16,
     pub button_switch: u16,
     pub input_current: u16,
-    pub p0: u16,
-    pub p2: u16,
-    pub p3: u16,
+    pub h0: u16,
 }
 
 /// Charge, energy and peak current since `since`, integrated over every update (API-12 `meter.totals`).
@@ -227,10 +222,15 @@ enum Input {
     Pa7,
     Pb0,
     Pb1,
-    Pb12,
     Temp,
     Vrefint,
 }
+
+/// The header's H0: PA2 (IO9, ADC channel 2) on rev A, PB1 (channel 9) on rev B, where PA2 is SBU2_DIR.
+const H0: Input = match crate::pins::REV {
+    Revision::A => Input::Pa2,
+    Revision::B => Input::Pb1,
+};
 
 impl Input {
     fn sample_time(self) -> SampleTime {
@@ -265,17 +265,25 @@ const BASE: [Input; 5] = [
     Input::Temp,
     Input::Vrefint,
 ];
-/// ADC channels 2, 3, 7, 8, 9, 12, 13, 16
-const EXTENDED: [Input; 8] = [
-    Input::Pa2,
-    Input::Pa3,
-    Input::Pa7,
-    Input::Pb0,
-    Input::Pb1,
-    Input::Temp,
-    Input::Vrefint,
-    Input::Pb12,
-];
+/// ADC channels 2, 3, 7, 8, 12, 13 (rev A) or 3, 7, 8, 9, 12, 13 (rev B)
+const EXTENDED: [Input; 6] = match H0 {
+    Input::Pa2 => [
+        Input::Pa2,
+        Input::Pa3,
+        Input::Pa7,
+        Input::Pb0,
+        Input::Temp,
+        Input::Vrefint,
+    ],
+    _ => [
+        Input::Pa3,
+        Input::Pa7,
+        Input::Pb0,
+        Input::Pb1,
+        Input::Temp,
+        Input::Vrefint,
+    ],
+};
 
 /// Run the ADC calibration [`CAL_ITERATIONS`] times and apply the average of the resulting factors.
 /// Needs the regulator on, ADEN = 0 and DMAEN = 0 (see [`disable`]). Leaves the ADC enabled.
@@ -393,13 +401,15 @@ async fn run(
         ChannelSet::Base => &BASE,
         ChannelSet::Extended => &EXTENDED,
     };
-    let mut channels: [Option<BorrowedAdcChannel<'_, ADC1>>; 8] = [
-        Some(r.pa2.reborrow().degrade_adc()),
+    // a channel sets its pin analog: only those of the sequence are made, so H0 keeps its GPIO mode in the base set
+    // and the other revision's H0 pin (PA2 is SBU2_DIR on rev B) is never touched
+    let used = |input: Input| order.contains(&input);
+    let mut channels: [Option<BorrowedAdcChannel<'_, ADC1>>; 7] = [
+        used(Input::Pa2).then(|| r.pa2.reborrow().degrade_adc()),
         Some(r.pa3.reborrow().degrade_adc()),
         Some(r.pa7.reborrow().degrade_adc()),
         Some(r.pb0.reborrow().degrade_adc()),
-        Some(r.pb1.reborrow().degrade_adc()),
-        Some(r.pb12.reborrow().degrade_adc()),
+        used(Input::Pb1).then(|| r.pb1.reborrow().degrade_adc()),
         Some(temp.reborrow_adc()),
         Some(vrefint.reborrow_adc()),
     ];
@@ -529,9 +539,7 @@ async fn run(
                 input_voltage: code(Input::Pa3),
                 button_switch: code(Input::Pa7),
                 input_current: code(Input::Pb0),
-                p0: code(Input::Pb1),
-                p2: code(Input::Pa2),
-                p3: code(Input::Pb12),
+                h0: code(H0),
             },
             t_ms: now_ms,
             vdda_mv: vdda_mv as u16,
@@ -541,9 +549,7 @@ async fn run(
             input_current_ma,
             peak_input_voltage_mv,
             peak_input_current_ma,
-            p0_mv: mv(Input::Pb1),
-            p2_mv: mv(Input::Pa2),
-            p3_mv: mv(Input::Pb12),
+            h0_mv: mv(H0),
         };
         LATEST.lock(|l| l.set(Some(readings)));
         crate::power::on_adc();

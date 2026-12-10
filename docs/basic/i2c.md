@@ -14,7 +14,7 @@ This page will teach you to scan an I2C bus, read a register and write one, on t
 | `--bus` | Lines | Taken from |
 |---|---|---|
 | `plug` (default) | the plug's SBU lines, through the level shifter | the SBU owner: SWD, UART and USB-over-SBU refuse while it runs |
-| `header` | IO7 (SCL) and IO8 (SDA) of J101 | `uart[1]`, which has them by default and gets them back |
+| `header` | H1 (SCL) and H2 (SDA) of the header | `uart[1]`, which has them by default and gets them back |
 
 Each command makes the bus a master for its own duration and lets go of the pins after, so the SBU and the header UART are free again when it returns. The speed is `--speed HZ`, 100 kHz by default, 10 kHz to 400 kHz. The plug has pull-ups of its own, switched with `pw sbu pullups on`: turn them on when the board you probe has none.
 

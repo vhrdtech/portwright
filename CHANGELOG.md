@@ -10,11 +10,25 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - Book pages SWD over USB-C, Testing the debug link, and Crash reports, with transcripts from the bench (PKG-1).
 - Mock: the booting-board scene has an SWD target for `pw swd memtest` and a `selftest` command that faults (CORE-22).
+- API 0.10.2 (wire w3.2): the header GPIO bank `gpio[1]` on H0..H3, and `HeaderFunction::Gpio` for H1 / H2 held by it; old CLIs keep working, they don't know `Gpio` (API-15, API-70).
+- Firmware: the header bank on the board revision's pins (rev B PB1, PB3, PB4, PB5; rev A IO9, IO7, IO8, IO10); H1 / H2 stop the header UART and give its pins back when both are off or on `header.release_io` (FW-10).
+- CLI: `pw gpio` pins `h0..h3`; `gpio status` lists both banks and says `used by uart` / `used by i2c` (json `used_by`) (CLI-70).
+- Book: "The header pins" on the GPIO and ADC page, with a transcript from the bench (CLI-70).
+
+### Changed
+
+- **Breaking:** CLI: `pw gpio` drops `a2`, `b2` (test pads only on rev B) and `io7..io10`; scripts use `h0..h3` (CLI-70).
+- **Breaking:** ADC channels: `io9`, `io7`, `io10` (5..7) are one channel `h0` (5); `sbu1` / `sbu2` move from 8 / 9 to 6 / 7. A bare `pw adc read` leaves `h0` out while `pw gpio` has it (API-12, CLI-70).
+- Firmware release FLASH 327.9 to 329.9 KiB, RAM unchanged at 112.2 KiB with the header bank (FW-10).
+- Meter window minimum 0.9 to 0.7 ms: the extended ADC sequence has one channel instead of three (API-12).
+- `pw uart`, `pw i2c` help and the book name the header lines H1 / H2 (CLI-70).
 
 ### Fixed
 
 - `pw device reset-cause` writes its notes to the same stderr as other diagnostics, so scripts and transcripts see them (CLI-19).
 - `pw swd memtest` says "1 mismatch", not "1 mismatches" (CLI-18).
+- Firmware on rev B no longer sets PA2 (SBU2_DIR there) to analog for the ADC (API-12).
+- Mock: GPIO on `sbu1` / `sbu2` takes SBU as the firmware does: `sbu.function` says Gpio, the plug UART and I2C refuse alongside (CORE-24).
 
 ## [0.31.0] - 2026-12-09
 

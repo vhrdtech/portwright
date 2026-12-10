@@ -1,8 +1,9 @@
-//! `portwright gpio` - read and drive general-purpose I/O pins (CLI-5): the plug's SBU1, SBU2, A2 and B2 contacts
-//! (`gpio[0]`, API-15), and the header's IO7..IO10 (`gpio[1]`, which the firmware doesn't serve yet).
+//! `portwright gpio` - read and drive general-purpose I/O pins (CLI-5): the plug's SBU1 and SBU2 contacts (`gpio[0]`,
+//! API-15) and the header's H0..H3 (`gpio[1]`), as rev B names them.
 //!
 //! The plug pins are the plug's own contacts: the cable orientation does not move them. They drive 3.3 V, so a DUT
-//! that is off can be fed through them; an SWD session and the pins refuse each other.
+//! that is off can be fed through them; an SWD session and the pins refuse each other. H1 / H2 are the header UART's
+//! until a pin becomes an input or output; `gpio mode h1 off` and `gpio mode h2 off` give them back.
 
 use std::io::{self, Write};
 use std::time::Duration;
@@ -13,6 +14,7 @@ use crate::exit::ExitCode;
 use crate::output::{Output, Render};
 use crate::theme::Theme;
 use clap::{Args, Subcommand, ValueEnum};
+use portwright_core::api::HeaderFunction;
 use portwright_core::levels::Side;
 use portwright_core::ww_gpio::{Level as WwLevel, Mode as WwMode, Pull as WwPull};
 use portwright_core::{Dongle, Result};
@@ -37,18 +39,14 @@ pub enum Pin {
     Sbu1,
     /// Plug SBU2 (B8)
     Sbu2,
-    /// Plug A2 (TX1+)
-    A2,
-    /// Plug B2 (TX2+)
-    B2,
-    /// Header IO7
-    Io7,
-    /// Header IO8
-    Io8,
-    /// Header IO9
-    Io9,
-    /// Header IO10
-    Io10,
+    /// Header H0, also the analog input `adc read h0`
+    H0,
+    /// Header H1, the header UART's TX and I2C's SCL
+    H1,
+    /// Header H2, the header UART's RX and I2C's SDA
+    H2,
+    /// Header H3
+    H3,
 }
 
 impl Pin {
@@ -57,12 +55,10 @@ impl Pin {
         match self {
             Pin::Sbu1 => (Side::Plug, 0),
             Pin::Sbu2 => (Side::Plug, 1),
-            Pin::A2 => (Side::Plug, 2),
-            Pin::B2 => (Side::Plug, 3),
-            Pin::Io7 => (Side::Header, 0),
-            Pin::Io8 => (Side::Header, 1),
-            Pin::Io9 => (Side::Header, 2),
-            Pin::Io10 => (Side::Header, 3),
+            Pin::H0 => (Side::Header, 0),
+            Pin::H1 => (Side::Header, 1),
+            Pin::H2 => (Side::Header, 2),
+            Pin::H3 => (Side::Header, 3),
         }
     }
 
@@ -70,18 +66,16 @@ impl Pin {
         match self {
             Pin::Sbu1 => "sbu1",
             Pin::Sbu2 => "sbu2",
-            Pin::A2 => "a2",
-            Pin::B2 => "b2",
-            Pin::Io7 => "io7",
-            Pin::Io8 => "io8",
-            Pin::Io9 => "io9",
-            Pin::Io10 => "io10",
+            Pin::H0 => "h0",
+            Pin::H1 => "h1",
+            Pin::H2 => "h2",
+            Pin::H3 => "h3",
         }
     }
 }
 
-/// The plug bank, in order: what `gpio status` shows.
-const PLUG_PINS: [Pin; 4] = [Pin::Sbu1, Pin::Sbu2, Pin::A2, Pin::B2];
+/// Both banks, in order: what `gpio status` shows.
+const PINS: [Pin; 6] = [Pin::Sbu1, Pin::Sbu2, Pin::H0, Pin::H1, Pin::H2, Pin::H3];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum Mode {
@@ -94,7 +88,7 @@ pub enum Mode {
     /// Open-drain output: drives low, lets go for high
     #[value(alias = "od")]
     OpenDrain,
-    /// Let go of the pin: analog, high impedance, free for an SWD session again
+    /// Let go of the pin: analog, high impedance, free for an SWD session or the header UART again
     #[value(alias = "analog")]
     Off,
 }
@@ -147,14 +141,14 @@ impl Level {
 /// One or more pins, shared by the commands that operate on a pin set.
 #[derive(Debug, Clone, Args)]
 pub struct Pins {
-    /// Pin(s): sbu1, sbu2, a2, b2 on the plug; io7..io10 on the header
+    /// Pin(s): sbu1, sbu2 on the plug; h0..h3 on the header
     #[arg(required = true, value_enum, value_name = "PIN")]
     pub pins: Vec<Pin>,
 }
 
 #[derive(Debug, Subcommand)]
 pub enum Gpio {
-    /// Every plug pin: mode, pull, the level it drives and the level it reads
+    /// Every pin: mode, pull, the level it drives and the level it reads
     #[command(after_help = "Example: pw gpio status")]
     Status,
 
@@ -168,10 +162,11 @@ pub enum Gpio {
     /// Drive a pin high or low
     ///
     /// A pin that is not an output yet becomes a push-pull output at that level; an open-drain output stays open
-    /// drain. The plug pins drive 3.3 V: power the DUT first, or it is fed through them.
+    /// drain. The pins drive 3.3 V: power the DUT first, or it is fed through them. H1 / H2 stop the header UART
+    /// until both are off again.
     #[command(
         alias = "set",
-        after_help = "Examples:\n  pw gpio write sbu1 low\n  pw gpio write sbu2 high"
+        after_help = "Examples:\n  pw gpio write sbu1 low\n  pw gpio write h3 high"
     )]
     Write {
         #[arg(value_enum, value_name = "PIN")]
@@ -189,7 +184,7 @@ pub enum Gpio {
     /// Set a pin's mode: input, output, open-drain, or off to let go of it
     #[command(
         alias = "configure",
-        after_help = "Examples:\n  pw gpio mode sbu1 input --pull up\n  pw gpio mode sbu1 off"
+        after_help = "Examples:\n  pw gpio mode sbu1 input --pull up\n  pw gpio mode h1 off"
     )]
     Mode {
         #[arg(value_enum, value_name = "PIN")]
@@ -204,7 +199,7 @@ pub enum Gpio {
     /// Print the input levels of pins whenever one changes, until Ctrl-C
     ///
     /// Samples the pins at the interval. Combine with `--format jsonl` to append the stream to a log file.
-    #[command(after_help = "Example: pw gpio watch sbu1 sbu2 -i 50ms")]
+    #[command(after_help = "Example: pw gpio watch sbu1 h0 -i 50ms")]
     Watch {
         #[command(flatten)]
         pins: Pins,
@@ -253,17 +248,29 @@ struct PinReport {
     pull: WwPull,
     output: WwLevel,
     input: WwLevel,
+    /// The function that has the pin while it is on an alternate function: `uart` or `i2c` for H1 / H2.
+    used_by: Option<&'static str>,
 }
 
 async fn report(dongle: &Dongle, pin: Pin) -> Result<PinReport> {
     let (side, index) = pin.at();
     let gpio = dongle.gpio(side);
+    let mode = gpio.mode(index).await?;
+    let used_by = match (pin, mode) {
+        (Pin::H1 | Pin::H2, WwMode::Custom(_)) => match dongle.header().io_function().await? {
+            HeaderFunction::Uart => Some("uart"),
+            HeaderFunction::I2c => Some("i2c"),
+            _ => None,
+        },
+        _ => None,
+    };
     Ok(PinReport {
         pin,
-        mode: gpio.mode(index).await?,
+        mode,
         pull: gpio.pull(index).await?,
         output: gpio.output_level(index).await?,
         input: gpio.input_level(index).await?,
+        used_by,
     })
 }
 
@@ -273,10 +280,10 @@ impl Render for Reports {
     fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
         for r in &self.0 {
             let driving = matches!(r.mode, WwMode::PushPullOutput | WwMode::OpenDrainOutput);
-            let drives = if driving {
-                format!("drives {}", level_name(r.output))
-            } else {
-                String::new()
+            let drives = match r.used_by {
+                Some(function) => format!("used by {function}"),
+                None if driving => format!("drives {}", level_name(r.output)),
+                None => String::new(),
             };
             writeln!(
                 out,
@@ -301,13 +308,17 @@ impl Render for Reports {
 }
 
 fn pin_json(r: &PinReport) -> serde_json::Value {
-    serde_json::json!({
+    let mut pin = serde_json::json!({
         "pin": r.pin.name(),
         "mode": mode_name(r.mode),
         "pull": pull_name(r.pull),
         "output": level_name(r.output),
         "input": level_name(r.input),
-    })
+    });
+    if let Some(function) = r.used_by {
+        pin["used_by"] = function.into();
+    }
+    pin
 }
 
 /// Input levels of `gpio read` and `gpio watch`.
@@ -390,8 +401,8 @@ async fn toggle(dongle: &Dongle, pin: Pin) -> Result<std::result::Result<PinRepo
 }
 
 async fn status(dongle: &Dongle) -> Result<Vec<PinReport>> {
-    let mut reports = Vec::with_capacity(PLUG_PINS.len());
-    for pin in PLUG_PINS {
+    let mut reports = Vec::with_capacity(PINS.len());
+    for pin in PINS {
         reports.push(report(dongle, pin).await?);
     }
     Ok(reports)
@@ -493,7 +504,7 @@ mod tests {
         let flipped = toggle(&dongle, Pin::Sbu1).await.unwrap().unwrap();
         assert_eq!(flipped.output, WwLevel::Low);
         // a pin that is not an output is left alone
-        assert_eq!(toggle(&dongle, Pin::B2).await.unwrap(), Err(WwMode::Analog));
+        assert_eq!(toggle(&dongle, Pin::H3).await.unwrap(), Err(WwMode::Analog));
         let pulled = set_mode(&dongle, Pin::Sbu2, Mode::Input, Some(Pull::Up))
             .await
             .unwrap();
@@ -501,12 +512,12 @@ mod tests {
             (pulled.mode, pulled.pull, pulled.input),
             (WwMode::Input, WwPull::Up, WwLevel::High)
         );
-        let od = set_mode(&dongle, Pin::A2, Mode::OpenDrain, Some(Pull::Up))
+        let od = set_mode(&dongle, Pin::H0, Mode::OpenDrain, Some(Pull::Up))
             .await
             .unwrap();
         assert_eq!((od.mode, od.pull), (WwMode::OpenDrainOutput, WwPull::Up));
         // writing an open-drain output keeps it open drain
-        let od_low = write_pin(&dongle, Pin::A2, Level::Low).await.unwrap();
+        let od_low = write_pin(&dongle, Pin::H0, Level::Low).await.unwrap();
         assert_eq!(od_low.mode, WwMode::OpenDrainOutput);
 
         let all = Reports(status(&dongle).await.unwrap());
@@ -518,7 +529,7 @@ mod tests {
         };
         insta::assert_snapshot!(render(Format::Text, &levels));
 
-        for pin in [Pin::Sbu1, Pin::Sbu2, Pin::A2] {
+        for pin in [Pin::Sbu1, Pin::Sbu2, Pin::H0] {
             let off = set_mode(&dongle, pin, Mode::Off, None).await.unwrap();
             assert_eq!(off.mode, WwMode::Analog);
         }
@@ -541,17 +552,72 @@ mod tests {
             err.to_string().contains("In use by an SWD session"),
             "{err}"
         );
-        // A2 / B2 are not SBU
-        write_pin(&dongle, Pin::B2, Level::High).await.unwrap();
+        // the header pins are not SBU
+        write_pin(&dongle, Pin::H3, Level::High).await.unwrap();
         dongle.close().await.unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn header_pins_are_not_implemented_yet() {
+    async fn h1_h2_come_from_the_uart_and_go_back() {
         let mock = MockDevice::start("cli/gpio_header");
         let dongle = mock.open().await.unwrap();
-        let err = read_levels(&dongle, &[Pin::Io9]).await.unwrap_err();
-        assert!(err.is_unimplemented(), "{err}");
+        let h1 = report(&dongle, Pin::H1).await.unwrap();
+        assert_eq!(h1.used_by, Some("uart"));
+        let high = write_pin(&dongle, Pin::H1, Level::High).await.unwrap();
+        assert_eq!(
+            (high.mode, high.input, high.used_by),
+            (WwMode::PushPullOutput, WwLevel::High, None)
+        );
+        // the UART stopped: H2 is free, `i2c[1]` can't have the pins
+        assert_eq!(
+            dongle.header().io_function().await.unwrap(),
+            HeaderFunction::Gpio
+        );
+        assert_eq!(report(&dongle, Pin::H2).await.unwrap().mode, WwMode::Analog);
+        insta::assert_snapshot!(render(
+            Format::Text,
+            &Reports(status(&dongle).await.unwrap())
+        ));
+        set_mode(&dongle, Pin::H2, Mode::Input, Some(Pull::Down))
+            .await
+            .unwrap();
+        set_mode(&dongle, Pin::H1, Mode::Off, None).await.unwrap();
+        assert_eq!(
+            dongle.header().io_function().await.unwrap(),
+            HeaderFunction::Gpio
+        );
+        // both off: the UART has them again
+        set_mode(&dongle, Pin::H2, Mode::Off, None).await.unwrap();
+        assert_eq!(
+            dongle.header().io_function().await.unwrap(),
+            HeaderFunction::Uart
+        );
+        assert_eq!(
+            report(&dongle, Pin::H2).await.unwrap().used_by,
+            Some("uart")
+        );
+        // letting go of a pin the UART has is refused
+        let err = set_mode(&dongle, Pin::H1, Mode::Off, None)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("header UART"), "{err}");
+        dongle.close().await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn release_io_ends_the_banks_hold() {
+        let mock = MockDevice::start("cli/gpio_release_io");
+        let dongle = mock.open().await.unwrap();
+        write_pin(&dongle, Pin::H2, Level::Low).await.unwrap();
+        dongle.header().release_io().await.unwrap();
+        assert_eq!(
+            dongle.header().io_function().await.unwrap(),
+            HeaderFunction::Uart
+        );
+        assert_eq!(
+            report(&dongle, Pin::H2).await.unwrap().used_by,
+            Some("uart")
+        );
         dongle.close().await.unwrap();
     }
 }

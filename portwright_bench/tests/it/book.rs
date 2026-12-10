@@ -183,6 +183,28 @@ fn book_output_gpio_adc() {
     );
 }
 
+/// The header pins section of the GPIO and ADC page: the header bank on a rev B dongle, H1 taken from the header
+/// UART and given back.
+#[test]
+fn book_output_gpio_header() {
+    check_transcript(
+        "basic/gpio_adc/header.txt",
+        Scene::Phone,
+        &[
+            "pw gpio status",
+            "pw gpio write h3 high",
+            "pw gpio mode h0 input --pull up",
+            "pw gpio read h0 h3",
+            "pw adc read h0",
+            "pw gpio write h1 low",
+            "pw gpio status",
+            "pw gpio mode h1 off",
+            "pw gpio mode h0 off",
+            "pw adc read h0",
+        ],
+    );
+}
+
 /// The I2C page: scan the sensor board's bus, read its temperature register, write one, and what a missing device
 /// and the empty header bus answer.
 #[test]

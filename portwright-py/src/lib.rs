@@ -195,7 +195,7 @@ impl PyDongle {
         levels::Header::new(&self.shared)
     }
 
-    /// The UARTs: `uart.plug` (SBU) and `uart.header` (IO7/IO8).
+    /// The UARTs: `uart.plug` (SBU) and `uart.header` (H1/H2).
     #[getter]
     fn uart(&self) -> levels::Uarts {
         levels::Uarts::new(&self.shared)
