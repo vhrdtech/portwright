@@ -1,0 +1,38 @@
+<svg class="vz-svg" viewBox="0 0 680 330" width="680" height="330" role="img" aria-label="Two cases of the plug UART. With the cable one way, Portwright's transmit line goes out on SBU1 to the device's receive line, and the device's transmit line comes back on SBU2. With the cable flipped, the device's transmit line arrives on SBU1, so Portwright swaps its lines: it transmits on SBU2 and receives on SBU1." xmlns="http://www.w3.org/2000/svg">
+  <title>The plug UART on SBU, with the cable either way</title>
+  <desc>Top: the cable is plugged in one way, the orientation pw calls normal. Portwright's UART transmits on SBU1, which reaches the device's receive pin, and receives on SBU2, which carries the device's transmit pin. Bottom: the cable is flipped, the orientation pw calls swapped. The device's transmit pin now arrives on SBU1 and its receive pin on SBU2. Portwright crosses its transmit and receive lines, so it transmits on SBU2 and receives on SBU1, and the device sees no difference.</desc>
+  <!-- cable one way -->
+  <text x="20.5" y="24" class="strong small">Cable one way: normal</text>
+  <rect x="20.5" y="36" width="220" height="110" rx="4" class="faint"/>
+  <rect x="40.5" y="48" width="70" height="76" rx="4" class="hollow"/>
+  <text x="75.5" y="76" text-anchor="middle" class="small mono">TX</text>
+  <text x="75.5" y="112" text-anchor="middle" class="small mono">RX</text>
+  <text x="130.5" y="138" text-anchor="middle" class="soft small">Portwright</text>
+  <path d="M110.5 72 H440.5" class="line"/>
+  <path d="M110.5 108 H440.5" class="line"/>
+  <text x="340.5" y="65" text-anchor="middle" class="small">SBU1</text>
+  <text x="340.5" y="101" text-anchor="middle" class="small">SBU2</text>
+  <path d="M400 72 l-10 -5 v10 Z" class="line head"/>
+  <path d="M380 108 l10 -5 v10 Z" class="line head"/>
+  <rect x="440.5" y="36" width="220" height="110" rx="4" class="tint-green"/>
+  <text x="456.5" y="76" class="small mono">RX</text>
+  <text x="456.5" y="112" class="small mono">TX</text>
+  <text x="550.5" y="138" text-anchor="middle" class="soft small">device under test</text>
+  <!-- cable flipped -->
+  <text x="20.5" y="194" class="strong small">Cable flipped: swapped</text>
+  <rect x="20.5" y="206" width="220" height="110" rx="4" class="faint"/>
+  <rect x="40.5" y="218" width="70" height="76" rx="4" class="hollow"/>
+  <text x="75.5" y="246" text-anchor="middle" class="small mono">TX</text>
+  <text x="75.5" y="282" text-anchor="middle" class="small mono">RX</text>
+  <text x="130.5" y="308" text-anchor="middle" class="soft small">Portwright</text>
+  <path d="M110.5 242 H140 L210 278 H440.5" class="accent-line"/>
+  <path d="M110.5 278 H140 L210 242 H440.5" class="accent-line"/>
+  <text x="340.5" y="235" text-anchor="middle" class="small">SBU1</text>
+  <text x="340.5" y="271" text-anchor="middle" class="small">SBU2</text>
+  <path d="M380 242 l10 -5 v10 Z" class="accent-line head"/>
+  <path d="M400 278 l-10 -5 v10 Z" class="accent-line head"/>
+  <rect x="440.5" y="206" width="220" height="110" rx="4" class="tint-green"/>
+  <text x="456.5" y="246" class="small mono">TX</text>
+  <text x="456.5" y="282" class="small mono">RX</text>
+  <text x="550.5" y="308" text-anchor="middle" class="soft small">device under test</text>
+</svg>

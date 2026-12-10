@@ -1,0 +1,4 @@
+$ pw settings set uart_plug '921600 8N1'
+uart_plug  921600 8N1  (async, back-feed guard on)
+$ pw settings set uart_plug '115200 8N1'
+uart_plug  115200 8N1  (async, back-feed guard on)

@@ -1,0 +1,6 @@
+$ pw i2c read 0x48 2 --reg 0x00
+17 70
+$ pw i2c read 0x48 2 --reg 0x01
+60 a0
+$ pw i2c read 0x48 2 --reg 0x00 --format json
+{"bytes":[23,112]}

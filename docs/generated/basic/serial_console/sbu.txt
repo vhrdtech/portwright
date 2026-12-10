@@ -2,8 +2,6 @@ $ pw sbu status
 function: off
 level: 3.3 V
 pullups: off
-$ pw power on
-plug vbus: on
 $ pw sbu orientation
 orientation: auto
 in use: none, no SWD session

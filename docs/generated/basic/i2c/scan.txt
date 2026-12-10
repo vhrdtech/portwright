@@ -1,0 +1,4 @@
+$ pw i2c scan
+0x48
+$ pw i2c scan --format json
+{"addresses":[72],"bus":"plug"}

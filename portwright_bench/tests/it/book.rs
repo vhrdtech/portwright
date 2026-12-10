@@ -168,21 +168,6 @@ pub(super) fn check_bench(name: &str, bench: impl Fn() -> Bench, lines: &[&str])
     book_outputs::check(name, &transcript);
 }
 
-/// The header GPIO and ADC page: the analog channels on the phone scene.
-#[test]
-fn book_output_gpio_adc() {
-    check_transcript(
-        "basic/gpio_adc/adc.txt",
-        Scene::Phone,
-        &[
-            "pw adc list",
-            "pw adc read",
-            "pw adc read vbus_in current",
-            "pw adc read temperature --format json",
-        ],
-    );
-}
-
 /// The header pins section of the GPIO and ADC page: the header bank on a rev B dongle, H1 taken from the header
 /// UART and given back.
 #[test]
@@ -201,24 +186,6 @@ fn book_output_gpio_header() {
             "pw gpio mode h1 off",
             "pw gpio mode h0 off",
             "pw adc read h0",
-        ],
-    );
-}
-
-/// The I2C page: scan the sensor board's bus, read its temperature register, write one, and what a missing device
-/// and the empty header bus answer.
-#[test]
-fn book_output_i2c() {
-    check_transcript(
-        "basic/i2c/plug.txt",
-        Scene::I2cSensor,
-        &[
-            "pw i2c scan",
-            "pw i2c read 0x48 2 --reg 0x00",
-            "pw i2c read 0x48 2 --reg 0x01 --format json",
-            "pw i2c write 0x48 0x01 0x60 0xa0",
-            "pw i2c read 0x50 1",
-            "pw i2c scan --bus header",
         ],
     );
 }
@@ -281,40 +248,5 @@ fn book_output_hub() {
         "basic/hub/status.txt",
         Scene::Phone,
         &["pw hub status", "pw hub recover", "pw hub status"],
-    );
-}
-
-/// The serial console page: the SBU pins, a board's shell on the plug UART as text and as JSON lines.
-#[test]
-fn book_output_serial_console() {
-    check_session(
-        Scene::BootingBoard,
-        &[],
-        &[
-            (
-                "basic/serial_console/sbu.txt",
-                &["pw sbu status", "pw power on", "pw sbu orientation"],
-            ),
-            (
-                "basic/serial_console/open.txt",
-                &["echo version | pw uart open --until '> '"],
-            ),
-            (
-                "basic/serial_console/jsonl.txt",
-                &["echo help | pw uart open --until '> ' --format jsonl"],
-            ),
-            (
-                "basic/serial_console/expect.txt",
-                &[
-                    "pw uart expect 'radio: ready' --power-cycle 200ms",
-                    "pw uart expect 'app: idle' --fail-on 'image ok' --power-cycle",
-                    "pw uart expect 'no such line' --timeout 1s --power-cycle",
-                ],
-            ),
-            (
-                "basic/serial_console/release.txt",
-                &["pw sbu release", "pw uart break"],
-            ),
-        ],
     );
 }

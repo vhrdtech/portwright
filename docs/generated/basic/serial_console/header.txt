@@ -1,0 +1,2 @@
+$ echo hello | pw uart open --port header --until hello
+hello

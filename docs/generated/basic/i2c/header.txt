@@ -1,0 +1,2 @@
+$ pw i2c scan --bus header --format json
+{"addresses":[],"bus":"header"}

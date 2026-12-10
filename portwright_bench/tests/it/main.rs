@@ -4,6 +4,7 @@ mod basic_power;
 mod book;
 mod book_advanced;
 mod book_automation;
+mod book_basic_io;
 mod book_debugging;
 mod book_scripting;
 mod lock;

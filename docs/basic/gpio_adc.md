@@ -3,9 +3,55 @@ level: basic
 icon: lucide/circuit-board
 ---
 
-# Header pins and analog inputs
+# GPIO and analog inputs
 
-This page will teach you to drive and read the pins of the header and to measure voltages.
+Some tests need a plain digital signal. Examples are a pin that holds a board in its bootloader, a busy line that a
+script reads, or a wake-up pulse. Other tests need a voltage. Portwright has GPIO pins on the [[plug]]'s SBU pins and on
+the header J701, and its ADC measures voltages. This page shows how to drive and read the pins with `pw gpio` and how to
+read the analog inputs with `pw adc`.
+
+<figure class="vz-figure" markdown="0">
+--8<-- "docs/figures/header_pinout.svg"
+<figcaption>The header J701 seen from above. Pins 1 to 4 are H0 to H3, the pins for your own signals; the others carry
+power, USB, and the relay.</figcaption>
+</figure>
+
+A GPIO pin has one of these modes:
+
+| Mode | What the pin does |
+|---|---|
+| `off` | Nothing: the pin floats, as at power-up. |
+| `input` | Reads the level that something else drives. |
+| `output` | Drives high or low. |
+| `open-drain` | Drives low, or lets go for a pull-up to bring the line high. |
+
+An input or open-drain pin can also have a weak internal pull-up or pull-down, set with `--pull up` or `--pull down`.
+It holds the line at a known level while nothing else drives it.
+
+## The plug's SBU pins
+
+The SBU pins of the [[plug]], `sbu1` and `sbu2`, become GPIO pins when the console, I2C, and SWD leave them free. They
+work at the [[VIO]] level, from 1.2 V to 3.3 V. Below, the first command makes SBU1 an input with a pull-up, and the
+second reads it. The last two drive SBU2 high and then toggle it low:
+
+```console
+--8<-- "docs/generated/basic/gpio_adc/sbu.txt"
+```
+
+Every command prints the pin's state afterwards: its mode, its pull, the level that it drives, and the level that it
+reads. `pw gpio write` makes a pin an output if it is not one already. `pw gpio toggle` changes the level of an output
+and refuses a pin that is not an output. `pw gpio status` shows every pin, and `--format json` gives the same for a
+script.
+
+The SBU pins have one user at a time. While `pw gpio` has them, the console, I2C, and SWD cannot start, and while one of
+those runs, `pw gpio` refuses the pins. To give the pins back, set both to `off`:
+
+```console
+--8<-- "docs/generated/basic/gpio_adc/sbu_off.txt"
+```
+
+Like the console, a pin that drives high can power an unpowered device through its input protection. Switch on the
+device's power before you drive a pin high.
 
 ## The header pins
 
@@ -21,13 +67,37 @@ H1 and H2 belong to the header UART from power-up: `pw gpio status` shows them a
 
 ## Reading the analog inputs
 
-!!! note "Needs the `adc-api` firmware build"
-    The generic ADC API is left out of the default firmware build to save 18.9 KiB of flash (FW-78). On a default build `pw adc` ends with "the device's firmware does not support this yet", exit code 4, and names the feature `adc-api`. `pw power` and the meter are not affected.
+The ADC measures the voltages that Portwright watches for itself, and the [[plug]]'s SBU pins. Each channel has a name:
 
-`pw adc list` shows the channels with their unit and the converter's resolution. `pw adc read` reads them: the value with its unit and the raw 12-bit code, here on a phone that charges at 1.4 A. The `sbu1` and `sbu2` channels are left out of a bare read: they answer "busy" while the SBU pins have a function.
+| Channel | What it measures |
+|---|---|
+| `vbus_in` | The computer's VBUS at the [[receptacle]], in V |
+| `current` | The current to the device under test, in A |
+| `vdda` | The supply of the microcontroller's analog parts, in V |
+| `temperature` | The microcontroller's temperature, in °C |
+| `button` | The button's input: near 0 V while it is pressed, in V |
+| `sbu1`, `sbu2` | The plug's SBU pins, in V |
+
+`pw adc read` takes the names of the channels to read and prints each value with its unit and the converter's raw
+12-bit code. Here a phone charges from the plug at about 1.4 A:
 
 ```console
 --8<-- "docs/generated/basic/gpio_adc/adc.txt"
 ```
 
-Name the channels to read only those, or add `--format json` for a script. The header pin `h0` reads 0 V here because nothing drives it.
+Without a name, `pw adc read` reads every channel except `sbu1` and `sbu2`. Those two answer only while nothing else
+uses the SBU pins. `pw adc list` shows every channel with its index and unit. The word `nominal` there means that the
+values come from the converter's nominal scale, not from a calibration of your Portwright.
+
+For a measurement over time, use the [meter](measuring_current.md), which samples VBUS and the current much faster and
+without gaps. `pw adc` is for a single reading in a script.
+
+!!! note "Needs the `adc-api` firmware build"
+    The default firmware leaves the ADC commands out to save flash. On a default build, `pw adc` ends with [[exit code]]
+    4 and names the build feature `adc-api` that it needs. `pw power` and the meter work on every build.
+
+## Try it: header GPIO and ADC
+
+The [header GPIO and ADC lab](https://github.com/vhrdtech/portwright/tree/main/labs/header-gpio-adc) uses the
+header pins as a small input and output board. It lights an LED, reads a button, and measures a battery's voltage
+through a divider.

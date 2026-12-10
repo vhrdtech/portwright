@@ -17,6 +17,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Mock scene `sensor-node`: a radio node whose console log marks each change of its current (CORE-17, CLI-38).
 - CLI: `pw trace record` and `pw trace view [--html]`: console lines with the current of each, on the dongle's clock (CLI-38).
 - Book page Logs and current together, with transcripts from the bench (CLI-38).
+- `pw sbu pullups status|on|off` switches the SBU pull-ups for I2C targets without their own (CLI-72).
+- Book pages on the serial console, I2C, and GPIO and ADC, rewritten for rev B with four figures (PKG-1).
 
 ### Changed
 
