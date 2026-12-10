@@ -263,6 +263,10 @@ impl Bench {
         };
         let mut host =
             Host::isolated(entries).with_releases(Arc::new(MockReleases::new(LATEST_RELEASE)));
+        if let Some(first) = mocks.first() {
+            // the first dongle's probe, attached to the scene's board (CORE-22)
+            host = host.with_probes(first.probes());
+        }
         host.stdout = sink(Stream::Stdout);
         host.stderr = sink(Stream::Stderr);
         Bench {
@@ -398,6 +402,15 @@ impl Bench {
         for mock in &self.mocks {
             self.runtime.block_on(mock.set_host_vbus(volts));
         }
+    }
+
+    /// Runs `f` on the state of the first dongle's mock and waits for it: for what a test sets up that `pw` cannot
+    /// reach, such as a crash record.
+    pub fn with_state<R: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut portwright_core::mock::MockState) -> R + Send + 'static,
+    ) -> R {
+        self.runtime.block_on(self.mocks[0].with(f))
     }
 
     /// The mock of the first dongle in `pw device list`, for what `pw` cannot reach.

@@ -16,7 +16,7 @@ version
 demo-board firmware 2.4.1
 > $ echo help | pw uart open --until '> ' --eol crlf
 help
-commands: help, version, led
+commands: help, version, led, selftest
 > $ pw sbu status
 function: uart (wireweaver)
 level: 3.3 V

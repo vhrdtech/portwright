@@ -6,6 +6,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Added
+
+- Mock: the booting-board scene has an SWD target for `pw swd memtest` and a `selftest` command that faults (CORE-22).
+
 ## [0.31.0] - 2026-12-09
 
 ### Added

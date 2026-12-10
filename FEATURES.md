@@ -1042,6 +1042,13 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   same command lines give the same transcript on any load: `scene_clock_ignores_the_hosts_pauses` in
   `portwright-core/tests/mock.rs` pauses the host between calls. A host that waits without receiving (`pw power
   measure -- CMD`) sees no scene time pass.
+- ✅ **CORE-22 Mock SWD target and a board that faults** (`portwright-core/src/mock/swd_target.rs`, `scene.rs`):
+  the booting-board scene has an STM32G0B1 with 144 KiB of RAM behind the mock's probe, so `pw swd memtest` runs on
+  a bench. The CLI takes probes from `Host::probes` (`ProbeSource`): probe-rs for the process, the mock's on a
+  bench. The target answers only with plug VBUS on and SBU free; it holds an SWD session (`pw swd orientation` shows
+  it) while attached. Reads flip one bit in about 20000 words above 3000 kHz; link time is counted per word, 54 kB/s
+  at 3 MHz as the datasheet states. The board's shell has `selftest`: it prints a HardFault report and boots again
+  with the reset cause in its log. Unit tests in `swd_target.rs` and `scene.rs`; mock only, no board needed.
 - 🧪 **CORE-8 Dongle lock** (`portwright-core/src/lock.rs`): an advisory file lock per dongle serial in the system's
   temporary folder (`PORTWRIGHT_LOCK_DIR`), shared by all users of the PC, so two CI jobs don't drive the same dongle.
   A job takes it exclusively: `pw device lock -- CMD` (`portwright-cli/src/commands/device/lock.rs`) or Python

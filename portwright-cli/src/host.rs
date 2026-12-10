@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use portwright_core::DeviceEntry;
 use portwright_core::release::{GithubReleases, ReleaseSource};
+use portwright_core::swd_memtest::ProbeSource;
+use portwright_core::swd_memtest::probe::ProbeRs;
 
 /// Where one of `pw`'s output streams goes.
 #[derive(Clone, Debug)]
@@ -176,6 +178,9 @@ pub struct Host {
     pub reads_config: bool,
     /// Where firmware releases come from (CLI-60): GitHub for the process, none or the mock's for a test.
     pub releases: Option<Arc<dyn ReleaseSource>>,
+    /// Where debug probes come from (`swd memtest`): USB through probe-rs for the process, none or a mock's for a
+    /// test.
+    pub probes: Option<Arc<dyn ProbeSource>>,
     /// Where the dongle lock files are (CORE-8); `None` is `PORTWRIGHT_LOCK_DIR`, else the system's temporary folder.
     pub lock_dir: Option<PathBuf>,
     /// Keeps an isolated host's own lock folder until the last copy of the host is dropped.
@@ -195,6 +200,7 @@ impl Host {
                 "portwright/",
                 env!("CARGO_PKG_VERSION")
             )))),
+            probes: Some(Arc::new(ProbeRs)),
             lock_dir: None,
             _lock_dir_guard: None,
         }
@@ -217,6 +223,7 @@ impl Host {
             devices: Some(devices),
             reads_config: false,
             releases: None,
+            probes: None,
         }
     }
 
@@ -230,6 +237,7 @@ impl Host {
             devices: Some(devices),
             reads_config: false,
             releases: self.releases.clone(),
+            probes: self.probes.clone(),
             lock_dir: self.lock_dir.clone(),
             _lock_dir_guard: self._lock_dir_guard.clone(),
         }
@@ -239,6 +247,13 @@ impl Host {
     #[must_use]
     pub fn with_releases(mut self, releases: Arc<dyn ReleaseSource>) -> Self {
         self.releases = Some(releases);
+        self
+    }
+
+    /// The same host with debug probes from `probes`.
+    #[must_use]
+    pub fn with_probes(mut self, probes: Arc<dyn ProbeSource>) -> Self {
+        self.probes = Some(probes);
         self
     }
 }
