@@ -1,0 +1,5 @@
+$ pw power on
+plug vbus: on
+$ pw swd orientation
+orientation: auto
+in use: none, no SWD session

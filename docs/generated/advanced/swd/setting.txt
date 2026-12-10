@@ -1,0 +1,6 @@
+$ pw swd orientation swapped
+orientation: swapped
+in use: none, no SWD session
+$ pw swd orientation auto
+orientation: auto
+in use: none, no SWD session

@@ -4,6 +4,7 @@ mod basic_power;
 mod book;
 mod book_advanced;
 mod book_automation;
+mod book_debugging;
 mod book_scripting;
 mod lock;
 
@@ -467,5 +468,17 @@ fn power_measure_needs_a_command_or_a_span() {
     assert_eq!(
         bench.run("pw power measure --for 1s -- true").code,
         ExitCode::BadArgs
+    );
+}
+
+/// `pw device reset-cause --clear` says on stderr what it cleared, through the host's stderr like every diagnostic.
+#[test]
+fn reset_cause_clear_says_so_on_stderr() {
+    let bench = Bench::new(Scene::Phone);
+    let run = bench.run("pw device reset-cause --clear");
+    assert_eq!(run.code, ExitCode::Success, "{run:?}");
+    assert_eq!(
+        run.stderr, "portwright: crash record and boot counter cleared\n",
+        "{run:?}"
     );
 }

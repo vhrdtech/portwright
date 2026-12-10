@@ -1,0 +1,3 @@
+$ pw swd memtest --chip STM32G0B1CETx
+portwright: error: the target does not answer: it has no power (`pw power on`)
+[exit 1]

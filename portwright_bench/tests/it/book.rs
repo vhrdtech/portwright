@@ -4,6 +4,7 @@
 //! plays a session as a terminal recording gets its `.cast` beside the transcript, from the same run.
 
 use portwright_bench::{Bench, Scene};
+use portwright_cli::exit::ExitCode;
 
 /// Checks `docs/generated/<name>` against the transcript of `lines` on a fresh bench with `scene`, after a second
 /// bench printed the same.
@@ -88,7 +89,8 @@ pub(super) fn check_session(scene: Scene, setup: &[&str], parts: &[(&str, &[&str
     let session = || {
         let bench = Bench::new(scene);
         for line in setup {
-            bench.run(line);
+            let run = bench.run(line);
+            assert_eq!(run.code, ExitCode::Success, "setup `{line}`: {run:?}");
         }
         parts
             .iter()

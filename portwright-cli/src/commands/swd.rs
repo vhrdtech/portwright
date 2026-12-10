@@ -9,8 +9,9 @@ use crate::exit::ExitCode;
 use crate::output::{KeyValue, Output, Render, Spinner};
 use crate::theme::Theme;
 use clap::{Args, Subcommand, ValueEnum};
-use portwright_core::swd_memtest::probe::{PORTWRIGHT_PROBE, Target};
-use portwright_core::swd_memtest::{Pattern, PatternResult, Region};
+use portwright_core::swd_memtest::{
+    MemtestTarget, PORTWRIGHT_PROBE, Pattern, PatternResult, Region,
+};
 use portwright_core::{Dongle, api};
 use std::io::{self, Write};
 
@@ -269,13 +270,18 @@ fn memtest(ctx: &Context, args: MemtestArgs) -> anyhow::Result<ExitCode> {
             .map(|d| d.as_nanos() as u64)
             .unwrap_or(1)
     });
+    let probes = ctx
+        .host
+        .probes
+        .as_deref()
+        .ok_or_else(|| anyhow::anyhow!("this host has no debug probes"))?;
     let mut all = Vec::new();
 
     for pass in 1..=args.passes {
         for &speed in &args.speed {
-            let mut target = Target::attach(&args.probe, &args.chip, speed)?;
-            let region = region(&target, &args)?;
-            let speed_khz = target.speed_khz;
+            let mut target = probes.attach(&args.probe, &args.chip, speed)?;
+            let region = region(target.as_ref(), &args)?;
+            let speed_khz = target.speed_khz();
             let spinner = Spinner::new(ctx, patterns[0].name());
             let mut out = Output::stdout(ctx).with_spinner(&spinner);
             if out.format() == Format::Text {
@@ -289,7 +295,7 @@ fn memtest(ctx: &Context, args: MemtestArgs) -> anyhow::Result<ExitCode> {
             }
             let mut next = patterns.iter().skip(1);
             let mut failed_write = None;
-            let results = target.run(region, &patterns, seed, !args.no_restore, |r| {
+            let results = target.run(region, &patterns, seed, !args.no_restore, &mut |r| {
                 // `--format json` prints every run once at the end, in the summary
                 if out.format() != Format::Json
                     && let Err(e) = out.record(&Run {
@@ -380,7 +386,12 @@ impl Render for Run<'_> {
             if r.passed() {
                 String::new()
             } else {
-                format!("  {} mismatches", th.bad(r.mismatches))
+                let noun = if r.mismatches == 1 {
+                    "mismatch"
+                } else {
+                    "mismatches"
+                };
+                format!("  {} {noun}", th.bad(r.mismatches))
             }
         )?;
         for m in &r.first_mismatches {
@@ -445,7 +456,7 @@ impl Render for Summary<'_> {
     }
 }
 
-fn region(target: &Target, args: &MemtestArgs) -> anyhow::Result<Region> {
+fn region(target: &dyn MemtestTarget, args: &MemtestArgs) -> anyhow::Result<Region> {
     let ram = target.largest_ram();
     let base = match (args.base, ram) {
         (Some(b), _) => b,

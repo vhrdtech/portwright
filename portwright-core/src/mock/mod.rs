@@ -46,6 +46,7 @@ pub mod release;
 pub(crate) mod rom;
 pub mod scene;
 mod server;
+pub mod swd_target;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -56,7 +57,8 @@ use wire_weaver::CommonError;
 use wire_weaver::prelude::*;
 use wire_weaver::{EventWriter, MessageSink, WireWeaverAsyncApiBackend};
 use wire_weaver_client::in_process::{self, TokioClock};
-use ww_firmware_info::ResetCause;
+/// Why the mock says it last reset, as a test sets it in [MockState::last_reset_cause].
+pub use ww_firmware_info::ResetCause;
 use ww_si::{Ampere, Baud, Coulomb, Fixed, Joule, Point, Prefix, Second, Volt};
 
 use portwright_board::pins::{
@@ -968,6 +970,12 @@ impl MockDevice {
     /// A copy of the state.
     pub async fn state(&self) -> MockState {
         self.with(|s| s.clone()).await
+    }
+
+    /// The dongle's debug probe, attached to the SWD target of its scene ([swd_target]): what a bench's host opens
+    /// for `pw swd memtest`.
+    pub fn probes(&self) -> Arc<swd_target::MockProbes> {
+        swd_target::MockProbes::new(self.jobs.clone())
     }
 
     /// From now on ignore every request without an answer, as a stuck device.

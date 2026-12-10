@@ -10,6 +10,12 @@ short = "Power that flows from the device under test toward the computer, from a
 chapter = "../intro/limits/"
 
 [[term]]
+name = "debug probe"
+forms = ["debug probes"]
+short = "An adapter between a computer and a microcontroller's debug port, through which a debugger halts the core, reads memory, and writes the flash."
+chapter = "../advanced/swd/"
+
+[[term]]
 name = "device under test"
 forms = ["devices under test"]
 short = "The device on Portwright's plug, whose power, USB data, and sideband pins Portwright controls."
@@ -55,6 +61,12 @@ name = "receptacle"
 forms = ["receptacles"]
 short = "The USB Type-C receptacle J401 of the dongle, which goes to the computer."
 chapter = "../reference/pinout/"
+
+[[term]]
+name = "target"
+forms = ["targets"]
+short = "The microcontroller on the device under test that a debug probe reaches."
+chapter = "../advanced/swd/"
 
 [[term]]
 name = "udev rule"

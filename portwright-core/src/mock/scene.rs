@@ -157,6 +157,8 @@ pub struct SceneState {
     pub now_us: u64,
     /// When plug VBUS last went on, `None` while it is off.
     powered_since_us: Option<u64>,
+    /// When the board last reset itself after a fault, `None` when it has run since power-on without one.
+    fault_reset_us: Option<u64>,
     /// When plug data last connected, `None` while it is cut.
     data_since_us: Option<u64>,
     /// Data connects so far: picks each enumeration's spread.
@@ -186,6 +188,7 @@ impl SceneState {
             scene,
             now_us: 0,
             powered_since_us: None,
+            fault_reset_us: None,
             data_since_us: None,
             attaches: 0,
             charge_c: 0.0,
@@ -238,12 +241,28 @@ impl SceneState {
         Some(attach + ENUMERATION_US + spread as u64)
     }
 
+    /// Seconds since the board last started its boot: power-on, or its reset after a fault. `None` while it is off.
+    fn booted_s(&self) -> Option<f64> {
+        let powered = self.powered_since_us?;
+        let since = self.fault_reset_us.map_or(powered, |at| at.max(powered));
+        Some((self.now_us - since) as f64 / 1e6)
+    }
+
+    /// The boot log of the board's current boot: its first line says why it started.
+    fn boot_log(&self) -> &'static [(u32, &'static str); BOOT_LOG_LINES] {
+        if self.fault_reset_us.is_some() {
+            &FAULT_BOOT_LOG
+        } else {
+            &BOOT_LOG
+        }
+    }
+
     /// The boot log lines due by now, from line `log_sent` on.
     pub(crate) fn log_due(&self) -> &'static [(u32, &'static str)] {
         if self.scene != Scene::BootingBoard {
             return &[];
         }
-        BOOT_LOG
+        self.boot_log()
             .get(self.log_sent..self.log_due_count())
             .unwrap_or(&[])
     }
@@ -252,13 +271,13 @@ impl SceneState {
     pub(crate) fn log_pending(&self) -> bool {
         self.scene == Scene::BootingBoard
             && self.powered_since_us.is_some()
-            && self.log_sent < BOOT_LOG.len()
+            && self.log_sent < BOOT_LOG_LINES
     }
 
     /// What the board sends back for `bytes` it received on its console: the echo, and at each line end the
     /// shell's answer and a new prompt. Nothing while it is off or has not finished booting.
     pub(crate) fn console_input(&mut self, bytes: &[u8]) -> Vec<u8> {
-        let booted = self.log_due_count() == BOOT_LOG.len();
+        let booted = self.log_due_count() == BOOT_LOG_LINES;
         if self.scene != Scene::BootingBoard || !booted {
             return Vec::new();
         }
@@ -273,6 +292,13 @@ impl SceneState {
                     .to_owned();
                 self.console_line.clear();
                 out.extend_from_slice(b"\r\n");
+                if line == "selftest" {
+                    // the self-test faults: the board prints its report and resets, dropping the rest of the input
+                    out.extend_from_slice(SELFTEST_FAULT.as_bytes());
+                    self.fault_reset_us = Some(self.now_us);
+                    self.log_sent = 0;
+                    break;
+                }
                 out.extend_from_slice(shell_answer(&line).as_bytes());
                 out.extend_from_slice(b"> ");
             } else if self.console_line.len() < CONSOLE_LINE_MAX {
@@ -285,10 +311,10 @@ impl SceneState {
 
     /// Boot log lines due by now.
     fn log_due_count(&self) -> usize {
-        let Some(t) = self.powered_s() else {
+        let Some(t) = self.booted_s() else {
             return 0;
         };
-        BOOT_LOG
+        self.boot_log()
             .iter()
             .take_while(|(at_ms, _)| f64::from(*at_ms) / 1e3 <= t)
             .count()
@@ -337,18 +363,43 @@ impl SceneState {
     }
 }
 
-/// Lines a booted board prints on its UART, each with its time after power-on in ms.
-const BOOT_LOG: [(u32, &str); 9] = [
-    (3, "\r\n"),
-    (4, "bootrom v1.2 (c) demo-board\r\n"),
-    (31, "boot: reset cause: power-on\r\n"),
-    (118, "boot: image ok, jumping to app\r\n"),
-    (124, "app: demo-board firmware 2.4.1\r\n"),
-    (180, "app: clocks 64 MHz, flash 512 KiB, ram 144 KiB\r\n"),
-    (352, "radio: calibrating...\r\n"),
-    (1_096, "radio: ready, channel 11\r\n"),
-    (1_104, "app: idle, LED heartbeat 1 Hz\r\n"),
-];
+/// Lines of one boot log.
+const BOOT_LOG_LINES: usize = 9;
+
+/// Lines a booting board prints on its UART, each with its time after the boot started in ms; `cause` is the line
+/// that says why it started.
+const fn boot_log(cause: &'static str) -> [(u32, &'static str); BOOT_LOG_LINES] {
+    [
+        (3, "\r\n"),
+        (4, "bootrom v1.2 (c) demo-board\r\n"),
+        (31, cause),
+        (118, "boot: image ok, jumping to app\r\n"),
+        (124, "app: demo-board firmware 2.4.1\r\n"),
+        (180, "app: clocks 64 MHz, flash 512 KiB, ram 144 KiB\r\n"),
+        (352, "radio: calibrating...\r\n"),
+        (1_096, "radio: ready, channel 11\r\n"),
+        (1_104, "app: idle, LED heartbeat 1 Hz\r\n"),
+    ]
+}
+
+/// The board's boot log after power-on.
+const BOOT_LOG: [(u32, &str); BOOT_LOG_LINES] = boot_log("boot: reset cause: power-on\r\n");
+
+/// The board's boot log after it reset itself on a fault.
+const FAULT_BOOT_LOG: [(u32, &str); BOOT_LOG_LINES] =
+    boot_log("boot: reset cause: software reset after a fault\r\n");
+
+/// What the board's `selftest` prints before it resets: a HardFault in its radio test, with the registers its fault
+/// handler saved. A Cortex-M0+ has no fault status registers, so the report holds no fault reason.
+const SELFTEST_FAULT: &str = "selftest: ram ok\r\n\
+selftest: flash ok\r\n\
+selftest: radio loopback\r\n\
+*** HardFault ***\r\n\
+pc   0x08004a1c\r\n\
+lr   0x08003f07\r\n\
+xpsr 0x21000000\r\n\
+sp   0x20023f48\r\n\
+resetting\r\n";
 
 /// Longest line the board's shell keeps; it drops the rest of a longer one.
 const CONSOLE_LINE_MAX: usize = 80;
@@ -357,7 +408,7 @@ const CONSOLE_LINE_MAX: usize = 80;
 fn shell_answer(line: &str) -> &'static str {
     match line {
         "" => "",
-        "help" => "commands: help, version, led\r\n",
+        "help" => "commands: help, version, led, selftest\r\n",
         "version" => "demo-board firmware 2.4.1\r\n",
         "led" => "LED heartbeat 1 Hz\r\n",
         _ => "unknown command, try help\r\n",
@@ -564,6 +615,7 @@ impl MockState {
         match (on, scene.powered_since_us) {
             (true, None) => {
                 scene.powered_since_us = Some(scene.now_us);
+                scene.fault_reset_us = None;
                 scene.log_sent = 0;
                 scene.console_line.clear();
             }
@@ -663,6 +715,26 @@ mod tests {
         let idle = state.reading.current.to_f64();
         assert!((0.038..0.056).contains(&idle), "{idle}");
         assert!(state.totals.peak_current.to_f64() > 0.6);
+    }
+
+    #[test]
+    fn selftest_faults_and_the_board_boots_again() {
+        let mut state = Scene::BootingBoard.state();
+        state.plug_vbus = VbusState::On;
+        state.plug_vbus_mode = crate::vbus::force_on(5.5);
+        state.scene_advance(2_000_000);
+        let scene = state.scene.as_mut().unwrap();
+        scene.log_sent = scene.log_due().len();
+        let out = String::from_utf8(scene.console_input(b"selftest\r")).unwrap();
+        assert!(out.contains("*** HardFault ***"), "{out}");
+        assert!(!out.ends_with("> "), "{out}");
+        state.scene_advance(2_000_000);
+        let log = state.scene.unwrap().log_due();
+        assert_eq!(log.len(), BOOT_LOG_LINES);
+        assert_eq!(
+            log[2].1,
+            "boot: reset cause: software reset after a fault\r\n"
+        );
     }
 
     #[test]

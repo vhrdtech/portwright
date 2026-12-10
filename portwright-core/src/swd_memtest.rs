@@ -11,6 +11,9 @@ use std::time::{Duration, Instant};
 #[cfg(feature = "probe-rs")]
 pub mod probe;
 
+/// Portwright's CMSIS-DAP v2 interface (FW-15), as a probe selector.
+pub const PORTWRIGHT_PROBE: &str = "c0de:cafe";
+
 /// Words per block read or write.
 pub const CHUNK_WORDS: usize = 1024;
 /// Mismatches kept per pattern (all are counted).
@@ -23,6 +26,48 @@ pub trait WordMemory {
     fn write_words(&mut self, addr: u64, data: &[u32]) -> Result<(), Self::Error>;
     /// Byte writes, for the byte-lane pattern (8-bit accesses on the bus).
     fn write_bytes(&mut self, addr: u64, data: &[u8]) -> Result<(), Self::Error>;
+    /// The time the link has spent so far, for a memory that counts it itself (a simulated link); `None`, the
+    /// default, times a pattern with the computer's clock.
+    fn link_time(&self) -> Option<Duration> {
+        None
+    }
+}
+
+/// A target attached through a debug probe, ready for the memtest.
+pub trait MemtestTarget {
+    /// The SWD speed the probe accepted, in kHz.
+    fn speed_khz(&self) -> u32;
+    /// The largest RAM region in the target's memory map, as a test region.
+    fn largest_ram(&self) -> Option<Region>;
+    /// Halts the core, saves `region`, runs `patterns` (calling `on_result` after each), restores the region and
+    /// resumes the core unless `restore` is false (then it stays halted with test data in RAM).
+    ///
+    /// # Errors
+    ///
+    /// When the probe or the target fails an access.
+    fn run(
+        &mut self,
+        region: Region,
+        patterns: &[Pattern],
+        seed: u64,
+        restore: bool,
+        on_result: &mut dyn FnMut(&PatternResult),
+    ) -> anyhow::Result<Vec<PatternResult>>;
+}
+
+/// Where debug probes come from: USB through probe-rs for the process, a scene's simulated target on a bench.
+pub trait ProbeSource: Send + Sync + std::fmt::Debug {
+    /// Opens `probe` (`VID:PID[:SERIAL]`), sets the SWD speed and attaches to `chip` (a probe-rs target name).
+    ///
+    /// # Errors
+    ///
+    /// When the probe is not found, refuses the speed, or the target does not answer.
+    fn attach(
+        &self,
+        probe: &str,
+        chip: &str,
+        speed_khz: u32,
+    ) -> anyhow::Result<Box<dyn MemtestTarget>>;
 }
 
 /// The memory under test: `words` 32-bit words from `base` (word-aligned).
@@ -126,6 +171,7 @@ pub fn run_pattern<M: WordMemory>(
     seed: u64,
 ) -> Result<PatternResult, M::Error> {
     let start = Instant::now();
+    let link_start = mem.link_time();
     let mut t = Tester {
         mem,
         region,
@@ -173,13 +219,17 @@ pub fn run_pattern<M: WordMemory>(
             t.verify(|_, _| check.next_u32())?;
         }
     }
+    let elapsed = match (link_start, t.mem.link_time()) {
+        (Some(from), Some(to)) => to.saturating_sub(from),
+        _ => start.elapsed(),
+    };
     Ok(PatternResult {
         pattern,
         words_written: t.written,
         words_read: t.read,
         mismatches: t.mismatches,
         first_mismatches: t.kept,
-        elapsed: start.elapsed(),
+        elapsed,
     })
 }
 
