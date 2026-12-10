@@ -1,0 +1,24 @@
+$ pw trace view node.jsonl
+trace: 3.999 s of device time, 19 console line(s), meter every sample
+        t      span      mean      peak    charge  console line
+  0.000 s  1.000 ms  180.0 mA  180.0 mA  180.0 µC  (before the first line)
+  0.001 s  38.00 ms  6.501 mA  6.539 mA  247.0 µC  node: sensor-node 1.3.0, reset: power-on
+  0.039 s  960.0 ms  350.3 µA  390.0 µA  336.3 µC  node: sleeping, wake every 1 s
+  0.999 s  20.00 ms  4.197 mA  4.238 mA  83.95 µC  wake #1
+  1.019 s  1.000 ms  4.175 mA  4.175 mA  4.175 µC  sensor: 21.8 C
+  1.020 s  40.00 ms  18.82 mA  31.04 mA  752.7 µC  radio: tx 16 bytes
+  1.060 s  1.000 ms  4.239 mA  4.239 mA  4.239 µC  radio: ack, rssi -61 dBm
+  1.061 s  938.0 ms  349.7 µA  390.0 µA  328.0 µC  sleep
+  1.999 s  20.00 ms  4.195 mA  4.238 mA  83.91 µC  wake #2
+  2.019 s  1.000 ms  4.194 mA  4.194 mA  4.194 µC  sensor: 21.9 C
+  2.020 s  40.00 ms  18.81 mA  31.03 mA  752.2 µC  radio: tx 16 bytes
+  2.060 s  1.000 ms  4.178 mA  4.178 mA  4.178 µC  radio: ack, rssi -61 dBm
+  2.061 s  938.0 ms  350.6 µA  390.0 µA  328.9 µC  sleep
+  2.999 s  20.00 ms  4.188 mA  4.238 mA  83.77 µC  wake #3
+  3.019 s  1.000 ms  4.221 mA  4.221 mA  4.221 µC  sensor: 22.0 C
+  3.020 s  40.00 ms  18.81 mA  31.03 mA  752.3 µC  radio: tx 16 bytes
+  3.060 s  41.00 ms  19.10 mA  31.04 mA  783.3 µC  radio: no ack, retry 1
+  3.101 s  1.000 ms  4.230 mA  4.230 mA  4.230 µC  radio: ack, rssi -61 dBm
+  3.102 s  897.0 ms  349.7 µA  390.0 µA  313.7 µC  sleep
+  3.999 s   0.000 s         -         -   0.000 C  wake #4
+    total   3.999 s  1.263 mA  180.0 mA  5.051 mC

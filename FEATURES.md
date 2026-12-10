@@ -1281,8 +1281,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   file. `record --for` (device time) or until Ctrl-C, `--power-cycle`, every meter sample by default (20 ms readings
   with a warning on a firmware without samples), `--every` for long runs. `view` prints the current of each line's
   span (mean, peak, charge, a span before the first line), as json / jsonl, or `--html` as one self-contained page.
-  Tested on the mock scene `sensor-node` (`trace_record_and_view`, `trace_puts_console_and_meter_on_one_clock`).
-  Still to do: the RTT / defmt source with `--elf` (FW-34). Check on
+  Tested on the mock scene `sensor-node` (`trace_record_and_view`, `trace_puts_console_and_meter_on_one_clock`);
+  book page `docs/advanced/logs_and_current.md`. Still to do: the RTT / defmt source with `--elf` (FW-34). Check on
   B153A: a board printing on SBU at 115200 Bd, a line's span matches the current step on a scope. Lab
   `logs-and-current`.
 - 💡 **CLI-39 `pw call PATH ARGS`**: dynamic call of any firmware item (CORE-11), json in and out. Lab

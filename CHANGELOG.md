@@ -10,6 +10,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - Mock scene `sensor-node`: a radio node whose console log marks each change of its current (CORE-17, CLI-38).
 - CLI: `pw trace record` and `pw trace view [--html]`: console lines with the current of each, on the dongle's clock (CLI-38).
+- Book page Logs and current together, with transcripts from the bench (CLI-38).
 
 ## [0.31.0] - 2026-12-09
 
