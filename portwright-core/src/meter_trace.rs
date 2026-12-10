@@ -425,10 +425,12 @@ pub(crate) fn nice_step(rough: f64) -> f64 {
 
 /// `value` (base units) in the prefix that suits it, with 3 significant digits and the unit: `16.2 mA`, `5.01 V`.
 pub fn format_value(value: f64, unit: &str) -> String {
+    // A value a hair below a prefix's step (999.97 µ) would print as `1000.0` in the smaller prefix: it takes the
+    // larger one, where it prints as `1.000`.
     let prefix = if value == 0.0 {
         UNIT
     } else {
-        Prefix::for_magnitude(value)
+        Prefix::for_magnitude(value * (1.0 + 5e-5))
     };
     let scaled = value * prefix.factor;
     let decimals = match scaled.abs() {
@@ -450,6 +452,14 @@ mod tests {
             vbus_in: Volt::milli(mv),
             current: Ampere::milli(ma),
         }
+    }
+
+    #[test]
+    fn values_just_below_a_prefix_step_take_the_larger_prefix() {
+        assert_eq!(format_value(0.000_999_999_999_9, "s"), "1.000 ms");
+        assert_eq!(format_value(0.000_999_94, "s"), "999.9 µs");
+        assert_eq!(format_value(-0.999_999, "A"), "-1.000 A");
+        assert_eq!(format_value(0.0, "C"), "0.000 C");
     }
 
     #[test]
