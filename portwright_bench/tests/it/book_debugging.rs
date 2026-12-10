@@ -107,7 +107,7 @@ fn memtest_refuses_sbu_held_by_the_uart() {
 fn book_output_crash_reports() {
     check_session(
         Scene::BootingBoard,
-        &["pw power on", "pw uart expect 'app: idle'"],
+        &["pw power on", "pw uart expect 'app: idle' --power-cycle"],
         &[(
             "advanced/crash_reports/console.txt",
             &["echo selftest | pw uart open --until 'app: idle'"],
