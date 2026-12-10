@@ -1,0 +1,7 @@
+$ pw swd orientation
+orientation: auto
+in use: normal (SWD session, SWCLK 1000 kHz)
+$ pw sbu status
+function: swd
+level: 3.3 V
+pullups: off

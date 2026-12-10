@@ -1477,7 +1477,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   and the booting board. Advanced, libraries: `docs/advanced/python_in_full.md` (examples
   `portwright-py/examples/trip_finder.py` and `errors.py`, outputs from `portwright-py/tests/test_book_advanced_python.py`)
   and `rust_library.md` (example `portwright-core/examples/trip_finder.rs`, run on the mock by
-  `book_output_rust_trip_finder`). The other chapters are one-line stubs. Design notes are in `design/`.
+  `book_output_rust_trip_finder`). Advanced, debugging a target: `docs/advanced/swd.md`, `swd_memtest.md` and
+  `crash_reports.md`, with transcripts from `portwright_bench/tests/it/book_debugging.rs` on the mock SWD target and
+  the board's faulting `selftest` (CORE-22). The other chapters are one-line stubs. Design notes are in `design/`.
 - ✅ **PKG-2 CI and hooks**: `just verify` in GitHub Actions, prek pre-commit / pre-push hooks.
 - 🧪 **PKG-3 Packages**: `.deb` / `.rpm` first, then Homebrew and Chocolatey; man pages, completions and the udev rule
   installed by the package (`design/packaging/`, `docs/reference/installation.md`). `just package` builds both:

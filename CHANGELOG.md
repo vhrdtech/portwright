@@ -8,6 +8,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
+- Book pages SWD over USB-C, Testing the debug link, and Crash reports, with transcripts from the bench (PKG-1).
 - Mock: the booting-board scene has an SWD target for `pw swd memtest` and a `selftest` command that faults (CORE-22).
 
 ### Fixed

@@ -1,0 +1,15 @@
+$ pw device reset-cause
+cause              Panic
+boot count         1
+boots since crash  0
+message            "attempt to divide by zero"
+$ pw device reset-cause --clear
+cause              Panic
+boot count         1
+boots since crash  0
+message            "attempt to divide by zero"
+portwright: crash record and boot counter cleared
+$ pw device reset-cause
+cause              PowerOn
+boot count         0
+boots since crash  0

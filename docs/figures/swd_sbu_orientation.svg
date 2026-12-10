@@ -1,0 +1,40 @@
+<svg class="vz-svg" viewBox="0 0 680 270" width="680" height="270" role="img" aria-label="Top: the plug goes in one way, Portwright drives SWCLK on SBU1 and it reaches the board's SBU1. Bottom: the plug is turned over, Portwright drives SWCLK on SBU2 and it still reaches the board's SBU1." xmlns="http://www.w3.org/2000/svg">
+  <title>SWD on the SBU pins, in both plug orientations</title>
+  <desc>The device under test carries SWCLK on SBU1 and SWDIO on SBU2 of its USB-C receptacle, with a pull-down on SWCLK. With the plug in one way, Portwright's SBU1 meets the board's SBU1, and Portwright drives SWCLK on SBU1: orientation normal. With the plug turned over, Portwright's SBU1 meets the board's SBU2, so Portwright drives SWCLK on its SBU2: orientation swapped. The two crossings cancel, and SWCLK reaches the board's SWCLK pin in both cases.</desc>
+  <!-- row 1: the plug in one way -->
+  <rect x="20.5" y="30.5" width="230" height="90" rx="4" class="tint-accent"/>
+  <text x="35.5" y="50" class="strong">Portwright</text>
+  <text x="35.5" y="115" class="soft small">orientation <tspan class="mono">normal</tspan></text>
+  <text x="35.5" y="69" class="small mono">SWCLK</text>
+  <text x="35.5" y="99" class="small mono">SWDIO</text>
+  <path d="M90.5 65.5 H250.5" class="accent-line"/>
+  <path d="M90.5 95.5 H250.5" class="line"/>
+  <text x="256.5" y="60" class="soft small mono">SBU1</text>
+  <text x="256.5" y="90" class="soft small mono">SBU2</text>
+  <path d="M250.5 65.5 H430.5" class="accent-line"/>
+  <path d="M250.5 95.5 H430.5" class="line"/>
+  <text x="340.5" y="120" text-anchor="middle" class="soft small">plug in one way</text>
+  <rect x="430.5" y="30.5" width="230" height="90" rx="4" class="tint-green"/>
+  <text x="445.5" y="50" class="strong">device under test</text>
+  <text x="445.5" y="69" class="small mono">SBU1  SWCLK</text>
+  <text x="445.5" y="99" class="small mono">SBU2  SWDIO</text>
+  <text x="645.5" y="69" text-anchor="end" class="soft small">pull-down</text>
+  <!-- row 2: the plug turned over -->
+  <rect x="20.5" y="160.5" width="230" height="90" rx="4" class="tint-accent"/>
+  <text x="35.5" y="180" class="strong">Portwright</text>
+  <text x="35.5" y="245" class="soft small">orientation <tspan class="mono">swapped</tspan></text>
+  <text x="35.5" y="199" class="small mono">SWCLK</text>
+  <text x="35.5" y="229" class="small mono">SWDIO</text>
+  <path d="M90.5 195.5 H140.5 L190.5 225.5 H250.5" class="accent-line"/>
+  <path d="M90.5 225.5 H140.5 L190.5 195.5 H250.5" class="line"/>
+  <text x="256.5" y="190" class="soft small mono">SBU1</text>
+  <text x="256.5" y="220" class="soft small mono">SBU2</text>
+  <path d="M250.5 225.5 H300.5 L380.5 195.5 H430.5" class="accent-line"/>
+  <path d="M250.5 195.5 H300.5 L380.5 225.5 H430.5" class="line"/>
+  <text x="340.5" y="250" text-anchor="middle" class="soft small">plug turned over</text>
+  <rect x="430.5" y="160.5" width="230" height="90" rx="4" class="tint-green"/>
+  <text x="445.5" y="180" class="strong">device under test</text>
+  <text x="445.5" y="199" class="small mono">SBU1  SWCLK</text>
+  <text x="445.5" y="229" class="small mono">SBU2  SWDIO</text>
+  <text x="645.5" y="199" text-anchor="end" class="soft small">pull-down</text>
+</svg>

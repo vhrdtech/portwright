@@ -1,0 +1,35 @@
+<svg class="vz-svg" viewBox="0 0 680 190" width="680" height="190" role="img" aria-label="pw swd memtest halts the core, saves the RAM region, runs the patterns, writes the saved contents back, and lets the core run again. With --no-restore it stops after the patterns." xmlns="http://www.w3.org/2000/svg">
+  <title>The steps of one run of pw swd memtest</title>
+  <desc>Five boxes stand in a row, joined by arrows. First the test halts the core of the target. Second it saves the RAM region it will test. Third it runs the patterns: each pattern writes the region over SWD, reads it back, and compares; a word that differs becomes a mismatch with its address, the value written, and the value read. Fourth it writes the saved contents back. Fifth it lets the core run again, so the firmware continues. With --no-restore the run stops after the patterns, with the core halted and the last pattern in RAM.</desc>
+  <!-- steps -->
+  <rect x="10.5" y="40.5" width="116" height="60" rx="4" class="faint"/>
+  <text x="68.5" y="67" text-anchor="middle" class="strong">halt</text>
+  <text x="68.5" y="87" text-anchor="middle" class="small">the core</text>
+  <rect x="146.5" y="40.5" width="116" height="60" rx="4" class="faint"/>
+  <text x="204.5" y="67" text-anchor="middle" class="strong">save</text>
+  <text x="204.5" y="87" text-anchor="middle" class="small">the RAM region</text>
+  <rect x="282.5" y="40.5" width="116" height="60" rx="4" class="tint-accent"/>
+  <text x="340.5" y="67" text-anchor="middle" class="strong">patterns</text>
+  <text x="340.5" y="87" text-anchor="middle" class="small">write, read, compare</text>
+  <rect x="418.5" y="40.5" width="116" height="60" rx="4" class="faint"/>
+  <text x="476.5" y="67" text-anchor="middle" class="strong">restore</text>
+  <text x="476.5" y="87" text-anchor="middle" class="small">the saved data</text>
+  <rect x="554.5" y="40.5" width="116" height="60" rx="4" class="tint-green"/>
+  <text x="612.5" y="67" text-anchor="middle" class="strong">run</text>
+  <text x="612.5" y="87" text-anchor="middle" class="small">the core again</text>
+  <!-- arrows -->
+  <path d="M126.5 70.5 H138" class="line"/>
+  <path d="M146 70.5 l-8 -4 v8 Z" class="line head"/>
+  <path d="M262.5 70.5 H274" class="line"/>
+  <path d="M282 70.5 l-8 -4 v8 Z" class="line head"/>
+  <path d="M398.5 70.5 H410" class="line"/>
+  <path d="M418 70.5 l-8 -4 v8 Z" class="line head"/>
+  <path d="M534.5 70.5 H546" class="line"/>
+  <path d="M554 70.5 l-8 -4 v8 Z" class="line head"/>
+  <!-- notes -->
+  <path d="M340.5 100.5 V122" class="thin dash"/>
+  <text x="340.5" y="138" text-anchor="middle" class="soft small">a word that differs: address, written, read</text>
+  <text x="544.5" y="18" text-anchor="middle" class="soft small"><tspan class="mono">--no-restore</tspan> skips these two</text>
+  <path d="M418.5 34 V26.5 H670.5 V34" class="thin"/>
+  <text x="340.5" y="176" text-anchor="middle" class="soft small">all over SWD, through the cable and the SBU pins</text>
+</svg>

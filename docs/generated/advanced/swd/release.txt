@@ -1,0 +1,2 @@
+$ pw swd release
+sbu: off

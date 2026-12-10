@@ -1,0 +1,20 @@
+$ echo selftest | pw uart open --until 'app: idle'
+selftest
+selftest: ram ok
+selftest: flash ok
+selftest: radio loopback
+*** HardFault ***
+pc   0x08004a1c
+lr   0x08003f07
+xpsr 0x21000000
+sp   0x20023f48
+resetting
+
+bootrom v1.2 (c) demo-board
+boot: reset cause: software reset after a fault
+boot: image ok, jumping to app
+app: demo-board firmware 2.4.1
+app: clocks 64 MHz, flash 512 KiB, ram 144 KiB
+radio: calibrating...
+radio: ready, channel 11
+app: idle, LED heartbeat 1 Hz
