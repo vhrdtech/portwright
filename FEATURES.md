@@ -1009,7 +1009,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `cargo update -p cnt_core`.
 - ✅ **CORE-17 Mock bench scenes** (`portwright-core/src/mock/scene.rs`): `MockDevice::start_scene` puts a device
   under test on the mock's receptacle: `phone` (charging at about 1.4 A), `booting-board` (boots when VBUS goes on,
-  prints its boot log on the plug UART `uart[0]`, its shell answers there), `i2c-sensor` (a temperature sensor at 0x48 on `i2c[0]`, served only in scenes).
+  prints its boot log on the plug UART `uart[0]`, its shell answers there), `i2c-sensor` (a temperature sensor at 0x48 on `i2c[0]`, served only in scenes),
+  `sensor-node` (wakes once a second and logs each phase of a wake on `uart[0]` as its current changes, every third
+  wake sends again; `mock/scene/sensor_node.rs`, for CLI-38).
   A scene presents a rev B board with a release `portwright` firmware. Readings and totals follow a virtual clock
   (1 ms per mock tick while a host observes, `MockDevice::advance`) and a fixed noise seed, so outputs are the same
   on every run. `portwright-core/tests/mock.rs` drives each scene over the wire. `pw` reaches a scene through

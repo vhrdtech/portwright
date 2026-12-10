@@ -920,6 +920,7 @@ impl MockDevice {
             // nobody listens while the bench sits: what the board prints meanwhile is lost, as on a wire
             if let Some(scene) = &mut s.scene {
                 scene.log_sent += scene.log_due().len();
+                scene.log_sent += scene.node_log_due().len();
             }
         })
         .await;

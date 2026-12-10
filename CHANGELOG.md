@@ -6,6 +6,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Added
+
+- Mock scene `sensor-node`: a radio node whose console log marks each change of its current (CORE-17, CLI-38).
+
 ## [0.31.0] - 2026-12-09
 
 ### Added

@@ -159,7 +159,11 @@ impl MockServer {
                 || self.observe.samplers().root_meter.is_sampling()
                 || self.observe.next_wake(self.clock_us).is_some());
         let log = (self.plug_rx.is_attached() || self.plug_monitor.is_attached())
-            && self.state.scene.as_ref().is_some_and(|s| s.log_pending());
+            && self
+                .state
+                .scene
+                .as_ref()
+                .is_some_and(|s| s.log_pending() || s.node_log_pending());
         if observed || log {
             return Some(STEP_US);
         }

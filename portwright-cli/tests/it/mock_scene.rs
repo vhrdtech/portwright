@@ -26,7 +26,7 @@ fn unknown_scene_names_the_scenes() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(3), "{stderr}");
     assert!(
-        stderr.contains("phone, booting-board, i2c-sensor"),
+        stderr.contains("phone, booting-board, i2c-sensor, sensor-node"),
         "{stderr}"
     );
 }

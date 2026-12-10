@@ -269,7 +269,7 @@ class Dongle:
 
 class MockDevice:
     def __init__(
-        self, path: str | None = None, scene: Literal["phone", "booting-board", "i2c-sensor"] | None = None
+        self, path: str | None = None, scene: Literal["phone", "booting-board", "i2c-sensor", "sensor-node"] | None = None
     ) -> None: ...
     @staticmethod
     def scenes() -> list[str]: ...
