@@ -50,10 +50,10 @@ $ arm-none-eabi-addr2line -e firmware.elf -f -C 0x08004a1c 0x08003f07
 
 The command prints the function and the source line of each address: first the one that faulted, then its caller.
 
-After the report, the board boots again, and its boot log gives the cause of the reset. The board is back in its idle
-state about one second later, so a test that only checks the last line of the console misses the crash. Give
-`pw uart expect` a `--fail-on HardFault` option and a `--log` file. The
-[serial console](../basic/serial_console.md) page explains both. The test then fails at the report and keeps it in the file.
+After the report, the board boots again, and its boot log gives the cause of the reset. About one second later, the
+board is idle again. A test that only checks the last line of the console therefore misses the crash. Give
+`pw uart expect` a `--fail-on HardFault` option and a `--log` file, which the
+[serial console](../basic/serial_console.md) page explains. The test then fails at the report and keeps it in the file.
 
 To see what the board drew from its supply in the moments before a crash, see
 [Logs and current together](logs_and_current.md).
