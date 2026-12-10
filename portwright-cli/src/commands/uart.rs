@@ -405,7 +405,8 @@ fn expect(ctx: &Context, args: Expect) -> anyhow::Result<ExitCode> {
     };
     let mut log: Box<dyn Write> = match &args.log {
         Some(path) => Box::new(
-            std::fs::File::create(path).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?,
+            std::fs::File::create(ctx.host.path(path))
+                .map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?,
         ),
         None => Box::new(io::sink()),
     };

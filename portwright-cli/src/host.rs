@@ -178,6 +178,8 @@ pub struct Host {
     pub releases: Option<Arc<dyn ReleaseSource>>,
     /// Where the dongle lock files are (CORE-8); `None` is `PORTWRIGHT_LOCK_DIR`, else the system's temporary folder.
     pub lock_dir: Option<PathBuf>,
+    /// The folder a relative file argument (`--out`, `--log`) is in; `None` is the process's working directory.
+    pub dir: Option<PathBuf>,
     /// Keeps an isolated host's own lock folder until the last copy of the host is dropped.
     _lock_dir_guard: Option<Arc<tempfile::TempDir>>,
 }
@@ -196,6 +198,7 @@ impl Host {
                 env!("CARGO_PKG_VERSION")
             )))),
             lock_dir: None,
+            dir: None,
             _lock_dir_guard: None,
         }
     }
@@ -217,6 +220,7 @@ impl Host {
             devices: Some(devices),
             reads_config: false,
             releases: None,
+            dir: None,
         }
     }
 
@@ -231,7 +235,16 @@ impl Host {
             reads_config: false,
             releases: self.releases.clone(),
             lock_dir: self.lock_dir.clone(),
+            dir: self.dir.clone(),
             _lock_dir_guard: self._lock_dir_guard.clone(),
+        }
+    }
+
+    /// Where the file argument `path` is: in [Host::dir] when it is relative and the host has one.
+    pub fn path(&self, path: &std::path::Path) -> PathBuf {
+        match &self.dir {
+            Some(dir) if path.is_relative() => dir.join(path),
+            _ => path.to_path_buf(),
         }
     }
 
