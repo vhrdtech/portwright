@@ -6,9 +6,9 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
-### Changed
+### Removed
 
-- CLI: `pw udev install` and `uninstall` run as your user and elevate only the file write or removal and `udevadm`, each shown first (CLI-8).
+- **Breaking:** `pw udev install` and `uninstall`. Pipe `pw udev generate` into `sudo tee`; see its help (CLI-8).
 
 ## [0.30.1] - 2026-12-09
 

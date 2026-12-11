@@ -1,16 +1,14 @@
-//! Linux udev access rule for the dongle (CLI-8): the text of the rule, writing and removing the rules file, and
-//! whether the connected dongles can be opened by the current user.
+//! Linux udev access rule for the dongle (CLI-8): the text of the rule, and whether the connected dongles can be
+//! opened by the current user.
 //!
 //! Without a rule the device node is owned by `root` and every command that talks to the hardware fails with a
 //! permission error. The rule covers the dongle (`c0de:cafe`) and the STM32 ROM bootloader it reboots into for
 //! `fw update` (`0483:df11`, same USB serial).
 //!
-//! Nothing here needs root by itself: [install] and [remove] fail with `PermissionDenied` on a path the user can't
-//! write, and the caller decides how to get root for the file write and `udevadm` alone (the CLI uses `sudo` or `pkexec`, never for `pw` itself). The filesystem roots of
-//! [status] are parameters so it is tested against a fake sysfs.
+//! Nothing here writes to the system or needs root. The filesystem roots of [status] are parameters so it is tested
+//! against a fake sysfs.
 
 use std::fs;
-use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use crate::device::{USB_PID, USB_VID};
@@ -65,7 +63,7 @@ pub fn generate(access: &Access) -> String {
     };
     format!(
         "# Portwright USB-C dongle ({USB_VID:04x}:{USB_PID:04x}) and the STM32 ROM bootloader it reboots into for `portwright fw update` ({DFU_VID:04x}:{DFU_PID:04x}).\n\
-         # Written by `portwright udev install` (access: {name}).\n{dongle}{dfu}",
+         # Written by `portwright udev generate` (access: {name}).\n{dongle}{dfu}",
         name = access.name(),
         dongle = line(USB_VID, USB_PID),
         dfu = line(DFU_VID, DFU_PID),
@@ -82,83 +80,6 @@ pub fn parse_access(text: &str) -> Option<Access> {
         return Some(Access::Group(rest.split('"').next()?.to_string()));
     }
     rule.contains("MODE=\"0666\"").then_some(Access::All)
-}
-
-/// What [install] did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Installed {
-    Created,
-    Replaced,
-    /// The file already has exactly this content.
-    Unchanged,
-}
-
-/// What [install] would do for `path`, without writing: the file is world-readable, so this needs no root. An
-/// existing file with other content is an `AlreadyExists` error unless `force`.
-pub fn plan(path: &Path, rules: &str, force: bool) -> io::Result<Installed> {
-    let existing = match fs::read_to_string(path) {
-        Ok(text) => Some(text),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e),
-    };
-    if existing.as_deref() == Some(rules) {
-        return Ok(Installed::Unchanged);
-    }
-    if existing.is_some() && !force {
-        return Err(io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            format!("{} exists with other content", path.display()),
-        ));
-    }
-    Ok(if existing.is_some() {
-        Installed::Replaced
-    } else {
-        Installed::Created
-    })
-}
-
-/// Writes `rules` to `path`, through a temporary name beside it so udev never reads half a file. An existing file
-/// with other content is an `AlreadyExists` error unless `force`.
-pub fn install(path: &Path, rules: &str, force: bool) -> io::Result<Installed> {
-    let done = plan(path, rules, force)?;
-    if done == Installed::Unchanged {
-        return Ok(done);
-    }
-    let tmp = {
-        let mut name = path.file_name().unwrap_or_default().to_os_string();
-        name.push(".tmp");
-        path.with_file_name(name)
-    };
-    let mut file = fs::File::create(&tmp)?;
-    file.write_all(rules.as_bytes())?;
-    file.sync_all()?;
-    drop(file);
-    set_world_readable(&tmp)?;
-    if let Err(e) = fs::rename(&tmp, path) {
-        let _ = fs::remove_file(&tmp);
-        return Err(e);
-    }
-    Ok(done)
-}
-
-#[cfg(unix)]
-fn set_world_readable(path: &Path) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o644))
-}
-
-#[cfg(not(unix))]
-fn set_world_readable(_path: &Path) -> io::Result<()> {
-    Ok(())
-}
-
-/// Removes the rules file; `false` when there was none.
-pub fn remove(path: &Path) -> io::Result<bool> {
-    match fs::remove_file(path) {
-        Ok(()) => Ok(true),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(e),
-    }
 }
 
 /// A rules file found by [status].
@@ -327,39 +248,6 @@ mod tests {
             assert_eq!(parse_access(&generate(&access)), Some(access));
         }
         assert_eq!(parse_access("# nothing\n"), None);
-    }
-
-    #[test]
-    fn install_replace_remove() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("60-portwright.rules");
-        let rules = generate(&Access::Uaccess);
-        assert_eq!(install(&path, &rules, false).unwrap(), Installed::Created);
-        assert_eq!(fs::read_to_string(&path).unwrap(), rules);
-        assert_eq!(install(&path, &rules, false).unwrap(), Installed::Unchanged);
-
-        // other content: refused without force, and the file is untouched
-        let all = generate(&Access::All);
-        let e = install(&path, &all, false).unwrap_err();
-        assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
-        assert_eq!(fs::read_to_string(&path).unwrap(), rules);
-        assert_eq!(install(&path, &all, true).unwrap(), Installed::Replaced);
-        assert_eq!(fs::read_to_string(&path).unwrap(), all);
-        // no temporary file is left behind
-        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
-
-        assert!(remove(&path).unwrap());
-        assert!(!remove(&path).unwrap());
-    }
-
-    #[test]
-    fn install_into_a_missing_directory_fails_cleanly() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("nope/60-portwright.rules");
-        assert_eq!(
-            install(&path, "x", false).unwrap_err().kind(),
-            io::ErrorKind::NotFound
-        );
     }
 
     fn fake_device(sysfs: &Path, dev: &Path, name: &str, vid: &str, bus: u32, devnum: u32) {

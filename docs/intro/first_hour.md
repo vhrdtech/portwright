@@ -33,11 +33,21 @@ Until packages are published, you build the tool from source with Rust:
     $ ln -s portwright ~/.cargo/bin/pw
     ```
 
-4. Allow your user to open Portwright without root. The command writes a [[udev rule]]. `pw` itself keeps running as your
-   user: only writing the rule file and reloading udev ask for your password, and each of these steps is shown before it runs:
+4. Allow your user to open Portwright without root. A [[udev rule]] grants this access. The `pw` command prints the
+   rule, and you write it to the system with `sudo`:
 
     ```console
-    $ pw udev install
+    $ pw udev generate --group plugdev | sudo tee /etc/udev/rules.d/60-portwright.rules
+    $ sudo udevadm control --reload-rules
+    $ sudo udevadm trigger
+    ```
+
+5. The rule grants access to the members of the group `plugdev`. Create the group if your system does not have it, add
+   your user to it, then log out and in again:
+
+    ```console
+    $ sudo groupadd --force plugdev
+    $ sudo usermod -aG plugdev $USER
     ```
 
 If you have [just](https://just.systems/) installed, `just install` in the repository does steps 2 and 3 and also

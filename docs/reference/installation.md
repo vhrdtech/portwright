@@ -36,19 +36,27 @@ In a checkout of the repository, `just install` builds `portwright` in deploy mo
 
 On Linux, a user needs permission to open the dongle's USB device. The package's rule grants it to the user logged in at a local seat. That does not cover a session over SSH or a machine without a screen, and a source build installs no rule at all.
 
-For these cases, [`pw udev`](cli/udev.md) writes the rules for you:
-
-| Command | What it does |
-|---|---|
-| `pw udev generate` | Prints the rules, so you can read or edit them first. Needs no root. |
-| `pw udev install` | Writes the rules and reloads udev. Run it as your user: only the file write and `udevadm` go through `sudo`, each shown first. |
-| `pw udev status` | Tells you whether the rules are installed and the dongle is accessible. |
-| `pw udev uninstall` | Removes the rules it installed. |
-
-To do the same by hand, pipe the rules to the file and reload udev:
+For these cases, [`pw udev generate`](cli/udev.md) prints a rule that grants access to the members of a group. Write it to the system and reload udev:
 
 ```console
-$ pw udev generate | sudo tee /etc/udev/rules.d/60-portwright.rules
+$ pw udev generate --group plugdev | sudo tee /etc/udev/rules.d/60-portwright.rules
+$ sudo udevadm control --reload-rules
+$ sudo udevadm trigger
+```
+
+Your user must be a member of the group. Create the group if your system does not have it, add your user to it, then log out and in again:
+
+```console
+$ sudo groupadd --force plugdev
+$ sudo usermod -aG plugdev $USER
+```
+
+The command `pw udev status` tells you whether the rules are installed and whether your user can open the dongle.
+
+To remove the rule, delete the file and reload udev:
+
+```console
+$ sudo rm /etc/udev/rules.d/60-portwright.rules
 $ sudo udevadm control --reload-rules
 $ sudo udevadm trigger
 ```

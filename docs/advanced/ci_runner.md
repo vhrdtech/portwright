@@ -38,17 +38,10 @@ logged in this way, so the default rule does not help it.
 Install the rule for a group instead, and add the runner's user to that group:
 
 ```console
-$ pw udev install --group plugdev
-$ sudo usermod -aG plugdev github-runner
-```
-
-The first command runs as your own user and asks for `sudo` only to write the rule file and reload udev. On a machine
-where you want to run those two steps yourself, pipe the rule to the file:
-
-```console
 $ pw udev generate --group plugdev | sudo tee /etc/udev/rules.d/60-portwright.rules
 $ sudo udevadm control --reload-rules
 $ sudo udevadm trigger
+$ sudo usermod -aG plugdev github-runner
 ```
 
 Replace `github-runner` with the user that your runner service runs as, then restart the service so that it gets the

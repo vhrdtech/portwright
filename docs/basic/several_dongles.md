@@ -142,9 +142,10 @@ a configuration file with every key, commented out, to start from.
 
 ## Access to every dongle
 
-On Linux, a [[udev rule]] lets your user open Portwright without administrator rights. The rule that `pw udev install`
-writes matches every Portwright by its USB vendor and product ID, so a second [[dongle]] needs no further setup. Run
-the command as your own user: only the file write and the udev reload ask for `sudo`. The rule also covers the ROM bootloader that a [firmware update](firmware_update.md) passes through. The
+On Linux, a [[udev rule]] lets your user open Portwright without administrator rights. The rule that
+`pw udev generate` prints matches every Portwright by its USB vendor and product ID, so a second [[dongle]] needs no
+further setup. The rule also covers the ROM bootloader that a [firmware update](firmware_update.md) passes through.
+[Installation](../reference/installation.md#give-your-user-access-to-the-dongle) shows how to install it. The
 `pw udev status` command reports whether the rules are installed and whether `pw` can open the connected dongles.
 
 ## Try it
