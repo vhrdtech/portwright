@@ -35,8 +35,8 @@ do not pass it.</figcaption>
 
 ## Cutting and connecting the data lines
 
-`pw usb status` shows whether the data lines reach the device. `pw usb disconnect` cuts them, and `pw usb connect`
-connects them again:
+The command `pw usb status` shows whether the data lines reach the device. The command `pw usb disconnect` cuts them,
+and `pw usb connect` connects them again:
 
 ```console
 --8<-- "docs/generated/basic/usb_data/switch.txt"
@@ -58,9 +58,9 @@ A device whose data lines you cut therefore stays disconnected through a power c
 
 ## Unplugging and plugging in again
 
-`pw usb cycle` cuts the data lines, waits, and connects them again. Portwright times the off period itself, so it is
-exact even when the computer is busy. The `--off` option sets how long data stays cut, 500 ms by default and 60 s at
-most.
+The command `pw usb cycle` cuts the data lines, waits, and connects them again. Portwright times the off period itself,
+so it is exact even when the computer is busy. The `--off` option sets how long data stays cut, 500 ms by default and 60
+s at most.
 
 With `--wait`, the command then watches the computer's list of USB devices until the device appears again, and prints
 how long that took. The time counts from the moment data is connected, so it is the time the computer and the device
@@ -75,16 +75,16 @@ computer lists after the cycle started, not one that was there all along.
 
 ## A real unplug, power included
 
-Some faults survive a data reconnect, because the device keeps its power and with it its state. `--with-power` turns
-the [[plug]]'s VBUS off for the same time as well, as a real unplug does. The device starts again from power-on, so it
-takes longer to appear:
+Some faults survive a data reconnect, because the device keeps its power and with it its state. The option
+`--with-power` turns the [[plug]]'s VBUS off for the same time as well, as a real unplug does. The device starts again
+from power-on, so it takes longer to appear:
 
 ```console
 --8<-- "docs/generated/basic/usb_data/with_power.txt"
 ```
 
 VBUS must be on for this (`pw power on`, see [switching power](switching_power.md)), because the cycle returns it to
-the mode it was in. While VBUS is off, Portwright also disconnects the SBU lines, so that nothing on them powers the
+the mode it was in. While VBUS is off, Portwright also disconnects the SBU pins, so that nothing on them powers the
 device from the side. VBUS comes back before the data lines connect, in the same order as when you plug in a cable.
 
 ## When the device does not come back
@@ -104,8 +104,8 @@ A script can run the cycle in a loop and stop at the first time the device does 
 Portwright connects only the USB 2.0 lines of the [[plug]]. The SuperSpeed lines of USB 3 end at test pads on the
 board. A USB 3 device therefore runs at USB 2.0 speed through Portwright, at most 480 Mbit/s.
 
-## Try it: unplug without unplugging
+## Try it: Unplug without unplugging
 
-The [usb-unplug](https://github.com/vhrdtech/portwright/tree/main/labs/usb-unplug) lab puts a flash drive, a
-keyboard, or a development board on the [[plug]]. You run `pw usb cycle` in a loop, and you watch how the operating
-system and your application cope each time the device vanishes and comes back.
+The lab [Unplug without unplugging](https://github.com/vhrdtech/portwright/tree/main/labs/usb-unplug) puts a flash
+drive, a keyboard, or a development board on the [[plug]]. You run `pw usb cycle` in a loop, and you watch how the
+operating system and your application react each time the device disappears and comes back.

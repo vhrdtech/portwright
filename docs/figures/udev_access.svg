@@ -1,0 +1,27 @@
+<svg class="vz-svg" viewBox="0 0 700 210" width="700" height="210" role="img" aria-label="When the dongle is plugged in, udev applies the Portwright rule to its USB device file. The policy of the rule decides who may open it: the user at the local seat, the members of a group, or every local user." xmlns="http://www.w3.org/2000/svg">
+  <title>How the udev rule gives access to the dongle</title>
+  <desc>On the left, the dongle on USB. An arrow leads to udev, which applies the rule 60-portwright.rules to the dongle's USB device file. Three arrows leave the device file, one per policy of the option --access: uaccess grants the user logged in at the local seat, group grants the members of a group, also over SSH, and all grants every local user.</desc>
+  <rect x="20.5" y="80.5" width="130" height="50" rx="4" class="faint"/>
+  <text x="85.5" y="110" text-anchor="middle" class="strong">dongle on USB</text>
+  <rect x="210.5" y="70.5" width="200" height="70" rx="4" class="tint-blue"/>
+  <text x="310.5" y="98" text-anchor="middle" class="strong">udev</text>
+  <text x="310.5" y="120" text-anchor="middle" class="small mono">60-portwright.rules</text>
+  <path d="M150.5 105.5 H202" class="line"/>
+  <path d="M210 105.5 l-8 -4 v8 Z" class="line head"/>
+  <!-- policies -->
+  <path d="M410.5 105.5 H440.5 V35.5 H482 M440.5 105.5 H482 M440.5 105.5 V175.5 H482" class="line"/>
+  <path d="M490 35.5 l-8 -4 v8 Z" class="line head"/>
+  <path d="M490 105.5 l-8 -4 v8 Z" class="line head"/>
+  <path d="M490 175.5 l-8 -4 v8 Z" class="line head"/>
+  <rect x="490.5" y="15.5" width="190" height="40" rx="4" class="faint"/>
+  <text x="500" y="33" class="small mono">uaccess</text>
+  <text x="500" y="49" class="small">the user at the local seat</text>
+  <rect x="490.5" y="85.5" width="190" height="40" rx="4" class="faint"/>
+  <text x="500" y="103" class="small mono">group</text>
+  <text x="500" y="119" class="small">a group, also over SSH</text>
+  <rect x="490.5" y="155.5" width="190" height="40" rx="4" class="faint"/>
+  <text x="500" y="173" class="small mono">all</text>
+  <text x="500" y="189" class="small">every local user</text>
+  <text x="310.5" y="170" text-anchor="middle" class="soft small">who may open the dongle's</text>
+  <text x="310.5" y="186" text-anchor="middle" class="soft small">USB device file</text>
+</svg>

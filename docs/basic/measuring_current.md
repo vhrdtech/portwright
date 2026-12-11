@@ -103,7 +103,8 @@ The text output suits people. A script reads the same values as JSON, one object
 Each object gives the time in seconds, the voltage in volts, the current in milliamperes, and the power in milliwatts.
 [Output formats and exit codes](output_and_exit_codes.md) explains the formats that every `pw` command shares.
 
-## Try it: how a phone charges
+## Try it: Phone charging
 
-The [phone-charging](https://github.com/vhrdtech/portwright/tree/main/labs/phone-charging) lab charges a phone
-through Portwright. You watch the voltage, current, and power while it charges and measure how much energy went in.
+The lab [How much does my phone charge with?](https://github.com/vhrdtech/portwright/tree/main/labs/phone-charging)
+charges a phone through Portwright. You watch the voltage, current, and power while it charges and measure how much
+energy went in.

@@ -5,17 +5,17 @@ icon: lucide/cpu
 
 # Inside the firmware
 
-Portwright's firmware is a Rust program for its microcontroller, an STM32G0B1 with an Arm Cortex-M0+ core at
-64 MHz. It switches and measures power, runs the buses on the [[plug]] and the header, and answers `pw` over USB.
-This page explains how the firmware starts, which tasks it runs and in what order they get the processor, and how
-the API that `pw` calls is described and served. The sources are in `fw/portwright/` of the repository.
+Portwright's firmware is a Rust program for its microcontroller, an STM32G0B1 with an Arm Cortex-M0+ core at 64 MHz. It
+switches and measures power, runs the buses on the [[plug]] and the header, and answers `pw` over USB. This page
+explains how the firmware starts and which tasks it runs, in what order they get the processor, and how it serves the
+API that `pw` calls. The sources are in `fw/portwright/` of the repository.
 
 ## Async tasks on one core
 
-The firmware is built on Embassy, a framework for async Rust on microcontrollers. Each job of the firmware is a
-task: an async function that runs until it waits for something, such as a timer, an interrupt, or a message from
-another task. While a task waits, an executor runs the next task that is ready. An executor is the loop that picks
-the tasks; when no task is ready, it puts the core to sleep until an interrupt arrives.
+The firmware is built on Embassy, a framework for async Rust on microcontrollers. Each job of the firmware is a task. A
+task is an async function that runs until it waits for something, such as a timer, an interrupt, or a message from
+another task. While a task waits, an executor runs the next task that is ready. An executor is the loop that picks the
+tasks; when no task is ready, it puts the core to sleep until an interrupt arrives.
 
 A task gives up the core only at an `.await`. So a task that computes for a long time without waiting holds up every
 other task on its executor. This is why work that must never be late runs at a higher priority, as the next section
@@ -33,19 +33,23 @@ task serves the API levels on the right.</figcaption>
 
 | Level | What runs there | Why there |
 |---|---|---|
-| Priority 0 | Interrupt handlers of USB, UCPD, DMA, the time driver, and the timer TIM2 | These must answer the hardware within microseconds. |
+| Priority 0 | Interrupt handlers of USB, UCPD, DMA, the time driver, and the timer `TIM2` | These must answer the hardware within microseconds. |
 | Priority 1 | `pd_task`, on an interrupt executor of its own | PD messages have strict deadlines for their answers. |
 | Thread mode | Every other task | Their work can wait a few milliseconds. |
 
-UCPD is the microcontroller's USB Power Delivery (PD) hardware. The PD task runs on an interrupt executor: an
-executor that runs inside an otherwise unused interrupt, so a task in thread mode cannot hold it up. The timer TIM2
-times the edges of `pw power pulse` and `pw power cycle`. Its interrupt sets the switch's enable pin and nothing
-else, so an edge comes at most a few microseconds late.
+UCPD is the microcontroller's PD hardware. The PD task runs on an interrupt executor: an executor that runs inside an
+otherwise unused interrupt, so a task in thread mode cannot hold it up. The timer `TIM2` times the edges of
+`pw power pulse` and `pw power cycle`. Its interrupt sets the switch's enable pin and nothing else, so an edge comes at
+most a few microseconds late.
 
 ## How the firmware starts
 
-The firmware's `main` function runs before any task exists. It saves the state of the pins as the reset left them,
-checks whether the last start asked for the ROM bootloader, and counts the starts that did not reach a healthy state.
+The firmware's `main` function runs before any task exists. It does three things first:
+
+- It saves the state of the pins as the reset left them.
+- It checks whether the last start asked for the ROM bootloader.
+- It counts the starts that did not reach a healthy state.
+
 Then it starts the thread-mode executor with one task, `boot`. This task brings the rest of the firmware up in a
 fixed order:
 
@@ -61,7 +65,7 @@ fixed order:
 
 If the firmware fails to reach a healthy start three times in a row, the next start goes to the ROM bootloader
 instead, as [the firmware update page](../basic/firmware_update.md) describes. A start counts as healthy once the
-computer has configured the USB device, or after 10 s for a dongle that only charges.
+computer has configured the USB device, or after 10 s for a [[dongle]] that only charges.
 
 ## The tasks
 
@@ -81,7 +85,7 @@ Each module of `fw/portwright/src/` owns one part of the board and runs one task
 | `led_task`, `button_task` | `led.rs`, `button.rs` | Drive the LEDs and read the button. |
 | `healthy_task`, `reboot_task` | `boot.rs` | Mark a start healthy, and restart into the ROM bootloader on request. |
 
-The power guard has no task of its own. The ADC task calls it with each new measurement, so the guard never sees a
+The [[power guard]] has no task of its own. The ADC task calls it with each new measurement, so the guard never sees a
 measurement late, and never misses one.
 
 Logic that needs no hardware lives in the crate `portwright_board`, which also builds for the computer. The modes and
@@ -91,8 +95,8 @@ states of the power switches, the hub's configuration, and the PD source's answe
 ## The API on WireWeaver
 
 The firmware and `pw` talk through WireWeaver, a framework for APIs between computers and devices. The API is written
-once, as Rust traits in the crate `portwright_api`. A macro reads these traits and generates the code on both sides:
-the dispatcher in the firmware, and the typed client in `portwright-core` that `pw`, the Python package, and your own
+once, as Rust traits in the crate `portwright_api`. A macro reads these traits and generates the code on both sides. The
+firmware gets the dispatcher, and `portwright-core` gets the typed client that `pw`, the Python package, and your own
 programs use.
 
 The root trait `PortwrightApi` has one level per part of the [[dongle]], shown on the right of the figure above. A level
@@ -126,10 +130,10 @@ firmware next to its own version:
 Most changes to the API keep old and new programs working together, such as a new method or a new optional argument.
 WireWeaver's evolution rules say which changes do, and the command `just api-check` compares the API with saved
 snapshots of each version. A change that breaks the wire starts a new wire line, as explained on
-[the firmware update page](../basic/firmware_update.md#updating-a-firmware-on-an-older-api-line).
+[the firmware update page](../basic/firmware_update.md#updating-a-firmware-on-an-older-wire-line).
 
 The firmware also carries a compressed description of its whole API. Generic WireWeaver tools read it, so
-`ww introspect` lists every level and item of a connected dongle without knowing Portwright.
+`ww introspect` lists every level and item of a connected [[dongle]] without knowing Portwright.
 
 ## Finding out what the firmware did
 

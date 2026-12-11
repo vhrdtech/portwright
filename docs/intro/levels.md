@@ -35,8 +35,8 @@ Every page carries a badge above its title that names its level.
 -   <span class="ww-level ww-level--advanced"><svg class="ww-level__icon" viewBox="0 0 14 12" aria-hidden="true"><rect x="0" y="7" width="3.2" height="5" rx="0.6"/><rect x="5.4" y="3.5" width="3.2" height="8.5" rx="0.6"/><rect x="10.8" y="0" width="3.2" height="12" rx="0.6" class="ww-level__off"/></svg><span class="ww-level__label">Advanced</span></span>
 
     ---
-    Test setups and targets: automation, debugging, power negotiation, and the full libraries. Assumes the Basic
-    part and some experience with Python and embedded targets.
+    Test setups and [[target|targets]]: automation, debugging, power negotiation, and the full libraries. Assumes the
+    Basic part and some experience with Python and embedded targets.
 
 -   <span class="ww-level ww-level--nomicon"><svg class="ww-level__icon" viewBox="0 0 14 12" aria-hidden="true"><rect x="0" y="7" width="3.2" height="5" rx="0.6"/><rect x="5.4" y="3.5" width="3.2" height="8.5" rx="0.6"/><rect x="10.8" y="0" width="3.2" height="12" rx="0.6"/></svg><span class="ww-level__label">Nomicon</span></span>
 
@@ -67,8 +67,8 @@ you need.
 ## Labs
 
 A lab is one task that you carry out on a real device. Two examples are finding the standby current of a board and
-testing a firmware update through power cuts. The chapters teach the commands, and the labs put them to work. Each lab has a
-level of its own, and each lab level belongs to a part of the book:
+testing a firmware update through power cuts. The chapters teach the commands, and the labs put them to work. Each lab
+has a level of its own, and each lab level belongs to a part of the book:
 
 | Lab levels | Part |
 |---|---|
@@ -81,6 +81,6 @@ The [labs page](../lab_book.md) explains where to find them.
 ## Outputs on the pages
 
 Every transcript of `pw` in this book is the output of a test. The test runs the same commands against a simulated
-Portwright with a simulated device on its [[plug]]. One of them is the charging phone of [your first hour](first_hour.md).
-When a command's output changes, the test fails until the page shows the new output. The numbers on a real board
-differ a little from run to run, but the shape of the output is the same.
+Portwright with a simulated device on its [[plug]]. One of them is the charging phone of [your first
+hour](first_hour.md). When a command's output changes, the test fails until the page shows the new output. The numbers
+on a real board differ a little from run to run, but the shape of the output is the same.

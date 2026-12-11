@@ -1,0 +1,26 @@
+<svg class="vz-svg" viewBox="0 0 680 220" width="680" height="220" role="img" aria-label="The current measurement in three steps: the shunt turns 1.4 A into 7 mV, the amplifier U602 multiplies it by 50 to 350 mV and subtracts it from a 1.65 V reference, and the ADC reads 1.30 V on PB0." xmlns="http://www.w3.org/2000/svg">
+  <title>From current to an ADC reading</title>
+  <desc>Three boxes from left to right. The shunt R606 of 5 milliohms makes 5 mV per ampere. The amplifier U602 multiplies the voltage by 50, to 250 mV per ampere, around a reference of 1.65 V, half the 3.3 V supply. The ADC of the microcontroller reads the result on pin PB0. Below each box, the example of a phone that charges at 1.4 A: 7 mV across the shunt, 350 mV after the amplifier, and 1.30 V at PB0, because current toward the device pulls the output below the reference.</desc>
+  <!-- shunt -->
+  <rect x="20.5" y="40.5" width="170" height="80" rx="4" class="faint"/>
+  <text x="105.5" y="70" text-anchor="middle" class="strong">shunt R606, 5 mΩ</text>
+  <text x="105.5" y="94" text-anchor="middle" class="small">5 mV per ampere</text>
+  <!-- amplifier -->
+  <rect x="255.5" y="40.5" width="170" height="80" rx="4" class="tint-blue"/>
+  <text x="340.5" y="70" text-anchor="middle" class="strong">amplifier U602, × 50</text>
+  <text x="340.5" y="94" text-anchor="middle" class="small">around 1.65 V</text>
+  <!-- adc -->
+  <rect x="490.5" y="40.5" width="170" height="80" rx="4" class="faint"/>
+  <text x="575.5" y="70" text-anchor="middle" class="strong">ADC on PB0</text>
+  <text x="575.5" y="94" text-anchor="middle" class="small">1 mV is 4 mA</text>
+  <!-- arrows -->
+  <path d="M190.5 80.5 H247" class="line"/>
+  <path d="M255 80.5 l-8 -4 v8 Z" class="line head"/>
+  <path d="M425.5 80.5 H482" class="line"/>
+  <path d="M490 80.5 l-8 -4 v8 Z" class="line head"/>
+  <!-- example -->
+  <text x="20.5" y="160" class="soft small">A phone that charges at 1.4 A:</text>
+  <text x="105.5" y="190" text-anchor="middle" class="accent small">7 mV</text>
+  <text x="340.5" y="190" text-anchor="middle" class="accent small">1.65 V − 350 mV</text>
+  <text x="575.5" y="190" text-anchor="middle" class="accent small">1.30 V</text>
+</svg>

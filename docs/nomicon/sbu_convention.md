@@ -8,7 +8,7 @@ icon: lucide/arrow-left-right
 This page teaches you to wire your own board so that one USB-C cable from Portwright gives it power, USB, a serial
 console, and SWD. The board then needs no separate debug header, and its debug port stays closed to normal users.
 
-A USB-C connector has two sideband use (SBU) pins, SBU1 and SBU2. Normal USB does not use them, so Portwright carries
+A USB-C connector has two SBU pins, SBU1 and SBU2. Normal USB does not use them, so Portwright carries
 its own signals there: a UART, I2C, or SWD. The convention below says how a device board connects these pins, so
 that every Portwright can reach every such board in the same way.
 
@@ -18,30 +18,36 @@ A board that follows the convention keeps four rules:
 
 - **Two functions, one at a time.** SBU1 and SBU2 carry either SWD or a UART, chosen by the board. They never carry
   both at once.
-- **Closed by default.** An analog switch on the board connects the SBU pins to the microcontroller (MCU). The switch
+- **Closed by default.** An analog switch on the board connects the SBU pins to the microcontroller. The switch
   is off unless Portwright asks for it, so a charger or a computer never reaches the debug port.
-- **Opened over CC.** Portwright asks through the two configuration channel (CC) lines of the cable, in a way that no
+- **Opened over CC.** Portwright asks through the two CC lines of the cable, in a way that no
   charger or computer does.
-- **Either way round.** The board's own pins are fixed. Portwright finds the plug orientation and swaps its lines to
+- **Either way round.** The board's own pins are fixed. Portwright finds the [[plug]] orientation and swaps its lines to
   match.
 
 ## Wiring the receptacle
 
-The figure shows the parts on the device board, from the receptacle to the MCU:
+The figure shows the parts on the device board, from the [[receptacle]] to the microcontroller:
 
 <figure class="vz-figure" markdown="0">
 --8<-- "docs/figures/sbu_wiring.svg"
-<figcaption>Comparators on both CC lines turn on the analog switch, which connects SBU1 and SBU2 to the MCU. The
-pull-down on SWCLK lets Portwright find the plug orientation.</figcaption>
+<figcaption>Comparators on both CC lines turn on the analog switch, which connects SBU1 and SBU2 to the microcontroller.
+The pull-down on SWCLK lets Portwright find the plug orientation.</figcaption>
 </figure>
 
-Wire SWD so that SBU1 of the receptacle carries SWCLK and SBU2 carries SWDIO. For a UART, SBU1 carries the board's
-TX and SBU2 its RX. These names hold for the receptacle with the plug in one way. With the plug turned over,
-Portwright sees them on the other pins and swaps its own lines.
+Wire the receptacle's SBU pins to these signals of the board:
 
-Route SBU1 and SBU2 as short as you can and away from VBUS. Put ESD protection on the CC and SBU pins, as on any pin
-of a connector. The analog switch, the comparators, and the pull-ups run from the board's own supply, so they work
-only while the board has power.
+| Pin | SWD | UART |
+|---|---|---|
+| SBU1 | SWCLK | The board's TX |
+| SBU2 | SWDIO | The board's RX |
+
+These names hold for the receptacle with the [[plug]] in one way. With the plug turned over, Portwright sees them on
+the other pins and swaps its own lines.
+
+Route SBU1 and SBU2 as short as you can and away from VBUS. Protect the CC and SBU pins against electrostatic discharge,
+as any pin of a connector. The analog switch, the comparators, and the pull-ups run from the board's own supply, so they
+work only while the board has power.
 
 ## Opening the switch over CC
 
@@ -49,10 +55,15 @@ Every USB-C device has a pull-down resistor of 5.1 kΩ, called Rd, on each CC li
 CC line up, the one that the cable connects. It never pulls up both, so a switch that needs both CC lines high stays
 off.
 
-While an SWD session runs, Portwright drives both CC lines of its plug high. The CANnify Micro board (B129A) shows
-the circuit: it has a comparator on each CC line, and an AND gate that turns the switch on when both comparators see a high
-level. Portwright releases the CC lines when the session ends. A driven CC line would otherwise feed an unpowered
-board through its comparator inputs.
+While an SWD session runs, Portwright drives both CC lines of its [[plug]] high. The CANnify Micro board (B129A) shows
+the circuit. It has a comparator on each CC line, and an AND gate turns the switch on when both comparators see a high
+level. Portwright releases the CC lines when the session ends. A driven CC line would otherwise feed an unpowered board
+through its comparator inputs.
+
+!!! warning "Not on rev B yet"
+    The firmware drives the CC lines on the first boards, rev A, only. On a rev B board it leaves them open until the
+    plug's CC role is built. Until then, a board that follows the convention keeps its switch off, and Portwright
+    cannot find the orientation of an SWD session by itself.
 
 Two limits apply to the current firmware:
 
@@ -63,31 +74,33 @@ Two limits apply to the current firmware:
 
 ## Letting Portwright find the orientation
 
-Portwright finds the plug orientation by itself for a board that follows the convention. The way depends on the
+Portwright finds the [[plug]] orientation by itself for a board that follows the convention. The way depends on the
 function:
 
 | Function | What the board needs | What Portwright does |
 |---|---|---|
-| SWD | A pull-down of 10 kΩ on SWCLK, and the MCU's pull-up on SWDIO | Pulls both SBU lines up briefly and reads them back. The line that reads low is SWCLK. |
-| UART | A TX that idles high | Listens first. The SBU line that is high is the board's TX. |
+| SWD | A pull-down of 10 kΩ on SWCLK, and the microcontroller's pull-up on SWDIO | Pulls both SBU pins up briefly and reads them back. The line that reads low is SWCLK. |
+| UART | A TX that idles high | Listens first. The SBU pin that is high is the board's TX. |
 
 The pull-down on SWCLK costs nothing in normal use, since the switch is off. Without it, set the orientation by
 hand, as [SWD over USB-C](../advanced/swd.md#the-plug-orientation) shows.
 
 ## Choosing signal levels
 
-The firmware runs the SBU lines at 3.3 V for now, for the UART and for SWD alike. A [[VIO]] level that you set from
-1.2 V to 3.3 V is planned. Until then, design the SBU path of a new board for 3.3 V, or put a level shifter between
-the analog switch and an MCU with 1.8 V I/O. The limits of every SBU pin are in [Limits and safety](../intro/limits.md).
+The firmware runs the SBU pins at 3.3 V for now, for the UART and for SWD alike. A [[VIO]] level that you set from 1.2 V
+to 3.3 V is planned. Until then, design the SBU path of a new board for 3.3 V, or put a level shifter between the analog
+switch and a microcontroller with 1.8 V I/O. The limits of every SBU pin are in [Limits and safety](../intro/limits.md).
 
 ## Checking a new board
 
-On the first prototype, check three things in both plug orientations:
+On the first prototype, check three things in both [[plug]] orientations:
 
 1. Turn the board on with `pw power on`, and run `pw sbu status`. It shows which function uses the SBU pins.
 2. Connect a debugger, as [SWD over USB-C](../advanced/swd.md) shows. While it runs, `pw swd orientation` names the
    orientation that Portwright found.
 3. Open the console with `pw uart open` and check that the board's output arrives.
+
+## Try it: Make your board Portwright-ready
 
 The lab [Make your board Portwright-ready](https://github.com/vhrdtech/portwright/tree/main/labs/sbu-convention)
 walks through the same steps for a board of your own.

@@ -39,8 +39,8 @@ Both work at 3.3 V for now, so a device with 1.8 V I/O needs a level adapter. A 
 
 ## Finding the devices on a bus
 
-`pw i2c scan` asks every address in turn and lists those that acknowledge. Here the [[plug]] carries a sensor board with
-a temperature sensor at `0x48`:
+The command `pw i2c scan` asks every address in turn and lists those that acknowledge. Here the [[plug]] carries a
+sensor board with a temperature sensor at `0x48`:
 
 ```console
 --8<-- "docs/generated/basic/i2c/scan.txt"
@@ -69,8 +69,8 @@ temperature in the upper 12 bits of the register, in steps of 0.0625 °C. A read
 
 ## Writing to a device
 
-`pw i2c write` sends bytes to a device. For most chips, the first byte is a register number and the rest is its new
-value. The first command below writes `0x60a0` to the configuration register. Many chips also remember the last
+The command `pw i2c write` sends bytes to a device. For most chips, the first byte is a register number and the rest is
+its new value. The first command below writes `0x60a0` to the configuration register. Many chips also remember the last
 register number written, so a write of the number alone selects the register that a plain read returns next:
 
 ```console
@@ -94,21 +94,22 @@ bit. Shift it right by one bit to get the 7-bit address that `pw` takes.
 ## Switching on the pull-ups
 
 A board with I2C chips usually has its own pull-ups. A bare chip on a breakout board has none, and without pull-ups the
-bus does not work. For the bus on the [[plug]], Portwright can add pull-ups of 2.2 kΩ to [[VIO]]. `pw sbu pullups on`
-switches them on, and `pw sbu pullups off` switches them off again:
+bus does not work. For the bus on the [[plug]], Portwright can add pull-ups of 2.2 kΩ to [[VIO]]. The command
+`pw sbu pullups on` switches them on, and `pw sbu pullups off` switches them off again:
 
 ```console
 --8<-- "docs/generated/basic/i2c/pullups.txt"
 ```
 
 The pull-ups stay on until you switch them off or `pw sbu release` frees the SBU pins. An SWD session on the same pins
-refuses them. Switch them on only when the target has no pull-ups of its own. Two sets in parallel draw more current
+refuses them. Switch them on only when your board has no pull-ups of its own. Two sets in parallel draw more current
 while a line is low. A small chip may then fail to pull the line low enough.
 
 ## The header bus
 
-The header bus works the same way on H1 and H2, which the header UART uses otherwise. `pw` has no command for pull-ups
-on the header bus, so the target must have its own. Here nothing is connected to the header, and the scan finds nothing:
+The header bus works the same way on H1 and H2, which the header UART uses otherwise. The `pw` tool has no command for
+pull-ups on the header bus, so your board must have its own. Here nothing is connected to the header, and the scan finds
+nothing:
 
 ```console
 --8<-- "docs/generated/basic/i2c/header.txt"
@@ -116,5 +117,5 @@ on the header bus, so the target must have its own. Here nothing is connected to
 
 ## Try it: I2C on the plug
 
-The [I2C lab](https://github.com/vhrdtech/portwright/tree/main/labs/i2c-on-the-plug) wires a sensor breakout to the
-[[plug]]'s SBU pins, scans the bus, reads the chip's identity register, and reads a temperature.
+The lab [I2C on the plug](https://github.com/vhrdtech/portwright/tree/main/labs/i2c-on-the-plug) wires a sensor breakout
+to the [[plug]]'s SBU pins, scans the bus, reads the chip's identity register, and reads a temperature.

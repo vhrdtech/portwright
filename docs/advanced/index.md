@@ -6,8 +6,8 @@ icon: lucide/graduation-cap
 # Advanced
 
 The Advanced part teaches Portwright as part of a test setup. After it, you can run hardware tests without a person at
-the bench and debug a target through the [[plug]]. You can also offer power over USB PD, allow higher voltages, and use
-the libraries.
+the bench and debug a [[target]] through the [[plug]]. You can also offer power over USB PD, allow higher voltages, and
+use the libraries.
 
 The part assumes the [Basic part](../basic/index.md) and some experience with Python and embedded targets.
 

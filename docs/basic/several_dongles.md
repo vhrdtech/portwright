@@ -28,7 +28,8 @@ same as long as the cables stay in the same ports.
 any of the four picks it.</figcaption>
 </figure>
 
-To see the dongles by USB bus, hub, and port, add `--tree`. The tree tells you which cable to follow when a dongle needs to be replugged. A line without a label, such as `3-1` below, is a hub with dongles behind it:
+To see the dongles by USB bus, hub, and port, add `--tree`. The tree tells you which cable to follow when a dongle needs
+to be replugged. A line without a label, such as `3-1` below, is a hub with dongles behind it:
 
 ```console
 --8<-- "docs/generated/basic/several_dongles/tree.txt"
@@ -55,8 +56,8 @@ dongle again by the start of its serial number:
 ```
 
 A plain value of up to three digits is an index, and a value such as `3-1.4.1` is a USB path. Any other value is the
-start of a serial number, and it is a label only when no serial number starts with it. A label such as `cafe` also
-looks like the start of a serial number. To make the meaning explicit, write the form in front: `label:cafe`, `serial:0035`,
+start of a serial number, and it is a label only when no serial number starts with it. A label such as `cafe` also looks
+like the start of a serial number. To make the meaning explicit, write the form in front: `label:cafe`, `serial:0035`,
 `index:1`, or `path:3-1.4.1`.
 
 The index changes when you connect a dongle to another port, and the USB path changes when you move a cable. The
@@ -81,17 +82,25 @@ only when it connects. The list therefore shows a new label after Portwright res
 
 ## Running one command on a group
 
-`pw each PATTERN -- COMMAND` runs `COMMAND` on every dongle whose label matches `PATTERN`, all at the same time. The pattern is a glob: `*` stands for any text, `?` for one character, and case does not matter. A `*` alone matches every dongle, including the ones without a label. Give dongles that do the same job labels with a common start, such as `rack-1` and `rack-2`, and the pattern `rack-*` addresses them together.
+The command `pw each PATTERN -- COMMAND` runs `COMMAND` on every dongle whose label matches `PATTERN`, all at the same
+time. The pattern is a glob: `*` stands for any text, `?` for one character, and case does not matter. A `*` alone
+matches every dongle, including the ones without a label. Give [[dongle|dongles]] that do the same job labels with a
+common start, such as `rack-1` and `rack-2`, and the pattern `rack-*` addresses them together.
 
-The examples below use three dongles, labelled `rack-1`, `rack-2`, and `sensor`. The command is any `pw` command, written without the `pw` and without `--device`. `each` prints one result line per dongle: the label, `ok` or the exit code, and the first line of what the command printed.
+The examples below use three dongles, labelled `rack-1`, `rack-2`, and `sensor`. The command is any `pw` command,
+written without the `pw` and without `--device`. The command `pw each` prints one result line per dongle: the label,
+`ok` or the [[exit code]], and the first line of what the command printed.
 
 ```console
 --8<-- "docs/generated/basic/several_dongles/each.txt"
 ```
 
-Add `--full` to print everything each dongle answered. With `--format json` or `--format jsonl`, you get a record per dongle with its label, serial number, `ok`, `exit`, `stdout`, and `stderr`.
+Add `--full` to print everything each dongle answered. With `--format json` or `--format jsonl`, you get a record per
+dongle with its label, serial number, `ok`, `exit`, `stdout`, and `stderr`.
 
-`each` exits with code 1 when any run failed, so a script can stop on it. The result line of a failed dongle carries that command's own exit code, and standard error gives the number of failures. When no label matches, `each` exits with code 3, the same as for a missing dongle, and lists the labels it found:
+The command `pw each` exits with code 1 when any run failed, so a script can stop on it. The result line of a failed
+dongle carries that command's own exit code, and standard error gives the number of failures. When no label matches,
+`pw each` exits with code 3, the same as for a missing dongle, and lists the labels it found:
 
 ```console
 --8<-- "docs/generated/basic/several_dongles/failed.txt"
@@ -120,7 +129,7 @@ Because the file holds the serial number, the choice still holds when you move t
 ## Keeping the choice in a configuration file
 
 Configuration files can hold three keys: `device` for the selector, `output` for the format, and `color` for the use
-of colour. `pw` reads them from these places, and a later place overrides an earlier one, key by key:
+of colour. The `pw` tool reads them from these places, and a later place overrides an earlier one, key by key:
 
 1. `/etc/portwright/portwright.toml`, for every user of the computer
 2. `~/.config/portwright/portwright.toml`, for your user
@@ -148,7 +157,7 @@ further setup. The rule also covers the ROM bootloader that a [firmware update](
 [Installation](../reference/installation.md#give-your-user-access-to-the-dongle) shows how to install it. The
 `pw udev status` command reports whether the rules are installed and whether `pw` can open the connected dongles.
 
-## Try it
+## Try it: Hello Portwright
 
-Lab 1, [Hello Portwright](https://github.com/vhrdtech/portwright/tree/main/labs/hello), checks that the computer sees a
+The lab [Hello Portwright](https://github.com/vhrdtech/portwright/tree/main/labs/hello) checks that the computer sees a
 new [[dongle]] and gives it a name.

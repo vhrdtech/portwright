@@ -62,8 +62,8 @@ To see what the board drew from its supply in the moments before a crash, see
 
 A report on the console is lost when nobody reads the console at that moment. Firmware can also keep its report in a
 part of the RAM that a reset does not clear, and serve it after the next start. Portwright does this for its own
-firmware. Its fault handler and its panic handler save a record and reset the [[dongle]]. `pw device reset-cause` reads
-the record:
+firmware. Its fault handler and its panic handler save a record and reset the [[dongle]]. The command
+`pw device reset-cause` reads the record:
 
 ```console
 --8<-- "docs/generated/advanced/crash_reports/reset_cause.txt"
@@ -79,8 +79,8 @@ The lines mean the following:
   kept record shows its age.
 - `message` is the text of a panic.
 
-`--clear` prints the record, then deletes it and sets the boot counter to zero. The next crash is then easy to tell
-apart. The output above comes from the bench's simulated dongle, whose record holds only a cause and a message.
+The option `--clear` prints the record, then deletes it and sets the boot counter to zero. The next crash is then easy
+to tell apart. The output above comes from the bench's simulated dongle, whose record holds only a cause and a message.
 
 The record of a real dongle holds more:
 
@@ -90,20 +90,20 @@ The record of a real dongle holds more:
 - The build ID of the firmware, which names the exact build.
 
 With the build ID, `pw device reset-cause` finds that build's ELF file and prints the call chain of the crash as source
-lines. `--elf FILE` names the ELF file instead.
+lines. The option `--elf FILE` names the ELF file instead.
 
 ## More clues from the dongle
 
-Two more commands help to explain a crash of the [[dongle]]. `pw device log` prints the stored log of its firmware,
-decoded with the same ELF file. `pw device counters` prints its counters of rare events, such as timeouts on the bus to
-its USB hub. A counter that grows before each crash points at its cause.
+Two more commands help to explain a crash of the [[dongle]]. The command `pw device log` prints the stored log of its
+firmware, decoded with the same ELF file. The command `pw device counters` prints its counters of rare events, such as
+timeouts on the bus to its USB hub. A counter that grows before each crash points at its cause.
 
 Portwright serves these records through the device contract of WireWeaver, the protocol that `pw` uses. Any firmware
 that implements the same contract serves its crash records, log, and counters in the same way. The generic
 `ww report` command reads them from such a device as well.
 
-## Try it
+## Try it: Read Portwright's own crash reports
 
-Lab 29, [Read Portwright's own crash reports](https://github.com/vhrdtech/portwright/tree/main/labs/crash-reports),
-reads the crash record, the log, and the counters of your own [[dongle]]. It also shows how to give your own firmware
-the same reports.
+The lab [Read Portwright's own crash reports](https://github.com/vhrdtech/portwright/tree/main/labs/crash-reports) reads
+the crash record, the log, and the counters of your own [[dongle]]. It also shows how to give your own firmware the same
+reports.

@@ -110,6 +110,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   pytest-portwright: `auto` misses the banner in 3 of 3 runs, `swapped` catches it in 3 of 3. Fix: resolve faster
   (poll the idle levels more often while parked), or capture on both lines while parked and keep the one that
   decodes.
+- 🐛 **FW-88 LEDs on rev B pins**: the firmware drives the LEDs on PF0 / PF1 (`LedResources` in
+  `fw/portwright/src/main.rs`), rev A's pins. Rev B has `LED_RED` on PD0 and `LED_GREEN` on PD1, and uses PF0 for
+  `HUB_I2C_EN` and PF1 for `PLUG_CC2_RD_EN` (`hw/b153_portwright/doc/notes_b153b.md` N12), so a rev B build would
+  PWM the plug CC2 Rd. Needs the LED pins per revision (with FW-47) and PD0's use by the SWD-host CC drive (FW-17)
+  sorted out. The book marks it (`docs/reference/led_and_button.md`).
 - 🚧 **FW-8 Power switch and USB data switches** per downstream port, with safe defaults at boot: plug VBUS (U601),
   plug data (U701) and the relay through API-11 (`fw/portwright/src/power.rs`), all off / connected / open at boot.
   Tested 15 Oct 2026 on B153A (API-11). Open: the Plus variant's hub port 3 / 4 (no per-port hub control in v1). ^revB

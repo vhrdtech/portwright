@@ -11,6 +11,11 @@ package, and this book. It also shows how to write a firmware of your own to a [
 All parts live in one repository. Clone it, and run the commands of this page from its top folder unless a step says
 otherwise. The tasks are recipes of the `just` command runner, and `just` alone lists them.
 
+<figure class="vz-figure" markdown="0">
+--8<-- "docs/figures/build_parts.svg"
+<figcaption>The four parts of the repository, the command that builds each, and what it makes.</figcaption>
+</figure>
+
 ## What you need
 
 The parts need these tools:
@@ -25,8 +30,8 @@ The parts need these tools:
 | `ww` | Writing the firmware over USB | WireWeaver's command-line tool, from the WireWeaver repository |
 
 The host programs use stable Rust, version 1.100.0. The firmware uses a pinned nightly version of Rust, because
-some of its options for a smaller image exist only there. Each pin is a `rust-toolchain.toml` file, so the right
-version is chosen by the folder you build in.
+some of its options for a smaller image exist only there. Each pin is a `rust-toolchain.toml` file, so the folder you
+build in picks the right version.
 
 ## Building the pw tool
 
@@ -41,14 +46,14 @@ The recipe builds `portwright` with the `deploy` profile and puts it on your `PA
 for the same program and installs the shell completions. Run `pw --version` afterwards: it prints the
 version, the Git commit, and the build time, so you can tell your build from a release.
 
-Before you change the code, know the checks. `just test` runs the tests against a simulated dongle, so no board is
-needed. `just lint` checks the formatting and runs Clippy, the Rust linter, on the host code and the firmware.
-`just verify` runs both.
+Before you change the code, know the checks. The recipe `just test` runs the tests against a simulated [[dongle]], so no
+board is needed. The recipe `just lint` checks the formatting and runs Clippy, the Rust linter, on the host code and the
+firmware. The recipe `just verify` runs both.
 
 ## Building the firmware
 
-The firmware is a separate Cargo project in `fw/portwright`, built for the Cortex-M0+ core of the STM32G0B1 (the
-target `thumbv6m-none-eabi`). Build it in release mode:
+The firmware is a separate Cargo project in `fw/portwright`, built for the Cortex-M0+ core of the STM32G0B1, which
+Rust names `thumbv6m-none-eabi`. Build it in release mode:
 
 ```console
 $ cd fw/portwright
@@ -56,7 +61,7 @@ $ cargo build --release
 ```
 
 The result is the ELF file `fw/portwright/target/thumbv6m-none-eabi/release/portwright`. The release mode matters:
-it builds for size, and only the release image is sure to fit the flash. `just fw-size` builds the same
+it builds for size, and only the release image is sure to fit the flash. The recipe `just fw-size` builds the same
 image and prints how much flash and RAM it uses, with the biggest functions.
 
 The firmware builds for rev A boards by default. Cargo features turn parts on and off:
@@ -72,8 +77,11 @@ The firmware builds for rev A boards by default. Cargo features turn parts on an
 | `debug-api` | off | The `debug` level of the API, for bring-up and production tests. |
 | `api-docs` | off | The API's documentation texts, as `ww introspect` shows them. |
 
-For example, `cargo build --release --no-default-features --features swd-host,header-uart` builds for rev B, with
-the SWD probe and the header UART.
+To build for a rev B board, turn the default features off and name the others again:
+
+```console
+$ cargo build --release --no-default-features --features swd-host,header-uart,meter-samples,debug-button
+```
 
 ## Writing the firmware to a dongle
 
@@ -83,9 +91,9 @@ The simplest way is over USB, with the firmware that runs now:
 $ pw fw update fw/portwright/target/thumbv6m-none-eabi/release/portwright
 ```
 
-The `pw` tool restarts the dongle into the bootloader in its read-only memory (ROM), writes the file, and waits for
+The `pw` tool restarts the [[dongle]] into the bootloader in its ROM, writes the file, and waits for
 the new firmware. [Updating the firmware](../basic/firmware_update.md) explains each step, and what to do when one
-fails. `just update SERIAL` builds the release image and writes it the same way, with `ww` in place of `pw`.
+fails. The recipe `just update SERIAL` builds the release image and writes it the same way, with `ww` in place of `pw`.
 
 A dongle whose firmware does not start any more goes to the ROM bootloader by itself, after three starts in a row
 that are not healthy. Write the file there with `ww dfu stm32`, as
@@ -104,15 +112,15 @@ package, with uv:
 $ just py-build
 ```
 
-The wheels land in `target/dist`, one for the `portwright` package and one for its pytest plugin. Each wheel is
-built for the computer that builds it. `just py-test` builds the package and runs its tests against the simulated
-dongle.
+The wheels land in `target/dist`, one for the `portwright` package and one for its pytest plugin. Each wheel is built
+for the computer that builds it. The recipe `just py-test` builds the package and runs its tests against the simulated
+[[dongle]].
 
 ## Building this book
 
 The book is in `docs/`, written in Markdown and built with Zensical. Its outputs of `pw` and of Python are never typed
-by hand. Tests run the commands against the simulated dongle and write the outputs to `docs/generated/`, and the pages
-include those files.
+by hand. Tests run the commands against the simulated [[dongle]] and write the outputs to `docs/generated/`, and the
+pages include those files.
 
 | Recipe | What it does |
 |---|---|

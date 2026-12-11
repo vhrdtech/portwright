@@ -78,8 +78,8 @@ The switches of VBUS_SW and the relay sit on a port expander that resets togethe
 After a reset, a crash, or a firmware update, VBUS_SW is off and the relay is open again, without help from the
 firmware.
 
-## Try it: the relay and the header's power
+## Try it: The relay and the header's power
 
-The [relay-and-header-power](https://github.com/vhrdtech/portwright/tree/main/labs/relay-and-header-power) lab wires
-the relay across a button on another device and presses it from the computer. It then powers a small fan from
+The lab [The relay and the header's power](https://github.com/vhrdtech/portwright/tree/main/labs/relay-and-header-power)
+wires the relay across a button on another device and presses it from the computer. It then powers a small fan from
 VBUS_SW.
