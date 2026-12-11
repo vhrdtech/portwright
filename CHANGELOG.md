@@ -6,6 +6,14 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- The book's glossary and chapter links work on every page; a term gets one card per section (PKG-1).
+
+### Changed
+
+- `just build-docs` checks every internal link, image and anchor of the built book (PKG-1).
+
 ## [0.35.1] - 2026-12-11
 
 ### Fixed
