@@ -965,7 +965,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `header.vbus_sw_mode`, the cycles, `plug.pd.source`, `meter.window`, `meter.deadband` and their boot settings.
   Open: the pin claims (`Denied`, `refused`, `Violations`) and `Holder` names are text on the standard `gpio`,
   `uart`, `i2c` and `sbu` items, whose `CommonError` is `ww_stdlib`'s; they leave the image once those traits take an
-  error type. Release text 337988 to 338884 B: the new codecs outweigh the 0.8 KB of removed text. Not tested on
+  error type. The usbpd message-name tables (GoodCRC, ...; about 0.8 KB) are in the image too, source not traced. Release text 337988 to 338884 B: the new codecs outweigh the 0.8 KB of removed text. Not tested on
   hardware.
 
 ## Host library (`CORE`)
