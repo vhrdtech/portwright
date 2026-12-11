@@ -6,6 +6,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+## [0.35.1] - 2026-12-11
+
 ### Fixed
 
 - `pw trace record --for` keeps every line and reading before the end, whichever stream passes it first (CLI-76).
