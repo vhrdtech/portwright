@@ -12,6 +12,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Tested on B153A with a B129A target: `pw swd memtest` over the plug's SBU passes all patterns at 1 MHz (CLI-18).
 - Tested on B153A with a B129A: `pw trace record` of the meter; `--every 10ms` drops 15% of readings (API-71).
 
+### Removed
+
+- **Breaking:** `pw udev install` and `uninstall`. Pipe `pw udev generate` into `sudo tee`; see its help (CLI-8).
+
 ## [0.32.0] - 2026-12-10
 
 ### Added
