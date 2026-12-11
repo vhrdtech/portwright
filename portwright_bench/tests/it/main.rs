@@ -562,3 +562,26 @@ fn reset_cause_clear_says_so_on_stderr() {
         "{run:?}"
     );
 }
+
+/// Meter lines of a `trace record --format jsonl` run.
+fn meter_records(stdout: &str) -> Vec<serde_json::Value> {
+    stdout
+        .lines()
+        .map(|r| {
+            serde_json::from_str::<serde_json::Value>(r).unwrap_or_else(|e| panic!("`{r}`: {e}"))
+        })
+        .filter(|r| r["kind"] == "meter")
+        .collect()
+}
+
+/// `trace record --every 10ms` keeps every reading (API-71): 3 s give 300, none missed.
+#[test]
+fn trace_record_every_10ms_keeps_every_reading() {
+    let bench = Bench::new(Scene::SensorNode);
+    assert_eq!(bench.run("pw power on").code, ExitCode::Success);
+    let run = bench.run("pw trace record --every 10ms --for 3s --format jsonl");
+    assert_eq!(run.code, ExitCode::Success, "{run:?}");
+    assert!(!run.stderr.contains("missed"), "{}", run.stderr);
+    let readings = meter_records(&run.stdout);
+    assert_eq!(readings.len(), 300, "{}", run.stderr);
+}

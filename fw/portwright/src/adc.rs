@@ -555,8 +555,9 @@ async fn run(
         crate::power::on_adc();
         meter_marks.update(&readings, now);
 
-        // meter.reading samples (API-39): every sequence of the half buffer, not averaged, the newest one taken
-        // about now (the task's wake-up after the DMA half transfer)
+        // meter.reading samples (API-39): every sequence of the half buffer, not averaged over `window` (rows of a
+        // host's `every` are the mean of their interval, API-71), the newest one taken about now (the task's wake-up
+        // after the DMA half transfer)
         if let Some(m) = meter_samples.as_mut()
             && m.is_sampling()
         {

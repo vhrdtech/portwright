@@ -1041,11 +1041,17 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   the charger's PDOs downstream, requests upstream what the DUT asks, VBUS through U601 without glitches; both sides
   in one log on one clock; fault injection (drop GoodCRC, delay, mutate, refuse). CC is not passed through, so a
   passive sniffer is impossible; this is the next best.
-- 🐛 **API-71 Meter updates faster than about 85 per second are dropped**: `pw trace record --every 10ms` on B153A
+- 🧪 **API-71 Meter updates faster than about 85 per second are dropped**: `pw trace record --every 10ms` on B153A
   rev A (11 Dec 2026, 0.32.0) gets 255 of 300 readings in 3 s, every run, and warns that the link was full. The
   readings come about 12 ms apart. `--every 20ms`, `50ms` and every sample (1.6 kHz, batched) lose none. A
-  `meter.reading` update carries one decimated reading, so a short interval sends one update per reading; it
-  should batch several (API-39, CLI-38).
+  `meter.reading` update carries one decimated reading, so a short interval sends one update per reading.
+  Fix (`portwright_api` 0.11.2): `--every` observes `meter.reading` in `Samples` mode with that `every`
+  (`Meter::observe_samples_every` in `portwright-core/src/levels.rs`), so the readings come in batches like every
+  sample does. Each row is the mean of every ADC sequence since the row before (`portwright_board/src/meter.rs`,
+  written by `MeterSamples` in `fw/portwright/src/ww/meter.rs`; the mock in `mock/server.rs` `sample_meter`), so a
+  burst shorter than the interval keeps its charge. A firmware without the feature `meter-samples` gets the
+  periodic reading, with a warning. Tests: `trace_record_every_10ms_keeps_every_reading` (bench, 300 of 300),
+  `decimated_meter_samples_are_the_mean_of_their_interval` (mock). Built, not tested on a board.
 - 🚧 **API-73 typed-refusals**: refusals of the power, PD source and meter items are typed variants (`PowerError`,
   `PdSourceError`, `MeterError`, limits as numbers), the English text is `portwright-core`'s `texts`, so scripts keep
   their `kind`. API 0.11.0, wire w4.0 (error types added to existing items). Firmware refuses `max_voltage` above 21 V (`VoltageAbove`), not yet tested on a board. Done: `plug.vbus_mode`,
@@ -1438,14 +1444,22 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   book page `docs/advanced/logs_and_current.md`. Still to do: the RTT / defmt source with `--elf` (FW-34). Lab `logs-and-current`.
   Tested on B153A rev A with the NUCLEO-G0B1RE target `fw/console_target` on the plug UART at 115200 Bd, powered from
   plug VBUS (11 Dec 2026): 10 s, 10 lines, 15981 readings. Each line's span is 996.7 to 1000 ms. Busy spans have
-  means of 45.7 to 46.8 mA and idle spans 39.7 to 40.6 mA, a step of about 6 mA. A recording can end early or
-  without lines (CLI-74).
-- 🐛 **CLI-74 `pw trace record` can start at a stale meter sample**: the first meter batch after `record` subscribes can
+  means of 45.7 to 46.8 mA and idle spans 39.7 to 40.6 mA, a step of about 6 mA. A recording could end early or
+  without lines (CLI-74, fixed).
+- 🧪 **CLI-74 `pw trace record` can start at a stale meter sample**: the first meter batch after `record` subscribes can
   carry samples taken long before, left from an earlier observation of `meter.reading`. The trace starts there, so
   the first live console line is already past `--for`. Seen on B153A rev A: a 5 s recording ended after 9.3 ms of
   device time with no lines, and a 10 s one recorded 0 lines and 11878 readings. A recording that follows another
-  one within seconds starts right. A fix needs a start time from the device's clock when `record` begins, or a
-  firmware that drops old samples for a new observer.
+  one within seconds starts right.
+  Fix: `record` reads the dongle's clock (`clock.now`, `Device::now` in `portwright-core/src/levels.rs`) after the
+  console opens and before the meter subscribes. The trace starts there: `RecordOptions::start` and `Clock` in
+  `portwright-core/src/trace/record.rs` leave out older events, and `--for` counts from it. The header keeps it as
+  `start_s`, so `trace view` counts from the same zero (`Trace::start_s`). Chosen over a firmware that drops old
+  rows: it covers every way a row can go stale, works with firmware already on boards (`clock.now` since API-57),
+  and needs no change in WireWeaver's generated observe code, where the stale rows come from: a `Samples` level
+  keeps its half-filled batch after its observer goes, until a poll runs again. Replaces the lines held for the
+  meter's first reading. Mock test `trace_after_an_earlier_observation_starts_at_its_own_start`
+  (`portwright-core/tests/mock.rs`) fails without the fix. Not yet on a board.
 - ✅ **CLI-76 `pw trace record --for` ends on both streams**: the recording ended at the first event past the span
   on either stream. A line past the end cut the readings still in a later meter batch; a reading past the end cut a
   line taken first. Which stream the host took first depended on scheduling, so on a loaded machine the book's

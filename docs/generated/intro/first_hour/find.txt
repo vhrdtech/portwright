@@ -1,13 +1,13 @@
 $ pw device list
 INDEX SERIAL                   PATH  API     LABEL
-0     0035002B3133510A37363436 3-2.1 0.11.1
+0     0035002B3133510A37363436 3-2.1 0.11.2
 $ pw info
 path        3-2.1
 serial      0035002B3133510A37363436
 variant     Main
 board       Portwright B153 rev B
 firmware    portwright 0.24.0
-api         0.11.1
+api         0.11.2
 uid         0035002B3133510A37363436
 label
 last reset  PowerOn

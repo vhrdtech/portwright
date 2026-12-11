@@ -691,7 +691,7 @@ fn milli(value: f64) -> i32 {
 }
 
 /// `value` in micro-units, rounded.
-fn micro(value: f64) -> i64 {
+pub(crate) fn micro(value: f64) -> i64 {
     (value * 1e6).round() as i64
 }
 

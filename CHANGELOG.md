@@ -17,6 +17,9 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Fixed
 
+- `pw trace record --every` keeps every reading, each the mean of its interval (API-71).
+- `portwright_api` 0.11.2, wire w4.1 unchanged: only the meaning of `every` rows; old CLIs never use them (API-71).
+- `pw trace record` starts at the dongle's clock when it begins, never at stale meter samples (CLI-74).
 - A rev B firmware drives the LEDs on PD0 / PD1 and leaves the hub enable and plug Rd alone (FW-88).
 - Book: the switch limits current toward the computer only; SWD, UART and I2C run at 3.3 V for now (PKG-1).
 - Firmware: the plug UART's back-feed guard is on by default; its saved line resets to 115200 8N1 once (FW-85).
@@ -27,6 +30,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Changed
 
+- Trace headers gain `start_s`; `pw trace view` counts from it, as `record` prints (CLI-74).
 - Firmware: usbpd's message names and the VBUS log names leave the image; release flash 331.36 to 329.46 KiB, no API change (API-73).
 - `just build-docs` checks every internal link, image and anchor of the built book (PKG-1).
 - Firmware: a swapped plug UART receives on USART1 (PB7); FLASH +3.1 KiB, RAM +424 B (FW-87).

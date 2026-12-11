@@ -141,6 +141,12 @@ impl<'a> Device<'a> {
         read("BoardInfo::BOARD", self.c.device().board().read_BOARD()).await
     }
 
+    /// The device's clock now, full width (`clock.now`): the device time of every stream event and observe update
+    /// wraps around it.
+    pub async fn now(&self) -> Result<Second> {
+        call_plain("Clock::now", self.c.clock().now()).await
+    }
+
     /// The chip UID as hex, also the USB serial number.
     pub async fn uid(&self) -> Result<String> {
         let ids = read("Uid::IDS", self.c.device().uid().read_IDS()).await?;
@@ -490,7 +496,19 @@ impl Meter<'_> {
     /// built without the feature `meter-samples` takes no samples and says so when connecting: [Error::Unimplemented],
     /// with nothing sent.
     pub async fn observe_samples(&self, max_age: Duration) -> Result<Observer<PowerMeterUpdate>> {
-        let cfg = PowerMeterObserve::default().reading(samples(max_age));
+        self.observe_samples_every(Duration::ZERO, max_age).await
+    }
+
+    /// Observes one `reading` sample per `every` (API-71), each the mean of the ADC sequences since the one
+    /// before, in batches at most `max_age` old: every reading arrives, however short `every` is. `every` zero is
+    /// [Self::observe_samples]. A firmware before `portwright_api` 0.12 sends the first sequence of each `every`
+    /// instead of the mean. Without the feature `meter-samples`: [Error::Unimplemented], as there.
+    pub async fn observe_samples_every(
+        &self,
+        every: Duration,
+        max_age: Duration,
+    ) -> Result<Observer<PowerMeterUpdate>> {
+        let cfg = PowerMeterObserve::default().reading(samples_every(every, max_age));
         let p = self.c.meter().observe(cfg).budget(METER_SAMPLES_BUDGET);
         let observer = subscribe(self.c, METER_SAMPLES_ITEM, p).await?;
         samples_granted(observer.granted().as_ref())?;
