@@ -14,6 +14,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Changed
 
 - `pw debug pin` and `debug pins` use the net names of the dongle's board revision, B153A or B153B (FW-92).
+- Tested on B153A rev A, firmware cc262f9: power, meter, console banner, `--every 10ms` trace and cycle as before (FW-92).
 
 ## [0.36.0] - 2026-12-11
 
