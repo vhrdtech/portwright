@@ -5,6 +5,7 @@
 use portwright_api::{CcRole, McuPin, PinState, PortRegs, UcpdState};
 use serde::Serialize;
 
+pub use portwright_board::Revision;
 pub use portwright_board::pins::{
     REG_READ_MAX_WORDS, bonded, check_reg_read, refused, reset_state,
 };

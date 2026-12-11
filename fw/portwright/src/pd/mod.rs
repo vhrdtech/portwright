@@ -6,9 +6,10 @@
 //! and `debug.ucpd_role` stay off them) and hands the offer to [`pd_task`]; `Off` goes the same way and the task gives
 //! the pins back once UCPD2 is off. Per attach the task:
 //!
-//! 1. presents the offer's Rp on CC1 and waits for it to read Rd (`Low` in source mode, RM0444 table 237; embassy's
-//!    UCPD test waits for the same) for tCCDebounce. CC1 only: the plug has one CC contact, A5 (PD0); PD2 is its
-//!    VCONN contact B5 (hw_b153a.md §5), so CC2's PHY stays off and no VCONN is given. The flip is the DUT's to see,
+//! 1. presents the offer's Rp on the plug's A5 and waits for it to read Rd (`Low` in source mode, RM0444 table 237;
+//!    embassy's UCPD test waits for the same) for tCCDebounce. A5 only: B5 is the plug's VCONN contact (hw_b153a.md
+//!    §5), so the other line's PHY stays off and no VCONN is given. A5 is UCPD2's CC1 (PD0) on rev A, its CC2 (PD2)
+//!    on rev B, where PD0 is LED_RED (src/board.rs). The flip is the DUT's to see,
 //!    in its receptacle;
 //! 2. turns plug VBUS on in the guarded mode of the offer (`Offer::vbus_mode`) and runs the policy engine until the
 //!    sink detaches (the attached line leaves Rd for tPDDebounce) or the setting changes;
@@ -64,7 +65,7 @@ use usbpd::timers::TimerType;
 use usbpd::vdm::VdmDevicePolicyManager;
 use usbpd_traits::{Driver, DriverRxError, DriverTxError, RxFrame, Sop};
 
-use crate::{Irqs, PdResources, adc, pins, power};
+use crate::{Irqs, PdResources, adc, board, pins, power};
 
 pub mod phy;
 
@@ -277,16 +278,21 @@ async fn run_attach(port: &mut PdPort<'_>, offer: &Offer) {
         crate::pins::REV,
     ));
     let (ucpd, rx, tx) = port.on();
-    // CC1 only: CC2 is the plug's VCONN contact (a sink's Rd on its other receptacle pin would otherwise read as a
-    // debug accessory)
-    ucpd.source_cc1(offer.rp());
+    // A5 only: B5 is the plug's VCONN contact (a sink's Rd on its other receptacle pin would otherwise read as a
+    // debug accessory). A5 is UCPD2's CC1 on rev A, its CC2 on rev B (src/board.rs).
+    ucpd.source(offer.rp(), board::PLUG_A5_ON_UCPD2_CC2);
     set_phase(Phase::Unattached);
     wait_attached(&ucpd).await;
     // the plug's CC is always its CC1 (A5)
     let cc2 = false;
+    let line = if board::PLUG_A5_ON_UCPD2_CC2 {
+        Phyccsel::Cc2
+    } else {
+        Phyccsel::Cc1
+    };
     log_event(p, Kind::Attached { cc2 });
     set_phase(Phase::Attached { cc2 });
-    let pd_phy = ucpd.pd(rx, tx, Phyccsel::Cc1);
+    let pd_phy = ucpd.pd(rx, tx, line);
     vbus(Some(offer));
     let driver = UcpdDriver {
         phy: pd_phy,
@@ -318,12 +324,17 @@ async fn run_attach(port: &mut PdPort<'_>, offer: &Offer) {
     log_event(p, Kind::Detached);
 }
 
-/// A sink's Rd on CC1: `Low` in source mode (RM0444 table 237).
+/// A sink's Rd on the plug's A5: `Low` in source mode (RM0444 table 237).
 fn rd(ucpd: &Ucpd<'_>) -> bool {
-    ucpd.vstate().0 == TypecVstateCc::Low
+    let (cc1, cc2) = ucpd.vstate();
+    (if board::PLUG_A5_ON_UCPD2_CC2 {
+        cc2
+    } else {
+        cc1
+    }) == TypecVstateCc::Low
 }
 
-/// Rd on CC1 for tCCDebounce.
+/// Rd on A5 for tCCDebounce.
 async fn wait_attached(ucpd: &Ucpd<'_>) {
     loop {
         if !rd(ucpd) {

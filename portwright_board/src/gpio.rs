@@ -247,7 +247,7 @@ mod tests {
                         "{} not in its holder on {rev:?}",
                         p.name
                     );
-                    assert_eq!(crate::pins::refused(p.mcu), None, "{}", p.name);
+                    assert_eq!(crate::pins::refused(p.mcu, rev), None, "{}", p.name);
                 }
             }
             assert_eq!(Bank::Header.pin(rev, 4), None);
