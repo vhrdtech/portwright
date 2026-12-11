@@ -1119,13 +1119,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `sbu1 sbu2` (plug, API-15) and `h0..h3` (header, CLI-70). `write` makes a pin a push-pull output at that level unless it is an output already; `toggle` refuses a pin
   that is not an output; `mode PIN input|output|open-drain|off [--pull up|down|none]`; `watch` samples inputs and
   prints changes. Tested against the mock (snapshots) and on B153A (status, read, write, toggle, mode, json).
-- 🧪 **CLI-70 Header pins by their rev B names**: `pw gpio` takes `h0..h3` (the header bank `gpio[1]`, API-15) and
+- ✅ **CLI-70 Header pins by their rev B names**: `pw gpio` takes `h0..h3` (the header bank `gpio[1]`, API-15) and
   drops rev A's `a2` / `b2` and `io7..io10`; `gpio status` lists both banks and says `used by uart` / `used by i2c`
   for H1 / H2 while a bus has them (json `used_by`). `pw adc` names the header channel `h0` (was `io7`, `io9`,
   `io10`); a bare `adc read` leaves `h0` out while the GPIO bank has it. The mock (rev B in scenes) serves the bank
   and moves H1 / H2 between USART5, I2C3 and GPIO as the firmware does; book section "The header pins" in
   `docs/basic/gpio_adc.md` with `docs/generated/basic/gpio_adc/header.txt`. Rev A dongles answer the same names on
-  their own pins (IO9, IO7, IO8, IO10).
+  their own pins (IO9, IO7, IO8, IO10). Tested 11 Dec 2026 on B153A rev A with 0.32.0, nothing on the header: H3
+  drives high and reads high, H0 reads high with its pull-up, H1 written low leaves the UART and `gpio mode h1 off`
+  gives H1 / H2 back to it. `pw adc read h0` needs a firmware built with `adc-api` (FW-78).
 - 🧪 **CLI-6 `usb status / connect / disconnect`**: the plug's USB data switch (U701) over `plug.data`
   (`portwright-cli/src/commands/usb.rs`); exit code reflects the data path actually ending up where asked, not just
   that the call succeeded. Replaces the earlier `usb list / attach / detach / power / data` sketch (no per-port hub
@@ -1212,7 +1214,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - ✅ **CLI-18 `swd memtest`**: CORE-5 from the command line, `--chip` (probe-rs name), `--probe` (Portwright by
   default), `--speed` list in kHz, `--base`/`--size` (default the chip's largest RAM), `--pattern`, `--seed`,
   `--passes`, `--no-restore`; text with colour and a spinner, `json`/`jsonl`; exit 1 on any mismatch. Tested
-  12 Oct 2026 on B153A + B129A (STM32G0B1).
+  12 Oct 2026 on B153A + B129A (STM32G0B1), again 11 Dec 2026 with 0.32.0: 4 KiB at 1000 kHz, all patterns.
 
 - ✅ **CLI-19 `device label / log / counters / reset-cause`**: the device contract from `pw` (API-9, API-10).
   `device label [NAME] [--notes]` gets/sets `UserInfo` name and notes. `device reset-cause [--clear]` shows

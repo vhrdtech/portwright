@@ -6,6 +6,11 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Changed
+
+- Tested on B153A rev A: header pins H0..H3 drive, pull up and read; H1 / H2 go from the UART to GPIO and back (CLI-70).
+- Tested on B153A with a B129A target: `pw swd memtest` over the plug's SBU passes all patterns at 1 MHz (CLI-18).
+
 ## [0.32.0] - 2026-12-10
 
 ### Added
