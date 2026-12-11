@@ -6,6 +6,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-11
+
 ### Changed
 
 - Tested on B153A rev A: header pins H0..H3 drive, pull up and read; H1 / H2 go from the UART to GPIO and back (CLI-70).
