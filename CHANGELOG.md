@@ -18,6 +18,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Changed
 
+- Firmware: usbpd's message names and the VBUS log names leave the image; release flash 331.36 to 329.46 KiB, no API change (API-73).
 - `just build-docs` checks every internal link, image and anchor of the built book (PKG-1).
 
 ## [0.35.1] - 2026-12-11
