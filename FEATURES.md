@@ -1105,7 +1105,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   unit tests, `portwright_bench/tests/it/lock.rs`, `portwright-py/tests/test_lock.py`, all on the mock; not run with
   a USB dongle (serial from a real listing). Exclusive functions are API-33's leases once CORE-12 lets several
   processes share a dongle. Labs `ci-runner`, `test-farm`.
-- 🧪 **CORE-9 pytest plugin** (`pytest-portwright`, `portwright-py/pytest-portwright/`): a `dut` fixture (power off
+- ✅ **CORE-9 pytest plugin** (`pytest-portwright`, `portwright-py/pytest-portwright/`): a `dut` fixture (power off
   and wait, meter totals reset, plug console opened, power on with the guard), the dongle locked for the session,
   per-test energy and peak current as JUnit properties and on `-v` lines, a guard trip fails the test, console output
   kept on failure; `--portwright`, `--portwright-uart`, `--portwright-orientation` (Python `Dongle.orientation`; set
@@ -1113,7 +1113,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `portwright` marker. Built on core `console::Console` (`portwright-core/src/console/session.rs`) and Python `uart.plug.open()`
   (`portwright-py/src/console.rs`, `ExpectFailed`). Tests on the mock: `portwright-py/tests/test_console.py`,
   `portwright-py/pytest-portwright/tests/`, the book's `examples/hil` run. Page `docs/advanced/pytest_fixture.md`.
-  On B153A rev A the console received nothing with `Auto` (FW-84); the HIL run with the orientation set is pending.
+  Tested 11 Dec 2026 on B153A rev A with a NUCLEO-G0B1RE console target, `--portwright-orientation swapped`: 5 of
+  5 tests pass (boot line, phases, busy 44.6 mA vs idle 40.0 mA, peak below the trip, `fail_on`). With `auto` the
+  console receives nothing until FW-84.
   Lab `pytest-fixture`.
 - 💡 **CORE-10 Remote dongles**: `pw serve` shares a PC's dongles over the network (WireWeaver over UDP / WebSocket
   through the host), `pw --remote HOST` and `portwright.connect(HOST)` use them like local ones. Needs authentication and

@@ -14,6 +14,11 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Book: the page on hardware tests with pytest uses `pytest-portwright` (CORE-9).
 - The book: Comment and Suggest a change buttons on a selected text, opening a prefilled GitHub issue with the `docs` label (PKG-1).
 
+### Changed
+
+- **Breaking:** API 0.11.0 (wire w4.0): power, PD and meter refusals are typed; w3 CLIs reach the dongle only for `fw update` (API-73).
+- Tested on B153A rev A: `pytest-portwright` with a NUCLEO-G0B1RE console target passes 5 of 5 hardware tests (CORE-9).
+
 ## [0.34.0] - 2026-12-11
 
 ### Added
@@ -29,7 +34,6 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Changed
 
-- API 0.11.0 (wire w4.0): power, PD source and meter refusals are typed; CLIs on w3 do not connect, `pw fw update` still reaches the dongle via AnyLine, texts unchanged (API-73).
 - Firmware refuses a `max_voltage` above 21 V (`PowerError::VoltageAbove`), as the book says; the mock already did (API-73).
 - Tested on B153A rev A: header pins H0..H3 drive, pull up and read; H1 / H2 go from the UART to GPIO and back (CLI-70).
 - Tested on B153A with a B129A target: `pw swd memtest` over the plug's SBU passes all patterns at 1 MHz (CLI-18).
