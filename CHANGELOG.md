@@ -8,6 +8,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
+- Python: `uart.plug.open()` opens a console; `console.expect()` waits for a line, `ExpectFailed` on `fail_on` (CORE-9).
+- `pytest-portwright`: a `dut` fixture with power, console, and meter; energy and peak current in the report (CORE-9).
+- Python: `Dongle.orientation` sets the plug SBU cable orientation; `pytest-portwright` takes `--portwright-orientation` (CORE-9).
+- Book: the page on hardware tests with pytest uses `pytest-portwright` (CORE-9).
 - The book: Comment and Suggest a change buttons on a selected text, opening a prefilled GitHub issue with the `docs` label (PKG-1).
 
 ## [0.34.0] - 2026-12-11

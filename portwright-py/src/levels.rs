@@ -671,6 +671,19 @@ impl UartPort {
         self.apply(py, config)
     }
 
+    /// Opens the UART as a console that keeps what it receives (`Console`): the plug at `settings.uart_plug`, the
+    /// header at 115200 8N1, with `baud` and `framing` (`"8N1"`) over that. It keeps the last `log_max` bytes.
+    #[pyo3(signature = (baud=None, framing=None, log_max=portwright_core::console::LOG_MAX_BYTES_DEFAULT.get()))]
+    fn open(
+        &self,
+        py: Python<'_>,
+        baud: Option<u32>,
+        framing: Option<&str>,
+        log_max: usize,
+    ) -> PyResult<crate::console::Console> {
+        crate::console::open(py, &self.shared, self.side, baud, framing, log_max)
+    }
+
     /// Like `configure`, with a `UartConfig` (e.g. `settings.uart_plug`).
     fn apply(&self, py: Python<'_>, config: UartConfig) -> PyResult<UartConfig> {
         let config = config.to_api()?;

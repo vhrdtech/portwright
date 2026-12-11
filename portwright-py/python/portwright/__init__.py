@@ -6,15 +6,18 @@
     for r in pw.meter.watch(interval=0.5, count=10):
         print(r.voltage, r.current)
 
+`pw.uart.plug.open()` opens the device's console: `console.expect("ready")` waits for a line.
 `portwright.mock.MockDevice` runs a dongle in this process for tests without hardware.
 """
 
 from ._portwright import (
+    Console,
     Deadband,
     DeviceError,
     DeviceInfo,
     Dongle,
     Error,
+    ExpectFailed,
     Header,
     Incompatible,
     Info,
@@ -46,11 +49,13 @@ from ._portwright import (
 )
 
 __all__ = [
+    "Console",
     "Deadband",
     "DeviceError",
     "DeviceInfo",
     "Dongle",
     "Error",
+    "ExpectFailed",
     "Header",
     "Incompatible",
     "Info",

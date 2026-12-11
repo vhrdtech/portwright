@@ -12,9 +12,11 @@
 
 use std::sync::{OnceLock, RwLock};
 
+use portwright_core::api::Orientation;
 use portwright_core::{Dongle, Selector};
 use pyo3::prelude::*;
 
+mod console;
 mod errors;
 mod levels;
 mod lock;
@@ -171,6 +173,24 @@ impl PyDongle {
             .run(py, async move |d| d.device().set_label(&label).await)
     }
 
+    /// The cable orientation of the plug SBU lines (`"auto"`, `"normal"`, `"swapped"`), which the plug UART's TX
+    /// and RX follow. It takes effect when a port opens; `"auto"` reads the lines' idle levels then.
+    #[getter]
+    fn orientation(&self, py: Python<'_>) -> PyResult<&'static str> {
+        let orientation = self
+            .shared
+            .run(py, async |d| d.plug().orientation().await)?;
+        Ok(orientation_name(orientation))
+    }
+
+    #[setter]
+    fn set_orientation(&self, py: Python<'_>, orientation: &str) -> PyResult<()> {
+        let orientation = orientation_of(orientation)?;
+        self.shared.run(py, async move |d| {
+            d.plug().set_orientation(orientation).await
+        })
+    }
+
     /// Plug VBUS to the DUT (switch U601).
     #[getter]
     fn power(&self) -> levels::Power {
@@ -254,10 +274,30 @@ fn _portwright(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(open, m)?)?;
     m.add_class::<PyDongle>()?;
     lock::register(m)?;
+    console::register(m)?;
     values::register(m)?;
     levels::register(m)?;
     errors::register(m)?;
     #[cfg(feature = "mock")]
     mock::register(m)?;
     Ok(())
+}
+
+fn orientation_name(orientation: Orientation) -> &'static str {
+    match orientation {
+        Orientation::Auto => "auto",
+        Orientation::Normal => "normal",
+        Orientation::Swapped => "swapped",
+    }
+}
+
+fn orientation_of(name: &str) -> PyResult<Orientation> {
+    match name {
+        "auto" => Ok(Orientation::Auto),
+        "normal" => Ok(Orientation::Normal),
+        "swapped" => Ok(Orientation::Swapped),
+        other => Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "orientation \"auto\", \"normal\" or \"swapped\", not {other:?}"
+        ))),
+    }
 }

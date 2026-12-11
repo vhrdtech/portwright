@@ -9,6 +9,7 @@ use std::time::Duration;
 use clap::{Args, Subcommand, ValueEnum};
 use clap_complete::engine::ArgValueCandidates;
 use portwright_core::console::expect::{ExpectOptions, ExpectOutcome, Pattern};
+use portwright_core::console::line::parse_framing;
 use portwright_core::console::{self, ConsoleOptions, End, RxErrors};
 use portwright_core::levels::Side;
 use ww_si::{Baud, Prefix};
@@ -249,41 +250,8 @@ pub(crate) async fn line_for(
     side: Side,
     line: &Line,
 ) -> anyhow::Result<UartConfig> {
-    let mut config = default_line(side == Side::Plug);
-    if side == Side::Plug
-        && let Some(saved) = super::optional(dongle.device().settings().uart_plug().await)?
-    {
-        config = saved;
-    }
-    config.mode = Mode::Asynchronous;
-    if let Some(baud) = line.baud {
-        config.baud_rate = Baud::new(Prefix::Unit, baud);
-    }
-    if let Some(framing) = &line.framing {
-        let baud = config.baud_rate.to_f64() as u64;
-        let (_, data_bits, parity, stop_bits) =
-            parse_uart_value(&format!("{baud} {framing}")).map_err(anyhow::Error::msg)?;
-        config.data_bits = data_bits;
-        config.parity = parity;
-        config.stop_bits = stop_bits;
-    }
-    if side == Side::Header {
-        config.prevent_back_feed = false;
-    }
-    Ok(config)
-}
-
-fn default_line(plug: bool) -> UartConfig {
-    UartConfig {
-        baud_rate: Baud::new(Prefix::Unit, 115_200u32),
-        data_bits: ww_uart::DataBits::Eight,
-        parity: ww_uart::Parity::None,
-        stop_bits: ww_uart::StopBits::Stop1,
-        mode: Mode::Asynchronous,
-        prevent_back_feed: plug,
-        io_level: None,
-        idle_chars: ww_si::Fixed::new(ww_uart::IDLE_CHARS_DEFAULT),
-    }
+    let framing = line.framing.as_deref().map(parse_framing).transpose()?;
+    Ok(dongle.uart(side).line(line.baud, framing).await?)
 }
 
 /// Ctrl-C, or `limit` running out.
@@ -772,9 +740,12 @@ mod tests {
 
     #[test]
     fn plug_line_defaults_keep_the_guard() {
-        assert!(default_line(true).prevent_back_feed);
-        assert!(!default_line(false).prevent_back_feed);
-        assert_eq!(fmt_framing(&default_line(true)), "115200 8N1");
+        assert!(portwright_core::console::line::default_line(true).prevent_back_feed);
+        assert!(!portwright_core::console::line::default_line(false).prevent_back_feed);
+        assert_eq!(
+            fmt_framing(&portwright_core::console::line::default_line(true)),
+            "115200 8N1"
+        );
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -1,10 +1,14 @@
-"""Hardware tests of the board on Portwright's plug. Each test gets the board freshly powered from the `dut` fixture
-in conftest.py, and the meter counts its totals from power-on.
+"""Hardware tests of the board on Portwright's plug. Each test gets the board freshly powered from pytest-portwright's
+`dut` fixture, with its console open since before power-on, and the meter counts its totals from power-on.
 """
 
 # --8<-- [start:tests]
 import time
 from statistics import mean
+
+
+def test_boots(dut):
+    dut.console.expect("app: idle", fail_on=["panic", "fault"], timeout=5)
 
 
 def test_start_up_peak(dut):

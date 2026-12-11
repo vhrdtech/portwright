@@ -1,6 +1,6 @@
-<svg class="vz-svg" viewBox="0 0 680 200" width="680" height="200" role="img" aria-label="The dut fixture around one test: power off and wait, reset the totals and power on, run the test, then record the energy and peak current and power off." xmlns="http://www.w3.org/2000/svg">
+<svg class="vz-svg" viewBox="0 0 680 200" width="680" height="200" role="img" aria-label="The dut fixture around one test: power off and wait, reset the totals, open the console and power on, run the test, then record the energy and peak current and power off." xmlns="http://www.w3.org/2000/svg">
   <title>What the dut fixture does around one test</title>
-  <desc>Four steps in a row. Before the test, the fixture turns the power off and waits 0.5 s, then resets the meter's totals and turns the power on with a trip limit of 1 A. At the yield, the test runs with the open dongle. After the test, the fixture records the energy and the peak current in the report, turns the power off, and fails the test if Portwright cut the power.</desc>
+  <desc>Four steps in a row. Before the test, the fixture turns the power off and waits 0.5 s, then resets the meter's totals, opens the console, and turns the power on with a trip limit of 1 A. At the yield, the test runs with dut. After the test, the fixture records the energy and the peak current in the report, fails the test if Portwright cut the power, and turns the power off.</desc>
   <text x="165.5" y="62" text-anchor="middle" class="small">before the test</text>
   <path d="M20.5 70.5 H310.5" class="thin"/>
   <text x="405.5" y="62" text-anchor="middle" class="small mono">yield</text>
@@ -11,12 +11,12 @@
   <text x="90.5" y="124" text-anchor="middle" class="soft small">wait 0.5 s</text>
   <rect x="170.5" y="80.5" width="140" height="60" rx="4" class="faint"/>
   <text x="240.5" y="106" text-anchor="middle" class="strong small">reset totals</text>
-  <text x="240.5" y="124" text-anchor="middle" class="soft small">power on, trip 1 A</text>
+  <text x="240.5" y="124" text-anchor="middle" class="soft small">console, power on</text>
   <rect x="320.5" y="80.5" width="170" height="60" rx="4" class="tint-blue"/>
   <text x="405.5" y="106" text-anchor="middle" class="strong small">the test</text>
-  <text x="405.5" y="124" text-anchor="middle" class="soft small">gets the dongle</text>
+  <text x="405.5" y="124" text-anchor="middle" class="soft small">gets dut</text>
   <rect x="500.5" y="80.5" width="160" height="60" rx="4" class="faint"/>
   <text x="580.5" y="106" text-anchor="middle" class="strong small">record energy, peak</text>
-  <text x="580.5" y="124" text-anchor="middle" class="soft small">power off, check trip</text>
+  <text x="580.5" y="124" text-anchor="middle" class="soft small">check trip, power off</text>
   <text x="340.5" y="176" text-anchor="middle" class="soft small">The same steps run for every test, whether it passes or fails.</text>
 </svg>

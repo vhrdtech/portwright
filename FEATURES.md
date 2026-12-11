@@ -161,6 +161,14 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   op-amp follower (`hw/b153_portwright/spec/datasheet/b153_datasheet.typ`, "Header J701"); H0 stays 3.3 V. The
   header bank `gpio[1]` (API-15) reports one fixed level, 3.3 V, and the firmware does not set VIO yet. Needs the
   DAC output, a `gpio[1]` IO level per pin or a settable one, and a check against the switchable 1.8 kΩ pull-ups.
+- 🐛 **FW-84 Plug UART Auto orientation resolved before the DUT is up**: `uart[0]` resolves `plug.orientation` =
+  `Auto` once, when the port opens, from the SBU idle levels (`fw/portwright/src/sbu_uart.rs`, `port`). A DUT that
+  does not drive its TX high yet (unpowered, or still booting) gives `Normal`; with `prevent_back_feed` off the guard
+  turns the shifter on at once and never reads the levels again, so a swapped cable receives nothing for the whole
+  session. A console opened before power-on (pytest-portwright's `dut`, CORE-9) always hits it. Seen 11 Dec 2026 on
+  B153A with a NUCLEO-G0B1RE console target: `Swapped` receives, `Normal` and `Auto` get 0 bytes. Fix: with `Auto`
+  and no line high, stay parked and read the levels every poll until a line idles high. The `Orientation` docs in
+  `portwright_api` still say `Auto` acts as `Normal` outside SWD.
 - ✅ **FW-78 lean-default**: `api-docs`, `debug-api` and the generic ADC API (new feature `adc-api`, `adc` is
   `#[optional]` and left out with `omit = ["adc"]` in `fw/portwright/src/ww/mod.rs`) are off in the default build. The
   meter's sampling and its fixed units are untouched. Measured 9 Dec 2026, release (`just fw-size`): FLASH 379.6 to
@@ -1089,9 +1097,16 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   unit tests, `portwright_bench/tests/it/lock.rs`, `portwright-py/tests/test_lock.py`, all on the mock; not run with
   a USB dongle (serial from a real listing). Exclusive functions are API-33's leases once CORE-12 lets several
   processes share a dongle. Labs `ci-runner`, `test-farm`.
-- 💡 **CORE-9 pytest plugin** (`pytest-portwright`): a `dut` fixture (power-cycled device, console, meter), per-test
-  energy and peak current in the report, console output kept on failure; `--portwright`, `--portwright-uart`. Lab
-  `pytest-fixture`.
+- 🧪 **CORE-9 pytest plugin** (`pytest-portwright`, `portwright-py/pytest-portwright/`): a `dut` fixture (power off
+  and wait, meter totals reset, plug console opened, power on with the guard), the dongle locked for the session,
+  per-test energy and peak current as JUnit properties and on `-v` lines, a guard trip fails the test, console output
+  kept on failure; `--portwright`, `--portwright-uart`, `--portwright-orientation` (Python `Dongle.orientation`; set
+  for the session, `auto` fails for a swapped cable until FW-84), `--portwright-mock SCENE`, ini options and a
+  `portwright` marker. Built on core `console::Console` (`portwright-core/src/console/session.rs`) and Python `uart.plug.open()`
+  (`portwright-py/src/console.rs`, `ExpectFailed`). Tests on the mock: `portwright-py/tests/test_console.py`,
+  `portwright-py/pytest-portwright/tests/`, the book's `examples/hil` run. Page `docs/advanced/pytest_fixture.md`.
+  On B153A rev A the console received nothing with `Auto` (FW-84); the HIL run with the orientation set is pending.
+  Lab `pytest-fixture`.
 - 💡 **CORE-10 Remote dongles**: `pw serve` shares a PC's dongles over the network (WireWeaver over UDP / WebSocket
   through the host), `pw --remote HOST` and `portwright.connect(HOST)` use them like local ones. Needs authentication and
   an allow-list before it listens beyond localhost: security-sensitive, plan on `top`. Lab `test-farm`.
@@ -1306,10 +1321,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **CLI-35 `pw uart expect PATTERN`** (`portwright-cli/src/commands/uart.rs`, `portwright-core/src/console/expect.rs`):
   waits for a received line that contains PATTERN (`--regex`: a regular expression), with `--timeout` (30 s),
   `--fail-on PATTERN` (repeatable), `--log FILE` and `--power-cycle [OFF]` (cuts VBUS once the UART listens, so the boot
-  log is not missed); exit 0 / 1 (`--fail-on`) / 5 (timeout). Core `console::expect::expect` is what CORE-9 will call.
+  log is not missed); exit 0 / 1 (`--fail-on`) / 5 (timeout). Core `console::Console` (CORE-9) shares its matching.
   Mock-tested (`expect::tests`, core `expect_waits_for_boot_log_lines`, bench `booting_board_expect`); transcripts on
   `docs/basic/serial_console.md`, a section each on `power_cut_tests.md` and `ci_runner.md`. Not run on a board. Python
-  `console.expect()` waits for the bindings (CORE-9 pytest-plugin). Labs `power-cut-test`, `ci-runner`.
+  `console.expect()` of `uart.plug.open()` shares the matching (CORE-9). Labs `power-cut-test`, `ci-runner`.
 - 🧪 **CLI-36 `pw each PATTERN -- COMMAND`** and `device list --tree`: `each` runs one command on every dongle whose
   label matches a glob (`*`, `?`, any case), in parallel, a result line each (`--full` for the whole output, json /
   jsonl a record each), exit 1 if any run failed, 3 when no label matches (`portwright-cli/src/commands/each.rs`,

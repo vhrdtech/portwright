@@ -1,6 +1,7 @@
 # Types of the extension module (portwright-py/src): keep in step with the #[pymethods] there.
 
 import builtins
+from collections.abc import Iterable
 from types import TracebackType
 from typing import Literal
 
@@ -23,6 +24,12 @@ class Unimplemented(Error): ...
 class Timeout(Error): ...
 class Incompatible(Error): ...
 class LinkError(Error): ...
+
+class ExpectFailed(Error):
+    pattern: str
+    """The `fail_on` pattern that matched."""
+    line: str
+    """The line it matched."""
 
 class Locked(Error):
     serial: str
@@ -113,6 +120,7 @@ class Deadband:
 Parity = Literal["none", "odd", "even"]
 Flow = Literal["none", "hardware", "software", "high_z", "test"]
 ButtonAction = Literal["off", "toggle_vbus", "cycle_vbus", "toggle_data"]
+Orientation = Literal["auto", "normal", "swapped"]
 
 class UartConfig:
     baud: int
@@ -217,6 +225,35 @@ class UartPort:
         idle_chars: int = ...,
     ) -> UartConfig: ...
     def apply(self, config: UartConfig) -> UartConfig: ...
+    def open(self, baud: int | None = None, framing: str | None = None, log_max: int = 1048576) -> Console: ...
+
+class Console:
+    def expect(
+        self,
+        pattern: str | bytes,
+        *,
+        regex: bool = False,
+        fail_on: str | bytes | Iterable[str | bytes] | None = None,
+        timeout: float = 30.0,
+    ) -> str: ...
+    def send(self, data: str | bytes) -> None: ...
+    def sendline(self, line: str | bytes, eol: str = "\n") -> None: ...
+    @property
+    def log(self) -> str: ...
+    @property
+    def log_bytes(self) -> bytes: ...
+    @property
+    def dropped(self) -> int: ...
+    @property
+    def lost(self) -> int: ...
+    def close(self) -> None: ...
+    def __enter__(self) -> Console: ...
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> bool: ...
 
 class Uarts:
     @property
@@ -244,6 +281,7 @@ class Dongle:
     @property
     def firmware_version(self) -> str | None: ...
     label: str
+    orientation: Orientation
     @property
     def power(self) -> Power: ...
     @property

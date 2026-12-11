@@ -25,15 +25,15 @@ console, and puts its power numbers into the report.
 
   def test_idle_current(dut):
       dut.console.expect(b"idle")
-      assert dut.meter.average(seconds=5).current < 0.020
+      assert dut.meter.measure(5).mean_current < 0.020
 
   def test_survives_unplug(dut):
       dut.usb.cycle(off=1.0, wait_for="c0de:cafe")
       dut.console.expect(b"usb reconnected")
   ```
   ```sh
-  uv run pytest --portwright=bench-1 --portwright-uart=115200
-  #  test_device.py::test_boots PASSED        [0.31 Wh, peak 0.42 A]
+  uv run pytest -v --portwright=bench-1 --portwright-uart=115200
+  #  test_device.py::test_boots PASSED [0.31 mWh, peak 420 mA]
   ```
 ])
 

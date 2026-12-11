@@ -6,8 +6,10 @@
 //! received for [ConsoleOptions::linger], when the stream closes, or when `stop` resolves (Ctrl-C).
 
 pub mod expect;
+pub mod line;
 #[cfg(unix)]
 pub mod pty;
+mod session;
 
 use std::future::Future;
 use std::io::Write;
@@ -18,6 +20,8 @@ use wire_weaver_client::StreamEvent;
 
 use crate::error::{Error, Result};
 use crate::levels::{MonitorStream, UartPort};
+
+pub use session::{Console, LOG_MAX_BYTES_DEFAULT};
 
 /// What a line end read from the input becomes on TX.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -106,6 +110,14 @@ impl RxErrors {
         self.framing += u32::from(f.framing_error);
         self.overrun += u32::from(f.overrun);
         self.breaks += u32::from(f.break_detected);
+    }
+
+    /// Adds the counts of `other`.
+    pub fn add_all(&mut self, other: RxErrors) {
+        self.parity += other.parity;
+        self.framing += other.framing;
+        self.overrun += other.overrun;
+        self.breaks += other.breaks;
     }
 
     /// Nothing flagged.

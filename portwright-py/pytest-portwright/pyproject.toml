@@ -1,0 +1,27 @@
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
+[project]
+name = "pytest-portwright"
+version = "0.32.0"
+description = "pytest plugin for hardware tests with a Portwright dongle: a powered device per test, its console and its energy"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["portwright", "pytest>=8"]
+classifiers = [
+    "Framework :: Pytest",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Testing",
+    "Topic :: System :: Hardware",
+]
+
+[project.urls]
+Documentation = "https://vhrdtech.github.io/portwright/advanced/pytest_fixture/"
+Repository = "https://github.com/vhrdtech/portwright"
+
+[project.entry-points.pytest11]
+portwright = "pytest_portwright.plugin"
+
+[tool.uv.sources]
+portwright = { workspace = true }
