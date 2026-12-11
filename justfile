@@ -22,7 +22,7 @@ cheatsheet:
 # The book kit: cards, glossary, abbreviations, lexers, figures, terminal recordings, the footer stamp and the `vz`
 # command, with its tested Zensical pinned as an extra, so this one pin covers both. A commit from git until the kit
 # releases the recordings: the first run of a new commit builds the kit's Rust part (1-2 minutes, needs rustup)
-kit := "vhrd-zensical[zensical] @ git+https://github.com/vhrdtech/vhrd_zensical@87da387d72178eccf3125805a45b77b6ac764606"
+kit := "vhrd-zensical[zensical] @ git+https://github.com/vhrdtech/vhrd_zensical@cbc8df871025cd3050f1a9817b31e4e8992d82b3"
 
 # Build the book into site/, warnings are errors: a link to a missing page, anchor or figure fails
 [group: 'docs']
@@ -160,9 +160,16 @@ fw-lint:
     cargo clippy --locked --bins --examples --all-features -- -D warnings
     cargo clippy --locked --bins --examples --no-default-features -- -D warnings
 
+# Format check and clippy (warnings are errors) of the NUCLEO-G0B1RE bench target
+[group: 'fw']
+[working-directory('fw/console_target')]
+fw-lint-console-target:
+    cargo fmt --check
+    cargo clippy --locked --bins -- -D warnings
+
 # Format check and clippy of the host workspace and the firmware, the static part of verify
 [group: 'rust']
-lint: format-check clippy fw-lint
+lint: format-check clippy fw-lint fw-lint-console-target
 
 # Format check, lint and test
 [group: 'rust']

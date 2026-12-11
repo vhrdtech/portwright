@@ -167,7 +167,7 @@ pw debug hub read|write REG
 pw debug ucpd [1|2] [--role rd|rp1a5|off]
 pw debug reg ADDR [N]
 pw settings show | set KEY VALUE | reset [--factory]   # device.settings
-pw udev generate | install | uninstall | status        # Linux udev rule (CLI-8)
+pw udev generate | status                              # Linux udev rule (CLI-8)
 pw config generate | show | path | validate             # layered configuration (CLI-9)
 pw completions <shell>                    # shell completions (CLI-3)
 pw top                                    # 💡 live dashboard of every observed level (CLI-24, idea)

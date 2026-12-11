@@ -1155,15 +1155,14 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   json) agree, `device select 0` pins the serial in `portwright.toml` and is picked up as the device default on the
   next invocation, `device info --device serial:<bogus>` exits `NoDevice` (3), an unknown subcommand exits
   `BadArgs` (2).
-- 🧪 **CLI-8 `udev`** (`portwright-cli/src/commands/udev.rs`, logic in `portwright-core/src/udev.rs`): `generate` writes the rule
-  (uaccess / group / all; the dongle `c0de:cafe` and the STM32 ROM bootloader `0483:df11` for `fw update`); `install`
-  / `uninstall` write or remove the rules file (atomic, `--force`, `--dry-run`, reload with `udevadm`), and on
-  permission denied re-run themselves through `pkexec` (one prompt) or print the exact `sudo` command; `status`
-  reports the installed rules (also in the vendor dirs) and each connected dongle's node, mode, owner and whether
-  this user can open it (exit 1 if not; text / json). Tested: core against tempdirs and a fake sysfs, `generate` and
-  `status` run for real; `install` / `uninstall` were never run on a real `/etc` (needs root). On a Linux PC with a
-  board check: `sudo pw udev install`, replug, `pw udev status` shows accessible without sudo; `pkexec` path from a
-  desktop session; `uninstall` removes it; `fw update` reaches the DFU device without root. ^revB
+- ✅ **CLI-8 `udev`** (`portwright-cli/src/commands/udev.rs`, logic in `portwright-core/src/udev.rs`): `generate` prints
+  the rule (uaccess / group / all; the dongle `c0de:cafe` and the STM32 ROM bootloader `0483:df11` for `fw update`).
+  `pw` never calls `sudo` or `pkexec` and has no install or uninstall command: the person pipes the rule into
+  `sudo tee` and runs `udevadm`. `status` reports the installed rules (also in the vendor dirs) and each connected
+  dongle's node, mode, owner and whether this user can open it (exit 1 if not; text / json). Tested: core against
+  tempdirs and a fake sysfs, `generate` and `status` run for real. Tested 11 Dec 2026 on Arch Linux with B153A rev
+  A: the generated uaccess rule installed to /etc/udev/rules.d and reloaded, `pw udev status` names it, and the
+  dongle's node gets an ACL for the seat's user. ^revB
 - 🧪 **CLI-9 `config generate / show / path / validate`** (`portwright-core/src/config.rs`, `portwright-cli/src/commands/config.rs`,
   `context.rs`): layering defaults < `/etc/portwright/portwright.toml` < `$XDG_CONFIG_HOME/portwright/portwright.toml` < `./portwright.toml`
   (walking up) < `PORTWRIGHT_*` < flags, per key, for the keys `device`, `output`, `color`. `show [KEY] [--origin]` (json
@@ -1183,7 +1182,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - ✅ **CLI-11 `power status / on / off / cycle / meter / watch / totals`** (`portwright-cli/src/commands/power.rs`):
   `status` tables plug + header + meter in one read; `on` (`--allow-voltage`, `--trip`) and `off` read back `vbus`
   after the write and fail the exit code unless it ended up where asked (`On` / `Off`), covering a trip or a latched
-  fault without the host needing its own copy of the guard; `cycle --off --release-sbu`; `meter` one reading;
+  fault without the host needing its own copy of the guard; `cycle --off --release-sbu` (with VBUS off it says to run `pw power on` first, exit 4); `meter` one reading;
   `totals [--reset]` in mAh / mWh; `watch [--interval | --on-change | --samples]` streams `meter.reading` through
   CLT-28 observe until Ctrl-C (`--format json` is refused: use text or jsonl); `--samples` (API-39, 19 Oct 2026) prints
   every ADC sequence with its device time, `--interval` then the batch age, missed samples on stderr (mock-tested
@@ -1328,15 +1327,23 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   led blink` blinks both, and `device list --tree` shows the hub and ports as `lsusb -t` does. Lab `test-farm`.
 - 💡 **CLI-37 `pw seq load | run | result`**: sequences (FW-33) from a TOML file, run now or standalone, results as
   csv / json. Lab `voltage-sweep`.
-- 🧪 **CLI-38 `pw trace record | view`** (`portwright-cli/src/commands/trace.rs`, `portwright-core/src/trace/`): the
+- 🐛 **CLI-38 `pw trace record | view`** (`portwright-cli/src/commands/trace.rs`, `portwright-core/src/trace/`): the
   console on the plug or header UART and the meter on the dongle's clock (rx chunks and FW-75 observe times), one jsonl
   file. `record --for` (device time) or until Ctrl-C, `--power-cycle`, every meter sample by default (20 ms readings
   with a warning on a firmware without samples), `--every` for long runs. `view` prints the current of each line's
   span (mean, peak, charge, a span before the first line), as json / jsonl, or `--html` as one self-contained page.
   Tested on the mock scene `sensor-node` (`trace_record_and_view`, `trace_puts_console_and_meter_on_one_clock`);
-  book page `docs/advanced/logs_and_current.md`. Still to do: the RTT / defmt source with `--elf` (FW-34). Check on
-  B153A: a board printing on SBU at 115200 Bd, a line's span matches the current step on a scope. Lab
-  `logs-and-current`.
+  book page `docs/advanced/logs_and_current.md`. Still to do: the RTT / defmt source with `--elf` (FW-34). Lab `logs-and-current`.
+  Tested on B153A rev A with the NUCLEO-G0B1RE target `fw/console_target` on the plug UART at 115200 Bd, powered from
+  plug VBUS (11 Dec 2026): 10 s, 10 lines, 15981 readings. Each line's span is 996.7 to 1000 ms. Busy spans have
+  means of 45.7 to 46.8 mA and idle spans 39.7 to 40.6 mA, a step of about 6 mA. A recording can end early or
+  without lines (CLI-74).
+- 🐛 **CLI-74 `pw trace record` can start at a stale meter sample**: the first meter batch after `record` subscribes can
+  carry samples taken long before, left from an earlier observation of `meter.reading`. The trace starts there, so
+  the first live console line is already past `--for`. Seen on B153A rev A: a 5 s recording ended after 9.3 ms of
+  device time with no lines, and a 10 s one recorded 0 lines and 11878 readings. A recording that follows another
+  one within seconds starts right. A fix needs a start time from the device's clock when `record` begins, or a
+  firmware that drops old samples for a new observer.
 - 💡 **CLI-39 `pw call PATH ARGS`**: dynamic call of any firmware item (CORE-11), json in and out. Lab
   `own-api-method`.
 - 💡 **CLI-40 `pw probe pins` and `pw uart detect`**: measure each plug pin floating / with a weak pull-up / with a
@@ -1523,7 +1530,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 ## Packaging and docs (`PKG`)
 
 - 🚧 **PKG-1 Documentation site**: a book on the `vhrd-zensical` kit (`zensical.toml`, `book_checks.toml`), parts
-  Introduction, Basic, Advanced, Nomicon, then Reference and Labs shelves; `just build-docs` is strict, `vz check` is
+  Introduction (readers comment on a selection or suggest an edit: `vz_comments` in `zensical.toml`, issues get the `docs` label), Basic, Advanced, Nomicon, then Reference and Labs shelves; `just build-docs` is strict, `vz check` is
   part of `just test`, published by `.github/workflows/docs.yml`. Written: the Introduction (`docs/index.md`,
   `docs/intro/`: board tour, first hour with a phone, limits and safety, how to read the book), with figures in
   `docs/figures/` and transcripts from `book_output_index`, `book_output_first_hour` and `book_output_limits`. Basic,

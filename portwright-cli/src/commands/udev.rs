@@ -1,7 +1,8 @@
-//! `portwright udev` - manage the Linux udev rules that grant access to a dongle.
+//! `portwright udev` - the Linux udev rules that grant access to a dongle.
 //!
 //! Without a matching rule the character device is owned by `root`, so every command
-//! that talks to the hardware fails with a permission error unless run via `sudo`.
+//! that talks to the hardware fails with a permission error. `pw` never runs anything as root: it prints the rules,
+//! and the person writes the file.
 
 use std::path::{Path, PathBuf};
 
@@ -9,7 +10,7 @@ use crate::{context::Context, exit::ExitCode};
 use clap::{Args, Subcommand, ValueEnum, builder::ArgPredicate};
 use portwright_core::udev;
 
-/// Default location of the generated rules file.
+/// Default location of the rules file.
 ///
 /// The `60-` prefix keeps the rule ahead of the systemd defaults that would otherwise
 /// claim the device first.
@@ -84,39 +85,24 @@ impl RuleOptions {
     }
 }
 
-/// Knobs shared by the commands that touch the filesystem.
-#[derive(Debug, Clone, Args)]
-pub struct FileOptions {
-    /// Path of the rules file to write or remove
-    #[arg(
-        short,
-        long,
-        default_value = DEFAULT_RULES_PATH,
-        value_name = "PATH",
-        env = "PORTWRIGHT_UDEV_RULES"
-    )]
-    pub path: PathBuf,
-
-    /// Show what would happen without touching the filesystem
-    #[arg(short = 'n', long)]
-    pub dry_run: bool,
-
-    /// Do not run `udevadm control --reload-rules && udevadm trigger` afterwards
-    ///
-    /// Without a reload the change only takes effect after the dongle is replugged
-    /// or the machine is rebooted.
-    #[arg(long)]
-    pub no_reload: bool,
-}
-
 #[derive(Debug, Subcommand)]
 pub enum Udev {
-    /// Write the rules to stdout for inspection
+    /// Print the rules to stdout
     ///
-    /// Nothing is installed; redirect the output yourself to review or hand-edit it:
+    /// Nothing is installed. To install the rules, pipe them to the rules file and reload udev:
     ///
-    ///   portwright udev generate > 60-portwright.rules
-    ///   sudo install -m 644 60-portwright.rules /etc/udev/rules.d/
+    ///   portwright udev generate | sudo tee /etc/udev/rules.d/60-portwright.rules
+    ///   sudo udevadm control --reload-rules
+    ///   sudo udevadm trigger
+    ///
+    /// The default rules grant access to the user logged in at the computer. Without such a login,
+    /// as on a CI runner, add `--group plugdev` and make the user a member of that group.
+    ///
+    /// To remove them:
+    ///
+    ///   sudo rm /etc/udev/rules.d/60-portwright.rules
+    ///   sudo udevadm control --reload-rules
+    ///   sudo udevadm trigger
     #[command(alias = "show", verbatim_doc_comment)]
     Generate {
         #[command(flatten)]
@@ -125,32 +111,6 @@ pub enum Udev {
         /// Write to a file instead of stdout
         #[arg(short, long, value_name = "PATH")]
         output: Option<PathBuf>,
-    },
-
-    /// Install the rules and reload udev
-    ///
-    /// Writes the rules file and reloads udev so the change applies to an already
-    /// connected dongle. Requires root, so run it under `sudo` or use `generate` and
-    /// install the file yourself.
-    Install {
-        #[command(flatten)]
-        rule: RuleOptions,
-
-        #[command(flatten)]
-        file: FileOptions,
-
-        /// Overwrite an existing rules file
-        #[arg(long)]
-        force: bool,
-    },
-
-    /// Remove previously installed rules and reload udev
-    ///
-    /// Requires root, same as `install`.
-    #[command(alias = "remove")]
-    Uninstall {
-        #[command(flatten)]
-        file: FileOptions,
     },
 
     /// Report whether the rules are installed and the device is accessible
@@ -178,30 +138,11 @@ impl RuleOptions {
             Access::All => udev::Access::All,
         }
     }
-
-    /// The `--access` / `--group` arguments that give `self` back, for the root re-run.
-    fn args(&self) -> Vec<String> {
-        let mut args = vec![
-            "--access".to_string(),
-            match self.access {
-                Access::Uaccess => "uaccess",
-                Access::Group => "group",
-                Access::All => "all",
-            }
-            .to_string(),
-        ];
-        if matches!(self.access, Access::Group) {
-            args.extend(["--group".to_string(), self.group().to_string()]);
-        }
-        args
-    }
 }
 
 pub fn run(ctx: &Context, command: Udev) -> anyhow::Result<ExitCode> {
     match command {
         Udev::Generate { rule, output } => generate(&rule, output.as_deref()),
-        Udev::Install { rule, file, force } => install(&rule, &file, force),
-        Udev::Uninstall { file } => uninstall(&file),
         Udev::Status { path } => status(ctx, &path),
     }
 }
@@ -215,131 +156,14 @@ fn generate(rule: &RuleOptions, output: Option<&Path>) -> anyhow::Result<ExitCod
     Ok(ExitCode::Success)
 }
 
-/// `pkexec` on `PATH`, to get root for the one write.
-fn find_pkexec() -> Option<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .map(|dir| dir.join("pkexec"))
-        .find(|p| p.is_file())
-}
-
-/// Runs this same command as root through `pkexec` (one password prompt), or tells what to run when there is no
-/// `pkexec`. The exit status of the root run is ours.
-fn as_root(args: &[String], what: &str, path: &Path) -> anyhow::Result<ExitCode> {
-    let Some(pkexec) = find_pkexec() else {
-        eprintln!(
-            "portwright: {what} {} needs root and `pkexec` is not installed; run it as root yourself:\n  sudo {} {}",
-            path.display(),
-            std::env::current_exe()?.display(),
-            args.join(" ")
-        );
-        return Ok(ExitCode::Failure);
-    };
-    eprintln!(
-        "portwright: {what} {} needs root, asking through pkexec",
-        path.display()
-    );
-    let status = std::process::Command::new(pkexec)
-        .arg(std::env::current_exe()?)
-        .args(args)
-        .status()?;
-    Ok(if status.success() {
-        ExitCode::Success
-    } else {
-        ExitCode::Failure
-    })
-}
-
-/// The arguments of `portwright udev <verb>` for `file`, as the root re-run needs them.
-fn file_args(verb: &str, file: &FileOptions) -> Vec<String> {
-    let mut args = vec![
-        "udev".to_string(),
-        verb.to_string(),
-        "--path".to_string(),
-        file.path.display().to_string(),
-    ];
-    if file.no_reload {
-        args.push("--no-reload".to_string());
-    }
-    args
-}
-
-/// Tells udev about the change so it applies to a dongle that is already plugged in.
-fn reload() -> anyhow::Result<()> {
-    let run = |args: &[&str]| -> anyhow::Result<()> {
-        let status = std::process::Command::new("udevadm").args(args).status()?;
-        anyhow::ensure!(status.success(), "`udevadm {}` failed", args.join(" "));
-        Ok(())
-    };
-    run(&["control", "--reload-rules"])?;
-    run(&["trigger", "--subsystem-match=usb", "--action=add"])
-}
-
-fn install(rule: &RuleOptions, file: &FileOptions, force: bool) -> anyhow::Result<ExitCode> {
-    let text = udev::generate(&rule.access());
-    if file.dry_run {
-        println!(
-            "would write {} ({}):\n{text}",
-            file.path.display(),
-            rule.access().name()
-        );
-        if !file.no_reload {
-            println!("would reload udev rules and re-trigger usb devices");
-        }
-        return Ok(ExitCode::Success);
-    }
-    match udev::install(&file.path, &text, force) {
-        Ok(done) => {
-            eprintln!("portwright: {done:?}: {}", file.path.display());
-            if !matches!(done, udev::Installed::Unchanged) && !file.no_reload {
-                reload()?;
-            }
-            Ok(ExitCode::Success)
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-            let mut args = file_args("install", file);
-            args.extend(rule.args());
-            if force {
-                args.push("--force".to_string());
-            }
-            as_root(&args, "installing", &file.path)
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-            eprintln!("portwright: {e}; `--force` overwrites it");
-            Ok(ExitCode::Failure)
-        }
-        Err(e) => Err(e.into()),
-    }
-}
-
-fn uninstall(file: &FileOptions) -> anyhow::Result<ExitCode> {
-    if file.dry_run {
-        println!("would remove {}", file.path.display());
-        return Ok(ExitCode::Success);
-    }
-    match udev::remove(&file.path) {
-        Ok(removed) => {
-            if removed {
-                eprintln!("portwright: removed {}", file.path.display());
-                if !file.no_reload {
-                    reload()?;
-                }
-            } else {
-                eprintln!("portwright: {} is not installed", file.path.display());
-            }
-            Ok(ExitCode::Success)
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-            as_root(&file_args("uninstall", file), "removing", &file.path)
-        }
-        Err(e) => Err(e.into()),
-    }
-}
-
 fn describe(status: &udev::Status) -> String {
     use std::fmt::Write;
     let mut out = String::new();
     if status.rules.is_empty() {
-        let _ = writeln!(out, "rules: not installed (`portwright udev install`)");
+        let _ = writeln!(
+            out,
+            "rules: not installed (see `portwright udev generate --help`)"
+        );
     }
     for r in &status.rules {
         let policy = r.access.as_ref().map_or("custom", |a| a.name());
@@ -418,31 +242,6 @@ fn status(ctx: &Context, path: &Path) -> anyhow::Result<ExitCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn root_rerun_args_round_trip() {
-        let rule = RuleOptions {
-            access: Access::Group,
-            group: Some("dialout".into()),
-        };
-        assert_eq!(rule.args(), ["--access", "group", "--group", "dialout"]);
-        assert_eq!(rule.access(), udev::Access::Group("dialout".into()));
-        let file = FileOptions {
-            path: "/x/60-portwright.rules".into(),
-            dry_run: false,
-            no_reload: true,
-        };
-        assert_eq!(
-            file_args("install", &file),
-            [
-                "udev",
-                "install",
-                "--path",
-                "/x/60-portwright.rules",
-                "--no-reload"
-            ]
-        );
-    }
 
     #[test]
     fn status_text_and_json_without_anything() {

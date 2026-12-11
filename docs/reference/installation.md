@@ -34,16 +34,25 @@ In a checkout of the repository, `just install` builds `portwright` in deploy mo
 
 ## Give your user access to the dongle
 
-On Linux, a user needs permission to open the dongle's USB device. The package's rule grants it to the user logged in at a local seat. That does not cover a session over SSH or a machine without a screen, and a source build installs no rule at all.
+On Linux, a user needs permission to open the dongle's USB device. The package's rule grants it to the user logged in at a local seat, but a source build installs no rule. In that case, [`pw udev generate`](cli/udev.md) prints the rule. Write it to the system and reload udev:
 
-For these cases, [`pw udev`](cli/udev.md) writes the rules for you:
+```console
+$ pw udev generate | sudo tee /etc/udev/rules.d/60-portwright.rules
+$ sudo udevadm control --reload-rules
+$ sudo udevadm trigger
+```
 
-| Command | What it does |
-|---|---|
-| `pw udev generate` | Prints the rules, so you can read or edit them first. |
-| `pw udev install` | Writes the rules and reloads udev. Run it with `sudo`. |
-| `pw udev status` | Tells you whether the rules are installed and the dongle is accessible. |
-| `pw udev uninstall` | Removes the rules it installed. |
+A session over SSH or a service on a machine without a screen has no local seat, so it needs a rule for a group. The page about a [CI runner](../advanced/ci_runner.md#access-for-the-runners-user) shows how to set that up.
+
+The command `pw udev status` tells you whether the rules are installed and whether your user can open the dongle.
+
+To remove the rule, delete the file and reload udev:
+
+```console
+$ sudo rm /etc/udev/rules.d/60-portwright.rules
+$ sudo udevadm control --reload-rules
+$ sudo udevadm trigger
+```
 
 The option `--access` picks the policy. The default `uaccess` grants the logged-in local user. `group` grants the members of a group, which works over SSH, and `all` grants every local user. The rules `pw udev` writes also cover the microcontroller's built-in bootloader (USB ID 0483:df11), which [`pw fw update`](cli/fw.md) reboots into. The rule inside the package covers the dongle only (USB ID c0de:cafe).
 

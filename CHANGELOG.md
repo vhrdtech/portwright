@@ -6,12 +6,34 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Added
+
+- The book: Comment and Suggest a change buttons on a selected text, opening a prefilled GitHub issue with the `docs` label (PKG-1).
+
+## [0.34.0] - 2026-12-11
+
+### Added
+
+- `fw/console_target`: NUCLEO-G0B1RE test firmware printing a console line at each 1 s current step (CLI-38).
+
+### Changed
+
+- `pw power cycle` with VBUS off says to run `pw power on` first; the exit code stays 4 (CLI-11).
+- Tested on B153A with a NUCLEO-G0B1RE console: `pw trace view` gives busy lines 46 mA, idle 40 mA (CLI-38).
+
+## [0.33.0] - 2026-12-11
+
 ### Changed
 
 - API 0.11.0 (wire w4.0): power, PD source and meter refusals are typed; CLIs on w3 do not connect, `pw fw update` still reaches the dongle via AnyLine, texts unchanged (API-73).
 - Tested on B153A rev A: header pins H0..H3 drive, pull up and read; H1 / H2 go from the UART to GPIO and back (CLI-70).
 - Tested on B153A with a B129A target: `pw swd memtest` over the plug's SBU passes all patterns at 1 MHz (CLI-18).
 - Tested on B153A with a B129A: `pw trace record` of the meter; `--every 10ms` drops 15% of readings (API-71).
+- Tested on B153A rev A: the uaccess rule from `pw udev generate`, installed with `sudo tee`, gives the user access (CLI-8).
+
+### Removed
+
+- **Breaking:** `pw udev install` and `uninstall`. Pipe `pw udev generate` into `sudo tee`; see its help (CLI-8).
 
 ## [0.32.0] - 2026-12-10
 
