@@ -6,6 +6,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+## [0.36.1] - 2026-12-11
+
 ### Fixed
 
 - A rev B firmware drives only rev B's pins; functions it lacks there answer Unsupported (FW-92).
