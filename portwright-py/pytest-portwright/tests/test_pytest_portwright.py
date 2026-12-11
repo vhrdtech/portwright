@@ -163,6 +163,27 @@ def test_mock_runs_the_tests_on_the_simulated_board(pytester):
 
 
 @pytest.mark.parametrize(
+    ("args", "orientation"),
+    [([], "auto"), (["-o", "portwright_orientation=swapped"], "swapped"), (["--portwright-orientation", "normal"], "normal")],
+)
+def test_the_orientation_is_set_for_the_session_and_put_back(bench, args, orientation):
+    bench.makeconftest(
+        CONFTEST
+        + """
+@pytest.fixture(scope="session", autouse=True)
+def after_the_session():
+    yield
+    with MOCK.open() as dongle:
+        print("orientation after the session:", dongle.orientation)
+"""
+    )
+    bench.makepyfile(f"def test_one(dut):\n    assert dut.dongle.orientation == {orientation!r}\n")
+    result = bench.runpytest("-s", *args)
+    result.assert_outcomes(passed=1)
+    result.stdout.fnmatch_lines(["*orientation after the session: auto*"])
+
+
+@pytest.mark.parametrize(
     ("args", "message"),
     [
         (["--portwright-mock", "lab"], "*--portwright-mock 'lab': no such scene; scenes: *booting-board*"),
@@ -170,6 +191,7 @@ def test_mock_runs_the_tests_on_the_simulated_board(pytester):
         (["--portwright-uart", "fast"], "*--portwright-uart 'fast': give a baud rate*"),
         (["-o", "portwright_trip_a=lots"], "*portwright_trip_a = 'lots': a current in A, or 'none'*"),
         (["-o", "portwright_off_s=-1"], "*portwright_off_s = '-1': must not be negative*"),
+        (["-o", "portwright_orientation=up"], "*portwright_orientation = 'up': one of auto, normal, swapped*"),
     ],
 )
 def test_bad_settings_are_usage_errors(bench, args, message):

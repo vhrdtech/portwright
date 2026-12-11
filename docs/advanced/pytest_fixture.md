@@ -84,13 +84,20 @@ one of the `fail_on` patterns raises `portwright.ExpectFailed`, and no match wit
 To talk to the board's shell, send a command with `dut.console.sendline("version")` and wait for its answer with
 `expect`. The property `dut.console.log` holds the console's output as text.
 
+The console's transmit and receive lines follow the cable orientation of the plug's SBU lines. Set the orientation
+of your bench with `portwright_orientation`: `normal` or `swapped`. If the console stays empty, the bench uses the
+other orientation. The default, `auto`, finds the orientation when the console opens, from the board's transmit line,
+which idles high once the board runs. The fixture opens the console before the power goes on, so the line is still low
+then, and `auto` takes `normal`. Until the firmware finds the orientation once the board is up, `auto` works only for
+a board with its own supply.
+
 When a test fails, the report shows the console's output in a section named `portwright console`. You see what the
 board printed up to the failure without running the test again.
 
 ## Running the tests
 
-A `pytest.ini` file next to the tests sets the plugin's options and the report. It turns the console on at 115200 baud
-and sets the power guard's limit. It also makes pytest write a report in the JUnit XML format, which CI servers read,
+A `pytest.ini` file next to the tests sets the plugin's options and the report. It turns the console on at 115200 baud,
+sets the cable orientation, and sets the power guard's limit. It also makes pytest write a report in the JUnit XML format, which CI servers read,
 in the variant that keeps the recorded properties:
 
 ```ini title="hil/pytest.ini"
@@ -114,6 +121,7 @@ The plugin's options can go on the command line or into `pytest.ini`:
 |---|---|---|---|
 | `--portwright DEVICE` | `portwright` | The only dongle | The dongle, the same way as `pw --device`: a serial number, an index, a USB path, or a label |
 | `--portwright-uart LINE` | `portwright_uart` | No console | The console's baud rate, and optionally its framing: `115200` or `115200 8N1` |
+| `--portwright-orientation` | `portwright_orientation` | `auto` | The cable orientation of the plug's SBU lines for the session: `normal`, `swapped`, or `auto`; the dongle's own setting comes back after the session |
 | `--portwright-mock SCENE` | | Hardware | A simulated dongle with this scene in place of hardware |
 | | `portwright_trip_a` | `1.0` | The power guard's limit in A, or `none` for no limit |
 | | `portwright_off_s` | `0.5` | How long the board stays off before each test, in s |

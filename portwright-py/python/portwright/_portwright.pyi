@@ -120,6 +120,7 @@ class Deadband:
 Parity = Literal["none", "odd", "even"]
 Flow = Literal["none", "hardware", "software", "high_z", "test"]
 ButtonAction = Literal["off", "toggle_vbus", "cycle_vbus", "toggle_data"]
+Orientation = Literal["auto", "normal", "swapped"]
 
 class UartConfig:
     baud: int
@@ -280,6 +281,7 @@ class Dongle:
     @property
     def firmware_version(self) -> str | None: ...
     label: str
+    orientation: Orientation
     @property
     def power(self) -> Power: ...
     @property

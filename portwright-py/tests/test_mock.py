@@ -38,6 +38,15 @@ def test_label(pw):
     assert pw.info().label == "bench-1"
 
 
+def test_orientation(pw):
+    assert pw.orientation == "auto"
+    pw.orientation = "swapped"
+    assert pw.orientation == "swapped"
+    with pytest.raises(ValueError, match="orientation"):
+        pw.orientation = "upside-down"
+    assert pw.orientation == "swapped"
+
+
 def test_power_on_off(pw, mock):
     assert pw.power.state.state == "off"
     status = pw.power.on()

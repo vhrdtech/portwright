@@ -17,6 +17,9 @@ LOCK_WAIT_S_DEFAULT = "0"
 """How long to wait for a dongle that another job holds."""
 CONSOLE_LOG_BYTES_MAX_DEFAULT = str(1 << 20)
 """How much of the console's output a test keeps."""
+ORIENTATION_DEFAULT = "auto"
+"""The cable orientation of the plug SBU lines while the tests run."""
+ORIENTATIONS = ("auto", "normal", "swapped")
 
 SETTINGS = pytest.StashKey["Settings"]()
 """Where the config keeps the plugin's settings."""
@@ -42,6 +45,12 @@ def pytest_addoption(parser):
         "(ini: portwright_uart). Default: no console.",
     )
     group.addoption(
+        "--portwright-orientation",
+        choices=ORIENTATIONS,
+        help="the cable orientation of the plug SBU lines, which the console's TX and RX follow (ini: "
+        "portwright_orientation). Default: auto, which needs the device to drive its TX before the console opens",
+    )
+    group.addoption(
         "--portwright-mock",
         metavar="SCENE",
         help="run against a simulated dongle with this scene (portwright.mock.MockDevice.scenes()) instead of "
@@ -49,6 +58,11 @@ def pytest_addoption(parser):
     )
     parser.addini("portwright", "the dongle to use, like --portwright")
     parser.addini("portwright_uart", "the plug console's line, like --portwright-uart")
+    parser.addini(
+        "portwright_orientation",
+        "the plug SBU lines' orientation, like --portwright-orientation",
+        default=ORIENTATION_DEFAULT,
+    )
     parser.addini("portwright_off_s", "seconds the device stays unpowered before each test", default=OFF_S_DEFAULT)
     parser.addini(
         "portwright_trip_a", "the power guard's current limit in A for each test, or 'none'", default=TRIP_A_DEFAULT
@@ -83,6 +97,8 @@ class Settings:
     """The plug console's baud rate; None leaves the console off."""
     framing: str | None
     """The plug console's framing, such as `8N1`; None keeps the dongle's saved setting."""
+    orientation: str
+    """The plug SBU lines' orientation for the session: `auto`, `normal` or `swapped`."""
     off_s: float
     trip_a: float | None
     lock_wait_s: float
@@ -96,11 +112,15 @@ class Settings:
         mock_scene = config.getoption("--portwright-mock")
         if mock_scene is not None:
             _check_scene(mock_scene, device)
+        orientation = config.getoption("--portwright-orientation") or config.getini("portwright_orientation")
+        if orientation not in ORIENTATIONS:
+            raise pytest.UsageError(f"portwright_orientation = {orientation!r}: one of {', '.join(ORIENTATIONS)}")
         return cls(
             device=device,
             mock_scene=mock_scene,
             baud=baud,
             framing=framing,
+            orientation=orientation,
             off_s=_number(config, "portwright_off_s"),
             trip_a=_trip(config.getini("portwright_trip_a")),
             lock_wait_s=_number(config, "portwright_lock_wait_s"),
@@ -207,9 +227,15 @@ def portwright_device(portwright_settings):
 
 @pytest.fixture(scope="session")
 def portwright_dongle(portwright_device, portwright_settings):
-    """The dongle, locked for the whole session so that no other job switches it, and open."""
+    """The dongle, locked for the whole session so that no other job switches it, and open, with the plug SBU
+    lines' orientation set for the session and put back after it."""
     with portwright_device.lock(wait=portwright_settings.lock_wait_s), portwright_device.open() as dongle:
-        yield dongle
+        before = dongle.orientation
+        dongle.orientation = portwright_settings.orientation
+        try:
+            yield dongle
+        finally:
+            dongle.orientation = before
 
 
 @pytest.fixture

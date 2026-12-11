@@ -241,6 +241,7 @@ A connected Portwright: the levels as attributes (`power`, `meter`, `usb`, `head
 - `info() -> Info` (method): Variant, board, firmware, UID, label and last reset in one read.
 - `firmware_version: str | None` (property): Firmware name and version, e.g. `"portwright 0.20.27"`; `None` when the firmware doesn't report it.
 - `label: str` (attribute): The user label kept on the dongle (at most 32 bytes); `open("label")` finds it by this.
+- `orientation: Orientation` (attribute): The cable orientation of the plug SBU lines (`"auto"`, `"normal"`, `"swapped"`), which the plug UART's TX and RX follow. It takes effect when a port opens; `"auto"` reads the lines' idle levels then.
 - `power: Power` (property): Plug VBUS to the DUT (switch U601).
 - `meter: Meter` (property): The power meter on the receptacle VBUS.
 - `usb: Usb` (property): USB data (D+/D-) to the DUT (switch U701).

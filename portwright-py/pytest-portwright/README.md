@@ -9,7 +9,9 @@ def test_boots(dut):
 ```
 
 ```console
-$ uv run pytest --portwright bench-1 --portwright-uart 115200 -v
+$ uv run pytest --portwright bench-1 --portwright-uart 115200 --portwright-orientation normal -v
 ```
+
+Set the cable orientation of the plug's SBU lines (`normal` or `swapped`) on a bench with a console. The default, `auto`, reads it when the console opens, before the board has power, so it takes `normal` until the firmware learns to find it once the board is up.
 
 Documentation: <https://vhrdtech.github.io/portwright/advanced/pytest_fixture/>
