@@ -1175,7 +1175,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - ✅ **CLI-11 `power status / on / off / cycle / meter / watch / totals`** (`portwright-cli/src/commands/power.rs`):
   `status` tables plug + header + meter in one read; `on` (`--allow-voltage`, `--trip`) and `off` read back `vbus`
   after the write and fail the exit code unless it ended up where asked (`On` / `Off`), covering a trip or a latched
-  fault without the host needing its own copy of the guard; `cycle --off --release-sbu`; `meter` one reading;
+  fault without the host needing its own copy of the guard; `cycle --off --release-sbu` (with VBUS off it says to run `pw power on` first, exit 4); `meter` one reading;
   `totals [--reset]` in mAh / mWh; `watch [--interval | --on-change | --samples]` streams `meter.reading` through
   CLT-28 observe until Ctrl-C (`--format json` is refused: use text or jsonl); `--samples` (API-39, 19 Oct 2026) prints
   every ADC sequence with its device time, `--interval` then the batch age, missed samples on stderr (mock-tested

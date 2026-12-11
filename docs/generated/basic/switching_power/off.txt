@@ -1,5 +1,5 @@
 $ pw power off
 plug vbus: off
 $ pw power cycle
-portwright: error: Plug::vbus_cycle: Not possible in the current state: vbus_mode is ForceOff
+portwright: error: plug VBUS is off, so there is nothing to cycle: switch it on first with `pw power on`
 [exit 4]
