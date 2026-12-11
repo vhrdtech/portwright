@@ -6,6 +6,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-11
+
 ### Added
 
 - `fw/console_target`: NUCLEO-G0B1RE test firmware printing a console line at each 1 s current step (CLI-38).
