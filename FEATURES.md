@@ -66,8 +66,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **FW-7 USART on SBU with automatic TX/RX flip**: bridge to the host (CDC-ACM or over WireWeaver), flip by
   cable orientation. ^revB
   Built, not tested on a board (`fw/portwright/src/sbu_uart.rs`, served as `uart[0]` by API-14; CDC-ACM is API-20).
-  USART3 through the TXS0102: TX PB8 / RX PB9, CR2.SWAP when swapped; `Auto` reads the idle levels of PA1 / PA0
-  with pull-downs and the shifter off. Back-feed guard (`portwright_board::sbu::may_drive`): with
+  USART3 through the TXS0102: TX PB8 / RX PB9; swapped, TX PB9 (CR2.SWAP) and RX USART1 on PB7; `Auto` reads the
+  idle levels of PA1 / PA0 with pull-downs and the shifter off, and listens on both receivers (FW-87). Back-feed guard (`portwright_board::sbu::may_drive`): with
   `prevent_back_feed` SBU_OE stays low until plug VBUS is on or a line idles high, polled every 5 ms. RX is a DMA
   ring read in chunks that end on an idle line; TX a 1 KiB credit pipe; break holds TX low by GPIO, up to 5 s.
   Monitor: USART1_RX on PB7 (line A) and USART3_RX on PB9 (line B), each with its own ring. Limit: a DUT on its own
@@ -95,21 +95,58 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   power-on, the shifter is on 0.4 ms after its TX goes high). Power-first and orientation `swapped` set by hand
   receive as before. `pw uart monitor` (guard always on) parks within 1 ms of `pw power off` and stays parked.
   Not tested: the other cable orientation (the bench is wired swapped), and a port with `prevent_back_feed` on,
-  which `pw uart open` cannot ask for (FW-85). The `Orientation::Auto` doc comment in `portwright_api` still says
+  which `pw uart open` could not ask for (FW-85). Since FW-87 a line port listens rather than waits once the guard
+  allows driving. The `Orientation::Auto` doc comment in `portwright_api` still says
   `Auto` acts as `Normal` outside SWD; fixing it needs an API version bump.
-- 🐛 **FW-85 Plug UART back-feed guard off by default**: `device.settings.uart_plug` defaults to
-  `prevent_back_feed: false` (`default_uart` in `fw/portwright/src/settings.rs`), and `pw uart open`, `expect`, `pty`
-  and `trace` take the line from that setting (`line_for` in `portwright-cli/src/commands/uart.rs`), so the plug
-  UART drives SBU toward an unpowered DUT unless something stored the guard on. `pw settings set uart_plug` keeps
-  the stored flag and has no way to change it; `--allow-back-feed` can only turn it off. The book says the guard is
-  on (`docs/basic/serial_console.md`, back-feeding). B153A 204B319B5431 shows `back-feed guard off` (11 Dec 2026).
-  Needs the default on, and a way to set the flag.
-- 🐛 **FW-87 Plug UART `Auto` loses the first line after the DUT boots**: with FW-84, a console opened before
-  power-on resolves the orientation only when a line idles high, so the DUT's first line is lost: its boot banner
-  goes out at once after its UART starts. Seen 11 Dec 2026 on B153A rev A with the NUCLEO-G0B1RE console target and
-  pytest-portwright: `auto` misses the banner in 3 of 3 runs, `swapped` catches it in 3 of 3. Fix: resolve faster
-  (poll the idle levels more often while parked), or capture on both lines while parked and keep the one that
-  decodes.
+- ✅ **FW-85 Plug UART back-feed guard on by default** (`fw/portwright/src/settings.rs`,
+  `pw settings set uart_plug --back-feed-guard on|off`, Python `UartConfig.replace`): `device.settings.uart_plug`
+  defaulted to `prevent_back_feed: false`, so `pw uart open`, `expect`, `pty` and `trace` drove SBU toward an
+  unpowered DUT, though the book says the guard is on. `uart_plug` moved to settings slot 7 with the guard on, slot 6
+  retired: ww_settings stores only what differs from the default, and a stored slot 6 could only hold the old default
+  (nothing could set the flag), so a new default would have left it off on every board that had saved a baud rate.
+  Such a board's plug UART line goes back to 115200 8N1 once. Tested 11 Dec 2026 on B153A rev A (204B319B5431,
+  release build): stored `back-feed guard off` read `on` after the update, the other settings kept; with VBUS off
+  `pw uart break` answers no power (exit 4).
+- ✅ **FW-87 Plug UART `Auto` keeps the first line after the DUT boots** (`portwright_board::sbu::{Drive,
+  UartGuard}`, `fw/portwright/src/sbu_uart.rs`): with FW-84 a console opened before power-on resolved the
+  orientation only once a line idled high, and lost the DUT's boot banner. Now a line port listens as soon as the
+  back-feed guard allows driving: shifter on, TX pin an input, USART3 on SBU2 and USART1 on SBU1 forwarding; the
+  first chunk without a line error sets the orientation and that receiver goes on, TX moved to PB9 by CR2.SWAP for
+  `Swapped` (a new `Uart` would put PB8 on USART3_TX for a moment and drive the DUT's TX net). A running session
+  that sees VBUS cycle with the DUT off listens again; a silent DUT is resolved by a 100 µs look at the idle levels
+  every 250 ms, skipped while bytes arrive; bytes sent before the orientation is known are lost, as while parked.
+  Release FLASH +3,148 B (339,172 to 342,320 B, text+rodata+data, against main), RAM +424 B. Tested 11 Dec 2026 on
+  B153A rev A (204B319B5431, release, guard on) with the NUCLEO-G0B1RE `fw/console_target`, swapped bench, `auto`:
+  `pw uart expect console_target --power-cycle` 10 of 10 with the banner from its first byte, console opened before
+  `pw power on` 10 of 10, no byte above 0x7F in the logs; echo works; `swapped` set by hand 3 of 3; pytest-portwright
+  with `auto` (banner first, phases, echo, peak < 1 A, clean log) 5 of 5, twice. Not tested: the other cable
+  orientation (bench wired swapped).
+- 🐛 **FW-94 First request after a flash can time out**: seen twice on B153A rev A (11 Dec 2026): `pw power off`
+  right after `pw fw update` (0.34.0) and `pw vio status` after `pw device info` right after an update (a74ee05) answered
+  `Timeout` (exit 5). Not reproduced in two more updates and 40 `vio status` and 20 `power status` runs after them.
+  Needs a loop of update, then one request, to find the window.
+- 🧪 **FW-88 LEDs on rev B pins**: the pins that differ between revisions are named in one place,
+  `fw/portwright/src/board.rs`, chosen by `rev_a` (FW-47). Rev B drives `LED_RED` on PD0 (TIM16_CH1) and `LED_GREEN`
+  on PD1 (TIM17_CH1), active high; it holds PF0 `HUB_I2C_EN` low (hub bus pull-ups off, the hub in its default mode,
+  FW-52) and PF1 `PLUG_CC2_RD_EN` released, open drain (B5 open, `hw/b153_portwright/doc/notes_b153b.md` N4, N9,
+  N12). PD0 is `LED_RED` on rev B, not a plug CC pin: the SWD-host CC drive (FW-17) is rev A's only, rev B's is FW-89.
+  UCPD2 on rev B enables CC2 only, the plug's A5 (PD2 / PD3); `debug` refuses PF0 / PF1 there. Built for rev A and
+  rev B, not tested on a rev B board; a rev B build is still not safe to flash (FW-92). The book says so
+  (`docs/reference/led_and_button.md`).
+- 📋 **FW-89 SWD-host plug CC drive on rev B**: rev A drives PD0 / PD2 high during a session (FW-17); on rev B PD0 is
+  `LED_RED` and the plug CC is A5 on UCPD2's CC2 (PD2, DBCC2 PD3) and B5 on resistors: 12K Rp through Q202
+  (`PLUG_RP_DA_EN`, PA15), 4K7 Rd through PF1 (`PLUG_CC2_RD_EN`), PB2 (notes_b153b.md N4). Rev B's
+  `SwdCc` (`fw/portwright/src/board.rs`) drives nothing, so a target that gates SWD on CC (B129A) is not reached and
+  `Auto` orientation is not resolved. Needs the level per the debug-accessory table of N4 (UCPD2 Rp 3 A on A5, Q202
+  on B5). With JP201 bridged, `LED_RED` also switches Ra on B5 (N16): the LED animation must then stay off.
+- 🐛 **FW-92 Rev B pin map beyond the LEDs**: a build without `rev_a` still drives rev A's pins for most functions,
+  so it is not safe to flash on a rev B board. From notes_b153b.md N12: PA6 is `CP_PWM` (driven as `PWR_EN`), PB2
+  is the plug's B5 (driven low as `SBU_OE`: Rd/Ra on B5), PC14 / PC15 are the hub bus (`~PWR_FLT` pull-up, SBU
+  pull-up enable driven low), PB10 / PB14 are `SBU1_GPIO_OD` / `SBU1_DIR` (I2C2 for the hub), PA4 `VIO_SP`, PA5
+  `VBUS_PLUG_S`, PA9 `DBCC1`, PA10 `RCPT_CC2`, PA0 / PA1 `VIO_S` / `PD_EXT_IO`, PB12 `MCU_PU_EN`. The relay, header
+  VBUS (`header.vbus_sw_mode` answers Unsupported), `SBU_TO_USB` and `DATA_CUT` are on the TCA6408 expander;
+  `sbu.level` reads rev A's PD3; the host's net table (`portwright-core/src/nets.rs`) is B153A's. Rev B also needs
+  the UCPD dead-battery strobe after the sink role (N7). Each moves into `board.rs` as it is done.
 - 🚧 **FW-8 Power switch and USB data switches** per downstream port, with safe defaults at boot: plug VBUS (U601),
   plug data (U701) and the relay through API-11 (`fw/portwright/src/power.rs`), all off / connected / open at boot.
   Tested 15 Oct 2026 on B153A (API-11). Open: the Plus variant's hub port 3 / 4 (no per-port hub control in v1). ^revB
@@ -187,11 +224,21 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   input, which opens the load switch within a few µs with no software in the path; COMP2 on the receptacle VBUS
   (PA3) does the same for over- and under-voltage (`hw/b153_portwright/doc/notes_b153b.md`). The datasheet lists it
   as the middle protection layer; the firmware does not set it up yet, so only the ~15 ms guard and U601's own
-  limit cut today. Needs the trip current in comparator threshold steps (DAC channel 2 or VREFINT).
-- 📋 **FW-81 Header IO level on rev B**: rev B's H1..H3 run at VIO, 1.2 to 3.3 V from the MCU's DAC through an
-  op-amp follower (`hw/b153_portwright/spec/datasheet/b153_datasheet.typ`, "Header J701"); H0 stays 3.3 V. The
-  header bank `gpio[1]` (API-15) reports one fixed level, 3.3 V, and the firmware does not set VIO yet. Needs the
-  DAC output, a `gpio[1]` IO level per pin or a settable one, and a check against the switchable 1.8 kΩ pull-ups.
+  limit cut today. Needs the trip current in comparator threshold steps (DAC channel 2 or VREFINT). The mock models
+  it on rev B (CORE-19): over the mode's current or voltage limit cuts within the 1 ms scene step
+  (`rev_b_comparator_cuts_within_a_step`).
+- 🚧 **FW-81 Header IO level on rev B**: rev B's SBU lines and H1..H3 run at VIO, 1.2 to 3.3 V from the MCU's DAC
+  (PA4) through a TLV9061 and BC847 follower (`hw/b153_portwright/spec/datasheet/b153_datasheet.typ`, "Header J701";
+  B153B netlist); H0 stays 3.3 V. API-74 `vio.level` / `vio.range` set and read it; the header bank `gpio[1]`, the
+  UARTs and I2C report and accept the current VIO (`portwright_board::vio`, `gpio::BankPin::on_vio`). Firmware
+  (`fw/portwright/src/ww/vio.rs`): VIO fixed at 3.3 V as on rev A, other levels refused with `VioError::Fixed`, no
+  panic; firmware builds, not run on a board. The mock (CORE-3) models rev B: 1.2 to 3.3 V, out of range
+  `VioError::Range`. Open: the DAC drive and `VIO_DISCH` on rev B (`TODO(FW-81)`), a check against the switchable
+  1.8 kΩ pull-ups.
+- 📋 **FW-90 Guard limit of 3.3 A in the firmware**: Portwright is a 3 A device; the mock refuses an `Auto` mode whose
+  `max_current` is above 3.3 A (3 A with a margin) with `PowerError::CurrentAbove` (API-74), the firmware takes any
+  positive `max_current` (`portwright_board::power::Limits::from_mode` has no maximum). U601's ~6.2 A (R605, R608)
+  limits only device-to-computer current, in hardware, and is not the device's rating.
 - ✅ **FW-78 lean-default**: `api-docs`, `debug-api` and the generic ADC API (new feature `adc-api`, `adc` is
   `#[optional]` and left out with `omit = ["adc"]` in `fw/portwright/src/ww/mod.rs`) are off in the default build. The
   meter's sampling and its fixed units are untouched. Measured 9 Dec 2026, release (`just fw-size`): FLASH 379.6 to
@@ -563,9 +610,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   DUT loses power at every MCU reset (FW-49).
 - 🧪 **FW-47 Rev A workarounds behind the feature `rev_a`**: on by default while B153A is the only board; a rev B
   release firmware is built without it, the first boards keep it for testing and jigs (Roman, 21 Oct 2026). Gated:
-  PA4 `HUB_I2C_EN` driven high for the hub's SDA pull-up (`src/hub.rs`; rev B: R301 to 3.3 V, PA4 free), the plug
-  CC drive on PD0/PD2 (FW-17, `src/swd.rs`; rev B: `TODO(FW-17)`, the debug-accessory Rp moves to the plug CC, its
-  level not decided) and `device.board` revision "A" (else "B"). Not gated, the same on rev B: the hub reset on
+  the pins that differ between revisions, named in `src/board.rs` (FW-88): `HUB_I2C_EN` (rev A PA4 high for the
+  hub's SDA pull-up, rev B PF0 low), the LEDs, the plug CC drive on PD0/PD2 (FW-17; rev B: FW-89), the header
+  VBUS_SW enable, the plug CC line of UCPD2; and `device.board` revision "A" (else "B"). Not gated, the same on rev B: the hub reset on
   PC13 (rev B's schematic has it there too), the hub port swap (FW-6), the variant strap (FW-22). Source:
   `hw/b153_portwright/doc/hw_b153a.md` §0, `change/change_b153b.md`. Both builds checked; the default one is
   the firmware as before.
@@ -595,7 +642,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   on rev B; FW-46 keeps a hub in default mode that answers nothing on I2C instead of resetting it after 5 s (the
   firmware's own USB reaching the configured state is the proof it works); FW-18's I2C probe only in SMBus mode, a
   default-mode hub recovers from a brown-out by itself. Needs the board revision at runtime (FW-22 strap or an ID
-  divider) to pick the rev A or rev B path.
+  divider) to pick the rev A or rev B path. The mock models rev B's hub in default mode: attached, `debug.hub_read`
+  / `hub_write` answer `Nack` (`hub_in_default_mode_on_rev_b`).
 
 - 🧪 **FW-53 Flash budget: features off by default**: (9 Dec 2026: all five are on by default again at opt-level z, FW-57; FW-78 turns `debug-api` and `api-docs` off again; with 0.28.0 the release is FLASH 375 KiB of 504, RAM 106.5 KiB; the dev build overflows FLASH by ~43 KB, release only has to fit.) built against today's WireWeaver the release image was 500.2 KiB
   of 504 KiB before the PD source (API-30, +68.9 KiB), so five features are cargo features off in the default build,
@@ -652,7 +700,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   VBUS as it is, 5 V or up to 20 V after PD. Off at boot; `header.vbus_sw_mode` `ForceOn { max_voltage }` cuts it
   when the receptacle VBUS goes above the limit (API-11); `Auto` is refused, its current isn't measured (the shunt is
   on the plug path only). Tested 15 Oct 2026 on B153A at 5.2 V (cut on a later rise above a lowered limit, PD1 seen
-  high); not with a PD charger above 5.5 V, so 🧪. The receptacle voltage with the state is the meter's (API-12). ^revB
+  high); not with a PD charger above 5.5 V, so 🧪. The receptacle voltage with the state is the meter's (API-12).
+  Rev B: VBUS_SW (soft-start switch) and the relay (photo-MOS, 60 V, 550 mA) are on the I/O expander, which resets
+  with the MCU; the mock opens the relay and switches VBUS_SW off on a reboot (`reboot_opens_the_relay_and_header_vbus`). ^revB
 - 💡 **FW-77 Header VBUS_SW off on a PD contract change**: the datasheet promises that the firmware turns VBUS_SW off
   when the receptacle's PD contract changes, so a renegotiation within an `--allow-voltage` limit still cuts it. Not
   built: today only the voltage limit cuts it (FW-14). `docs/basic/header_power.md` doesn't promise it yet.
@@ -913,7 +963,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `Auto` (follow the computer side, the default), replacing FW-17's hardcoded drive. Lets a DUT be a source (power
   bank, phone with reverse charging) and is what back-feeding needs: the guard opens the switch while both sides
   source. Lab `who-feeds-whom`. 📋 planned: with `Drp` (toggling in firmware) and a PD sink on
-  the plug against a charger DUT, U601 open; rev A cannot read plug VBUS (rev B ask).
+  the plug against a charger DUT, U601 open; rev A cannot read plug VBUS (rev B ask). Rev B hardware for the
+  debug-accessory modes (datasheet "Debug accessory"): UCPD2 on A5, a switched 12 kΩ Rp and a switched 4.7 kΩ + 100 Ω
+  Rd on B5, B5 on an ADC input, Ra on B5 with JP201 closed. No API item yet, so the mock does not model them.
 - 💡 **API-25 Meter zero and averages with uncertainty**: `meter.zero()` learns the current offset while the plug is
   off (the INA181's offset is worth tens of mA on a 5 mΩ shunt), `meter.average(window)` returns mean / min / max and
   a one-sigma error. One ADC step is ~3 mA: the docs say what the meter can and can't resolve. Lab `standby-current`.
@@ -989,7 +1041,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   rev A (11 Dec 2026, 0.32.0) gets 255 of 300 readings in 3 s, every run, and warns that the link was full. The
   readings come about 12 ms apart. `--every 20ms`, `50ms` and every sample (1.6 kHz, batched) lose none. A
   `meter.reading` update carries one decimated reading, so a short interval sends one update per reading.
-  Fix (`portwright_api` 0.12.0): `--every` observes `meter.reading` in `Samples` mode with that `every`
+  Fix (`portwright_api` 0.11.2): `--every` observes `meter.reading` in `Samples` mode with that `every`
   (`Meter::observe_samples_every` in `portwright-core/src/levels.rs`), so the readings come in batches like every
   sample does. Each row is the mean of every ADC sequence since the row before (`portwright_board/src/meter.rs`,
   written by `MeterSamples` in `fw/portwright/src/ww/meter.rs`; the mock in `mock/server.rs` `sample_meter`), so a
@@ -1000,9 +1052,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `PdSourceError`, `MeterError`, limits as numbers), the English text is `portwright-core`'s `texts`, so scripts keep
   their `kind`. API 0.11.0, wire w4.0 (error types added to existing items). Firmware refuses `max_voltage` above 21 V (`VoltageAbove`), not yet tested on a board. Done: `plug.vbus_mode`,
   `header.vbus_sw_mode`, the cycles, `plug.pd.source`, `meter.window`, `meter.deadband` and their boot settings.
-  Open: the pin claims (`Denied`, `refused`, `Violations`) and `Holder` names are text on the standard `gpio`,
+  The usbpd message-name tables and the power log names are out of the image (usbpd's `defmt` feature, interned
+  log names; flash 331.36 to 329.46 KiB, 11 Dec 2026). Not tested on a board.
+  Open, waiting on P2401#11dec-1350 (typed `CommonError` details in ww_stdlib): the pin claims (`Denied`, `refused`, `Violations`) and `Holder` names are text on the standard `gpio`,
   `uart`, `i2c` and `sbu` items, whose `CommonError` is `ww_stdlib`'s; they leave the image once those traits take an
-  error type. The usbpd message-name tables (GoodCRC, ...; about 0.8 KB) are in the image too, source not traced. Release text 337988 to 338884 B: the new codecs outweigh the 0.8 KB of removed text. Not tested on
+  error type. Release text 337988 to 338884 B: the new codecs outweigh the 0.8 KB of removed text. Not tested on
   hardware.
 
 ## Host library (`CORE`)
@@ -1034,13 +1088,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   host stack (link setup, version check, timeouts, observe). Models the Portwright levels with the firmware's rules
   (VBUS guard, SBU ownership, refused debug pins); IO arrays and streams answer `Unimplemented`.
   `portwright-core/tests/mock.rs` covers every level, device errors, `Unimplemented`, observe and a stuck device.
+  A plain `MockDevice::start` is a B153B Main (`MockState::default`, rev B, VIO 3.3 V at boot);
+  `MockState::at(Revision::A)` keeps the rev A pin table and the fixed VIO.
 - 🧪 **CORE-4 Python bindings** (`portwright-py/`, PyO3 + maturin, package `portwright`, abi3 wheel for CPython ≥ 3.10):
   blocking API with SI floats, enums as strings, one exception class per error category (`portwright.Error`,
   `NoDevice`, `DeviceError` with `.kind`/`.item`, `Unimplemented`, `Timeout`, `Incompatible`, `LinkError`).
   `portwright.list()`, `portwright.open(selector)` (index, serial, path, label), `Dongle` with `info()`,
   `firmware_version`, `label`, and the levels `power` (on/off/cycle, trip), `meter` (read, `watch()` iterator:
-  periodic, on change, samples; totals, temperature, window, deadband), `usb`, `header` (relay, VBUS_SW),
-  `uart.plug`/`uart.header` (`configure`), `settings`, `leds.identify`. `portwright.mock.MockDevice` (CORE-3's mock)
+  periodic, on change, samples; totals, temperature, window, deadband), `usb`, `header` (relay, VBUS_SW), `vio`
+  (`level`, `range`, FW-81), `uart.plug`/`uart.header` (`configure`), `settings`, `leds.identify`. `portwright.mock.MockDevice` (CORE-3's mock)
   ships in the wheel for script tests; type stub `_portwright.pyi`. `just py-test` (pytest against the mock, also in
   `just test-all`), `just py-build`; docs `docs/basic/python.md`. Not run against a dongle yet; on B153A check:
   `portwright.list()` and `open("label")`, `power.on(trip=...)`/`off`/`cycle` with a DUT, `meter.watch()` at 0.5 s,
@@ -1099,7 +1155,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   current of the update, with `portwright_board::power::Limits`. A device over an `Auto` limit trips plug VBUS
   (`Tripped(OverCurrent)` and the others), loses power and stays off until the next mode write; observers of
   `plug.vbus` get the change. `pw power on --trip 1A` on the phone scene shows a real trip for the book. Unit tests
-  in `scene.rs`; mock only, no board needed.
+  in `scene.rs`; mock only, no board needed. Rev B: the comparators cut within a scene step (FW-76), and U601 latches
+  off (`Fault`) above about 6.2 A from the device under test toward the computer, its only hardware limit
+  (`u601_latches_above_6_2_a_toward_the_computer`); the dongle's rating stays 3 A (FW-90).
 - 🐛 **CORE-21 Calls to the in-process mock time out under load**: a call on a `MockDevice` dongle has the client's
   real-time request timeout, though the mock runs in the same process. When the test machine is starved (two full
   test suites at once), `book_output_rust_trip_finder` failed with `find_trip: timed out: PowerMeter::reset_totals:
@@ -1405,6 +1463,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   is read on until it passes the end too; a reading past the end takes the lines already queued, then ends
   (`portwright-core/src/trace/record.rs`). Unit test `either_stream_first_gives_the_same_trace`; 60 of 60 book
   runs pass under load, where 10 of 48 failed before. Mock only, not tested on a board.
+- 🧪 **CLI-77 `pw vio status | set`**: VIO, the level of the plug SBU lines and H1..H3 (FW-81, API-74): `status`
+  prints the level and the range the board takes, `set 1.8` / `1800mV` sets it (`portwright-cli/src/commands/vio.rs`,
+  `--format json` with `level_v`, `min_v`, `max_v`). Outside the range, or any level but 3.3 V on rev A, exits 4.
+  Snapshot tests on the mock, rev A and rev B; not run against a board.
 - 💡 **CLI-39 `pw call PATH ARGS`**: dynamic call of any firmware item (CORE-11), json in and out. Lab
   `own-api-method`.
 - 💡 **CLI-40 `pw probe pins` and `pw uart detect`**: measure each plug pin floating / with a weak pull-up / with a
@@ -1539,7 +1601,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   SBU level over `sbu.pullups` (API-14), for an I2C target without its own; reads them back after a switch (exit 1 when
   they did not change); an SWD session refuses them (exit 4); `sbu release` switches them off. Mock-tested
   (`pullups_refused_during_swd`, bench `sbu_pullups_switch_and_release`), shown on the I2C page. ^revB On B153A
-  check: `pw sbu pullups on` with nothing on the plug, both SBU lines at V_SBU on a meter; off, both float.
+  check: `pw sbu pullups on` with nothing on the plug, both SBU lines at V_SBU on a meter; off, both float. Rev B:
+  2.2 kΩ to VIO, switched by the I/O expander; the mock's plug I2C lines idle high only with them or the target's own
+  (`plug_i2c_lines_need_pull_ups`).
 - ✅ **CLI-67 Hint for an item a lean build leaves out**: an `adc` or `debug` item answering `Unimplemented`
   (FW-78) names the cargo feature to build with and no longer ends with "update the firmware once a release has it",
   which no release would change (`portwright-cli/src/exit.rs`, test `lean_build_items_name_their_feature`).

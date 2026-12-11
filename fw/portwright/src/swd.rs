@@ -12,7 +12,7 @@
 //! side, through the shifter with `SBU_OE` high and PA0/PA1 Hi-Z. ⚠️ Not for a board with R211/R212 fitted: OE
 //! must never be high there while the MCU drives SBU (hw_b153a.md §8).
 //!
-//! V_SBU is set to 3.3 V (`VSBU_SEL` PD3 high) since PA0/PA1 drive 3.3 V on the shifter's A side.
+//! V_SBU is set to 3.3 V (rev A: `VSBU_SEL` PD3 high, src/board.rs) since PA0/PA1 drive 3.3 V on the shifter's A side.
 //! `SBU_OE` (PB2, the level shifter's output enable) is low except while the SPI mode is engaged, and goes low first
 //! in every release (hw_b153a.md §8: its 10K pull-ups on both sides are on only while OE is high). `SBU_PU_EN`
 //! (PC15, the switched 3K3 pull-ups) is always driven low; the bit-bang driver supplies its own weak pull during
@@ -35,8 +35,8 @@
 //!
 //! **Plug CC drive, stopgap (FW-17)**: a downstream board such as B129A gates its SBU->SWD
 //! mux on CC voltage (comparators on both CC lines, switching a 74LVC1G08 `SWD_SEL`), so without a driven CC it
-//! never routes the plug SBU lines to its own MCU. [`SwdHost::drive_cc`] / [`SwdHost::release`] drive PD0/PD2
-//! (UCPD2_CC1/CC2, reaching the plug CC directly since B153A has no DPO2036, hw_b153a.md §0) push-pull high
+//! never routes the plug SBU lines to its own MCU. [`SwdHost::drive_cc`] / [`SwdHost::release`] drive, on rev A,
+//! PD0/PD2 (UCPD2_CC1/CC2, reaching the plug CC directly since B153A has no DPO2036, hw_b153a.md §0) push-pull high
 //! only while a CMSIS-DAP session is connected, Hi-Z together with SWCLK/SWDIO everywhere else: driven CC
 //! back-feeds an unpowered DUT through the comparator inputs otherwise. Hardcoded to the CMSIS-DAP v2 command
 //! bytes in `src/cmsis_dap.rs` rather than a real connect/disconnect callback through `dap_rs`; tracked separately
@@ -66,8 +66,8 @@ use embassy_time::{Delay, Duration, Timer};
 use portwright_api::{Orientation, SwdMode};
 use portwright_dap::swclk::{Halves, KernelCost, spi_prescaler};
 
-use crate::SwdResources;
 use crate::pins;
+use crate::{SwdResources, board};
 use portwright_board::pins::Holder;
 
 const SYSCLK_HZ: u32 = 64_000_000;
@@ -1122,17 +1122,14 @@ pub type DapHandler = Dap<'static, SwdPins, NoLeds, Delay, SwdPins, SwdPins, NoS
 pub struct SwdHost {
     pub dap: DapHandler,
     pu_en: Output<'static>,
-    /// PD0 (UCPD2_CC1, plug), stopgap CC drive: see the module doc.
-    cc1: Flex<'static>,
-    /// PD2 (UCPD2_CC2, plug), stopgap CC drive: see the module doc.
-    cc2: Flex<'static>,
+    /// The plug CC drive, per board revision (src/board.rs).
+    cc: board::SwdCc,
 }
 
 impl SwdHost {
-    pub fn new(r: SwdResources) -> Self {
-        // V_SBU to 3.3 V before PA0/PA1 ever drive: the shifter's A side sits on the same nets
-        let vsbu_sel = Output::new(r.pd3, Level::High, Speed::Low);
-        core::mem::forget(vsbu_sel);
+    pub fn new(r: SwdResources, b: board::SwdBoardResources) -> Self {
+        // rev A: V_SBU to 3.3 V first, before PA0 / PA1 ever drive
+        let cc = board::SwdCc::new(b);
         let a = Flex::new(r.pa1);
         let b = Flex::new(r.pa0);
         // Off until SPI mode engages the shifter side (FW-21), and off again with every release.
@@ -1149,31 +1146,19 @@ impl SwdHost {
         // Never enabled: the bit-bang driver supplies its own weak pull during SWD turnaround (see `dio_release`),
         // the level shifter its 10K ones in SPI mode.
         let pu_en = Output::new(r.pc15, Level::Low, Speed::Low);
-        let mut cc1 = Flex::new(r.pd0);
-        let mut cc2 = Flex::new(r.pd2);
-        cc1.set_as_input(Pull::None);
-        cc2.set_as_input(Pull::None);
         SwdHost {
             dap: Dap::new(pins, NoLeds, Delay, None, "portwright-swd 0.1"),
             pu_en,
-            cc1,
-            cc2,
+            cc,
         }
     }
 
-    /// Drive both plug CC lines push-pull high: stopgap, see the module doc. Called from `src/cmsis_dap.rs` on a
-    /// successful `DAP_Connect`.
-    /// Rev A only (feature `rev_a`): it reaches the plug CC only because B153A has no DPO2036.
-    // TODO(FW-17): rev B moves the debug-accessory Rp (Q201-Q203, R204/R205) to the plug CC (change_b153b.md), its
-    // level not decided yet; without `rev_a` the CC lines stay Hi-Z until then.
+    /// Drive the plug CC for the session: stopgap, see the module doc. Called from `src/cmsis_dap.rs` on a
+    /// successful `DAP_Connect`. Rev A only: it reaches the plug CC only because B153A has no DPO2036.
+    // TODO(FW-89): rev B's CC drive (A5 through UCPD2's Rp on PD2, B5 through Q202 / PLUG_CC2_RD_EN); the plug CC
+    // stays as it is until then.
     pub fn drive_cc(&mut self) {
-        if cfg!(not(feature = "rev_a")) {
-            return;
-        }
-        self.cc1.set_as_output(Speed::Low);
-        self.cc1.set_high();
-        self.cc2.set_as_output(Speed::Low);
-        self.cc2.set_high();
+        self.cc.drive();
     }
 
     /// A `DAP_Connect` went through: the session holds the SBU pins in the claim table (`src/pins.rs`, API-18), and
@@ -1188,7 +1173,7 @@ impl SwdHost {
         match pins::claim(Holder::SwdCc) {
             Ok(()) => {
                 self.drive_cc();
-                if orientation() == Orientation::Auto && cfg!(feature = "rev_a") {
+                if orientation() == Orientation::Auto && board::SwdCc::DRIVES {
                     self.detect_orientation().await;
                 }
             }
@@ -1285,8 +1270,7 @@ impl SwdHost {
         self.pu_en.set_low();
         // the plug CC lines only when this session drove them: else a UCPD2 role holds them
         if pins::holds(Holder::SwdCc) {
-            self.cc1.set_as_input(Pull::None);
-            self.cc2.set_as_input(Pull::None);
+            self.cc.release();
         }
         pins::release(Holder::SwdCc);
         pins::release(Holder::Swd);

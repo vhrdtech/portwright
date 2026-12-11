@@ -5,9 +5,11 @@ icon: lucide/lightbulb
 
 # LED and button
 
-The dongle has two LEDs, a push button, and a slide switch. This page lists what each LED shows, how to change it, and what the button does today.
+The [[dongle]] has two LEDs, a push button, and a slide switch. This page lists what each LED shows, how to change it,
+and what the button does today.
 
-The behaviour below was checked on revision A boards (B153A). Revision B moves the LEDs to other pins of the microcontroller (red on PD0, green on PD1), and this firmware has not been run on revision B yet.
+On a rev B board the LEDs sit on other pins of the microcontroller than on the first boards. The rev B firmware drives
+them there, but it has not run on a rev B board yet. The patterns below are the same on both revisions.
 
 ## What the LEDs show
 
@@ -18,29 +20,58 @@ The behaviour below was checked on revision A boards (B153A). Revision B moves t
 | Red (power) | Fast blink, 250 ms on and 250 ms off | The VBUS switch latched off on a fault, or the firmware cut VBUS because a voltage, current, or power limit was exceeded. |
 | Green (status) | Slow breathing, one cycle every 3 s | The firmware runs. |
 
-The red LED follows plug VBUS only. The header's switched VBUS_SW has no LED. The blink continues until VBUS changes state again, for example with [`pw power on`](cli/power.md). How the guard decides to cut VBUS is explained in [Limits and safety](../intro/limits.md).
+The red LED follows [[plug]] VBUS only. The header's switched VBUS_SW has no LED. The blink continues until VBUS changes
+state again, for example with [`pw power on`](cli/power.md). The page [Limits and safety](../intro/limits.md) explains
+how the guard decides to cut VBUS.
 
-If the solder jumper JP201 is closed, the red LED pin also switches the cable-emulation resistor on, and the LED shows that resistor instead. The jumper is open as shipped.
+!!! note "The jumper JP201"
+    If the solder jumper JP201 is closed, the red LED pin also switches the cable-emulation resistor on, and the LED
+    shows that resistor instead. The jumper is open as shipped.
 
 ## Finding one dongle among several
 
-[`pw led identify`](cli/led.md) blinks both LEDs at full brightness, 150 ms on and 150 ms off, for 5 seconds by default (at most 600), then returns to the normal patterns. Use it to tell which dongle on a bench has a given serial number.
+The command [`pw led identify`](cli/led.md) blinks both LEDs at full brightness, 150 ms on and 150 ms off. After 5 s by
+default (at most 600 s), the LEDs return to their normal patterns. Use it to tell which [[dongle]] on a bench has a
+given serial number.
 
 ## Changing the LEDs
 
-Two settings change how the LEDs look without changing what they mean. Both are kept in RAM, so they return to their defaults when the dongle resets.
+Two settings change how the LEDs look without changing what they mean. The [[dongle]] keeps both in RAM, so they return
+to their defaults when it resets.
 
 | Setting | Values | Default |
 |---|---|---|
 | `pw led mode` | `all-off`: every LED off, including faults. `essential`: only the red LED. `normal`: both LEDs. | `normal` |
 | `pw led brightness` | `lowest`, `low`, `normal`, `high`, `highest`. | `normal` |
 
-The brightness levels set the peak of the LED's duty cycle, as a share of full brightness: 8 of 255 for `lowest`, 48 for `low`, 128 for `normal`, 200 for `high`, and 255 for `highest`.
+The brightness levels set the peak of the LED's duty cycle, out of 255 for full brightness:
+
+| Level | Peak |
+|---|---|
+| `lowest` | 8 |
+| `low` | 48 |
+| `normal` | 128 |
+| `high` | 200 |
+| `highest` | 255 |
 
 ## The button and the slide switch
 
-The push button and the slide switch share one analog input of the microcontroller. The firmware reads its voltage every 10 ms and matches it to one of four levels: neither, switch on, button pressed, or both. A new state counts only after it has stayed the same for 40 ms, which hides contact bounce. A voltage that matches no level for 500 ms is reported as invalid.
+The push button and the slide switch share one analog input of the microcontroller. The firmware reads its voltage
+every 10 ms and matches it to one of four states:
 
-A press is reported when the button is released, with the time it was held. Today the firmware logs each press and counts it, and nothing else happens: the setting `button_action`, with the values `off`, `toggle_vbus`, `cycle_vbus`, and `toggle_data`, is stored in the dongle's flash, but the firmware does not act on it yet. The feature is tracked in [FEATURES.md](https://github.com/vhrdtech/portwright/blob/main/FEATURES.md) as API-13.
+- Neither the switch nor the button
+- The switch on
+- The button pressed
+- Both
 
-The hardware notes for revision B describe holding the button while the dongle powers up as a way to start the microcontroller's built-in USB bootloader. This has not been tested yet, so the normal way to update the firmware stays [`pw fw update`](cli/fw.md).
+A new state counts only after it has stayed the same for 40 ms, which hides contact bounce. The firmware reports a
+voltage that matches no state for 500 ms as invalid.
+
+The firmware reports a press when the button is released, with the time it was held. Today it logs each press, counts
+it, and does nothing else. The [[dongle]]'s flash stores the setting `button_action`, with the values `off`,
+`toggle_vbus`, `cycle_vbus`, and `toggle_data`, but the firmware does not act on it yet. The item API-13 in
+[FEATURES.md](https://github.com/vhrdtech/portwright/blob/main/FEATURES.md) tracks it.
+
+The button also pulls the `BOOT0` pin of the microcontroller. Held while the dongle powers up, it starts the bootloader
+in the microcontroller's ROM instead of the firmware. Nobody has tried this on a board yet, so update the firmware
+with [`pw fw update`](cli/fw.md).

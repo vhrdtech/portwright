@@ -14,6 +14,9 @@
 //!
 //! In a scene the plug's guard runs as the firmware's does: an `Auto` mode whose limit the device under test goes
 //! over trips plug VBUS (`Tripped`) within one ADC update, and the device loses power until the next mode write.
+//! On rev B the comparators cut sooner (FW-76): COMP3 on the current sense and COMP2 on the receptacle VBUS open the
+//! switch within the scene step in which the current or the voltage goes over the mode's limit. U601 itself limits
+//! only current from the device under test toward the computer: above about 6.2 A it latches off (`Fault`).
 //!
 //! A scene presents the mock as a rev B board with a release firmware. Everything is deterministic: the scene clock
 //! is virtual and the noise comes from a fixed seed. The clock moves only when a host waits for a reading, a log line
@@ -22,11 +25,11 @@
 use std::fmt;
 use std::str::FromStr;
 
-use portwright_api::{MeterReading, MeterTotals, VbusMode, VbusState};
+use portwright_api::{GuardTrip, MeterReading, MeterTotals, VbusMode, VbusState};
 use portwright_board::power::{Limits, Sample};
 use ww_si::{Ampere, Coulomb, Joule, Prefix, Second, Volt};
 
-use super::MockState;
+use super::{MockState, Revision};
 
 mod sensor_node;
 
@@ -36,6 +39,11 @@ pub const FIRMWARE_VERSION: [u32; 3] = [0, 24, 0];
 
 /// Integration step of the scene clock.
 pub(crate) const STEP_US: u64 = 1_000;
+
+/// U601's current limit, device under test -> computer only (R605, R608, B153B): above it the switch latches off. It
+/// is the switch's hardware limit, not the dongle's rating (3 A, [super::MAX_CURRENT_MA] with a margin); current
+/// toward the device under test has no hardware limit.
+pub(crate) const U601_LIMIT_TO_COMPUTER_A: f64 = 6.2;
 
 /// One ADC update of the firmware (`fw/portwright/src/adc.rs`, about 15 ms): the guard of a scene checks the plug's
 /// limits once per update, against the worst voltage and current of the update, as the firmware's does.
@@ -191,6 +199,9 @@ pub struct SceneState {
     pub(crate) source_v: f64,
     /// The PD source on the plug and what it logged.
     pub(crate) pd: super::pd_sink::PdPlug,
+    /// Current the device under test pushes toward the computer while powered, A (a power bank on the plug): 0
+    /// unless a test sets it. The meter reads it as a negative current.
+    pub(crate) back_feed_a: f64,
 }
 
 impl SceneState {
@@ -215,6 +226,7 @@ impl SceneState {
             },
             source_v: SOURCE_V,
             pd: super::pd_sink::PdPlug::default(),
+            back_feed_a: 0.0,
         }
     }
 
@@ -231,6 +243,7 @@ impl SceneState {
                 let noise = noise(self.now_us / STEP_US, 0) * noise_amplitude_a(self.scene);
                 let drawn = (dut_current_a(self.scene, t) + noise).max(0.0);
                 MockState::pd_current_max_a(self).map_or(drawn, |max| drawn.min(max))
+                    - self.back_feed_a
             }
             None => 0.0,
         }
@@ -595,17 +608,37 @@ impl MockState {
     }
 
     /// The plug's guard, as `portwright_board::power::Switch::on_sample` runs it: the worst values of each update
-    /// against the mode's limits, a trip latched in the state until the next mode write.
+    /// against the mode's limits, a trip latched in the state until the next mode write. Before it, U601's own limit
+    /// toward the computer and, on rev B, the comparators (FW-76), both on the value of this step.
     fn guard(&mut self, scene: &mut SceneState, current_a: f64) {
-        let vbus_mv = milli(scene.vbus_in_v(current_a));
+        let now = Sample {
+            vbus_mv: milli(scene.vbus_in_v(current_a)),
+            current_ma: milli(current_a),
+        };
         let worst = &mut scene.update_worst;
-        worst.vbus_mv = worst.vbus_mv.max(vbus_mv);
-        worst.current_ma = worst.current_ma.max(milli(current_a));
+        worst.vbus_mv = worst.vbus_mv.max(now.vbus_mv);
+        if now.current_ma.saturating_abs() > worst.current_ma.saturating_abs() {
+            worst.current_ma = now.current_ma;
+        }
+        if self.plug_vbus == VbusState::On && -current_a > U601_LIMIT_TO_COMPUTER_A {
+            self.plug_vbus = VbusState::Fault;
+        }
+        let limits = match Limits::from_mode(&self.plug_vbus_mode) {
+            Ok(Some(limits)) if self.plug_vbus == VbusState::On => Some(limits),
+            _ => None,
+        };
+        if let Some(limits) = &limits
+            && self.revision == Revision::B
+            && let Some(trip @ (GuardTrip::OverCurrent | GuardTrip::OverVoltage)) =
+                limits.check(now)
+        {
+            self.plug_vbus = VbusState::Tripped(trip);
+        }
         if !scene.now_us.is_multiple_of(GUARD_UPDATE_US) {
             return;
         }
         let sample = std::mem::replace(
-            worst,
+            &mut scene.update_worst,
             Sample {
                 vbus_mv: 0,
                 current_ma: 0,
@@ -614,7 +647,7 @@ impl MockState {
         if self.plug_vbus != VbusState::On {
             return;
         }
-        if let Ok(Some(limits)) = Limits::from_mode(&self.plug_vbus_mode)
+        if let Some(limits) = limits
             && let Some(trip) = limits.check(sample)
         {
             self.plug_vbus = VbusState::Tripped(trip);
@@ -664,8 +697,6 @@ pub(crate) fn micro(value: f64) -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use portwright_api::GuardTrip;
-
     use super::*;
 
     #[test]
@@ -780,6 +811,46 @@ mod tests {
         assert_eq!(state.plug_vbus, VbusState::Tripped(GuardTrip::OverVoltage));
         assert!(state.apply(&crate::vbus::force_on(5.5)).is_err());
         assert_eq!(state.apply(&crate::vbus::force_on(12.0)), Ok(VbusState::On));
+    }
+
+    /// Rev B's COMP3 cuts in the step the phone goes over the limit; rev A waits for the end of the ADC update.
+    #[test]
+    fn rev_b_comparator_cuts_within_a_step() {
+        let first_over = |rev: Revision| {
+            let mut state = Scene::Phone.state();
+            state.revision = rev;
+            state.plug_vbus_mode = crate::vbus::auto(5.5, 0.5);
+            let mut steps = 0;
+            while state.plug_vbus == VbusState::On {
+                state.scene_advance(STEP_US);
+                steps += 1;
+            }
+            assert_eq!(state.plug_vbus, VbusState::Tripped(GuardTrip::OverCurrent));
+            steps
+        };
+        let (a, b) = (first_over(Revision::A), first_over(Revision::B));
+        assert_eq!(
+            a % (GUARD_UPDATE_US / STEP_US),
+            0,
+            "rev A trips at an update: {a}"
+        );
+        assert!(b < a, "rev B trips at the step: {b} against {a}");
+    }
+
+    /// U601 limits only the current toward the computer: 6.2 A latches it off whatever the mode, 6 A does not.
+    #[test]
+    fn u601_latches_above_6_2_a_toward_the_computer() {
+        let mut state = Scene::Phone.state();
+        // 6 A back through the computer's port resistance lifts VBUS above 5.5 V
+        state.plug_vbus_mode = crate::vbus::force_on(12.0);
+        let scene = state.scene.as_mut().unwrap();
+        scene.back_feed_a = 6.0 + dut_current_a(Scene::Phone, 30.0);
+        state.scene_advance(10 * STEP_US);
+        assert_eq!(state.plug_vbus, VbusState::On, "under the limit");
+        assert!(state.reading.current.to_f64() < -5.5);
+        state.scene.as_mut().unwrap().back_feed_a += 0.5;
+        state.scene_advance(STEP_US);
+        assert_eq!(state.plug_vbus, VbusState::Fault);
     }
 
     #[test]

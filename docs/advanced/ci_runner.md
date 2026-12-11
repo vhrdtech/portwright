@@ -5,7 +5,7 @@ icon: lucide/server-cog
 
 # A continuous integration runner
 
-Continuous integration (CI) means that a server builds and tests every change to a project as soon as it is pushed.
+In continuous integration, a server builds and tests every change to a project as soon as someone pushes it.
 Most CI tests run on the server alone. A test of real hardware needs a board, and Portwright lets a computer power,
 meter, and reset that board without a person at the bench. This page sets up such a bench for GitHub Actions and
 turns the [shell script](../basic/shell_script.md) of the Basic part into a CI job.
@@ -84,9 +84,9 @@ through the Portwright action:
 --8<-- "portwright_bench/scripts/hil.yml"
 ```
 
-The action does three things for the step: it installs `pw` when the runner has none, it runs your command while it
-holds the dongle (see [Keeping jobs off each other's dongle](#keeping-jobs-off-each-others-dongle)), and it uploads
-the recording. Each input has one job:
+The action does three things for the step. It installs `pw` when the runner has none, and it runs your command while it
+holds the [[dongle]], as [Keeping jobs off each other's dongle](#keeping-jobs-off-each-others-dongle) explains. Then it
+uploads the recording. Each input has one job:
 
 | Input | What it does |
 |---|---|
@@ -96,8 +96,8 @@ the recording. Each input has one job:
 | `artifacts` | The files that stay with the job, also when the check fails, when it matters most |
 | `install` | `if-missing` (the default) builds `pw` from the action's own version when the runner has none; `never` leaves it to you |
 
-`runs-on: [self-hosted, portwright]` runs the job only on a runner with the label `portwright`. A newer job waits for
-the running one on the dongle's lock, so the workflow needs no `concurrency` setting.
+The line `runs-on: [self-hosted, portwright]` runs the job only on a runner with the label `portwright`. A newer job
+waits for the running one on the dongle's lock, so the workflow needs no `concurrency` setting.
 
 When a check fails, GitHub marks the job failed. The files `current.jsonl` and `totals.json` stay with the job as an
 artifact, which you can download and plot.
@@ -105,7 +105,7 @@ artifact, which you can download and plot.
 ## Flashing the board first
 
 A test of new firmware has to put that firmware on the board before it checks the board. Add a step before the check
-that builds the firmware and flashes it. The page [Debugging a target](swd.md) shows how to flash a microcontroller
+that builds the firmware and flashes it. The page [SWD over USB-C](swd.md) shows how to flash a microcontroller
 through Portwright's [[plug]], so the bench needs no second cable for it.
 
 Start the check from off, as `hil.sh` does, after flashing. The board then starts the new firmware the same way it
@@ -113,33 +113,54 @@ starts in the field.
 
 ## Checking that the board boots
 
-Before the current checks, a job can make sure that the new firmware starts at all. The command `pw uart expect 'app: idle' --fail-on panic --power-cycle --timeout 10s --log boot.log` restarts the board, waits for its console to report that it is idle, and fails the job (exit code 1 or 5) when the board panics or stays silent. Upload `boot.log` as an artifact to see why a job failed. The [serial console](../basic/serial_console.md#waiting-for-a-line-from-the-device) page describes the options.
+Before the current checks, a job can make sure that the new firmware starts at all. This command restarts the board,
+waits for its console to report that it is idle, and fails the job when the board panics or stays silent:
+
+```console
+$ pw uart expect 'app: idle' --fail-on panic --power-cycle --timeout 10s --log boot.log
+```
+
+It exits with code 1 after a panic and with code 5 when the line does not come in time. Upload `boot.log` as an
+artifact to see why a job failed. The [serial console](../basic/serial_console.md#waiting-for-a-line-from-the-device)
+page describes the options.
 
 ## Keeping jobs off each other's dongle
 
-Two jobs that drive one dongle at the same time spoil each other's measurements: one cuts VBUS while the other reads the meter. The action takes the lock for you. The runner PC prevents this with a lock per dongle, kept as a file named after the dongle's serial number in the system's temporary folder. Every user of the PC shares the folder, so a job of one user finds the lock of another. Set `PORTWRIGHT_LOCK_DIR` to keep the lock files elsewhere.
+Two jobs that drive one [[dongle]] at the same time spoil each other's measurements: one cuts VBUS while the other reads
+the meter. The runner prevents this with a lock per dongle, and the action takes the lock for you.
 
-The lock is advisory: `pw` and the Python package ask for it, other programs are not stopped. It covers one PC; a dongle shared over a network is not locked.
+The lock is a file named after the dongle's serial number, in the system's directory for temporary files. Every user
+of the runner shares that directory, so a job of one user finds the lock of another. Set `PORTWRIGHT_LOCK_DIR` to keep
+the lock files elsewhere.
+
+The lock is advisory: `pw` and the Python package ask for it, but other programs are not stopped. It covers one
+computer, so a dongle shared over a network is not locked.
 
 ### Holding the dongle for a job
 
-Outside the action, `pw device lock` runs a command while the dongle is yours. The `pw` calls and Python scripts the command starts know they run under the lock and carry on.
+Outside the action, the command `pw device lock` runs a command while the [[dongle]] is yours. The `pw` calls and Python
+scripts that the command starts know that they run under the lock, and they carry on:
 
 ```console
 $ pw --device bench-1 device lock -- ./run_power_cut_tests.sh
 ```
 
-Any other `pw` call on that dongle meanwhile fails at once with exit code 6, `locked`, and names the holder: its command, process, user and how long it has held the dongle. `--lock-wait` waits for the holder to finish instead. It takes a duration and also reads `PORTWRIGHT_LOCK_WAIT`.
+Any other `pw` call on that dongle meanwhile fails at once with [[exit code]] 6, `locked`. Its message names the
+holder: its command, process, user, and how long it has held the dongle. The option `--lock-wait` waits for the holder
+to finish instead. It takes a duration, and it also reads the environment variable `PORTWRIGHT_LOCK_WAIT`:
 
 ```console
 $ pw --lock-wait 30m --device bench-1 device lock -- ./run_power_cut_tests.sh
 ```
 
-When the job ends, however it ends, the system releases the lock. A call that only reads, such as `pw power status`, shares the dongle with other calls and waits for a job only.
+When the job ends, however it ends, the system releases the lock. A call that only reads, such as `pw power status`,
+shares the dongle with other calls and waits only for a job.
 
-### Holding it from Python
+### Holding the dongle from Python
 
-`portwright.lock()` does the same for a script. Inside the `with` block `portwright.open()` opens the dongle at once; another process fails with `portwright.Locked`, or waits when it passes `lock_wait` (seconds) to `open`.
+The function `portwright.lock()` does the same for a script. Inside its `with` block, `portwright.open()` opens the
+[[dongle]] at once. Another process fails with `portwright.Locked`, or it waits when it passes `lock_wait` in seconds to
+`open()`:
 
 ```python
 import portwright
@@ -149,7 +170,7 @@ with portwright.lock("bench-1", wait=1800):
     pw.power.off()
 ```
 
-## Try it
+## Try it: A hardware CI runner
 
-Lab 22, [A hardware CI runner](https://github.com/vhrdtech/portwright/tree/main/labs/ci-runner), builds this bench
-for a board of your own, with GitHub Actions and one USB-C cable.
+The lab [A hardware CI runner](https://github.com/vhrdtech/portwright/tree/main/labs/ci-runner) builds this bench for a
+board of your own, with GitHub Actions and one USB-C cable.

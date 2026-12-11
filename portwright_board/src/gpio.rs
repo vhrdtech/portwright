@@ -57,10 +57,10 @@ impl Bank {
         self.pins(rev).get(usize::try_from(index).ok()?)
     }
 
-    /// The bank's IO level in mV. The plug: V_SBU at 3.3 V for SBU1 / SBU2, the MCU's 3.3 V for A2 / B2. The
-    /// header: the MCU's 3.3 V; on rev B H1..H3 follow VIO, which the firmware leaves at its 3.3 V default.
-    pub const fn io_level_mv(self) -> u16 {
-        3300
+    /// The bank's IO level in mV, the `io_level` of `gpio[]`: VIO (`vio_mv`), the level of SBU1 / SBU2 and H1..H3.
+    /// The bank's other pins (H0; A2 / B2 on rev A) stay at the MCU's 3.3 V, see [`BankPin::on_vio`].
+    pub const fn io_level_mv(self, vio_mv: u16) -> u16 {
+        vio_mv
     }
 }
 
@@ -72,6 +72,8 @@ pub struct BankPin {
     pub mcu: McuPin,
     /// The function that holds the pin while it is out of analog mode.
     pub holder: Holder,
+    /// The pin is at VIO (SBU1 / SBU2, H1..H3), else at the MCU's 3.3 V (H0, A2 / B2).
+    pub on_vio: bool,
 }
 
 const fn bank_pin(name: &'static str, port: GpioPort, pin: u8, holder: Holder) -> BankPin {
@@ -79,6 +81,15 @@ const fn bank_pin(name: &'static str, port: GpioPort, pin: u8, holder: Holder) -
         name,
         mcu: McuPin { port, pin },
         holder,
+        on_vio: true,
+    }
+}
+
+/// A pin at the MCU's 3.3 V, whatever VIO is.
+const fn mcu_pin(name: &'static str, port: GpioPort, pin: u8, holder: Holder) -> BankPin {
+    BankPin {
+        on_vio: false,
+        ..bank_pin(name, port, pin, holder)
     }
 }
 
@@ -87,20 +98,20 @@ const SBU2: BankPin = bank_pin("SBU2", GpioPort::A, 0, Holder::PlugSbu);
 const PLUG_A: [BankPin; 4] = [
     SBU1,
     SBU2,
-    bank_pin("A2", GpioPort::B, 13, Holder::PlugIo),
-    bank_pin("B2", GpioPort::B, 5, Holder::PlugIo),
+    mcu_pin("A2", GpioPort::B, 13, Holder::PlugIo),
+    mcu_pin("B2", GpioPort::B, 5, Holder::PlugIo),
 ];
 const PLUG_B: [BankPin; 2] = [SBU1, SBU2];
 const H1: BankPin = bank_pin("H1", GpioPort::B, 3, Holder::HeaderGpioH1H2);
 const H2: BankPin = bank_pin("H2", GpioPort::B, 4, Holder::HeaderGpioH1H2);
 const HEADER_A: [BankPin; 4] = [
-    bank_pin("H0", GpioPort::A, 2, Holder::HeaderGpioH0),
+    mcu_pin("H0", GpioPort::A, 2, Holder::HeaderGpioH0),
     H1,
     H2,
     bank_pin("H3", GpioPort::B, 12, Holder::HeaderGpioH3),
 ];
 const HEADER_B: [BankPin; 4] = [
-    bank_pin("H0", GpioPort::B, 1, Holder::HeaderGpioH0),
+    mcu_pin("H0", GpioPort::B, 1, Holder::HeaderGpioH0),
     H1,
     H2,
     bank_pin("H3", GpioPort::B, 5, Holder::HeaderGpioH3),
@@ -247,7 +258,7 @@ mod tests {
                         "{} not in its holder on {rev:?}",
                         p.name
                     );
-                    assert_eq!(crate::pins::refused(p.mcu), None, "{}", p.name);
+                    assert_eq!(crate::pins::refused(p.mcu, rev), None, "{}", p.name);
                 }
             }
             assert_eq!(Bank::Header.pin(rev, 4), None);

@@ -43,7 +43,7 @@ use portwright_board::power::{
 use wire_weaver::ReplyTo;
 use ww_si::Second;
 
-use crate::{PwrResources, adc, led, swd};
+use crate::{PwrResources, adc, board, led, swd};
 
 /// TIM2's count rate: one count per microsecond.
 const TIMER_HZ: u32 = 1_000_000;
@@ -64,8 +64,9 @@ struct Power {
     plug_en: Output<'static>,
     /// ~PWR_FLT, U601 FLTB: open drain, no external pull-up, so the MCU's.
     plug_flt: Input<'static>,
-    /// 5V_EN, Q101/Q102 (R109 pull-down).
-    header_en: Output<'static>,
+    /// The header VBUS_SW enable: rev A 5V_EN, Q101/Q102 (R109 pull-down); `None` where the firmware has no pin
+    /// for it (src/board.rs).
+    header_en: Option<Output<'static>>,
     /// DATA_CUT, U701 S (R702 pull-down): high = DUT data disconnected.
     data_cut: Output<'static>,
     /// RELAY_EN, U101 LED through R106: high = RL1-RL2 closed.
@@ -128,7 +129,9 @@ impl Power {
     /// Drives the enable pins from the switch states; called after every change.
     fn apply(&mut self) {
         self.apply_plug_en();
-        self.header_en.set_level(Level::from(self.header.enabled()));
+        if let Some(en) = &mut self.header_en {
+            en.set_level(Level::from(self.header.enabled()));
+        }
         self.data_cut
             .set_level(Level::from(self.data.path() == DataPath::Cut));
         let red = plug_led(self.plug.state());
@@ -304,11 +307,11 @@ pub enum CycleMethod {
 }
 
 impl CycleMethod {
-    fn name(self) -> &'static str {
+    fn name(self) -> defmt::Str {
         match self {
-            CycleMethod::VbusCycle => "VBUS cycle",
-            CycleMethod::UsbCycle => "USB cycle",
-            CycleMethod::VbusPulse => "VBUS pulse",
+            CycleMethod::VbusCycle => defmt::intern!("VBUS cycle"),
+            CycleMethod::UsbCycle => defmt::intern!("USB cycle"),
+            CycleMethod::VbusPulse => defmt::intern!("VBUS pulse"),
         }
     }
 }
@@ -326,7 +329,7 @@ pub struct CycleDone {
 
 /// Takes the pins and sets the boot state: all off, data connected, relay open. Starts TIM2 counting
 /// microseconds for the timed cycles.
-pub fn init(r: PwrResources) {
+pub fn init(r: PwrResources, b: board::PwrBoardResources) {
     let timer = HwTimer::new(r.tim2);
     let clock_hz = timer.get_clock_frequency().0;
     // an exact microsecond: TIM2's clock is a whole number of MHz (64 MHz, APB undivided)
@@ -349,7 +352,7 @@ pub fn init(r: PwrResources) {
         data: DataSwitch::new(),
         plug_en: Output::new(r.pa6, Level::Low, Speed::Low),
         plug_flt: Input::new(r.pc14, Pull::Up),
-        header_en: Output::new(r.pd1, Level::Low, Speed::Low),
+        header_en: board::header_vbus_en(b),
         data_cut: Output::new(r.pa9, Level::Low, Speed::Low),
         relay: Output::new(r.pa5, Level::Low, Speed::Low),
         red: led::Mode::Off,
@@ -394,6 +397,11 @@ pub fn set_mode(which: Which, mode: VbusMode) -> Result<(), ModeError> {
         Err(e) => warn!("{} VBUS mode refused: {}", which, error_name(e)),
     }
     res
+}
+
+/// Whether the firmware drives the header VBUS_SW switch on this board.
+pub fn header_switch_driven() -> bool {
+    with(|p| p.header_en.is_some())
 }
 
 pub fn mode(which: Which) -> VbusMode {
@@ -657,27 +665,28 @@ pub fn relay() -> bool {
     with(|p| p.relay.is_set_high())
 }
 
-// Names for the log: `Debug2Format` would pull in `core::fmt` and every `Debug` impl (~20 KiB here).
-fn state_name(st: VbusState) -> &'static str {
+// Names for the log, interned by defmt so the text stays out of the image; `Debug2Format` would pull in
+// `core::fmt` and every `Debug` impl (~20 KiB here).
+fn state_name(st: VbusState) -> defmt::Str {
     match st {
-        VbusState::Off => "Off",
-        VbusState::On => "On",
-        VbusState::Fault => "Fault",
-        VbusState::Tripped(GuardTrip::OverVoltage) => "Tripped(OverVoltage)",
-        VbusState::Tripped(GuardTrip::OverCurrent) => "Tripped(OverCurrent)",
-        VbusState::Tripped(GuardTrip::OverPower) => "Tripped(OverPower)",
+        VbusState::Off => defmt::intern!("Off"),
+        VbusState::On => defmt::intern!("On"),
+        VbusState::Fault => defmt::intern!("Fault"),
+        VbusState::Tripped(GuardTrip::OverVoltage) => defmt::intern!("Tripped(OverVoltage)"),
+        VbusState::Tripped(GuardTrip::OverCurrent) => defmt::intern!("Tripped(OverCurrent)"),
+        VbusState::Tripped(GuardTrip::OverPower) => defmt::intern!("Tripped(OverPower)"),
         #[allow(unreachable_patterns)] // future variants
-        _ => "?",
+        _ => defmt::intern!("?"),
     }
 }
 
-fn error_name(e: ModeError) -> &'static str {
+fn error_name(e: ModeError) -> defmt::Str {
     match e {
-        ModeError::Invalid => "invalid limits",
-        ModeError::VoltageAbove => "max_voltage above the highest limit",
-        ModeError::OverVoltage { .. } => "VBUS over max_voltage",
-        ModeError::NoMeasurement => "no measurement yet",
-        ModeError::CurrentNotMeasured => "Auto without a current measurement",
+        ModeError::Invalid => defmt::intern!("invalid limits"),
+        ModeError::VoltageAbove => defmt::intern!("max_voltage above the highest limit"),
+        ModeError::OverVoltage { .. } => defmt::intern!("VBUS over max_voltage"),
+        ModeError::NoMeasurement => defmt::intern!("no measurement yet"),
+        ModeError::CurrentNotMeasured => defmt::intern!("Auto without a current measurement"),
     }
 }
 

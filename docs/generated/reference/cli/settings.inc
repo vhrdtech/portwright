@@ -128,7 +128,8 @@ Arguments:
           - meter_deadband:    Boot value of `meter.deadband`: `VOLT,AMPERE`
             (e.g. `20mV,10mA`), or `--voltage`/`--current`
           - uart_plug:         Default config of `uart[0]`: `"BAUD
-            BITSPARITYSTOP"` (quoted), e.g. `"115200 8N1"`
+            BITSPARITYSTOP"` (quoted), e.g. `"115200 8N1"`, and/or
+            `--back-feed-guard on|off`
 
   [VALUE]
           New value; see the key's help for its shape. Quote it if it has a
@@ -182,6 +183,14 @@ Options:
 
           [env: PORTWRIGHT_LOCK_WAIT=]
           [default: 0s]
+
+      --back-feed-guard <ON|OFF>
+          `uart_plug`: the back-feed guard, `on` (nothing on SBU is driven while
+          the device has no power) or `off`
+
+          Possible values:
+          - on:  Drive SBU only while the device has power (the default)
+          - off: Drive SBU at once, also toward an unpowered device
 
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)

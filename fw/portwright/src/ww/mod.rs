@@ -26,6 +26,7 @@ mod plug;
 mod sbu;
 mod swd;
 mod uart;
+mod vio;
 
 pub use meter::{MeterMarks, MeterSamples};
 

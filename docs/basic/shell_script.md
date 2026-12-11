@@ -57,7 +57,7 @@ passes.</figcaption>
 --8<-- "docs/generated/basic/shell_script/pass.txt"
 ```
 
-The totals line shows the peak of 620.6 mA, under the 1 A limit, so the script prints PASS and exits with 0.
+The totals line shows the peak of 620.6 mA, under the 1 A limit, so the script prints `PASS` and exits with 0.
 
 With a limit of 0.3 A, the start-up peak is too much. Portwright cuts the power during the first readings, so the
 totals show almost no charge, and the script fails:
@@ -90,7 +90,7 @@ $ PORTWRIGHT_DEVICE=board ./smoke.sh
 
 The page on [several dongles](several_dongles.md) explains the names you can give there.
 
-## Try it
+## Try it: Safe first power-on
 
-Lab 12, [Safe first power-on](https://github.com/vhrdtech/portwright/tree/main/labs/safe-first-power-on), powers a
-freshly assembled board for the first time with a current limit, the same way this script does.
+The lab [Safe first power-on](https://github.com/vhrdtech/portwright/tree/main/labs/safe-first-power-on) powers a newly
+assembled board for the first time with a current limit, the same way this script does.

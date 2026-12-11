@@ -158,10 +158,24 @@ pub const fn bonded(p: McuPin) -> bool {
     }
 }
 
-/// Why a pin is never changed by `debug`, `None` for a pin it may change (subject to [Claims] and [Violations]).
-pub const fn refused(p: McuPin) -> Option<&'static str> {
+/// Why a pin is never changed by `debug` on a board of revision `rev`, `None` for a pin it may change (subject to
+/// [Claims] and [Violations]).
+pub const fn refused(p: McuPin, rev: Revision) -> Option<&'static str> {
     use GpioPort::*;
-    Some(match (p.port, p.pin) {
+    Some(match (rev, p.port, p.pin) {
+        // PD1 is the green LED on rev B, held by the LEDs
+        (Revision::A, D, 1) => "5V_EN: use header.vbus_sw_mode, it has the guard",
+        // rev B, notes_b153b.md N9 and N4
+        (Revision::B, F, 0) => "HUB_I2C_EN: the hub's bus pull-ups, they pick its mode",
+        (Revision::B, F, 1) => "PLUG_CC2_RD_EN: the Rd on the plug's B5",
+        (_, port, pin) => return refused_on_both(port, pin),
+    })
+}
+
+/// The pins `debug` never changes on either revision.
+const fn refused_on_both(port: GpioPort, pin: u8) -> Option<&'static str> {
+    use GpioPort::*;
+    Some(match (port, pin) {
         (F, 2) => "NRST",
         (C, 6) => "tied to GND",
         (C, 7) => "tied to 3.3 V",
@@ -169,7 +183,6 @@ pub const fn refused(p: McuPin) -> Option<&'static str> {
         (A, 13) | (A, 14) => "our own SWD and BOOT0",
         (A, 15) => "CC_DA_EN: Rp on the computer's CC on rev A",
         (A, 6) => "PWR_EN: use plug.vbus_mode, it has the guard",
-        (D, 1) => "5V_EN: use header.vbus_sw_mode, it has the guard",
         (C, 13) => "hub reset: use hub.recover",
         (A, 4) | (B, 10) | (B, 14) => "hub I2C: use hub_read / hub_write",
         _ => return None,
@@ -241,7 +254,9 @@ pub const fn holder_name(holder: Holder) -> &'static str {
 /// The pins `holder` holds while it runs, on a board of revision `rev`.
 pub const fn holder_pins(holder: Holder, rev: Revision) -> &'static [McuPin] {
     use GpioPort::*;
-    const LEDS: &[McuPin] = &[pin(F, 0), pin(F, 1)];
+    // red and green: TIM14 / TIM15 on rev A, TIM16 / TIM17 on rev B (notes_b153b.md N12)
+    const LEDS_A: &[McuPin] = &[pin(F, 0), pin(F, 1)];
+    const LEDS_B: &[McuPin] = &[pin(D, 0), pin(D, 1)];
     const METER: &[McuPin] = &[pin(A, 3), pin(B, 0)];
     const BUTTON: &[McuPin] = &[pin(A, 7)];
     const HEADER_BUS_A: &[McuPin] = &[pin(B, 3), pin(B, 4), pin(B, 1)];
@@ -250,7 +265,8 @@ pub const fn holder_pins(holder: Holder, rev: Revision) -> &'static [McuPin] {
         Revision::A => HEADER_BUS_A,
         Revision::B => HEADER_BUS_B,
     };
-    const VSBU: &[McuPin] = &[pin(D, 3)];
+    // VSBU_SEL on rev A; rev B's PD3 is the plug CC's DBCC2 (UCPD2 below)
+    const VSBU_A: &[McuPin] = &[pin(D, 3)];
     const SWD: &[McuPin] = &[
         pin(A, 0),
         pin(A, 1),
@@ -260,9 +276,12 @@ pub const fn holder_pins(holder: Holder, rev: Revision) -> &'static [McuPin] {
         pin(B, 11),
         pin(C, 15),
     ];
-    const SWD_CC: &[McuPin] = &[pin(D, 0), pin(D, 2)];
+    // the plug CC drive of an SWD session is rev A's only (FW-17); rev B has none yet (FW-89)
+    const SWD_CC_A: &[McuPin] = &[pin(D, 0), pin(D, 2)];
     const UCPD1: &[McuPin] = &[pin(A, 8), pin(B, 15)];
-    const UCPD2: &[McuPin] = &[pin(D, 0), pin(D, 2)];
+    // rev A: CC1 / CC2 on A5 / B5; rev B: CC2 and DBCC2 on A5 (`PLUG_CC1`), B5 on resistors (notes_b153b.md N4)
+    const UCPD2_A: &[McuPin] = &[pin(D, 0), pin(D, 2)];
+    const UCPD2_B: &[McuPin] = &[pin(D, 2), pin(D, 3)];
     const PLUG_SBU: &[McuPin] = &[pin(A, 1), pin(A, 0)];
     const PLUG_IO_A: &[McuPin] = &[pin(B, 13), pin(B, 5)];
     const H0_A: &[McuPin] = &[pin(A, 2)];
@@ -280,15 +299,27 @@ pub const fn holder_pins(holder: Holder, rev: Revision) -> &'static [McuPin] {
         pin(B, 11),
     ];
     match holder {
-        Holder::Leds => LEDS,
+        Holder::Leds => match rev {
+            Revision::A => LEDS_A,
+            Revision::B => LEDS_B,
+        },
         Holder::Meter => METER,
         Holder::Button => BUTTON,
         Holder::HeaderUart | Holder::HeaderI2c | Holder::HeaderGpioH1H2 => header_bus,
-        Holder::VSbu => VSBU,
+        Holder::VSbu => match rev {
+            Revision::A => VSBU_A,
+            Revision::B => &[],
+        },
         Holder::Swd => SWD,
-        Holder::SwdCc => SWD_CC,
+        Holder::SwdCc => match rev {
+            Revision::A => SWD_CC_A,
+            Revision::B => &[],
+        },
         Holder::Ucpd1 => UCPD1,
-        Holder::Ucpd2 | Holder::PdSource => UCPD2,
+        Holder::Ucpd2 | Holder::PdSource => match rev {
+            Revision::A => UCPD2_A,
+            Revision::B => UCPD2_B,
+        },
         Holder::PlugSbu => PLUG_SBU,
         Holder::PlugIo => match rev {
             Revision::A => PLUG_IO_A,
@@ -590,7 +621,7 @@ pub fn check_by(
             reason: "not a pin of the LQFP48",
         });
     }
-    if let Some(reason) = refused(p) {
+    if let Some(reason) = refused(p, claims.revision()) {
         return Err(Denied::Refused(reason));
     }
     if let Some(holder) = claims.holder(p)
@@ -865,8 +896,13 @@ mod tests {
         );
         for h in HOLDERS {
             assert_eq!(from_claim_byte(claim_byte(h)), Some(h));
-            for p in holder_pins(h, Revision::A) {
-                assert!(bonded(*p) && refused(*p).is_none(), "{h:?} {p:?}");
+            for rev in [Revision::A, Revision::B] {
+                for p in holder_pins(h, rev) {
+                    assert!(
+                        bonded(*p) && refused(*p, rev).is_none(),
+                        "{h:?} {p:?} {rev:?}"
+                    );
+                }
             }
         }
     }
@@ -907,6 +943,46 @@ mod tests {
         c.release(Holder::PdSource);
         c.claim(Holder::Ucpd2).unwrap();
         assert_eq!(c.claim(Holder::PdSource), Err(Holder::Ucpd2));
+    }
+
+    #[test]
+    fn rev_b_keeps_the_leds_off_the_plug_cc() {
+        let mut c = Claims::boot(Revision::B);
+        // LED_RED / LED_GREEN (notes_b153b.md N12)
+        assert_eq!(c.holder(pin(D, 0)), Some(Holder::Leds));
+        assert_eq!(c.holder(pin(D, 1)), Some(Holder::Leds));
+        assert_eq!(c.holder(pin(F, 0)), None);
+        assert_eq!(c.holder(pin(F, 1)), None);
+        // PD3 is the plug CC's DBCC2, not V_SBU select
+        assert_eq!(c.holder(pin(D, 3)), None);
+        for h in [Holder::Ucpd2, Holder::PdSource] {
+            assert_eq!(holder_pins(h, Revision::B), &[pin(D, 2), pin(D, 3)]);
+        }
+        assert!(holder_pins(Holder::SwdCc, Revision::B).is_empty());
+        c.claim(Holder::PdSource).unwrap();
+        assert_eq!(c.holder(pin(D, 2)), Some(Holder::PdSource));
+        assert_eq!(c.holder(pin(D, 0)), Some(Holder::Leds));
+        c.release(Holder::PdSource);
+        c.claim(Holder::Ucpd2).unwrap();
+        assert_eq!(c.holder(pin(D, 1)), Some(Holder::Leds));
+    }
+
+    #[test]
+    fn rev_b_refuses_its_hub_and_plug_cc_enables() {
+        let c = Claims::boot(Revision::B);
+        let high = set(PinMode::PushPull, Some(true));
+        for p in [pin(F, 0), pin(F, 1)] {
+            assert!(matches!(
+                check(p, high, &c, &reset_state()),
+                Err(Denied::Refused(_))
+            ));
+        }
+        assert_eq!(
+            check(pin(D, 1), high, &c, &reset_state()),
+            Err(Denied::InUse(Holder::Leds))
+        );
+        assert!(refused(pin(D, 1), Revision::A).is_some());
+        assert_eq!(refused(pin(F, 0), Revision::A), None);
     }
 
     #[test]
@@ -1026,10 +1102,12 @@ mod tests {
         for bit in 0..6 {
             assert!(Violations(1 << bit).reason().len() <= 64);
         }
-        for port in PORTS {
-            for p in 0..16 {
-                if let Some(r) = refused(pin(port, p)) {
-                    assert!(r.len() <= 64, "{r}");
+        for rev in [Revision::A, Revision::B] {
+            for port in PORTS {
+                for p in 0..16 {
+                    if let Some(r) = refused(pin(port, p), rev) {
+                        assert!(r.len() <= 64, "{r}");
+                    }
                 }
             }
         }

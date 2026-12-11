@@ -14,6 +14,12 @@ it touches. A new method of your own goes through the same places in the same or
 
 A method appears in six places. The API crate declares it; the others implement it or make it reachable:
 
+<figure class="vz-figure" markdown="0">
+--8<-- "docs/figures/api_method_places.svg"
+<figcaption>The declaration feeds the two servers, the firmware and the mock, and the library that
+<code>pw</code> and the Python package call.</figcaption>
+</figure>
+
 | Place | File | What it adds |
 |---|---|---|
 | API | `portwright_api/src/lib.rs` | The declaration that both sides are generated from. |
@@ -35,7 +41,7 @@ option of `pw power totals`:
 A method is a function in the trait of its level, without a body. Write its documentation as for any public Rust
 item, because WireWeaver tools show it to users of the API. The attribute `#[effect(...)]` says what the method does
 to the [[dongle]]: `reset_totals` is `destructive` because it discards the totals. Other effects are `read`, `edit`,
-`actuate`, `persist`, and `reset`. A GUI or a script reads them to know which calls need a confirmation first.
+`actuate`, `persist`, and `reset`. A graphical app or a script reads them to know which calls need a confirmation first.
 
 ```rust title="portwright_api/src/lib.rs"
 --8<-- "portwright_api/src/lib.rs:power_meter"
@@ -47,13 +53,13 @@ the attribute `#[derive_shrink_wrap]`, which makes it serializable for the wire.
 Every change to the API needs a new version of the crate `portwright_api`. A new method keeps old programs working,
 so WireWeaver's evolution rules count it as an addition. An addition takes three steps in the API crate:
 
-1. Raise the wire revision in `Cargo.toml`, the key `wire` under `[package.metadata.wire_weaver]`: from `w4.0` to
-   `w4.1`, for example.
+1. Raise the wire version in `Cargo.toml`, the key `wire` under `[package.metadata.wire_weaver]`: from `w4.0` to
+   `w4.1`, for example. Its first number is the wire line, which only a breaking change raises.
 2. Mark the new method with `#[since = "w4.1"]`, so that a program knows an older firmware lacks it.
-3. Raise the crate's version by one patch step, from 0.12.0 to 0.12.1.
+3. Raise the crate's version by one patch step, from 0.11.0 to 0.11.1.
 
-The command `just api-check` compares the API with the saved snapshot of each version and fails when a change has
-no bump, or too small a bump. `just api-save` saves the snapshot of the new version; commit it with the change.
+The command `just api-check` compares the API with the saved snapshot of each version and fails when a change has no
+bump, or too small a bump. The recipe `just api-save` saves the snapshot of the new version; commit it with the change.
 
 ## Implementing it in the firmware
 
@@ -79,7 +85,7 @@ function.
 
 ## Implementing it in the mock
 
-The simulated dongle in `portwright-core` implements the same API, so that tests and the transcripts of this book
+The simulated [[dongle]] in `portwright-core` implements the same API, so that tests and the transcripts of this book
 run without a board. Its handlers are methods of `MockServer`, with the same names as in the firmware:
 
 ```rust title="portwright-core/src/mock/server.rs"
@@ -129,5 +135,5 @@ Test the method at each layer against the mock, with `just test`:
 - **Python.** `portwright-py/tests/test_mock.py` does the same through the Python package.
 - **CLI.** A test in `portwright_bench` runs the command line, as the transcript above comes from one.
 
-The mock tests show that the layers fit together. Whether the firmware does the right thing, only a board can show:
-build the firmware, write it to a dongle, and call the method, as [Building from source](building.md) describes.
+The mock tests show that the layers fit together. Only a board can show whether the firmware does the right thing. Build
+the firmware, write it to a [[dongle]], and call the method, as [Building from source](building.md) describes.

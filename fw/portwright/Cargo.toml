@@ -89,8 +89,9 @@ ww_settings = { git = "https://github.com/vhrdtech/wire_weaver", features = ["de
 ww_ecc_flash = { git = "https://github.com/vhrdtech/wire_weaver", features = ["nmi-handler", "defmt"] }
 usb251xb = { version = "0.1.0", default-features = false, features = ["async", "defmt"] }
 # the PD source on the plug CC (API-30, src/pd.rs): usbpd's source policy engine, embassy's UCPD driver below it.
-# Without its "defmt" feature: its trace lines would cost flash, the log ring records every message anyway.
-usbpd = { version = "100", default-features = false }
+# With its "defmt" feature: its message-type names (GoodCRC, ...) then come from defmt's table, not the image
+# (core::fmt's Debug, reached by its assert_ne!, kept ~0.8 KB of names); release flash shrank, API-73.
+usbpd = { version = "100", default-features = false, features = ["defmt"] }
 usbpd-traits = { version = "100", default-features = false }
 
 # ww_date_time is named only by the generated server (ww_codegen!), which cargo machete does not see

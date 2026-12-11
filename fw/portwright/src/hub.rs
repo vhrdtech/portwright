@@ -30,12 +30,14 @@
 use core::cell::RefCell;
 use core::sync::atomic::{AtomicU8, Ordering};
 
-use crate::HubResources;
+use crate::{HubResources, board};
 use cnt::cnt;
 use defmt::{debug, info, warn};
 use embassy_futures::select::{Either4, select4};
 use embassy_stm32::Peri;
-use embassy_stm32::gpio::{Flex, Level, Output, Pull, Speed};
+#[cfg(not(feature = "rev_a"))]
+use embassy_stm32::gpio::Level;
+use embassy_stm32::gpio::{Flex, Output, Pull, Speed};
 use embassy_stm32::i2c::{I2c, Master};
 use embassy_stm32::mode::Blocking;
 use embassy_stm32::pac;
@@ -530,16 +532,13 @@ const UNCONFIGURED_READS: u8 = 2;
 /// Reads the board-variant strap and keeps the hub when it ran through the last reset with this firmware's config
 /// (FW-46, [`Hub::keep`]); else releases it from reset, writes its config and attaches it upstream. `warm`: the last
 /// reset was not a power-on or brown-out.
-pub async fn bring_up(r: HubResources, warm: bool) -> Hub {
+pub async fn bring_up(r: HubResources, i2c_en: Peri<'static, board::HubI2cEn>, warm: bool) -> Hub {
     let variant = read_board_variant_strap(r.pa10).await;
     set_board_variant(variant);
 
     let (nrst, running) = ResetPin::new(r.pc13, warm);
-    // SDA pull-up R301 goes to PA4 on B153A, not to 3.3 V; rev B has it on 3.3 V and PA4 free
-    #[cfg(feature = "rev_a")]
-    let i2c_en = Output::new(r.pa4, Level::High, Speed::Low);
-    #[cfg(not(feature = "rev_a"))]
-    let _ = r.pa4;
+    // HUB_I2C_EN supplies the hub bus pull-ups: on for rev A's I2C config, off for rev B's default mode (src/board.rs)
+    let i2c_en = Output::new(i2c_en, board::HUB_I2C_EN_LEVEL, Speed::Low);
 
     let i2c = I2c::new_blocking(r.i2c2, r.pb10, r.pb14, Default::default());
     let mut hub = Hub {
@@ -557,8 +556,7 @@ pub async fn bring_up(r: HubResources, warm: bool) -> Hub {
         Keep::Unverified => hub.unverified = true,
         Keep::Reconfigure => hub.reset_and_configure().await,
     }
-    // Kept for the life of the firmware: dropping it would put PA4 back to analog (hub's SDA pull-up gone)
-    #[cfg(feature = "rev_a")]
+    // Kept for the life of the firmware: dropping it would put HUB_I2C_EN back to analog, floating
     core::mem::forget(i2c_en);
     hub
 }

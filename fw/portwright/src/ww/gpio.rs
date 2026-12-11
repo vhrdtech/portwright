@@ -14,6 +14,7 @@ use cnt::cnt;
 use portwright_api::PinMode;
 use portwright_board::gpio::{self as bank, Bank, BankPin};
 use portwright_board::pins::{Change, Denied, Holder, Port};
+use portwright_board::vio;
 use wire_weaver::prelude::*;
 use ww_gpio::{GpioError, Level, Mode, Pull, Speed};
 
@@ -39,9 +40,9 @@ fn bank_pin(chain: [ww_client_server::ResourceIndex; 2]) -> Option<&'static Bank
     Bank::at(chain[0].get().0)?.pin(pins::REV, chain[1].get().0)
 }
 
-/// The bank's one IO level.
+/// The bank's one IO level: VIO, fixed at 3.3 V until the firmware drives rev B's DAC (FW-81).
 fn io_level(b: Bank) -> ww_gpio::IoLevel {
-    ww_gpio::IoLevel::new(b.io_level_mv())
+    ww_gpio::IoLevel::new(b.io_level_mv(vio::FIXED_MV))
 }
 
 /// The pin's port registers and its number.
@@ -102,8 +103,16 @@ impl ServerState {
         Ready(ww_gpio::BankCapabilities {
             io_levels: MaxLen::new_unchecked(RefVec::Slice {
                 slice: match b {
-                    Bank::Plug => &const { [ww_gpio::IoLevel::new(Bank::Plug.io_level_mv())] },
-                    Bank::Header => &const { [ww_gpio::IoLevel::new(Bank::Header.io_level_mv())] },
+                    Bank::Plug => {
+                        &const { [ww_gpio::IoLevel::new(Bank::Plug.io_level_mv(vio::FIXED_MV))] }
+                    }
+                    Bank::Header => {
+                        &const {
+                            [ww_gpio::IoLevel::new(
+                                Bank::Header.io_level_mv(vio::FIXED_MV),
+                            )]
+                        }
+                    }
                 },
             }),
             io_level_min: None,
@@ -127,12 +136,12 @@ impl ServerState {
         let Some(b) = bank_at(index_chain) else {
             return Unimplemented.into();
         };
-        // V_SBU stays at 3.3 V, the header at the MCU's: each bank has the one level
+        // each bank has the one level, VIO: set through `vio.level`, not here
         Ready(match config.io_level {
             None => Ok(ww_gpio::BankConfig {
                 io_level: Some(io_level(b)),
             }),
-            Some(asked) if asked.get() == b.io_level_mv() => Ok(config),
+            Some(asked) if asked.get() == io_level(b).get() => Ok(config),
             Some(_) => Err(wire_weaver::Error::Common(CommonError::Unsupported)),
         })
     }

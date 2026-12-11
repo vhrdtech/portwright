@@ -1,6 +1,6 @@
-<svg class="vz-svg" viewBox="0 0 680 230" width="680" height="230" role="img" aria-label="After a crash, the fault handler either prints a report on the serial console, which the host must read at that moment, or saves a record in RAM that a reset keeps, which the host reads after the next start." xmlns="http://www.w3.org/2000/svg">
-  <title>Two ways a crash report reaches the host</title>
-  <desc>On the left, a crash runs the fault handler of the firmware. An arrow leads to the top row: the handler prints the report on the serial console as the device crashes, and the host reads it at that moment, for example with pw uart expect --fail-on; a report that nobody reads is lost. A second arrow leads to the bottom row: the handler saves a record in a part of the RAM that a reset keeps, the device resets and starts again, and the host reads the record later, for example with pw device reset-cause.</desc>
+<svg class="vz-svg" viewBox="0 0 680 230" width="680" height="230" role="img" aria-label="After a crash, the fault handler either prints a report on the serial console, which the computer must read at that moment, or saves a record in RAM that a reset keeps, which the computer reads after the next start." xmlns="http://www.w3.org/2000/svg">
+  <title>Two ways a crash report reaches the computer</title>
+  <desc>On the left, a crash runs the fault handler of the firmware. An arrow leads to the top row: the handler prints the report on the serial console as the device crashes, and the computer reads it at that moment, for example with pw uart expect --fail-on; a report that nobody reads is lost. A second arrow leads to the bottom row: the handler saves a record in a part of the RAM that a reset keeps, the device resets and starts again, and the computer reads the record later, for example with pw device reset-cause.</desc>
   <!-- the crash -->
   <rect x="20.5" y="40.5" width="130" height="160" rx="4" class="tint-amber"/>
   <text x="85.5" y="112" text-anchor="middle" class="strong">crash</text>
@@ -10,7 +10,7 @@
   <text x="295.5" y="66" text-anchor="middle" class="strong">report on the console</text>
   <text x="295.5" y="86" text-anchor="middle" class="small">printed as it crashes</text>
   <rect x="440.5" y="40.5" width="220" height="60" rx="4" class="tint-blue"/>
-  <text x="550.5" y="66" text-anchor="middle" class="strong">host reads it now</text>
+  <text x="550.5" y="66" text-anchor="middle" class="strong">computer reads it now</text>
   <text x="550.5" y="86" text-anchor="middle" class="small mono">pw uart expect --fail-on</text>
   <text x="550.5" y="120" text-anchor="middle" class="soft small">nobody reads it: the report is lost</text>
   <!-- row 2: the kept record -->
@@ -18,7 +18,7 @@
   <text x="295.5" y="166" text-anchor="middle" class="strong">record in kept RAM</text>
   <text x="295.5" y="186" text-anchor="middle" class="small">a reset does not clear it</text>
   <rect x="440.5" y="140.5" width="220" height="60" rx="4" class="tint-blue"/>
-  <text x="550.5" y="166" text-anchor="middle" class="strong">host reads it later</text>
+  <text x="550.5" y="166" text-anchor="middle" class="strong">computer reads it later</text>
   <text x="550.5" y="186" text-anchor="middle" class="small mono">pw device reset-cause</text>
   <text x="420.5" y="222" text-anchor="middle" class="soft small">reset, then the next start</text>
   <!-- arrows -->

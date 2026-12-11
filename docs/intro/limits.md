@@ -42,9 +42,9 @@ with `--allow-voltage`, for a device that takes a higher voltage:
 $ pw power on --allow-voltage 20V
 ```
 
-Above 20 V, the board's own protection takes over. A suppressor diode on each VBUS line absorbs short spikes from
-plugging in. The VBUS switch opens by itself when VBUS rises above 24 V. Do not apply more than 22 V to either
-connector.
+The option `--allow-voltage` takes at most 21 V. Above that, only the board's own protection acts. A suppressor diode on
+each VBUS line absorbs short spikes from plugging in. The VBUS switch opens by itself when VBUS rises above 24 V. Do not
+apply more than 22 V to either connector.
 
 ## Current limits
 
@@ -100,8 +100,8 @@ Power does not only flow from the computer to the device. A power bank, a phone 
 board with its own supply can drive VBUS from the device side. This is called [[back-feeding]]. Portwright
 handles it in three ways:
 
-- **Portwright itself** runs from whichever side has VBUS. A self-powered device on the [[plug]] keeps Portwright running,
-  even without a computer on the [[receptacle]].
+- **Portwright itself** runs from whichever side has VBUS. A self-powered device on the [[plug]] keeps Portwright
+  running, even without a computer on the [[receptacle]].
 - **With the switch on**, a device that drives VBUS can feed current into the computer. The meter shows this current
   as negative. Only an Auto mode limits it, because the switch has no limit of its own in this direction.
 - **With the switch off**, nothing flows from the device to the computer on VBUS.

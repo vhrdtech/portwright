@@ -130,6 +130,7 @@ Constructor: `UartConfig(baud: int=115200, data_bits: int=8, parity: Parity='non
 - `prevent_back_feed: bool` (attribute)
 - `io_level: float | None` (attribute)
 - `idle_chars: int` (attribute)
+- `replace(*, baud: int=..., data_bits: int=..., parity: Parity=..., stop_bits: int=..., flow: Flow=..., prevent_back_feed: bool=..., io_level: float | None=..., idle_chars: int=...) -> UartConfig` (method): A copy with the fields named changed, checked as by the constructor: `pw.settings.uart_plug = pw.settings.uart_plug.replace(baud=921600)`.
 
 ### `Power`
 
@@ -186,6 +187,13 @@ Header J101: its switched VBUS_SW and relay U101, as `pw header` drives them.
 - `vbus_mode: VbusMode` (attribute)
 - `vbus_on(max_voltage: float=5.5, trip: float | None=None) -> VbusStatus` (method): Switches VBUS_SW on, as `power.on` does the plug's.
 - `vbus_off() -> VbusStatus` (method)
+
+### `Vio`
+
+VIO, the signal level of the plug SBU lines and header H1..H3 (H0 stays 3.3 V), as `pw vio` sets it: 1.2 to 3.3 V on rev B, 3.3 V only on rev A.
+
+- `level: float` (attribute): The level in V. Setting it applies at once to every function on SBU and to H1..H3; a level outside `range`, or any but 3.3 V on rev A, raises `DeviceError`.
+- `range: tuple[float, float]` (property): The lowest and highest level this board takes, in V.
 
 ### `UartPort`
 
@@ -246,6 +254,7 @@ A connected Portwright: the levels as attributes (`power`, `meter`, `usb`, `head
 - `meter: Meter` (property): The power meter on the receptacle VBUS.
 - `usb: Usb` (property): USB data (D+/D-) to the DUT (switch U701).
 - `header: Header` (property): Header J101: its switched VBUS_SW and the relay.
+- `vio: Vio` (property): VIO, the signal level of the SBU lines and header H1..H3.
 - `uart: Uarts` (property): The UARTs: `uart.plug` (SBU) and `uart.header` (H1/H2).
 - `settings: Settings` (property): Settings kept in flash.
 - `leds: Leds` (property): The LEDs.

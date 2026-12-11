@@ -11,7 +11,7 @@ use embassy_stm32::pac;
 use embassy_stm32::pac::ucpd::Ucpd;
 use portwright_api::{CcRole, UcpdPort, UcpdState};
 use portwright_board::pins::{Denied, Holder};
-use portwright_board::ucpd::{holder, role_fields};
+use portwright_board::ucpd::{CR_ROLE_MASK, holder, role_fields};
 
 const fn regs(port: UcpdPort) -> Ucpd {
     match port {
@@ -51,13 +51,13 @@ pub fn state(port: UcpdPort) -> UcpdState {
 
 /// Gives `port` the CC `role`, when this board allows it and nothing else holds its CC pins.
 pub fn set_role(port: UcpdPort, role: CcRole) -> Result<UcpdState, Denied> {
-    let fields = role_fields(port, role, cfg!(feature = "rev_a"))?;
+    let fields = role_fields(port, role, pins::REV)?;
     // the PD source (`plug.pd`) runs UCPD2 through `src/pd/phy.rs`: no role on top, not even `Off`
     if port == UcpdPort::Ucpd2 && pins::holds(Holder::PdSource) {
         return Err(Denied::InUse(Holder::PdSource));
     }
     let r = regs(port);
-    if !fields.enabled {
+    if !fields.enabled() {
         if clock_on(port) {
             r.cr().modify(|w| w.0 &= !(3 << 10)); // CCENABLE off
             r.cfgr1().modify(|w| w.set_ucpden(false));
@@ -83,13 +83,8 @@ pub fn set_role(port: UcpdPort, role: CcRole) -> Result<UcpdState, Denied> {
         });
         r.cfgr1().modify(|w| w.set_ucpden(true));
     }
-    r.cr().modify(|w| {
-        // ANAMODE (9), ANASUBMODE (8:7), CCENABLE (11:10) both lines
-        w.0 = (w.0 & !(0b1111 << 7))
-            | ((fields.sink as u32) << 9)
-            | ((fields.rp as u32 & 3) << 7)
-            | (3 << 10)
-    });
+    // CCENABLE (11:10) the lines that reach the connector, ANAMODE (9), ANASUBMODE (8:7)
+    r.cr().modify(|w| w.0 = (w.0 & !CR_ROLE_MASK) | fields.cr());
     critical_section::with(|_| {
         pac::SYSCFG.cfgr1().modify(|w| match port {
             UcpdPort::Ucpd1 => w.set_ucpd1_strobe(true),

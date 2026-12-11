@@ -7,7 +7,7 @@
 use std::any::Any;
 use std::fmt::Write as _;
 
-use portwright_api::{MeterError, PdSourceError, PowerError};
+use portwright_api::{MeterError, PdSourceError, PowerError, VioError};
 use portwright_board::pins::holder_name;
 
 use crate::error::DeviceErrorKind;
@@ -18,6 +18,8 @@ pub(crate) fn describe(item: &str, error: &dyn Any) -> Option<(DeviceErrorKind, 
         Some(power(item, e))
     } else if let Some(e) = error.downcast_ref::<PdSourceError>() {
         Some(pd_source(e))
+    } else if let Some(e) = error.downcast_ref::<VioError>() {
+        Some(vio(e))
     } else {
         error.downcast_ref::<MeterError>().map(meter)
     }
@@ -62,6 +64,7 @@ fn power(item: &str, e: &PowerError) -> (DeviceErrorKind, String) {
             micros(max.value)
         )),
         PowerError::AfterRange { max } => invalid(&format!("after: 0..={}", micros(max.value))),
+        PowerError::CurrentAbove { max } => invalid(&format!("max_current 0..={} A", max.to_f64())),
         PowerError::Unknown(n) => refused(&format!("error {n} from a newer firmware")),
     }
 }
@@ -89,6 +92,21 @@ fn pd_source(e: &PdSourceError) -> (DeviceErrorKind, String) {
         PdSourceError::UnsafeOffer => refused("unsafe offer"),
         PdSourceError::NoMeasurement => refused("no VBUS measurement yet"),
         PdSourceError::Unknown(n) => refused(&format!("error {n} from a newer firmware")),
+    }
+}
+
+fn vio(e: &VioError) -> (DeviceErrorKind, String) {
+    match e {
+        VioError::Range { min, max } => invalid(&format!(
+            "level: {:.1}..={:.1} V",
+            min.to_f64(),
+            max.to_f64()
+        )),
+        VioError::Fixed { level } => refused(&format!(
+            "VIO is fixed at {:.1} V on this board",
+            level.to_f64()
+        )),
+        VioError::Unknown(n) => refused(&format!("error {n} from a newer firmware")),
     }
 }
 

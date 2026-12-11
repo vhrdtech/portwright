@@ -58,14 +58,11 @@ exact even when the computer is busy. The command returns when VBUS is back on:
 --8<-- "docs/generated/basic/switching_power/cycle.txt"
 ```
 
-The reading right after the cycle catches the board as it starts: for its first few milliseconds, it draws a large
-current to charge its capacitors.
-
 After the cycle, VBUS returns to the mode it had before, with the same limits. Two options change the cycle:
 
 - `--off` sets the off time, from 0 s to 60 s; without it, the power stays off for 500 ms. An off time of 1 s or more
   counts down on the terminal while you wait.
-- `--release-sbu` turns the [[plug]]'s sideband use (SBU) pins to high impedance before VBUS goes off.
+- `--release-sbu` turns the [[plug]]'s SBU pins to high impedance before VBUS goes off.
 
 The second option is for a device that keeps running without VBUS. The SBU pins can carry a serial console or a
 debugger. A signal line that stays high can then feed a small device through its input protection.
@@ -93,8 +90,7 @@ power its device as soon as the computer starts can change this. The `plug_vbus_
 [`pw settings`](../reference/cli/settings.md), turns VBUS on at power-up. The [[power guard]] then checks the limits
 that the setting gives, as it does after `pw power on`.
 
-## Try it: the kill switch
+## Try it: Kill switch
 
-The [kill switch](https://github.com/vhrdtech/portwright/tree/main/labs/kill-switch) lab puts a USB lamp or a
-development board on the [[plug]]. You switch it off and on from the computer and power-cycle it with an exact off
-time.
+The lab [Kill switch](https://github.com/vhrdtech/portwright/tree/main/labs/kill-switch) puts a USB lamp or a
+development board on the [[plug]]. You switch it off and on from the computer and power-cycle it with an exact off time.

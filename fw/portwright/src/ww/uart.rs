@@ -6,6 +6,7 @@ use crate::sbu_uart::{self, PortError, PortMode};
 use crate::{pins, uart};
 use embassy_time::Instant;
 use portwright_board::pins::Holder;
+use portwright_board::vio;
 #[cfg(feature = "header-uart")]
 use static_cell::StaticCell;
 use wire_weaver::prelude::*;
@@ -23,10 +24,10 @@ const PLUG: usize = 0;
 /// `uart[]` index of the header UART.
 const HEADER: usize = 1;
 
-/// The IO level of both ports: the MCU's 3.3 V on the header, V_SBU on the plug (3.3 V only on rev A).
+/// The IO level of both ports: VIO, fixed at 3.3 V until the firmware drives rev B's DAC (FW-81).
 const IO_LEVEL: ww_si::Volt = ww_si::Volt::from_parts(
     ww_si::Prefix::Milli,
-    ww_si::ww_numeric::NumericValue::U32(3300),
+    ww_si::ww_numeric::NumericValue::U32(vio::FIXED_MV as u32),
 );
 
 /// Received bytes sent per turn of the server task: with the line faster than USB the receive slots never run empty,
@@ -549,7 +550,7 @@ fn line_config(config: &ww_uart::UartConfig, plug: bool) -> Option<(uart::LineCo
             ww_si::Prefix::Milli,
             ww_si::Rounding::Truncate,
             ww_si::Overflow::Checked,
-        ) != Some(3300)
+        ) != Some(u32::from(vio::FIXED_MV))
     {
         return None;
     }

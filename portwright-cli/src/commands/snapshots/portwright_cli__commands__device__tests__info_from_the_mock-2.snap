@@ -1,5 +1,5 @@
 ---
 source: portwright-cli/src/commands/device.rs
-expression: "String::from_utf8(json).unwrap()"
+expression: "render(Format::Json, &info)"
 ---
-{"api_version":null,"board":"Portwright B153 rev A","firmware":"portwright-mock 0.2.0","label":"bench","last_reset_cause":"PowerOn","path":"cli/device_info","serial":"","uid":"0049002A3133510B37363436","variant":"Main"}
+{"api_version":null,"board":"Portwright B153 rev B","firmware":"portwright-mock 0.2.0","label":"bench","last_reset_cause":"PowerOn","path":"cli/device_info","serial":"","uid":"0049002A3133510B37363436","variant":"Main"}

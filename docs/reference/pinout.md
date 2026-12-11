@@ -5,15 +5,19 @@ icon: lucide/circuit-board
 
 # Pinout and specifications
 
-This page lists the connectors of the dongle and its electrical limits. The values are taken from the [datasheet (PDF)](../assets/portwright_datasheet.pdf), preview 0.4 of 8 December 2026, which is the document of record: when the two differ, the datasheet wins.
+This page lists the connectors of the [[dongle]] and its electrical limits. The values come from the [datasheet
+(PDF)](../assets/portwright_datasheet.pdf), preview 0.4 of 8 December 2026. The datasheet is the document of record:
+when the two differ, the datasheet wins.
 
 !!! warning "Preliminary values"
 
-    The datasheet describes revision B of the board as sent to production. No value on this page has been measured on revision B yet. Entries marked TBD are open in the datasheet.
+    The datasheet describes revision B of the board as sent to production. No value on this page has been measured on
+    revision B yet. Entries marked `TBD` are still open in the datasheet.
 
 ## Connectors
 
-The [[dongle]] has four connectors. The [[receptacle]] J401 goes to the computer, and the [[plug]] J501 goes to the device under test (DUT). The header J701 and the extension socket J702 are for wires and add-on boards.
+The [[dongle]] has four connectors. The [[receptacle]] J401 goes to the computer, and the [[plug]] J501 goes to the
+[[device under test]]. The header J701 and the extension socket J702 are for wires and add-on boards.
 
 ### Plug J501, to the device
 
@@ -52,7 +56,7 @@ The [[dongle]] has four connectors. The [[receptacle]] J401 goes to the computer
 | 11 | RL1 | Isolated photo-MOS relay contact. |
 | 12 | RL2 | Isolated photo-MOS relay contact. |
 
-[[VIO]] is the signal level of the sideband pins and the header lines H1 to H3. The board can set it from 1.2 V to
+[[VIO]] is the signal level of the SBU pins and the header lines H1 to H3. The board can set it from 1.2 V to
 3.3 V; the firmware holds it at 3.3 V for now, and a settable level is planned.
 
 ### Extension socket J702, 2×3, 2.54 mm
@@ -64,9 +68,9 @@ The [[dongle]] has four connectors. The [[receptacle]] J401 goes to the computer
 | 3, 4 | GND | |
 | 5, 6 | VBUS | Between the load switch and the shunt. Current drawn here is not metered. |
 
-## SBU lines by cable orientation
+## SBU pins by cable orientation
 
-A USB-C plug fits either way round, so the function of the two SBU lines depends on the orientation setting.
+A USB-C [[plug]] fits either way round, so the function of the two SBU pins depends on the orientation setting.
 
 | Mode | One way | Flipped |
 |---|---|---|
@@ -89,7 +93,7 @@ Stress beyond these may damage the board.
 | D+, D−, either connector | −0.3 | 6 | V | |
 | J701 H0 to H3 | −22 | 22 | V | Steady, powered or not. |
 | J701 pins 11, 12, relay | | 60 | V | |
-| Storage temperature | −40 | 85 | °C | TBD |
+| Storage temperature | −40 | 85 | °C | `TBD` |
 | ESD, CC and D+/D−, either connector | | ±8 | kV | IEC 61000-4-2 contact. |
 | ESD, SBU, either connector | | ±6 | kV | IEC 61000-4-2 contact. |
 
@@ -104,11 +108,12 @@ Stress beyond these may damage the board.
 | Voltage on CC, SBU | 0 | | 20 | V | Above 5.5 V (CC) or 4.3 V (SBU) the protector opens. |
 | VIO load | −20 | | 30 | mA | |
 | Load on J701 pin 5, 3.3 V out | | | 300 | mA | |
-| Operating temperature | 0 | | 50 | °C | TBD |
+| Operating temperature | 0 | | 50 | °C | `TBD` |
 
 ## State at reset, halted, or unpowered
 
-Every enable line has a pull resistor to its off state. While the microcontroller is in reset, halted by a debugger, or without power, the board is in this state:
+Every enable line has a pull resistor to its off state. While the microcontroller is in reset, halted by a debugger, or
+without power, the board is in this state:
 
 | Part | State |
 |---|---|
@@ -153,4 +158,5 @@ Every enable line has a pull resistor to its off state. While the microcontrolle
 | Relay contact current | | | 550 | mA | 5 Ω maximum. |
 | Relay contact voltage | | | 60 | V | Isolated from the board. |
 
-The datasheet continues with tables for UART, I2C, SPI, analog inputs, GPIO and PWM, and USB Power Delivery, and a mechanical section.
+The datasheet continues with tables for UART, I2C, SPI, analog inputs, GPIO and PWM, and USB Power Delivery, and a
+mechanical section.

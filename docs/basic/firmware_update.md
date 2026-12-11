@@ -7,7 +7,7 @@ icon: lucide/download
 
 Portwright's firmware is the program that runs on its microcontroller. A new firmware brings fixes and new
 features, and a new `pw` sometimes needs one. You update the firmware over the same USB cable you use every day,
-with no debug probe. This page shows how to check the version, how an update works, and what `pw` checks before it
+with no [[debug probe]]. This page shows how to check the version, how an update works, and what `pw` checks before it
 writes anything. It ends with what to do when an update fails.
 
 ## Checking the version
@@ -75,7 +75,7 @@ other and prints one line for each:
 If one dongle fails, the command still goes on with the others. Its [[exit code]] is then the one of the first
 failure, so a script can tell that something went wrong.
 
-## Updating a firmware on an older API line
+## Updating a firmware on an older wire line
 
 The API between the firmware and `pw` changes over time. Most changes keep both sides working together. A change
 that does not starts a new wire line, a new generation of the API. A `pw` talks only to a firmware on its own wire
@@ -126,7 +126,7 @@ refused before the dongle restarts.
 
 ## What happens during an update
 
-The microcontroller has a bootloader in its read-only memory (ROM), put there by the chip maker. This ROM bootloader
+The microcontroller has a bootloader in its ROM, put there by the chip maker. This ROM bootloader
 can write the flash memory over USB, and nothing can erase it. An update therefore works even when the old firmware
 is broken. The update runs in five steps:
 
@@ -145,13 +145,11 @@ plug's VBUS turns off.</figcaption>
 5. The tool connects to the new firmware and reads its version.
 
 During the update, Portwright cannot switch or measure anything. The USB hub inside it stays up, so other devices
-behind the hub stay connected. The [[device under test]] notices the update in two ways:
+behind the hub stay connected, and so do the USB data of the [[plug]].
 
-- The [[plug]]'s VBUS turns off when the microcontroller restarts, and it stays off after the update until you turn it
-  on again. A device that takes its power from the plug turns off. The only exception is the setting
-  `plug_vbus_at_boot`, which turns VBUS on again when the new firmware starts.
-- On rev A boards, the ROM bootloader also cuts the USB data of the plug. The device drops off USB for the whole
-  update and comes back when the new firmware runs.
+The [[device under test]] notices the update in one way: the plug's VBUS turns off when the microcontroller restarts.
+It stays off after the update until you turn it on again, so a device that takes its power from the plug turns off.
+The only exception is the setting `plug_vbus_at_boot`, which turns VBUS on again when the new firmware starts.
 
 Disconnect a device that must not lose its power, or update Portwright while nothing is on its [[plug]].
 
@@ -187,7 +185,7 @@ $ ww dfu stm32 -s SERIAL flash portwright.elf --wait 10 --follow
 The `--wait` option waits up to 10 s for the bootloader to appear, and `--follow` waits for the new firmware to start
 after the write.
 
-## Try it
+## Try it: Update Portwright itself
 
-Lab 17, [Update Portwright itself](https://github.com/vhrdtech/portwright/tree/main/labs/update-portwright), checks
-the version and writes a new firmware.
+The lab [Update Portwright itself](https://github.com/vhrdtech/portwright/tree/main/labs/update-portwright) checks the
+version and writes a new firmware.

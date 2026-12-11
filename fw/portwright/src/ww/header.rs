@@ -22,6 +22,10 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::VbusMode,
     ) -> SetResult<wire_weaver::Error<'_, PowerError>> {
+        // a mode that could turn VBUS_SW on, with no pin to do it (rev B, FW-92)
+        if value != portwright_api::VbusMode::ForceOff && !power::header_switch_driven() {
+            return SetError(wire_weaver::Error::Common(CommonError::Unsupported));
+        }
         match power::set_mode(Which::Header, value) {
             Ok(()) => {
                 self.mark_changed_header_vbus_sw_mode();

@@ -171,7 +171,7 @@ Besides `advance()`, a `MockDevice` lets a test set and read what a real dongle 
 
 The [Python API reference](../reference/python_api.md) lists every class, method, and exception of the package.
 
-## Try it
+## Try it: Energy per operation
 
-Lab 21, [Energy per operation](https://github.com/vhrdtech/portwright/tree/main/labs/energy-per-operation), measures
-from Python how much energy one operation of a device costs, such as taking a photo.
+The lab [Energy per operation](https://github.com/vhrdtech/portwright/tree/main/labs/energy-per-operation) measures from
+Python how much energy one operation of a device costs, such as taking a photo.

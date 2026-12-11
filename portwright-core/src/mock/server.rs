@@ -57,7 +57,10 @@ pub struct MockServer {
     pub clock_us: u64,
     /// Both buses: `(freq_hz, stretch_ms)` while a master, as the firmware's task keeps it
     i2c: [Option<(u32, u32)>; 2],
-    i2c_levels: [ww_si::Volt; 1],
+    /// Backing store of `uart[].capabilities` and `i2c[].capabilities`: VIO
+    vio_levels: [ww_si::Volt; 1],
+    /// Backing store of `gpio[].capabilities`: the bank's level, VIO
+    gpio_levels: [ww_gpio::IoLevel; 1],
     i2c_speeds: [ww_si::Hertz; 2],
     /// Backing store of `i2c[0]` replies
     i2c_read_buf: Vec<u8>,
@@ -122,7 +125,8 @@ impl MockServer {
             clock_us: 0,
             sent_us: Arc::default(),
             i2c: [None; 2],
-            i2c_levels: [ww_si::Volt::milli(i2c_rules::IO_LEVEL_MV)],
+            vio_levels: [ww_si::Volt::milli(portwright_board::vio::FIXED_MV)],
+            gpio_levels: [ww_gpio::IoLevel::new(portwright_board::vio::FIXED_MV)],
             i2c_speeds: i2c_rules::SPEEDS_HZ.map(ww_si::Hertz::base),
             relink: None,
             next_link: None,
@@ -323,6 +327,7 @@ impl MockServer {
         self.mark_changed_header_relay();
         self.mark_changed_sbu_function();
         self.mark_changed_sbu_level();
+        self.mark_changed_vio_level();
         self.mark_changed_inputs_button();
         self.mark_changed_inputs_switch();
         self.mark_changed_hub_state();
@@ -421,6 +426,14 @@ impl MockServer {
         into: ww_dfu::BootTarget,
     ) -> RpcResult<Result<(), wire_weaver::Error<'_, ww_dfu::Error>>> {
         self.state.reboots.push(into);
+        // the I/O expander (rev B) resets with the MCU and the enables have pull-downs: the relay opens and the
+        // header's VBUS_SW goes off whatever the firmware held
+        self.state.relay = false;
+        self.state.header_vbus = VbusState::Off;
+        self.state.header_vbus_mode = VbusMode::ForceOff;
+        self.mark_changed_header_relay();
+        self.mark_changed_header_vbus_sw_mode();
+        self.mark_changed_header_vbus_sw();
         Ready(Ok(()))
     }
 
@@ -1119,6 +1132,38 @@ impl MockServer {
         &mut self.pd_log
     }
 
+    // ---- portwright_api::Vio at vio (FW-81): rev B's DAC range, rev A's fixed 3.3 V ----
+
+    async fn set_vio_level(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+        value: ww_si::Volt,
+    ) -> SetResult<wire_weaver::Error<'_, VioError>> {
+        match self.state.vio_supply.check(&value) {
+            Ok(mv) => {
+                self.state.vio_mv = mv;
+                self.mark_changed_vio_level();
+                self.mark_changed_sbu_level();
+                Set
+            }
+            Err(e) => SetError(e.into()),
+        }
+    }
+
+    async fn get_vio_level(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> GetResult<ww_si::Volt, wire_weaver::Error<'_, VioError>> {
+        Value(portwright_board::power::volt(self.state.vio_mv.into()))
+    }
+
+    async fn get_vio_range(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> GetResult<VioRange, CommonError<'_>> {
+        Value(self.state.vio_supply.range())
+    }
+
     // ---- portwright_api::Header at header ----
 
     async fn get_header_vbus_sw(
@@ -1222,7 +1267,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<ww_si::Volt, CommonError<'_>> {
-        Value(self.state.sbu_level)
+        Value(portwright_board::power::volt(self.state.vio_mv.into()))
     }
 
     async fn set_sbu_pullups(
@@ -1449,16 +1494,12 @@ impl MockServer {
         index_chain: [ww_client_server::ResourceIndex; 1],
     ) -> RpcResult<ww_uart::Capabilities<'_>> {
         let plug = index_chain[0].get().0 == 0;
+        self.vio_levels = [ww_si::Volt::milli(self.state.vio_mv)];
         Ready(ww_uart::Capabilities {
             min_baud_rate: ww_si::Baud::base(4u32),
             max_baud_rate: ww_si::Baud::base(8_000_000u32),
             io_levels: MaxLen::new_unchecked(RefVec::Slice {
-                slice: &const {
-                    [ww_si::Volt::from_parts(
-                        ww_si::Prefix::Milli,
-                        ww_si::ww_numeric::NumericValue::U32(3_300),
-                    )]
-                },
+                slice: &self.vio_levels,
             }),
             io_level_min: None,
             io_level_max: None,
@@ -1488,6 +1529,7 @@ impl MockServer {
             &config.baud_rate,
             config.data_bits,
             config.io_level.as_ref(),
+            self.state.vio_mv,
         ) else {
             return Ready(Err(CommonError::Unsupported));
         };
@@ -1510,7 +1552,7 @@ impl MockServer {
         }
         Ready(Ok(ww_uart::UartConfig {
             baud_rate: ww_si::Baud::base(rate),
-            io_level: Some(ww_si::Volt::milli(3_300)),
+            io_level: Some(ww_si::Volt::milli(self.state.vio_mv)),
             idle_chars: ww_si::Fixed::new(1),
             ..config
         }))
@@ -1612,6 +1654,7 @@ impl MockServer {
             &config.baud_rate,
             config.data_bits,
             config.io_level.as_ref(),
+            self.state.vio_mv,
         ) else {
             return Ready(Err(CommonError::Unsupported));
         };
@@ -1626,7 +1669,7 @@ impl MockServer {
         self.state.plug_uart = PlugUart::Monitor;
         Ready(Ok(ww_uart::MonitorConfig {
             baud_rate: ww_si::Baud::base(rate),
-            io_level: Some(ww_si::Volt::milli(3_300)),
+            io_level: Some(ww_si::Volt::milli(self.state.vio_mv)),
             idle_chars: ww_si::Fixed::new(1),
             ..config
         }))
@@ -1665,12 +1708,13 @@ impl MockServer {
         let Some(bus) = i2c_bus(index_chain) else {
             return Unimplemented.into();
         };
+        self.vio_levels = [ww_si::Volt::milli(self.state.vio_mv)];
         Ready(ww_i2c::I2cCapabilities {
             driver_name: MaxLen::new_unchecked("STM32G0 I2C"),
             master_supported: true,
             monitor_supported: false,
             io_levels: MaxLen::new_unchecked(RefVec::Slice {
-                slice: &self.i2c_levels,
+                slice: &self.vio_levels,
             }),
             io_level_min: None,
             io_level_max: None,
@@ -1741,7 +1785,14 @@ impl MockServer {
         let current = self.i2c[bus as usize].map_or(i2c_rules::STRETCH_DEFAULT_MS, |c| c.1);
         let setup = match hz {
             None => Err(I2cReject::InvalidArgument),
-            Some(hz) => i2c_rules::check_master(hz, monitor, stretch.map(ms), current, level_mv),
+            Some(hz) => i2c_rules::check_master(
+                hz,
+                monitor,
+                stretch.map(ms),
+                current,
+                level_mv,
+                self.state.vio_mv,
+            ),
         };
         let i2c_rules::Setup::Master {
             freq_hz,
@@ -1765,7 +1816,7 @@ impl MockServer {
                 monitor: false,
                 stretch_timeout: Some(Second::milli(stretch_ms)),
             },
-            io_level: Some(ww_si::Volt::milli(i2c_rules::IO_LEVEL_MV)),
+            io_level: Some(ww_si::Volt::milli(self.state.vio_mv)),
         }))
     }
 
@@ -1934,9 +1985,20 @@ impl MockServer {
         let Some(bus) = i2c_bus(index_chain) else {
             return Unimplemented.into();
         };
-        // pins not the bus's read low; a bus with pull-ups idles high
-        let up = self.i2c[bus as usize].is_some();
-        Ready(i2c_lines(up))
+        // pins not the bus's read low; a bus with pull-ups idles high: the plug's through `sbu.pullups` (2.2 kOhm to
+        // VIO on rev B) or the powered sensor board's own, the header's through its own
+        let pulled_up = match bus {
+            I2cBus::Plug => {
+                self.state.sbu_pullups
+                    || self
+                        .state
+                        .scene
+                        .as_ref()
+                        .is_some_and(|scene| scene.sensor_present())
+            }
+            I2cBus::Header => true,
+        };
+        Ready(i2c_lines(self.i2c[bus as usize].is_some() && pulled_up))
     }
 
     async fn i2c_i2c_wiggle_clock(
@@ -2010,12 +2072,10 @@ impl MockServer {
         let Some(bank) = Bank::at(index_chain[0].get().0) else {
             return Unimplemented.into();
         };
+        self.gpio_levels = [ww_gpio::IoLevel::new(bank.io_level_mv(self.state.vio_mv))];
         Ready(ww_gpio::BankCapabilities {
             io_levels: MaxLen::new_unchecked(RefVec::Slice {
-                slice: match bank {
-                    Bank::Plug => &const { [ww_gpio::IoLevel::new(Bank::Plug.io_level_mv())] },
-                    Bank::Header => &const { [ww_gpio::IoLevel::new(Bank::Header.io_level_mv())] },
-                },
+                slice: &self.gpio_levels,
             }),
             io_level_min: None,
             io_level_max: None,
@@ -2038,7 +2098,8 @@ impl MockServer {
         let Some(bank) = Bank::at(index_chain[0].get().0) else {
             return Unimplemented.into();
         };
-        let level = ww_gpio::IoLevel::new(bank.io_level_mv());
+        // the level is VIO, set through `vio.level`
+        let level = ww_gpio::IoLevel::new(bank.io_level_mv(self.state.vio_mv));
         Ready(match config.io_level {
             None => Ok(ww_gpio::BankConfig {
                 io_level: Some(level),
@@ -2819,11 +2880,12 @@ impl MockServer {
 }
 
 /// The rate `uart[]` runs at for `baud`, as the firmware's divider on 64 MHz sets it, `None` for what it can't do:
-/// a rate outside 4 Bd ..= 8 Mbaud, data bits other than 7 or 8, an IO level other than 3.3 V.
+/// a rate outside 4 Bd ..= 8 Mbaud, data bits other than 7 or 8, an IO level other than VIO (`vio_mv`).
 fn line_rate(
     baud: &ww_si::Baud,
     data_bits: ww_uart::DataBits,
     io_level: Option<&ww_si::Volt>,
+    vio_mv: u16,
 ) -> Option<u32> {
     let baud = baud.to_in::<u32>(
         ww_si::Prefix::Unit,
@@ -2836,7 +2898,7 @@ fn line_rate(
             ww_si::Prefix::Milli,
             ww_si::Rounding::Truncate,
             ww_si::Overflow::Checked,
-        ) == Some(3_300)
+        ) == Some(u32::from(vio_mv))
     });
     let bits_ok = matches!(
         data_bits,

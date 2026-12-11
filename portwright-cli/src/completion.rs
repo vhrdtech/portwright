@@ -104,9 +104,10 @@ pub fn nets() -> Vec<CompletionCandidate> {
     portwright_core::nets::B153A
         .iter()
         .map(|n| {
-            let refused = portwright_core::debug::refused(n.pin)
-                .map(|r| format!(" (refused: {r})"))
-                .unwrap_or_default();
+            let refused =
+                portwright_core::debug::refused(n.pin, portwright_core::debug::Revision::A)
+                    .map(|r| format!(" (refused: {r})"))
+                    .unwrap_or_default();
             CompletionCandidate::new(n.name).help(help(format!(
                 "{}: {}{refused}",
                 portwright_core::nets::port_pin_name(n.pin),

@@ -16,6 +16,7 @@
 //! - [`power`]: the VBUS switches, their modes and the guard.
 //! - [`sbu`]: who holds the plug SBU lines, the cable orientation from their idle levels, the pins of `uart[0]`.
 //! - [`ucpd`]: CC roles of UCPD1 / UCPD2 the `debug` level may set on this board.
+//! - [`vio`]: VIO, the level of the SBU lines and H1..H3: what a board takes, the check of a host's level.
 #![no_std]
 
 pub mod boot;
@@ -29,6 +30,7 @@ pub mod pins;
 pub mod power;
 pub mod sbu;
 pub mod ucpd;
+pub mod vio;
 
 /// The board revision: which MCU pins the header lines and the plug bank are on. The firmware knows it from its build
 /// (feature `rev_a`), the mock from its scene.

@@ -54,8 +54,8 @@ looking, once every millisecond.
 So the console can start before the device does: `auto` finds the right way as soon as the device switches its TX on.
 The few bytes the device sends in the first millisecond after that can be lost. For a device whose TX does not idle
 high, set the orientation by hand with `pw sbu orientation normal` or `pw sbu orientation swapped`. The setting also
-applies to SWD on the same pins. `pw sbu status` shows who uses the SBU pins, and `pw sbu orientation` shows the
-setting:
+applies to SWD on the same pins. The command `pw sbu status` shows who uses the SBU pins, and `pw sbu orientation` shows
+the setting:
 
 ```console
 --8<-- "docs/generated/basic/serial_console/sbu.txt"
@@ -63,9 +63,9 @@ setting:
 
 ## Opening the console
 
-`pw uart open` is a terminal: what you type goes out on TX, and what the device sends appears on the screen. From a
-terminal it runs until you press Ctrl-C. It also works in a pipe, which makes it a building block for scripts. The
-second command below sends one line to the board's shell and ends as soon as the received text contains the prompt
+The command `pw uart open` is a terminal: what you type goes out on TX, and what the device sends appears on the screen.
+From a terminal it runs until you press Ctrl+C. It also works in a pipe, which makes it a building block for scripts.
+The second command below sends one line to the board's shell and ends as soon as the received text contains the prompt
 `> `:
 
 ```console
@@ -81,11 +81,16 @@ unpowered device through its input protection, which is called [[back-feeding]].
 the power on first. A device with its own supply idles its TX high, and Portwright then drives the pins without help.
 If yours does not, pass `--allow-back-feed` to `pw uart open`.
 
+!!! warning "Check the guard on your dongle"
+    The firmware of a new [[dongle]] leaves this guard off today, so the console can drive the SBU pins of an unpowered
+    device. Run `pw settings show` and look for `back-feed guard on` on the line `uart_plug`. Until it shows, switch
+    the device's power on before you open the console.
+
 ## Setting the baud rate and framing
 
 The `--baud` and `--framing` options of `pw uart open` set the line for one run, for example
-`--baud 921600 --framing 7E2`. `pw uart configure` sets it until Portwright resets and prints what it set. A UART
-divides its clock by a whole number, so the baud rate it reaches can differ a little from the one you ask for. The
+`--baud 921600 --framing 7E2`. The command `pw uart configure` sets it until Portwright resets and prints what it set. A
+UART divides its clock by a whole number, so the baud rate it reaches can differ a little from the one you ask for. The
 command shows by how much:
 
 ```console
@@ -97,7 +102,8 @@ Most UARTs accept up to about 2 % of difference, so the 6 MBd line above may not
 parity, and 1 or 2 stop bits.
 
 When you omit `--baud` and `--framing`, the plug UART uses a saved default, which survives a reset. You set it with
-`pw settings set`:
+`pw settings set`. Its `--back-feed-guard off` option saves `--allow-back-feed` as the default, and `on` restores
+the guard:
 
 ```console
 --8<-- "docs/generated/basic/serial_console/settings.txt"
@@ -112,15 +118,15 @@ field holds the line, with control characters written as `\xNN`:
 --8<-- "docs/generated/basic/serial_console/jsonl.txt"
 ```
 
-`pw uart open` refuses `--format json`, because a console has no end at which one JSON value could be written. To
-listen on both SBU pins without driving either, use `pw uart monitor`. It helps when you do not know which pin carries
-the device's TX. It can also watch both sides of a link between two other devices.
+The command `pw uart open` refuses `--format json`, because a console has no end at which one JSON value could be
+written. To listen on both SBU pins without driving either, use `pw uart monitor`. It helps when you do not know which
+pin carries the device's TX. It can also watch both sides of a link between two other devices.
 
 ## Using your own terminal program
 
-Programs such as picocom, minicom, or pyserial want a serial port, not a pipe. `pw uart pty` creates a
+Programs such as picocom, minicom, or pyserial want a serial port, not a pipe. The command `pw uart pty` creates a
 pseudo-terminal, which is a virtual serial port, and connects it to the UART. It prints the path of the port and keeps
-running until you press Ctrl-C. With `pw uart pty --link /tmp/dut`, the port also gets the fixed name `/tmp/dut`,
+running until you press Ctrl+C. With `pw uart pty --link /tmp/dut`, the port also gets the fixed name `/tmp/dut`,
 which you open from another terminal, for example with `picocom /tmp/dut`.
 
 The line settings come from the `--baud` and `--framing` options of `pw uart pty`. The settings that your terminal
@@ -128,9 +134,9 @@ program applies to the virtual port do not reach Portwright. The command exists 
 
 ## Waiting for a line from the device
 
-A test often has to wait until the device says that it is ready. `pw uart expect` reads the console without sending
-anything and ends as soon as a received line contains the text that you give. It prints the matching line and exits
-with these codes:
+A test often has to wait until the device says that it is ready. The command `pw uart expect` reads the console without
+sending anything and ends as soon as a received line contains the text that you give. It prints the matching line and
+exits with these codes:
 
 | Exit code | Meaning |
 |---|---|
@@ -154,10 +160,11 @@ outcome.
 ## Sending a break and handing the pins back
 
 A break holds TX low for longer than one byte takes. Some bootloaders read it as a request to stop and wait for
-commands. `pw uart break` sends one of 250 ms; `--for` sets another length, up to 5 s.
+commands. The command `pw uart break` sends one of 250 ms; `--for` sets another length, up to 5 s.
 
-`pw sbu release` ends the console and leaves both SBU pins floating. Call it before you cut the device's power, so
-that nothing on the SBU pins can power it. A command that needs the open port fails afterwards with [[exit code]] 4:
+The command `pw sbu release` ends the console and leaves both SBU pins floating. Call it before you cut the device's
+power, so that nothing on the SBU pins can power it. A command that needs the open port fails afterwards with [[exit
+code]] 4:
 
 ```console
 --8<-- "docs/generated/basic/serial_console/release.txt"
@@ -172,8 +179,9 @@ loopback, so every byte that Portwright sends comes back. That is a quick test o
 --8<-- "docs/generated/basic/serial_console/header.txt"
 ```
 
-## Try it: serial console over USB-C
+## Try it: Serial console over the USB-C cable
 
-The [serial console lab](https://github.com/vhrdtech/portwright/tree/main/labs/serial-console) reaches a development
-board's console through the same USB-C cable that powers it, with the cable either way round. It opens the console
-with `pw uart open`, listens with `pw uart monitor`, and connects a terminal program through `pw uart pty`.
+The lab [Serial console over the USB-C cable](https://github.com/vhrdtech/portwright/tree/main/labs/serial-console)
+reaches a development board's console through the same USB-C cable that powers it, with the cable either way round. It
+opens the console with `pw uart open`, listens with `pw uart monitor`, and connects a terminal program through
+`pw uart pty`.

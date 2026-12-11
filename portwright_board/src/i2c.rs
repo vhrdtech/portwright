@@ -87,8 +87,6 @@ pub const SPEEDS_HZ: [u32; 2] = [100_000, 400_000];
 pub const STRETCH_DEFAULT_MS: u32 = 25;
 /// The range of the stretch timeout, in ms.
 pub const STRETCH_MS_RANGE: (u32, u32) = (1, 1_000);
-/// IO level of both buses in mV: V_SBU is held at 3.3 V (hw_b153a.md §8), H1 / H2 are the MCU's 3.3 V.
-pub const IO_LEVEL_MV: u16 = 3300;
 /// Largest write of one call, in bytes (`ww_i2c::MAX_WRITE_LEN`).
 pub const WRITE_LEN_MAX: usize = 512;
 /// Largest read of one call or transaction, in bytes (`ww_i2c::MAX_READ_LEN`).
@@ -133,18 +131,20 @@ pub enum Reject {
 }
 
 /// Checks a `configure` of a master: `speed_hz` and the stretch timeout in ms (`None`: `current_stretch_ms`),
-/// the IO level in mV (`None`: as it is). The monitor is not there.
+/// the IO level in mV (`None`: as it is), which must be VIO (`vio_mv`): both buses are on VIO lines, the plug's SBU1 /
+/// SBU2 and the header's H1 / H2. The monitor is not there.
 pub fn check_master(
     speed_hz: u32,
     monitor: bool,
     stretch_ms: Option<u32>,
     current_stretch_ms: u32,
     io_level_mv: Option<u32>,
+    vio_mv: u16,
 ) -> Result<Setup, Reject> {
     if monitor {
         return Err(Reject::Unsupported);
     }
-    if io_level_mv.is_some_and(|mv| mv != u32::from(IO_LEVEL_MV)) {
+    if io_level_mv.is_some_and(|mv| mv != u32::from(vio_mv)) {
         return Err(Reject::Unsupported);
     }
     if !(FREQ_MIN_HZ..=FREQ_MAX_HZ).contains(&speed_hz) {
@@ -344,42 +344,50 @@ mod tests {
     #[test]
     fn a_master_setup_is_checked() {
         assert_eq!(
-            check_master(100_000, false, None, 25, None),
+            check_master(100_000, false, None, 25, None, 3300),
             Ok(Setup::Master {
                 freq_hz: 100_000,
                 stretch_ms: 25
             })
         );
         assert_eq!(
-            check_master(400_000, false, Some(100), 25, Some(3300)),
+            check_master(400_000, false, Some(100), 25, Some(3300), 3300),
             Ok(Setup::Master {
                 freq_hz: 400_000,
                 stretch_ms: 100
             })
         );
         assert_eq!(
-            check_master(1_000_000, false, None, 25, None),
+            check_master(1_000_000, false, None, 25, None, 3300),
             Err(Reject::InvalidArgument)
         );
         assert_eq!(
-            check_master(9_999, false, None, 25, None),
+            check_master(9_999, false, None, 25, None, 3300),
             Err(Reject::InvalidArgument)
         );
         assert_eq!(
-            check_master(100_000, false, Some(0), 25, None),
+            check_master(100_000, false, Some(0), 25, None, 3300),
             Err(Reject::InvalidArgument)
         );
         assert_eq!(
-            check_master(100_000, false, Some(1001), 25, None),
+            check_master(100_000, false, Some(1001), 25, None, 3300),
             Err(Reject::InvalidArgument)
         );
         assert_eq!(
-            check_master(100_000, true, None, 25, None),
+            check_master(100_000, true, None, 25, None, 3300),
             Err(Reject::Unsupported)
         );
         assert_eq!(
-            check_master(100_000, false, None, 25, Some(1800)),
+            check_master(100_000, false, None, 25, Some(1800), 3300),
             Err(Reject::Unsupported)
+        );
+        // the level follows VIO
+        assert_eq!(
+            check_master(100_000, false, None, 25, Some(1800), 1800),
+            Ok(Setup::Master {
+                freq_hz: 100_000,
+                stretch_ms: 25
+            })
         );
     }
 

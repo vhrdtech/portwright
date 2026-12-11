@@ -31,8 +31,18 @@ pub enum SettingKey {
     MeterWindow,
     /// Boot value of `meter.deadband`: `VOLT,AMPERE` (e.g. `20mV,10mA`), or `--voltage`/`--current`
     MeterDeadband,
-    /// Default config of `uart[0]`: `"BAUD BITSPARITYSTOP"` (quoted), e.g. `"115200 8N1"`
+    /// Default config of `uart[0]`: `"BAUD BITSPARITYSTOP"` (quoted), e.g. `"115200 8N1"`, and/or
+    /// `--back-feed-guard on|off`
     UartPlug,
+}
+
+/// `--back-feed-guard`: whether the plug UART keeps SBU undriven while the device has no power.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Guard {
+    /// Drive SBU only while the device has power (the default)
+    On,
+    /// Drive SBU at once, also toward an unpowered device
+    Off,
 }
 
 #[derive(Debug, Args)]
@@ -60,6 +70,10 @@ pub struct Set {
     /// `meter_deadband`: the current part, instead of VALUE (needs `--voltage` too)
     #[arg(long, value_name = "AMPERE", value_parser = parse_small_ampere)]
     current: Option<f64>,
+
+    /// `uart_plug`: the back-feed guard, `on` (nothing on SBU is driven while the device has no power) or `off`
+    #[arg(long, value_enum, value_name = "ON|OFF")]
+    back_feed_guard: Option<Guard>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -477,18 +491,26 @@ pub(super) fn parse_uart_value(value: &str) -> Result<(u32, DataBits, Parity, St
 }
 
 fn set_uart_plug(ctx: &Context, args: &Set) -> anyhow::Result<ExitCode> {
-    let value = args.value.as_deref().ok_or_else(|| {
-        anyhow::anyhow!("uart_plug needs a value: \"BAUD BITSPARITYSTOP\", e.g. \"115200 8N1\"")
-    })?;
-    let (baud, data_bits, parity, stop_bits) =
-        parse_uart_value(value).map_err(anyhow::Error::msg)?;
+    let line = match args.value.as_deref() {
+        Some(value) => Some(parse_uart_value(value).map_err(anyhow::Error::msg)?),
+        None if args.back_feed_guard.is_some() => None,
+        None => anyhow::bail!(
+            "uart_plug needs a value: \"BAUD BITSPARITYSTOP\", e.g. \"115200 8N1\", or --back-feed-guard on|off"
+        ),
+    };
+    let guard = args.back_feed_guard;
     let got = super::with_dongle(ctx, async |dongle| {
         let s = dongle.device().settings();
         let mut cfg = s.uart_plug().await?;
-        cfg.baud_rate = Baud::new(Prefix::Unit, baud);
-        cfg.data_bits = data_bits;
-        cfg.parity = parity;
-        cfg.stop_bits = stop_bits;
+        if let Some((baud, data_bits, parity, stop_bits)) = line {
+            cfg.baud_rate = Baud::new(Prefix::Unit, baud);
+            cfg.data_bits = data_bits;
+            cfg.parity = parity;
+            cfg.stop_bits = stop_bits;
+        }
+        if let Some(g) = guard {
+            cfg.prevent_back_feed = g == Guard::On;
+        }
         checked(s.set_uart_plug(cfg).await)?;
         s.uart_plug().await
     })?;
