@@ -11,7 +11,8 @@
 //! # Ok(()) }
 //! ```
 //!
-//! What the mock models ([MockState]), with the rules the firmware keeps:
+//! The mock is a B153B Main by default (rev B, [MockState::default]); [MockState::at] gives rev A, with its pin table
+//! and its fixed VIO. What it models ([MockState]), with the rules the firmware keeps:
 //! - `device`: variant, board, UID, label with notes, settings (in RAM; `settings_fault` makes the next write or
 //!   `reset` answer `Fault { code }`, as the real flash store does, CLI-47); last reset (cause, message, boot
 //!   count, `clear`); counters and the log report their `INFO`/`DEFMT` (zero used words, no build id, no session),
@@ -20,10 +21,13 @@
 //! - `leds`: mode, brightness, identify (`Unsupported` above 60 s).
 //! - `meter`: the reading, temperature and totals the test puts into the state; window 1 ms..=1 s.
 //! - `plug` / `header`: `vbus_mode` with the guard against the meter's `vbus_in` (above the mode's `max_voltage`
-//!   a write is `Refused` and changes nothing, CORE-6; a `max_voltage` above 21 V is `InvalidArgument`), `vbus_cycle`
+//!   a write is `Refused` and changes nothing, CORE-6; a `max_voltage` above 21 V is `InvalidArgument`, an `Auto`
+//!   `max_current` above 3.3 A, the 3 A rating with a margin, is `CurrentAbove`, FW-90), `vbus_cycle`
 //!   (`WrongState` in `ForceOff`, `OverVoltage` above the limit), data, `usb_cycle` (the same rules with
 //!   `with_vbus`; in a [scene::Scene] the device under test attaches anew), orientation, relay.
 //! - `sbu`: function, release, pull-ups (`InUse` while SWD holds SBU), `route_usb` (`Unsupported` on Main).
+//! - `vio` (FW-81): the level of SBU and H1..H3, 1.2 to 3.3 V on rev B, 3.3 V only on rev A (`VioError::Fixed`);
+//!   `sbu.level`, the header bank and the UART and I2C levels follow it, H0 and A2/B2 stay 3.3 V.
 //! - `inputs`, `hub`, `swd`: state, button action, recover, mode.
 //! - `debug`: a register model of the pins under the firmware's own rules (`portwright_board::pins`: refused pins,
 //!   the claim table with what runs at boot and an SWD session, the electrical rules), hub registers (`hub_write`
@@ -61,7 +65,8 @@ use wire_weaver_client::in_process::{self, TokioClock};
 pub use ww_firmware_info::ResetCause;
 use ww_si::{Ampere, Baud, Coulomb, Fixed, Joule, Point, Prefix, Second, Volt};
 
-use portwright_board::Revision;
+/// The board revision a mock presents ([MockState::at]).
+pub use portwright_board::Revision;
 use portwright_board::gpio::Bank;
 use portwright_board::pins::{
     Change, Claims, Denied, Holder, MODE_ALTERNATE, MODE_ANALOG, MODE_INPUT, MODE_OUTPUT, PORTS,
@@ -184,7 +189,10 @@ pub struct MockState {
     pub header_vbus_mode: VbusMode,
     pub relay: bool,
     pub sbu_function: SbuFunction,
-    pub sbu_level: Volt,
+    /// How the board makes VIO: the DAC on rev B, fixed 3.3 V on rev A (FW-81).
+    pub vio_supply: portwright_board::vio::Supply,
+    /// VIO in mV: `vio.level`, `sbu.level` and the IO level of `uart[]`, `i2c[]` and `gpio[]`.
+    pub vio_mv: u16,
     pub sbu_pullups: bool,
     /// `uart[0]`: what `configure` or `monitor` started.
     pub plug_uart: PlugUart,
@@ -243,14 +251,15 @@ impl MockState {
 }
 
 impl Default for MockState {
-    /// A B153A Main at boot: everything off, data connected, SBU Hi-Z, 5 V on the receptacle, nothing drawn.
+    /// A B153B Main at boot: everything off, data connected, SBU Hi-Z, VIO 3.3 V, 5 V on the receptacle, nothing
+    /// drawn.
     fn default() -> Self {
-        MockState::at(Revision::A)
+        MockState::at(Revision::B)
     }
 }
 
 impl MockState {
-    /// A Main of revision `rev` at boot, as [MockState::default] is for rev A.
+    /// A Main of revision `rev` at boot, as [MockState::default] is for rev B.
     pub fn at(rev: Revision) -> Self {
         let uid = [
             0x00, 0x49, 0x00, 0x2A, 0x31, 0x33, 0x51, 0x0B, 0x37, 0x36, 0x34, 0x36,
@@ -305,7 +314,11 @@ impl MockState {
             header_vbus_mode: VbusMode::ForceOff,
             relay: false,
             sbu_function: SbuFunction::Off,
-            sbu_level: Volt::new(Prefix::Milli, 3_300i32),
+            vio_supply: match rev {
+                Revision::A => portwright_board::vio::Supply::Fixed,
+                Revision::B => portwright_board::vio::Supply::Dac,
+            },
+            vio_mv: portwright_board::vio::FIXED_MV,
             sbu_pullups: false,
             plug_uart: PlugUart::Closed,
             plug_breaks: Vec::new(),
@@ -710,10 +723,22 @@ fn max_voltage(mode: &VbusMode) -> f64 {
     }
 }
 
-/// The firmware refuses a limit no USB source gives (above 21 V, below 0).
+/// The highest `max_current` of an `Auto` mode in mA: the dongle's 3 A rating with a margin. Plug VBUS switch U601
+/// limits only device-to-computer current in hardware (about 6.2 A), so the guard keeps this one.
+pub const MAX_CURRENT_MA: i32 = 3_300;
+
+/// The firmware refuses a limit no USB source gives (above 21 V, below 0); the mock also refuses a `max_current`
+/// above [MAX_CURRENT_MA] (FW-90).
 fn check_mode(mode: &VbusMode) -> core::result::Result<(), PowerError> {
     match mode {
         VbusMode::ForceOff => Ok(()),
+        VbusMode::Auto { max_current, .. }
+            if max_current.to_f64() * 1000.0 > f64::from(MAX_CURRENT_MA) =>
+        {
+            Err(PowerError::CurrentAbove {
+                max: Ampere::new(Prefix::Milli, MAX_CURRENT_MA),
+            })
+        }
         VbusMode::ForceOn { .. } | VbusMode::Auto { .. }
             if (0.0..=21.0).contains(&max_voltage(mode)) =>
         {

@@ -6,7 +6,7 @@ use std::time::Duration;
 use portwright_core::api::*;
 use portwright_core::client::observe::{BatchedOwned, PlugObserve, PowerMeterObserve, on_change};
 use portwright_core::levels::{Measurement, Side};
-use portwright_core::mock::MockDevice;
+use portwright_core::mock::{MockDevice, MockState, Revision};
 use portwright_core::{DeviceErrorKind, Dongle, Error};
 use ww_si::Prefix;
 
@@ -19,9 +19,14 @@ fn ms(v: i32) -> Second {
 }
 
 async fn start(path: &str) -> (MockDevice, Dongle) {
+    start_at(path, MockState::default()).await
+}
+
+/// A mock of the board revision of `state`: the pin rules of the `debug` level differ between revisions.
+async fn start_at(path: &str, state: MockState) -> (MockDevice, Dongle) {
     // a device answering with an error outside an item's #[errors(..)] fails the test
     wire_weaver_client::set_strict_error_lists(true);
-    let mock = MockDevice::start(path);
+    let mock = MockDevice::start_with(path, state);
     let dongle = mock.open().await.expect("open the mock");
     (mock, dongle)
 }
@@ -40,7 +45,7 @@ async fn device_contract() {
     let board = device.board().await.unwrap();
     assert_eq!(
         (board.name.as_str(), board.revision.as_str()),
-        ("Portwright B153", "A")
+        ("Portwright B153", "B")
     );
     assert_eq!(device.uid().await.unwrap(), "0049002A3133510B37363436");
     assert_eq!(
@@ -473,7 +478,8 @@ async fn io_levels_served() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn debug() {
-    let (mock, dongle) = start("core/debug").await;
+    // the rev A pin table: RELAY_EN on PA5, PB1 tied to IO7, V_SBU selected by PD3
+    let (mock, dongle) = start_at("core/debug", MockState::at(Revision::A)).await;
     let debug = dongle.debug();
     let relay_en = portwright_core::nets::pin("RELAY_EN").expect("RELAY_EN in the table");
     let state = debug

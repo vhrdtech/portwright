@@ -145,6 +145,7 @@ pw header vbus on|off|status [--allow-voltage V]   # CLI-16 warning + confirmati
 pw header relay on|off|status
 pw sbu status | release                   # who owns SBU, V_SBU, pull-ups (CLI-20)
 pw sbu orientation [auto|normal|swapped]
+pw vio status | set <VOLT>                # level of SBU and H1..H3, 1.2..=3.3 V on rev B (CLI-77)
 pw uart open [--baud 115200 --parity none ..]   # terminal; stdin -> tx, rx -> stdout, works in pipes (CLI-20)
 pw uart monitor                           # both SBU lines, tagged A / B
 pw uart pty                               # a pty for tools that want a tty (picocom, pyserial)

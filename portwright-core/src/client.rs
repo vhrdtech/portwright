@@ -62,6 +62,9 @@ pub mod observe {
     pub use super::generated::portwright_api_portwright_api::portwright_api_swd::{
         SwdLatest, SwdObserve, SwdUpdate,
     };
+    pub use super::generated::portwright_api_portwright_api::portwright_api_vio::{
+        VioLatest, VioObserve, VioUpdate,
+    };
     pub use wire_weaver_client::StreamEvent;
     pub use wire_weaver_client::observe::{
         Granted, ObserveEvent, ObserveMode, Observed, PreparedObserve, on_change,

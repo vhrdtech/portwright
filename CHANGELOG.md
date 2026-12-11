@@ -8,6 +8,9 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
+- `portwright_api` 0.11.1 (wire w4.1): `vio.level`, `vio.range`; old CLIs still work, new ones need it for `vio` (API-74).
+- `pw vio status | set` and Python `pw.vio`: the level of SBU and H1..H3, 1.2 to 3.3 V on rev B (CLI-77).
+- Firmware answers `vio` at a fixed 3.3 V and refuses other levels with `VioError::Fixed` (FW-81).
 - The book's Nomicon: power path, firmware inside, your own API method, SBU convention, building from source (PKG-1).
 
 ### Fixed
@@ -17,6 +20,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Changed
 
+- The mock dongle is a rev B board by default; `MockState::at(Revision::A)` keeps rev A (CORE-3).
+- The mock refuses an `Auto` mode above 3.3 A with `CurrentAbove`; the firmware does not check yet (FW-90).
 - `just build-docs` checks every internal link, image and anchor of the built book (PKG-1).
 
 ## [0.35.1] - 2026-12-11

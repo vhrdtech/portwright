@@ -220,6 +220,10 @@ pub enum Command {
     #[command(subcommand)]
     Sbu(crate::commands::sbu::Sbu),
 
+    /// VIO, the signal level of the plug SBU lines and header H1..H3: show it, set it (1.2 to 3.3 V on rev B)
+    #[command(subcommand)]
+    Vio(crate::commands::vio::Vio),
+
     /// SWD-host pins on the plug SBU lines: cable orientation and the Hi-Z release
     #[command(subcommand)]
     Swd(crate::commands::swd::Swd),

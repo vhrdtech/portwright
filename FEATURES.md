@@ -188,10 +188,18 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (PA3) does the same for over- and under-voltage (`hw/b153_portwright/doc/notes_b153b.md`). The datasheet lists it
   as the middle protection layer; the firmware does not set it up yet, so only the ~15 ms guard and U601's own
   limit cut today. Needs the trip current in comparator threshold steps (DAC channel 2 or VREFINT).
-- 📋 **FW-81 Header IO level on rev B**: rev B's H1..H3 run at VIO, 1.2 to 3.3 V from the MCU's DAC through an
-  op-amp follower (`hw/b153_portwright/spec/datasheet/b153_datasheet.typ`, "Header J701"); H0 stays 3.3 V. The
-  header bank `gpio[1]` (API-15) reports one fixed level, 3.3 V, and the firmware does not set VIO yet. Needs the
-  DAC output, a `gpio[1]` IO level per pin or a settable one, and a check against the switchable 1.8 kΩ pull-ups.
+- 🚧 **FW-81 Header IO level on rev B**: rev B's SBU lines and H1..H3 run at VIO, 1.2 to 3.3 V from the MCU's DAC
+  (PA4) through a TLV9061 and BC847 follower (`hw/b153_portwright/spec/datasheet/b153_datasheet.typ`, "Header J701";
+  B153B netlist); H0 stays 3.3 V. API-74 `vio.level` / `vio.range` set and read it; the header bank `gpio[1]`, the
+  UARTs and I2C report and accept the current VIO (`portwright_board::vio`, `gpio::BankPin::on_vio`). Firmware
+  (`fw/portwright/src/ww/vio.rs`): VIO fixed at 3.3 V as on rev A, other levels refused with `VioError::Fixed`, no
+  panic; firmware builds, not run on a board. The mock (CORE-3) models rev B: 1.2 to 3.3 V, out of range
+  `VioError::Range`. Open: the DAC drive and `VIO_DISCH` on rev B (`TODO(FW-81)`), a check against the switchable
+  1.8 kΩ pull-ups.
+- 📋 **FW-90 Guard limit of 3.3 A in the firmware**: Portwright is a 3 A device; the mock refuses an `Auto` mode whose
+  `max_current` is above 3.3 A (3 A with a margin) with `PowerError::CurrentAbove` (API-74), the firmware takes any
+  positive `max_current` (`portwright_board::power::Limits::from_mode` has no maximum). U601's ~6.2 A (R605, R608)
+  limits only device-to-computer current, in hardware, and is not the device's rating.
 - ✅ **FW-78 lean-default**: `api-docs`, `debug-api` and the generic ADC API (new feature `adc-api`, `adc` is
   `#[optional]` and left out with `omit = ["adc"]` in `fw/portwright/src/ww/mod.rs`) are off in the default build. The
   meter's sampling and its fixed units are untouched. Measured 9 Dec 2026, release (`just fw-size`): FLASH 379.6 to
@@ -1028,13 +1036,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   host stack (link setup, version check, timeouts, observe). Models the Portwright levels with the firmware's rules
   (VBUS guard, SBU ownership, refused debug pins); IO arrays and streams answer `Unimplemented`.
   `portwright-core/tests/mock.rs` covers every level, device errors, `Unimplemented`, observe and a stuck device.
+  A plain `MockDevice::start` is a B153B Main (`MockState::default`, rev B, VIO 3.3 V at boot);
+  `MockState::at(Revision::A)` keeps the rev A pin table and the fixed VIO.
 - 🧪 **CORE-4 Python bindings** (`portwright-py/`, PyO3 + maturin, package `portwright`, abi3 wheel for CPython ≥ 3.10):
   blocking API with SI floats, enums as strings, one exception class per error category (`portwright.Error`,
   `NoDevice`, `DeviceError` with `.kind`/`.item`, `Unimplemented`, `Timeout`, `Incompatible`, `LinkError`).
   `portwright.list()`, `portwright.open(selector)` (index, serial, path, label), `Dongle` with `info()`,
   `firmware_version`, `label`, and the levels `power` (on/off/cycle, trip), `meter` (read, `watch()` iterator:
-  periodic, on change, samples; totals, temperature, window, deadband), `usb`, `header` (relay, VBUS_SW),
-  `uart.plug`/`uart.header` (`configure`), `settings`, `leds.identify`. `portwright.mock.MockDevice` (CORE-3's mock)
+  periodic, on change, samples; totals, temperature, window, deadband), `usb`, `header` (relay, VBUS_SW), `vio`
+  (`level`, `range`, FW-81), `uart.plug`/`uart.header` (`configure`), `settings`, `leds.identify`. `portwright.mock.MockDevice` (CORE-3's mock)
   ships in the wheel for script tests; type stub `_portwright.pyi`. `just py-test` (pytest against the mock, also in
   `just test-all`), `just py-build`; docs `docs/basic/python.md`. Not run against a dongle yet; on B153A check:
   `portwright.list()` and `open("label")`, `power.on(trip=...)`/`off`/`cycle` with a DUT, `meter.watch()` at 0.5 s,
@@ -1391,6 +1401,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   is read on until it passes the end too; a reading past the end takes the lines already queued, then ends
   (`portwright-core/src/trace/record.rs`). Unit test `either_stream_first_gives_the_same_trace`; 60 of 60 book
   runs pass under load, where 10 of 48 failed before. Mock only, not tested on a board.
+- 🧪 **CLI-77 `pw vio status | set`**: VIO, the level of the plug SBU lines and H1..H3 (FW-81, API-74): `status`
+  prints the level and the range the board takes, `set 1.8` / `1800mV` sets it (`portwright-cli/src/commands/vio.rs`,
+  `--format json` with `level_v`, `min_v`, `max_v`). Outside the range, or any level but 3.3 V on rev A, exits 4.
+  Snapshot tests on the mock, rev A and rev B; not run against a board.
 - 💡 **CLI-39 `pw call PATH ARGS`**: dynamic call of any firmware item (CORE-11), json in and out. Lab
   `own-api-method`.
 - 💡 **CLI-40 `pw probe pins` and `pw uart detect`**: measure each plug pin floating / with a weak pull-up / with a

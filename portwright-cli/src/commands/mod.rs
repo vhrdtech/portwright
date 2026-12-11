@@ -22,6 +22,7 @@ pub mod trace;
 pub mod uart;
 pub mod udev;
 pub mod usb;
+pub mod vio;
 
 use crate::cli::Command;
 use crate::context::Context;
@@ -42,6 +43,7 @@ pub fn dispatch(ctx: &Context, command: Command) -> anyhow::Result<ExitCode> {
         Command::I2c(cmd) => i2c::run(ctx, cmd),
         Command::Adc(cmd) => adc::run(ctx, cmd),
         Command::Sbu(cmd) => sbu::run(ctx, cmd),
+        Command::Vio(cmd) => vio::run(ctx, cmd),
         Command::Swd(cmd) => swd::run(ctx, cmd),
         Command::Led(cmd) => led::run(ctx, cmd),
         Command::Uart(cmd) => uart::run(ctx, cmd),

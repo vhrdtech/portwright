@@ -6,6 +6,7 @@ use crate::i2c::{self, Op, Reply, Req, Xfer};
 use cnt::cnt;
 use portwright_api::Orientation;
 use portwright_board::i2c::{self as rules, Bus, Failure, Lines, OpShape, Reject, Setup};
+use portwright_board::vio;
 use wire_weaver::prelude::*;
 use ww_i2c::I2cError;
 
@@ -144,7 +145,7 @@ impl I2cState {
         Self {
             read: [0; i2c::READ_BUF],
             found: [first; rules::SCAN_MAX],
-            levels: [ww_si::Volt::milli(rules::IO_LEVEL_MV)],
+            levels: [ww_si::Volt::milli(vio::FIXED_MV)],
             speeds: rules::SPEEDS_HZ.map(ww_si::Hertz::base),
         }
     }
@@ -254,7 +255,14 @@ impl ServerState {
         let current_stretch = i2c::running(bus).map_or(rules::STRETCH_DEFAULT_MS, |r| r.1);
         let setup = match hz {
             None => Err(Reject::InvalidArgument),
-            Some(hz) => rules::check_master(hz, monitor, stretch_ms, current_stretch, level_mv),
+            Some(hz) => rules::check_master(
+                hz,
+                monitor,
+                stretch_ms,
+                current_stretch,
+                level_mv,
+                vio::FIXED_MV,
+            ),
         };
         let Setup::Master {
             freq_hz,
@@ -288,7 +296,7 @@ impl ServerState {
                 monitor: false,
                 stretch_timeout: Some(ww_si::Second::milli(stretch_ms)),
             },
-            io_level: Some(ww_si::Volt::milli(rules::IO_LEVEL_MV)),
+            io_level: Some(ww_si::Volt::milli(vio::FIXED_MV)),
         }))
     }
 

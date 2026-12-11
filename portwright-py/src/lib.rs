@@ -215,6 +215,12 @@ impl PyDongle {
         levels::Header::new(&self.shared)
     }
 
+    /// VIO, the signal level of the SBU lines and header H1..H3.
+    #[getter]
+    fn vio(&self) -> levels::Vio {
+        levels::Vio::new(&self.shared)
+    }
+
     /// The UARTs: `uart.plug` (SBU) and `uart.header` (H1/H2).
     #[getter]
     fn uart(&self) -> levels::Uarts {
