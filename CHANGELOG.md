@@ -6,6 +6,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- The book loads its comment script and styles, so selecting text shows Comment and Suggest a change (PKG-1).
+
 ## [0.35.0] - 2026-12-11
 
 ### Added

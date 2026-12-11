@@ -138,10 +138,11 @@ nav = [
 # vhrd.css: the VHRD look, the red accent and the level badges; vz-refs.css and vz-refs.js: the cards of glossary
 # terms and code links; vz-code.css: the code colours; vz-figures.css: the classes figures are drawn with;
 # vz-review.css and vz-review.js: the read badge and review marks; vz-casts.css and vz-casts.js: the terminal
-# recordings, whose player the script loads on the first one that plays. The vz files and the footer's age script are
+# recordings, whose player the script loads on the first one that plays; vz-comments.css and vz-comments.js: the
+# Comment and Suggest a change buttons on a selection. The vz files and the footer's age script are
 # written by `vz prep` (`just build-docs`) and are not in git.
-extra_css = ["stylesheets/vhrd.css", "stylesheets/vz-refs.css", "stylesheets/vz-code.css", "stylesheets/vz-figures.css", "stylesheets/vz-review.css", "stylesheets/vz-search-clear.css", "stylesheets/vz-casts.css"]
-extra_javascript = ["javascripts/vz-refs.js", "javascripts/vz-stamp-age.js", "javascripts/vz-review.js", "javascripts/vz-search-clear.js", "javascripts/vz-casts.js"]
+extra_css = ["stylesheets/vhrd.css", "stylesheets/vz-refs.css", "stylesheets/vz-code.css", "stylesheets/vz-figures.css", "stylesheets/vz-review.css", "stylesheets/vz-search-clear.css", "stylesheets/vz-casts.css", "stylesheets/vz-comments.css"]
+extra_javascript = ["javascripts/vz-refs.js", "javascripts/vz-stamp-age.js", "javascripts/vz-review.js", "javascripts/vz-search-clear.js", "javascripts/vz-casts.js", "javascripts/vz-comments.js"]
 
 [project.theme]
 # overrides/main.html: the reading level badge above a page's title, from its `level:` front matter;
