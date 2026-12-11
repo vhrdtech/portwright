@@ -73,7 +73,8 @@ On Linux, `lsusb -t` prints the whole USB tree. Look for the hub with four ports
 device is on its port 2. With [several dongles](several_dongles.md) on one computer, the paths tell you which device
 sits behind which dongle.
 
-## Try it: hello Portwright
+## Try it: Hello Portwright
 
-The [hello](https://github.com/vhrdtech/portwright/tree/main/labs/hello) lab connects Portwright to a computer and
-checks that the computer sees it. It then gives the [[dongle]] a name, so that later labs know which one is which.
+The lab [Hello Portwright](https://github.com/vhrdtech/portwright/tree/main/labs/hello) connects Portwright to a
+computer and checks that the computer sees it. It then gives the [[dongle]] a name, so that later labs know which one is
+which.

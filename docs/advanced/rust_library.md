@@ -121,7 +121,7 @@ dongle. A command-line tool such as `pw` is `ClientKind::Cli`, and a program tha
 `ClientKind::Service`. The kind decides which program gives the dongle up when another program asks for it. A
 command-line tool hands it to the local WireWeaver server, so both programs can use it at the same time.
 
-## Try it
+## Try it: Many clients at once
 
-Lab 33, [Many clients at once](https://github.com/vhrdtech/portwright/tree/main/labs/many-clients), uses one Portwright
+The lab [Many clients at once](https://github.com/vhrdtech/portwright/tree/main/labs/many-clients) uses one Portwright
 from `pw`, Python, and the app at the same time through the local WireWeaver server.

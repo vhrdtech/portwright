@@ -18,7 +18,7 @@ chapter = "../advanced/swd/"
 [[term]]
 name = "device under test"
 forms = ["devices under test"]
-short = "The device on Portwright's plug, whose power, USB data, and sideband pins Portwright controls."
+short = "The device on Portwright's plug, whose power, USB data, and SBU pins Portwright controls."
 chapter = "../intro/tour/"
 
 [[term]]
@@ -82,5 +82,5 @@ chapter = "../reference/installation/"
 
 [[term]]
 name = "VIO"
-short = "The signal level of the sideband pins and the header lines H1 to H3: 3.3 V for now, settable from 1.2 V to 3.3 V later."
+short = "The signal level of the SBU pins and the header pins H1 to H3: 3.3 V for now, settable from 1.2 V to 3.3 V later."
 chapter = "../reference/pinout/"

@@ -1,0 +1,40 @@
+<svg class="vz-svg" viewBox="0 0 700 250" width="700" height="250" role="img" aria-label="The four parts of the repository, the command that builds each, and what it makes: the pw tool on your PATH, the firmware ELF file for the dongle, two Python wheels, and the book's website." xmlns="http://www.w3.org/2000/svg">
+  <title>What each part builds into</title>
+  <desc>Four rows, one per part of the repository. The Cargo workspace at the top folder: just install puts pw on your PATH. The folder fw/portwright: cargo build --release makes the ELF file, which pw fw update or a debug probe writes to the dongle. The folder portwright-py: just py-build makes two wheels in target/dist. The folder docs: just build-docs makes the website, from pages and the outputs that tests write to docs/generated.</desc>
+  <text x="20" y="22" class="soft small">part</text>
+  <text x="250" y="22" class="soft small">command</text>
+  <text x="500" y="22" class="soft small">result</text>
+  <!-- row 1 -->
+  <rect x="20.5" y="35.5" width="190" height="40" rx="4" class="tint-blue"/>
+  <text x="30" y="60" class="small mono">workspace (top folder)</text>
+  <text x="250" y="60" class="small mono">just install</text>
+  <rect x="490.5" y="35.5" width="190" height="40" rx="4" class="faint"/>
+  <text x="500" y="60" class="small"><tspan class="mono">pw</tspan> on your PATH</text>
+  <!-- row 2 -->
+  <rect x="20.5" y="90.5" width="190" height="40" rx="4" class="tint-amber"/>
+  <text x="30" y="115" class="small mono">fw/portwright</text>
+  <text x="250" y="115" class="small mono">cargo build --release</text>
+  <rect x="490.5" y="90.5" width="190" height="40" rx="4" class="faint"/>
+  <text x="500" y="115" class="small">ELF file for the dongle</text>
+  <!-- row 3 -->
+  <rect x="20.5" y="145.5" width="190" height="40" rx="4" class="tint-blue"/>
+  <text x="30" y="170" class="small mono">portwright-py</text>
+  <text x="250" y="170" class="small mono">just py-build</text>
+  <rect x="490.5" y="145.5" width="190" height="40" rx="4" class="faint"/>
+  <text x="500" y="170" class="small">two wheels in <tspan class="mono">target/dist</tspan></text>
+  <!-- row 4 -->
+  <rect x="20.5" y="200.5" width="190" height="40" rx="4" class="faint"/>
+  <text x="30" y="225" class="small mono">docs</text>
+  <text x="250" y="225" class="small mono">just build-docs</text>
+  <rect x="490.5" y="200.5" width="190" height="40" rx="4" class="faint"/>
+  <text x="500" y="225" class="small">the book's website</text>
+  <!-- arrows -->
+  <path d="M210.5 55.5 H240 M420 55.5 H482" class="line"/>
+  <path d="M490 55.5 l-8 -4 v8 Z" class="line head"/>
+  <path d="M210.5 110.5 H240 M420 110.5 H482" class="line"/>
+  <path d="M490 110.5 l-8 -4 v8 Z" class="line head"/>
+  <path d="M210.5 165.5 H240 M420 165.5 H482" class="line"/>
+  <path d="M490 165.5 l-8 -4 v8 Z" class="line head"/>
+  <path d="M210.5 220.5 H240 M420 220.5 H482" class="line"/>
+  <path d="M490 220.5 l-8 -4 v8 Z" class="line head"/>
+</svg>

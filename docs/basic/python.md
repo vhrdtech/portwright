@@ -94,7 +94,7 @@ page comes from the same simulated phone.
 
 The [Python API reference](../reference/python_api.md) lists every class, method, and exception of the package.
 
-## Try it
+## Try it: Kill switch
 
-Lab 4, [Kill switch](https://github.com/vhrdtech/portwright/tree/main/labs/kill-switch), switches a USB device off
-and on from Python and from `pw`.
+The lab [Kill switch](https://github.com/vhrdtech/portwright/tree/main/labs/kill-switch) switches a USB device off and
+on from Python and from `pw`.

@@ -53,7 +53,7 @@ cuts it at the start, and a trip current of 1 A lets it run.</figcaption>
 
 The peak is 621 mA. A trip current of 1 A leaves room for this inrush and still cuts a device that draws far more
 than it should. Choose the trip current above the inrush peak and below the current that the device's fuse or its
-traces can carry.
+copper can carry.
 
 ## When the computer's VBUS rises
 
@@ -86,16 +86,16 @@ The power limit follows: 12 V times 1 A gives 12 W. When the supply then rises t
 --8<-- "docs/generated/advanced/pd_limits/over_voltage_15v.txt"
 ```
 
-Above 20 V, the board's own protection takes over, as the page on [limits and safety](../intro/limits.md) describes.
-Do not apply more than 22 V to either connector.
+The option `--allow-voltage` takes at most 21 V. Above that, only the board's own protection acts, as the page on
+[limits and safety](../intro/limits.md) describes. Do not apply more than 22 V to either connector.
 
 ## Limits on the header
 
-The header's switched VBUS, VBUS_SW, has the same modes and the same limits as the [[plug]]. The commands are under
-`pw header vbus`, with the same `--trip` and `--allow-voltage` options. The page on
+The header's switched VBUS, VBUS_SW, has only the voltage limit. Its current is not measured, so the command
+`pw header vbus on` takes `--allow-voltage` but has no `--trip`. The page on
 [power from the header](../basic/header_power.md) shows how to wire it.
 
-## Try it
+## Try it: The first 50 milliseconds
 
-Lab 10, [The first 50 milliseconds](https://github.com/vhrdtech/portwright/tree/main/labs/inrush), captures the
-inrush current of a device that you switch on and uses it to set the trip current.
+The lab [The first 50 milliseconds](https://github.com/vhrdtech/portwright/tree/main/labs/inrush) captures the inrush
+current of a device that you switch on and uses it to set the trip current.

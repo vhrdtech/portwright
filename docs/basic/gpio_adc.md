@@ -39,9 +39,9 @@ an input with a pull-up, and the second reads it. The last two drive SBU2 high a
 ```
 
 Every command prints the pin's state afterwards: its mode, its pull, the level that it drives, and the level that it
-reads. `pw gpio write` makes a pin an output if it is not one already. `pw gpio toggle` changes the level of an output
-and refuses a pin that is not an output. `pw gpio status` shows every pin, and `--format json` gives the same for a
-script.
+reads. The command `pw gpio write` makes a pin an output if it is not one already. The command `pw gpio toggle` changes
+the level of an output and refuses a pin that is not an output. The command `pw gpio status` shows every pin, and
+`--format json` gives the same for a script.
 
 The SBU pins have one user at a time. While `pw gpio` has them, the console, I2C, and SWD cannot start, and while one of
 those runs, `pw gpio` refuses the pins. To give the pins back, set both to `off`:
@@ -55,15 +55,29 @@ device's power before you drive a pin high.
 
 ## The header pins
 
-The header has four pins for your own signals, H0 to H3, where the figure at the top of the page shows them. `pw gpio` reads and drives them by those names, the same way as the plug's `sbu1` and `sbu2`. Each line withstands ±20 V from outside, powered or not. H0 is a 3.3 V line; H1 to H3 run at the dongle's IO level, 3.3 V for now. Power the board under test first, or it is fed through a pin that drives high.
+The header has four pins for your own signals, H0 to H3, where the figure at the top of the page shows them. The
+command `pw gpio` reads and drives them by those names, the same way as the plug's `sbu1` and `sbu2`. Each pin
+withstands ±20 V from outside, powered or not.
 
-H1 and H2 belong to the header UART from power-up: `pw gpio status` shows them as `used by uart`. Writing one or setting its mode stops the UART and hands both pins to `pw gpio`. When both are `off` again, the UART has them back. `pw i2c --bus header` uses the same two pins and refuses while `pw gpio` has them. H0 is the only header pin with an analog input, the ADC channel `h0`, and it answers "in use" while `pw gpio` has the pin.
+All four pins work at 3.3 V for now. H1 to H3 will follow the [[VIO]] level once you can set it, and H0 stays at
+3.3 V. As on the [[plug]], power the board on the header first, or a pin that drives high feeds it.
+
+H1 and H2 belong to the header UART from power-up, so `pw gpio status` shows them as `used by uart`. Writing one of
+them or setting its mode stops the UART and hands both pins to `pw gpio`. When both are `off` again, the UART has them
+back. The header I2C bus (`pw i2c --bus header`) uses the same two pins and refuses while `pw gpio` has them.
+
+H0 is the only header pin with an analog input, the ADC channel `h0`. A read of that channel fails while `pw gpio` has
+the pin:
 
 ```console
 --8<-- "docs/generated/basic/gpio_adc/header.txt"
 ```
 
-`gpio write` turns a pin into an output at that level. `gpio mode PIN input --pull up` makes it an input with the internal pull-up, and `gpio mode PIN off` lets go of it. Add `--format json` to `gpio status` and `gpio read` for a script. On a rev A dongle the firmware maps H0 to H3 onto that board's header pins IO9, IO7, IO8 and IO10.
+The commands are the same as on the SBU pins:
+
+- `pw gpio write` makes a pin an output at a level.
+- `pw gpio mode` with `input --pull up` makes it an input with the internal pull-up.
+- `pw gpio mode` with `off` lets go of it.
 
 ## Reading the analog inputs
 
@@ -76,28 +90,29 @@ The ADC measures the voltages that Portwright watches for itself, and the [[plug
 | `vdda` | The supply of the microcontroller's analog parts, in V |
 | `temperature` | The microcontroller's temperature, in °C |
 | `button` | The button's input: near 0 V while it is pressed, in V |
+| `h0` | Pin H0 of the header, in V |
 | `sbu1`, `sbu2` | The plug's SBU pins, in V |
 
-`pw adc read` takes the names of the channels to read and prints each value with its unit and the converter's raw
-12-bit code. Here a phone charges from the plug at about 1.4 A:
+The command `pw adc read` takes the names of the channels to read and prints each value with its unit and the
+converter's raw 12-bit code. Here a phone charges from the plug at about 1.4 A:
 
 ```console
 --8<-- "docs/generated/basic/gpio_adc/adc.txt"
 ```
 
 Without a name, `pw adc read` reads every channel except `sbu1` and `sbu2`. Those two answer only while nothing else
-uses the SBU pins. `pw adc list` shows every channel with its index and unit. The word `nominal` there means that the
-values come from the converter's nominal scale, not from a calibration of your Portwright.
+uses the SBU pins. The command `pw adc list` shows every channel with its index and unit. The word `nominal` there means
+that the values come from the converter's nominal scale, not from a calibration of your Portwright.
 
 For a measurement over time, use the [meter](measuring_current.md), which samples VBUS and the current much faster and
-without gaps. `pw adc` is for a single reading in a script.
+without gaps. The command `pw adc` is for a single reading in a script.
 
 !!! note "Needs the `adc-api` firmware build"
     The default firmware leaves the ADC commands out to save flash. On a default build, `pw adc` ends with [[exit code]]
-    4 and names the build feature `adc-api` that it needs. `pw power` and the meter work on every build.
+    4 and names the build feature `adc-api` that it needs. The commands of `pw power` and the meter work on every build.
 
-## Try it: header GPIO and ADC
+## Try it: Header GPIO and ADC
 
-The [header GPIO and ADC lab](https://github.com/vhrdtech/portwright/tree/main/labs/header-gpio-adc) uses the
-header pins as a small input and output board. It lights an LED, reads a button, and measures a battery's voltage
-through a divider.
+The lab [Header GPIO and ADC](https://github.com/vhrdtech/portwright/tree/main/labs/header-gpio-adc) uses the header
+pins as a small input and output board. It lights an LED, reads a button, and measures a battery's voltage through a
+divider.
