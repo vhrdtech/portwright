@@ -187,7 +187,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   input, which opens the load switch within a few µs with no software in the path; COMP2 on the receptacle VBUS
   (PA3) does the same for over- and under-voltage (`hw/b153_portwright/doc/notes_b153b.md`). The datasheet lists it
   as the middle protection layer; the firmware does not set it up yet, so only the ~15 ms guard and U601's own
-  limit cut today. Needs the trip current in comparator threshold steps (DAC channel 2 or VREFINT).
+  limit cut today. Needs the trip current in comparator threshold steps (DAC channel 2 or VREFINT). The mock models
+  it on rev B (CORE-19): over the mode's current or voltage limit cuts within the 1 ms scene step
+  (`rev_b_comparator_cuts_within_a_step`).
 - 🚧 **FW-81 Header IO level on rev B**: rev B's SBU lines and H1..H3 run at VIO, 1.2 to 3.3 V from the MCU's DAC
   (PA4) through a TLV9061 and BC847 follower (`hw/b153_portwright/spec/datasheet/b153_datasheet.typ`, "Header J701";
   B153B netlist); H0 stays 3.3 V. API-74 `vio.level` / `vio.range` set and read it; the header bank `gpio[1]`, the
@@ -603,7 +605,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   on rev B; FW-46 keeps a hub in default mode that answers nothing on I2C instead of resetting it after 5 s (the
   firmware's own USB reaching the configured state is the proof it works); FW-18's I2C probe only in SMBus mode, a
   default-mode hub recovers from a brown-out by itself. Needs the board revision at runtime (FW-22 strap or an ID
-  divider) to pick the rev A or rev B path.
+  divider) to pick the rev A or rev B path. The mock models rev B's hub in default mode: attached, `debug.hub_read`
+  / `hub_write` answer `Nack` (`hub_in_default_mode_on_rev_b`).
 
 - 🧪 **FW-53 Flash budget: features off by default**: (9 Dec 2026: all five are on by default again at opt-level z, FW-57; FW-78 turns `debug-api` and `api-docs` off again; with 0.28.0 the release is FLASH 375 KiB of 504, RAM 106.5 KiB; the dev build overflows FLASH by ~43 KB, release only has to fit.) built against today's WireWeaver the release image was 500.2 KiB
   of 504 KiB before the PD source (API-30, +68.9 KiB), so five features are cargo features off in the default build,
@@ -660,7 +663,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   VBUS as it is, 5 V or up to 20 V after PD. Off at boot; `header.vbus_sw_mode` `ForceOn { max_voltage }` cuts it
   when the receptacle VBUS goes above the limit (API-11); `Auto` is refused, its current isn't measured (the shunt is
   on the plug path only). Tested 15 Oct 2026 on B153A at 5.2 V (cut on a later rise above a lowered limit, PD1 seen
-  high); not with a PD charger above 5.5 V, so 🧪. The receptacle voltage with the state is the meter's (API-12). ^revB
+  high); not with a PD charger above 5.5 V, so 🧪. The receptacle voltage with the state is the meter's (API-12).
+  Rev B: VBUS_SW (soft-start switch) and the relay (photo-MOS, 60 V, 550 mA) are on the I/O expander, which resets
+  with the MCU; the mock opens the relay and switches VBUS_SW off on a reboot (`reboot_opens_the_relay_and_header_vbus`). ^revB
 - 💡 **FW-77 Header VBUS_SW off on a PD contract change**: the datasheet promises that the firmware turns VBUS_SW off
   when the receptacle's PD contract changes, so a renegotiation within an `--allow-voltage` limit still cuts it. Not
   built: today only the voltage limit cuts it (FW-14). `docs/basic/header_power.md` doesn't promise it yet.
@@ -921,7 +926,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `Auto` (follow the computer side, the default), replacing FW-17's hardcoded drive. Lets a DUT be a source (power
   bank, phone with reverse charging) and is what back-feeding needs: the guard opens the switch while both sides
   source. Lab `who-feeds-whom`. 📋 planned: with `Drp` (toggling in firmware) and a PD sink on
-  the plug against a charger DUT, U601 open; rev A cannot read plug VBUS (rev B ask).
+  the plug against a charger DUT, U601 open; rev A cannot read plug VBUS (rev B ask). Rev B hardware for the
+  debug-accessory modes (datasheet "Debug accessory"): UCPD2 on A5, a switched 12 kΩ Rp and a switched 4.7 kΩ + 100 Ω
+  Rd on B5, B5 on an ADC input, Ra on B5 with JP201 closed. No API item yet, so the mock does not model them.
 - 💡 **API-25 Meter zero and averages with uncertainty**: `meter.zero()` learns the current offset while the plug is
   off (the INA181's offset is worth tens of mA on a 5 mΩ shunt), `meter.average(window)` returns mean / min / max and
   a one-sigma error. One ADC step is ~3 mA: the docs say what the meter can and can't resolve. Lab `standby-current`.
@@ -1103,7 +1110,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   current of the update, with `portwright_board::power::Limits`. A device over an `Auto` limit trips plug VBUS
   (`Tripped(OverCurrent)` and the others), loses power and stays off until the next mode write; observers of
   `plug.vbus` get the change. `pw power on --trip 1A` on the phone scene shows a real trip for the book. Unit tests
-  in `scene.rs`; mock only, no board needed.
+  in `scene.rs`; mock only, no board needed. Rev B: the comparators cut within a scene step (FW-76), and U601 latches
+  off (`Fault`) above about 6.2 A from the device under test toward the computer, its only hardware limit
+  (`u601_latches_above_6_2_a_toward_the_computer`); the dongle's rating stays 3 A (FW-90).
 - 🐛 **CORE-21 Calls to the in-process mock time out under load**: a call on a `MockDevice` dongle has the client's
   real-time request timeout, though the mock runs in the same process. When the test machine is starved (two full
   test suites at once), `book_output_rust_trip_finder` failed with `find_trip: timed out: PowerMeter::reset_totals:
@@ -1539,7 +1548,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   SBU level over `sbu.pullups` (API-14), for an I2C target without its own; reads them back after a switch (exit 1 when
   they did not change); an SWD session refuses them (exit 4); `sbu release` switches them off. Mock-tested
   (`pullups_refused_during_swd`, bench `sbu_pullups_switch_and_release`), shown on the I2C page. ^revB On B153A
-  check: `pw sbu pullups on` with nothing on the plug, both SBU lines at V_SBU on a meter; off, both float.
+  check: `pw sbu pullups on` with nothing on the plug, both SBU lines at V_SBU on a meter; off, both float. Rev B:
+  2.2 kΩ to VIO, switched by the I/O expander; the mock's plug I2C lines idle high only with them or the target's own
+  (`plug_i2c_lines_need_pull_ups`).
 - ✅ **CLI-67 Hint for an item a lean build leaves out**: an `adc` or `debug` item answering `Unimplemented`
   (FW-78) names the cargo feature to build with and no longer ends with "update the firmware once a release has it",
   which no release would change (`portwright-cli/src/exit.rs`, test `lean_build_items_name_their_feature`).

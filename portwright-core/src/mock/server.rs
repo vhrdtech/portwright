@@ -391,6 +391,14 @@ impl MockServer {
         into: ww_dfu::BootTarget,
     ) -> RpcResult<Result<(), wire_weaver::Error<'_, ww_dfu::Error>>> {
         self.state.reboots.push(into);
+        // the I/O expander (rev B) resets with the MCU and the enables have pull-downs: the relay opens and the
+        // header's VBUS_SW goes off whatever the firmware held
+        self.state.relay = false;
+        self.state.header_vbus = VbusState::Off;
+        self.state.header_vbus_mode = VbusMode::ForceOff;
+        self.mark_changed_header_relay();
+        self.mark_changed_header_vbus_sw_mode();
+        self.mark_changed_header_vbus_sw();
         Ready(Ok(()))
     }
 
@@ -1942,9 +1950,20 @@ impl MockServer {
         let Some(bus) = i2c_bus(index_chain) else {
             return Unimplemented.into();
         };
-        // pins not the bus's read low; a bus with pull-ups idles high
-        let up = self.i2c[bus as usize].is_some();
-        Ready(i2c_lines(up))
+        // pins not the bus's read low; a bus with pull-ups idles high: the plug's through `sbu.pullups` (2.2 kOhm to
+        // VIO on rev B) or the powered sensor board's own, the header's through its own
+        let pulled_up = match bus {
+            I2cBus::Plug => {
+                self.state.sbu_pullups
+                    || self
+                        .state
+                        .scene
+                        .as_ref()
+                        .is_some_and(|scene| scene.sensor_present())
+            }
+            I2cBus::Header => true,
+        };
+        Ready(i2c_lines(self.i2c[bus as usize].is_some() && pulled_up))
     }
 
     async fn i2c_i2c_wiggle_clock(

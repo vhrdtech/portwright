@@ -22,6 +22,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - The mock dongle is a rev B board by default; `MockState::at(Revision::A)` keeps rev A (CORE-3).
 - The mock refuses an `Auto` mode above 3.3 A with `CurrentAbove`; the firmware does not check yet (FW-90).
+- Mock, rev B: the comparators cut VBUS within a scene step; U601 latches off above 6.2 A toward the computer (FW-76).
+- Mock, rev B: the hub runs in its default mode; `debug.hub_read` and `hub_write` answer `Nack` (FW-52).
+- Mock: plug I2C lines idle high only with `sbu.pullups` or the target's own pull-ups (CLI-72).
+- Mock: a reboot opens the relay and switches the header's VBUS_SW off (FW-14).
 - `just build-docs` checks every internal link, image and anchor of the built book (PKG-1).
 
 ## [0.35.1] - 2026-12-11

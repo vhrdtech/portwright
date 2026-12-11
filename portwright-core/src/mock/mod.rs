@@ -24,11 +24,13 @@
 //!   a write is `Refused` and changes nothing, CORE-6; a `max_voltage` above 21 V is `InvalidArgument`, an `Auto`
 //!   `max_current` above 3.3 A, the 3 A rating with a margin, is `CurrentAbove`, FW-90), `vbus_cycle`
 //!   (`WrongState` in `ForceOff`, `OverVoltage` above the limit), data, `usb_cycle` (the same rules with
-//!   `with_vbus`; in a [scene::Scene] the device under test attaches anew), orientation, relay.
+//!   `with_vbus`; in a [scene::Scene] the device under test attaches anew), orientation, relay. A reboot opens the
+//!   relay and switches the header's VBUS_SW off: rev B's I/O expander resets with the MCU.
 //! - `sbu`: function, release, pull-ups (`InUse` while SWD holds SBU), `route_usb` (`Unsupported` on Main).
 //! - `vio` (FW-81): the level of SBU and H1..H3, 1.2 to 3.3 V on rev B, 3.3 V only on rev A (`VioError::Fixed`);
 //!   `sbu.level`, the header bank and the UART and I2C levels follow it, H0 and A2/B2 stay 3.3 V.
-//! - `inputs`, `hub`, `swd`: state, button action, recover, mode.
+//! - `inputs`, `hub`, `swd`: state, button action, recover, mode. Rev B's hub runs in its default mode (FW-52): it
+//!   attaches by itself and its SMBus registers answer `Nack`.
 //! - `debug`: a register model of the pins under the firmware's own rules (`portwright_board::pins`: refused pins,
 //!   the claim table with what runs at boot and an SWD session, the electrical rules), hub registers (`hub_write`
 //!   refuses STATUS/COMMAND), UCPD roles with the real UCPD_CR bits (`Rp` on UCPD1 refused, rev A), `reg_read` in
@@ -142,7 +144,7 @@ pub struct MockState {
     /// The chip UID; [serial](MockState::serial) is its hex.
     pub uid: [u8; 12],
     pub serial: String,
-    /// `device.board`'s revision: `A` at boot, `B` in a [scene::Scene]. It decides the pin tables, as the
+    /// `device.board`'s revision: `B` unless a test asks [MockState::at] for `A`. It decides the pin tables, as the
     /// firmware's build does: [MockState::at] starts the claim table for it.
     pub revision: Revision,
     /// `device.firmware`: the mock's own name at boot, a release `portwright` in a [scene::Scene].
@@ -209,7 +211,8 @@ pub struct MockState {
     /// Functions holding pins, as the firmware's table ([Claims::boot] at start); an SWD session holds its pins
     /// on top while `swd_session` is `Connected`.
     pub claims: Claims,
-    /// The hub's SMBus registers.
+    /// The hub's SMBus registers; none on rev B, whose hub boots in its default mode and answers nothing on SMBus
+    /// (FW-52), so `debug.hub_read` / `hub_write` answer `Nack`.
     pub hub_regs: Vec<u8>,
     pub ucpd_role: [CcRole; 2],
     /// `debug.led_set`, by [Led] (power, status).
@@ -338,7 +341,10 @@ impl MockState {
             swd_session: SwdSession::Idle,
             pins: pins_of(&running_state()),
             claims: Claims::boot(rev),
-            hub_regs: (0..=255).collect(),
+            hub_regs: match rev {
+                Revision::A => (0..=255).collect(),
+                Revision::B => Vec::new(),
+            },
             ucpd_role: [CcRole::Off, CcRole::Off],
             leds: [LedMode::Off, LedMode::Off],
             settings_fault: None,
