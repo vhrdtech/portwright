@@ -320,15 +320,18 @@ mod tests {
         for o in [Orientation::Normal, Orientation::Swapped] {
             let p = plug_pins(o);
             for m in [p.scl, p.sda, p.scl_direct, p.sda_direct] {
-                assert!(Holder::SbuI2c.pins(Revision::A).contains(&m), "{m:?}");
+                assert!(
+                    crate::pins::holder_pins(Holder::SbuI2c, Revision::A).contains(&m),
+                    "{m:?}"
+                );
             }
         }
     }
 
     #[test]
     fn the_header_pins_are_held_by_the_header_i2c() {
-        assert!(Holder::HeaderI2c.pins(Revision::A).contains(&HEADER_SCL));
-        assert!(Holder::HeaderI2c.pins(Revision::A).contains(&HEADER_SDA));
+        assert!(crate::pins::holder_pins(Holder::HeaderI2c, Revision::A).contains(&HEADER_SCL));
+        assert!(crate::pins::holder_pins(Holder::HeaderI2c, Revision::A).contains(&HEADER_SDA));
     }
 
     #[test]

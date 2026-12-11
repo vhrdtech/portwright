@@ -48,7 +48,7 @@ pub(super) fn common_error(d: Denied) -> CommonError<'static> {
             reason: MaxLen::new_unchecked(reason),
         },
         Denied::InUse(holder) => CommonError::InUse {
-            by: MaxLen::new_unchecked(holder.name()),
+            by: MaxLen::new_unchecked(portwright_board::pins::holder_name(holder)),
         },
     }
 }

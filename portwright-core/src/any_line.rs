@@ -22,7 +22,7 @@ use crate::{Error, Result};
 
 /// The first `portwright_api` version of this host's wire line: a firmware that says an older version in its USB
 /// descriptors is on an older line, before anything connects.
-pub const HOST_LINE_SINCE: Version<'static> = Version::new(0, 10, 0);
+pub const HOST_LINE_SINCE: Version<'static> = Version::new(0, 11, 0);
 
 /// `0.9.0`: a crate version as the USB descriptors carry it, for the mock's.
 #[cfg(feature = "mock")]
@@ -368,7 +368,7 @@ mod tests {
     #[test]
     fn host_line_since_is_the_first_version_of_this_line() {
         // tripwire: a new wire line of `portwright_api` moves HOST_LINE_SINCE to its first version
-        assert_eq!(portwright_api::PORTWRIGHT_API_WIRE_VERSION.line.0, 3);
+        assert_eq!(portwright_api::PORTWRIGHT_API_WIRE_VERSION.line.0, 4);
         let v = portwright_api::PORTWRIGHT_API_FULL_GID.version;
         let since = HOST_LINE_SINCE;
         assert!(
@@ -380,13 +380,14 @@ mod tests {
     #[test]
     fn lines_from_descriptor_and_wire() {
         assert_eq!(Line::from_descriptor("0.9.0"), Some(Line::Older));
-        assert_eq!(Line::from_descriptor("0.10.0"), Some(Line::ThisHost));
-        assert_eq!(Line::from_descriptor("0.10.3"), Some(Line::ThisHost));
+        assert_eq!(Line::from_descriptor("0.10.3"), Some(Line::Older));
+        assert_eq!(Line::from_descriptor("0.11.0"), Some(Line::ThisHost));
+        assert_eq!(Line::from_descriptor("0.11.3"), Some(Line::ThisHost));
         assert_eq!(Line::from_descriptor("garbage"), None);
-        assert_eq!(Line::of(Some(WireVersion::new(2, 2))), Line::Older);
+        assert_eq!(Line::of(Some(WireVersion::new(3, 2))), Line::Older);
         assert_eq!(Line::of(None), Line::Older);
-        assert_eq!(Line::of(Some(WireVersion::new(3, 7))), Line::ThisHost);
-        assert_eq!(Line::of(Some(WireVersion::new(4, 0))), Line::Newer);
+        assert_eq!(Line::of(Some(WireVersion::new(4, 7))), Line::ThisHost);
+        assert_eq!(Line::of(Some(WireVersion::new(5, 0))), Line::Newer);
     }
 
     #[tokio::test]

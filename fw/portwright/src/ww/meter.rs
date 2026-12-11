@@ -5,7 +5,7 @@ use super::ServerState;
 use crate::adc::{self, Readings};
 use embassy_time::{Duration, Instant, Timer};
 use portable_atomic::{AtomicU32, Ordering};
-use portwright_api::DieTemperature;
+use portwright_api::{DieTemperature, MeterError};
 use portwright_api::{MeterCalibration, MeterDeadband, MeterReading, MeterTotals};
 use wire_weaver::CommonError;
 use wire_weaver::prelude::*;
@@ -132,14 +132,11 @@ pub(super) fn deadband_of(deadband: &MeterDeadband) -> Option<(u32, u32)> {
     (mv >= 0 && ma >= 0).then_some((mv as u32, ma as u32))
 }
 
-pub(super) const WINDOW_INVALID: &str = "window out of range, see FEATURES.md FW-3";
-pub(super) const DEADBAND_INVALID: &str =
-    "deadband must be a non-negative integer number of mV / mA";
-
-pub(super) fn invalid(reason: &'static str) -> CommonError<'static> {
-    CommonError::InvalidArgument {
-        arg: ww_si::Index::new(0),
-        reason: MaxLen::new_unchecked(reason),
+/// The error of a `meter.window` outside what the ADC can average.
+pub(super) fn window_error() -> MeterError {
+    MeterError::WindowRange {
+        min: ww_si::Micros::new(adc::WINDOW_MIN_US),
+        max: ww_si::Micros::new(adc::WINDOW_MAX_US),
     }
 }
 
@@ -186,9 +183,9 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: Second,
-    ) -> SetResult<CommonError<'_>> {
+    ) -> SetResult<wire_weaver::Error<'_, MeterError>> {
         let Some(us) = window_us_of(&value) else {
-            return SetError(invalid(WINDOW_INVALID));
+            return SetError(window_error().into());
         };
         adc::set_window_us(us);
         Set
@@ -197,7 +194,7 @@ impl ServerState {
     pub(super) fn get_meter_window(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<Second, CommonError<'_>> {
+    ) -> GetResult<Second, wire_weaver::Error<'_, MeterError>> {
         Value(Second::micro(adc::window_us() as i32))
     }
 
@@ -205,9 +202,9 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: MeterDeadband,
-    ) -> SetResult<CommonError<'_>> {
+    ) -> SetResult<wire_weaver::Error<'_, MeterError>> {
         let Some((mv, ma)) = deadband_of(&value) else {
-            return SetError(invalid(DEADBAND_INVALID));
+            return SetError(MeterError::DeadbandInvalid.into());
         };
         set_deadband(mv, ma);
         Set
@@ -216,7 +213,7 @@ impl ServerState {
     pub(super) fn get_meter_deadband(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<MeterDeadband, CommonError<'_>> {
+    ) -> GetResult<MeterDeadband, wire_weaver::Error<'_, MeterError>> {
         Value(MeterDeadband {
             voltage: Volt::milli(DEADBAND_MV.load(Ordering::Relaxed) as i32),
             current: Ampere::milli(DEADBAND_MA.load(Ordering::Relaxed) as i32),

@@ -482,6 +482,33 @@ impl<const N: usize> Default for Ring<N> {
     }
 }
 
+impl From<OfferError> for portwright_api::PdSourceError {
+    fn from(e: OfferError) -> Self {
+        match e {
+            OfferError::Current => Self::CurrentRange {
+                min_ma: MIN_CURRENT_MA as u32,
+                max_ma: MAX_CURRENT_MA as u32,
+            },
+            OfferError::SenderResponse => Self::SenderResponseRange {
+                min: ww_si::Millis::new(*SENDER_RESPONSE_MS.start() as u32),
+                max: ww_si::Millis::new(*SENDER_RESPONSE_MS.end() as u32),
+            },
+            OfferError::Unknown => Self::UnknownSetting,
+        }
+    }
+}
+
+impl From<safety::Unsafe> for portwright_api::PdSourceError {
+    fn from(e: safety::Unsafe) -> Self {
+        match e {
+            safety::Unsafe::ReceptacleBelow { .. } => Self::ReceptacleBelowOffer,
+            safety::Unsafe::ReceptacleAbove { .. } => Self::ReceptacleAboveOffer,
+            safety::Unsafe::Current { .. } => Self::OfferAboveCurrent,
+            safety::Unsafe::RequestVoltage { .. } | safety::Unsafe::BothSource => Self::UnsafeOffer,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

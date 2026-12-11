@@ -42,7 +42,7 @@ fn reject(r: Reject) -> Err<'static> {
 
 fn in_use(by: portwright_board::pins::Holder) -> Err<'static> {
     CommonError::InUse {
-        by: MaxLen::new_unchecked(by.name()),
+        by: MaxLen::new_unchecked(portwright_board::pins::holder_name(by)),
     }
     .into()
 }
@@ -547,7 +547,7 @@ impl ServerState {
             Some(Bus::Plug) => Ready(crate::pins::set_sbu_pullups(enabled).map_err(|by| {
                 cnt!(i2c_pullups_refused: u32);
                 CommonError::Refused {
-                    reason: MaxLen::new_unchecked(by.name()),
+                    reason: MaxLen::new_unchecked(portwright_board::pins::holder_name(by)),
                 }
                 .into()
             })),

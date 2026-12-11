@@ -48,6 +48,11 @@
 //! 0.10.2 serves the header GPIO bank `gpio[1]` on H0..H3, rev B's names (API-15): `header.io_function` says `Gpio`
 //! while the bank has H1 / H2, and `header.release_io` ends that too. The plug bank has SBU1 / SBU2 only on rev B. Wire
 //! `w3.2`: older hosts and devices keep connecting.
+//!
+//! 0.11.0, wire line `w4.0`: refusals are typed. `PowerError` gets the VBUS refusals (`PdHoldsVbus`, `OffRange`, ...), `plug.pd.source` has
+//! `PdSourceError`, the meter's settings `MeterError`; the free-text `reason` of the common errors is gone from these items.
+//! `Holder` names who holds MCU pins. `plug.vbus_mode`, `header.vbus_sw_mode`, `plug.pd.source`, `meter.window` and
+//! `meter.deadband` now carry an error type: a wire break, so firmware and host move to 0.11 together.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -171,17 +176,17 @@ pub enum BoardVariant {
 #[effect(persist)]
 pub trait Settings {
     /// `plug.vbus_mode` at boot, default `ForceOff`.
-    #[errors(CommonError(InvalidArgument, Fault))]
-    property!(rw plug_vbus_at_boot: VbusMode);
+    #[errors(CommonError(Fault), InvalidMode, VoltageAbove)]
+    property!(rw plug_vbus_at_boot: VbusMode, PowerError);
     /// Boot value of `inputs.button_action`.
     #[errors(CommonError(InvalidArgument, Fault))]
     property!(rw button_action: ButtonAction);
     /// Boot value of `meter.window`.
-    #[errors(CommonError(InvalidArgument, Fault))]
-    property!(rw meter_window: Second);
+    #[errors(CommonError(Fault), WindowRange)]
+    property!(rw meter_window: Second, MeterError);
     /// Boot value of `meter.deadband`.
-    #[errors(CommonError(InvalidArgument, Fault))]
-    property!(rw meter_deadband: MeterDeadband);
+    #[errors(CommonError(Fault), DeadbandInvalid)]
+    property!(rw meter_deadband: MeterDeadband, MeterError);
     /// Default config of `uart[0]`, also used by CDC-ACM until the tty sets its line coding.
     #[errors(CommonError(InvalidArgument, Fault))]
     property!(rw uart_plug: UartConfig);
@@ -209,13 +214,13 @@ pub trait PowerMeter {
     #[effect(destructive)]
     fn reset_totals();
     /// Averaging window behind `reading`, default 10 ms.
-    #[errors(CommonError(InvalidArgument))]
+    #[errors(WindowRange)]
     #[effect(edit)]
-    property!(rw window: Second);
+    property!(rw window: Second, MeterError);
     /// The change that counts for `OnChange` observers, default 20 mV and 10 mA.
-    #[errors(CommonError(InvalidArgument))]
+    #[errors(DeadbandInvalid)]
     #[effect(edit)]
-    property!(rw deadband: MeterDeadband);
+    property!(rw deadband: MeterDeadband, MeterError);
     /// Calibration in use: offset and gain per channel, defaults until FW-9.
     property!(ro calibration: MeterCalibration);
 }
@@ -275,14 +280,32 @@ pub trait Plug {
     property!(ro+observe vbus: VbusState);
     /// How the firmware drives plug VBUS (U601). The limits are kept by the firmware: a software trip takes
     /// milliseconds, it is no fuse. A mode from a newer host is refused.
-    #[errors(CommonError(InvalidArgument, Refused))]
+    #[errors(
+        OverVoltage,
+        PdHoldsVbus,
+        NoMeasurement,
+        InvalidMode,
+        VoltageAbove,
+        CurrentNotMeasured
+    )]
     #[effect(actuate)]
-    property!(rw+observe vbus_mode: VbusMode);
+    property!(rw+observe vbus_mode: VbusMode, PowerError);
     /// Off for `off`, then back to `vbus_mode`; with `release_sbu` SBU goes to Hi-Z first so nothing back-powers the
     /// DUT. `after` (up to 60 s) puts the off edge that long after the call, timed by a hardware timer, so a step the
     /// host starts right after the call meets the cut at a known point; without it VBUS goes off at once. Both edges
     /// come from the timer. Answered when VBUS is back on. `Refused` while a cycle runs, `WrongState` in `ForceOff`.
-    #[errors(CommonError(Refused, InvalidArgument, WrongState), OverVoltage)]
+    #[errors(
+        OverVoltage,
+        PdHoldsVbus,
+        NoMeasurement,
+        InvalidMode,
+        VoltageAbove,
+        CurrentNotMeasured,
+        CycleRunning,
+        ForceOff,
+        OffRange,
+        AfterRange
+    )]
     #[effect(actuate)]
     fn vbus_cycle(
         off: Second,
@@ -307,7 +330,18 @@ pub trait Plug {
     /// to Hi-Z and plug VBUS goes off for the same time, then back to `vbus_mode` before data connects. Answered when
     /// data is connected again, with the plug VBUS state then. `Refused` while a cycle runs, `WrongState` with
     /// `with_vbus` in `ForceOff`.
-    #[errors(CommonError(Refused, InvalidArgument, WrongState), OverVoltage)]
+    #[errors(
+        OverVoltage,
+        PdHoldsVbus,
+        NoMeasurement,
+        InvalidMode,
+        VoltageAbove,
+        CurrentNotMeasured,
+        CycleRunning,
+        ForceOff,
+        OffRange,
+        AfterRange
+    )]
     #[since = "w2.1"]
     #[effect(actuate)]
     fn usb_cycle(off: Second, with_vbus: bool) -> Result<VbusState, PowerError>;
@@ -316,7 +350,18 @@ pub trait Plug {
     /// it). SBU stays as it is. What the DUT sees is longer than `off`: U601 turns on again with its soft start.
     /// Answered when VBUS is back on, with the edges as the timer saw them. `Refused` while a cycle runs,
     /// `WrongState` in `ForceOff`.
-    #[errors(CommonError(Refused, InvalidArgument, WrongState), OverVoltage)]
+    #[errors(
+        OverVoltage,
+        PdHoldsVbus,
+        NoMeasurement,
+        InvalidMode,
+        VoltageAbove,
+        CurrentNotMeasured,
+        CycleRunning,
+        ForceOff,
+        OffRange,
+        AfterRange
+    )]
     #[since = "w2.2"]
     #[effect(actuate)]
     fn vbus_pulse(off: Second, after: Option<Second>) -> Result<VbusPulse, PowerError>;
@@ -331,10 +376,20 @@ pub trait PlugPd {
     /// `debug.ucpd_role` holds the lines) and plug VBUS: while it runs, `plug.vbus_mode` is refused, and VBUS is on
     /// only between an attach (Rd seen) and the detach, off during a hard reset. `Off` turns VBUS off and the CC
     /// lines open. A current above what the receptacle side can give, or a sender-response time out of range, is
-    /// `InvalidArgument`.
-    #[errors(CommonError(InvalidArgument, Refused, InUse))]
+    /// `CurrentRange` or `SenderResponseRange`.
+    #[errors(
+        InUse,
+        CurrentRange,
+        SenderResponseRange,
+        UnknownSetting,
+        ReceptacleBelowOffer,
+        ReceptacleAboveOffer,
+        OfferAboveCurrent,
+        UnsafeOffer,
+        NoMeasurement
+    )]
     #[effect(actuate)]
-    property!(rw+observe source: PdSource);
+    property!(rw+observe source: PdSource, PdSourceError);
     /// Where the source stands: attach, contract, a sink without PD.
     property!(ro+observe state: PdState);
 }
@@ -472,9 +527,16 @@ pub trait Header {
     /// VBUS_SW switch (J101 pin 10, Q102, PD1) state, with the trip reason.
     property!(ro+observe vbus_sw: VbusState);
     /// How the firmware drives VBUS_SW, as [`Plug::vbus_mode`].
-    #[errors(CommonError(InvalidArgument, Refused))]
+    #[errors(
+        OverVoltage,
+        PdHoldsVbus,
+        NoMeasurement,
+        InvalidMode,
+        VoltageAbove,
+        CurrentNotMeasured
+    )]
     #[effect(actuate)]
-    property!(rw+observe vbus_sw_mode: VbusMode);
+    property!(rw+observe vbus_sw_mode: VbusMode, PowerError);
     /// Relay U101 closed (PA5).
     #[effect(actuate)]
     property!(rw+observe relay: bool);
@@ -538,7 +600,7 @@ pub enum VbusMode {
     },
 }
 
-/// Errors of the VBUS switches.
+/// Errors of the VBUS switches. The English texts are the host's (`portwright-core`).
 #[derive_shrink_wrap(
     borrowed,
     owned(feature = "std"),
@@ -549,9 +611,143 @@ pub enum VbusMode {
 pub enum PowerError {
     /// VBUS_IN is above the mode's maximum.
     OverVoltage { measured: Volt },
+    /// The PD source drives plug VBUS (`plug.pd`).
+    #[since = "w4.0"]
+    PdHoldsVbus,
+    /// VBUS_IN has not been measured yet.
+    #[since = "w4.0"]
+    NoMeasurement,
+    /// A limit that is not positive, or a mode this firmware doesn't know.
+    #[since = "w4.0"]
+    InvalidMode,
+    /// `max_voltage` is above `max`, the highest limit a USB source gives.
+    #[since = "w4.0"]
+    VoltageAbove { max: Volt },
+    /// `Auto` on a switch whose current isn't measured.
+    #[since = "w4.0"]
+    CurrentNotMeasured,
+    /// Another cycle is running.
+    #[since = "w4.0"]
+    CycleRunning,
+    /// `vbus_mode` is `ForceOff`.
+    #[since = "w4.0"]
+    ForceOff,
+    /// The off time is outside `min..=max`.
+    #[since = "w4.0"]
+    OffRange {
+        min: ww_si::Micros<u32>,
+        max: ww_si::Micros<u32>,
+    },
+    /// `after` is above `max`.
+    #[since = "w4.0"]
+    AfterRange { max: ww_si::Micros<u32> },
 }
 
 ww_api::api_error!(PowerError);
+
+/// Errors of `plug.pd.source`. The English texts are the host's (`portwright-core`).
+#[derive_shrink_wrap(
+    borrowed,
+    owned(feature = "std"),
+    derive(Clone, Debug, PartialEq),
+    ww_repr = unib32,
+    display
+)]
+pub enum PdSourceError {
+    /// A function holds the plug CC pins.
+    InUse { by: Holder },
+    /// `max_current` is outside `min_ma..=max_ma`.
+    CurrentRange { min_ma: u32, max_ma: u32 },
+    /// `sender_response` is outside `min..=max`.
+    SenderResponseRange {
+        min: ww_si::Millis<u32>,
+        max: ww_si::Millis<u32>,
+    },
+    /// A setting this firmware doesn't know.
+    UnknownSetting,
+    /// Receptacle VBUS is below the offer.
+    ReceptacleBelowOffer,
+    /// Receptacle VBUS is above the offer.
+    ReceptacleAboveOffer,
+    /// The offer is above what the receptacle gives.
+    OfferAboveCurrent,
+    /// The offer is unsafe for another reason.
+    UnsafeOffer,
+    /// VBUS_IN has not been measured yet.
+    NoMeasurement,
+}
+
+ww_api::api_error!(PdSourceError);
+
+/// Errors of the meter's settings. The English texts are the host's (`portwright-core`).
+#[derive_shrink_wrap(
+    borrowed,
+    owned(feature = "std"),
+    derive(Clone, Debug, PartialEq),
+    ww_repr = unib32,
+    display
+)]
+pub enum MeterError {
+    /// The window is outside `min..=max`.
+    WindowRange {
+        min: ww_si::Micros<u32>,
+        max: ww_si::Micros<u32>,
+    },
+    /// A deadband that is not a non-negative integer number of mV / mA.
+    DeadbandInvalid,
+}
+
+ww_api::api_error!(MeterError);
+
+/// A function of the firmware that holds MCU pins, as the claim table names it.
+#[derive_shrink_wrap(
+    borrowed,
+    owned(feature = "std"),
+    derive(Copy, Clone, Debug, PartialEq, Eq),
+    ww_repr = unib32,
+    no_future_version,
+    cfg_attr_borrowed(feature = "defmt", derive(defmt::Format))
+)]
+pub enum Holder {
+    /// PF0 / PF1 on TIM14 / TIM15: `debug.led_set` or `leds`.
+    Leds,
+    /// VBUS_IN (PA3) and the current (PB0) on the ADC.
+    Meter,
+    /// The button and switch divider (PA7) on the ADC.
+    Button,
+    /// `uart[1]`: USART5 on H1 / H2 (PB3 / PB4); on rev A also PB1, which is tied to H1 (IO7).
+    HeaderUart,
+    /// V_SBU select (PD3), held at 3.3 V before PA0 / PA1 ever drive.
+    VSbu,
+    /// A CMSIS-DAP session: the SBU pins on both sides of the level shifter, its OE, the pull-ups.
+    Swd,
+    /// A CMSIS-DAP session's stopgap drive of the plug CC lines (FW-17), taken only when UCPD2 doesn't hold them.
+    SwdCc,
+    /// UCPD1 with a CC role: the receptacle CC pins.
+    Ucpd1,
+    /// UCPD2 with a CC role: the plug CC pins.
+    Ucpd2,
+    /// The PD source on the plug (`plug.pd`, API-30): the plug CC pins, as [`Holder::Ucpd2`].
+    PdSource,
+    /// `gpio[0]` with SBU1 or SBU2 out of analog mode: PA1 and PA0 (API-15).
+    PlugSbu,
+    /// `gpio[0]` with A2 or B2 out of analog mode: PB13 and PB5 (API-15). Rev A only.
+    PlugIo,
+    /// `uart[0]` on SBU (API-14): the level shifter's B side (PB6..PB9, PB11), its OE, and PA0 / PA1 held as inputs.
+    SbuUart,
+    /// `sbu.route_usb` (Plus, API-14): the plug SBU lines on hub port 4 through U901, the MCU's SBU pins Hi-Z.
+    SbuUsb,
+    /// `i2c[0]` on SBU (API-16): the same pins as [`Holder::SbuUart`], I2C1 on the level shifter's B side.
+    SbuI2c,
+    /// `i2c[1]` (API-16): I2C3 on H1 / H2, the pins of [`Holder::HeaderUart`].
+    HeaderI2c,
+    /// `gpio[1]` with H0 out of analog mode (API-15): PB1 on rev B, PA2 (IO9) on rev A.
+    HeaderGpioH0,
+    /// `gpio[1]` with H1 or H2 out of analog mode: the pins of [`Holder::HeaderUart`].
+    HeaderGpioH1H2,
+    /// `gpio[1]` with H3 out of analog mode: PB5 on rev B, PB12 (IO10) on rev A.
+    HeaderGpioH3,
+}
 
 /// The answer of [`Plug::vbus_pulse`]: the state after the pulse and its edges as the timer saw them.
 #[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Clone, Debug, PartialEq))]

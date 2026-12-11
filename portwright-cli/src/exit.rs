@@ -167,7 +167,8 @@ pub fn message(err: &anyhow::Error) -> String {
         // a cycle of a port that is off: the firmware's wording names its state, not what to do
         Some(portwright_core::Error::Device { item, error })
             if item == "Plug::vbus_cycle"
-                && error.kind == portwright_core::error::DeviceErrorKind::WrongState =>
+                && error.typed::<portwright_core::api::PowerError>()
+                    == Some(&portwright_core::api::PowerError::ForceOff) =>
         {
             "plug VBUS is off, so there is nothing to cycle: switch it on first with `pw power on`"
                 .to_owned()

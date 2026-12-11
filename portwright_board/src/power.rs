@@ -63,10 +63,18 @@ impl Limits {
     /// from a newer host, is [`ModeError::Invalid`].
     pub fn from_mode(mode: &VbusMode) -> Result<Option<Limits>, ModeError> {
         let positive = |v: Option<i32>| v.filter(|v| *v > 0).ok_or(ModeError::Invalid);
+        let max_mv = |v: &Volt| {
+            let mv = positive(milli(v.prefix, &v.value))?;
+            if mv > MAX_LIMIT_MV {
+                Err(ModeError::VoltageAbove)
+            } else {
+                Ok(mv)
+            }
+        };
         match mode {
             VbusMode::ForceOff => Ok(None),
             VbusMode::ForceOn { max_voltage } => Ok(Some(Limits {
-                max_mv: positive(milli(max_voltage.prefix, &max_voltage.value))?,
+                max_mv: max_mv(max_voltage)?,
                 max_ma: None,
                 max_mw: None,
             })),
@@ -75,7 +83,7 @@ impl Limits {
                 max_current,
                 max_power,
             } => Ok(Some(Limits {
-                max_mv: positive(milli(max_voltage.prefix, &max_voltage.value))?,
+                max_mv: max_mv(max_voltage)?,
                 max_ma: Some(positive(milli(max_current.prefix, &max_current.value))?),
                 max_mw: Some(positive(milli(max_power.prefix, &max_power.value))?),
             })),
@@ -101,11 +109,16 @@ impl Limits {
     }
 }
 
+/// The highest `max_voltage` a mode takes: what a USB-C source gives (PD EPR stops at 48 V, the dongle at 21 V).
+pub const MAX_LIMIT_MV: i32 = 21_000;
+
 /// Why a mode (or the end of a cycle) didn't switch on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModeError {
     /// A limit isn't a positive number in a unit we read, or the mode is unknown.
     Invalid,
+    /// `max_voltage` is above [`MAX_LIMIT_MV`].
+    VoltageAbove,
     /// VBUS is already over the mode's `max_voltage`.
     OverVoltage { measured_mv: i32 },
     /// No measurement yet (ADC starting or switching channels): a guarded mode can't be checked.
@@ -125,6 +138,44 @@ pub enum CycleError {
     Invalid,
     /// `after` is out of its range, 0 to [`AFTER_US_MAX`].
     InvalidAfter,
+}
+
+impl From<ModeError> for portwright_api::PowerError {
+    fn from(e: ModeError) -> Self {
+        match e {
+            ModeError::Invalid => Self::InvalidMode,
+            ModeError::VoltageAbove => Self::VoltageAbove {
+                max: volt(MAX_LIMIT_MV),
+            },
+            ModeError::OverVoltage { measured_mv } => Self::OverVoltage {
+                measured: volt(measured_mv),
+            },
+            ModeError::NoMeasurement => Self::NoMeasurement,
+            ModeError::CurrentNotMeasured => Self::CurrentNotMeasured,
+        }
+    }
+}
+
+/// The off times `vbus_cycle` and `usb_cycle` take, in µs.
+pub const CYCLE_OFF_RANGE_US: (u32, u32) = (0, MAX_CYCLE_OFF_MS * 1000);
+/// The off times `vbus_pulse` takes, in µs.
+pub const PULSE_OFF_RANGE_US: (u32, u32) = (PULSE_OFF_US_MIN, PULSE_OFF_US_MAX);
+
+/// A cycle that didn't start as the method's error; `off_range_us` is the off times the method takes
+/// ([`CYCLE_OFF_RANGE_US`] or [`PULSE_OFF_RANGE_US`]).
+pub fn cycle_error(e: CycleError, off_range_us: (u32, u32)) -> portwright_api::PowerError {
+    use portwright_api::PowerError;
+    match e {
+        CycleError::WrongState => PowerError::ForceOff,
+        CycleError::Busy => PowerError::CycleRunning,
+        CycleError::Invalid => PowerError::OffRange {
+            min: ww_si::Micros::new(off_range_us.0),
+            max: ww_si::Micros::new(off_range_us.1),
+        },
+        CycleError::InvalidAfter => PowerError::AfterRange {
+            max: ww_si::Micros::new(AFTER_US_MAX),
+        },
+    }
 }
 
 /// When the edges of a timed cycle (`vbus_cycle`, `vbus_pulse`) come: off `after_us` from the call, on again
@@ -568,6 +619,16 @@ mod tests {
             max_voltage: Volt::new(Prefix::Mega, NumericValue::U8(1)),
         };
         assert_eq!(sw.set_mode(mega, s(5000, 0)), Err(ModeError::Invalid));
+    }
+
+    #[test]
+    fn limit_above_what_a_source_gives() {
+        let mut sw = Switch::new(true);
+        assert_eq!(sw.set_mode(force_on(21_000), s(5000, 0)), Ok(()));
+        assert_eq!(
+            sw.set_mode(force_on(30_000), s(5000, 0)),
+            Err(ModeError::VoltageAbove)
+        );
     }
 
     #[test]

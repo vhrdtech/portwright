@@ -409,7 +409,7 @@ fn take_plug() -> Result<(), CommonError<'static>> {
         });
     }
     pins::claim(Holder::SbuUart).map_err(|by| CommonError::InUse {
-        by: MaxLen::new_unchecked(by.name()),
+        by: MaxLen::new_unchecked(portwright_board::pins::holder_name(by)),
     })
 }
 

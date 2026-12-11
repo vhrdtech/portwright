@@ -8,12 +8,10 @@
 
 use std::collections::VecDeque;
 
-use portwright_api::{PdSource, VbusMode, VbusState};
+use portwright_api::{PdSource, PdSourceError, VbusMode, VbusState};
 use portwright_board::pd::{
-    CC_DEBOUNCE_MS, Kind, Offer, OfferError, Phase, Port, Record, Rp, SRC_RECOVER_MS, Sop,
-    TxOutcome,
+    CC_DEBOUNCE_MS, Kind, Offer, Phase, Port, Record, Rp, SRC_RECOVER_MS, Sop, TxOutcome,
 };
-use wire_weaver::CommonError;
 use wire_weaver::prelude::*;
 use ww_si::Second;
 
@@ -207,15 +205,8 @@ pub(crate) struct PdPlug {
 impl MockState {
     /// `plug.pd.source`, as the firmware's `pd::set` and its task take it: VBUS off whatever drove it, then a
     /// new attach, after tSrcRecover when an offer replaces a running one.
-    pub(crate) fn pd_set(&mut self, value: PdSource) -> Result<(), CommonError<'static>> {
-        let offer = Offer::from_setting(&value).map_err(|e| CommonError::InvalidArgument {
-            arg: ww_si::Index::new(0),
-            reason: MaxLen::new_unchecked(match e {
-                OfferError::Current => "max_current: 100 mA..=3 A",
-                OfferError::SenderResponse => "sender_response: 24 ms..=1 s",
-                OfferError::Unknown => "unknown source setting",
-            }),
-        })?;
+    pub(crate) fn pd_set(&mut self, value: PdSource) -> Result<(), PdSourceError> {
+        let offer = Offer::from_setting(&value).map_err(PdSourceError::from)?;
         let was_running = !matches!(self.pd_source, PdSource::Off);
         let vbus_was_on = !matches!(self.plug_vbus_mode, VbusMode::ForceOff);
         self.plug_vbus_mode = VbusMode::ForceOff;

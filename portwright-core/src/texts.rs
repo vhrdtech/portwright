@@ -1,0 +1,181 @@
+//! The English texts of the typed errors of `portwright_api`, and the category each belongs to.
+//!
+//! The firmware sends the variant and its numbers, never text. The words are here, so the CLI and the Python module
+//! print what the dongle's own `CommonError` reasons said before the errors were typed, and a script's `kind` stays
+//! `refused`, `invalid_argument` or `wrong_state`.
+
+use std::any::Any;
+use std::fmt::Write as _;
+
+use portwright_api::{MeterError, PdSourceError, PowerError};
+use portwright_board::pins::holder_name;
+
+use crate::error::DeviceErrorKind;
+
+/// Category and text of an error `E` of an item, `None` for a type this module doesn't know.
+pub(crate) fn describe(item: &str, error: &dyn Any) -> Option<(DeviceErrorKind, String)> {
+    if let Some(e) = error.downcast_ref::<PowerError>() {
+        Some(power(item, e))
+    } else if let Some(e) = error.downcast_ref::<PdSourceError>() {
+        Some(pd_source(e))
+    } else {
+        error.downcast_ref::<MeterError>().map(meter)
+    }
+}
+
+fn refused(reason: &str) -> (DeviceErrorKind, String) {
+    (DeviceErrorKind::Refused, format!("Refused: {reason}"))
+}
+
+/// The argument is always the first of the item.
+fn invalid(reason: &str) -> (DeviceErrorKind, String) {
+    (
+        DeviceErrorKind::InvalidArgument,
+        format!("Argument number 0 is invalid: {reason}"),
+    )
+}
+
+fn wrong_state(reason: &str) -> (DeviceErrorKind, String) {
+    (
+        DeviceErrorKind::WrongState,
+        format!("Not possible in the current state: {reason}"),
+    )
+}
+
+fn power(item: &str, e: &PowerError) -> (DeviceErrorKind, String) {
+    match e {
+        PowerError::OverVoltage { .. } => refused("VBUS is over max_voltage"),
+        PowerError::PdHoldsVbus => refused("the PD source drives plug VBUS (plug.pd)"),
+        PowerError::NoMeasurement => refused("no VBUS measurement yet"),
+        PowerError::InvalidMode => invalid(if item == "Settings::plug_vbus_at_boot" {
+            "not a mode plug.vbus_mode takes"
+        } else {
+            "limits must be positive mV / mA / mW, known mode"
+        }),
+        PowerError::VoltageAbove { max } => invalid(&format!("max_voltage 0..={} V", max.to_f64())),
+        PowerError::CurrentNotMeasured => invalid("Auto: this switch's current isn't measured"),
+        PowerError::CycleRunning => refused("a cycle is running"),
+        PowerError::ForceOff => wrong_state("vbus_mode is ForceOff"),
+        PowerError::OffRange { min, max } => invalid(&format!(
+            "off: {}..={}",
+            micros_min(min.value),
+            micros(max.value)
+        )),
+        PowerError::AfterRange { max } => invalid(&format!("after: 0..={}", micros(max.value))),
+        PowerError::Unknown(n) => refused(&format!("error {n} from a newer firmware")),
+    }
+}
+
+fn pd_source(e: &PdSourceError) -> (DeviceErrorKind, String) {
+    match e {
+        PdSourceError::InUse { by } => (
+            DeviceErrorKind::InUse,
+            format!("In use by {}", holder_name(*by)),
+        ),
+        PdSourceError::CurrentRange { min_ma, max_ma } => invalid(&format!(
+            "max_current: {}..={}",
+            milli(*min_ma, "mA", "A"),
+            milli(*max_ma, "mA", "A")
+        )),
+        PdSourceError::SenderResponseRange { min, max } => invalid(&format!(
+            "sender_response: {}..={}",
+            milli(min.value, "ms", "s"),
+            milli(max.value, "ms", "s")
+        )),
+        PdSourceError::UnknownSetting => invalid("unknown source setting"),
+        PdSourceError::ReceptacleBelowOffer => refused("receptacle VBUS below the offer"),
+        PdSourceError::ReceptacleAboveOffer => refused("receptacle VBUS above the offer"),
+        PdSourceError::OfferAboveCurrent => refused("offer above the receptacle's current"),
+        PdSourceError::UnsafeOffer => refused("unsafe offer"),
+        PdSourceError::NoMeasurement => refused("no VBUS measurement yet"),
+        PdSourceError::Unknown(n) => refused(&format!("error {n} from a newer firmware")),
+    }
+}
+
+fn meter(e: &MeterError) -> (DeviceErrorKind, String) {
+    match e {
+        MeterError::WindowRange { .. } => invalid("window out of range, see FEATURES.md FW-3"),
+        MeterError::DeadbandInvalid => {
+            invalid("deadband must be a non-negative integer number of mV / mA")
+        }
+        MeterError::Unknown(n) => refused(&format!("error {n} from a newer firmware")),
+    }
+}
+
+/// `0` or a time, `1 s`, `10 us`: the lower end of a range.
+fn micros_min(us: u32) -> String {
+    if us == 0 { "0".to_owned() } else { micros(us) }
+}
+
+fn micros(us: u32) -> String {
+    let mut s = String::new();
+    // Writing to a String does not fail.
+    let _ = if us.is_multiple_of(1_000_000) {
+        write!(s, "{} s", us / 1_000_000)
+    } else if us.is_multiple_of(1_000) {
+        write!(s, "{} ms", us / 1_000)
+    } else {
+        write!(s, "{us} us")
+    };
+    s
+}
+
+/// `100 mA`, `3 A`: a count of thousandths in the small unit, as the big unit when it is a whole number.
+fn milli(v: u32, small: &str, big: &str) -> String {
+    if v.is_multiple_of(1_000) {
+        format!("{} {big}", v / 1_000)
+    } else {
+        format!("{v} {small}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ww_si::{Micros, Millis};
+
+    #[test]
+    fn texts_are_the_old_reasons() {
+        let (kind, text) = power(
+            "Plug::vbus_cycle",
+            &PowerError::OffRange {
+                min: Micros::new(0),
+                max: Micros::new(60_000_000),
+            },
+        );
+        assert_eq!(kind, DeviceErrorKind::InvalidArgument);
+        assert_eq!(text, "Argument number 0 is invalid: off: 0..=60 s");
+        let (_, text) = power(
+            "Plug::vbus_cycle",
+            &PowerError::OffRange {
+                min: Micros::new(10),
+                max: Micros::new(1_000_000),
+            },
+        );
+        assert_eq!(text, "Argument number 0 is invalid: off: 10 us..=1 s");
+        let (_, text) = pd_source(&PdSourceError::CurrentRange {
+            min_ma: 100,
+            max_ma: 3000,
+        });
+        assert_eq!(
+            text,
+            "Argument number 0 is invalid: max_current: 100 mA..=3 A"
+        );
+        let (_, text) = pd_source(&PdSourceError::SenderResponseRange {
+            min: Millis::new(24),
+            max: Millis::new(1000),
+        });
+        assert_eq!(
+            text,
+            "Argument number 0 is invalid: sender_response: 24 ms..=1 s"
+        );
+        let (kind, text) = power("Plug::vbus_cycle", &PowerError::ForceOff);
+        assert_eq!(kind, DeviceErrorKind::WrongState);
+        assert_eq!(
+            text,
+            "Not possible in the current state: vbus_mode is ForceOff"
+        );
+        let (_, text) = power("Plug::vbus_cycle", &PowerError::PdHoldsVbus);
+        assert_eq!(text, "Refused: the PD source drives plug VBUS (plug.pd)");
+    }
+}

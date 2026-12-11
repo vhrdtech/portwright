@@ -164,8 +164,7 @@ pub fn speed_bits(speed: Speed) -> Option<u8> {
 
 /// Whether the holder of `holder`'s pins may let go of them: every one of them is analog in `ports`.
 pub fn idle(holder: Holder, ports: &crate::pins::Ports, rev: Revision) -> bool {
-    holder
-        .pins(rev)
+    crate::pins::holder_pins(holder, rev)
         .iter()
         .all(|p| ports[port_index(p.port)].mode(p.pin) == MODE_ANALOG)
 }
@@ -244,7 +243,7 @@ mod tests {
             for bank in [Bank::Plug, Bank::Header] {
                 for p in bank.pins(rev) {
                     assert!(
-                        p.holder.pins(rev).contains(&p.mcu),
+                        crate::pins::holder_pins(p.holder, rev).contains(&p.mcu),
                         "{} not in its holder on {rev:?}",
                         p.name
                     );

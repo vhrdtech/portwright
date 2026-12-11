@@ -348,12 +348,14 @@ impl MockState {
 
     /// What a VBUS switch does in `mode` with the receptacle at `reading.vbus_in`, as `portwright_board::power`'s
     /// `Switch::set_mode`: a guarded mode over its `max_voltage` is `Refused` and changes nothing.
-    fn apply(&self, mode: &VbusMode) -> core::result::Result<VbusState, CommonError<'static>> {
+    fn apply(&self, mode: &VbusMode) -> core::result::Result<VbusState, PowerError> {
         match mode {
             VbusMode::ForceOff => Ok(VbusState::Off),
-            _ if self.reading.vbus_in.to_f64() > max_voltage(mode) => Err(CommonError::Refused {
-                reason: MaxLen::new_unchecked("VBUS is over max_voltage"),
-            }),
+            _ if self.reading.vbus_in.to_f64() > max_voltage(mode) => {
+                Err(PowerError::OverVoltage {
+                    measured: self.reading.vbus_in,
+                })
+            }
             _ => Ok(VbusState::On),
         }
     }
@@ -653,7 +655,7 @@ pub(super) fn common_error(d: Denied) -> CommonError<'static> {
             reason: MaxLen::new_unchecked(reason),
         },
         Denied::InUse(holder) => CommonError::InUse {
-            by: MaxLen::new_unchecked(holder.name()),
+            by: MaxLen::new_unchecked(portwright_board::pins::holder_name(holder)),
         },
     }
 }
@@ -709,7 +711,7 @@ fn max_voltage(mode: &VbusMode) -> f64 {
 }
 
 /// The firmware refuses a limit no USB source gives (above 21 V, below 0).
-fn check_mode(mode: &VbusMode) -> core::result::Result<(), CommonError<'static>> {
+fn check_mode(mode: &VbusMode) -> core::result::Result<(), PowerError> {
     match mode {
         VbusMode::ForceOff => Ok(()),
         VbusMode::ForceOn { .. } | VbusMode::Auto { .. }
@@ -717,25 +719,22 @@ fn check_mode(mode: &VbusMode) -> core::result::Result<(), CommonError<'static>>
         {
             Ok(())
         }
-        VbusMode::ForceOn { .. } | VbusMode::Auto { .. } => Err(CommonError::InvalidArgument {
-            arg: ww_si::Index::new(0),
-            reason: MaxLen::new_unchecked("max_voltage 0..=21 V"),
-        }),
-        #[allow(unreachable_patterns)] // a mode from a newer host
-        _ => Err(CommonError::InvalidArgument {
-            arg: ww_si::Index::new(0),
-            reason: MaxLen::new_unchecked("unknown mode"),
-        }),
+        VbusMode::ForceOn { .. } | VbusMode::Auto { .. } if max_voltage(mode) > 21.0 => {
+            Err(PowerError::VoltageAbove {
+                max: portwright_board::power::volt(portwright_board::power::MAX_LIMIT_MV),
+            })
+        }
+        _ => Err(PowerError::InvalidMode),
     }
 }
 
-fn check_window(window: Second) -> core::result::Result<(), CommonError<'static>> {
+fn check_window(window: Second) -> core::result::Result<(), MeterError> {
     if (0.001..=1.0).contains(&window.to_f64()) {
         Ok(())
     } else {
-        Err(CommonError::InvalidArgument {
-            arg: ww_si::Index::new(0),
-            reason: MaxLen::new_unchecked("window 1 ms..=1 s"),
+        Err(MeterError::WindowRange {
+            min: ww_si::Micros::new(1_000),
+            max: ww_si::Micros::new(1_000_000),
         })
     }
 }

@@ -16,4 +16,4 @@ shrink_wrap = { git = "https://github.com/romixlab/shrink_wrap", default-feature
 ww_si = { git = "https://github.com/vhrdtech/ww_base", default-features = false, features = ["time", "electrical", "u16", "u32", "i32"] }
 
 [features]
-defmt = ["dep:defmt"]
+defmt = ["dep:defmt", "portwright_api/defmt"]

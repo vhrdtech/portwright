@@ -674,6 +674,7 @@ fn state_name(st: VbusState) -> &'static str {
 fn error_name(e: ModeError) -> &'static str {
     match e {
         ModeError::Invalid => "invalid limits",
+        ModeError::VoltageAbove => "max_voltage above the highest limit",
         ModeError::OverVoltage { .. } => "VBUS over max_voltage",
         ModeError::NoMeasurement => "no measurement yet",
         ModeError::CurrentNotMeasured => "Auto without a current measurement",

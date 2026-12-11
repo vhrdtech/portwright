@@ -4,10 +4,8 @@ use super::ServerState;
 use crate::power::{self, CycleMethod, Which};
 use crate::{pd, swd};
 use defmt::info;
-use portwright_api::{DataPath, PowerError};
-use portwright_board::pd::OfferError;
-use portwright_board::pd::safety::Unsafe;
-use portwright_board::power::{CycleError, ModeError, Timed};
+use portwright_api::{DataPath, PdSourceError, PowerError};
+use portwright_board::power::{CYCLE_OFF_RANGE_US, PULSE_OFF_RANGE_US, Timed, cycle_error};
 use wire_weaver::prelude::*;
 
 impl ServerState {
@@ -24,9 +22,9 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::VbusMode,
-    ) -> SetResult<CommonError<'_>> {
+    ) -> SetResult<wire_weaver::Error<'_, PowerError>> {
         if pd::holds_vbus() {
-            return SetError(PD_HOLDS_VBUS);
+            return SetError(PowerError::PdHoldsVbus.into());
         }
         let res = power::set_mode(Which::Plug, value);
         // a refused write changes nothing; a write that went through may have re-armed a tripped switch
@@ -36,14 +34,14 @@ impl ServerState {
         }
         match res {
             Ok(()) => Set,
-            Err(e) => SetError(mode_error(e)),
+            Err(e) => SetError(PowerError::from(e).into()),
         }
     }
 
     pub(super) fn get_plug_vbus_mode(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::VbusMode, CommonError<'_>> {
+    ) -> GetResult<portwright_api::VbusMode, wire_weaver::Error<'_, PowerError>> {
         Value(power::mode(Which::Plug))
     }
 
@@ -56,7 +54,7 @@ impl ServerState {
         after: Option<ww_si::Second>,
     ) -> RpcResult<Result<portwright_api::VbusState, wire_weaver::Error<'_, PowerError>>> {
         if pd::holds_vbus() {
-            return Ready(Err(wire_weaver::Error::Common(PD_HOLDS_VBUS)));
+            return Ready(Err(PowerError::PdHoldsVbus.into()));
         }
         let started = match Timed::cycle(&off, after.as_ref()) {
             Ok(t) => {
@@ -66,10 +64,7 @@ impl ServerState {
         };
         match started {
             Ok(()) => Deferred,
-            Err(e) => Ready(Err(wire_weaver::Error::Common(cycle_error(
-                e,
-                CYCLE_OFF_RANGE,
-            )))),
+            Err(e) => Ready(Err(cycle_error(e, CYCLE_OFF_RANGE_US).into())),
         }
     }
 
@@ -81,7 +76,7 @@ impl ServerState {
         after: Option<ww_si::Second>,
     ) -> RpcResult<Result<portwright_api::VbusPulse, wire_weaver::Error<'_, PowerError>>> {
         if pd::holds_vbus() {
-            return Ready(Err(wire_weaver::Error::Common(PD_HOLDS_VBUS)));
+            return Ready(Err(PowerError::PdHoldsVbus.into()));
         }
         let started = match Timed::pulse(&off, after.as_ref()) {
             Ok(t) => power::start_timed(CycleMethod::VbusPulse, t, false, cx.reply_to()).await,
@@ -89,10 +84,7 @@ impl ServerState {
         };
         match started {
             Ok(()) => Deferred,
-            Err(e) => Ready(Err(wire_weaver::Error::Common(cycle_error(
-                e,
-                PULSE_OFF_RANGE,
-            )))),
+            Err(e) => Ready(Err(cycle_error(e, PULSE_OFF_RANGE_US).into())),
         }
     }
 
@@ -104,7 +96,7 @@ impl ServerState {
         with_vbus: bool,
     ) -> RpcResult<Result<portwright_api::VbusState, wire_weaver::Error<'_, PowerError>>> {
         if with_vbus && pd::holds_vbus() {
-            return Ready(Err(wire_weaver::Error::Common(PD_HOLDS_VBUS)));
+            return Ready(Err(PowerError::PdHoldsVbus.into()));
         }
         match power::start_usb_cycle(&off, with_vbus, cx.reply_to()).await {
             Ok(()) => {
@@ -114,10 +106,7 @@ impl ServerState {
                 }
                 Deferred
             }
-            Err(e) => Ready(Err(wire_weaver::Error::Common(cycle_error(
-                e,
-                CYCLE_OFF_RANGE,
-            )))),
+            Err(e) => Ready(Err(cycle_error(e, CYCLE_OFF_RANGE_US).into())),
         }
     }
 
@@ -165,11 +154,6 @@ impl ServerState {
     }
 }
 
-/// `plug.vbus_mode` and `vbus_cycle` while the PD source runs.
-const PD_HOLDS_VBUS: CommonError<'static> = CommonError::Refused {
-    reason: MaxLen::new_unchecked("the PD source drives plug VBUS (plug.pd)"),
-};
-
 impl ServerState {
     // portwright_api::PlugPd at plug.pd
 
@@ -177,38 +161,20 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::PdSource,
-    ) -> SetResult<CommonError<'_>> {
+    ) -> SetResult<wire_weaver::Error<'_, PdSourceError>> {
         match pd::set(&value) {
             Ok(()) => Set,
-            Err(pd::SetError::InUse(holder)) => SetError(CommonError::InUse {
-                by: MaxLen::new_unchecked(holder.name()),
-            }),
-            Err(pd::SetError::Invalid(e)) => SetError(CommonError::InvalidArgument {
-                arg: ww_si::Index::new(0),
-                reason: MaxLen::new_unchecked(match e {
-                    OfferError::Current => "max_current: 100 mA..=3 A",
-                    OfferError::SenderResponse => "sender_response: 24 ms..=1 s",
-                    OfferError::Unknown => "unknown source setting",
-                }),
-            }),
-            Err(pd::SetError::Unsafe(e)) => SetError(CommonError::Refused {
-                reason: MaxLen::new_unchecked(match e {
-                    Unsafe::ReceptacleBelow { .. } => "receptacle VBUS below the offer",
-                    Unsafe::ReceptacleAbove { .. } => "receptacle VBUS above the offer",
-                    Unsafe::Current { .. } => "offer above the receptacle's current",
-                    Unsafe::RequestVoltage { .. } | Unsafe::BothSource => "unsafe offer",
-                }),
-            }),
-            Err(pd::SetError::NoMeasurement) => SetError(CommonError::Refused {
-                reason: MaxLen::new_unchecked("no VBUS measurement yet"),
-            }),
+            Err(pd::SetError::InUse(by)) => SetError(PdSourceError::InUse { by }.into()),
+            Err(pd::SetError::Invalid(e)) => SetError(PdSourceError::from(e).into()),
+            Err(pd::SetError::Unsafe(e)) => SetError(PdSourceError::from(e).into()),
+            Err(pd::SetError::NoMeasurement) => SetError(PdSourceError::NoMeasurement.into()),
         }
     }
 
     pub(super) fn get_plug_pd_source(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::PdSource, CommonError<'_>> {
+    ) -> GetResult<portwright_api::PdSource, wire_weaver::Error<'_, PdSourceError>> {
         Value(pd::setting())
     }
 
@@ -217,52 +183,6 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<portwright_api::PdState, CommonError<'_>> {
         Value(pd::phase().to_api())
-    }
-}
-
-/// A refused mode write (`plug.vbus_mode`, `header.vbus_sw_mode`) as the property's error.
-pub(super) fn mode_error(e: ModeError) -> CommonError<'static> {
-    match e {
-        ModeError::Invalid => CommonError::InvalidArgument {
-            arg: ww_si::Index::new(0),
-            reason: MaxLen::new_unchecked("limits must be positive mV / mA / mW, known mode"),
-        },
-        ModeError::OverVoltage { .. } => CommonError::Refused {
-            reason: MaxLen::new_unchecked("VBUS is over max_voltage"),
-        },
-        ModeError::NoMeasurement => CommonError::Refused {
-            reason: MaxLen::new_unchecked("no VBUS measurement yet"),
-        },
-        ModeError::CurrentNotMeasured => CommonError::InvalidArgument {
-            arg: ww_si::Index::new(0),
-            reason: MaxLen::new_unchecked("Auto: this switch's current isn't measured"),
-        },
-    }
-}
-
-/// The off times `plug.vbus_cycle` and `plug.usb_cycle` take, for [`cycle_error`].
-const CYCLE_OFF_RANGE: &str = "off: 0..=60 s";
-/// The off times `plug.vbus_pulse` takes, for [`cycle_error`].
-const PULSE_OFF_RANGE: &str = "off: 10 us..=1 s";
-
-/// A cycle that didn't start (`plug.vbus_cycle`, `plug.usb_cycle`, `plug.vbus_pulse`) as the method's error;
-/// `off_range` names the off times the method takes. The reason names the argument; the index is the off time's.
-fn cycle_error(e: CycleError, off_range: &'static str) -> CommonError<'static> {
-    match e {
-        CycleError::WrongState => CommonError::WrongState {
-            reason: MaxLen::new_unchecked("vbus_mode is ForceOff"),
-        },
-        CycleError::Busy => CommonError::Refused {
-            reason: MaxLen::new_unchecked("a cycle is running"),
-        },
-        CycleError::Invalid => CommonError::InvalidArgument {
-            arg: ww_si::Index::new(0),
-            reason: MaxLen::new_unchecked(off_range),
-        },
-        CycleError::InvalidAfter => CommonError::InvalidArgument {
-            arg: ww_si::Index::new(0),
-            reason: MaxLen::new_unchecked("after: 0..=60 s"),
-        },
     }
 }
 
@@ -279,13 +199,7 @@ pub(super) fn pulse_result(
 
 /// The answer of a deferred `plug.vbus_cycle` or `plug.usb_cycle`.
 pub(super) fn cycle_result(
-    result: Result<portwright_api::VbusState, ModeError>,
+    result: Result<portwright_api::VbusState, portwright_board::power::ModeError>,
 ) -> Result<portwright_api::VbusState, wire_weaver::Error<'static, PowerError>> {
-    result.map_err(|e| match e {
-        ModeError::OverVoltage { measured_mv } => PowerError::OverVoltage {
-            measured: portwright_board::power::volt(measured_mv),
-        }
-        .into(),
-        e => wire_weaver::Error::Common(mode_error(e)),
-    })
+    result.map_err(|e| PowerError::from(e).into())
 }

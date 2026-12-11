@@ -11,9 +11,9 @@ use std::time::Duration;
 use portwright_api::DieTemperature;
 use portwright_api::{
     BoardVariant, ButtonAction, ButtonState, CcRole, CcState, DataPath, DebugError, HubState, Led,
-    LedMode, McuPin, MeterCalibration, MeterDeadband, MeterReading, MeterTotals, Orientation,
-    PinDumpOwned, PinMode, PinState, PowerError, SbuFunction, SwdMode, SwdSession, SwitchPosition,
-    UcpdPort, UcpdState, VbusMode, VbusPulse, VbusState,
+    LedMode, McuPin, MeterCalibration, MeterDeadband, MeterError, MeterReading, MeterTotals,
+    Orientation, PdSourceError, PinDumpOwned, PinMode, PinState, PowerError, SbuFunction, SwdMode,
+    SwdSession, SwitchPosition, UcpdPort, UcpdState, VbusMode, VbusPulse, VbusState,
 };
 use wire_weaver::prelude::DeserializeShrinkWrapOwned;
 use wire_weaver::shrink_wrap::MaxLen;
@@ -292,7 +292,7 @@ impl Settings<'_> {
 
     pub async fn set_plug_vbus_at_boot(&self, mode: VbusMode) -> Result<()> {
         let p = self.c.device().settings().write_plug_vbus_at_boot(mode);
-        write_plain("Settings::plug_vbus_at_boot", p).await
+        write::<PowerError>("Settings::plug_vbus_at_boot", p).await
     }
 
     pub async fn button_action(&self) -> Result<ButtonAction> {
@@ -318,7 +318,7 @@ impl Settings<'_> {
 
     pub async fn set_meter_window(&self, window: Second) -> Result<()> {
         let p = self.c.device().settings().write_meter_window(window);
-        write_plain("Settings::meter_window", p).await
+        write::<MeterError>("Settings::meter_window", p).await
     }
 
     pub async fn meter_deadband(&self) -> Result<MeterDeadband> {
@@ -331,7 +331,7 @@ impl Settings<'_> {
 
     pub async fn set_meter_deadband(&self, deadband: MeterDeadband) -> Result<()> {
         let p = self.c.device().settings().write_meter_deadband(deadband);
-        write_plain("Settings::meter_deadband", p).await
+        write::<MeterError>("Settings::meter_deadband", p).await
     }
 
     pub async fn uart_plug(&self) -> Result<ww_uart::UartConfig> {
@@ -458,7 +458,7 @@ impl Meter<'_> {
     }
 
     pub async fn set_window(&self, window: Second) -> Result<()> {
-        write_plain("PowerMeter::window", self.c.meter().write_window(window)).await
+        write::<MeterError>("PowerMeter::window", self.c.meter().write_window(window)).await
     }
 
     pub async fn deadband(&self) -> Result<MeterDeadband> {
@@ -466,7 +466,7 @@ impl Meter<'_> {
     }
 
     pub async fn set_deadband(&self, deadband: MeterDeadband) -> Result<()> {
-        write_plain(
+        write::<MeterError>(
             "PowerMeter::deadband",
             self.c.meter().write_deadband(deadband),
         )
@@ -599,7 +599,7 @@ impl Plug<'_> {
 
     /// How the firmware drives VBUS; the firmware keeps the limits.
     pub async fn set_vbus_mode(&self, mode: VbusMode) -> Result<()> {
-        write_plain("Plug::vbus_mode", self.c.plug().write_vbus_mode(mode)).await
+        write::<PowerError>("Plug::vbus_mode", self.c.plug().write_vbus_mode(mode)).await
     }
 
     /// VBUS off for `off`, then back to the mode; with `release_sbu` SBU goes Hi-Z first. With `after` the off
@@ -699,7 +699,7 @@ impl Plug<'_> {
     /// Starts, changes or stops the PD source; build one with [`crate::pd::source`]. While it runs the firmware
     /// refuses `vbus_mode` and `vbus_cycle`.
     pub async fn set_pd_source(&self, source: portwright_api::PdSource) -> Result<()> {
-        write_plain("PlugPd::source", self.c.plug().pd().write_source(source)).await
+        write::<PdSourceError>("PlugPd::source", self.c.plug().pd().write_source(source)).await
     }
 
     /// Where the PD source stands: attach, contract, a sink without PD.
@@ -726,7 +726,7 @@ impl Header<'_> {
     }
 
     pub async fn set_vbus_sw_mode(&self, mode: VbusMode) -> Result<()> {
-        write_plain(
+        write::<PowerError>(
             "Header::vbus_sw_mode",
             self.c.header().write_vbus_sw_mode(mode),
         )
