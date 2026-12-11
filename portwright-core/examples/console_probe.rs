@@ -14,8 +14,8 @@
 //! * `read-at-open`: `spawn`, with a receive of `--read-s` seconds right after the port opens, in its `block_on`.
 //! * `raw`: `spawn` without the console: the spawned task prints every stream event it receives.
 //!
-//! `--open-first` opens the port before the power goes on; by default the power goes on first. The power is off at
-//! the end. Examples build with portwright-core's `mock` feature (its dev-dependency); on a USB dongle the mock's
+//! `--open-first` opens the port before the power goes on; by default the power goes on first. `--orientation` sets
+//! `plug.orientation` before the port opens and puts the old value back at the end. The power is off at the end. Examples build with portwright-core's `mock` feature (its dev-dependency); on a USB dongle the mock's
 //! pacing stays off.
 
 use std::num::NonZeroUsize;
@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use clap::{Parser, ValueEnum};
-use portwright_core::api::VbusMode;
+use portwright_core::api::{Orientation, VbusMode};
 use portwright_core::console::Console;
 use portwright_core::console::expect::{ExpectOptions, Pattern};
 use portwright_core::levels::{Side, UartPort};
@@ -55,6 +55,9 @@ struct Args {
     /// Open the port before the power goes on
     #[arg(long)]
     open_first: bool,
+    /// `plug.orientation` while the probe runs
+    #[arg(long, value_enum)]
+    orientation: Option<Orient>,
     #[arg(value_enum)]
     mode: Mode,
 }
@@ -65,6 +68,36 @@ enum Mode {
     Spawn,
     ReadAtOpen,
     Raw,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Orient {
+    Auto,
+    Normal,
+    Swapped,
+}
+
+impl From<Orient> for Orientation {
+    fn from(o: Orient) -> Self {
+        match o {
+            Orient::Auto => Self::Auto,
+            Orient::Normal => Self::Normal,
+            Orient::Swapped => Self::Swapped,
+        }
+    }
+}
+
+/// Sets `plug.orientation` to `wanted`, answers the value it had.
+async fn orient(dongle: &Dongle, wanted: Option<Orient>) -> Result<Orientation> {
+    let old = dongle.plug().orientation().await?;
+    if let Some(o) = wanted {
+        dongle.plug().set_orientation(o.into()).await?;
+    }
+    println!(
+        "orientation: {old:?} -> {:?}",
+        dongle.plug().orientation().await?
+    );
+    Ok(old)
 }
 
 fn runtime() -> Result<Runtime> {
@@ -140,6 +173,7 @@ fn report(console: &Console, summary: &portwright_core::console::expect::ExpectS
 fn one_task(rt: &Runtime, args: &Args) -> Result<()> {
     rt.block_on(async {
         let dongle = Dongle::open(args.device.as_ref()).await?;
+        let old = orient(&dongle, args.orientation).await?;
         if !args.open_first {
             power_on(&dongle).await?;
         }
@@ -153,6 +187,7 @@ fn one_task(rt: &Runtime, args: &Args) -> Result<()> {
             .await?;
         report(&console, &summary);
         dongle.plug().set_vbus_mode(VbusMode::ForceOff).await?;
+        dongle.plug().set_orientation(old).await?;
         drop(console);
         dongle.close().await?;
         Ok(())
@@ -161,6 +196,7 @@ fn one_task(rt: &Runtime, args: &Args) -> Result<()> {
 
 fn spawned(rt: &Runtime, args: &Args) -> Result<()> {
     let dongle = rt.block_on(Dongle::open(args.device.as_ref()))?;
+    let old = rt.block_on(orient(&dongle, args.orientation))?;
     if !args.open_first {
         rt.block_on(power_on(&dongle))?;
     }
@@ -198,6 +234,7 @@ fn spawned(rt: &Runtime, args: &Args) -> Result<()> {
     }
     rt.block_on(async {
         dongle.plug().set_vbus_mode(VbusMode::ForceOff).await?;
+        dongle.plug().set_orientation(old).await?;
         dongle.close().await?;
         anyhow::Ok(())
     })
