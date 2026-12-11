@@ -36,13 +36,13 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Firmware: a swapped plug UART receives on USART1 (PB7); FLASH +3.1 KiB, RAM +424 B (FW-87).
 - Tested on B153A rev A: `auto` catches the banner 10 of 10 with `--power-cycle`; pytest-portwright 5 of 5 (FW-87).
 - The mock dongle is a rev B board by default; `MockState::at(Revision::A)` keeps rev A (CORE-3).
-- The mock refuses an `Auto` mode above 3.3 A with `CurrentAbove`; the firmware does not check yet (FW-90).
 - Mock, rev B: the comparators cut VBUS within a scene step; U601 latches off above 6.2 A toward the computer (FW-76).
 - Mock, rev B: the hub runs in its default mode; `debug.hub_read` and `hub_write` answer `Nack` (FW-52).
 - Mock: plug I2C lines idle high only with `sbu.pullups` or the target's own pull-ups (CLI-72).
 - Mock: a reboot opens the relay and switches the header's VBUS_SW off (FW-14).
 - Tested on B153A rev A, firmware a74ee05: `pw vio` reads 3.3 V and refuses 1.8 V; plug UART `auto` banner 10 of 10 (FW-81, FW-87).
 - The mock refuses an `Auto` mode above 3.3 A with `CurrentAbove` (FW-90).
+- Tested on B153A rev A, firmware 5a468df: 3.4 A trip and 5 A boot mode refused; `--every 10ms` keeps 300 of 300 (FW-90, API-71).
 
 ## [0.35.1] - 2026-12-11
 
