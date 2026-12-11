@@ -19,6 +19,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - **Breaking:** API 0.11.0 (wire w4.0): power, PD and meter refusals are typed; w3 CLIs reach the dongle only for `fw update` (API-73).
 - Tested on B153A rev A: `pytest-portwright` with a NUCLEO-G0B1RE console target passes 5 of 5 hardware tests (CORE-9).
 - Tested on B153A rev A with a NUCLEO console on a swapped cable: open first, then power on, receives clean lines (FW-84).
+- Tested on B153A rev A: `pytest-portwright` with `auto` passes 4 of 5; only the DUT's boot line is lost (FW-87).
 
 ### Fixed
 

@@ -104,6 +104,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   the stored flag and has no way to change it; `--allow-back-feed` can only turn it off. The book says the guard is
   on (`docs/basic/serial_console.md`, back-feeding). B153A 204B319B5431 shows `back-feed guard off` (11 Dec 2026).
   Needs the default on, and a way to set the flag.
+- 🐛 **FW-87 Plug UART `Auto` loses the first line after the DUT boots**: with FW-84, a console opened before
+  power-on resolves the orientation only when a line idles high, so the DUT's first line is lost: its boot banner
+  goes out at once after its UART starts. Seen 11 Dec 2026 on B153A rev A with the NUCLEO-G0B1RE console target and
+  pytest-portwright: `auto` misses the banner in 3 of 3 runs, `swapped` catches it in 3 of 3. Fix: resolve faster
+  (poll the idle levels more often while parked), or capture on both lines while parked and keep the one that
+  decodes.
 - 🚧 **FW-8 Power switch and USB data switches** per downstream port, with safe defaults at boot: plug VBUS (U601),
   plug data (U701) and the relay through API-11 (`fw/portwright/src/power.rs`), all off / connected / open at boot.
   Tested 15 Oct 2026 on B153A (API-11). Open: the Plus variant's hub port 3 / 4 (no per-port hub control in v1). ^revB
