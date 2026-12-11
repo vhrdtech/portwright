@@ -31,8 +31,8 @@ It holds the line at a known level while nothing else drives it.
 ## The plug's SBU pins
 
 The SBU pins of the [[plug]], `sbu1` and `sbu2`, become GPIO pins when the console, I2C, and SWD leave them free. They
-work at the [[VIO]] level, from 1.2 V to 3.3 V. Below, the first command makes SBU1 an input with a pull-up, and the
-second reads it. The last two drive SBU2 high and then toggle it low:
+work at 3.3 V for now; a [[VIO]] level that you set from 1.2 V to 3.3 V is planned. Below, the first command makes SBU1
+an input with a pull-up, and the second reads it. The last two drive SBU2 high and then toggle it low:
 
 ```console
 --8<-- "docs/generated/basic/gpio_adc/sbu.txt"

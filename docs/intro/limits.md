@@ -115,7 +115,7 @@ The header connects to your bench with bare wires, so its pins have limits of th
 
 | Pin | Limit |
 |---|---|
-| H0 to H3 | ±20 V from outside without a time limit, powered or not. H1 to H3 work at a level from 1.2 V to 3.3 V that you set; H0 works at 3.3 V only. |
+| H0 to H3 | ±20 V from outside without a time limit, powered or not. H1 to H3 work at 3.3 V for now, and a level from 1.2 V to 3.3 V that you set is planned; H0 works at 3.3 V only. |
 | 3.3 V out | Up to 300 mA. Never connect a supply to this pin: it is the board's own 3.3 V rail. |
 | VBUS_SW | The computer's own VBUS, up to 20 V after a PD negotiation. Turning it on prints the present voltage, and more than 5.5 V needs `--allow-voltage`. |
 | RL1, RL2 | An isolated contact for up to 60 V and 550 mA. |

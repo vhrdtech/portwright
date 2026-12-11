@@ -52,7 +52,8 @@ The [[dongle]] has four connectors. The [[receptacle]] J401 goes to the computer
 | 11 | RL1 | Isolated photo-MOS relay contact. |
 | 12 | RL2 | Isolated photo-MOS relay contact. |
 
-[[VIO]] is the signal level of the sideband pins and the header lines H1 to H3, set between 1.2 V and 3.3 V.
+[[VIO]] is the signal level of the sideband pins and the header lines H1 to H3. The board can set it from 1.2 V to
+3.3 V; the firmware holds it at 3.3 V for now, and a settable level is planned.
 
 ### Extension socket J702, 2×3, 2.54 mm
 
@@ -98,7 +99,7 @@ Stress beyond these may damage the board.
 |---|---|---|---|---|---|
 | Computer VBUS | 4.5 | 5.0 | 20 | V | Above 5.5 V only on request. |
 | VBUS current through the switch | | | 3 | A | Either direction. |
-| VIO, SBU and header H1 to H3 level | 1.2 | | 3.3 | V | Set by the DAC. |
+| VIO, SBU and header H1 to H3 level | 1.2 | | 3.3 | V | Set by the DAC; 3.3 V only for now, settable level planned. |
 | Voltage on J701 H0 to H3 | −20 | | 20 | V | No time limit. |
 | Voltage on CC, SBU | 0 | | 20 | V | Above 5.5 V (CC) or 4.3 V (SBU) the protector opens. |
 | VIO load | −20 | | 30 | mA | |
@@ -142,7 +143,7 @@ Every enable line has a pull resistor to its off state. While the microcontrolle
 
 | Parameter | Min | Typ | Max | Unit | Notes |
 |---|---|---|---|---|---|
-| SBU level, VIO | 1.2 | | 3.3 | V | |
+| SBU level, VIO | 1.2 | | 3.3 | V | 3.3 V only for now, settable level planned. |
 | SBU pull-ups, device side | | 2.2 | | kΩ | To VIO, switched. |
 | SBU pull-ups, MCU side | | 3.3 | | kΩ | To 3.3 V, switched. |
 | SWD clock | | | 3 | MHz | Bit-banged; up to 4 MHz SPI-driven, experimental. |

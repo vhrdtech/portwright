@@ -76,9 +76,9 @@ hand, as [SWD over USB-C](../advanced/swd.md#the-plug-orientation) shows.
 
 ## Choosing signal levels
 
-The firmware runs the SBU lines at 3.3 V, for the UART and for SWD alike. Design the SBU path of a new board for
-3.3 V, or put a level shifter between the analog switch and an MCU with 1.8 V I/O. The limits of every SBU pin are
-in [Limits and safety](../intro/limits.md).
+The firmware runs the SBU lines at 3.3 V for now, for the UART and for SWD alike. A [[VIO]] level that you set from
+1.2 V to 3.3 V is planned. Until then, design the SBU path of a new board for 3.3 V, or put a level shifter between
+the analog switch and an MCU with 1.8 V I/O. The limits of every SBU pin are in [Limits and safety](../intro/limits.md).
 
 ## Checking a new board
 

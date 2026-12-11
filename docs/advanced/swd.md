@@ -44,7 +44,8 @@ have:
   power with `pw power cycle` and connect right after the start.
 - A clock of up to about 3 MHz, because Portwright drives SWD from its own processor, bit by bit.
   [Testing the debug link](swd_memtest.md) finds the fastest clock that works on your cable and board.
-- Signal levels of 3.3 V only, as `pw sbu status` shows. A target with 1.8 V I/O needs a level adapter.
+- Signal levels of 3.3 V for now, as `pw sbu status` shows, so a target with 1.8 V I/O needs a level adapter.
+  A [[VIO]] level that you set from 1.2 V to 3.3 V is planned.
 
 ## The plug orientation
 

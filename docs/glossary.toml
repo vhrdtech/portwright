@@ -82,5 +82,5 @@ chapter = "../reference/installation/"
 
 [[term]]
 name = "VIO"
-short = "The signal level of the sideband pins and the header lines H1 to H3, set between 1.2 V and 3.3 V."
+short = "The signal level of the sideband pins and the header lines H1 to H3: 3.3 V for now, settable from 1.2 V to 3.3 V later."
 chapter = "../reference/pinout/"
