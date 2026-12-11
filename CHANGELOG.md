@@ -12,6 +12,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Fixed
 
+- The book: the switch limits current toward the computer only; SWD, UART and I2C run at 3.3 V (PKG-1).
 - The book's glossary and chapter links work on every page; a term gets one card per section (PKG-1).
 
 ### Changed

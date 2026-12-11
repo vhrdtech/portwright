@@ -53,17 +53,17 @@ current flows toward the device. The two directions are protected differently:
 
 | Direction | Protection |
 |---|---|
-| Computer to device | The switch limits the current to about 6.2 A by itself and turns off. The power guard can cut earlier. |
-| Device to computer | Only the power guard. The switch has no limit of its own in this direction. |
+| Computer to device | Only the power guard. The switch has no current limit of its own in this direction; it opens on a short circuit. |
+| Device to computer | The switch limits the current to about 6.2 A by itself and turns off. The power guard can cut earlier. |
 
 The [[power guard]] checks the voltage and the current about every 15 ms. This is fast enough for a device that draws
-too much or a charger that changes its voltage, but it is not a fuse. A short circuit from the computer side reaches
-the switch's own limit first.
+too much or a charger that changes its voltage, but it is not a fuse. A short circuit on the device's side reaches
+the switch's own short-circuit protection first.
 
 <figure class="vz-figure" markdown="0">
 --8<-- "docs/figures/vbus_path.svg"
 <figcaption>The suppressors and the switch protect the device by themselves, with no software involved. The power
-guard adds the limits that you set, and it is the only current limit toward the computer.</figcaption>
+guard adds the limits that you set, and it is the only current limit toward the device.</figcaption>
 </figure>
 
 ## The power guard

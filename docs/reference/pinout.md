@@ -83,7 +83,7 @@ Stress beyond these may damage the board.
 | Parameter | Min | Max | Unit | Notes |
 |---|---|---|---|---|
 | VBUS, either port | −0.3 | 22 | V | Steady. The 20 V TVS conducts from 22.2 V; the switch part is rated 28 V. |
-| VBUS current through the switch | | 5 | A | Hardware limit 5.45 to 6.9 A towards the device; above 3 A not verified. |
+| VBUS current through the switch | | 5 | A | Hardware limit 5.45 to 6.9 A towards the computer only; above 3 A not verified. |
 | CC, SBU, either connector | −0.3 | 24 | V | |
 | D+, D−, either connector | −0.3 | 6 | V | |
 | J701 H0 to H3 | −22 | 22 | V | Steady, powered or not. |
@@ -123,8 +123,8 @@ Every enable line has a pull resistor to its off state. While the microcontrolle
 | Parameter | Min | Typ | Max | Unit | Notes |
 |---|---|---|---|---|---|
 | Voltage | | | 20 | V | Over-voltage cut-off at 24 V. |
-| Current, computer to device | 5.45 | 6.2 | 6.9 | A | Hardware limit, latches off. |
-| Current, device to computer | | | 3 | A | No hardware limit; firmware guard. |
+| Current, computer to device | | | 3 | A | No hardware limit; firmware guard, and the switch opens on a short circuit. |
+| Current, device to computer | 5.45 | 6.2 | 6.9 | A | Hardware limit, latches off. |
 | On resistance | | 23 | | mΩ | 18 mΩ switch and 5 mΩ shunt. |
 | Guard reaction (firmware) | | 15 | | ms | One ADC update. |
 | Power cycle off time | 0 | | 60 | s | |

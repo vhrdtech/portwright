@@ -1,6 +1,6 @@
-<svg class="vz-svg" viewBox="0 0 680 270" width="680" height="270" role="img" aria-label="The VBUS path from the computer to the device: a suppressor diode on each side, the VBUS switch with its own current limit, the meter, and the power guard in the firmware, which reads the meter and opens the switch." xmlns="http://www.w3.org/2000/svg">
+<svg class="vz-svg" viewBox="0 0 680 270" width="680" height="270" role="img" aria-label="The VBUS path from the computer to the device: a suppressor diode on each side, the VBUS switch with its own protection, the meter, and the power guard in the firmware, which reads the meter and opens the switch." xmlns="http://www.w3.org/2000/svg">
   <title>What protects the VBUS path</title>
-  <desc>VBUS runs from the receptacle, on the computer's side, through the VBUS switch and the meter to the plug, on the device's side. Current can flow both ways. A suppressor diode on each side absorbs spikes. The VBUS switch opens by itself above 24 V and limits the current toward the device to about 6.2 A. The power guard in the firmware reads the meter about every 15 ms and opens the switch when a limit of the mode is exceeded.</desc>
+  <desc>VBUS runs from the receptacle, on the computer's side, through the VBUS switch and the meter to the plug, on the device's side. Current can flow both ways. A suppressor diode on each side absorbs spikes. The VBUS switch opens by itself above 24 V and on a short circuit, and limits the current toward the computer to about 6.2 A. The power guard in the firmware reads the meter about every 15 ms and opens the switch when a limit of the mode is exceeded.</desc>
   <!-- the VBUS line, both directions -->
   <path d="M40 100 H190" class="line"/>
   <path d="M331 100 H370" class="line"/>
@@ -25,7 +25,7 @@
   <text x="260.5" y="96" text-anchor="middle" class="strong">VBUS switch</text>
   <text x="260.5" y="113" text-anchor="middle" class="soft small">opens above 24 V</text>
   <text x="260.5" y="46" text-anchor="middle" class="soft small">limits the current toward</text>
-  <text x="260.5" y="61" text-anchor="middle" class="soft small">the device to about 6.2 A</text>
+  <text x="260.5" y="61" text-anchor="middle" class="soft small">the computer to about 6.2 A</text>
   <!-- the meter -->
   <rect x="370.5" y="76" width="110" height="48" rx="4" class="tint-blue"/>
   <text x="425.5" y="96" text-anchor="middle" class="strong">meter</text>
