@@ -6,6 +6,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Added
+
+- The book: Comment and Suggest a change buttons on a selected text, opening a prefilled GitHub issue with the `docs` label (PKG-1).
+
 ## [0.34.0] - 2026-12-11
 
 ### Added

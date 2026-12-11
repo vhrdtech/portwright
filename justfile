@@ -22,7 +22,7 @@ cheatsheet:
 # The book kit: cards, glossary, abbreviations, lexers, figures, terminal recordings, the footer stamp and the `vz`
 # command, with its tested Zensical pinned as an extra, so this one pin covers both. A commit from git until the kit
 # releases the recordings: the first run of a new commit builds the kit's Rust part (1-2 minutes, needs rustup)
-kit := "vhrd-zensical[zensical] @ git+https://github.com/vhrdtech/vhrd_zensical@87da387d72178eccf3125805a45b77b6ac764606"
+kit := "vhrd-zensical[zensical] @ git+https://github.com/vhrdtech/vhrd_zensical@cbc8df871025cd3050f1a9817b31e4e8992d82b3"
 
 # Build the book into site/, warnings are errors: a link to a missing page, anchor or figure fails
 [group: 'docs']
