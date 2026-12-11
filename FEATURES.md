@@ -79,6 +79,31 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   - `configure` answers `InUse` while a probe-rs session holds SBU, and SWD answers `InUse` while `uart[0]` is open;
   - with `prevent_back_feed` and the DUT unpowered: SBU_OE low, no level on SBU1 / SBU2 (scope);
   - after `sbu.release`: PA0, PA1, PB7, PB8, PB9 analog, PB2 and PC15 low (registers via J-Link).
+- ✅ **FW-84 Plug UART `Auto` waits for a line to idle high** (`portwright_board::sbu::{resolve, UartGuard}`,
+  `fw/portwright/src/sbu_uart.rs`): with `plug.orientation` `Auto`, a port opened before the DUT has power stays
+  parked (SBU_OE low, PA0 / PA1 pulled down) while neither SBU line reads high, looks every 1 ms, and runs in the
+  orientation of the line that goes high. It took `Normal` before and never looked again, so a console opened before
+  `pw power on` received nothing on a swapped cable. Once resolved, a look with both lines low keeps the orientation
+  while plug VBUS is on (a start bit) and forgets it while VBUS is off. The back-feed guard no longer takes a line
+  read high while plug VBUS was on as the DUT's own supply: VBUS going off parks the port, and a line still high
+  after 200 ms (`SUPPLY_DECAY_MS`) counts as own supply. Before, a DUT powered by plug VBUS kept being driven after
+  `pw power off` once its TX had been seen high. Release FLASH +296 B (text 337,940 to 338,236 B), RAM +8 B.
+  Tested 11 Dec 2026 on B153A rev A (204B319B5431, release build) with a NUCLEO-G0B1RE running
+  `fw/console_target` on a swapped bench: before the fix `pw uart expect phase --timeout 8s` opened before
+  `pw power on` timed out (exit 5); after it, 3 of 3 runs matched, and `pw uart open` received every line from the
+  banner's tail on, the first 15 to 20 banner bytes lost with 1 or 2 framing errors (the DUT talks 6 ms after
+  power-on, the shifter is on 0.4 ms after its TX goes high). Power-first and orientation `swapped` set by hand
+  receive as before. `pw uart monitor` (guard always on) parks within 1 ms of `pw power off` and stays parked.
+  Not tested: the other cable orientation (the bench is wired swapped), and a port with `prevent_back_feed` on,
+  which `pw uart open` cannot ask for (FW-85). The `Orientation::Auto` doc comment in `portwright_api` still says
+  `Auto` acts as `Normal` outside SWD; fixing it needs an API version bump.
+- 🐛 **FW-85 Plug UART back-feed guard off by default**: `device.settings.uart_plug` defaults to
+  `prevent_back_feed: false` (`default_uart` in `fw/portwright/src/settings.rs`), and `pw uart open`, `expect`, `pty`
+  and `trace` take the line from that setting (`line_for` in `portwright-cli/src/commands/uart.rs`), so the plug
+  UART drives SBU toward an unpowered DUT unless something stored the guard on. `pw settings set uart_plug` keeps
+  the stored flag and has no way to change it; `--allow-back-feed` can only turn it off. The book says the guard is
+  on (`docs/basic/serial_console.md`, back-feeding). B153A 204B319B5431 shows `back-feed guard off` (11 Dec 2026).
+  Needs the default on, and a way to set the flag.
 - 🚧 **FW-8 Power switch and USB data switches** per downstream port, with safe defaults at boot: plug VBUS (U601),
   plug data (U701) and the relay through API-11 (`fw/portwright/src/power.rs`), all off / connected / open at boot.
   Tested 15 Oct 2026 on B153A (API-11). Open: the Plus variant's hub port 3 / 4 (no per-port hub control in v1). ^revB

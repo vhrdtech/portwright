@@ -10,6 +10,12 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - The book: Comment and Suggest a change buttons on a selected text, opening a prefilled GitHub issue with the `docs` label (PKG-1).
 
+### Fixed
+
+- Plug UART with orientation `auto` opened before power-on waits for the DUT's TX instead of taking normal (FW-84).
+- Plug UART back-feed guard parks after `pw power off` even when it saw the DUT's TX high before (FW-84).
+- Tested on B153A rev A with a NUCLEO console on a swapped cable: open first, then power on, receives clean lines (FW-84).
+
 ## [0.34.0] - 2026-12-11
 
 ### Added

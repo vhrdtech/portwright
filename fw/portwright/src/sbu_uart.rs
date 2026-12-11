@@ -6,16 +6,18 @@
 //! One task, [plug_uart_task], owns both USARTs and runs what the server asks for through [open], [monitor] and
 //! [stop]: a port (`Line`, `HighZ` or `Test` mode) or the monitor, one at a time, each set up from scratch. Every
 //! session starts with the shifter off (SBU_OE low) and reads the idle levels of both SBU nets on PA1 / PA0 with
-//! pull-downs: a powered DUT holds its TX high. That resolves `Auto` (`plug.orientation`) and tells whether the DUT
-//! has a supply of its own.
+//! pull-downs: a powered DUT holds its TX high. That resolves `Auto` (`plug.orientation`, [sbu::resolve]) and tells
+//! whether the DUT has a supply of its own.
 //!
-//! **Back-feed guard.** With `prevent_back_feed` (always for the monitor) the shifter turns on only while the DUT has
-//! power: plug VBUS on, or a line idling high ([sbu::may_drive]). Until then the port is parked: SBU_OE low, so
-//! nothing on SBU is driven, not even the shifter's 10K pull-ups; bytes sent meanwhile are lost on the floor (their
-//! credit comes back), `send_break` and `set_pin_level` answer `NoPower`. The guard looks every [POLL]. While
-//! parked, PA0 / PA1 keep their pull-downs, so a DUT that powers up on its own unparks the port, and `Auto` is
-//! resolved again then. While the shifter is on, PA0 / PA1 are floating inputs (the safe rule of hw_b153a.md §8).
-//! A DUT that runs on its own supply and loses it while the port drives is not seen until the next session.
+//! **Back-feed guard** ([sbu::UartGuard]). The shifter turns on only once `Auto` is resolved and, with
+//! `prevent_back_feed` (always for the monitor), while the DUT has power: plug VBUS on, or a line idling high while
+//! plug VBUS has been off for [sbu::SUPPLY_DECAY_MS]. Until then the port is parked: SBU_OE low, so nothing on SBU is
+//! driven, not even the shifter's 10K pull-ups; bytes sent meanwhile are lost on the floor (their credit comes back),
+//! `send_break` and `set_pin_level` answer `NoPower`. The guard looks every [POLL]. While parked, PA0 / PA1 keep
+//! their pull-downs and are read at each look: a port opened before the DUT has power waits for its TX to idle high
+//! and runs in the orientation that line gives. While the shifter is on, PA0 / PA1 are floating inputs (the safe
+//! rule of hw_b153a.md §8). Plug VBUS going off parks the port and looks again. A DUT that runs on its own supply and
+//! loses it while the port drives is not seen until the next session.
 //!
 //! **Data.** As the header UART (`src/uart.rs`): the `tx` sink writes into [TX], the task sends from it by DMA and
 //! counts what went out in [take_tx_done]; received bytes go from the DMA ring into the slots of [RX], one chunk
@@ -44,7 +46,7 @@ use embassy_time::{Duration, Timer};
 use portable_atomic::AtomicU32;
 use portwright_api::{Orientation, VbusState};
 use portwright_board::pins::Holder;
-use portwright_board::sbu::{self, DutPower, UartPins};
+use portwright_board::sbu::{self, UartPins};
 use static_cell::StaticCell;
 use ww_uart::{UART_CHUNK_MAX, UART_TX_MAX};
 
@@ -59,8 +61,10 @@ const RX_SLOTS: usize = 8;
 pub const RX_BUF: usize = RX_SLOTS * UART_CHUNK_MAX;
 /// Each receiver's DMA ring: 2 KiB, 18 ms at 1 Mbaud; a read ends at every half of it.
 const RX_RING: usize = 2048;
-/// How often the back-feed guard looks at plug VBUS and the idle levels.
-const POLL: Duration = Duration::from_millis(5);
+/// How often the back-feed guard looks at plug VBUS while the shifter is on.
+const POLL_MS: u32 = 5;
+/// How often it looks at plug VBUS and the idle levels while parked: a DUT talks within a few ms of power-up.
+const PARKED_POLL_MS: u32 = 1;
 /// How long the pull-downs get before the idle levels are read: a 40 kΩ pull-down on a cable's few hundred pF.
 const SETTLE: Duration = Duration::from_millis(1);
 
@@ -398,45 +402,36 @@ fn plug_vbus() -> bool {
     power::state(power::Which::Plug) == VbusState::On
 }
 
-/// The orientation in use for `setting` and the idle levels, counted when `Auto` found nothing.
-fn orientation(setting: Orientation, levels: (bool, bool)) -> Orientation {
-    let detected = sbu::uart_orientation_from_idle(levels.0, levels.1);
-    if setting == Orientation::Auto && detected.is_none() {
-        cnt::cnt!(sbu_uart_orientation_unknown: u32);
-    }
-    sbu::resolve(setting, detected)
-}
+/// Why the guard ended: `Auto` found the other orientation, this one, once the DUT got power.
+struct Reorient(Orientation);
 
-/// Why the guard ended: `Auto` found the other orientation once the DUT got power.
-struct Reorient;
-
-/// Keeps the shifter on while `uart[0]` may drive ([sbu::may_drive]), off (parked) otherwise. `setting` and
-/// `in_use` are the orientation asked for and the one the session runs with: with `Auto`, a DUT that comes up on
-/// the other line ends the guard, and the session starts again. Never ends without that.
-async fn guard(prevent_back_feed: bool, setting: Orientation, in_use: Orientation) -> Reorient {
-    // the idle levels of the session's start: the shifter is still off
-    let mut levels = read_direct();
+/// Keeps the shifter on while `uart[0]` may drive ([sbu::UartGuard]), off (parked) otherwise. `setting` and
+/// `in_use` are the orientation asked for and the one the session runs with, `resolved` what `Auto` resolved to
+/// before (`None`: not yet): with `Auto`, a DUT that comes up on the other line ends the guard, and the session
+/// starts again. Never ends without that.
+async fn guard(
+    prevent_back_feed: bool,
+    setting: Orientation,
+    resolved: Option<Orientation>,
+    in_use: Orientation,
+) -> Reorient {
+    let mut g = sbu::UartGuard::new(setting, prevent_back_feed, resolved);
     let mut on = false;
+    let mut elapsed_ms = 0;
     loop {
-        if !on {
-            levels = read_direct();
+        let levels = (!on).then(read_direct);
+        let drive = g.poll(elapsed_ms, plug_vbus(), levels);
+        if let Some(o) = drive
+            && o != in_use
+        {
+            defmt::info!(
+                "uart[0]: DUT up, swapped now: {}",
+                o == Orientation::Swapped
+            );
+            return Reorient(o);
         }
-        let power = DutPower {
-            plug_vbus: plug_vbus(),
-            own_supply: levels.0 || levels.1,
-        };
-        let drive = sbu::may_drive(prevent_back_feed, power);
+        let drive = drive.is_some();
         if drive != on {
-            if drive && setting == Orientation::Auto {
-                let now = orientation(setting, levels);
-                if now != in_use {
-                    defmt::info!(
-                        "uart[0]: DUT up, swapped now: {}",
-                        now == Orientation::Swapped
-                    );
-                    return Reorient;
-                }
-            }
             shifter(drive);
             on = drive;
             PARKED.store(!drive, Ordering::Relaxed);
@@ -445,15 +440,28 @@ async fn guard(prevent_back_feed: bool, setting: Orientation, in_use: Orientatio
                 if drive { "on" } else { "off, parked" }
             );
         }
-        Timer::after(POLL).await;
+        elapsed_ms = if on { POLL_MS } else { PARKED_POLL_MS };
+        Timer::after(Duration::from_millis(u64::from(elapsed_ms))).await;
     }
 }
 
 /// Runs a port session until the next command, which it returns.
 async fn port(r: &mut crate::PlugUartResources, ring: &mut [u8; RX_RING], p: Port) -> Command {
+    // what a guard found `Auto` to be, for the session that starts again with it at once
+    let mut found = None;
     loop {
-        let levels = idle_levels().await;
-        let o = orientation(p.orientation, levels);
+        let levels = if found.is_some() {
+            shifter(false);
+            read_direct()
+        } else {
+            idle_levels().await
+        };
+        let resolved = found.or_else(|| sbu::resolve(p.orientation, levels.0, levels.1));
+        if resolved.is_none() {
+            cnt::cnt!(sbu_uart_orientation_unknown: u32);
+        }
+        // until `Auto` is resolved, the session runs as `Normal` behind the parked shifter
+        let o = resolved.unwrap_or(Orientation::Normal);
         let pins = sbu::uart_pins(o);
         defmt::info!(
             "uart[0]: {} at {} Bd, swapped {}, SBU1 {} SBU2 {}",
@@ -471,17 +479,23 @@ async fn port(r: &mut crate::PlugUartResources, ring: &mut [u8; RX_RING], p: Por
             }
             PortMode::Test => {
                 test_pins(pins);
-                match select(COMMAND.wait(), guard(p.prevent_back_feed, p.orientation, o)).await {
+                match select(
+                    COMMAND.wait(),
+                    guard(p.prevent_back_feed, p.orientation, resolved, o),
+                )
+                .await
+                {
                     Either::First(c) => return c,
                     Either::Second(r) => r,
                 }
             }
-            PortMode::Line => match line(r, ring, &p, o, pins).await {
+            PortMode::Line => match line(r, ring, &p, resolved, o, pins).await {
                 Ok(c) => return c,
                 Err(r) => r,
             },
         };
-        let Reorient = reorient;
+        let Reorient(now) = reorient;
+        found = Some(now);
         hi_z();
     }
 }
@@ -501,11 +515,12 @@ fn test_pins(pins: UartPins) {
     });
 }
 
-/// USART3 on the line until the next command (`Ok`) or a new orientation (`Err`).
+/// USART3 on the line until the next command (`Ok`) or a new orientation (`Err`); `resolved` as for [guard].
 async fn line(
     r: &mut crate::PlugUartResources,
     ring: &mut [u8; RX_RING],
     p: &Port,
+    resolved: Option<Orientation>,
     o: Orientation,
     pins: UartPins,
 ) -> Result<Command, Reorient> {
@@ -543,7 +558,7 @@ async fn line(
     };
     match select4(
         COMMAND.wait(),
-        guard(p.prevent_back_feed, p.orientation, o),
+        guard(p.prevent_back_feed, p.orientation, resolved, o),
         send(&mut tx, tx_pin),
         receive(&mut rx, TAG_RX),
     )
@@ -680,13 +695,13 @@ async fn run_monitor(
     };
     match select3(
         COMMAND.wait(),
-        guard(true, Orientation::Normal, Orientation::Normal),
+        guard(true, Orientation::Normal, None, Orientation::Normal),
         lines,
     )
     .await
     {
         Either3::First(c) => c,
-        Either3::Second(Reorient) => COMMAND.wait().await,
+        Either3::Second(Reorient(_)) => COMMAND.wait().await,
         Either3::Third(never) => never,
     }
 }

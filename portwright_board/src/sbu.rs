@@ -112,15 +112,18 @@ pub fn uart_orientation_from_idle(sbu1_high: bool, sbu2_high: bool) -> Option<Or
     orientation_from_levels(sbu1_high, sbu2_high)
 }
 
-/// The orientation in use for `setting` (`plug.orientation`): `Auto` takes what was `detected`, `Normal` when
-/// nothing was.
-pub fn resolve(setting: Orientation, detected: Option<Orientation>) -> Orientation {
+/// The orientation `uart[0]` uses for `setting` (`plug.orientation`) and the idle levels of the SBU1 and SBU2 nets
+/// (see [`uart_orientation_from_idle`]). `Auto` takes the line that idles high as the DUT's TX. `None` while `Auto`
+/// sees neither line high: the DUT is off, and the port stays parked until it idles its TX high. Both lines high (a
+/// DUT that pulls its RX up as hard) is a powered DUT of unknown orientation: `Normal`.
+pub fn resolve(setting: Orientation, sbu1_high: bool, sbu2_high: bool) -> Option<Orientation> {
     match setting {
-        Orientation::Auto => match detected {
-            Some(Orientation::Swapped) => Orientation::Swapped,
-            _ => Orientation::Normal,
+        Orientation::Auto => match uart_orientation_from_idle(sbu1_high, sbu2_high) {
+            Some(o) => Some(o),
+            None if sbu1_high => Some(Orientation::Normal),
+            None => None,
         },
-        o => o,
+        o => Some(o),
     }
 }
 
@@ -137,7 +140,7 @@ pub struct UartPins {
     pub rx_direct: McuPin,
 }
 
-/// The USART3 pins for `orientation` (`Auto` resolved first, see [`resolve`]; taken as `Normal` here).
+/// The USART3 pins for `orientation` (resolved first, see [`resolve`]; `Auto` is taken as `Normal` here).
 pub const fn uart_pins(orientation: Orientation) -> UartPins {
     match orientation {
         Orientation::Swapped => UartPins {
@@ -160,7 +163,7 @@ pub const fn uart_pins(orientation: Orientation) -> UartPins {
 pub struct DutPower {
     /// Plug VBUS is on (`plug.vbus` reads `On`).
     pub plug_vbus: bool,
-    /// The DUT's TX idled high at `configure`: it has a supply of its own.
+    /// A line idled high while plug VBUS had been off for [`SUPPLY_DECAY_MS`]: the DUT has a supply of its own.
     pub own_supply: bool,
 }
 
@@ -169,6 +172,86 @@ pub struct DutPower {
 /// shifter's 10K pull-ups would feed an unpowered DUT through its pins.
 pub const fn may_drive(prevent_back_feed: bool, power: DutPower) -> bool {
     !prevent_back_feed || power.plug_vbus || power.own_supply
+}
+
+/// How long plug VBUS must have been off before a line idling high counts as the DUT's own supply: its rail, and
+/// with it its TX, takes a while to fall once the switch opens.
+pub const SUPPLY_DECAY_MS: u32 = 200;
+
+/// The back-feed guard of `uart[0]` over a session: from one look at plug VBUS and the idle levels to the next, it
+/// says whether the level shifter is on and with which orientation ([`UartGuard::poll`]).
+///
+/// The idle levels can be read only while the shifter is off. A line read high while plug VBUS was on says nothing
+/// about a supply of the DUT's own, so the guard parks the port when plug VBUS goes off and looks again: the DUT
+/// keeps its TX high for [`SUPPLY_DECAY_MS`] on its own supply only. Once `Auto` is resolved, a look with both lines
+/// low keeps the orientation while plug VBUS is on (the DUT sending a start bit) and forgets it while VBUS is off
+/// (the DUT is off); a look with the other line high changes it.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct UartGuard {
+    setting: Orientation,
+    prevent_back_feed: bool,
+    /// The orientation to drive with, `None` while `Auto` has not seen a line idle high.
+    orientation: Option<Orientation>,
+    own_supply: bool,
+    /// How long plug VBUS has been off, up to [`SUPPLY_DECAY_MS`].
+    vbus_off_ms: u32,
+}
+
+impl UartGuard {
+    /// A session's guard for `setting` (`plug.orientation`), with the orientation `Auto` was `resolved` to before
+    /// (`None`: not yet). Plug VBUS counts as off for long already: a session starts from a settled DUT.
+    pub const fn new(
+        setting: Orientation,
+        prevent_back_feed: bool,
+        resolved: Option<Orientation>,
+    ) -> Self {
+        let orientation = match setting {
+            Orientation::Auto => resolved,
+            o => Some(o),
+        };
+        Self {
+            setting,
+            prevent_back_feed,
+            orientation,
+            own_supply: false,
+            vbus_off_ms: SUPPLY_DECAY_MS,
+        }
+    }
+
+    /// One look, `elapsed_ms` after the last: plug VBUS now and the idle levels of SBU1 and SBU2 when the shifter
+    /// is off (`None` while it is on). The orientation to drive with, `None` to keep the shifter off: only while
+    /// [`may_drive`] allows it and the orientation is known ([`resolve`]).
+    pub fn poll(
+        &mut self,
+        elapsed_ms: u32,
+        plug_vbus: bool,
+        levels: Option<(bool, bool)>,
+    ) -> Option<Orientation> {
+        self.vbus_off_ms = if plug_vbus {
+            0
+        } else {
+            self.vbus_off_ms
+                .saturating_add(elapsed_ms)
+                .min(SUPPLY_DECAY_MS)
+        };
+        if let Some(l) = levels {
+            self.own_supply = !plug_vbus && self.vbus_off_ms >= SUPPLY_DECAY_MS && (l.0 || l.1);
+            match resolve(self.setting, l.0, l.1) {
+                Some(o) => self.orientation = Some(o),
+                // the DUT is off: the cable may come back the other way round
+                None if !plug_vbus => self.orientation = None,
+                None => {}
+            }
+        }
+        let power = DutPower {
+            plug_vbus,
+            own_supply: self.own_supply,
+        };
+        if !may_drive(self.prevent_back_feed, power) {
+            return None;
+        }
+        self.orientation
+    }
 }
 
 /// Longest `uart[0].send_break`, in ms: longer is `Refused`.
@@ -308,13 +391,136 @@ mod tests {
     }
 
     #[test]
-    fn auto_resolves_to_detected_or_normal() {
+    fn auto_resolves_from_the_line_that_idles_high() {
         use Orientation::*;
-        assert_eq!(resolve(Auto, Some(Swapped)), Swapped);
-        assert_eq!(resolve(Auto, Some(Normal)), Normal);
-        assert_eq!(resolve(Auto, None), Normal);
-        assert_eq!(resolve(Normal, Some(Swapped)), Normal);
-        assert_eq!(resolve(Swapped, None), Swapped);
+        assert_eq!(resolve(Auto, true, false), Some(Swapped));
+        assert_eq!(resolve(Auto, false, true), Some(Normal));
+        // a powered DUT that pulls its RX up as hard as its TX
+        assert_eq!(resolve(Auto, true, true), Some(Normal));
+        assert_eq!(resolve(Normal, true, false), Some(Normal));
+        assert_eq!(resolve(Swapped, false, false), Some(Swapped));
+    }
+
+    #[test]
+    fn auto_waits_while_neither_line_idles_high() {
+        assert_eq!(resolve(Orientation::Auto, false, false), None);
+    }
+
+    const OFF: (bool, bool) = (false, false);
+    const SBU1_HIGH: (bool, bool) = (true, false);
+    const SBU2_HIGH: (bool, bool) = (false, true);
+
+    /// The guard's answers for `(plug VBUS, levels)` steps 5 ms apart, the shifter on while it says so.
+    fn run<const N: usize>(
+        guard: &mut UartGuard,
+        steps: [(bool, (bool, bool)); N],
+    ) -> [Option<Orientation>; N] {
+        let mut on = false;
+        steps.map(|(vbus, levels)| {
+            let drive = guard.poll(5, vbus, (!on).then_some(levels));
+            on = drive.is_some();
+            drive
+        })
+    }
+
+    /// 5 ms steps of the decay time.
+    const DECAY_STEPS: usize = (SUPPLY_DECAY_MS / 5) as usize;
+
+    #[test]
+    fn auto_parks_until_the_dut_idles_its_tx_high() {
+        use Orientation::*;
+        // a console opened before power-on on a swapped bench: VBUS off, then on, then the DUT's TX comes up
+        for prevent_back_feed in [true, false] {
+            let mut g = UartGuard::new(Auto, prevent_back_feed, None);
+            let got = run(
+                &mut g,
+                [(false, OFF), (true, OFF), (true, OFF), (true, SBU1_HIGH)],
+            );
+            assert_eq!(
+                got,
+                [None, None, None, Some(Swapped)],
+                "prevent_back_feed {prevent_back_feed}"
+            );
+        }
+    }
+
+    #[test]
+    fn auto_with_power_first_drives_at_once() {
+        let mut g = UartGuard::new(Orientation::Auto, true, None);
+        assert_eq!(
+            run(&mut g, [(true, SBU2_HIGH)]),
+            [Some(Orientation::Normal)]
+        );
+    }
+
+    #[test]
+    fn a_resolved_auto_keeps_its_orientation_through_a_start_bit() {
+        use Orientation::*;
+        // the session after a reorient starts while the DUT sends: both lines read low at its first look
+        let mut g = UartGuard::new(Auto, true, Some(Swapped));
+        assert_eq!(run(&mut g, [(true, OFF)]), [Some(Swapped)]);
+        // and a session that resolved itself keeps it the same way
+        let mut g = UartGuard::new(Auto, true, None);
+        let got = run(&mut g, [(true, OFF), (true, SBU1_HIGH)]);
+        assert_eq!(got, [None, Some(Swapped)]);
+    }
+
+    #[test]
+    fn a_parked_auto_follows_a_flipped_cable() {
+        use Orientation::*;
+        let mut g = UartGuard::new(Auto, true, Some(Swapped));
+        // VBUS off parks the port, the DUT goes off, and the cable comes back the other way round
+        let steps = [
+            (true, SBU1_HIGH),
+            (false, OFF),
+            (false, OFF),
+            (true, OFF),
+            (true, SBU2_HIGH),
+        ];
+        assert_eq!(
+            run(&mut g, steps),
+            [Some(Swapped), None, None, None, Some(Normal)]
+        );
+    }
+
+    #[test]
+    fn a_set_orientation_drives_as_the_back_feed_guard_allows() {
+        use Orientation::*;
+        let mut g = UartGuard::new(Swapped, true, None);
+        assert_eq!(
+            run(&mut g, [(false, OFF), (true, OFF)]),
+            [None, Some(Swapped)]
+        );
+        let mut g = UartGuard::new(Normal, false, None);
+        assert_eq!(run(&mut g, [(false, OFF)]), [Some(Normal)]);
+        // a DUT on its own supply
+        let mut g = UartGuard::new(Normal, true, None);
+        assert_eq!(run(&mut g, [(false, SBU1_HIGH)]), [Some(Normal)]);
+    }
+
+    #[test]
+    fn vbus_off_parks_a_dut_it_powered() {
+        use Orientation::*;
+        let mut g = UartGuard::new(Auto, true, None);
+        // the DUT's TX stays up after VBUS went off, for less than the decay time, then falls
+        let steps: [_; 2 + DECAY_STEPS + 10] = core::array::from_fn(|i| match i {
+            0..2 => (true, SBU1_HIGH),
+            i if i < 1 + DECAY_STEPS => (false, SBU1_HIGH),
+            _ => (false, OFF),
+        });
+        let got = run(&mut g, steps);
+        assert_eq!(got[..2], [Some(Swapped); 2]);
+        assert!(got[2..].iter().all(Option::is_none), "{got:?}");
+    }
+
+    #[test]
+    fn vbus_off_keeps_driving_a_dut_on_its_own_supply_after_the_decay_time() {
+        let mut g = UartGuard::new(Orientation::Auto, true, None);
+        let steps: [_; 2 + DECAY_STEPS] = core::array::from_fn(|i| (i == 0, SBU2_HIGH));
+        let got = run(&mut g, steps);
+        assert_eq!(got[0], Some(Orientation::Normal));
+        assert!(got[1..DECAY_STEPS].iter().all(Option::is_none), "{got:?}");
+        assert_eq!(got.last(), Some(&Some(Orientation::Normal)));
     }
 
     #[test]
