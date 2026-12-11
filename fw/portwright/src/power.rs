@@ -304,11 +304,11 @@ pub enum CycleMethod {
 }
 
 impl CycleMethod {
-    fn name(self) -> &'static str {
+    fn name(self) -> defmt::Str {
         match self {
-            CycleMethod::VbusCycle => "VBUS cycle",
-            CycleMethod::UsbCycle => "USB cycle",
-            CycleMethod::VbusPulse => "VBUS pulse",
+            CycleMethod::VbusCycle => defmt::intern!("VBUS cycle"),
+            CycleMethod::UsbCycle => defmt::intern!("USB cycle"),
+            CycleMethod::VbusPulse => defmt::intern!("VBUS pulse"),
         }
     }
 }
@@ -657,27 +657,28 @@ pub fn relay() -> bool {
     with(|p| p.relay.is_set_high())
 }
 
-// Names for the log: `Debug2Format` would pull in `core::fmt` and every `Debug` impl (~20 KiB here).
-fn state_name(st: VbusState) -> &'static str {
+// Names for the log, interned by defmt so the text stays out of the image; `Debug2Format` would pull in
+// `core::fmt` and every `Debug` impl (~20 KiB here).
+fn state_name(st: VbusState) -> defmt::Str {
     match st {
-        VbusState::Off => "Off",
-        VbusState::On => "On",
-        VbusState::Fault => "Fault",
-        VbusState::Tripped(GuardTrip::OverVoltage) => "Tripped(OverVoltage)",
-        VbusState::Tripped(GuardTrip::OverCurrent) => "Tripped(OverCurrent)",
-        VbusState::Tripped(GuardTrip::OverPower) => "Tripped(OverPower)",
+        VbusState::Off => defmt::intern!("Off"),
+        VbusState::On => defmt::intern!("On"),
+        VbusState::Fault => defmt::intern!("Fault"),
+        VbusState::Tripped(GuardTrip::OverVoltage) => defmt::intern!("Tripped(OverVoltage)"),
+        VbusState::Tripped(GuardTrip::OverCurrent) => defmt::intern!("Tripped(OverCurrent)"),
+        VbusState::Tripped(GuardTrip::OverPower) => defmt::intern!("Tripped(OverPower)"),
         #[allow(unreachable_patterns)] // future variants
-        _ => "?",
+        _ => defmt::intern!("?"),
     }
 }
 
-fn error_name(e: ModeError) -> &'static str {
+fn error_name(e: ModeError) -> defmt::Str {
     match e {
-        ModeError::Invalid => "invalid limits",
-        ModeError::VoltageAbove => "max_voltage above the highest limit",
-        ModeError::OverVoltage { .. } => "VBUS over max_voltage",
-        ModeError::NoMeasurement => "no measurement yet",
-        ModeError::CurrentNotMeasured => "Auto without a current measurement",
+        ModeError::Invalid => defmt::intern!("invalid limits"),
+        ModeError::VoltageAbove => defmt::intern!("max_voltage above the highest limit"),
+        ModeError::OverVoltage { .. } => defmt::intern!("VBUS over max_voltage"),
+        ModeError::NoMeasurement => defmt::intern!("no measurement yet"),
+        ModeError::CurrentNotMeasured => defmt::intern!("Auto without a current measurement"),
     }
 }
 
