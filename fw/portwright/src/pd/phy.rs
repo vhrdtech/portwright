@@ -193,7 +193,7 @@ impl<'d> PdPort<'d> {
         self.port
     }
 
-    /// Clock, line timing and receiver on, until the [`Ucpd`] drops; its CC PHY is off until [`Ucpd::source_cc1`].
+    /// Clock, line timing and receiver on, until the [`Ucpd`] drops; its CC PHY is off until [`Ucpd::source`].
     /// The caller has the port's CC pins analog. The DMA channels go to [`Ucpd::pd`].
     pub fn on(&mut self) -> (Ucpd<'_>, Dma<'_>, Dma<'_>) {
         let port = self.port;
@@ -252,8 +252,9 @@ impl Ucpd<'_> {
         }
     }
 
-    /// `rp` on CC1, CC2's PHY off: a source with one CC line, as the plug has (CC2 is its VCONN contact).
-    pub fn source_cc1(&self, rp: Rp) {
+    /// `rp` on one CC line, the other's PHY off: a source with one CC line, as the plug has (its other CC is the
+    /// VCONN contact). `cc2`: the line is CC2, else CC1.
+    pub fn source(&self, rp: Rp, cc2: bool) {
         regs(self.port).cr().modify(|w| {
             w.set_anamode(Anamode::Source);
             w.set_anasubmode(match rp {
@@ -261,7 +262,7 @@ impl Ucpd<'_> {
                 Rp::A1_5 => 2,
                 Rp::A3_0 => 3,
             });
-            w.set_ccenable(Ccenable::Cc1);
+            w.set_ccenable(if cc2 { Ccenable::Cc2 } else { Ccenable::Cc1 });
         });
         // the strobe hands the CC pins from the dead-battery pull-down to UCPD_CR (RM0444 8.1.1), once CR is set
         critical_section::with(|_| {

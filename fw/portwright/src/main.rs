@@ -2,6 +2,7 @@
 #![no_main]
 
 mod adc;
+mod board;
 mod boot;
 mod button;
 #[cfg(feature = "swd-host")]
@@ -39,15 +40,8 @@ use embassy_stm32::{
     usart,
 };
 
+// The pins and timers that differ between board revisions are `board::BoardResources` (src/board.rs).
 assign_resources! {
-    leds: LedResources {
-        tim14: TIM14,
-        /// Power LED, TIM14_CH1
-        pf0: PF0,
-        tim15: TIM15,
-        /// Status LED, TIM15_CH1N
-        pf1: PF1,
-    }
     adc: AdcResources {
         adc: ADC1,
         /// Must match the DMA interrupt bound in Irqs
@@ -70,8 +64,6 @@ assign_resources! {
     hub: HubResources {
         /// Hub RESET_N (B153A rework, hw_b153a.md §6), high releases the hub
         pc13: PC13,
-        /// HUB_I2C_EN: SDA pull-up R301 on B153A, high for I2C to work (feature `rev_a`); free on rev B, R301 to 3.3 V
-        pa4: PA4,
         i2c2: I2C2,
         /// I2C2_SCL
         pb10: PB10,
@@ -87,8 +79,6 @@ assign_resources! {
         pa6: PA6,
         /// ~PWR_FLT: U601 FLTB, open drain with no external pull-up (hw_b153a.md §3): the MCU's pull-up.
         pc14: PC14,
-        /// 5V_EN: header J101 pin 10 VBUS_SW through Q101/Q102, R109 pull-down (hw_b153a.md §10, FW-14).
-        pd1: PD1,
         /// DATA_CUT: U701 S, R702 pull-down, high disconnects the DUT's USB data (hw_b153a.md §7).
         pa9: PA9,
         /// RELAY_EN: U101 photo-MOS LED through R106, high closes RL1-RL2.
@@ -103,21 +93,12 @@ assign_resources! {
         pa1: PA1,
         /// SBU2 net: SWDIO in Normal, SWCLK swapped. PB6/PB11 (the `_VT` side) are the SPI mode's, below.
         pa0: PA0,
-        /// VSBU_SEL: high selects 3.3 V for V_SBU, the level shifter's A side, so PA0/PA1 driving 3.3 V don't
-        /// back-feed it (hw_b153a.md §8).
-        pd3: PD3,
         /// SBU_OE: TXS0102 level shifter output enable. Low (shifter off) except while SPI-mode SWD is engaged
         /// (FW-21): the bit-bang SWD-host drives the SBU side directly.
         pb2: PB2,
         /// SBU_PU_EN: switched 3K3 pull-ups to V_SBU on SBU1/SBU2. Always driven low: the bit-bang driver uses
         /// its own weak pull during SWD turnaround and none at all when released to Hi-Z.
         pc15: PC15,
-        /// PD2_CC1 (UCPD2 CC1, plug): B153A has no DPO2036 (`hw_b153a.md` §0), so this pin reaches the plug
-        /// CC1 directly. Stopgap-driven push-pull high while a CMSIS-DAP session is connected, Hi-Z otherwise
-        /// (see `src/swd.rs`).
-        pd0: PD0,
-        /// PD2_CC2 (UCPD2 CC2, plug): same story as PD0 above, for CC2.
-        pd2: PD2,
         /// SBU1_VT, B side of the level shifter: SPI2_SCK (AF1) = SWCLK in SPI mode (FW-21, `src/swd.rs`).
         pb8: PB8,
         /// SBU2_VT: SPI2_MOSI (AF0) = SWDIO out in SPI mode.
@@ -164,8 +145,8 @@ assign_resources! {
         monitor_dma: DMA2_CH1,
     }
     pd: PdResources {
-        /// The plug CC PHY: the PD source (`src/pd/mod.rs`, API-30). Its pins PD0 / PD2 are the SWD host's above, shared
-        /// through the claim table (`Holder::PdSource`).
+        /// The plug CC PHY: the PD source (`src/pd/mod.rs`, API-30). Its pins are shared with the SWD host's CC drive
+        /// through the claim table (`Holder::PdSource`, src/board.rs).
         ucpd2: UCPD2,
         /// Must match the DMA interrupt bound in Irqs
         rx_dma: DMA1_CH4,
@@ -255,11 +236,13 @@ async fn boot(spawner: embassy_executor::Spawner, start: boot::Start) {
         .modify(|w| w.set_prften(false));
     init::init();
     let r = split_resources!(p);
+    let b = board::split_board!(p);
+    board::hold(b.fixed);
 
     // A boot loop (FW-45): the hub is all the ROM bootloader needs to be seen on USB, and the code that crashes may
     // come after it. Hub up, then reset into the ROM.
     if start == boot::Start::Rescue {
-        hub::bring_up(r.hub, warm).await;
+        hub::bring_up(r.hub, b.hub_i2c_en, warm).await;
         boot::rescue();
     }
     // The FW-45 test image: crashes at every start before USB is up
@@ -268,13 +251,13 @@ async fn boot(spawner: embassy_executor::Spawner, start: boot::Start) {
     }
     spawner.spawn(unwrap!(boot::healthy_task()));
 
-    spawner.spawn(unwrap!(led::led_task(r.leds)));
+    spawner.spawn(unwrap!(led::led_task(b.leds)));
     // red: plug VBUS (`power`, off from boot on); green: running, all good
     led::set(led::Led::Power, led::Mode::Off);
     led::set(led::Led::Status, bedrock_led::look::OK.mode);
 
     // Before the ADC task, which feeds its guard: plug and header VBUS off, data connected, relay open (API-11)
-    power::init(r.pwr);
+    power::init(r.pwr, b.pwr);
     spawner.spawn(unwrap!(power::power_task()));
 
     spawner.spawn(unwrap!(adc::adc_task(r.adc, adc::ChannelSet::Base)));
@@ -284,7 +267,7 @@ async fn boot(spawner: embassy_executor::Spawner, start: boot::Start) {
     // The MCU's USB is on hub port 1: nothing enumerates until the hub is configured and attached; a hub that ran
     // through the reset with this config stays as it is, with the DUT on its other ports (FW-46). The watchdog
     // (FW-18) redoes this after a brown-out resets the hub without resetting the MCU.
-    let hub = hub::bring_up(r.hub, warm).await;
+    let hub = hub::bring_up(r.hub, b.hub_i2c_en, warm).await;
     spawner.spawn(unwrap!(hub::watchdog_task(hub)));
 
     // Composite USB device (FS, HSI48 clock above): WireWeaver and CMSIS-DAP v2 (FW-15) on bedrock_usb, see
@@ -297,7 +280,7 @@ async fn boot(spawner: embassy_executor::Spawner, start: boot::Start) {
         &ww::USB_STATE,
         HCLK_HZ,
     );
-    let swd_host = swd::SwdHost::new(r.swd);
+    let swd_host = swd::SwdHost::new(r.swd, b.swd);
     // device.settings and the label (API-19): their boot values are applied by ww::start
     let settings = settings::open(r.settings.flash).await;
     #[cfg(feature = "header-uart")]

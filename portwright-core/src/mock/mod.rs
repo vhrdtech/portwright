@@ -622,13 +622,8 @@ impl MockState {
 
     fn ucpd(&self, port: UcpdPort) -> UcpdState {
         let role = self.ucpd_role[port as usize];
-        // the UCPD_CR bits the firmware writes (RM0444 §34.7.2): CCENABLE 11:10, ANAMODE 9, ANASUBMODE 8:7
-        let cr = match role_fields(port, role, false) {
-            Ok(f) => {
-                (if f.enabled { 3 << 10 } else { 0 }) | (f.sink as u32) << 9 | (f.rp as u32) << 7
-            }
-            Err(_) => 0,
-        };
+        // the UCPD_CR bits the firmware writes; the mock's UCPD is a B153A's
+        let cr = role_fields(port, role, Revision::A).map_or(0, |f| f.cr());
         UcpdState {
             cr,
             sr: 0,
@@ -644,9 +639,9 @@ impl MockState {
         role: CcRole,
     ) -> core::result::Result<UcpdState, Denied> {
         // the mock is a B153A
-        let fields = role_fields(port, role, true)?;
+        let fields = role_fields(port, role, Revision::A)?;
         let holder = ucpd::holder(port);
-        if fields.enabled {
+        if fields.enabled() {
             // against what holds pins now, an SWD session included
             self.claims_now().claim(holder).map_err(Denied::InUse)?;
             self.claims.claim(holder).map_err(Denied::InUse)?;

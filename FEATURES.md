@@ -110,11 +110,28 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   pytest-portwright: `auto` misses the banner in 3 of 3 runs, `swapped` catches it in 3 of 3. Fix: resolve faster
   (poll the idle levels more often while parked), or capture on both lines while parked and keep the one that
   decodes.
-- 🐛 **FW-88 LEDs on rev B pins**: the firmware drives the LEDs on PF0 / PF1 (`LedResources` in
-  `fw/portwright/src/main.rs`), rev A's pins. Rev B has `LED_RED` on PD0 and `LED_GREEN` on PD1, and uses PF0 for
-  `HUB_I2C_EN` and PF1 for `PLUG_CC2_RD_EN` (`hw/b153_portwright/doc/notes_b153b.md` N12), so a rev B build would
-  PWM the plug CC2 Rd. Needs the LED pins per revision (with FW-47) and PD0's use by the SWD-host CC drive (FW-17)
-  sorted out. The book marks it (`docs/reference/led_and_button.md`).
+- 🧪 **FW-88 LEDs on rev B pins**: the pins that differ between revisions are named in one place,
+  `fw/portwright/src/board.rs`, chosen by `rev_a` (FW-47). Rev B drives `LED_RED` on PD0 (TIM16_CH1) and `LED_GREEN`
+  on PD1 (TIM17_CH1), active high; it holds PF0 `HUB_I2C_EN` low (hub bus pull-ups off, the hub in its default mode,
+  FW-52) and PF1 `PLUG_CC2_RD_EN` released, open drain (B5 open, `hw/b153_portwright/doc/notes_b153b.md` N4, N9,
+  N12). PD0 is `LED_RED` on rev B, not a plug CC pin: the SWD-host CC drive (FW-17) is rev A's only, rev B's is FW-89.
+  UCPD2 on rev B enables CC2 only, the plug's A5 (PD2 / PD3); `debug` refuses PF0 / PF1 there. Built for rev A and
+  rev B, not tested on a rev B board; a rev B build is still not safe to flash (FW-92). The book says so
+  (`docs/reference/led_and_button.md`).
+- 📋 **FW-89 SWD-host plug CC drive on rev B**: rev A drives PD0 / PD2 high during a session (FW-17); on rev B PD0 is
+  `LED_RED` and the plug CC is A5 on UCPD2's CC2 (PD2, DBCC2 PD3) and B5 on resistors: 12K Rp through Q202
+  (`PLUG_RP_DA_EN`, PA15), 4K7 Rd through PF1 (`PLUG_CC2_RD_EN`), PB2 (notes_b153b.md N4). Rev B's
+  `SwdCc` (`fw/portwright/src/board.rs`) drives nothing, so a target that gates SWD on CC (B129A) is not reached and
+  `Auto` orientation is not resolved. Needs the level per the debug-accessory table of N4 (UCPD2 Rp 3 A on A5, Q202
+  on B5). With JP201 bridged, `LED_RED` also switches Ra on B5 (N16): the LED animation must then stay off.
+- 🐛 **FW-92 Rev B pin map beyond the LEDs**: a build without `rev_a` still drives rev A's pins for most functions,
+  so it is not safe to flash on a rev B board. From notes_b153b.md N12: PA6 is `CP_PWM` (driven as `PWR_EN`), PB2
+  is the plug's B5 (driven low as `SBU_OE`: Rd/Ra on B5), PC14 / PC15 are the hub bus (`~PWR_FLT` pull-up, SBU
+  pull-up enable driven low), PB10 / PB14 are `SBU1_GPIO_OD` / `SBU1_DIR` (I2C2 for the hub), PA4 `VIO_SP`, PA5
+  `VBUS_PLUG_S`, PA9 `DBCC1`, PA10 `RCPT_CC2`, PA0 / PA1 `VIO_S` / `PD_EXT_IO`, PB12 `MCU_PU_EN`. The relay, header
+  VBUS (`header.vbus_sw_mode` answers Unsupported), `SBU_TO_USB` and `DATA_CUT` are on the TCA6408 expander;
+  `sbu.level` reads rev A's PD3; the host's net table (`portwright-core/src/nets.rs`) is B153A's. Rev B also needs
+  the UCPD dead-battery strobe after the sink role (N7). Each moves into `board.rs` as it is done.
 - 🚧 **FW-8 Power switch and USB data switches** per downstream port, with safe defaults at boot: plug VBUS (U601),
   plug data (U701) and the relay through API-11 (`fw/portwright/src/power.rs`), all off / connected / open at boot.
   Tested 15 Oct 2026 on B153A (API-11). Open: the Plus variant's hub port 3 / 4 (no per-port hub control in v1). ^revB
@@ -578,9 +595,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   DUT loses power at every MCU reset (FW-49).
 - 🧪 **FW-47 Rev A workarounds behind the feature `rev_a`**: on by default while B153A is the only board; a rev B
   release firmware is built without it, the first boards keep it for testing and jigs (Roman, 21 Oct 2026). Gated:
-  PA4 `HUB_I2C_EN` driven high for the hub's SDA pull-up (`src/hub.rs`; rev B: R301 to 3.3 V, PA4 free), the plug
-  CC drive on PD0/PD2 (FW-17, `src/swd.rs`; rev B: `TODO(FW-17)`, the debug-accessory Rp moves to the plug CC, its
-  level not decided) and `device.board` revision "A" (else "B"). Not gated, the same on rev B: the hub reset on
+  the pins that differ between revisions, named in `src/board.rs` (FW-88): `HUB_I2C_EN` (rev A PA4 high for the
+  hub's SDA pull-up, rev B PF0 low), the LEDs, the plug CC drive on PD0/PD2 (FW-17; rev B: FW-89), the header
+  VBUS_SW enable, the plug CC line of UCPD2; and `device.board` revision "A" (else "B"). Not gated, the same on rev B: the hub reset on
   PC13 (rev B's schematic has it there too), the hub port swap (FW-6), the variant strap (FW-22). Source:
   `hw/b153_portwright/doc/hw_b153a.md` §0, `change/change_b153b.md`. Both builds checked; the default one is
   the firmware as before.

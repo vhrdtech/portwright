@@ -1,4 +1,5 @@
-//! Animated LEDs on PF0 (TIM14_CH1) and PF1 (TIM15_CH1N): each runs its own animation ([`set`]), shown through one
+//! Animated LEDs, red (power) and green (status), on the pins of the board revision (src/board.rs): rev A PF0
+//! (TIM14_CH1) and PF1 (TIM15_CH1N), rev B PD0 (TIM16_CH1) and PD1 (TIM17_CH1). Each runs its own animation ([`set`]), shown through one
 //! global indication (API-9, `leds` in the API): which LEDs are [visible](set_visible), one [peak](set_peak)
 //! brightness for both, and [`identify`], which blinks both for a while and then returns to the animations. The
 //! animation, its math and the driver loop are embedded_bedrock's `bedrock_led` (DEV-12, host-tested there); this
@@ -7,28 +8,30 @@
 //! otherwise, as before.
 //!
 //! NOTE: The 64-bit multiply and divide routines have one caller left, embassy's calculate_psc_arr. That function runs once, when
-//! the PWM drivers are created, to work out the timer settings from 1 kHz. Removing it would mean setting up TIM14
-//! and TIM15 directly through the register-level API instead of SimplePwm and ComplementaryPwm. bedrock_led keeps to
+//! the PWM drivers are created, to work out the timer settings from 1 kHz. Removing it would mean setting up the
+//! timers directly through the register-level API instead of SimplePwm and ComplementaryPwm. bedrock_led keeps to
 //! 32-bit math.
 
 use bedrock_led::{Channel, Indication, Pwm, SharedTime};
 pub use bedrock_led::{DEFAULT_PEAK, Mode};
 use embassy_stm32::gpio::OutputType;
+#[cfg(feature = "rev_a")]
 use embassy_stm32::peripherals::TIM15;
 use embassy_stm32::time::{Hertz, khz};
+#[cfg(feature = "rev_a")]
 use embassy_stm32::timer::complementary_pwm::{ComplementaryPwm, ComplementaryPwmPin};
 use embassy_stm32::timer::low_level::CountingMode;
 use embassy_stm32::timer::simple_pwm::{PwmPin, SimplePwm};
 
-use crate::LedResources;
+use crate::board::LedResources;
 
 const PWM_FREQ: Hertz = khz(1);
 
 #[derive(Clone, Copy, PartialEq, Eq, defmt::Format)]
 pub enum Led {
-    /// PF0, TIM14_CH1
+    /// LED_RED
     Power = 0,
-    /// PF1, TIM15_CH1N
+    /// LED_GREEN
     Status = 1,
 }
 
@@ -55,13 +58,15 @@ pub fn identify(ms: u32) {
     LEDS.identify(ms);
 }
 
-/// TIM15_CH1N: the inverse of OC1REF, so the compare value is inverted (CCR1 = max means off). ComplementaryPwm has
+/// Rev A's TIM15_CH1N: the inverse of OC1REF, so the compare value is inverted (CCR1 = max means off). ComplementaryPwm has
 /// no embedded-hal `SetDutyCycle`.
+#[cfg(feature = "rev_a")]
 struct StatusLed {
     pwm: ComplementaryPwm<'static, TIM15>,
     max: u32,
 }
 
+#[cfg(feature = "rev_a")]
 impl Channel for StatusLed {
     fn max_duty(&self) -> u32 {
         self.max
@@ -76,8 +81,8 @@ impl Channel for StatusLed {
 #[embassy_executor::task]
 pub async fn led_task(r: LedResources) {
     let mut pwm0 = SimplePwm::new(
-        r.tim14,
-        Some(PwmPin::new(r.pf0, OutputType::PushPull)),
+        r.red_tim,
+        Some(PwmPin::new(r.red, OutputType::PushPull)),
         None,
         None,
         None,
@@ -89,23 +94,44 @@ pub async fn led_task(r: LedResources) {
     ch0.enable();
     let mut power = Pwm::new(ch0);
 
-    let mut pwm1 = ComplementaryPwm::new(
-        r.tim15,
-        None,
-        Some(ComplementaryPwmPin::new(r.pf1, OutputType::PushPull)),
-        None,
-        None,
-        None,
+    #[cfg(feature = "rev_a")]
+    let mut status = {
+        let mut pwm1 = ComplementaryPwm::new(
+            r.green_tim,
+            None,
+            Some(ComplementaryPwmPin::new(r.green, OutputType::PushPull)),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            PWM_FREQ,
+            CountingMode::EdgeAlignedUp,
+        );
+        let max = pwm1.get_max_duty();
+        pwm1.set_duty(embassy_stm32::timer::Channel::Ch1, max);
+        pwm1.enable(embassy_stm32::timer::Channel::Ch1);
+        StatusLed { pwm: pwm1, max }
+    };
+    // rev B: TIM17_CH1, active high like the red LED
+    #[cfg(not(feature = "rev_a"))]
+    let mut pwm1 = SimplePwm::new(
+        r.green_tim,
+        Some(PwmPin::new(r.green, OutputType::PushPull)),
         None,
         None,
         None,
         PWM_FREQ,
         CountingMode::EdgeAlignedUp,
     );
-    let max = pwm1.get_max_duty();
-    pwm1.set_duty(embassy_stm32::timer::Channel::Ch1, max);
-    pwm1.enable(embassy_stm32::timer::Channel::Ch1);
-    let mut status = StatusLed { pwm: pwm1, max };
+    #[cfg(not(feature = "rev_a"))]
+    let mut status = {
+        let mut ch1 = pwm1.ch1();
+        ch1.set_duty_cycle_fully_off();
+        ch1.enable();
+        Pwm::new(ch1)
+    };
 
     LEDS.run_with(
         [Mode::Off; 2],
