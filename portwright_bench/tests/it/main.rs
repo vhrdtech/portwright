@@ -592,3 +592,15 @@ fn debug_pin_names_follow_the_board_revision() {
     let typo = bench.run("pw debug pin get NOPE");
     assert_eq!(typo.code, ExitCode::BadArgs, "{typo:?}");
 }
+
+/// A setting `pw debug pin set` cannot take is a usage error on `pw`'s stderr, JSON under `--format json`.
+#[test]
+fn debug_pin_set_reports_a_bad_setting_on_its_stderr() {
+    let bench = Bench::new(Scene::Phone);
+    let text = bench.run("pw debug pin set PA5 high low");
+    assert_eq!(text.code, ExitCode::BadArgs, "{text:?}");
+    assert!(text.stderr.contains("a level is given once"), "{text:?}");
+    let json = bench.run("pw --format json debug pin set PA5 high low");
+    let e: serde_json::Value = serde_json::from_str(json.stderr.trim()).expect("a JSON error");
+    assert_eq!(e["error"]["exit"], "bad_args", "{e}");
+}

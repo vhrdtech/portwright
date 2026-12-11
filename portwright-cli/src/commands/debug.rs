@@ -333,10 +333,7 @@ pub fn run(ctx: &Context, cmd: Debug) -> anyhow::Result<ExitCode> {
         }) => {
             let (mode, level) = match mode_level(setting, level) {
                 Ok(v) => v,
-                Err(e) => {
-                    eprintln!("portwright: {e}");
-                    return Ok(ExitCode::BadArgs);
-                }
+                Err(e) => return bad_args(ctx, e),
             };
             return pin_command(ctx, &pin, PinOp::Set(mode, level), out);
         }
