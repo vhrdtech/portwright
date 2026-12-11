@@ -11,6 +11,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw trace record --for` keeps every line and reading before the end, whichever stream passes it first (CLI-76).
 - The book loads its comment script and styles, so selecting text shows Comment and Suggest a change (PKG-1).
 
+### Changed
+
+- Tested on B153A rev A with the NUCLEO-G0B1RE: three `pw trace record --for 4s` runs keep 4 s and 5 lines each (CLI-76).
+
 ## [0.35.0] - 2026-12-11
 
 ### Added
