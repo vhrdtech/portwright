@@ -76,8 +76,13 @@ impl Console {
 
     /// Waits for a line that matches `options`: first in what the log holds after the last wait's line, then in what
     /// arrives. A match or a `fail_on` line moves the start of the next wait past that line; a timeout or a closed
-    /// stream leaves it where it was. The summary counts only this wait's bytes.
-    pub async fn expect(&mut self, options: &ExpectOptions) -> Result<ExpectSummary> {
+    /// stream leaves it where it was, as does `stop` resolving (outcome `Stopped`). The summary counts only this
+    /// wait's bytes.
+    pub async fn expect(
+        &mut self,
+        options: &ExpectOptions,
+        stop: impl Future<Output = ()>,
+    ) -> Result<ExpectSummary> {
         self.drain()?;
         let mut expecter = Expecter::new(options.clone());
         if let Some((took, outcome)) = expecter.feed_counted(&self.log[self.cursor..]) {
@@ -104,19 +109,14 @@ impl Console {
         let log = &mut self.log;
         let log_max_bytes = self.log_max_bytes;
         let dropped = &mut self.dropped;
-        let summary = receive_until(
-            &mut self.port,
-            options.timeout,
-            std::future::pending(),
-            |bytes| {
-                keep(log, log_max_bytes, dropped, bytes);
-                let found = expecter.feed_counted(bytes);
-                if let Some((took, _)) = &found {
-                    matched_end = Some(log.len() - (bytes.len() - took));
-                }
-                Ok(found.map(|(_, outcome)| outcome))
-            },
-        )
+        let summary = receive_until(&mut self.port, options.timeout, stop, |bytes| {
+            keep(log, log_max_bytes, dropped, bytes);
+            let found = expecter.feed_counted(bytes);
+            if let Some((took, _)) = &found {
+                matched_end = Some(log.len() - (bytes.len() - took));
+            }
+            Ok(found.map(|(_, outcome)| outcome))
+        })
         .await?;
         self.received += summary.received;
         self.lost += summary.lost;

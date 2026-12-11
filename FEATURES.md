@@ -1092,7 +1092,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🚧 **CORE-9 pytest plugin** (`pytest-portwright`): a `dut` fixture (power-cycled device, console, meter), per-test
   energy and peak current in the report, console output kept on failure; `--portwright`, `--portwright-uart`. Lab
   `pytest-fixture`. Done: core `console::Console` (`portwright-core/src/console/session.rs`), a UART that keeps its
-  log, and waits that start after the last match; `Uart::line` gives the default line.
+  log, and waits that start after the last match; `Uart::line` gives the default line. Python `uart.plug.open()`
+  answers a `Console` (`expect`, `send`, `sendline`, `log`; `ExpectFailed`), `portwright-py/src/console.rs`, tests
+  `portwright-py/tests/test_console.py` on the mock.
 - 💡 **CORE-10 Remote dongles**: `pw serve` shares a PC's dongles over the network (WireWeaver over UDP / WebSocket
   through the host), `pw --remote HOST` and `portwright.connect(HOST)` use them like local ones. Needs authentication and
   an allow-list before it listens beyond localhost: security-sensitive, plan on `top`. Lab `test-farm`.
@@ -1311,7 +1313,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   log is not missed); exit 0 / 1 (`--fail-on`) / 5 (timeout). Core `console::expect::expect` is what CORE-9 will call.
   Mock-tested (`expect::tests`, core `expect_waits_for_boot_log_lines`, bench `booting_board_expect`); transcripts on
   `docs/basic/serial_console.md`, a section each on `power_cut_tests.md` and `ci_runner.md`. Not run on a board. Python
-  `console.expect()` waits for the bindings (CORE-9 pytest-plugin). Labs `power-cut-test`, `ci-runner`.
+  `console.expect()` of `uart.plug.open()` shares the matching (CORE-9). Labs `power-cut-test`, `ci-runner`.
 - 🧪 **CLI-36 `pw each PATTERN -- COMMAND`** and `device list --tree`: `each` runs one command on every dongle whose
   label matches a glob (`*`, `?`, any case), in parallel, a result line each (`--full` for the whole output, json /
   jsonl a record each), exit 1 if any run failed, 3 when no label matches (`portwright-cli/src/commands/each.rs`,

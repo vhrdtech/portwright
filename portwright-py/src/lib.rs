@@ -15,6 +15,7 @@ use std::sync::{OnceLock, RwLock};
 use portwright_core::{Dongle, Selector};
 use pyo3::prelude::*;
 
+mod console;
 mod errors;
 mod levels;
 mod lock;
@@ -254,6 +255,7 @@ fn _portwright(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(open, m)?)?;
     m.add_class::<PyDongle>()?;
     lock::register(m)?;
+    console::register(m)?;
     values::register(m)?;
     levels::register(m)?;
     errors::register(m)?;

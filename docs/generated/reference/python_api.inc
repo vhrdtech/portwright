@@ -23,6 +23,7 @@ Holds a dongle for a job: `with portwright.lock(): ...`. The dongle is the only 
 | `Timeout` | The dongle didn't answer in time. Subclass of `Error`. |
 | `Incompatible` | The firmware speaks an API this package can't talk to: update the firmware or the package. Subclass of `Error`. |
 | `LinkError` | The link to the dongle failed: USB, disconnect, protocol. Subclass of `Error`. |
+| `ExpectFailed` | A console line matched one of `expect`'s `fail_on` patterns: `.pattern` is that pattern, `.line` the line. Subclass of `Error`. |
 | `Locked` | Another job holds the dongle (`portwright.lock()`, `pw device lock`): `.serial` is the dongle, `.holder` says who has it (`None` when only running commands do). Subclass of `Error`. |
 
 ## Classes
@@ -192,6 +193,20 @@ One UART.
 
 - `configure(baud: int=115200, data_bits: int=8, parity: Parity='none', stop_bits: int=1, flow: Flow='none', prevent_back_feed: bool=False, io_level: float | None=None, idle_chars: int=...) -> UartConfig` (method): Sets the line up and answers what was set: the baud rate the divider settled on, the idle time, the IO level.
 - `apply(config: UartConfig) -> UartConfig` (method): Like `configure`, with a `UartConfig` (e.g. `settings.uart_plug`).
+- `open(baud: int | None=None, framing: str | None=None, log_max: int=1048576) -> Console` (method): Opens the UART as a console that keeps what it receives (`Console`): the plug at `settings.uart_plug`, the header at 115200 8N1, with `baud` and `framing` (`"8N1"`) over that. It keeps the last `log_max` bytes.
+
+### `Console`
+
+A UART kept open as the console of the device under test: it keeps what it receives, and `expect` waits for a line, starting after the line the last `expect` matched, so a line that came before the call is found too.
+
+- `expect(pattern: str | bytes, *, regex: bool=False, fail_on: str | bytes | Iterable[str | bytes] | None=None, timeout: float=30.0) -> str` (method): Waits up to `timeout` s for a received line that contains `pattern` (a regular expression with `regex`) and answers it. A line matching one of `fail_on` first raises `ExpectFailed`; no match in time raises `Timeout`. Patterns are `str`, or `bytes` matched as text; a line's control characters read `\xNN`.
+- `send(data: str | bytes) -> None` (method): Sends `data` on TX: `str` as UTF-8, `bytes` as they are.
+- `sendline(line: str | bytes, eol: str='\n') -> None` (method): Sends `line` and then `eol`.
+- `log: str` (property): What the console received, as text without `\r`: bytes that are not UTF-8 read U+FFFD. The oldest bytes go once it holds more than `log_max` of `open()`: `dropped` counts them.
+- `log_bytes: bytes` (property): What the console received, as bytes.
+- `dropped: int` (property): Bytes taken off the front of `log` to keep it within `log_max`.
+- `lost: int` (property): Bytes received but lost on the way (the dongle's or the host's buffer was full).
+- `close() -> None` (method): Closes the UART's streams; `log` stays readable. Closing twice is fine.
 
 ### `Uarts`
 

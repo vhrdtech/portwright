@@ -1653,7 +1653,7 @@ async fn console_keeps_the_log_and_waits_from_the_last_match() {
         .unwrap();
 
     let s = console
-        .expect(&wait("app: idle", &[], 20_000))
+        .expect(&wait("app: idle", &[], 20_000), std::future::pending())
         .await
         .unwrap();
     assert_eq!(s.outcome, matched("app: idle, LED heartbeat 1 Hz"));
@@ -1661,14 +1661,17 @@ async fn console_keeps_the_log_and_waits_from_the_last_match() {
     let text = String::from_utf8(console.log().to_vec()).unwrap();
     assert!(text.contains("radio: ready, channel 11"), "{text}");
     let s = console
-        .expect(&wait("radio: ready", &[], 300))
+        .expect(&wait("radio: ready", &[], 300), std::future::pending())
         .await
         .unwrap();
     assert_eq!(s.outcome, ExpectOutcome::Timeout);
 
     console.send(b"version\r").await.unwrap();
     let s = console
-        .expect(&wait("firmware", &["unknown command"], 20_000))
+        .expect(
+            &wait("firmware", &["unknown command"], 20_000),
+            std::future::pending(),
+        )
         .await
         .unwrap();
     assert!(
@@ -1676,7 +1679,10 @@ async fn console_keeps_the_log_and_waits_from_the_last_match() {
         "{s:?}"
     );
     // the prompt after the answer came in the same piece: the next wait finds it in the log
-    let s = console.expect(&wait("> ", &[], 300)).await.unwrap();
+    let s = console
+        .expect(&wait("> ", &[], 300), std::future::pending())
+        .await
+        .unwrap();
     assert_eq!(s.outcome, matched("> "));
     assert_eq!(s.received, 0, "found in the log, nothing more received");
     assert_eq!(console.dropped(), 0);
@@ -1692,7 +1698,7 @@ async fn console_keeps_the_log_and_waits_from_the_last_match() {
         .await
         .unwrap();
     let s = console
-        .expect(&wait("app: idle", &[], 20_000))
+        .expect(&wait("app: idle", &[], 20_000), std::future::pending())
         .await
         .unwrap();
     assert_eq!(s.outcome, matched("app: idle, LED heartbeat 1 Hz"));

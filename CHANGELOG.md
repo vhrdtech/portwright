@@ -6,6 +6,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Added
+
+- Python: `uart.plug.open()` opens a console; `console.expect()` waits for a line, `ExpectFailed` on `fail_on` (CORE-9).
+
 ### Changed
 
 - Tested on B153A rev A: header pins H0..H3 drive, pull up and read; H1 / H2 go from the UART to GPIO and back (CLI-70).
