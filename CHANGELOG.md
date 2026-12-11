@@ -6,6 +6,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-11
+
 ### Added
 
 - The book's Nomicon: power path, firmware inside, your own API method, SBU convention, building from source (PKG-1).
