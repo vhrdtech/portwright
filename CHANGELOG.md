@@ -16,11 +16,14 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - Book: the switch limits current toward the computer only; SWD, UART and I2C run at 3.3 V for now (PKG-1).
 - Firmware: the plug UART's back-feed guard is on by default; its saved line resets to 115200 8N1 once (FW-85).
+- Firmware: plug UART `auto` listens on both SBU lines, so the DUT's first line is kept (FW-87).
 - The book's glossary and chapter links work on every page; a term gets one card per section (PKG-1).
 
 ### Changed
 
 - `just build-docs` checks every internal link, image and anchor of the built book (PKG-1).
+- Firmware: a swapped plug UART receives on USART1 (PB7); FLASH +3.1 KiB, RAM +424 B (FW-87).
+- Tested on B153A rev A: `auto` catches the banner 10 of 10 with `--power-cycle`; pytest-portwright 5 of 5 (FW-87).
 
 ## [0.35.1] - 2026-12-11
 
@@ -48,6 +51,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - **Breaking:** API 0.11.0 (wire w4.0): power, PD and meter refusals are typed; w3 CLIs reach the dongle only for `fw update` (API-73).
 - Tested on B153A rev A: `pytest-portwright` with a NUCLEO-G0B1RE console target passes 5 of 5 hardware tests (CORE-9).
 - Tested on B153A rev A with a NUCLEO console on a swapped cable: open first, then power on, receives clean lines (FW-84).
+- Tested on B153A rev A: `pytest-portwright` with `auto` passes 4 of 5; only the DUT's boot line is lost (FW-87).
 
 ### Fixed
 

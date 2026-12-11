@@ -66,8 +66,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **FW-7 USART on SBU with automatic TX/RX flip**: bridge to the host (CDC-ACM or over WireWeaver), flip by
   cable orientation. ^revB
   Built, not tested on a board (`fw/portwright/src/sbu_uart.rs`, served as `uart[0]` by API-14; CDC-ACM is API-20).
-  USART3 through the TXS0102: TX PB8 / RX PB9, CR2.SWAP when swapped; `Auto` reads the idle levels of PA1 / PA0
-  with pull-downs and the shifter off. Back-feed guard (`portwright_board::sbu::may_drive`): with
+  USART3 through the TXS0102: TX PB8 / RX PB9; swapped, TX PB9 (CR2.SWAP) and RX USART1 on PB7; `Auto` reads the
+  idle levels of PA1 / PA0 with pull-downs and the shifter off, and listens on both receivers (FW-87). Back-feed guard (`portwright_board::sbu::may_drive`): with
   `prevent_back_feed` SBU_OE stays low until plug VBUS is on or a line idles high, polled every 5 ms. RX is a DMA
   ring read in chunks that end on an idle line; TX a 1 KiB credit pipe; break holds TX low by GPIO, up to 5 s.
   Monitor: USART1_RX on PB7 (line A) and USART3_RX on PB9 (line B), each with its own ring. Limit: a DUT on its own
@@ -95,7 +95,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   power-on, the shifter is on 0.4 ms after its TX goes high). Power-first and orientation `swapped` set by hand
   receive as before. `pw uart monitor` (guard always on) parks within 1 ms of `pw power off` and stays parked.
   Not tested: the other cable orientation (the bench is wired swapped), and a port with `prevent_back_feed` on,
-  which `pw uart open` could not ask for (FW-85). The `Orientation::Auto` doc comment in `portwright_api` still says
+  which `pw uart open` could not ask for (FW-85). Since FW-87 a line port listens rather than waits once the guard
+  allows driving. The `Orientation::Auto` doc comment in `portwright_api` still says
   `Auto` acts as `Normal` outside SWD; fixing it needs an API version bump.
 - ✅ **FW-85 Plug UART back-feed guard on by default** (`fw/portwright/src/settings.rs`,
   `pw settings set uart_plug --back-feed-guard on|off`, Python `UartConfig.replace`): `device.settings.uart_plug`
@@ -106,12 +107,20 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   Such a board's plug UART line goes back to 115200 8N1 once. Tested 11 Dec 2026 on B153A rev A (204B319B5431,
   release build): stored `back-feed guard off` read `on` after the update, the other settings kept; with VBUS off
   `pw uart break` answers no power (exit 4).
-- 🐛 **FW-87 Plug UART `Auto` loses the first line after the DUT boots**: with FW-84, a console opened before
-  power-on resolves the orientation only when a line idles high, so the DUT's first line is lost: its boot banner
-  goes out at once after its UART starts. Seen 11 Dec 2026 on B153A rev A with the NUCLEO-G0B1RE console target and
-  pytest-portwright: `auto` misses the banner in 3 of 3 runs, `swapped` catches it in 3 of 3. Fix: resolve faster
-  (poll the idle levels more often while parked), or capture on both lines while parked and keep the one that
-  decodes.
+- ✅ **FW-87 Plug UART `Auto` keeps the first line after the DUT boots** (`portwright_board::sbu::{Drive,
+  UartGuard}`, `fw/portwright/src/sbu_uart.rs`): with FW-84 a console opened before power-on resolved the
+  orientation only once a line idled high, and lost the DUT's boot banner. Now a line port listens as soon as the
+  back-feed guard allows driving: shifter on, TX pin an input, USART3 on SBU2 and USART1 on SBU1 forwarding; the
+  first chunk without a line error sets the orientation and that receiver goes on, TX moved to PB9 by CR2.SWAP for
+  `Swapped` (a new `Uart` would put PB8 on USART3_TX for a moment and drive the DUT's TX net). A running session
+  that sees VBUS cycle with the DUT off listens again; a silent DUT is resolved by a 100 µs look at the idle levels
+  every 250 ms, skipped while bytes arrive; bytes sent before the orientation is known are lost, as while parked.
+  Release FLASH +3,148 B (339,172 to 342,320 B, text+rodata+data, against main), RAM +424 B. Tested 11 Dec 2026 on
+  B153A rev A (204B319B5431, release, guard on) with the NUCLEO-G0B1RE `fw/console_target`, swapped bench, `auto`:
+  `pw uart expect console_target --power-cycle` 10 of 10 with the banner from its first byte, console opened before
+  `pw power on` 10 of 10, no byte above 0x7F in the logs; echo works; `swapped` set by hand 3 of 3; pytest-portwright
+  with `auto` (banner first, phases, echo, peak < 1 A, clean log) 5 of 5, twice. Not tested: the other cable
+  orientation (bench wired swapped).
 - 🚧 **FW-8 Power switch and USB data switches** per downstream port, with safe defaults at boot: plug VBUS (U601),
   plug data (U701) and the relay through API-11 (`fw/portwright/src/power.rs`), all off / connected / open at boot.
   Tested 15 Oct 2026 on B153A (API-11). Open: the Plus variant's hub port 3 / 4 (no per-port hub control in v1). ^revB

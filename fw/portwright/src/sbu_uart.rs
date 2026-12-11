@@ -1,7 +1,7 @@
-//! The plug UART, `uart[0]` on SBU (API-14, FW-7), for `src/ww/uart.rs`: USART3 on the B side of the TXS0102 level
-//! shifter, TX on PB8 (SBU1 net) and RX on PB9 (SBU2 net), CR2.SWAP for a swapped cable; the monitor receives both
-//! lines at once, USART1_RX on PB7 (line A, SBU1) and USART3_RX on PB9 (line B, SBU2). Pins and rules:
-//! `portwright_board::sbu`.
+//! The plug UART, `uart[0]` on SBU (API-14, FW-7), for `src/ww/uart.rs`: through the B side of the TXS0102 level
+//! shifter, USART3 sends on PB8 (SBU1 net), or on PB9 (SBU2 net) with CR2.SWAP for a swapped cable. Each net has
+//! one receiver in every session: USART3_RX on PB9 for SBU2 and USART1_RX on PB7 for SBU1, so a swapped port
+//! receives on USART1 and the monitor tags them line B and line A. Pins and rules: `portwright_board::sbu`.
 //!
 //! One task, [plug_uart_task], owns both USARTs and runs what the server asks for through [open], [monitor] and
 //! [stop]: a port (`Line`, `HighZ` or `Test` mode) or the monitor, one at a time, each set up from scratch. Every
@@ -9,15 +9,22 @@
 //! pull-downs: a powered DUT holds its TX high. That resolves `Auto` (`plug.orientation`, [sbu::resolve]) and tells
 //! whether the DUT has a supply of its own.
 //!
-//! **Back-feed guard** ([sbu::UartGuard]). The shifter turns on only once `Auto` is resolved and, with
-//! `prevent_back_feed` (always for the monitor), while the DUT has power: plug VBUS on, or a line idling high while
-//! plug VBUS has been off for [sbu::SUPPLY_DECAY_MS]. Until then the port is parked: SBU_OE low, so nothing on SBU is
-//! driven, not even the shifter's 10K pull-ups; bytes sent meanwhile are lost on the floor (their credit comes back),
-//! `send_break` and `set_pin_level` answer `NoPower`. The guard looks every [POLL]. While parked, PA0 / PA1 keep
-//! their pull-downs and are read at each look: a port opened before the DUT has power waits for its TX to idle high
-//! and runs in the orientation that line gives. While the shifter is on, PA0 / PA1 are floating inputs (the safe
-//! rule of hw_b153a.md §8). Plug VBUS going off parks the port and looks again. A DUT that runs on its own supply and
-//! loses it while the port drives is not seen until the next session.
+//! **Back-feed guard** ([sbu::UartGuard]). The shifter turns on only with `prevent_back_feed` off or, with it (always
+//! for the monitor), while the DUT has power: plug VBUS on, or a line idling high while plug VBUS has been off for
+//! [sbu::SUPPLY_DECAY_MS]. Until then the port is parked: SBU_OE low, so nothing on SBU is driven, not even the
+//! shifter's 10K pull-ups; bytes sent meanwhile are lost on the floor (their credit comes back), `send_break` and
+//! `set_pin_level` answer `NoPower`. The guard looks every [POLL_MS], every [PARKED_POLL_MS] while parked: then
+//! PA0 / PA1 keep their pull-downs and are read at each look. While the shifter is on, PA0 / PA1 are floating inputs
+//! (the safe rule of hw_b153a.md §8). Plug VBUS going off parks the port and looks again. A DUT that runs on its own
+//! supply and loses it while the port drives is not seen until the next session.
+//!
+//! **`Auto` before a line idles high** (FW-87). A DUT sends its first line right after its TX goes high, faster than a
+//! look at the idle levels can follow, so a line port does not wait for it: once the guard lets the shifter on, the
+//! port listens ([sbu::Drive::Listen]). The shifter is on, the TX pin an input, and both receivers forward what they
+//! get; the first chunk without a line error names the DUT's TX line, and the port goes on with that receiver, the
+//! TX pin turned on (`Normal`) or USART3 started again to send on PB9 (`Swapped`). A DUT that stays silent is
+//! resolved by a short look at the idle levels every [sbu::LISTEN_LOOK_MS], or at once when the host sends; bytes
+//! sent while listening are lost as while parked.
 //!
 //! **Data.** As the header UART (`src/uart.rs`): the `tx` sink writes into [TX], the task sends from it by DMA and
 //! counts what went out in [take_tx_done]; received bytes go from the DMA ring into the slots of [RX], one chunk
@@ -37,12 +44,12 @@ use embassy_stm32::gpio::Pull;
 use embassy_stm32::mode::Async;
 use embassy_stm32::pac;
 use embassy_stm32::pac::gpio::vals;
-use embassy_stm32::peripherals;
 use embassy_stm32::usart::{self, RingBufferedUartRx, Uart, UartRx, UartTx};
+use embassy_stm32::{Peri, peripherals};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::pipe::Pipe;
 use embassy_sync::signal::Signal;
-use embassy_time::{Duration, Timer};
+use embassy_time::{Duration, Instant, Timer};
 use portable_atomic::AtomicU32;
 use portwright_api::{Orientation, VbusState};
 use portwright_board::pins::Holder;
@@ -67,6 +74,14 @@ const POLL_MS: u32 = 5;
 const PARKED_POLL_MS: u32 = 1;
 /// How long the pull-downs get before the idle levels are read: a 40 kΩ pull-down on a cable's few hundred pF.
 const SETTLE: Duration = Duration::from_millis(1);
+/// USART3_TX / USART3_RX on PB8 / PB9: AF4 (stm32-data, STM32G0B1CE).
+const AF_USART3: u8 = 4;
+/// The same for a look while `Auto` listens, kept short: the receivers are blind meanwhile. A few times the
+/// pull-down's time constant (40 kΩ on 300 pF: 12 µs).
+const LOOK_SETTLE: Duration = Duration::from_micros(100);
+/// How long both receivers must have been quiet for a look while `Auto` listens: longer than the gaps inside a
+/// line of text, so a look does not cut a line the DUT sends with errors on both receivers.
+const LOOK_QUIET: Duration = Duration::from_millis(50);
 
 /// [RxSlot::tag] of bytes of the port's `rx`.
 pub const TAG_RX: u8 = 0;
@@ -112,8 +127,12 @@ const RUN_MONITOR: u8 = 4;
 static COMMAND: Signal<CriticalSectionRawMutex, Command> = Signal::new();
 /// The task stopped and gave the pins back, for [stop].
 static STOPPED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
-/// The guard keeps the shifter off: the DUT has no power.
+/// The guard keeps the TX from driving: the DUT has no power, or `Auto` listens.
 static PARKED: AtomicBool = AtomicBool::new(false);
+/// The host sent while `Auto` listened: the guard looks at the idle levels at its next poll.
+static LOOK_ASKED: AtomicBool = AtomicBool::new(false);
+/// When a receiver last got something while `Auto` listened, in ms since boot (wrapping): [rx_quiet].
+static LAST_RX_MS: AtomicU32 = AtomicU32::new(0);
 /// A break of so many ms for the port's TX, after the bytes queued before it.
 static BREAK: Signal<CriticalSectionRawMutex, u32> = Signal::new();
 /// The test mode's pins: CR2.SWAP was set, TX on PB9.
@@ -305,7 +324,7 @@ async fn plug_uart_task(mut r: crate::PlugUartResources) {
                 COMMAND.wait().await
             }
             _ if !held => COMMAND.wait().await,
-            Command::Port(p) => port(&mut r, ring3, p).await,
+            Command::Port(p) => port(&mut r, ring3, ring1, p).await,
             Command::Monitor(line) => run_monitor(&mut r, ring3, ring1, line).await,
         };
         // the USARTs are dropped: their pins go Hi-Z again, and what was not sent is lost
@@ -402,52 +421,135 @@ fn plug_vbus() -> bool {
     power::state(power::Which::Plug) == VbusState::On
 }
 
-/// Why the guard ended: `Auto` found the other orientation, this one, once the DUT got power.
-struct Reorient(Orientation);
+/// What the level shifter does, as the guard set it ([sbu::Drive]).
+#[derive(Copy, Clone, PartialEq, Eq, defmt::Format)]
+enum Shifter {
+    /// Off, PA0 / PA1 with pull-downs: parked.
+    Off,
+    /// On with the TX pin an input: `Auto` listens on both lines, nothing of the dongle's drives SBU but the
+    /// shifter's pull-ups. Sends and breaks are refused as while parked.
+    Listen,
+    /// On, the TX pin on its USART.
+    On,
+}
 
-/// Keeps the shifter on while `uart[0]` may drive ([sbu::UartGuard]), off (parked) otherwise. `setting` and
-/// `in_use` are the orientation asked for and the one the session runs with, `resolved` what `Auto` resolved to
-/// before (`None`: not yet): with `Auto`, a DUT that comes up on the other line ends the guard, and the session
-/// starts again. Never ends without that.
+/// Puts the shifter in `to`, with the session's TX pin (GPIOB `tx`, `None` for the test mode and the monitor) an
+/// input while listening and on its USART while on.
+fn set_shifter(now: &mut Shifter, to: Shifter, tx: Option<usize>) {
+    if *now == to {
+        return;
+    }
+    let on = to != Shifter::Off;
+    if let Some(pb) = tx {
+        // the pin first when it stops driving, last when it starts
+        if to != Shifter::On {
+            tx_pin(pb, false);
+        }
+        shifter(on);
+        if to == Shifter::On {
+            tx_pin(pb, true);
+        }
+    } else {
+        shifter(on);
+    }
+    PARKED.store(to != Shifter::On, Ordering::Relaxed);
+    defmt::info!("uart[0]: shifter {}", to);
+    *now = to;
+}
+
+/// The USART3 TX pin `pb` on its USART (`drive`) or an input, so that nothing is driven before the orientation is
+/// known.
+fn tx_pin(pb: usize, drive: bool) {
+    let mode = if drive {
+        vals::Moder::Alternate
+    } else {
+        vals::Moder::Input
+    };
+    critical_section::with(|_| pac::GPIOB.moder().modify(|w| w.set_moder(pb, mode)));
+}
+
+/// A look at the idle levels while `Auto` listens: the shifter off for [LOOK_SETTLE] (a byte that starts then is
+/// lost), then on again.
+async fn look() -> (bool, bool) {
+    shifter(false);
+    Timer::after(LOOK_SETTLE).await;
+    let levels = read_direct();
+    shifter(true);
+    levels
+}
+
+/// No receiver got a byte or an error for [LOOK_QUIET]: a look now does not cut into what the DUT sends.
+fn rx_quiet() -> bool {
+    let now = Instant::now().as_millis() as u32;
+    now.wrapping_sub(LAST_RX_MS.load(Ordering::Relaxed)) >= LOOK_QUIET.as_millis() as u32
+}
+
+/// Why the guard ended: the session starts again in another orientation, or listening.
+#[derive(Copy, Clone)]
+enum Reorient {
+    /// `Auto` resolved to this orientation, not the session's.
+    To(Orientation),
+    /// `Auto` lost its orientation while parked (the DUT was off) and may drive again: a line session listens
+    /// rather than wait for the TX line to idle high and lose the DUT's first line.
+    Listen,
+}
+
+/// Keeps the shifter as the guard `g` says ([sbu::UartGuard]), from `state`, until `Auto` resolves to an
+/// orientation other than `in_use`, the one the session runs with (`None`: it listens, any resolution ends it).
+/// A session that runs with an orientation ends to listen when `relisten`, else parks until a line idles high.
+/// `tx` as for [set_shifter].
 async fn guard(
-    prevent_back_feed: bool,
-    setting: Orientation,
-    resolved: Option<Orientation>,
-    in_use: Orientation,
+    g: &mut sbu::UartGuard,
+    state: &mut Shifter,
+    in_use: Option<Orientation>,
+    relisten: bool,
+    tx: Option<usize>,
 ) -> Reorient {
-    let mut g = sbu::UartGuard::new(setting, prevent_back_feed, resolved);
-    let mut on = false;
     let mut elapsed_ms = 0;
     loop {
-        let levels = (!on).then(read_direct);
-        let drive = g.poll(elapsed_ms, plug_vbus(), levels);
-        if let Some(o) = drive
-            && o != in_use
-        {
-            defmt::info!(
-                "uart[0]: DUT up, swapped now: {}",
-                o == Orientation::Swapped
-            );
-            return Reorient(o);
-        }
-        let drive = drive.is_some();
-        if drive != on {
-            shifter(drive);
-            on = drive;
-            PARKED.store(!drive, Ordering::Relaxed);
-            defmt::info!(
-                "uart[0]: shifter {}",
-                if drive { "on" } else { "off, parked" }
-            );
-        }
-        elapsed_ms = if on { POLL_MS } else { PARKED_POLL_MS };
+        let levels = match *state {
+            Shifter::Off => Some(read_direct()),
+            Shifter::Listen if g.look_due(LOOK_ASKED.load(Ordering::Relaxed)) && rx_quiet() => {
+                LOOK_ASKED.store(false, Ordering::Relaxed);
+                Some(look().await)
+            }
+            _ => None,
+        };
+        let to = match g.poll(elapsed_ms, plug_vbus(), levels) {
+            sbu::Drive::Park => Shifter::Off,
+            sbu::Drive::Listen if in_use.is_none() => Shifter::Listen,
+            sbu::Drive::Listen if relisten => {
+                set_shifter(state, Shifter::Off, tx);
+                return Reorient::Listen;
+            }
+            sbu::Drive::Listen => Shifter::Off,
+            sbu::Drive::Line(o) if Some(o) != in_use => {
+                defmt::info!(
+                    "uart[0]: DUT up, swapped now: {}",
+                    o == Orientation::Swapped
+                );
+                return Reorient::To(o);
+            }
+            sbu::Drive::Line(_) => Shifter::On,
+        };
+        set_shifter(state, to, tx);
+        elapsed_ms = if *state == Shifter::Off {
+            PARKED_POLL_MS
+        } else {
+            POLL_MS
+        };
         Timer::after(Duration::from_millis(u64::from(elapsed_ms))).await;
     }
 }
 
 /// Runs a port session until the next command, which it returns.
-async fn port(r: &mut crate::PlugUartResources, ring: &mut [u8; RX_RING], p: Port) -> Command {
-    // what a guard found `Auto` to be, for the session that starts again with it at once
+async fn port(
+    r: &mut crate::PlugUartResources,
+    ring3: &mut [u8; RX_RING],
+    ring1: &mut [u8; RX_RING],
+    p: Port,
+) -> Command {
+    // why the last session ended, for the next one that starts at once without a settled look
     let mut found = None;
     loop {
         let levels = if found.is_some() {
@@ -456,18 +558,19 @@ async fn port(r: &mut crate::PlugUartResources, ring: &mut [u8; RX_RING], p: Por
         } else {
             idle_levels().await
         };
-        let resolved = found.or_else(|| sbu::resolve(p.orientation, levels.0, levels.1));
+        let resolved = match found {
+            Some(Reorient::To(o)) => Some(o),
+            Some(Reorient::Listen) => None,
+            None => sbu::resolve(p.orientation, levels.0, levels.1),
+        };
         if resolved.is_none() {
             cnt::cnt!(sbu_uart_orientation_unknown: u32);
         }
-        // until `Auto` is resolved, the session runs as `Normal` behind the parked shifter
-        let o = resolved.unwrap_or(Orientation::Normal);
-        let pins = sbu::uart_pins(o);
         defmt::info!(
             "uart[0]: {} at {} Bd, swapped {}, SBU1 {} SBU2 {}",
             p.mode,
             p.line.baudrate,
-            o == Orientation::Swapped,
+            resolved.map(|o| o == Orientation::Swapped),
             levels.0,
             levels.1
         );
@@ -478,10 +581,14 @@ async fn port(r: &mut crate::PlugUartResources, ring: &mut [u8; RX_RING], p: Por
                 return COMMAND.wait().await;
             }
             PortMode::Test => {
-                test_pins(pins);
+                // until `Auto` is resolved, the pins are `Normal`'s behind the parked shifter
+                let o = resolved.unwrap_or(Orientation::Normal);
+                test_pins(sbu::uart_pins(o));
+                let mut g = sbu::UartGuard::new(p.orientation, p.prevent_back_feed, resolved);
+                let mut state = Shifter::Off;
                 match select(
                     COMMAND.wait(),
-                    guard(p.prevent_back_feed, p.orientation, resolved, o),
+                    guard(&mut g, &mut state, Some(o), false, None),
                 )
                 .await
                 {
@@ -489,13 +596,12 @@ async fn port(r: &mut crate::PlugUartResources, ring: &mut [u8; RX_RING], p: Por
                     Either::Second(r) => r,
                 }
             }
-            PortMode::Line => match line(r, ring, &p, resolved, o, pins).await {
+            PortMode::Line => match line(r, ring3, ring1, &p, resolved).await {
                 Ok(c) => return c,
                 Err(r) => r,
             },
         };
-        let Reorient(now) = reorient;
-        found = Some(now);
+        found = Some(reorient);
         hi_z();
     }
 }
@@ -515,58 +621,259 @@ fn test_pins(pins: UartPins) {
     });
 }
 
-/// USART3 on the line until the next command (`Ok`) or a new orientation (`Err`); `resolved` as for [guard].
-async fn line(
-    r: &mut crate::PlugUartResources,
-    ring: &mut [u8; RX_RING],
-    p: &Port,
-    resolved: Option<Orientation>,
-    o: Orientation,
-    pins: UartPins,
-) -> Result<Command, Reorient> {
-    let mut config = p.line;
-    config.swap_rx_tx = pins.swap;
-    // the shifter's B side floats while it is off: no noise for the receiver then
-    config.rx_pull = Pull::Up;
+/// USART3 with TX on PB8 and RX on PB9, or swapped (`swap`): TX on PB9, its RX (PB8) left off, as USART1 receives
+/// that net. `None` when the USART refused the setting.
+fn usart3<'a>(
+    usart3: Peri<'a, peripherals::USART3>,
+    pb9: Peri<'a, peripherals::PB9>,
+    dma: (
+        Peri<'a, peripherals::DMA1_CH6>,
+        Peri<'a, peripherals::DMA1_CH7>,
+    ),
+    config: usart::Config,
+    swap: bool,
+) -> Option<Uart<'a, Async>> {
+    let mut config = config;
+    config.swap_rx_tx = swap;
     // SAFETY: PB8 is SBU1_VT, the SWD host's SPI2_SCK pin as well (`SwdResources`). The claim table hands the SBU
     // pins to one function at a time: [Holder::SbuUart] holds PB8 for this session, so the SWD host leaves it
     // alone until the session ends and the pin is analog again.
     let pb8 = unsafe { peripherals::PB8::steal() };
-    let uart = match Uart::new(
-        r.usart3.reborrow(),
-        pb8,
-        r.pb9.reborrow(),
-        r.tx_dma.reborrow(),
-        r.rx_dma.reborrow(),
-        Irqs,
-        config,
-    ) {
-        Ok(u) => u,
+    match Uart::new(usart3, pb8, pb9, dma.0, dma.1, Irqs, config) {
+        Ok(u) => {
+            if swap {
+                pac::USART3.cr1().modify(|w| w.set_re(false));
+            }
+            Some(u)
+        }
         Err(e) => {
             // the handler checked the setting (`ww/uart.rs`)
             defmt::warn!("uart[0] config: {:?}", e);
             error();
-            return Ok(COMMAND.wait().await);
+            None
+        }
+    }
+}
+
+/// USART1_RX on PB7, the SBU1 net's receiver. `None` when the USART refused the setting.
+fn usart1_rx<'a>(
+    usart1: Peri<'a, peripherals::USART1>,
+    pb7: Peri<'a, peripherals::PB7>,
+    dma: Peri<'a, peripherals::DMA2_CH1>,
+    config: usart::Config,
+    ring: &'a mut [u8; RX_RING],
+) -> Option<RingBufferedUartRx<'a>> {
+    match UartRx::new(usart1, pb7, dma, Irqs, config) {
+        Ok(rx) => Some(rx.into_ring_buffered(&mut ring[..])),
+        Err(e) => {
+            defmt::warn!("uart[0] config: {:?}", e);
+            error();
+            None
+        }
+    }
+}
+
+/// The line session until the next command (`Ok`) or a new orientation (`Err`): `resolved` as for [guard], the
+/// orientation `Auto` resolved to before (`None`: not yet, the session listens first). USART3 sends; USART3 receives
+/// the SBU2 net and USART1 the SBU1 net, so a session that listens keeps the receiver that decoded and loses no byte.
+async fn line(
+    r: &mut crate::PlugUartResources,
+    ring3: &mut [u8; RX_RING],
+    ring1: &mut [u8; RX_RING],
+    p: &Port,
+    resolved: Option<Orientation>,
+) -> Result<Command, Reorient> {
+    let mut config = p.line;
+    // the shifter's B side floats while it is off: no noise for the receivers then
+    config.rx_pull = Pull::Up;
+    let mut g = sbu::UartGuard::new(p.orientation, p.prevent_back_feed, resolved);
+    let mut state = Shifter::Off;
+    let o = match resolved {
+        Some(o) => o,
+        None => {
+            let Some(uart) = usart3(
+                r.usart3.reborrow(),
+                r.pb9.reborrow(),
+                (r.tx_dma.reborrow(), r.rx_dma.reborrow()),
+                config,
+                false,
+            ) else {
+                return Ok(COMMAND.wait().await);
+            };
+            let (mut tx, rx3) = uart.split();
+            tx_pin(PB_SBU1_USART3, false);
+            let mut rx3 = rx3.into_ring_buffered(&mut ring3[..]);
+            let Some(mut rx1) = usart1_rx(
+                r.usart1.reborrow(),
+                r.pb7.reborrow(),
+                r.monitor_dma.reborrow(),
+                config,
+                ring1,
+            ) else {
+                return Ok(COMMAND.wait().await);
+            };
+            let o = match select4(
+                COMMAND.wait(),
+                guard(&mut g, &mut state, None, false, Some(PB_SBU1_USART3)),
+                listen(&mut rx1, &mut rx3),
+                drop_tx(),
+            )
+            .await
+            {
+                Either4::First(c) => return Ok(c),
+                Either4::Second(Reorient::To(o)) => o,
+                // a listening guard ends only with an orientation
+                Either4::Second(Reorient::Listen) => return Err(Reorient::Listen),
+                Either4::Third(sbu1) => {
+                    g.decoded(sbu1);
+                    sbu::orientation_of_rx(sbu1)
+                }
+                Either4::Fourth(never) => match never {},
+            };
+            defmt::info!(
+                "uart[0]: resolved while listening, swapped {}",
+                o == Orientation::Swapped
+            );
+            if o == Orientation::Normal {
+                drop(rx1);
+                return run(&mut g, &mut state, o, &mut tx, &mut rx3).await;
+            }
+            // swapped: USART1 goes on receiving, USART3 sends on PB9
+            drop(rx3);
+            swap_tx_to_pb9(state == Shifter::On);
+            return run(&mut g, &mut state, o, &mut tx, &mut rx1).await;
         }
     };
-    let (mut tx, rx) = uart.split();
-    let mut rx = rx.into_ring_buffered(&mut ring[..]);
-    let tx_pin = if pins.swap {
+    if o == Orientation::Normal {
+        let Some(uart) = usart3(
+            r.usart3.reborrow(),
+            r.pb9.reborrow(),
+            (r.tx_dma.reborrow(), r.rx_dma.reborrow()),
+            config,
+            false,
+        ) else {
+            return Ok(COMMAND.wait().await);
+        };
+        let (mut tx, rx) = uart.split();
+        let mut rx = rx.into_ring_buffered(&mut ring3[..]);
+        return run(&mut g, &mut state, o, &mut tx, &mut rx).await;
+    }
+    let Some(mut rx) = usart1_rx(
+        r.usart1.reborrow(),
+        r.pb7.reborrow(),
+        r.monitor_dma.reborrow(),
+        config,
+        ring1,
+    ) else {
+        return Ok(COMMAND.wait().await);
+    };
+    let Some(uart) = usart3(
+        r.usart3.reborrow(),
+        r.pb9.reborrow(),
+        (r.tx_dma.reborrow(), r.rx_dma.reborrow()),
+        config,
+        true,
+    ) else {
+        return Ok(COMMAND.wait().await);
+    };
+    let (mut tx, _) = uart.split();
+    run(&mut g, &mut state, o, &mut tx, &mut rx).await
+}
+
+/// The line in orientation `o`: sends with `tx`, receives with `rx`, the shifter as the guard says, until the next
+/// command (`Ok`) or a new orientation (`Err`).
+async fn run(
+    g: &mut sbu::UartGuard,
+    state: &mut Shifter,
+    o: Orientation,
+    tx: &mut UartTx<'_, Async>,
+    rx: &mut RingBufferedUartRx<'_>,
+) -> Result<Command, Reorient> {
+    let tx_pin = if o == Orientation::Swapped {
         PB_SBU2_USART3
     } else {
         PB_SBU1_USART3
     };
     match select4(
         COMMAND.wait(),
-        guard(p.prevent_back_feed, p.orientation, resolved, o),
-        send(&mut tx, tx_pin),
-        receive(&mut rx, TAG_RX),
+        guard(g, state, Some(o), true, Some(tx_pin)),
+        send(tx, tx_pin),
+        receive(rx, TAG_RX),
     )
     .await
     {
         Either4::First(c) => Ok(c),
         Either4::Second(r) => Err(r),
         Either4::Third(never) | Either4::Fourth(never) => match never {},
+    }
+}
+
+/// Moves the TX of the running USART3 from PB8 to PB9 (CR2.SWAP), its receiver off, with PB9 on its USART when
+/// `drive`. Not through a new `Uart`: that puts PB8 on its alternate function, USART3_TX, before CR2.SWAP is set,
+/// and the USART would drive the SBU1 net the DUT sends on. PB8 stays an input ([tx_pin]); the session's end
+/// ([hi_z]) and the next `Uart` (RCC reset) undo the rest.
+fn swap_tx_to_pb9(drive: bool) {
+    let u = pac::USART3;
+    // CR2 is written only with UE off; the TX is idle, as nothing is sent while `Auto` listens
+    u.cr1().modify(|w| w.set_ue(false));
+    u.cr2().modify(|w| w.set_swap(true));
+    u.cr1().modify(|w| {
+        w.set_re(false);
+        w.set_ue(true);
+    });
+    critical_section::with(|_| {
+        pac::GPIOB
+            .afr(PB_SBU2_USART3 / 8)
+            .modify(|w| w.set_afr(PB_SBU2_USART3 % 8, AF_USART3));
+        pac::GPIOB
+            .otyper()
+            .modify(|w| w.set_ot(PB_SBU2_USART3, vals::Ot::PushPull));
+        pac::GPIOB
+            .pupdr()
+            .modify(|w| w.set_pupdr(PB_SBU2_USART3, vals::Pupdr::PullUp));
+    });
+    tx_pin(PB_SBU2_USART3, drive);
+}
+
+/// While `Auto` listens: forwards what both receivers get until one decodes a chunk without a line error, and
+/// answers whether that was the SBU1 net's (`rx1`).
+async fn listen(rx1: &mut RingBufferedUartRx<'_>, rx3: &mut RingBufferedUartRx<'_>) -> bool {
+    match select(until_clean(rx1), until_clean(rx3)).await {
+        Either::First(()) => true,
+        Either::Second(()) => false,
+    }
+}
+
+/// Moves received bytes into [RX] until a chunk without a line error went.
+async fn until_clean(rx: &mut RingBufferedUartRx<'_>) {
+    let mut buf = [0u8; UART_CHUNK_MAX];
+    let mut flags = 0u8;
+    let mut lost = 0u32;
+    loop {
+        let got = rx.read(&mut buf).await;
+        LAST_RX_MS.store(Instant::now().as_millis() as u32, Ordering::Relaxed);
+        match got {
+            Ok(n) => {
+                let clean = flags == 0;
+                store(&buf[..n], TAG_RX, &mut flags, &mut lost);
+                if clean && n > 0 {
+                    return;
+                }
+            }
+            Err(e) => flags |= error_flag(e),
+        }
+    }
+}
+
+/// While `Auto` listens: what the host sends is lost, as while parked (its credit comes back), and asks the guard
+/// for a look at the idle levels.
+async fn drop_tx() -> core::convert::Infallible {
+    let mut buf = [0u8; UART_TX_MAX];
+    loop {
+        let n = TX.read(&mut buf).await;
+        cnt::cnt!(sbu_uart_tx_unresolved: u32);
+        done(n as u32);
+        LOOK_ASKED.store(true, Ordering::Relaxed);
     }
 }
 
@@ -625,27 +932,35 @@ async fn receive(rx: &mut RingBufferedUartRx<'_>, tag: u8) -> core::convert::Inf
     let mut lost = 0u32;
     loop {
         match rx.read(&mut buf).await {
-            Ok(n) => match RX.free() {
-                Some(slot) => {
-                    slot.set(&buf[..n], tag, core::mem::take(&mut flags));
-                    slot.lost = core::mem::take(&mut lost);
-                    RX.fill();
-                    crate::uart::wake();
-                }
-                None => {
-                    cnt::cnt!(sbu_uart_rx_lost: u32);
-                    lost = lost.saturating_add(n as u32);
-                }
-            },
-            Err(e) => {
-                cnt::cnt!(sbu_uart_rx_errors: u32);
-                flags |= match e {
-                    usart::Error::Parity => RX_PARITY,
-                    usart::Error::Framing | usart::Error::Noise => RX_FRAMING,
-                    _ => RX_OVERRUN,
-                };
-            }
+            Ok(n) => store(&buf[..n], tag, &mut flags, &mut lost),
+            Err(e) => flags |= error_flag(e),
         }
+    }
+}
+
+/// A received chunk into a free slot of [RX] with the line errors `flags` and the bytes `lost` before it (both
+/// taken), or counted as lost.
+fn store(bytes: &[u8], tag: u8, flags: &mut u8, lost: &mut u32) {
+    match RX.free() {
+        Some(slot) => {
+            slot.set(bytes, tag, core::mem::take(flags));
+            slot.lost = core::mem::take(lost);
+            RX.fill();
+            crate::uart::wake();
+        }
+        None => {
+            cnt::cnt!(sbu_uart_rx_lost: u32);
+            *lost = lost.saturating_add(bytes.len() as u32);
+        }
+    }
+}
+
+fn error_flag(e: usart::Error) -> u8 {
+    cnt::cnt!(sbu_uart_rx_errors: u32);
+    match e {
+        usart::Error::Parity => RX_PARITY,
+        usart::Error::Framing | usart::Error::Noise => RX_FRAMING,
+        _ => RX_OVERRUN,
     }
 }
 
@@ -693,15 +1008,17 @@ async fn run_monitor(
             Either::First(never) | Either::Second(never) => match never {},
         }
     };
+    let mut g = sbu::UartGuard::new(Orientation::Normal, true, None);
+    let mut state = Shifter::Off;
     match select3(
         COMMAND.wait(),
-        guard(true, Orientation::Normal, None, Orientation::Normal),
+        guard(&mut g, &mut state, Some(Orientation::Normal), false, None),
         lines,
     )
     .await
     {
         Either3::First(c) => c,
-        Either3::Second(Reorient(_)) => COMMAND.wait().await,
+        Either3::Second(_) => COMMAND.wait().await,
         Either3::Third(never) => never,
     }
 }
