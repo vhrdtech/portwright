@@ -13,7 +13,7 @@ use ww_si::{Ampere, Prefix, Volt, Watt};
 /// a PD charger that renegotiated above 5 V.
 pub const DEFAULT_MAX_VOLTAGE_V: f64 = 5.5;
 
-fn millivolts(v: f64) -> Volt {
+pub(crate) fn millivolts(v: f64) -> Volt {
     Volt::milli((v * 1000.0).round() as i32)
 }
 

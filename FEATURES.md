@@ -192,11 +192,21 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   input, which opens the load switch within a few µs with no software in the path; COMP2 on the receptacle VBUS
   (PA3) does the same for over- and under-voltage (`hw/b153_portwright/doc/notes_b153b.md`). The datasheet lists it
   as the middle protection layer; the firmware does not set it up yet, so only the ~15 ms guard and U601's own
-  limit cut today. Needs the trip current in comparator threshold steps (DAC channel 2 or VREFINT).
-- 📋 **FW-81 Header IO level on rev B**: rev B's H1..H3 run at VIO, 1.2 to 3.3 V from the MCU's DAC through an
-  op-amp follower (`hw/b153_portwright/spec/datasheet/b153_datasheet.typ`, "Header J701"); H0 stays 3.3 V. The
-  header bank `gpio[1]` (API-15) reports one fixed level, 3.3 V, and the firmware does not set VIO yet. Needs the
-  DAC output, a `gpio[1]` IO level per pin or a settable one, and a check against the switchable 1.8 kΩ pull-ups.
+  limit cut today. Needs the trip current in comparator threshold steps (DAC channel 2 or VREFINT). The mock models
+  it on rev B (CORE-19): over the mode's current or voltage limit cuts within the 1 ms scene step
+  (`rev_b_comparator_cuts_within_a_step`).
+- 🚧 **FW-81 Header IO level on rev B**: rev B's SBU lines and H1..H3 run at VIO, 1.2 to 3.3 V from the MCU's DAC
+  (PA4) through a TLV9061 and BC847 follower (`hw/b153_portwright/spec/datasheet/b153_datasheet.typ`, "Header J701";
+  B153B netlist); H0 stays 3.3 V. API-74 `vio.level` / `vio.range` set and read it; the header bank `gpio[1]`, the
+  UARTs and I2C report and accept the current VIO (`portwright_board::vio`, `gpio::BankPin::on_vio`). Firmware
+  (`fw/portwright/src/ww/vio.rs`): VIO fixed at 3.3 V as on rev A, other levels refused with `VioError::Fixed`, no
+  panic; firmware builds, not run on a board. The mock (CORE-3) models rev B: 1.2 to 3.3 V, out of range
+  `VioError::Range`. Open: the DAC drive and `VIO_DISCH` on rev B (`TODO(FW-81)`), a check against the switchable
+  1.8 kΩ pull-ups.
+- 📋 **FW-90 Guard limit of 3.3 A in the firmware**: Portwright is a 3 A device; the mock refuses an `Auto` mode whose
+  `max_current` is above 3.3 A (3 A with a margin) with `PowerError::CurrentAbove` (API-74), the firmware takes any
+  positive `max_current` (`portwright_board::power::Limits::from_mode` has no maximum). U601's ~6.2 A (R605, R608)
+  limits only device-to-computer current, in hardware, and is not the device's rating.
 - ✅ **FW-78 lean-default**: `api-docs`, `debug-api` and the generic ADC API (new feature `adc-api`, `adc` is
   `#[optional]` and left out with `omit = ["adc"]` in `fw/portwright/src/ww/mod.rs`) are off in the default build. The
   meter's sampling and its fixed units are untouched. Measured 9 Dec 2026, release (`just fw-size`): FLASH 379.6 to
@@ -600,7 +610,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   on rev B; FW-46 keeps a hub in default mode that answers nothing on I2C instead of resetting it after 5 s (the
   firmware's own USB reaching the configured state is the proof it works); FW-18's I2C probe only in SMBus mode, a
   default-mode hub recovers from a brown-out by itself. Needs the board revision at runtime (FW-22 strap or an ID
-  divider) to pick the rev A or rev B path.
+  divider) to pick the rev A or rev B path. The mock models rev B's hub in default mode: attached, `debug.hub_read`
+  / `hub_write` answer `Nack` (`hub_in_default_mode_on_rev_b`).
 
 - 🧪 **FW-53 Flash budget: features off by default**: (9 Dec 2026: all five are on by default again at opt-level z, FW-57; FW-78 turns `debug-api` and `api-docs` off again; with 0.28.0 the release is FLASH 375 KiB of 504, RAM 106.5 KiB; the dev build overflows FLASH by ~43 KB, release only has to fit.) built against today's WireWeaver the release image was 500.2 KiB
   of 504 KiB before the PD source (API-30, +68.9 KiB), so five features are cargo features off in the default build,
@@ -657,7 +668,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   VBUS as it is, 5 V or up to 20 V after PD. Off at boot; `header.vbus_sw_mode` `ForceOn { max_voltage }` cuts it
   when the receptacle VBUS goes above the limit (API-11); `Auto` is refused, its current isn't measured (the shunt is
   on the plug path only). Tested 15 Oct 2026 on B153A at 5.2 V (cut on a later rise above a lowered limit, PD1 seen
-  high); not with a PD charger above 5.5 V, so 🧪. The receptacle voltage with the state is the meter's (API-12). ^revB
+  high); not with a PD charger above 5.5 V, so 🧪. The receptacle voltage with the state is the meter's (API-12).
+  Rev B: VBUS_SW (soft-start switch) and the relay (photo-MOS, 60 V, 550 mA) are on the I/O expander, which resets
+  with the MCU; the mock opens the relay and switches VBUS_SW off on a reboot (`reboot_opens_the_relay_and_header_vbus`). ^revB
 - 💡 **FW-77 Header VBUS_SW off on a PD contract change**: the datasheet promises that the firmware turns VBUS_SW off
   when the receptacle's PD contract changes, so a renegotiation within an `--allow-voltage` limit still cuts it. Not
   built: today only the voltage limit cuts it (FW-14). `docs/basic/header_power.md` doesn't promise it yet.
@@ -918,7 +931,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `Auto` (follow the computer side, the default), replacing FW-17's hardcoded drive. Lets a DUT be a source (power
   bank, phone with reverse charging) and is what back-feeding needs: the guard opens the switch while both sides
   source. Lab `who-feeds-whom`. 📋 planned: with `Drp` (toggling in firmware) and a PD sink on
-  the plug against a charger DUT, U601 open; rev A cannot read plug VBUS (rev B ask).
+  the plug against a charger DUT, U601 open; rev A cannot read plug VBUS (rev B ask). Rev B hardware for the
+  debug-accessory modes (datasheet "Debug accessory"): UCPD2 on A5, a switched 12 kΩ Rp and a switched 4.7 kΩ + 100 Ω
+  Rd on B5, B5 on an ADC input, Ra on B5 with JP201 closed. No API item yet, so the mock does not model them.
 - 💡 **API-25 Meter zero and averages with uncertainty**: `meter.zero()` learns the current offset while the plug is
   off (the INA181's offset is worth tens of mA on a 5 mΩ shunt), `meter.average(window)` returns mean / min / max and
   a one-sigma error. One ADC step is ~3 mA: the docs say what the meter can and can't resolve. Lab `standby-current`.
@@ -1035,13 +1050,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   host stack (link setup, version check, timeouts, observe). Models the Portwright levels with the firmware's rules
   (VBUS guard, SBU ownership, refused debug pins); IO arrays and streams answer `Unimplemented`.
   `portwright-core/tests/mock.rs` covers every level, device errors, `Unimplemented`, observe and a stuck device.
+  A plain `MockDevice::start` is a B153B Main (`MockState::default`, rev B, VIO 3.3 V at boot);
+  `MockState::at(Revision::A)` keeps the rev A pin table and the fixed VIO.
 - 🧪 **CORE-4 Python bindings** (`portwright-py/`, PyO3 + maturin, package `portwright`, abi3 wheel for CPython ≥ 3.10):
   blocking API with SI floats, enums as strings, one exception class per error category (`portwright.Error`,
   `NoDevice`, `DeviceError` with `.kind`/`.item`, `Unimplemented`, `Timeout`, `Incompatible`, `LinkError`).
   `portwright.list()`, `portwright.open(selector)` (index, serial, path, label), `Dongle` with `info()`,
   `firmware_version`, `label`, and the levels `power` (on/off/cycle, trip), `meter` (read, `watch()` iterator:
-  periodic, on change, samples; totals, temperature, window, deadband), `usb`, `header` (relay, VBUS_SW),
-  `uart.plug`/`uart.header` (`configure`), `settings`, `leds.identify`. `portwright.mock.MockDevice` (CORE-3's mock)
+  periodic, on change, samples; totals, temperature, window, deadband), `usb`, `header` (relay, VBUS_SW), `vio`
+  (`level`, `range`, FW-81), `uart.plug`/`uart.header` (`configure`), `settings`, `leds.identify`. `portwright.mock.MockDevice` (CORE-3's mock)
   ships in the wheel for script tests; type stub `_portwright.pyi`. `just py-test` (pytest against the mock, also in
   `just test-all`), `just py-build`; docs `docs/basic/python.md`. Not run against a dongle yet; on B153A check:
   `portwright.list()` and `open("label")`, `power.on(trip=...)`/`off`/`cycle` with a DUT, `meter.watch()` at 0.5 s,
@@ -1100,7 +1117,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   current of the update, with `portwright_board::power::Limits`. A device over an `Auto` limit trips plug VBUS
   (`Tripped(OverCurrent)` and the others), loses power and stays off until the next mode write; observers of
   `plug.vbus` get the change. `pw power on --trip 1A` on the phone scene shows a real trip for the book. Unit tests
-  in `scene.rs`; mock only, no board needed.
+  in `scene.rs`; mock only, no board needed. Rev B: the comparators cut within a scene step (FW-76), and U601 latches
+  off (`Fault`) above about 6.2 A from the device under test toward the computer, its only hardware limit
+  (`u601_latches_above_6_2_a_toward_the_computer`); the dongle's rating stays 3 A (FW-90).
 - 🐛 **CORE-21 Calls to the in-process mock time out under load**: a call on a `MockDevice` dongle has the client's
   real-time request timeout, though the mock runs in the same process. When the test machine is starved (two full
   test suites at once), `book_output_rust_trip_finder` failed with `find_trip: timed out: PowerMeter::reset_totals:
@@ -1398,6 +1417,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   is read on until it passes the end too; a reading past the end takes the lines already queued, then ends
   (`portwright-core/src/trace/record.rs`). Unit test `either_stream_first_gives_the_same_trace`; 60 of 60 book
   runs pass under load, where 10 of 48 failed before. Mock only, not tested on a board.
+- 🧪 **CLI-77 `pw vio status | set`**: VIO, the level of the plug SBU lines and H1..H3 (FW-81, API-74): `status`
+  prints the level and the range the board takes, `set 1.8` / `1800mV` sets it (`portwright-cli/src/commands/vio.rs`,
+  `--format json` with `level_v`, `min_v`, `max_v`). Outside the range, or any level but 3.3 V on rev A, exits 4.
+  Snapshot tests on the mock, rev A and rev B; not run against a board.
 - 💡 **CLI-39 `pw call PATH ARGS`**: dynamic call of any firmware item (CORE-11), json in and out. Lab
   `own-api-method`.
 - 💡 **CLI-40 `pw probe pins` and `pw uart detect`**: measure each plug pin floating / with a weak pull-up / with a
@@ -1532,7 +1555,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   SBU level over `sbu.pullups` (API-14), for an I2C target without its own; reads them back after a switch (exit 1 when
   they did not change); an SWD session refuses them (exit 4); `sbu release` switches them off. Mock-tested
   (`pullups_refused_during_swd`, bench `sbu_pullups_switch_and_release`), shown on the I2C page. ^revB On B153A
-  check: `pw sbu pullups on` with nothing on the plug, both SBU lines at V_SBU on a meter; off, both float.
+  check: `pw sbu pullups on` with nothing on the plug, both SBU lines at V_SBU on a meter; off, both float. Rev B:
+  2.2 kΩ to VIO, switched by the I/O expander; the mock's plug I2C lines idle high only with them or the target's own
+  (`plug_i2c_lines_need_pull_ups`).
 - ✅ **CLI-67 Hint for an item a lean build leaves out**: an `adc` or `debug` item answering `Unimplemented`
   (FW-78) names the cargo feature to build with and no longer ends with "update the firmware once a release has it",
   which no release would change (`portwright-cli/src/exit.rs`, test `lean_build_items_name_their_feature`).

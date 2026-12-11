@@ -113,6 +113,9 @@ pub trait PortwrightApi {
     #[since = "w3.0"]
     #[effect(read)]
     stream!(pd_log: PdRecord<'i>);
+    /// VIO, the signal level of the plug SBU lines and the header lines H1..H3 (FW-81).
+    #[since = "w4.1"]
+    ww_impl!(vio: Vio);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -176,7 +179,7 @@ pub enum BoardVariant {
 #[effect(persist)]
 pub trait Settings {
     /// `plug.vbus_mode` at boot, default `ForceOff`.
-    #[errors(CommonError(Fault), InvalidMode, VoltageAbove)]
+    #[errors(CommonError(Fault), InvalidMode, VoltageAbove, CurrentAbove)]
     property!(rw plug_vbus_at_boot: VbusMode, PowerError);
     /// Boot value of `inputs.button_action`.
     #[errors(CommonError(InvalidArgument, Fault))]
@@ -288,7 +291,8 @@ pub trait Plug {
         NoMeasurement,
         InvalidMode,
         VoltageAbove,
-        CurrentNotMeasured
+        CurrentNotMeasured,
+        CurrentAbove
     )]
     #[effect(actuate)]
     property!(rw+observe vbus_mode: VbusMode, PowerError);
@@ -303,6 +307,7 @@ pub trait Plug {
         InvalidMode,
         VoltageAbove,
         CurrentNotMeasured,
+        CurrentAbove,
         CycleRunning,
         ForceOff,
         OffRange,
@@ -339,6 +344,7 @@ pub trait Plug {
         InvalidMode,
         VoltageAbove,
         CurrentNotMeasured,
+        CurrentAbove,
         CycleRunning,
         ForceOff,
         OffRange,
@@ -359,6 +365,7 @@ pub trait Plug {
         InvalidMode,
         VoltageAbove,
         CurrentNotMeasured,
+        CurrentAbove,
         CycleRunning,
         ForceOff,
         OffRange,
@@ -535,7 +542,8 @@ pub trait Header {
         NoMeasurement,
         InvalidMode,
         VoltageAbove,
-        CurrentNotMeasured
+        CurrentNotMeasured,
+        CurrentAbove
     )]
     #[effect(actuate)]
     property!(rw+observe vbus_sw_mode: VbusMode, PowerError);
@@ -643,6 +651,9 @@ pub enum PowerError {
     /// `after` is above `max`.
     #[since = "w4.0"]
     AfterRange { max: ww_si::Micros<u32> },
+    /// `max_current` is above `max`, the dongle's rating with a margin.
+    #[since = "w4.1"]
+    CurrentAbove { max: Ampere },
 }
 
 ww_api::api_error!(PowerError);
@@ -856,6 +867,47 @@ pub enum UartOwner {
     WireWeaver,
     Acm,
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// vio
+
+/// VIO: the signal level of the plug SBU lines and the header lines H1..H3. Rev B makes it with the MCU's DAC and an
+/// op-amp follower, 1.2 to 3.3 V; rev A has a fixed 3.3 V. H0 is a 3.3 V line on both. `sbu.level` and the IO level
+/// of `uart[]`, `i2c[]` and `gpio[]` report it.
+#[ww_trait]
+pub trait Vio {
+    /// The level VIO is set to, rounded to the DAC's step. A new level applies at once to every function on SBU and
+    /// to H1..H3: set it to the target's level before a function drives the lines.
+    #[errors(Range, Fixed)]
+    #[effect(actuate)]
+    property!(rw+observe level: Volt, VioError);
+    /// The lowest and highest level `level` takes on this board.
+    property!(ro range: VioRange);
+}
+
+/// The levels VIO takes on a board.
+#[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Clone, Debug, PartialEq))]
+pub struct VioRange {
+    pub min: Volt,
+    pub max: Volt,
+}
+
+/// Errors of `vio.level`. The English texts are the host's (`portwright-core`).
+#[derive_shrink_wrap(
+    borrowed,
+    owned(feature = "std"),
+    derive(Clone, Debug, PartialEq),
+    ww_repr = unib32,
+    display
+)]
+pub enum VioError {
+    /// The level is outside `min..=max`, the range of this board.
+    Range { min: Volt, max: Volt },
+    /// VIO is fixed at `level` on this board: rev A, or a rev B firmware without the DAC drive.
+    Fixed { level: Volt },
+}
+
+ww_api::api_error!(VioError);
 
 // ---------------------------------------------------------------------------------------------------------------
 // inputs, hub, swd

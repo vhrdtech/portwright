@@ -611,6 +611,44 @@ impl Header {
 // ---------------------------------------------------------------------------------------------------------------
 
 level!(
+    /// VIO, the signal level of the plug SBU lines and header H1..H3 (H0 stays 3.3 V), as `pw vio` sets it: 1.2 to
+    /// 3.3 V on rev B, 3.3 V only on rev A.
+    Vio,
+    "Vio"
+);
+
+#[pymethods]
+impl Vio {
+    /// The level in V. Setting it applies at once to every function on SBU and to H1..H3; a level outside `range`,
+    /// or any but 3.3 V on rev A, raises `DeviceError`.
+    #[getter]
+    fn level(&self, py: Python<'_>) -> PyResult<f64> {
+        self.shared
+            .run(py, async |d| d.vio().level().await.map(|v| v.to_f64()))
+    }
+
+    #[setter]
+    fn set_level(&self, py: Python<'_>, volts: f64) -> PyResult<()> {
+        milli(volts, "level")?;
+        self.shared
+            .run(py, async move |d| d.vio().set_volts(volts).await)
+    }
+
+    /// The lowest and highest level this board takes, in V.
+    #[getter]
+    fn range(&self, py: Python<'_>) -> PyResult<(f64, f64)> {
+        self.shared.run(py, async |d| {
+            d.vio()
+                .range()
+                .await
+                .map(|r| (r.min.to_f64(), r.max.to_f64()))
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+level!(
     /// The UARTs: `plug` on the SBU lines (TX/RX flip by orientation) and `header` on H1/H2.
     Uarts,
     "Uarts"
@@ -865,6 +903,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Measuring>()?;
     m.add_class::<Usb>()?;
     m.add_class::<Header>()?;
+    m.add_class::<Vio>()?;
     m.add_class::<Uarts>()?;
     m.add_class::<UartPort>()?;
     m.add_class::<Settings>()?;

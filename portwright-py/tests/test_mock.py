@@ -172,6 +172,17 @@ def test_usb_cycle(pw, mock):
         pw.usb.cycle(wait_for="12090001")
 
 
+def test_vio(pw):
+    assert pw.vio.range == (1.2, 3.3)
+    assert pw.vio.level == 3.3
+    pw.vio.level = 1.8
+    assert pw.vio.level == 1.8
+    with pytest.raises(portwright.DeviceError, match="1.2..=3.3 V"):
+        pw.vio.level = 5.0
+    with pytest.raises(ValueError):
+        pw.vio.level = float("nan")
+
+
 def test_header(pw, mock):
     assert not pw.header.relay
     pw.header.relay = True
