@@ -19,7 +19,7 @@ Documentation = "https://vhrdtech.github.io/portwright/basic/python/"
 Repository = "https://github.com/vhrdtech/portwright"
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "pytest-portwright"]
 
 [tool.maturin]
 python-source = "python"
@@ -27,9 +27,17 @@ module-name = "portwright._portwright"
 features = ["pyo3/extension-module", "mock"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "pytest-portwright/tests"]
+# pytest-portwright's tests run pytest on example test files
+addopts = "-p pytester"
 # the book's examples import as modules in their tests (tests/test_book_basic_scripting.py)
 pythonpath = ["examples"]
+
+[tool.uv.workspace]
+members = ["pytest-portwright"]
+
+[tool.uv.sources]
+pytest-portwright = { workspace = true }
 
 [tool.uv]
 # rebuild the extension when the Rust code changes, not only pyproject.toml

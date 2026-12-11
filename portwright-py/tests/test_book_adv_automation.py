@@ -21,7 +21,6 @@ from portwright.mock import MockDevice
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
 
-# --8<-- [start:scene_time]
 class SceneTime:
     """`time.sleep` that moves the mock's scene clock, and a clock that counts the time slept."""
 
@@ -48,7 +47,6 @@ def scene_time(monkeypatch):
         return mock, clock
 
     return start
-# --8<-- [end:scene_time]
 
 
 def uv_run(script, main, *args):
@@ -98,23 +96,30 @@ def test_book_output_energy_per_boot(scene_time):
     check("advanced/energy_per_operation/energy_per_boot.txt", output)
 
 
-def run_hil_tests(scene, scene_time, monkeypatch, capsys, tmp_path):
+def run_hil_tests(scene, scene_time, monkeypatch, capsys, tmp_path, *args):
     """Runs examples/hil with pytest in this process against a mock with `scene`, the way the book shows it, and
     answers what the terminal shows and pytest's exit code. pytest's own clock is the scene clock."""
     mock, clock = scene_time(scene)
     monkeypatch.setattr(portwright, "open", lambda selector=None: mock.open())
+    monkeypatch.setattr(portwright, "lock", lambda selector=None, wait=0.0, label=None: mock.lock(wait, label))
     monkeypatch.setattr(timing, "perf_counter", clock.clock)
     monkeypatch.setattr(timing, "time", clock.clock)
     monkeypatch.setenv("COLUMNS", "80")
     monkeypatch.chdir(EXAMPLES)
-    monkeypatch.setattr(sys, "modules", dict(sys.modules))  # forget conftest and test_board afterwards
+    monkeypatch.setattr(sys, "modules", dict(sys.modules))  # forget test_board afterwards
     capsys.readouterr()
     code = pytest.main(
-        ["hil", "--portwright", "board", "-q"]
+        ["hil", "--portwright", "board", "-v", *args]
         + ["-p", "no:cacheprovider", "--color=no", "--junitxml", str(tmp_path / "report.xml")]
     )
     shown = capsys.readouterr().out
-    return "$ uv run pytest hil --portwright board -q\n" + shown, code
+    return "$ uv run pytest hil --portwright board -v\n" + _without_paths(shown), code
+
+
+def _without_paths(shown):
+    """The output without the lines that name this machine's paths and Python: they differ between machines."""
+    machine = ("platform ", "cachedir: ", "rootdir: ", "configfile: ", "plugins: ", "- generated xml file: ")
+    return "".join(line for line in shown.splitlines(keepends=True) if not line.startswith(machine))
 
 
 def test_book_output_pytest_fixture(scene_time, monkeypatch, capsys, tmp_path):
@@ -122,11 +127,12 @@ def test_book_output_pytest_fixture(scene_time, monkeypatch, capsys, tmp_path):
     assert code == 0, output
     report = (tmp_path / "report.xml").read_text()
     assert '<property name="peak_ma" value="620"' in report, report
-    assert '<property name="energy_mwh"' in report, report
+    assert report.count('<property name="energy_mwh"') == 3, report
     check("advanced/pytest_fixture/pass.txt", output)
 
 
 def test_hil_tests_fail_when_portwright_cuts_the_power(scene_time, monkeypatch, capsys, tmp_path):
-    output, code = run_hil_tests("phone", scene_time, monkeypatch, capsys, tmp_path)
+    # the phone has no console: its test would wait for its timeout
+    output, code = run_hil_tests("phone", scene_time, monkeypatch, capsys, tmp_path, "-k", "not test_boots")
     assert code == pytest.ExitCode.TESTS_FAILED, output
     assert "Portwright cut the power: over_current" in output

@@ -9,9 +9,11 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Added
 
 - Python: `uart.plug.open()` opens a console; `console.expect()` waits for a line, `ExpectFailed` on `fail_on` (CORE-9).
+- `pytest-portwright`: a `dut` fixture with power, console, and meter; energy and peak current in the report (CORE-9).
 
 ### Changed
 
+- Book: the page on hardware tests with pytest uses `pytest-portwright` (CORE-9).
 - Tested on B153A rev A: header pins H0..H3 drive, pull up and read; H1 / H2 go from the UART to GPIO and back (CLI-70).
 - Tested on B153A with a B129A target: `pw swd memtest` over the plug's SBU passes all patterns at 1 MHz (CLI-18).
 - Tested on B153A with a B129A: `pw trace record` of the meter; `--every 10ms` drops 15% of readings (API-71).

@@ -1,3 +1,9 @@
-$ uv run pytest hil --portwright board -q
-..                                                                       [100%]
-2 passed in 4.00s
+$ uv run pytest hil --portwright board -v
+============================= test session starts ==============================
+collecting ... collected 3 items
+
+hil/test_board.py::test_boots PASSED [0.141 mWh, peak 620 mA]            [ 33%]
+hil/test_board.py::test_start_up_peak PASSED [0.056 mWh, peak 619 mA]    [ 66%]
+hil/test_board.py::test_idle_current PASSED [0.225 mWh, peak 621 mA]     [100%]
+
+============================== 3 passed in 4.50s ===============================

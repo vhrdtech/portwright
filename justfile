@@ -140,15 +140,16 @@ api-check:
 api-save:
     WW_API_SAVE=1 cargo test -p portwright_api --test evolution -- --nocapture
 
-# Python package `portwright` (portwright-py): build it with maturin and run pytest against the mock
+# Python packages `portwright` and `pytest-portwright` (portwright-py): build them and run pytest against the mock
 [group: 'python']
 py-test *ARGS:
-    uv run --project portwright-py pytest portwright-py/tests {{ARGS}}
+    uv run --project portwright-py pytest portwright-py/tests portwright-py/pytest-portwright/tests {{ARGS}}
 
-# Python wheel of `portwright` for this platform, into target/dist
+# Python wheels of `portwright` for this platform and of `pytest-portwright`, into target/dist
 [group: 'python']
 py-build:
     uv build --wheel --out-dir target/dist portwright-py
+    uv build --wheel --out-dir target/dist portwright-py/pytest-portwright
 
 # Firmware format check and clippy (warnings are errors): the default build, every feature, and rev B's (no default
 # features), so a feature-gated path can't rot unnoticed (FW-23)

@@ -1089,12 +1089,14 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   unit tests, `portwright_bench/tests/it/lock.rs`, `portwright-py/tests/test_lock.py`, all on the mock; not run with
   a USB dongle (serial from a real listing). Exclusive functions are API-33's leases once CORE-12 lets several
   processes share a dongle. Labs `ci-runner`, `test-farm`.
-- 🚧 **CORE-9 pytest plugin** (`pytest-portwright`): a `dut` fixture (power-cycled device, console, meter), per-test
-  energy and peak current in the report, console output kept on failure; `--portwright`, `--portwright-uart`. Lab
-  `pytest-fixture`. Done: core `console::Console` (`portwright-core/src/console/session.rs`), a UART that keeps its
-  log, and waits that start after the last match; `Uart::line` gives the default line. Python `uart.plug.open()`
-  answers a `Console` (`expect`, `send`, `sendline`, `log`; `ExpectFailed`), `portwright-py/src/console.rs`, tests
-  `portwright-py/tests/test_console.py` on the mock.
+- 🧪 **CORE-9 pytest plugin** (`pytest-portwright`, `portwright-py/pytest-portwright/`): a `dut` fixture (power off
+  and wait, meter totals reset, plug console opened, power on with the guard), the dongle locked for the session,
+  per-test energy and peak current as JUnit properties and on `-v` lines, a guard trip fails the test, console output
+  kept on failure; `--portwright`, `--portwright-uart`, `--portwright-mock SCENE`, ini options and a `portwright`
+  marker. Built on core `console::Console` (`portwright-core/src/console/session.rs`) and Python `uart.plug.open()`
+  (`portwright-py/src/console.rs`, `ExpectFailed`). Tests on the mock: `portwright-py/tests/test_console.py`,
+  `portwright-py/pytest-portwright/tests/`, the book's `examples/hil` run. Page `docs/advanced/pytest_fixture.md`.
+  Not run with a dongle. Lab `pytest-fixture`.
 - 💡 **CORE-10 Remote dongles**: `pw serve` shares a PC's dongles over the network (WireWeaver over UDP / WebSocket
   through the host), `pw --remote HOST` and `portwright.connect(HOST)` use them like local ones. Needs authentication and
   an allow-list before it listens beyond localhost: security-sensitive, plan on `top`. Lab `test-farm`.
@@ -1310,7 +1312,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **CLI-35 `pw uart expect PATTERN`** (`portwright-cli/src/commands/uart.rs`, `portwright-core/src/console/expect.rs`):
   waits for a received line that contains PATTERN (`--regex`: a regular expression), with `--timeout` (30 s),
   `--fail-on PATTERN` (repeatable), `--log FILE` and `--power-cycle [OFF]` (cuts VBUS once the UART listens, so the boot
-  log is not missed); exit 0 / 1 (`--fail-on`) / 5 (timeout). Core `console::expect::expect` is what CORE-9 will call.
+  log is not missed); exit 0 / 1 (`--fail-on`) / 5 (timeout). Core `console::Console` (CORE-9) shares its matching.
   Mock-tested (`expect::tests`, core `expect_waits_for_boot_log_lines`, bench `booting_board_expect`); transcripts on
   `docs/basic/serial_console.md`, a section each on `power_cut_tests.md` and `ci_runner.md`. Not run on a board. Python
   `console.expect()` of `uart.plug.open()` shares the matching (CORE-9). Labs `power-cut-test`, `ci-runner`.
