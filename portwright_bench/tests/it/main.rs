@@ -50,6 +50,20 @@ fn phone_off_then_status_shows_off() {
 }
 
 #[test]
+fn cycle_of_an_off_plug_says_what_to_do() {
+    let bench = Bench::new(Scene::Phone);
+    assert_eq!(bench.run("pw power off").code, ExitCode::Success);
+    let cycle = bench.run("pw power cycle");
+    assert_eq!(cycle.code, ExitCode::DeviceError, "{cycle:?}");
+    assert!(
+        cycle
+            .stderr
+            .contains("nothing to cycle: switch it on first with `pw power on`"),
+        "{cycle:?}"
+    );
+}
+
+#[test]
 fn booting_board_powers_up() {
     let transcript = stable_transcript(
         Scene::BootingBoard,

@@ -719,6 +719,11 @@ fn check_mode(mode: &VbusMode) -> core::result::Result<(), PowerError> {
         {
             Ok(())
         }
+        VbusMode::ForceOn { .. } | VbusMode::Auto { .. } if max_voltage(mode) > 21.0 => {
+            Err(PowerError::VoltageAbove {
+                max: portwright_board::power::volt(portwright_board::power::MAX_LIMIT_MV),
+            })
+        }
         _ => Err(PowerError::InvalidMode),
     }
 }

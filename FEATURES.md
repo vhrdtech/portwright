@@ -961,7 +961,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   should batch several (API-39, CLI-38).
 - 🚧 **API-73 typed-refusals**: refusals of the power, PD source and meter items are typed variants (`PowerError`,
   `PdSourceError`, `MeterError`, limits as numbers), the English text is `portwright-core`'s `texts`, so scripts keep
-  their `kind`. API 0.11.0, wire w4.0 (error types added to existing items). Done: `plug.vbus_mode`,
+  their `kind`. API 0.11.0, wire w4.0 (error types added to existing items). Firmware refuses `max_voltage` above 21 V (`VoltageAbove`), not yet tested on a board. Done: `plug.vbus_mode`,
   `header.vbus_sw_mode`, the cycles, `plug.pd.source`, `meter.window`, `meter.deadband` and their boot settings.
   Open: the pin claims (`Denied`, `refused`, `Violations`) and `Holder` names are text on the standard `gpio`,
   `uart`, `i2c` and `sbu` items, whose `CommonError` is `ww_stdlib`'s; they leave the image once those traits take an

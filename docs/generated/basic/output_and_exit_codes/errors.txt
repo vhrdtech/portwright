@@ -1,6 +1,6 @@
 $ pw header vbus on --allow-voltage 30V
-portwright: error: Header::vbus_sw_mode: Argument number 0 is invalid: limits must be positive mV / mA / mW, known mode
+portwright: error: Header::vbus_sw_mode: Argument number 0 is invalid: max_voltage 0..=21 V
 [exit 4]
 $ pw --format json header vbus on --allow-voltage 30V
-{"error":{"code":4,"exit":"device_error","kind":"invalid_argument","message":"Header::vbus_sw_mode: Argument number 0 is invalid: limits must be positive mV / mA / mW, known mode"}}
+{"error":{"code":4,"exit":"device_error","kind":"invalid_argument","message":"Header::vbus_sw_mode: Argument number 0 is invalid: max_voltage 0..=21 V"}}
 [exit 4]

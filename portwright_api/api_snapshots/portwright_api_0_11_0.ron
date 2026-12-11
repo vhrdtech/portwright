@@ -1,6 +1,6 @@
 // portwright_api 0.11.0 traits and types, saved by `ww api save`.
 // Do not edit, bump the crate version and save a new snapshot instead.
-// shrink_wrap sha256: 5452fc3172445c1e423ba70e5376af1a609f31d3d53e8e9f6406c47c03e3089f
+// shrink_wrap sha256: f0f003ae43214d25e45106a50f7de1eaf2ed572321a14537083860b69113ce49
 (magic: 2837124336, ww_self_version: (major: 0, minor: 9, patch: 0), root: (docs: [
     "WireWeaver API of the portwright firmware (`portwright_api/` in the repo root), served by `fw/portwright/src/ww/`.",
     "",
@@ -379,14 +379,22 @@
             "A limit that is not positive, or a mode this firmware doesn\'t know.",
         ], ident: "InvalidMode", fields: Unit, discriminant: 3, since: Some((line: 4, revision: 0))),
         (docs: [
+            "`max_voltage` is above `max`, the highest limit a USB source gives.",
+        ], ident: "VoltageAbove", fields: Named([
+            (ident: Some("max"), default: None, since: None, ty: Instance(type_idx: 26, args: [
+                Type(OutOfLine(type_idx: 46)),
+                Type(OutOfLine(type_idx: 9)),
+            ]), docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 4, since: Some((line: 4, revision: 0))),
+        (docs: [
             "`Auto` on a switch whose current isn\'t measured.",
-        ], ident: "CurrentNotMeasured", fields: Unit, discriminant: 4, since: Some((line: 4, revision: 0))),
+        ], ident: "CurrentNotMeasured", fields: Unit, discriminant: 5, since: Some((line: 4, revision: 0))),
         (docs: [
             "Another cycle is running.",
-        ], ident: "CycleRunning", fields: Unit, discriminant: 5, since: Some((line: 4, revision: 0))),
+        ], ident: "CycleRunning", fields: Unit, discriminant: 6, since: Some((line: 4, revision: 0))),
         (docs: [
             "`vbus_mode` is `ForceOff`.",
-        ], ident: "ForceOff", fields: Unit, discriminant: 6, since: Some((line: 4, revision: 0))),
+        ], ident: "ForceOff", fields: Unit, discriminant: 7, since: Some((line: 4, revision: 0))),
         (docs: [
             "The off time is outside `min..=max`.",
         ], ident: "OffRange", fields: Named([
@@ -402,7 +410,7 @@
                 Type(NumericAny(Base(U32))),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
-        ]), discriminant: 7, since: Some((line: 4, revision: 0))),
+        ]), discriminant: 8, since: Some((line: 4, revision: 0))),
         (docs: [
             "`after` is above `max`.",
         ], ident: "AfterRange", fields: Named([
@@ -412,7 +420,7 @@
                 Type(NumericAny(Base(U32))),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
-        ]), discriminant: 8, since: Some((line: 4, revision: 0))),
+        ]), discriminant: 9, since: Some((line: 4, revision: 0))),
     ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
     InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
         "Who owns the header\'s H1 / H2 pins.",
@@ -1488,6 +1496,7 @@
             (ident: "PdHoldsVbus", nested: None),
             (ident: "NoMeasurement", nested: None),
             (ident: "InvalidMode", nested: None),
+            (ident: "VoltageAbove", nested: None),
             (ident: "CurrentNotMeasured", nested: None),
         ]), batched: None), multiplicity: Flat, since: None, ident: "vbus_sw_mode", docs: [
             "How the firmware drives VBUS_SW, as [`Plug::vbus_mode`].",
@@ -1545,6 +1554,7 @@
             (ident: "PdHoldsVbus", nested: None),
             (ident: "NoMeasurement", nested: None),
             (ident: "InvalidMode", nested: None),
+            (ident: "VoltageAbove", nested: None),
             (ident: "CurrentNotMeasured", nested: None),
         ]), batched: None), multiplicity: Flat, since: None, ident: "vbus_mode", docs: [
             "How the firmware drives plug VBUS (U601). The limits are kept by the firmware: a software trip takes",
@@ -1565,6 +1575,7 @@
             (ident: "PdHoldsVbus", nested: None),
             (ident: "NoMeasurement", nested: None),
             (ident: "InvalidMode", nested: None),
+            (ident: "VoltageAbove", nested: None),
             (ident: "CurrentNotMeasured", nested: None),
             (ident: "CycleRunning", nested: None),
             (ident: "ForceOff", nested: None),
@@ -1606,6 +1617,7 @@
             (ident: "PdHoldsVbus", nested: None),
             (ident: "NoMeasurement", nested: None),
             (ident: "InvalidMode", nested: None),
+            (ident: "VoltageAbove", nested: None),
             (ident: "CurrentNotMeasured", nested: None),
             (ident: "CycleRunning", nested: None),
             (ident: "ForceOff", nested: None),
@@ -1631,6 +1643,7 @@
             (ident: "PdHoldsVbus", nested: None),
             (ident: "NoMeasurement", nested: None),
             (ident: "InvalidMode", nested: None),
+            (ident: "VoltageAbove", nested: None),
             (ident: "CurrentNotMeasured", nested: None),
             (ident: "CycleRunning", nested: None),
             (ident: "ForceOff", nested: None),
@@ -1814,6 +1827,7 @@
                 "Fault",
             ])),
             (ident: "InvalidMode", nested: None),
+            (ident: "VoltageAbove", nested: None),
         ]), batched: None), multiplicity: Flat, since: None, ident: "plug_vbus_at_boot", docs: [
             "`plug.vbus_mode` at boot, default `ForceOff`.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (4), track: None)), identity: None),

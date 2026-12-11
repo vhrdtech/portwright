@@ -52,6 +52,7 @@ fn power(item: &str, e: &PowerError) -> (DeviceErrorKind, String) {
         } else {
             "limits must be positive mV / mA / mW, known mode"
         }),
+        PowerError::VoltageAbove { max } => invalid(&format!("max_voltage 0..={} V", max.to_f64())),
         PowerError::CurrentNotMeasured => invalid("Auto: this switch's current isn't measured"),
         PowerError::CycleRunning => refused("a cycle is running"),
         PowerError::ForceOff => wrong_state("vbus_mode is ForceOff"),

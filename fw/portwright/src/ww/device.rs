@@ -185,8 +185,8 @@ impl ServerState {
         value: portwright_api::VbusMode,
     ) -> SetResult<wire_weaver::Error<'_, portwright_api::PowerError>> {
         // what plug.vbus_mode would refuse whatever VBUS is; the voltage is checked at boot
-        if Limits::from_mode(&value).is_err() {
-            return SetError(portwright_api::PowerError::InvalidMode.into());
+        if let Err(e) = Limits::from_mode(&value) {
+            return SetError(portwright_api::PowerError::from(e).into());
         }
         self.user.set(now_ms(), |s| s.plug_vbus_at_boot = value);
         match self.persist_settings().await {

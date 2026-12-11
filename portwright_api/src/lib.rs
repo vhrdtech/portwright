@@ -176,7 +176,7 @@ pub enum BoardVariant {
 #[effect(persist)]
 pub trait Settings {
     /// `plug.vbus_mode` at boot, default `ForceOff`.
-    #[errors(CommonError(Fault), InvalidMode)]
+    #[errors(CommonError(Fault), InvalidMode, VoltageAbove)]
     property!(rw plug_vbus_at_boot: VbusMode, PowerError);
     /// Boot value of `inputs.button_action`.
     #[errors(CommonError(InvalidArgument, Fault))]
@@ -285,6 +285,7 @@ pub trait Plug {
         PdHoldsVbus,
         NoMeasurement,
         InvalidMode,
+        VoltageAbove,
         CurrentNotMeasured
     )]
     #[effect(actuate)]
@@ -298,6 +299,7 @@ pub trait Plug {
         PdHoldsVbus,
         NoMeasurement,
         InvalidMode,
+        VoltageAbove,
         CurrentNotMeasured,
         CycleRunning,
         ForceOff,
@@ -333,6 +335,7 @@ pub trait Plug {
         PdHoldsVbus,
         NoMeasurement,
         InvalidMode,
+        VoltageAbove,
         CurrentNotMeasured,
         CycleRunning,
         ForceOff,
@@ -352,6 +355,7 @@ pub trait Plug {
         PdHoldsVbus,
         NoMeasurement,
         InvalidMode,
+        VoltageAbove,
         CurrentNotMeasured,
         CycleRunning,
         ForceOff,
@@ -528,6 +532,7 @@ pub trait Header {
         PdHoldsVbus,
         NoMeasurement,
         InvalidMode,
+        VoltageAbove,
         CurrentNotMeasured
     )]
     #[effect(actuate)]
@@ -615,6 +620,9 @@ pub enum PowerError {
     /// A limit that is not positive, or a mode this firmware doesn't know.
     #[since = "w4.0"]
     InvalidMode,
+    /// `max_voltage` is above `max`, the highest limit a USB source gives.
+    #[since = "w4.0"]
+    VoltageAbove { max: Volt },
     /// `Auto` on a switch whose current isn't measured.
     #[since = "w4.0"]
     CurrentNotMeasured,
