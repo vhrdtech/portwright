@@ -673,14 +673,14 @@ impl MockServer {
         Ready(Ok(()))
     }
 
-    // ---- ww_timebase::Clock at clock ---- not modelled: no test steers the mock, so every handler answers
-    // Unimplemented, as a firmware without this API item yet (API-57, FW-44)
+    // ---- ww_timebase::Clock at clock ---- only `now` is modelled (the mock's clock, as event times are): no test
+    // steers the mock, so every other handler answers Unimplemented (API-57, FW-44)
 
     async fn clock_now(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> RpcResult<ww_si::Second> {
-        Unimplemented.into()
+        RpcResult::Ready(Second::micro(self.clock_us))
     }
 
     async fn clock_info(

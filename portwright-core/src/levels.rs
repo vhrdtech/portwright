@@ -140,6 +140,12 @@ impl<'a> Device<'a> {
         read("BoardInfo::BOARD", self.c.device().board().read_BOARD()).await
     }
 
+    /// The device's clock now, full width (`clock.now`): the device time of every stream event and observe update
+    /// wraps around it.
+    pub async fn now(&self) -> Result<Second> {
+        call_plain("Clock::now", self.c.clock().now()).await
+    }
+
     /// The chip UID as hex, also the USB serial number.
     pub async fn uid(&self) -> Result<String> {
         let ids = read("Uid::IDS", self.c.device().uid().read_IDS()).await?;

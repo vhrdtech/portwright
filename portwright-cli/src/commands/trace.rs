@@ -124,6 +124,10 @@ fn record(ctx: &Context, args: &Record) -> anyhow::Result<ExitCode> {
             config.prevent_back_feed = false;
         }
         let (set, mut port) = dongle.uart(side).open(config).await?;
+        // the trace starts here on the dongle's clock, before any event it could take (CLI-74)
+        let start = dongle.device().now().await?;
+        // printed times count from it, as `pw trace view` counts them from the header's start
+        let t0 = Some(start.to_f64()).filter(|s| s.is_finite());
         // `--every`: one reading per interval, the mean of the samples in it (API-71); every one arrives
         let every = args.every.unwrap_or(Duration::ZERO);
         let (mut observer, meter) = match dongle
@@ -156,6 +160,7 @@ fn record(ctx: &Context, args: &Record) -> anyhow::Result<ExitCode> {
             )]
             baud: Some(set.baud_rate.to_f64().round() as u32),
             meter: meter.describe(),
+            start_s: t0,
         };
         let header = Event::Header(header);
         if let Some(f) = file.as_mut() {
@@ -171,19 +176,20 @@ fn record(ctx: &Context, args: &Record) -> anyhow::Result<ExitCode> {
                 .vbus_cycle(ww_si::Second::milli(off_ms), false, None)
                 .await?;
         }
-        let mut start_s = None;
-        let options = RecordOptions { span: args.for_ };
+        let options = RecordOptions {
+            start,
+            span: args.for_,
+        };
         let summary = record::record(
             &mut port,
             &mut observer,
             options,
             |event| {
-                let t0 = *start_s.get_or_insert(event_time(event));
                 if let Some(f) = file.as_mut() {
                     event.write_to(f).map_err(io_error)?;
                 }
                 if ctx.format == Format::Jsonl || matches!(event, Event::Line(_)) {
-                    out.record(&Recorded(event, Some(t0)))
+                    out.record(&Recorded(event, t0))
                         .map_err(|e| portwright_core::Error::Link(e.to_string()))?;
                 }
                 Ok(())
@@ -212,14 +218,6 @@ fn record(ctx: &Context, args: &Record) -> anyhow::Result<ExitCode> {
 
 fn io_error(e: io::Error) -> portwright_core::Error {
     portwright_core::Error::Link(format!("trace file: {e}"))
-}
-
-fn event_time(event: &Event) -> f64 {
-    match event {
-        Event::Meter(r) => r.t_s,
-        Event::Line(l) => l.t_s,
-        Event::Header(_) | Event::Unknown => 0.0,
-    }
 }
 
 /// What the recording took and what it missed, on stderr.

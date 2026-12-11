@@ -1565,6 +1565,7 @@ async fn trace_puts_console_and_meter_on_one_clock() {
     let mock = MockDevice::start_scene("core/trace", Scene::SensorNode);
     let dongle = mock.open().await.unwrap();
     let (_, mut port) = dongle.uart(Side::Plug).open(plug_line(true)).await.unwrap();
+    let start = dongle.device().now().await.unwrap();
     let mut meter = dongle
         .meter()
         .observe_samples(Duration::from_millis(50))
@@ -1577,8 +1578,12 @@ async fn trace_puts_console_and_meter_on_one_clock() {
         })
         .await
         .unwrap();
-    let mut t = Trace::new(Header::default());
+    let mut t = Trace::new(Header {
+        start_s: Some(start.to_f64()),
+        ..Header::default()
+    });
     let options = record::RecordOptions {
+        start,
         span: Some(Duration::from_millis(2_500)),
     };
     let summary = record::record(
@@ -1777,4 +1782,78 @@ async fn decimated_meter_samples_are_the_mean_of_their_interval() {
         }
     }
     assert!(bursts > 0, "no interval with a burst shorter than it");
+}
+
+/// A recording that follows an earlier observation of the meter on the same connection starts at its own start
+/// (CLI-74): the samples the earlier observer left unsent are older than the recording and stay out of it.
+#[tokio::test]
+async fn trace_after_an_earlier_observation_starts_at_its_own_start() {
+    use portwright_core::mock::scene::Scene;
+    use portwright_core::trace::{Event, record};
+    let mock = MockDevice::start_scene("core/trace_stale", Scene::SensorNode);
+    let dongle = mock.open().await.unwrap();
+    let (_, mut port) = dongle.uart(Side::Plug).open(plug_line(true)).await.unwrap();
+    dongle
+        .plug()
+        .set_vbus_mode(VbusMode::ForceOn {
+            max_voltage: mv(5_500),
+        })
+        .await
+        .unwrap();
+    // console lines until `until_s` of device time
+    async fn read_console_until(port: &mut portwright_core::levels::UartPort, until_s: f64) -> f64 {
+        loop {
+            if let wire_weaver_client::StreamEvent::Item { t: Some(t), .. } =
+                port.rx.recv_event().await.unwrap()
+                && t.to_f64() >= until_s
+            {
+                return t.to_f64();
+            }
+        }
+    }
+    // an earlier observer goes with its batch half full, as one on a dongle does: the ADC fills the batch all the
+    // time, and nothing sends it once the observer went
+    let earlier = dongle
+        .meter()
+        .observe_samples(Duration::from_millis(500))
+        .await
+        .unwrap();
+    let left_s = read_console_until(&mut port, 0.2).await;
+    drop(earlier);
+    read_console_until(&mut port, left_s + 1.0).await;
+    let start = dongle.device().now().await.unwrap();
+    let mut meter = dongle
+        .meter()
+        .observe_samples(Duration::from_millis(50))
+        .await
+        .unwrap();
+    let options = record::RecordOptions {
+        start,
+        span: Some(Duration::from_millis(1_000)),
+    };
+    let mut times = vec![];
+    let summary = record::record(
+        &mut port,
+        &mut meter,
+        options,
+        |e: &Event| {
+            match e {
+                Event::Line(l) => times.push(l.t_s),
+                Event::Meter(r) => times.push(r.t_s),
+                Event::Header(_) | Event::Unknown => {}
+            }
+            Ok(())
+        },
+        std::future::pending(),
+    )
+    .await
+    .unwrap();
+    let first = times.iter().copied().fold(f64::MAX, f64::min);
+    assert!(
+        first >= start.to_f64(),
+        "starts at {first} s, recording began at {} s",
+        start.to_f64()
+    );
+    assert!(summary.lines > 0, "{summary:?}");
+    assert!(summary.span_s > 0.9, "{summary:?}");
 }

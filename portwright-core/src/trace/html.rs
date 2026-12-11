@@ -270,6 +270,7 @@ mod tests {
             console: "plug".to_owned(),
             baud: Some(115_200),
             meter: "every 10ms".to_owned(),
+            start_s: None,
         });
         for i in 0..readings {
             let t_s = 100.0 + i as f64 * 0.001;

@@ -27,9 +27,9 @@ dongle's clock; without it, the recording runs until you press Ctrl-C.
 --8<-- "docs/generated/advanced/logs_and_current/record.txt"
 ```
 
-The first column is the time of each line in seconds, counted from the start of the trace. The trace starts with the
-meter's first reading, so the start-up current before the first console line is part of it. The last two lines on
-stderr say how much was recorded, and which command shows it.
+The first column is the time of each line in seconds, counted from the start of the trace. The trace starts when the
+recording begins on the dongle's clock, before the power cycle, so the start-up current before the first console line
+is part of it. The last two lines on stderr say how much was recorded, and which command shows it.
 
 The console settings are those of `pw uart open`: `--port`, `--baud`, and `--framing`, with the saved settings of the
 plug UART when you give none. Like `pw uart open`, the command does not drive the sideband pins while the device has
@@ -82,12 +82,12 @@ table.
 
 A trace file has one JSON object per line (JSON Lines), so a script can read it line by line, and `--format jsonl`
 prints the same records on stdout while the recording runs. The first record is a header with the dongle's serial
-number, the console port and its baud rate, and how the meter was read. The other records follow in the order they
-arrived:
+number, the console port and its baud rate, how the meter was read, and the dongle time the recording began. The
+other records follow in the order they arrived:
 
 | Record | Fields |
 |---|---|
-| `{"kind":"header", ...}` | `format`, `serial`, `console`, `baud`, `meter` |
+| `{"kind":"header", ...}` | `format`, `serial`, `console`, `baud`, `meter`, `start_s` |
 | `{"kind":"meter", ...}` | `t_s` (dongle time in seconds), `vbus_v`, `current_a` |
 | `{"kind":"line", ...}` | `t_s`, `text` |
 

@@ -13,11 +13,13 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Fixed
 
 - `pw trace record --every` keeps every reading, each the mean of its interval; `portwright_api` 0.12.0, old CLIs still work (API-71).
+- `pw trace record` starts at the dongle's clock when it begins, never at stale meter samples (CLI-74).
 - Book: the switch limits current toward the computer only; SWD, UART and I2C run at 3.3 V for now (PKG-1).
 - The book's glossary and chapter links work on every page; a term gets one card per section (PKG-1).
 
 ### Changed
 
+- Trace headers gain `start_s`; `pw trace view` counts from it, as `record` prints (CLI-74).
 - `just build-docs` checks every internal link, image and anchor of the built book (PKG-1).
 
 ## [0.35.1] - 2026-12-11
