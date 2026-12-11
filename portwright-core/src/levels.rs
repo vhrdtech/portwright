@@ -423,9 +423,11 @@ impl Meter<'_> {
         read("PowerMeter::totals", self.c.meter().read_totals()).await
     }
 
+    // --8<-- [start:reset_totals]
     pub async fn reset_totals(&self) -> Result<()> {
         call_plain("PowerMeter::reset_totals", self.c.meter().reset_totals()).await
     }
+    // --8<-- [end:reset_totals]
 
     /// Starts a measurement (CLI-34): zeroes the totals and observes the meter. A mock's clock moves only as the
     /// observer's readings are taken ([Measuring::wait_device_time]). [Measuring::finish] reads what the span cost.

@@ -5,4 +5,157 @@ icon: lucide/route
 
 # The power path
 
-This page will explain the power switch, the overvoltage protection, the current limit, the soft start, and the meter calibration.
+The power path is the copper and the parts between the computer's VBUS and the [[device under test]]'s VBUS. It
+switches the device's power, limits it, and measures it. This page follows the path through the board and explains
+each part: what it does by itself, what the firmware adds, and where the numbers on the earlier pages come from.
+The facts come from the rev B schematic and the firmware; where rev A differs, the page says so.
+
+## The parts on the path
+
+VBUS enters at the [[receptacle]], passes a load switch and a shunt resistor, and leaves at the [[plug]]. A load
+switch is a chip with power transistors inside that connects or disconnects a supply line on command. A shunt is a
+resistor with a small, exact value: the voltage across it tells the current through it. The figure shows the path
+and the parts that set its behaviour:
+
+<figure class="vz-figure" markdown="0">
+--8<-- "docs/figures/power_switch.svg"
+<figcaption>The load switch U601 switches VBUS, and the resistors and capacitors on its pins set its limits. The
+shunt R606 and the amplifier U602 measure the current for the microcontroller.</figcaption>
+</figure>
+
+| Part | Value | What it does |
+|---|---|---|
+| D401, D501 | SMF20A | Suppressor diodes: absorb the voltage spikes of plugging in a cable. |
+| U601 | AOZ1375DI-02 | Load switch: switches VBUS and opens on overvoltage, a short circuit, or overheating. |
+| R606 | 5 mΩ, 1 W | Shunt: carries the full VBUS current. |
+| U602 | INA181, gain 50 | Amplifies the voltage across the shunt for the microcontroller. |
+| R801, R802 | 10 kΩ, 1.62 kΩ | Divider: brings the receptacle VBUS into the microcontroller's input range. |
+
+The load switch has a pin named VBUS on the computer's side and a pin named VINT on the device's side. The shunt
+sits between VINT and the plug, so the meter sees every current that reaches the device or comes back from it.
+
+## Turning the switch on and off
+
+The switch conducts while its enable pin EN is high. The microcontroller drives EN through the signal PWR_EN, and a
+10 kΩ pull-down, R601, holds EN low whenever nothing drives it. So the device's VBUS stays off at power-up, during a
+reset, and while a debugger halts the microcontroller, as [the page on limits](../intro/limits.md) promises. Rev B
+adds a transistor, Q601, that pulls EN low from the expansion header, so an add-on board can force VBUS off.
+
+The switch turns on slowly on purpose. A device's input capacitors draw a large current when VBUS appears at once,
+and that surge can reset the computer's port. The capacitors on U601's soft-start pin set how fast VBUS rises:
+C604 (1 nF) and, on rev B, C606 (330 pF) beside it. The datasheet gives the rise time for a supply of V volts
+and a capacitance C as t = (V / 24 V) × (C / 2.3 pF) µs. With 1.33 nF, VBUS rises in about 0.12 ms at 5 V and
+about 0.5 ms at 20 V.
+
+Before the rise, the switch waits. The datasheet measures about 1.6 ms from EN to the start of the rise, at 20 V
+with 1 nF and a 68 µF load. You see both times in `pw power pulse`: the dropout lasts longer than the time VBUS is
+off, because VBUS has to rise again.
+
+## What the switch does by itself
+
+U601 protects the device without any help from the firmware. It watches for four faults:
+
+- **Overvoltage.** R602 (10 kΩ) on the POVP pin sets the overvoltage limit to 24 V. If either side of the switch
+  rises above it, the switch opens within about 1 µs. This is the switch's own overvoltage protection (OVP).
+- **Short circuit.** When the voltage across the switch reaches about 75 % of the supply, the switch opens. This
+  works in both directions, but only once the soft start has ended.
+- **Overheating.** At 140 °C inside the chip, the switch opens.
+- **Current limit, toward the computer only.** U601 limits the current only when power flows from its VINT pin to
+  its VBUS pin, which on Portwright means from the device back to the computer. R605 (47 kΩ) and R608 (4.7 kΩ) on
+  the ILIM pin set this limit on rev B. The datasheet's formula, 160 / R in kΩ, holds for a 10 mΩ shunt, and the
+  5 mΩ shunt doubles it to about 6.2 A. Rev A boards have 14.5 kΩ there, which sets no usable limit.
+
+So in the usual direction, from the computer to the device, the switch has no current limit of its own. A device
+that draws too much meets the short-circuit protection and the [[power guard]] in the firmware. The datasheet rates the switch for 5 A.
+
+After a fault, U601 latches off. The suffix -02 of the part number selects this behaviour; the -01 version would
+turn on again by itself after 64 ms. The switch then pulls its fault output FLT low. The firmware reads FLT at each
+measurement, and two low readings in a row count as a fault, so the short dip during the soft start does not. The
+status of `pw power status` then shows the plug's VBUS as `fault`. Setting a mode again re-arms the switch.
+
+The 24 V limit sits above what the switch can stand for long: U601 runs from 3.4 V to 23 V and survives 28 V at
+most. The suppressor diodes cover the gap for short spikes. They start to conduct at 22.2 V at the least and hold a
+spike of 6.2 A at 32.4 V. This is why the [limits page](../intro/limits.md) asks you not to apply more than 22 V.
+
+## Three layers of protection
+
+The parts above and the firmware protect the device in layers, from slow to fast:
+
+| Layer | Reacts in | Protects against |
+|---|---|---|
+| [[power guard]] in the firmware | About 15 ms | The limits you set: voltage, current in either direction, and power. |
+| U601 | Microseconds to 1 ms | Overvoltage above 24 V, a short circuit, and overheating. |
+| D401, D501 | Nanoseconds | Spikes from plugging in a cable. |
+
+The power guard is the only layer that knows your limits, and the only current limit toward the device. It runs on each new measurement, about every 15 ms, and it checks the highest voltage and
+the largest current of all samples since the last measurement. So a short rise between two measurements is not
+missed. It still cannot stop a short circuit: by the time it acts, U601 has already opened.
+
+Rev B adds a fourth layer between the two. A comparator in the microcontroller watches the amplifier's output and
+opens the switch through a timer's break input, with no software in the path. The firmware does not set it up yet;
+until then, the guard and U601 are the layers that cut.
+
+## How the meter measures current
+
+The current through the 5 mΩ shunt makes a small voltage across it: 5 mV per ampere. U602 amplifies this voltage 50
+times, to 250 mV per ampere, and adds it to a reference of 1.65 V, half the 3.3 V supply. Current toward the device
+pulls the output below the reference, and current back from the device pushes it above. The microcontroller's
+analog-to-digital converter (ADC) reads the output on pin PB0.
+
+For example, a phone that charges at 1.4 A makes 7 mV across the shunt. U602 turns this into 350 mV, so PB0 sits at
+1.30 V. The firmware works backward: 1 mV at PB0 is 4 mA. The output can swing 1.65 V each way, which gives the
+meter's range of −6.6 A to +6.6 A.
+
+The firmware measures the reference as the ADC's own supply divided by two, not as a fixed 1.65 V. U602's reference
+comes from the same 3.3 V supply through two equal resistors, R603 and R604. When the supply drifts, the reference
+and the ADC's scale drift together, and the reading stays right. Such a measurement is called ratiometric.
+
+## How the meter measures voltage
+
+The voltage comes from the divider R801 and R802, which divides the receptacle VBUS by 7.17. At 5 V, pin PA3 sees
+0.70 V; at 20 V, it sees 2.79 V. The ADC's full scale of 3.3 V corresponds to about 23.7 V on VBUS. The firmware
+corrects the ADC's scale with the microcontroller's internal reference voltage, which the chip maker measures in the
+factory.
+
+So the meter's voltage is the computer's VBUS, before the switch. Rev B adds the same divider on the plug side, so a
+voltage drop over the switch or a device that feeds VBUS becomes visible. The firmware does not read it yet.
+
+## From samples to readings
+
+The ADC measures its inputs in a fixed sequence: voltage, current, a button input, the chip's temperature, and its
+internal reference. Each input is converted 32 times in hardware and averaged, and one full sequence takes about
+622 µs. That makes about 1,600 samples per second for each input. The `--samples` option of `pw power watch` shows
+each sample with its time on the dongle:
+
+```console
+--8<-- "docs/generated/nomicon/power_path/samples.txt"
+```
+
+The simulated dongle of this transcript sends one sample per millisecond. A real dongle sends them about every
+622 µs.
+
+A reading is the average of the samples over a window, 10 ms by default. The window smooths out the noise of single
+samples, as the readings of `pw power watch` without `--samples` show:
+
+```console
+--8<-- "docs/generated/nomicon/power_path/readings.txt"
+```
+
+The guard does not wait for a reading. It runs once per batch of 24 sequences, about every 15 ms, and looks at the
+peak values of that batch.
+
+## Meter calibration
+
+Every board has small errors in its meter. The shunt and the divider resistors have a tolerance, U602 has an offset
+of its own, and the two resistors of the reference divider have a tolerance too. Without correction, a meter reads
+a few milliamperes with no current flowing: one rev A board read 6 mA with nothing drawing current.
+
+A calibration corrects two numbers per input. The offset is the reading at zero, and the gain is the factor between
+the true value and the reading. For the current, the plan is to measure the offset at 0 A with VBUS at 5 V and at
+20 V, and to interpolate between them by the measured VBUS. One gain point at 2 A to 3 A then sets the gain. That
+should leave an error of about ±20 mA.
+
+Calibration is planned, not built. The firmware uses the nominal values from the schematic, and it says so: the
+property `calibration` of the meter reports `calibrated` as false. In the Rust library, `meter().calibration()`
+returns it with the offsets and gains in use. Once calibration exists, a board stores its values in its own flash,
+and a reset of the settings keeps them.

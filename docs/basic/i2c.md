@@ -33,8 +33,9 @@ Portwright has two I2C buses:
 | Plug | SBU1, or SBU2 when the cable is flipped | SBU2, or SBU1 when the cable is flipped | `plug`, the default |
 | Header | H1 of the header J701 | H2 of the header J701 | `header` |
 
-Both work at the [[VIO]] level, from 1.2 V to 3.3 V. They run at 100 kHz by default; `--speed` takes 10 kHz to
-400 kHz, given in hertz, for example `--speed 400000`.
+Both work at 3.3 V for now, so a device with 1.8 V I/O needs a level adapter. A [[VIO]] level that you set from 1.2 V to
+3.3 V is planned. They run at 100 kHz by default; `--speed` takes 10 kHz to 400 kHz, given in hertz, for example
+`--speed 400000`.
 
 ## Finding the devices on a bus
 

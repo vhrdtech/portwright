@@ -1,0 +1,4 @@
+$ pw power totals
+12.75 mAh   63.23 mWh   peak 1449.5 mA   since 34s
+$ pw power totals --reset
+0.00 mAh   0.00 mWh   peak 0.0 mA   since 0s

@@ -1,0 +1,52 @@
+<svg class="vz-svg" viewBox="0 0 760 350" width="760" height="350" role="img" aria-label="Portwright's plug meets a device board's USB-C receptacle. Both CC lines go to comparators and an AND gate that turns an analog switch on. The switch connects SBU1 and SBU2 to the board's SWCLK and SWDIO, or its UART." xmlns="http://www.w3.org/2000/svg">
+  <title>SBU wiring of a device board</title>
+  <desc>On the left, Portwright drives both CC lines of its plug high while an SWD session runs, and carries SWD or a UART on SBU1 and SBU2. On the right, the device board has a 5.1 kilohm pull-down on each CC line, as every USB-C device has. Comparators on both CC lines feed an AND gate, whose output turns on a two-channel analog switch. The switch is off by default, so the SBU pins of the receptacle are not connected. When it is on, SBU1 reaches the MCU's SWCLK and SBU2 its SWDIO, or the UART's TX and RX. SWCLK has a 10 kilohm pull-down, and SWDIO the MCU's own pull-up, so Portwright can find the plug orientation. ESD protection sits on the CC and SBU pins.</desc>
+  <!-- Portwright -->
+  <rect x="20.5" y="40.5" width="170" height="250" rx="4" class="tint-accent"/>
+  <text x="35.5" y="62" class="strong">Portwright</text>
+  <text x="35.5" y="80" class="soft small">plug</text>
+  <text x="35.5" y="114" class="small mono">CC1</text>
+  <text x="35.5" y="154" class="small mono">CC2</text>
+  <text x="35.5" y="232" class="small mono">SBU1</text>
+  <text x="35.5" y="272" class="small mono">SBU2</text>
+  <text x="35.5" y="184" class="soft small">high during an SWD</text>
+  <text x="35.5" y="198" class="soft small">session</text>
+  <!-- receptacle boundary -->
+  <path d="M270.5 30.5 V320.5" class="thin dash"/>
+  <text x="270.5" y="22" text-anchor="middle" class="soft small">USB-C receptacle</text>
+  <text x="270.5" y="338" text-anchor="middle" class="soft small">ESD protection on CC and SBU</text>
+  <!-- device board -->
+  <rect x="290.5" y="40.5" width="455" height="280" rx="4" class="tint-green"/>
+  <text x="305.5" y="62" class="strong">device board</text>
+  <!-- CC lines -->
+  <path d="M80.5 110.5 H370.5" class="line"/>
+  <path d="M80.5 150.5 H370.5" class="line"/>
+  <path d="M320.5 110.5 V122.5" class="thin"/>
+  <path d="M310.5 122.5 H330.5" class="thin"/>
+  <path d="M320.5 150.5 V162.5" class="thin"/>
+  <path d="M310.5 162.5 H330.5" class="thin"/>
+  <text x="305.5" y="180" class="soft small">5.1 kΩ Rd each</text>
+  <rect x="370.5" y="90.5" width="140" height="80" rx="4" class="hollow"/>
+  <text x="440.5" y="114" text-anchor="middle" class="small">comparators</text>
+  <text x="440.5" y="132" text-anchor="middle" class="small">and AND gate</text>
+  <text x="440.5" y="156" text-anchor="middle" class="soft small">both CC lines high</text>
+  <path d="M510.5 130.5 H560.5 V220.5" class="accent-line"/>
+  <text x="566.5" y="190" class="small mono">SEL</text>
+  <!-- SBU lines -->
+  <path d="M80.5 228.5 H510.5" class="line"/>
+  <path d="M80.5 268.5 H510.5" class="line"/>
+  <rect x="510.5" y="220.5" width="100" height="70" rx="4" class="tint-amber"/>
+  <text x="560.5" y="245" text-anchor="middle" class="small">analog switch</text>
+  <text x="560.5" y="263" text-anchor="middle" class="soft small">off by default</text>
+  <path d="M610.5 228.5 H640.5" class="line"/>
+  <path d="M610.5 268.5 H640.5" class="line"/>
+  <rect x="640.5" y="200.5" width="95" height="100" rx="4" class="hollow"/>
+  <text x="687.5" y="220" text-anchor="middle" class="strong">MCU</text>
+  <text x="650.5" y="240" class="small mono">SWCLK</text>
+  <text x="650.5" y="272" class="small mono">SWDIO</text>
+  <text x="687.5" y="292" text-anchor="middle" class="soft small">or UART TX, RX</text>
+  <text x="640.5" y="90" class="soft small">SWCLK: 10 kΩ</text>
+  <text x="640.5" y="106" class="soft small">pull-down</text>
+  <text x="640.5" y="130" class="soft small">SWDIO: the MCU's</text>
+  <text x="640.5" y="146" class="soft small">pull-up</text>
+</svg>

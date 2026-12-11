@@ -6,8 +6,13 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Added
+
+- The book's Nomicon: power path, firmware inside, your own API method, SBU convention, building from source (PKG-1).
+
 ### Fixed
 
+- Book: the switch limits current toward the computer only; SWD, UART and I2C run at 3.3 V for now (PKG-1).
 - The book's glossary and chapter links work on every page; a term gets one card per section (PKG-1).
 
 ### Changed

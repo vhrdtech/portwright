@@ -1,0 +1,69 @@
+<svg class="vz-svg" viewBox="0 0 720 420" width="720" height="420" role="img" aria-label="The firmware's tasks on their executors, by priority, and the levels of the API that the server task serves over USB." xmlns="http://www.w3.org/2000/svg">
+  <title>Firmware tasks and API levels</title>
+  <desc>Interrupt handlers at the highest priority serve USB, the PD hardware, DMA, the time driver, and the timer that times VBUS edges. The PD task runs on an interrupt executor at the next priority. All other tasks run on the thread-mode executor: the ADC task feeds the power guard, the server task answers the host, and further tasks run the LEDs, the button, the hub, the UARTs, I2C, and the CMSIS-DAP interface. The server task serves the PortwrightApi tree, whose levels are device, clock, leds, meter, plug, header, sbu, inputs, hub, swd, uart, i2c, gpio, adc, debug, and the stream pd_log.</desc>
+  <text x="20" y="24" class="strong">Tasks, by priority</text>
+  <!-- priority 0 -->
+  <rect x="20.5" y="40" width="380" height="60" rx="4" class="tint-amber"/>
+  <text x="34" y="60" class="small strong">Interrupt handlers, priority 0 (highest)</text>
+  <text x="34" y="78" class="small">USB, UCPD (PD hardware), DMA, time driver</text>
+  <text x="34" y="93" class="small">TIM2: the edges of timed VBUS cycles and pulses</text>
+  <!-- priority 1 -->
+  <rect x="20.5" y="112" width="380" height="44" rx="4" class="tint-purple"/>
+  <text x="34" y="132" class="small strong">Interrupt executor, priority 1</text>
+  <text x="34" y="148" class="mono small">pd_task</text>
+  <text x="96" y="148" class="soft small">the PD source on the plug</text>
+  <!-- thread mode -->
+  <rect x="20.5" y="168" width="380" height="236" rx="4" class="tint-blue"/>
+  <text x="34" y="188" class="small strong">Thread-mode executor, lowest</text>
+  <text x="34" y="210" class="mono small">boot</text>
+  <text x="150" y="210" class="soft small">sets up clocks, starts the others</text>
+  <text x="34" y="230" class="mono small">adc_task</text>
+  <text x="150" y="230" class="soft small">meter, feeds the power guard</text>
+  <text x="34" y="250" class="mono small">power_task</text>
+  <text x="150" y="250" class="soft small">timed cycles, their answers</text>
+  <text x="34" y="270" class="mono small strong">server_task</text>
+  <text x="150" y="270" class="soft small">answers the host over USB</text>
+  <text x="34" y="290" class="mono small">usb_task</text>
+  <text x="150" y="290" class="soft small">the USB bus and endpoint 0</text>
+  <text x="34" y="310" class="mono small">dap_task</text>
+  <text x="150" y="310" class="soft small">CMSIS-DAP for a debugger</text>
+  <text x="34" y="330" class="mono small">*_uart_task, i2c_task</text>
+  <text x="232" y="330" class="soft small">plug and header buses</text>
+  <text x="34" y="350" class="mono small">watchdog_task</text>
+  <text x="150" y="350" class="soft small">reconfigures the hub</text>
+  <text x="34" y="370" class="mono small">led_task, button_task</text>
+  <text x="232" y="370" class="soft small">LEDs and inputs</text>
+  <text x="34" y="390" class="mono small">healthy_task, reboot_task</text>
+  <text x="232" y="390" class="soft small">boot bookkeeping</text>
+  <!-- serves -->
+  <path d="M400 266 H448" class="accent-line"/>
+  <path d="M456 266 l-8 -4 v8 Z" class="accent-line head"/>
+  <text x="428" y="258" text-anchor="middle" class="soft small">serves</text>
+  <!-- the API tree -->
+  <text x="460" y="24" class="strong">API levels</text>
+  <rect x="460.5" y="40" width="240" height="364" rx="4" class="hollow"/>
+  <text x="474" y="62" class="mono small strong">PortwrightApi</text>
+  <path d="M480 70 V388" class="thin"/>
+  <text x="494" y="88" class="mono small">device</text>
+  <text x="570" y="88" class="soft small">firmware, settings</text>
+  <text x="494" y="108" class="mono small">clock</text>
+  <text x="494" y="128" class="mono small">leds</text>
+  <text x="494" y="148" class="mono small strong">meter</text>
+  <text x="570" y="148" class="soft small">readings, totals</text>
+  <text x="494" y="168" class="mono small">plug</text>
+  <text x="570" y="168" class="soft small">VBUS, data, PD</text>
+  <text x="494" y="188" class="mono small">header</text>
+  <text x="494" y="208" class="mono small">sbu</text>
+  <text x="494" y="228" class="mono small">inputs</text>
+  <text x="494" y="248" class="mono small">hub</text>
+  <text x="494" y="268" class="mono small">swd</text>
+  <text x="494" y="288" class="mono small">uart[0], uart[1]</text>
+  <text x="494" y="308" class="mono small">i2c[0], i2c[1]</text>
+  <text x="494" y="328" class="mono small">gpio[0], gpio[1]</text>
+  <text x="494" y="348" class="mono small">adc</text>
+  <text x="570" y="348" class="soft small">optional</text>
+  <text x="494" y="368" class="mono small">debug</text>
+  <text x="570" y="368" class="soft small">bring-up builds</text>
+  <text x="494" y="388" class="mono small">pd_log</text>
+  <text x="570" y="388" class="soft small">a stream</text>
+</svg>

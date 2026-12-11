@@ -30,8 +30,9 @@ Portwright has two UARTs:
 | Plug UART | SBU1 and SBU2 of the plug, TX and RX set by the cable orientation | `plug`, the default of most commands |
 | Header UART | H1 (TX) and H2 (RX) of the header J701 | `header` |
 
-Both work at the [[VIO]] level, from 1.2 V to 3.3 V. The commands are the same for both ports. This page uses the UART
-on the [[plug]], and the [last section](#the-header-uart) shows the header UART.
+Both work at 3.3 V for now, so a device with 1.8 V I/O needs a level adapter. A [[VIO]] level that you set from 1.2 V to
+3.3 V is planned. The commands are the same for both ports. This page uses the UART on the [[plug]], and the [last
+section](#the-header-uart) shows the header UART.
 
 ## How the transmit and receive lines flip
 
