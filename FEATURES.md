@@ -203,10 +203,14 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   panic; firmware builds, not run on a board. The mock (CORE-3) models rev B: 1.2 to 3.3 V, out of range
   `VioError::Range`. Open: the DAC drive and `VIO_DISCH` on rev B (`TODO(FW-81)`), a check against the switchable
   1.8 kΩ pull-ups.
-- 📋 **FW-90 Guard limit of 3.3 A in the firmware**: Portwright is a 3 A device; the mock refuses an `Auto` mode whose
-  `max_current` is above 3.3 A (3 A with a margin) with `PowerError::CurrentAbove` (API-74), the firmware takes any
-  positive `max_current` (`portwright_board::power::Limits::from_mode` has no maximum). U601's ~6.2 A (R605, R608)
-  limits only device-to-computer current, in hardware, and is not the device's rating.
+- 🧪 **FW-90 Guard limit of 3.3 A in the firmware**: Portwright is a 3 A device. `portwright_board::power::Limits::from_mode`
+  refuses an `Auto` mode whose `max_current` is above `MAX_CURRENT_MA` (3.3 A, 3 A with a margin) with
+  `ModeError::CurrentAbove`, answered as `PowerError::CurrentAbove` (API-74), for `plug.vbus_mode`, `header.vbus_mode`
+  and `settings.plug_vbus_at_boot`; the mock uses the same constant. A stored boot mode above the limit (set by an older
+  firmware) is refused at boot like any refused mode: VBUS stays off, `plug_vbus_at_boot_refused` counts it
+  (`fw/portwright/src/ww/device.rs`, `apply_boot_settings`); it is not rewritten, so the setting can be read and
+  replaced. Unit tests in `portwright_board` (`current_above_the_rating`); firmware builds, not run on a board.
+  U601's ~6.2 A (R605, R608) limits only device-to-computer current, in hardware, and is not the device's rating.
 - ✅ **FW-78 lean-default**: `api-docs`, `debug-api` and the generic ADC API (new feature `adc-api`, `adc` is
   `#[optional]` and left out with `omit = ["adc"]` in `fw/portwright/src/ww/mod.rs`) are off in the default build. The
   meter's sampling and its fixed units are untouched. Measured 9 Dec 2026, release (`just fw-size`): FLASH 379.6 to

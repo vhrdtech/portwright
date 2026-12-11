@@ -15,6 +15,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Fixed
 
+- Firmware: the power guard refuses an `Auto` mode above 3.3 A with `CurrentAbove`, also as boot setting; no API change (FW-90).
 - Book: the switch limits current toward the computer only; SWD, UART and I2C run at 3.3 V for now (PKG-1).
 - The book's glossary and chapter links work on every page; a term gets one card per section (PKG-1).
 - Book read-through: rev B facts, one name per concept, lab links, new figures, rev B gaps marked (PKG-1).
@@ -24,7 +25,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Firmware: usbpd's message names and the VBUS log names leave the image; release flash 331.36 to 329.46 KiB, no API change (API-73).
 - `just build-docs` checks every internal link, image and anchor of the built book (PKG-1).
 - The mock dongle is a rev B board by default; `MockState::at(Revision::A)` keeps rev A (CORE-3).
-- The mock refuses an `Auto` mode above 3.3 A with `CurrentAbove`; the firmware does not check yet (FW-90).
+- The mock refuses an `Auto` mode above 3.3 A with `CurrentAbove` (FW-90).
 - Mock, rev B: the comparators cut VBUS within a scene step; U601 latches off above 6.2 A toward the computer (FW-76).
 - Mock, rev B: the hub runs in its default mode; `debug.hub_read` and `hub_write` answer `Nack` (FW-52).
 - Mock: plug I2C lines idle high only with `sbu.pullups` or the target's own pull-ups (CLI-72).
