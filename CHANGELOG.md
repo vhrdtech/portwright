@@ -6,6 +6,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-11
+
 ### Added
 
 - Python: `uart.plug.open()` opens a console; `console.expect()` waits for a line, `ExpectFailed` on `fail_on` (CORE-9).
