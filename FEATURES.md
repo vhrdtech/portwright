@@ -1384,6 +1384,13 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   device time with no lines, and a 10 s one recorded 0 lines and 11878 readings. A recording that follows another
   one within seconds starts right. A fix needs a start time from the device's clock when `record` begins, or a
   firmware that drops old samples for a new observer.
+- ✅ **CLI-76 `pw trace record --for` ends on both streams**: the recording ended at the first event past the span
+  on either stream. A line past the end cut the readings still in a later meter batch; a reading past the end cut a
+  line taken first. Which stream the host took first depended on scheduling, so on a loaded machine the book's
+  sensor-node trace had 15 readings or the last line fewer. Now a line past the end closes the console and the meter
+  is read on until it passes the end too; a reading past the end takes the lines already queued, then ends
+  (`portwright-core/src/trace/record.rs`). Unit test `either_stream_first_gives_the_same_trace`; 60 of 60 book
+  runs pass under load, where 10 of 48 failed before. Mock only, not tested on a board.
 - 💡 **CLI-39 `pw call PATH ARGS`**: dynamic call of any firmware item (CORE-11), json in and out. Lab
   `own-api-method`.
 - 💡 **CLI-40 `pw probe pins` and `pw uart detect`**: measure each plug pin floating / with a weak pull-up / with a
