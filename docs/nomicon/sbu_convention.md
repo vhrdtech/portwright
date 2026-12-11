@@ -59,7 +59,7 @@ Two limits apply to the current firmware:
 - Only an SWD session drives the CC lines. The plug UART does not, so a board that opens its UART over CC gets no
   console yet.
 - Both CC lines high is the only way to ask. The USB-C debug accessory modes, and a choice per board, are planned
-  as feature FW-73.
+  but not built.
 
 ## Letting Portwright find the orientation
 
@@ -76,9 +76,9 @@ hand, as [SWD over USB-C](../advanced/swd.md#the-plug-orientation) shows.
 
 ## Choosing signal levels
 
-Portwright's SBU lines work at a level called [[VIO]], from 1.2 V to 3.3 V, so the UART fits a board with 1.8 V
-I/O. The firmware drives SWD at 3.3 V for now, so design the SWD path of a new board for 3.3 V. The limits of every
-SBU pin are in [Limits and ratings](../intro/limits.md).
+The firmware runs the SBU lines at 3.3 V, for the UART and for SWD alike. Design the SBU path of a new board for
+3.3 V, or put a level shifter between the analog switch and an MCU with 1.8 V I/O. The limits of every SBU pin are
+in [Limits and safety](../intro/limits.md).
 
 ## Checking a new board
 

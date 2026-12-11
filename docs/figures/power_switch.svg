@@ -1,6 +1,6 @@
 <svg class="vz-svg" viewBox="0 0 720 330" width="720" height="330" role="img" aria-label="The plug's VBUS path on the board: a suppressor diode at each connector, the load switch U601 with the parts on its pins that set its enable, overvoltage limit, current limit and soft start, the shunt resistor R606, and the current amplifier U602 that feeds the microcontroller's analog-to-digital converter." xmlns="http://www.w3.org/2000/svg">
   <title>The power switch and the meter</title>
-  <desc>VBUS runs from the receptacle through the load switch U601 and the 5 milliohm shunt R606 to the plug. A suppressor diode sits at each connector. Resistors and capacitors on U601's pins set its behaviour: R601 holds the enable low until the firmware drives PWR_EN, R602 sets the overvoltage limit to 24 V, R605 and R608 set the current limit to about 6.2 A, and C604 and C606 set the soft start. U602 amplifies the voltage across the shunt 50 times for the analog-to-digital converter on PB0. A divider on the receptacle VBUS feeds PA3.</desc>
+  <desc>VBUS runs from the receptacle through the load switch U601 and the 5 milliohm shunt R606 to the plug. A suppressor diode sits at each connector. Resistors and capacitors on U601's pins set its behaviour: R601 holds the enable low until the firmware drives PWR_EN, R602 sets the overvoltage limit to 24 V, R605 and R608 set the current limit to about 6.2 A, for current from the plug back to the receptacle only, and C604 and C606 set the soft start. U602 amplifies the voltage across the shunt 50 times for the analog-to-digital converter on PB0. A divider on the receptacle VBUS feeds PA3.</desc>
   <!-- the VBUS line -->
   <path d="M30 80 H200" class="line"/>
   <path d="M330 80 H420" class="line"/>
@@ -37,7 +37,7 @@
   <text x="214" y="252" class="mono small strong">OVP</text>
   <text x="262" y="252" class="small">R602 10 kΩ: opens above 24 V</text>
   <text x="214" y="272" class="mono small strong">ILIM</text>
-  <text x="262" y="272" class="small">R605 + R608 = 51.7 kΩ: about 6.2 A</text>
+  <text x="262" y="272" class="small">R605 + R608 = 51.7 kΩ: 6.2 A toward the computer</text>
   <text x="214" y="292" class="mono small strong">SS</text>
   <text x="262" y="292" class="small">C604 + C606: the soft start</text>
   <text x="214" y="309" class="mono small strong">FLT</text>

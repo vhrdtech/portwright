@@ -26,7 +26,7 @@ shunt R606 and the amplifier U602 measure the current for the microcontroller.</
 | Part | Value | What it does |
 |---|---|---|
 | D401, D501 | SMF20A | Suppressor diodes: absorb the voltage spikes of plugging in a cable. |
-| U601 | AOZ1375DI-02 | Load switch: switches VBUS, opens on overvoltage, limits the current. |
+| U601 | AOZ1375DI-02 | Load switch: switches VBUS and opens on overvoltage, a short circuit, or overheating. |
 | R606 | 5 mΩ, 1 W | Shunt: carries the full VBUS current. |
 | U602 | INA181, gain 50 | Amplifies the voltage across the shunt for the microcontroller. |
 | R801, R802 | 10 kΩ, 1.62 kΩ | Divider: brings the receptacle VBUS into the microcontroller's input range. |
@@ -42,25 +42,34 @@ reset, and while a debugger halts the microcontroller, as [the page on limits](.
 adds a transistor, Q601, that pulls EN low from the expansion header, so an add-on board can force VBUS off.
 
 The switch turns on slowly on purpose. A device's input capacitors draw a large current when VBUS appears at once,
-and that surge can reset the computer's port. The capacitors on U601's soft-start pin, C604 (1 nF) and C606
-(330 pF), set how fast VBUS rises: it takes a few milliseconds to reach full voltage. You see this as the dropout
-of `pw power pulse` lasting longer than the time VBUS is off, because VBUS has to rise again.
+and that surge can reset the computer's port. The capacitors on U601's soft-start pin set how fast VBUS rises:
+C604 (1 nF) and, on rev B, C606 (330 pF) beside it. The datasheet gives the rise time for a supply of V volts
+and a capacitance C as t = (V / 24 V) × (C / 2.3 pF) µs. With 1.33 nF, VBUS rises in about 0.12 ms at 5 V and
+about 0.5 ms at 20 V.
+
+Before the rise, the switch waits. The datasheet measures about 1.6 ms from EN to the start of the rise, at 20 V
+with 1 nF and a 68 µF load. You see both times in `pw power pulse`: the dropout lasts longer than the time VBUS is
+off, because VBUS has to rise again.
 
 ## What the switch does by itself
 
-U601 protects the device without any help from the firmware. Two resistors set its limits:
+U601 protects the device without any help from the firmware. It watches for four faults:
 
-- **Overvoltage.** R602 (10 kΩ) on the POVP pin sets the overvoltage limit to 24 V. Above it, the switch opens.
-  This is the switch's own overvoltage protection (OVP).
-- **Current limit.** R605 (47 kΩ) and R608 (4.7 kΩ) in series on the ILIM pin give 51.7 kΩ. With the 5 mΩ shunt,
-  this limits the current from the computer to the device to about 6.2 A. Part tolerances put the limit between
-  about 5.45 A and 6.9 A.
+- **Overvoltage.** R602 (10 kΩ) on the POVP pin sets the overvoltage limit to 24 V. If either side of the switch
+  rises above it, the switch opens within about 1 µs. This is the switch's own overvoltage protection (OVP).
+- **Short circuit.** When the voltage across the switch reaches about 75 % of the supply, the switch opens. This
+  works in both directions, but only once the soft start has ended.
+- **Overheating.** At 140 °C inside the chip, the switch opens.
+- **Current limit, toward the computer only.** U601 limits the current only when power flows from its VINT pin to
+  its VBUS pin, which on Portwright means from the device back to the computer. R605 (47 kΩ) and R608 (4.7 kΩ) on
+  the ILIM pin set this limit on rev B. The datasheet's formula, 160 / R in kΩ, holds for a 10 mΩ shunt, and the
+  5 mΩ shunt doubles it to about 6.2 A. Rev A boards have 14.5 kΩ there, which sets no usable limit.
 
-The current limit works in one direction only, from the computer to the device. A device that feeds current back
-into the computer meets no limit in the switch, only the [[power guard]] in the firmware.
+So in the usual direction, from the computer to the device, the switch has no current limit of its own. A device
+that draws too much meets the short-circuit protection and the [[power guard]] in the firmware. The datasheet rates the switch for 5 A.
 
-After an overcurrent, U601 latches off. The suffix -02 of the part number selects this behaviour; the -01 version
-would turn on again by itself. The switch then pulls its fault output FLT low. The firmware reads FLT at each
+After a fault, U601 latches off. The suffix -02 of the part number selects this behaviour; the -01 version would
+turn on again by itself after 64 ms. The switch then pulls its fault output FLT low. The firmware reads FLT at each
 measurement, and two low readings in a row count as a fault, so the short dip during the soft start does not. The
 status of `pw power status` then shows the plug's VBUS as `fault`. Setting a mode again re-arms the switch.
 
@@ -75,13 +84,12 @@ The parts above and the firmware protect the device in layers, from slow to fast
 | Layer | Reacts in | Protects against |
 |---|---|---|
 | [[power guard]] in the firmware | About 15 ms | The limits you set: voltage, current in either direction, and power. |
-| U601 | Microseconds | Overvoltage above 24 V, current above about 6.2 A toward the device. |
+| U601 | Microseconds to 1 ms | Overvoltage above 24 V, a short circuit, and overheating. |
 | D401, D501 | Nanoseconds | Spikes from plugging in a cable. |
 
-The power guard is the only layer that knows your limits, and the only one that guards the direction from the
-device to the computer. It runs on each new measurement, about every 15 ms, and it checks the highest voltage and
+The power guard is the only layer that knows your limits, and the only current limit toward the device. It runs on each new measurement, about every 15 ms, and it checks the highest voltage and
 the largest current of all samples since the last measurement. So a short rise between two measurements is not
-missed. It still cannot stop a short circuit: by the time it acts, U601 has already limited the current.
+missed. It still cannot stop a short circuit: by the time it acts, U601 has already opened.
 
 Rev B adds a fourth layer between the two. A comparator in the microcontroller watches the amplifier's output and
 opens the switch through a timer's break input, with no software in the path. The firmware does not set it up yet;
