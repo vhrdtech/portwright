@@ -141,6 +141,17 @@ impl<'a> Device<'a> {
         read("BoardInfo::BOARD", self.c.device().board().read_BOARD()).await
     }
 
+    /// The board revision, from [Self::board]: which pin each net is on ([crate::nets]).
+    pub async fn revision(&self) -> Result<crate::nets::Revision> {
+        let board = self.board().await?;
+        let reported = board.revision.as_str();
+        crate::nets::revision(reported).ok_or_else(|| {
+            Error::Incompatible(format!(
+                "board revision {reported:?} is not one this host knows (A, B)"
+            ))
+        })
+    }
+
     /// The chip UID as hex, also the USB serial number.
     pub async fn uid(&self) -> Result<String> {
         let ids = read("Uid::IDS", self.c.device().uid().read_IDS()).await?;

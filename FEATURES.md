@@ -152,7 +152,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (`portwright_board::pins::supported`): the SWD host (its CMSIS-DAP interface is not built), `uart[0]`, `i2c[0]`,
   `gpio[0]` (no pins), `sbu.level`, `sbu.pullups`, `sbu.route_usb` (FW-97); the relay, header VBUS, plug data cut
   and `usb_cycle` (FW-96); `vio` (FW-81). Plug VBUS runs with the ADC guard only: U601's fault output is on the
-  expander (FW-96). Built for both revisions; rev A unchanged; not run on a rev B board.
+  expander (FW-96). The host's net table is per revision (`portwright-core/src/nets.rs`). Built for both revisions;
+  rev A unchanged; not run on a rev B board.
 - 📋 **FW-96 TCA6408 expander on rev B**: U202 at 0x20 on the internal bus PC14 / PC15 (bit-banged, shared with the
   hub, pull-ups from PF0 `HUB_I2C_EN`, reset by NRST) has P0 `RELAY_EN`, P1 `VBUS_HDR_EN`, P2 `SBU_TO_USB`, P3
   `DATA_CUT`, P4 `~FLT` (U601), P5 `SBU_OD_EN`, P6 `VIO_DISCH`, P7 `SBU_PU_EN`. Needs a driver in `portwright_board`
@@ -1393,8 +1394,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **CLI-23 `debug`**: pins by net name or port pin, boot-state diff, hub registers, UCPD, register reads (API-18).
   ^revB Done: `pw debug pin get|set|af PIN`, `pins [--boot] [--diff]`, `hub read|write`, `ucpd [1|2] [--role]`,
   `reg ADDR [N]` (`portwright-cli/src/commands/debug.rs`, net-name completion), decode and reset diff in
-  `portwright_core::debug`, insta snapshots against the mock; refusals exit 4 with the firmware's reason. Docs
-  `docs/advanced/swd.md`. Not run against a board yet (API-18's check list).
+  `portwright_core::debug`, insta snapshots against the mock; refusals exit 4 with the firmware's reason. Net names
+  are the dongle's board revision's (`portwright_core::nets::table`, B153A and B153B, from `device.board`); a net of
+  the other revision exits 2. Docs `docs/advanced/swd.md`. Not run against a board yet (API-18's check list).
 - 💡 **CLI-24 `pw top`**: one live screen of every observed level.
 - 💡 **CLI-25 `pw cc` and `pw pd`**: `cc status` (role and Type-C current on both sides), `cc plug --role
   source|sink|off|auto` (API-24); `pd caps | request V | watch | last` on the receptacle side (API-23). Labs

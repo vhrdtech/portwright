@@ -19,6 +19,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - A rev B firmware drives the LEDs on PD0 / PD1 and leaves the hub enable and plug Rd alone (FW-88).
 - A rev B firmware drives only rev B's pins; functions it lacks there answer Unsupported (FW-92).
+- `pw debug pin` and `debug pins` use the net names of the dongle's board revision, B153A or B153B (FW-92).
 - Book: the switch limits current toward the computer only; SWD, UART and I2C run at 3.3 V for now (PKG-1).
 - Firmware: the plug UART's back-feed guard is on by default; its saved line resets to 115200 8N1 once (FW-85).
 - Firmware: plug UART `auto` listens on both SBU lines, so the DUT's first line is kept (FW-87).

@@ -126,7 +126,8 @@ Usage: portwright debug pin get [OPTIONS] <PIN>
 
 Arguments:
   <PIN>
-          Net name (`RELAY_EN`, `~PWR_FLT`) or port pin (`PA5`)
+          Net name of the dongle's board (`RELAY_EN` on a B153A) or port pin
+          (`PA5`)
 
 Options:
   -d, --device <SELECTOR>
@@ -189,7 +190,8 @@ Usage: portwright debug pin set [OPTIONS] <PIN> <SETTING> [LEVEL]
 
 Arguments:
   <PIN>
-          Net name (`RELAY_EN`, `~PWR_FLT`) or port pin (`PA5`)
+          Net name of the dongle's board (`RELAY_EN` on a B153A) or port pin
+          (`PA5`)
 
   <SETTING>
           `high`, `low`, or a mode
@@ -266,7 +268,8 @@ Usage: portwright debug pin af [OPTIONS] <PIN> <AF>
 
 Arguments:
   <PIN>
-          Net name (`RELAY_EN`, `~PWR_FLT`) or port pin (`PA5`)
+          Net name of the dongle's board (`RELAY_EN` on a B153A) or port pin
+          (`PA5`)
 
   <AF>
           Alternate function, 0..=7 (STM32G0B1 datasheet, tables 15-20)
