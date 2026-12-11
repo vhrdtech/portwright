@@ -121,10 +121,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `pw power on` 10 of 10, no byte above 0x7F in the logs; echo works; `swapped` set by hand 3 of 3; pytest-portwright
   with `auto` (banner first, phases, echo, peak < 1 A, clean log) 5 of 5, twice. Not tested: the other cable
   orientation (bench wired swapped).
-- 🐛 **FW-94 First request after a flash can time out**: seen twice on B153A rev A (11 Dec 2026): `pw power off`
-  right after `pw fw update` (0.34.0) and `pw vio status` after `pw device info` right after an update (a74ee05) answered
-  `Timeout` (exit 5). Not reproduced in two more updates and 40 `vio status` and 20 `power status` runs after them.
-  Needs a loop of update, then one request, to find the window.
+- 🐛 **FW-94 First request after a flash can time out**: seen four times on B153A rev A (11 Dec 2026), always within
+  seconds of `pw fw update`: `pw power off` (0.34.0), `pw vio status` (a74ee05), `pw device info` twice (b992c66,
+  5a468df; the second one on the second request after the update). Each answered `Timeout` (exit 5). Later runs on
+  the same firmware: 0 of 60 and 0 of 60. Needs a loop of update, then requests every 100 ms, to find the window.
 - 🧪 **FW-88 LEDs on rev B pins**: the pins that differ between revisions are named in one place,
   `fw/portwright/src/board.rs`, chosen by `rev_a` (FW-47). Rev B drives `LED_RED` on PD0 (TIM16_CH1) and `LED_GREEN`
   on PD1 (TIM17_CH1), active high; it holds PF0 `HUB_I2C_EN` low (hub bus pull-ups off, the hub in its default mode,
@@ -256,10 +256,14 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `VioError::Range`. Open: the DAC drive and `VIO_DISCH` on rev B (`TODO(FW-81)`), a check against the switchable
   1.8 kΩ pull-ups. A rev B build answers Unsupported to every `vio` property until the DAC and the charge pump
   (PA6 `CP_PWM`) run: VIO is not up there, so H1..H3 are cut off and the banks' reported 3.3 V is wrong.
-- 📋 **FW-90 Guard limit of 3.3 A in the firmware**: Portwright is a 3 A device; the mock refuses an `Auto` mode whose
-  `max_current` is above 3.3 A (3 A with a margin) with `PowerError::CurrentAbove` (API-74), the firmware takes any
-  positive `max_current` (`portwright_board::power::Limits::from_mode` has no maximum). U601's ~6.2 A (R605, R608)
-  limits only device-to-computer current, in hardware, and is not the device's rating.
+- 🧪 **FW-90 Guard limit of 3.3 A in the firmware**: Portwright is a 3 A device. `portwright_board::power::Limits::from_mode`
+  refuses an `Auto` mode whose `max_current` is above `MAX_CURRENT_MA` (3.3 A, 3 A with a margin) with
+  `ModeError::CurrentAbove`, answered as `PowerError::CurrentAbove` (API-74), for `plug.vbus_mode`, `header.vbus_mode`
+  and `settings.plug_vbus_at_boot`; the mock uses the same constant. A stored boot mode above the limit (set by an older
+  firmware) is refused at boot like any refused mode: VBUS stays off, `plug_vbus_at_boot_refused` counts it
+  (`fw/portwright/src/ww/device.rs`, `apply_boot_settings`); it is not rewritten, so the setting can be read and
+  replaced. Unit tests in `portwright_board` (`current_above_the_rating`); firmware builds, not run on a board.
+  U601's ~6.2 A (R605, R608) limits only device-to-computer current, in hardware, and is not the device's rating.
 - ✅ **FW-78 lean-default**: `api-docs`, `debug-api` and the generic ADC API (new feature `adc-api`, `adc` is
   `#[optional]` and left out with `omit = ["adc"]` in `fw/portwright/src/ww/mod.rs`) are off in the default build. The
   meter's sampling and its fixed units are untouched. Measured 9 Dec 2026, release (`just fw-size`): FLASH 379.6 to
@@ -1061,11 +1065,17 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   the charger's PDOs downstream, requests upstream what the DUT asks, VBUS through U601 without glitches; both sides
   in one log on one clock; fault injection (drop GoodCRC, delay, mutate, refuse). CC is not passed through, so a
   passive sniffer is impossible; this is the next best.
-- 🐛 **API-71 Meter updates faster than about 85 per second are dropped**: `pw trace record --every 10ms` on B153A
+- 🧪 **API-71 Meter updates faster than about 85 per second are dropped**: `pw trace record --every 10ms` on B153A
   rev A (11 Dec 2026, 0.32.0) gets 255 of 300 readings in 3 s, every run, and warns that the link was full. The
   readings come about 12 ms apart. `--every 20ms`, `50ms` and every sample (1.6 kHz, batched) lose none. A
-  `meter.reading` update carries one decimated reading, so a short interval sends one update per reading; it
-  should batch several (API-39, CLI-38).
+  `meter.reading` update carries one decimated reading, so a short interval sends one update per reading.
+  Fix (`portwright_api` 0.11.2): `--every` observes `meter.reading` in `Samples` mode with that `every`
+  (`Meter::observe_samples_every` in `portwright-core/src/levels.rs`), so the readings come in batches like every
+  sample does. Each row is the mean of every ADC sequence since the row before (`portwright_board/src/meter.rs`,
+  written by `MeterSamples` in `fw/portwright/src/ww/meter.rs`; the mock in `mock/server.rs` `sample_meter`), so a
+  burst shorter than the interval keeps its charge. A firmware without the feature `meter-samples` gets the
+  periodic reading, with a warning. Tests: `trace_record_every_10ms_keeps_every_reading` (bench, 300 of 300),
+  `decimated_meter_samples_are_the_mean_of_their_interval` (mock). Built, not tested on a board.
 - 🚧 **API-73 typed-refusals**: refusals of the power, PD source and meter items are typed variants (`PowerError`,
   `PdSourceError`, `MeterError`, limits as numbers), the English text is `portwright-core`'s `texts`, so scripts keep
   their `kind`. API 0.11.0, wire w4.0 (error types added to existing items). Firmware refuses `max_voltage` above 21 V (`VoltageAbove`), not yet tested on a board. Done: `plug.vbus_mode`,
@@ -1459,14 +1469,22 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   book page `docs/advanced/logs_and_current.md`. Still to do: the RTT / defmt source with `--elf` (FW-34). Lab `logs-and-current`.
   Tested on B153A rev A with the NUCLEO-G0B1RE target `fw/console_target` on the plug UART at 115200 Bd, powered from
   plug VBUS (11 Dec 2026): 10 s, 10 lines, 15981 readings. Each line's span is 996.7 to 1000 ms. Busy spans have
-  means of 45.7 to 46.8 mA and idle spans 39.7 to 40.6 mA, a step of about 6 mA. A recording can end early or
-  without lines (CLI-74).
-- 🐛 **CLI-74 `pw trace record` can start at a stale meter sample**: the first meter batch after `record` subscribes can
+  means of 45.7 to 46.8 mA and idle spans 39.7 to 40.6 mA, a step of about 6 mA. A recording could end early or
+  without lines (CLI-74, fixed).
+- 🧪 **CLI-74 `pw trace record` can start at a stale meter sample**: the first meter batch after `record` subscribes can
   carry samples taken long before, left from an earlier observation of `meter.reading`. The trace starts there, so
   the first live console line is already past `--for`. Seen on B153A rev A: a 5 s recording ended after 9.3 ms of
   device time with no lines, and a 10 s one recorded 0 lines and 11878 readings. A recording that follows another
-  one within seconds starts right. A fix needs a start time from the device's clock when `record` begins, or a
-  firmware that drops old samples for a new observer.
+  one within seconds starts right.
+  Fix: `record` reads the dongle's clock (`clock.now`, `Device::now` in `portwright-core/src/levels.rs`) after the
+  console opens and before the meter subscribes. The trace starts there: `RecordOptions::start` and `Clock` in
+  `portwright-core/src/trace/record.rs` leave out older events, and `--for` counts from it. The header keeps it as
+  `start_s`, so `trace view` counts from the same zero (`Trace::start_s`). Chosen over a firmware that drops old
+  rows: it covers every way a row can go stale, works with firmware already on boards (`clock.now` since API-57),
+  and needs no change in WireWeaver's generated observe code, where the stale rows come from: a `Samples` level
+  keeps its half-filled batch after its observer goes, until a poll runs again. Replaces the lines held for the
+  meter's first reading. Mock test `trace_after_an_earlier_observation_starts_at_its_own_start`
+  (`portwright-core/tests/mock.rs`) fails without the fix. Not yet on a board.
 - ✅ **CLI-76 `pw trace record --for` ends on both streams**: the recording ended at the first event past the span
   on either stream. A line past the end cut the readings still in a later meter batch; a reading past the end cut a
   line taken first. Which stream the host took first depended on scheduling, so on a loaded machine the book's

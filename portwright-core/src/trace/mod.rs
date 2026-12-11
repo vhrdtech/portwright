@@ -3,11 +3,11 @@
 //! guessing at USB latency.
 //!
 //! A trace is kept as JSON lines: a [Header] first, then one [Event] per line in the order they arrived. Times are
-//! the dongle's, in seconds; [Trace::start_s] is the earliest. [spans] cuts a trace at its console lines and says
-//! what the current did after each; [html] draws a trace as a page.
+//! the dongle's, in seconds; [Trace::start_s] is when the recording began. [spans] cuts a trace at its console lines
+//! and says what the current did after each; [html] draws a trace as a page.
 //!
 //! ```text
-//! {"kind":"header","format":1,"console":"plug","baud":115200,"meter":"every 10ms"}
+//! {"kind":"header","format":1,"console":"plug","baud":115200,"meter":"every 10ms","start_s":12.0}
 //! {"kind":"meter","t_s":12.004,"vbus_v":5.079,"current_a":0.00035}
 //! {"kind":"line","t_s":12.01,"text":"wake #1"}
 //! ```
@@ -44,6 +44,10 @@ pub struct Header {
     pub baud: Option<u32>,
     /// How the meter was read: `every 10ms`, `samples`.
     pub meter: String,
+    /// Device time the recording began, s: the trace starts here. Without it (a trace from before CLI-74), the
+    /// earliest event is the start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_s: Option<f64>,
 }
 
 /// One meter reading at a device time.
@@ -232,14 +236,15 @@ impl Trace {
         Ok(())
     }
 
-    /// Device time of the earliest event, s; `None` for an empty trace.
+    /// Device time the trace starts, s: [Header::start_s], else the earliest event; `None` for an empty trace.
     pub fn start_s(&self) -> Option<f64> {
         let reading = self.readings.first().map(|r| r.t_s);
         let line = self.lines.first().map(|l| l.t_s);
-        match (reading, line) {
+        let earliest = match (reading, line) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
-        }
+        };
+        earliest.map(|e| self.header.start_s.map_or(e, |s| s.min(e)))
     }
 
     /// Device time of the latest event, s; `None` for an empty trace.
@@ -271,6 +276,7 @@ mod tests {
             console: "plug".to_owned(),
             baud: Some(115_200),
             meter: "every 10ms".to_owned(),
+            start_s: None,
         }
     }
 
@@ -311,6 +317,19 @@ mod tests {
         assert_eq!(Trace::read(file.as_slice()).unwrap(), trace);
         assert_eq!(trace.start_s(), Some(0.99));
         assert_eq!(trace.end_s(), Some(1.0));
+    }
+
+    /// A trace starts when its recording began, before its first event; a trace without that starts at its first.
+    #[test]
+    fn a_trace_starts_at_its_header_start() {
+        let file =
+            br#"{"kind":"header","format":1,"console":"plug","meter":"samples","start_s":0.5}
+{"kind":"line","t_s":2.0,"text":"ok"}
+"#;
+        let mut trace = Trace::read(file.as_slice()).unwrap();
+        assert_eq!(trace.start_s(), Some(0.5));
+        trace.header.start_s = None;
+        assert_eq!(trace.start_s(), Some(2.0));
     }
 
     #[test]

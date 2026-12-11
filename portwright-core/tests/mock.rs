@@ -1631,6 +1631,7 @@ async fn trace_puts_console_and_meter_on_one_clock() {
     let mock = MockDevice::start_scene("core/trace", Scene::SensorNode);
     let dongle = mock.open().await.unwrap();
     let (_, mut port) = dongle.uart(Side::Plug).open(plug_line(true)).await.unwrap();
+    let start = dongle.device().now().await.unwrap();
     let mut meter = dongle
         .meter()
         .observe_samples(Duration::from_millis(50))
@@ -1643,8 +1644,12 @@ async fn trace_puts_console_and_meter_on_one_clock() {
         })
         .await
         .unwrap();
-    let mut t = Trace::new(Header::default());
+    let mut t = Trace::new(Header {
+        start_s: Some(start.to_f64()),
+        ..Header::default()
+    });
     let options = record::RecordOptions {
+        start,
         span: Some(Duration::from_millis(2_500)),
     };
     let summary = record::record(
@@ -1775,4 +1780,146 @@ async fn console_keeps_the_log_and_waits_from_the_last_match() {
             .log()
             .ends_with(b"app: idle, LED heartbeat 1 Hz\r\n")
     );
+}
+
+/// `meter.reading` rows of a sensor node's first `span`, observed as samples one per `every` (zero: every sample),
+/// as `(device time in s, current in A)`.
+async fn sensor_node_rows(path: &str, every: Duration, span: f64) -> Vec<(f64, f64)> {
+    use portwright_core::mock::scene::Scene;
+    let mock = MockDevice::start_scene(path, Scene::SensorNode);
+    let dongle = mock.open().await.unwrap();
+    dongle
+        .plug()
+        .set_vbus_mode(VbusMode::ForceOn {
+            max_voltage: mv(5_500),
+        })
+        .await
+        .unwrap();
+    let mut meter = dongle
+        .meter()
+        .observe_samples_every(every, Duration::from_millis(50))
+        .await
+        .unwrap();
+    let mut rows: Vec<(f64, f64)> = vec![];
+    while rows.last().is_none_or(|r| r.0 - rows[0].0 < span) {
+        let u = meter.recv().await.expect("meter update");
+        assert_eq!(u.missed, 0, "no row lost");
+        if let Some(reading @ BatchedOwned::Samples(_)) = u.value.reading {
+            let paired = reading
+                .into_samples(u.t, u.sample_times.as_deref())
+                .expect("one time per sample");
+            rows.extend(paired.into_iter().map(|(r, t)| {
+                let t = t.expect("every sample has its time").to_f64();
+                (t, r.current.to_f64())
+            }));
+        }
+    }
+    rows
+}
+
+/// Samples one per 10 ms are each the mean of every sample since the row before (API-71): a decimated trace keeps
+/// the charge of the sensor node's short radio bursts.
+#[tokio::test]
+async fn decimated_meter_samples_are_the_mean_of_their_interval() {
+    let every = sensor_node_rows("core/samples_all", Duration::ZERO, 1.2).await;
+    let rows = sensor_node_rows("core/samples_10ms", Duration::from_millis(10), 1.0).await;
+    assert!(rows.len() >= 100, "{} rows", rows.len());
+    let mut bursts = 0;
+    for w in rows.windows(2) {
+        let ((t0, _), (t1, mean_a)) = (w[0], w[1]);
+        assert!(
+            (t1 - t0 - 0.010).abs() < 1e-9,
+            "rows 10 ms apart: {t0} {t1}"
+        );
+        let interval: Vec<f64> = every
+            .iter()
+            .filter(|(t, _)| *t > t0 && *t <= t1)
+            .map(|(_, a)| *a)
+            .collect();
+        assert_eq!(interval.len(), 10, "1 ms samples in ({t0}, {t1}]");
+        let expected = interval.iter().sum::<f64>() / 10.0;
+        assert!(
+            (mean_a - expected).abs() < 2e-6,
+            "at {t1}: {mean_a} A, mean {expected} A"
+        );
+        let peak = interval.iter().copied().fold(f64::MIN, f64::max);
+        if peak - mean_a > 1e-3 {
+            bursts += 1;
+        }
+    }
+    assert!(bursts > 0, "no interval with a burst shorter than it");
+}
+
+/// A recording that follows an earlier observation of the meter on the same connection starts at its own start
+/// (CLI-74): the samples the earlier observer left unsent are older than the recording and stay out of it.
+#[tokio::test]
+async fn trace_after_an_earlier_observation_starts_at_its_own_start() {
+    use portwright_core::mock::scene::Scene;
+    use portwright_core::trace::{Event, record};
+    let mock = MockDevice::start_scene("core/trace_stale", Scene::SensorNode);
+    let dongle = mock.open().await.unwrap();
+    let (_, mut port) = dongle.uart(Side::Plug).open(plug_line(true)).await.unwrap();
+    dongle
+        .plug()
+        .set_vbus_mode(VbusMode::ForceOn {
+            max_voltage: mv(5_500),
+        })
+        .await
+        .unwrap();
+    // console lines until `until_s` of device time
+    async fn read_console_until(port: &mut portwright_core::levels::UartPort, until_s: f64) -> f64 {
+        loop {
+            if let wire_weaver_client::StreamEvent::Item { t: Some(t), .. } =
+                port.rx.recv_event().await.unwrap()
+                && t.to_f64() >= until_s
+            {
+                return t.to_f64();
+            }
+        }
+    }
+    // an earlier observer goes with its batch half full, as one on a dongle does: the ADC fills the batch all the
+    // time, and nothing sends it once the observer went
+    let earlier = dongle
+        .meter()
+        .observe_samples(Duration::from_millis(500))
+        .await
+        .unwrap();
+    let left_s = read_console_until(&mut port, 0.2).await;
+    drop(earlier);
+    read_console_until(&mut port, left_s + 1.0).await;
+    let start = dongle.device().now().await.unwrap();
+    let mut meter = dongle
+        .meter()
+        .observe_samples(Duration::from_millis(50))
+        .await
+        .unwrap();
+    let options = record::RecordOptions {
+        start,
+        span: Some(Duration::from_millis(1_000)),
+    };
+    let mut times = vec![];
+    let summary = record::record(
+        &mut port,
+        &mut meter,
+        options,
+        |e: &Event| {
+            match e {
+                Event::Line(l) => times.push(l.t_s),
+                Event::Meter(r) => times.push(r.t_s),
+                Event::Header(_) | Event::Unknown => {}
+            }
+            Ok(())
+        },
+        std::future::pending(),
+    )
+    .await
+    .unwrap();
+    let first = times.iter().copied().fold(f64::MAX, f64::min);
+    assert!(
+        first >= start.to_f64(),
+        "starts at {first} s, recording began at {} s",
+        start.to_f64()
+    );
+    assert!(summary.lines > 0, "{summary:?}");
+    assert!(summary.span_s > 0.9, "{summary:?}");
 }

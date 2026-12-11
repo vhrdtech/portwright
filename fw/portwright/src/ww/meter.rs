@@ -263,13 +263,17 @@ fn totals_of(t: &adc::Totals) -> MeterTotals {
     }
 }
 
-/// Feeds `meter.reading` samples (API-39) from the ADC task: one row per ADC sequence into the observe cells
-/// `poll_properties` reads (`METER_SAMPLES` in `ww/mod.rs`).
+/// Feeds `meter.reading` samples (API-39) from the ADC task: rows into the observe cells `poll_properties` reads
+/// (`METER_SAMPLES` in `ww/mod.rs`). With the host's `every` 0 each ADC sequence is a row; with an `every`, the
+/// cells' gate takes one row per interval and each row is the mean of every sequence since the row before (API-71,
+/// `portwright_board::meter`).
 /// Without the feature `meter-samples` there are no cells: never taken, so no host is ever sampling.
-pub struct MeterSamples(
+pub struct MeterSamples {
     #[cfg(feature = "meter-samples")]
-    super::server_impl::RootMeterWriter<'static, { super::METER_SAMPLES_RING }>,
-);
+    writer: super::server_impl::RootMeterWriter<'static, { super::METER_SAMPLES_RING }>,
+    #[cfg(feature = "meter-samples")]
+    mean: portwright_board::meter::IntervalMean,
+}
 
 impl MeterSamples {
     /// The one writer of the cells, `None` once taken.
@@ -281,26 +285,40 @@ impl MeterSamples {
     /// The one writer of the cells, `None` once taken.
     #[cfg(feature = "meter-samples")]
     pub fn take() -> Option<Self> {
-        super::METER_SAMPLES
-            .writer()
-            .map(|w| MeterSamples(w.with_wake(super::OBSERVE.as_wake())))
+        super::METER_SAMPLES.writer().map(|w| MeterSamples {
+            writer: w.with_wake(super::OBSERVE.as_wake()),
+            mean: portwright_board::meter::IntervalMean::new(),
+        })
     }
 
-    /// Whether a host observes `meter.reading` in `Samples` mode: without one, rows aren't worth computing.
-    pub fn is_sampling(&self) -> bool {
+    /// Whether a host observes `meter.reading` in `Samples` mode: without one, rows aren't worth computing, and the
+    /// mean of an interval left open starts over.
+    pub fn is_sampling(&mut self) -> bool {
         #[cfg(feature = "meter-samples")]
-        return self.0.is_sampling();
+        {
+            let sampling = self.writer.is_sampling();
+            if !sampling {
+                self.mean.clear();
+            }
+            sampling
+        }
         #[cfg(not(feature = "meter-samples"))]
         false
     }
 
     /// One sequence's VBUS_IN and current, taken at `t_us` (the device's µs clock, wrapping).
-    #[cfg_attr(not(feature = "meter-samples"), allow(unused_variables))]
+    #[cfg_attr(
+        not(feature = "meter-samples"),
+        expect(unused_variables, reason = "no cells to write without the feature")
+    )]
     pub fn push(&mut self, t_us: u32, mv: i32, ma: i32) {
         #[cfg(feature = "meter-samples")]
         {
-            self.0.reading(reading_from(mv, ma));
-            self.0.commit(Second::micro(t_us));
+            let (mv, ma) = self.mean.add(mv, ma);
+            self.writer.reading(reading_from(mv, ma));
+            if self.writer.commit(Second::micro(t_us)) {
+                self.mean.clear();
+            }
         }
     }
 }

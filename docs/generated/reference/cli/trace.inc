@@ -99,8 +99,8 @@ Options:
           [default: auto]
 
       --every <DURATION>
-          A meter reading every interval instead of every sample (about 1.6
-          kHz): smaller files for long runs
+          One meter reading per interval, the mean of the samples in it, instead
+          of every sample (about 1.6 kHz): smaller files for long runs
 
       --lock-wait <DURATION>
           Wait up to DURATION for a dongle another job holds (`device lock`)

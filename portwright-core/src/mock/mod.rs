@@ -725,9 +725,8 @@ fn max_voltage(mode: &VbusMode) -> f64 {
     }
 }
 
-/// The highest `max_current` of an `Auto` mode in mA: the dongle's 3 A rating with a margin. Plug VBUS switch U601
-/// limits only device-to-computer current in hardware (about 6.2 A), so the guard keeps this one.
-pub const MAX_CURRENT_MA: i32 = 3_300;
+/// The highest `max_current` of an `Auto` mode in mA, the firmware's constant (FW-90).
+pub use portwright_board::power::MAX_CURRENT_MA;
 
 /// The firmware refuses a limit no USB source gives (above 21 V, below 0); the mock also refuses a `max_current`
 /// above [MAX_CURRENT_MA] (FW-90).

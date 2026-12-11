@@ -9,6 +9,7 @@
 //! - [`header`]: who has the header's H1 / H2 (`uart[1]`, `i2c[1]` or the GPIO bank) and the handover between them.
 //! - [`hub`]: the USB hub U301, board variant from its strap and the per-variant hub configuration.
 //! - [`i2c`]: the I2C buses: pins, set-up checks, request shapes and the failures a bus reports.
+//! - [`meter`]: the meter's decimated samples, each the mean of the ADC sequences of its interval.
 //! - [`pd`]: the PD source on the plug CC: the offer, the answer to a Request, the message log ring.
 //! - [`pins`]: the MCU pins of the `debug` level: refused pins, the pin claim table (MCU pin -> holding function),
 //!   the electrical rules of a pin change.
@@ -23,6 +24,7 @@ pub mod gpio;
 pub mod header;
 pub mod hub;
 pub mod i2c;
+pub mod meter;
 pub mod pd;
 pub mod pins;
 pub mod power;

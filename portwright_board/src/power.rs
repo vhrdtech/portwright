@@ -82,11 +82,18 @@ impl Limits {
                 max_voltage,
                 max_current,
                 max_power,
-            } => Ok(Some(Limits {
-                max_mv: max_mv(max_voltage)?,
-                max_ma: Some(positive(milli(max_current.prefix, &max_current.value))?),
-                max_mw: Some(positive(milli(max_power.prefix, &max_power.value))?),
-            })),
+            } => {
+                // the current is checked first, as the mock does
+                let max_ma = positive(milli(max_current.prefix, &max_current.value))?;
+                if max_ma > MAX_CURRENT_MA {
+                    return Err(ModeError::CurrentAbove);
+                }
+                Ok(Some(Limits {
+                    max_mv: max_mv(max_voltage)?,
+                    max_ma: Some(max_ma),
+                    max_mw: Some(positive(milli(max_power.prefix, &max_power.value))?),
+                }))
+            }
             #[allow(unreachable_patterns)] // future variants in the borrowed type
             _ => Err(ModeError::Invalid),
         }
@@ -112,6 +119,11 @@ impl Limits {
 /// The highest `max_voltage` a mode takes: what a USB-C source gives (PD EPR stops at 48 V, the dongle at 21 V).
 pub const MAX_LIMIT_MV: i32 = 21_000;
 
+/// The highest `max_current` of an `Auto` mode in mA: the dongle's 3 A rating with a margin (FW-90). Plug VBUS switch
+/// U601 limits only device-to-computer current in hardware (about 6.2 A), so the guard keeps this one. The mock uses
+/// the same constant.
+pub const MAX_CURRENT_MA: i32 = 3_300;
+
 /// Why a mode (or the end of a cycle) didn't switch on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModeError {
@@ -119,6 +131,8 @@ pub enum ModeError {
     Invalid,
     /// `max_voltage` is above [`MAX_LIMIT_MV`].
     VoltageAbove,
+    /// An `Auto` `max_current` is above [`MAX_CURRENT_MA`].
+    CurrentAbove,
     /// VBUS is already over the mode's `max_voltage`.
     OverVoltage { measured_mv: i32 },
     /// No measurement yet (ADC starting or switching channels): a guarded mode can't be checked.
@@ -146,6 +160,9 @@ impl From<ModeError> for portwright_api::PowerError {
             ModeError::Invalid => Self::InvalidMode,
             ModeError::VoltageAbove => Self::VoltageAbove {
                 max: volt(MAX_LIMIT_MV),
+            },
+            ModeError::CurrentAbove => Self::CurrentAbove {
+                max: ww_si::Ampere::new(Prefix::Milli, NumericValue::I32(MAX_CURRENT_MA)),
             },
             ModeError::OverVoltage { measured_mv } => Self::OverVoltage {
                 measured: volt(measured_mv),
@@ -619,6 +636,30 @@ mod tests {
             max_voltage: Volt::new(Prefix::Mega, NumericValue::U8(1)),
         };
         assert_eq!(sw.set_mode(mega, s(5000, 0)), Err(ModeError::Invalid));
+    }
+
+    #[test]
+    fn current_above_the_rating() {
+        let mut sw = Switch::new(true);
+        assert_eq!(sw.set_mode(auto(5500, 3300, 20_000), s(5000, 0)), Ok(()));
+        assert_eq!(
+            sw.set_mode(auto(5500, 3301, 20_000), s(5000, 0)),
+            Err(ModeError::CurrentAbove)
+        );
+        // the current wins over a voltage above the limit, as in the mock
+        assert_eq!(
+            Limits::from_mode(&auto(30_000, 5000, 20_000)),
+            Err(ModeError::CurrentAbove)
+        );
+        // ForceOn has no current limit
+        assert_eq!(sw.set_mode(force_on(5500), s(5000, 0)), Ok(()));
+        // the answer names the limit
+        assert_eq!(
+            portwright_api::PowerError::from(ModeError::CurrentAbove),
+            portwright_api::PowerError::CurrentAbove {
+                max: ww_si::Ampere::new(Prefix::Milli, NumericValue::I32(3300))
+            }
+        );
     }
 
     #[test]

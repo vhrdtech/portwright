@@ -16,10 +16,13 @@ use crate::console::{MonitorSplitter, RxErrors};
 use crate::error::{Error, Result};
 use crate::levels::UartPort;
 
-/// How long a trace runs: a span of device time, or until `stop`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Where a trace starts on the dongle's clock, and how long it runs: a span of device time, or until `stop`.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RecordOptions {
-    /// Ends once an event comes this long after the first one, on the dongle's clock; `None` runs until `stop`.
+    /// The device time the recording began (`Device::now` read before subscribing): events taken before it are
+    /// left out.
+    pub start: Second,
+    /// Ends once an event comes this long after `start`, on the dongle's clock; `None` runs until `stop`.
     pub span: Option<Duration>,
 }
 
@@ -42,7 +45,7 @@ pub struct Summary {
     pub lines: u64,
     /// Meter readings recorded.
     pub readings: u64,
-    /// Device time from the first event to the last, s.
+    /// Device time from the start to the last event, s.
     pub span_s: f64,
     /// Console bytes the dongle received but could not deliver.
     pub lost_bytes: u64,
@@ -53,15 +56,12 @@ pub struct Summary {
     pub errors: RxErrors,
 }
 
-/// Most console lines held while the meter's first reading is on its way; older ones are dropped.
-const LINES_HELD_MAX: usize = 1_024;
-
 /// Records `port`'s received lines and `meter`'s readings, each event to `on_event` as it arrives (two streams:
 /// not sorted across them, [super::Trace::push] sorts). Lines still without a line end are handed over at the end.
 ///
-/// The trace starts at the meter's first reading: the meter reads all the time, so its first reading is when the
-/// recording began on the dongle's clock. A reading comes in a batch some time after it was taken, so lines that
-/// arrive first wait for it; a line from before it is dropped.
+/// The trace starts at [RecordOptions::start]. A stream can still carry events from before it, such as the meter
+/// samples an earlier observer left unsent; they are left out. A start older than an event by more than half the
+/// device's 32-bit µs clock (35.8 min) reads as after it.
 ///
 /// With a span, the trace holds every line and every reading before its end, whichever stream reaches the end
 /// first: a line past the end closes the console, and the meter is read on until a reading is past it too; a
@@ -80,7 +80,7 @@ pub async fn record(
     stop: impl Future<Output = ()>,
 ) -> Result<Summary> {
     tokio::pin!(stop);
-    let mut rec = Recorder::new(options.span, on_event);
+    let mut rec = Recorder::new(&options, on_event);
     let end = loop {
         tokio::select! {
             event = port.rx.recv_event(), if !rec.console_done => {
@@ -126,8 +126,6 @@ enum Flow {
 struct Recorder<F> {
     clock: Clock,
     splitter: MonitorSplitter,
-    /// Lines that came before the meter's first reading.
-    held: Vec<Line>,
     on_event: F,
     first_s: Option<f64>,
     last_s: Option<f64>,
@@ -139,11 +137,10 @@ struct Recorder<F> {
 }
 
 impl<F: FnMut(&Event) -> Result<()>> Recorder<F> {
-    fn new(span: Option<Duration>, on_event: F) -> Self {
+    fn new(options: &RecordOptions, on_event: F) -> Self {
         Recorder {
-            clock: Clock::new(span),
+            clock: Clock::new(&options.start, options.span),
             splitter: MonitorSplitter::default(),
-            held: Vec::new(),
             on_event,
             first_s: None,
             last_s: None,
@@ -184,22 +181,14 @@ impl<F: FnMut(&Event) -> Result<()>> Recorder<F> {
             let Some(t_s) = self.clock.time(t, &mut self.summary) else {
                 continue;
             };
-            let line = Line {
-                t_s,
-                text: text.text,
-            };
-            if !self.clock.started {
-                if self.held.len() == LINES_HELD_MAX {
-                    self.held.remove(0);
-                }
-                self.held.push(line);
-                continue;
-            }
             if self.clock.is_over(t_s) {
                 self.console_done = true;
                 break;
             }
-            self.line(line)?;
+            self.line(Line {
+                t_s,
+                text: text.text,
+            })?;
         }
         Ok(())
     }
@@ -233,10 +222,6 @@ impl<F: FnMut(&Event) -> Result<()>> Recorder<F> {
         rows: impl IntoIterator<Item = (MeterReading, Option<f64>)>,
     ) -> Result<()> {
         for (r, t) in rows {
-            if !self.clock.started {
-                self.start(t, &r)?;
-                continue;
-            }
             let Some(t_s) = self.clock.time(t, &mut self.summary) else {
                 continue;
             };
@@ -249,34 +234,10 @@ impl<F: FnMut(&Event) -> Result<()>> Recorder<F> {
         Ok(())
     }
 
-    /// The meter's first reading `r`, at `t`: the start, then the lines that waited for it.
-    fn start(&mut self, t: Option<f64>, r: &MeterReading) -> Result<()> {
-        self.clock
-            .start(t.or_else(|| self.held.first().map(|l| l.t_s)));
-        if let Some(t_s) = self.clock.time(t, &mut self.summary) {
-            self.reading(t_s, r)?;
-        }
-        for line in std::mem::take(&mut self.held) {
-            if self.clock.time(Some(line.t_s), &mut self.summary).is_none() {
-                continue;
-            }
-            if self.clock.is_over(line.t_s) {
-                self.console_done = true;
-                break;
-            }
-            self.line(line)?;
-        }
-        Ok(())
-    }
-
-    /// The summary of a recording that ended for `end`; without a span's end, the held lines and the lines still
-    /// without a line end go to `on_event` first.
+    /// The summary of a recording that ended for `end`; without a span's end, the lines still without a line end
+    /// go to `on_event` first.
     fn finish(mut self, end: End) -> Result<Summary> {
         if end != End::Span {
-            // without a reading from the meter, the lines are all there is
-            for line in std::mem::take(&mut self.held) {
-                self.line(line)?;
-            }
             for text in self.splitter.finish() {
                 let t = text.t_us.map(|us| us as f64 / 1e6);
                 if let Some(t_s) = self.clock.time(t, &mut self.summary) {
@@ -289,7 +250,7 @@ impl<F: FnMut(&Event) -> Result<()>> Recorder<F> {
         }
         self.summary.end = end;
         self.summary.span_s = match (self.first_s, self.last_s) {
-            (Some(first), Some(last)) => last - first,
+            (Some(first), Some(last)) => last - self.clock.start_s.min(first),
             _ => 0.0,
         };
         Ok(self.summary)
@@ -331,51 +292,89 @@ fn micros(t: &Second) -> Option<i64> {
 }
 
 /// The recording's view of the device clock: where it started, the latest time seen, and the end.
+///
+/// Each stream gives its times on its own scale: the device's 32-bit µs unwrapped from the first time it saw.
+/// The start is full width (`clock.now`); at the first timed event the clock finds the start on the streams' scale
+/// by its low 32 bits, and from then on gives every time full width, as `clock.now` counts.
 struct Clock {
     span_s: Option<f64>,
-    /// The meter's first reading came: events before [Clock::first_s] are dropped from now on.
-    started: bool,
-    first_s: Option<f64>,
+    /// [RecordOptions::start], s; the first event's time without `start_us`.
+    start_s: f64,
+    /// The start in wrapping µs, as the device stamps events; `None` for a time that is not a finite number: the
+    /// trace then starts at the first event.
+    start_us: Option<u32>,
+    /// What a stream's time adds to be full width, from the first timed event.
+    offset_s: Option<f64>,
     latest_s: Option<f64>,
 }
 
 impl Clock {
-    fn new(span: Option<Duration>) -> Self {
+    fn new(start: &Second, span: Option<Duration>) -> Self {
+        let start_us = start.to_in::<u32>(
+            ww_si::Prefix::Micro,
+            ww_si::Rounding::Floor,
+            ww_si::Overflow::Wrap,
+        );
         Clock {
             span_s: span.map(|s| s.as_secs_f64()),
-            started: false,
-            first_s: None,
+            start_s: start.to_f64(),
+            start_us,
+            offset_s: None,
             latest_s: None,
         }
     }
 
-    /// The trace starts at `first_s`; `None` (a firmware without device time) at the first time seen.
-    fn start(&mut self, first_s: Option<f64>) {
-        self.started = true;
-        self.first_s = first_s;
-    }
-
-    /// The time an event gets: its own, or the latest seen for one without (counted). `None` before any time, and
-    /// once started for an event before the start.
+    /// The full-width time an event gets: its own, or the latest seen for one without (counted). `None` before any
+    /// time, and for an event before the start.
     fn time(&mut self, t_s: Option<f64>, summary: &mut Summary) -> Option<f64> {
-        let t_s = match t_s {
-            Some(t) => t,
+        let Some(t_s) = t_s else {
+            summary.untimed += 1;
+            return self.latest_s;
+        };
+        let offset_s = match self.offset_s {
+            Some(offset_s) => offset_s,
             None => {
-                summary.untimed += 1;
-                self.latest_s?
+                let offset_s = match self.start_us {
+                    Some(start_us) => self.start_s - (t_s - since_s(t_s, start_us)),
+                    None => {
+                        self.start_s = t_s;
+                        0.0
+                    }
+                };
+                self.offset_s = Some(offset_s);
+                offset_s
             }
         };
-        if self.started && t_s < *self.first_s.get_or_insert(t_s) {
+        let t_s = t_s + offset_s;
+        // half a µs: an event at the start stays in, whatever the rounding of the sums
+        if t_s < self.start_s - 0.5e-6 {
             return None;
         }
         self.latest_s = Some(self.latest_s.map_or(t_s, |l| l.max(t_s)));
         Some(t_s)
     }
 
-    /// `t_s` is past the span: the recording ends before it.
+    /// `t_s` (full width) is past the span: the recording ends before it.
     fn is_over(&self, t_s: f64) -> bool {
-        matches!((self.first_s, self.span_s), (Some(first), Some(span)) if t_s - first >= span)
+        self.span_s.is_some_and(|span| t_s - self.start_s >= span)
     }
+}
+
+/// How long after `start_us` the device took an event at `t_s` (negative: before it), by the device's wrapping
+/// 32-bit µs: right within 35.8 min either way.
+fn since_s(t_s: f64, start_us: u32) -> f64 {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the low 32 bits of the µs count, as the device's wrapping clock has them"
+    )]
+    let t_us = (t_s * 1e6).round() as i64 as u32;
+    #[expect(
+        clippy::cast_possible_wrap,
+        reason = "a wrapping difference read as signed: before or after"
+    )]
+    let delta_us = t_us.wrapping_sub(start_us) as i32;
+    f64::from(delta_us) / 1e6
 }
 
 #[cfg(test)]
@@ -398,19 +397,9 @@ mod tests {
     #[test]
     fn clock_ends_after_the_span() {
         let mut s = summary();
-        let mut clock = Clock::new(Some(Duration::from_secs(2)));
+        let mut clock = Clock::new(&Second::micro(10_000_000_u32), Some(Duration::from_secs(2)));
         assert_eq!(clock.time(None, &mut s), None, "no time seen yet");
-        assert_eq!(
-            clock.time(Some(9.9), &mut s),
-            Some(9.9),
-            "before the start: held"
-        );
-        clock.start(Some(10.0));
-        assert_eq!(
-            clock.time(Some(9.9), &mut s),
-            None,
-            "before the start: dropped"
-        );
+        assert_eq!(clock.time(Some(9.9), &mut s), None, "before the start");
         assert_eq!(clock.time(Some(10.0), &mut s), Some(10.0));
         assert!(!clock.is_over(10.0));
         assert_eq!(clock.time(None, &mut s), Some(10.0));
@@ -419,6 +408,38 @@ mod tests {
         assert!(!clock.is_over(11.5));
         assert_eq!(clock.time(Some(12.5), &mut s), Some(12.5));
         assert!(clock.is_over(12.5));
+    }
+
+    /// The first event a stream gives is older than the start (CLI-74), and the device's 32-bit µs clock wraps
+    /// between them: the stream's times count on from that event, the start is full width.
+    #[test]
+    fn clock_starts_at_its_start_across_a_wrap() {
+        const WRAP_US: u64 = 1 << 32;
+        let mut s = summary();
+        // 1 s before the third wrap of the dongle's clock
+        let start = Second::micro(3 * WRAP_US + WRAP_US - 1_000_000);
+        let mut clock = Clock::new(&start, Some(Duration::from_secs(2)));
+        // the stream saw its first time 3 s before the start: its scale is the low 32 bits from there
+        let full_s = |stream_us: u64| (3 * WRAP_US + stream_us) as f64 / 1e6;
+        let stale_s = (WRAP_US - 4_000_000) as f64 / 1e6;
+        assert_eq!(
+            clock.time(Some(stale_s), &mut s),
+            None,
+            "a sample left from before"
+        );
+        let start_s = (WRAP_US - 1_000_000) as f64 / 1e6;
+        assert_eq!(
+            clock.time(Some(start_s), &mut s),
+            Some(full_s(WRAP_US - 1_000_000))
+        );
+        let after_wrap_s = (WRAP_US + 500_000) as f64 / 1e6;
+        let t = clock
+            .time(Some(after_wrap_s), &mut s)
+            .expect("after the start");
+        assert!((t - full_s(WRAP_US + 500_000)).abs() < 1e-6, "{t}");
+        assert!(!clock.is_over(t));
+        assert!(clock.is_over(full_s(WRAP_US + 1_000_000)));
+        assert_eq!(s.untimed, 0);
     }
 
     /// One event as it reaches the host: a console chunk at a device time in ms, or a meter batch of readings
@@ -434,7 +455,11 @@ mod tests {
     /// events, sorted by time.
     fn recorded(arrivals: &[Arrival]) -> (Summary, Vec<(i64, String)>) {
         let mut events = Vec::new();
-        let mut rec = Recorder::new(Some(Duration::from_secs(1)), |e: &Event| {
+        let options = RecordOptions {
+            start: Second::micro(0_u32),
+            span: Some(Duration::from_secs(1)),
+        };
+        let mut rec = Recorder::new(&options, |e: &Event| {
             events.push(match e {
                 Event::Line(l) => ((l.t_s * 1e3).round() as i64, l.text.clone()),
                 Event::Meter(r) => ((r.t_s * 1e3).round() as i64, "reading".to_owned()),
@@ -529,11 +554,10 @@ mod tests {
     }
 
     #[test]
-    fn a_clock_without_a_start_time_takes_the_first() {
+    fn a_start_in_float_seconds_is_read_in_microseconds() {
         let mut s = summary();
-        let mut clock = Clock::new(None);
-        clock.start(None);
-        assert_eq!(clock.time(Some(3.0), &mut s), Some(3.0));
-        assert_eq!(clock.time(Some(2.0), &mut s), None);
+        let mut clock = Clock::new(&Second::new(ww_si::Prefix::Unit, 1.5_f32), None);
+        assert_eq!(clock.time(Some(1.0), &mut s), None);
+        assert_eq!(clock.time(Some(2.0), &mut s), Some(2.0));
     }
 }
