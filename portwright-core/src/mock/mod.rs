@@ -671,6 +671,7 @@ pub(super) fn common_error(d: Denied) -> CommonError<'static> {
         Denied::InUse(holder) => CommonError::InUse {
             by: MaxLen::new_unchecked(portwright_board::pins::holder_name(holder)),
         },
+        Denied::Unsupported => CommonError::Unsupported,
     }
 }
 

@@ -49,6 +49,15 @@ fn main() {
         println!("cargo:rerun-if-changed={dir}/index");
     }
     println!("cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH");
+
+    // `swd_host`: the SWD host runs, feature `swd-host` on a board whose SBU path it knows. Rev B's is not built yet
+    // (FW-97): there the feature changes nothing.
+    println!("cargo::rustc-check-cfg=cfg(swd_host)");
+    if env::var_os("CARGO_FEATURE_SWD_HOST").is_some()
+        && env::var_os("CARGO_FEATURE_REV_A").is_some()
+    {
+        println!("cargo::rustc-cfg=swd_host");
+    }
 }
 
 /// The repository's version, `[workspace.package] version` of its root Cargo.toml: the firmware and the CLI are

@@ -41,8 +41,9 @@
 //! back-feeds an unpowered DUT through the comparator inputs otherwise. Hardcoded to the CMSIS-DAP v2 command
 //! bytes in `src/cmsis_dap.rs` rather than a real connect/disconnect callback through `dap_rs`; tracked separately
 //! for the follow-up (UCPD2 driving CC properly, with Rp/Rd and fault handling).
-// without the feature the pins are set up and parked, the SWD-host itself is not used (`ww::start`)
-#![cfg_attr(not(feature = "swd-host"), allow(dead_code))]
+// without the feature the pins are set up and parked, the SWD-host itself is not used (`ww::start`); rev B has no
+// SWD host yet (FW-97): its pins are rev A's
+#![cfg_attr(not(swd_host), allow(dead_code))]
 
 use core::arch::asm;
 use core::ptr::write_volatile;
@@ -66,8 +67,8 @@ use embassy_time::{Delay, Duration, Timer};
 use portwright_api::{Orientation, SwdMode};
 use portwright_dap::swclk::{Halves, KernelCost, spi_prescaler};
 
+use crate::board;
 use crate::pins;
-use crate::{SwdResources, board};
 use portwright_board::pins::Holder;
 
 const SYSCLK_HZ: u32 = 64_000_000;
@@ -153,7 +154,7 @@ static RELEASE_DONE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// Waits for `src/cmsis_dap.rs`'s task to have actually done it, so a caller about to cut the DUT's power can
 /// rely on it.
 pub async fn release() {
-    if cfg!(not(feature = "swd-host")) {
+    if cfg!(not(swd_host)) {
         // no SWD-host (and no task to ask): nothing drives the SBU lines
         return;
     }
@@ -1127,9 +1128,10 @@ pub struct SwdHost {
 }
 
 impl SwdHost {
-    pub fn new(r: SwdResources, b: board::SwdBoardResources) -> Self {
-        // rev A: V_SBU to 3.3 V first, before PA0 / PA1 ever drive
-        let cc = board::SwdCc::new(b);
+    #[cfg(feature = "rev_a")]
+    pub fn new(r: board::SwdBoardResources) -> Self {
+        // V_SBU to 3.3 V first, before PA0 / PA1 ever drive
+        let cc = board::SwdCc::new(r.vsbu_sel, r.cc1, r.cc2);
         let a = Flex::new(r.pa1);
         let b = Flex::new(r.pa0);
         // Off until SPI mode engages the shifter side (FW-21), and off again with every release.
@@ -1165,9 +1167,9 @@ impl SwdHost {
     /// the plug CC lines too unless a UCPD2 role holds them; only then are they driven ([drive_cc](Self::drive_cc))
     /// and, with `Auto`, the orientation read from the SBU levels ([detect_orientation](Self::detect_orientation)).
     pub async fn connected(&mut self) {
-        if let Err(by) = pins::claim(Holder::Swd) {
+        if let Err(d) = pins::claim(Holder::Swd) {
             cnt!(swd_claim_refused: u32, warn);
-            defmt::warn!("SWD session: pins held by {}", by);
+            defmt::warn!("SWD session: pins refused, {}", d);
         }
         RESOLVED.store(0, Ordering::Relaxed);
         match pins::claim(Holder::SwdCc) {
@@ -1251,9 +1253,9 @@ impl SwdHost {
     pub fn claim_pins(&mut self) -> bool {
         match pins::claim(Holder::Swd) {
             Ok(()) => true,
-            Err(by) => {
+            Err(d) => {
                 cnt!(swd_pins_refused: u32, warn);
-                defmt::warn!("SWD command refused: pins held by {}", by);
+                defmt::warn!("SWD command refused: pins {}", d);
                 false
             }
         }

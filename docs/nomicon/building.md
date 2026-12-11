@@ -83,6 +83,11 @@ To build for a rev B board, turn the default features off and name the others ag
 $ cargo build --release --no-default-features --features swd-host,header-uart,meter-samples,debug-button
 ```
 
+A rev B build drives only the pins that rev B has for each function, and it has not run on a rev B board yet. Some
+functions of rev B are not in the firmware yet: the SWD probe, the plug's UART, I2C, and GPIO, the SBU level and
+pull-ups, VIO, the relay, header VBUS, and the plug data switch. They answer that the board does not support them,
+so the `pw` tool exits with an error instead of switching a wrong line.
+
 ## Writing the firmware to a dongle
 
 The simplest way is over USB, with the firmware that runs now:

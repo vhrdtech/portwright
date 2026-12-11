@@ -13,7 +13,7 @@ use crate::pins;
 use cnt::cnt;
 use portwright_api::PinMode;
 use portwright_board::gpio::{self as bank, Bank, BankPin};
-use portwright_board::pins::{Change, Denied, Holder, Port};
+use portwright_board::pins::{Change, Denied, Holder, Port, supported};
 use portwright_board::vio;
 use wire_weaver::prelude::*;
 use ww_gpio::{GpioError, Level, Mode, Pull, Speed};
@@ -35,9 +35,21 @@ fn bank_at(chain: [ww_client_server::ResourceIndex; 1]) -> Option<Bank> {
     Bank::at(chain[0].get().0)
 }
 
+/// The bank's pins this firmware drives: none where a pin's function is not built for this board (rev B's plug
+/// SBU lines, `portwright_board::pins::supported`), whose table entries are rev A's pins (FW-97).
+fn bank_pins(b: Bank) -> &'static [BankPin] {
+    let all = b.pins(pins::REV);
+    if all.iter().all(|p| supported(p.holder, pins::REV)) {
+        all
+    } else {
+        &[]
+    }
+}
+
 /// The pin at `chain`, `None` past its bank.
 fn bank_pin(chain: [ww_client_server::ResourceIndex; 2]) -> Option<&'static BankPin> {
-    Bank::at(chain[0].get().0)?.pin(pins::REV, chain[1].get().0)
+    let index = usize::try_from(chain[1].get().0).ok()?;
+    bank_pins(Bank::at(chain[0].get().0)?).get(index)
 }
 
 /// The bank's one IO level: VIO, fixed at 3.3 V until the firmware drives rev B's DAC (FW-81).
@@ -88,7 +100,7 @@ impl ServerState {
         &mut self,
         index_chain: [ww_client_server::ResourceIndex; 1],
     ) -> ValidIndices<'_> {
-        let pins = bank_at(index_chain).map_or(0, |b| b.pins(pins::REV).len());
+        let pins = bank_at(index_chain).map_or(0, |b| bank_pins(b).len());
         ValidIndices::range_u32(0..pins as u32)
     }
 

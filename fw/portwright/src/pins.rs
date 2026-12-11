@@ -8,6 +8,8 @@
 
 use core::cell::{Cell, RefCell};
 
+use cnt::cnt;
+
 use embassy_stm32::pac;
 use embassy_stm32::pac::gpio::Gpio;
 use embassy_stm32::pac::gpio::vals;
@@ -136,6 +138,10 @@ pub fn set(p: McuPin, change: Change) -> Result<PinState, Denied> {
 /// again). Same rules as [set], but the pins `holder` holds are its own. H1 / H2 are taken from `uart[1]` by
 /// [header_take] first: here `uart[1]` holding them refuses the change.
 pub fn set_held(p: McuPin, change: Change, holder: Holder) -> Result<PinState, Denied> {
+    if !rules::supported(holder, REV) {
+        cnt!(pins_unsupported_claims: u32);
+        return Err(Denied::Unsupported);
+    }
     let (result, uart_back) = self::change(|claims| {
         let held_before = holder_holds(claims, holder);
         claims.claim(holder).map_err(Denied::InUse)?;
@@ -216,9 +222,15 @@ fn apply(p: McuPin, write: PinWrite) {
     }
 }
 
-/// `holder` takes its pins, or names the function that holds one of them.
-pub fn claim(holder: Holder) -> Result<(), Holder> {
-    change(|c| c.claim(holder))
+/// `holder` takes its pins, or names the function that holds one of them. A function this board does not have in
+/// this firmware (rev B's SBU functions, `portwright_board::pins::supported`) is `Unsupported`: its driver would
+/// drive rev A's pins.
+pub fn claim(holder: Holder) -> Result<(), Denied> {
+    if !rules::supported(holder, REV) {
+        cnt!(pins_unsupported_claims: u32);
+        return Err(Denied::Unsupported);
+    }
+    change(|c| c.claim(holder)).map_err(Denied::InUse)
 }
 
 /// `holder` lets go of its pins.
@@ -301,6 +313,11 @@ pub fn sbu_function() -> portwright_api::SbuFunction {
 /// `sbu.release` once every SBU function stopped (`uart[0]`, the SWD host): the level shifter off, PA0 / PA1 analog,
 /// the pull-ups off and SBU back on the MCU (`route_usb` off); then nobody holds SBU.
 pub fn release_sbu() {
+    // rev B's SBU control is on other pins and the expander (FW-97): nothing here drives it
+    if REV != Revision::A {
+        change(sbu::release);
+        return;
+    }
     critical_section::with(|_| {
         let oe = sbu::SBU_OE.pin as usize;
         pac::GPIOB.bsrr().write(|w| w.set_br(oe, true));
@@ -325,10 +342,13 @@ pub fn release_sbu() {
 const SBU_TO_USB: usize = 10;
 
 /// `sbu.pullups`: the 3K3 pull-ups to V_SBU (SBU_PU_EN, PC15) on or off; `Err` names the holder of PC15 (an SWD
-/// session keeps them off).
-pub fn set_sbu_pullups(on: bool) -> Result<(), Holder> {
+/// session keeps them off). Rev B's are on the expander (FW-96, FW-97): `Unsupported`.
+pub fn set_sbu_pullups(on: bool) -> Result<(), Denied> {
+    if REV != Revision::A {
+        return Err(Denied::Unsupported);
+    }
     CLAIMS.lock(|c| {
-        sbu::pullups_free(&c.borrow())?;
+        sbu::pullups_free(&c.borrow()).map_err(Denied::InUse)?;
         let pin = sbu::SBU_PU_EN.pin as usize;
         pac::GPIOC.bsrr().write(|w| {
             if on {
@@ -341,9 +361,10 @@ pub fn set_sbu_pullups(on: bool) -> Result<(), Holder> {
     })
 }
 
-/// Whether the SBU pull-ups are on (PC15's output level).
+/// Whether the SBU pull-ups are on (PC15's output level). Rev B's stay off (expander in its reset state).
 pub fn sbu_pullups() -> bool {
-    pac::GPIOC.odr().read().odr(sbu::SBU_PU_EN.pin as usize) == vals::Odr::High
+    REV == Revision::A
+        && pac::GPIOC.odr().read().odr(sbu::SBU_PU_EN.pin as usize) == vals::Odr::High
 }
 
 /// `sbu.route_usb` on a Plus board: the plug SBU lines on hub port 4 while nobody else has them, the MCU's SBU pins

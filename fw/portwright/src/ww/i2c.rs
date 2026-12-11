@@ -6,6 +6,7 @@ use crate::i2c::{self, Op, Reply, Req, Xfer};
 use cnt::cnt;
 use portwright_api::Orientation;
 use portwright_board::i2c::{self as rules, Bus, Failure, Lines, OpShape, Reject, Setup};
+use portwright_board::pins::Denied;
 use portwright_board::vio;
 use wire_weaver::prelude::*;
 use ww_i2c::I2cError;
@@ -274,8 +275,10 @@ impl ServerState {
         else {
             return Ready(Err(reject(Reject::Unsupported)));
         };
-        if let Err(by) = i2c::take(bus).await {
-            return Ready(Err(in_use(by)));
+        match i2c::take(bus).await {
+            Ok(()) => {}
+            Err(Denied::InUse(by)) => return Ready(Err(in_use(by))),
+            Err(_) => return Ready(Err(reject(Reject::Unsupported))),
         }
         let o = match crate::swd::orientation() {
             Orientation::Swapped => Orientation::Swapped,
@@ -552,10 +555,13 @@ impl ServerState {
             None => Unimplemented.into(),
             // no switched pull-ups on the header: the bus has its own
             Some(Bus::Header) => Ready(Err(CommonError::Unsupported.into())),
-            Some(Bus::Plug) => Ready(crate::pins::set_sbu_pullups(enabled).map_err(|by| {
+            Some(Bus::Plug) => Ready(crate::pins::set_sbu_pullups(enabled).map_err(|d| {
                 cnt!(i2c_pullups_refused: u32);
-                CommonError::Refused {
-                    reason: MaxLen::new_unchecked(portwright_board::pins::holder_name(by)),
+                match d {
+                    Denied::InUse(by) => CommonError::Refused {
+                        reason: MaxLen::new_unchecked(portwright_board::pins::holder_name(by)),
+                    },
+                    _ => CommonError::Unsupported,
                 }
                 .into()
             })),

@@ -54,7 +54,7 @@ use portwright_board::pd::{
     CC_DEBOUNCE_MS, Kind, Offer, OfferError, Phase, Port, Record, Ring, Route, SRC_RECOVER_MS,
     TxOutcome, route,
 };
-use portwright_board::pins::Holder;
+use portwright_board::pins::{Denied, Holder};
 use usbpd::protocol_layer::message::data::request::PowerSource;
 use usbpd::protocol_layer::message::data::source_capabilities::SourceCapabilities;
 use usbpd::source::device_policy_manager::{
@@ -98,6 +98,8 @@ pub enum SetError {
     Unsafe(Unsafe),
     /// No receptacle VBUS measurement yet.
     NoMeasurement,
+    /// The board has no PD source in this firmware.
+    Unsupported,
 }
 
 /// What the receptacle has for the plug, `None` before the first ADC readings.
@@ -122,7 +124,10 @@ pub fn set(source: &PdSource) -> Result<(), SetError> {
         check(o)?;
     }
     if offer.is_some() && !pins::holds(Holder::PdSource) {
-        pins::claim(Holder::PdSource).map_err(SetError::InUse)?;
+        pins::claim(Holder::PdSource).map_err(|d| match d {
+            Denied::InUse(by) => SetError::InUse(by),
+            _ => SetError::Unsupported,
+        })?;
     }
     SHARED.lock(|s| s.set((offer, s.get().1)));
     CONTROL.signal(offer);

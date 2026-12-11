@@ -530,11 +530,14 @@ async fn scan(bus: Bus, on: &mut On) -> Reply {
 }
 
 /// Takes the pins for `bus` (the plug bus: the SBU lines from every other function; the header: from `uart[1]`,
-/// which stops first). `Err` names the holder.
-pub async fn take(bus: Bus) -> Result<(), portwright_board::pins::Holder> {
+/// which stops first). `Err` names the holder, or says the board has no such bus in this firmware (rev B's plug
+/// bus, FW-97).
+pub async fn take(bus: Bus) -> Result<(), portwright_board::pins::Denied> {
     match bus {
         Bus::Plug => pins::claim(portwright_board::pins::Holder::SbuI2c),
-        Bus::Header => pins::header_take(Bus::Header.holder()).await,
+        Bus::Header => pins::header_take(Bus::Header.holder())
+            .await
+            .map_err(portwright_board::pins::Denied::InUse),
     }
 }
 

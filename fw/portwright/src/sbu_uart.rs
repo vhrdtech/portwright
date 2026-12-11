@@ -38,6 +38,9 @@
 //! noisy receive line" (all revisions; workaround: a noiseless line or a filter): a glitch in the second half of a
 //! stop bit corrupts a byte; the SBU lines run through a cable, so such bytes are possible and show as data errors.
 
+// Rev B has no plug UART yet (FW-97): its task is not built, `uart[0]` answers `Unsupported` before it gets here
+#![cfg_attr(not(feature = "rev_a"), allow(dead_code, unused_imports))]
+
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use embassy_futures::select::{Either, Either3, Either4, select, select3, select4};
 use embassy_stm32::gpio::Pull;
@@ -167,7 +170,8 @@ pub enum PortError {
     Unsupported,
 }
 
-pub fn spawn(spawner: embassy_executor::Spawner, r: crate::PlugUartResources) {
+#[cfg(feature = "rev_a")]
+pub fn spawn(spawner: embassy_executor::Spawner, r: crate::board::PlugUartResources) {
     spawner.spawn(defmt::unwrap!(plug_uart_task(r)));
 }
 
@@ -311,8 +315,9 @@ pub fn set_pin(pin: ww_uart::Pin, high: bool) -> Result<(), PortError> {
     Ok(())
 }
 
+#[cfg(feature = "rev_a")]
 #[embassy_executor::task]
-async fn plug_uart_task(mut r: crate::PlugUartResources) {
+async fn plug_uart_task(mut r: crate::board::PlugUartResources) {
     let ring3 = RING_USART3.init([0; RX_RING]);
     let ring1 = RING_USART1.init([0; RX_RING]);
     let mut next = COMMAND.wait().await;
@@ -341,9 +346,9 @@ async fn plug_uart_task(mut r: crate::PlugUartResources) {
 fn claim() -> bool {
     match pins::claim(Holder::SbuUart) {
         Ok(()) => true,
-        Err(by) => {
+        Err(d) => {
             error();
-            defmt::warn!("uart[0]: SBU held by {}", by);
+            defmt::warn!("uart[0]: SBU refused, {}", d);
             RUNNING.store(RUN_NONE, Ordering::Relaxed);
             false
         }
@@ -543,8 +548,9 @@ async fn guard(
 }
 
 /// Runs a port session until the next command, which it returns.
+#[cfg(feature = "rev_a")]
 async fn port(
-    r: &mut crate::PlugUartResources,
+    r: &mut crate::board::PlugUartResources,
     ring3: &mut [u8; RX_RING],
     ring1: &mut [u8; RX_RING],
     p: Port,
@@ -635,7 +641,7 @@ fn usart3<'a>(
 ) -> Option<Uart<'a, Async>> {
     let mut config = config;
     config.swap_rx_tx = swap;
-    // SAFETY: PB8 is SBU1_VT, the SWD host's SPI2_SCK pin as well (`SwdResources`). The claim table hands the SBU
+    // SAFETY: PB8 is SBU1_VT, the SWD host's SPI2_SCK pin as well (`board::SwdBoardResources`). The claim table hands the SBU
     // pins to one function at a time: [Holder::SbuUart] holds PB8 for this session, so the SWD host leaves it
     // alone until the session ends and the pin is analog again.
     let pb8 = unsafe { peripherals::PB8::steal() };
@@ -676,8 +682,9 @@ fn usart1_rx<'a>(
 /// The line session until the next command (`Ok`) or a new orientation (`Err`): `resolved` as for [guard], the
 /// orientation `Auto` resolved to before (`None`: not yet, the session listens first). USART3 sends; USART3 receives
 /// the SBU2 net and USART1 the SBU1 net, so a session that listens keeps the receiver that decoded and loses no byte.
+#[cfg(feature = "rev_a")]
 async fn line(
-    r: &mut crate::PlugUartResources,
+    r: &mut crate::board::PlugUartResources,
     ring3: &mut [u8; RX_RING],
     ring1: &mut [u8; RX_RING],
     p: &Port,
@@ -966,8 +973,9 @@ fn error_flag(e: usart::Error) -> u8 {
 
 /// Runs the monitor until the next command: USART1_RX on PB7 (line A, SBU1) and USART3_RX on PB9 (line B, SBU2),
 /// through the shifter while the watched devices have power.
+#[cfg(feature = "rev_a")]
 async fn run_monitor(
-    r: &mut crate::PlugUartResources,
+    r: &mut crate::board::PlugUartResources,
     ring3: &mut [u8; RX_RING],
     ring1: &mut [u8; RX_RING],
     line: usart::Config,
