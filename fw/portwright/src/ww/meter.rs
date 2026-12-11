@@ -170,6 +170,7 @@ impl ServerState {
         Value(totals_of(&adc::totals()))
     }
 
+    // --8<-- [start:reset_totals]
     pub(super) fn meter_reset_totals(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
@@ -178,6 +179,7 @@ impl ServerState {
         self.mark_changed_meter_totals();
         Ready(())
     }
+    // --8<-- [end:reset_totals]
 
     pub(super) fn set_meter_window(
         &mut self,

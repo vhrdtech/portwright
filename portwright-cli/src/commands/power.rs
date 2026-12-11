@@ -371,12 +371,14 @@ pub enum Power {
         #[arg(last = true, value_name = "COMMAND")]
         command: Vec<String>,
     },
+    // --8<-- [start:totals_args]
     /// Charge and energy totals since boot or the last reset
     Totals {
         /// Zero the totals first
         #[arg(long)]
         reset: bool,
     },
+    // --8<-- [end:totals_args]
 }
 
 pub fn run(ctx: &Context, command: Power) -> anyhow::Result<ExitCode> {
@@ -691,6 +693,7 @@ impl Render for Totals {
     }
 }
 
+// --8<-- [start:totals]
 fn totals(ctx: &Context, reset: bool) -> anyhow::Result<ExitCode> {
     let totals = super::with_dongle(ctx, async |dongle| {
         let meter = dongle.meter();
@@ -702,6 +705,7 @@ fn totals(ctx: &Context, reset: bool) -> anyhow::Result<ExitCode> {
     Output::stdout(ctx).emit(&Totals(totals))?;
     Ok(ExitCode::Success)
 }
+// --8<-- [end:totals]
 
 /// The tick of the observer a measurement keeps open, and so the grain of `--for`.
 const MEASURE_TICK: Duration = Duration::from_millis(100);

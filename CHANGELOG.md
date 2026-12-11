@@ -6,6 +6,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Added
+
+- The book's Nomicon: power path, firmware inside, your own API method, SBU convention, building from source (PKG-1).
+
 ### Fixed
 
 - The book's glossary and chapter links work on every page; a term gets one card per section (PKG-1).

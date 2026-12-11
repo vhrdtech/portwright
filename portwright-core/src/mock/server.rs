@@ -813,12 +813,14 @@ impl MockServer {
         Value(self.state.totals.clone())
     }
 
+    // --8<-- [start:reset_totals]
     async fn meter_reset_totals(&mut self, _cx: &mut Context<'_, impl EventOut>) -> RpcResult<()> {
         self.state.totals = MockState::zero_totals();
         self.state.scene_reset_totals();
         self.mark_changed_meter_totals();
         Ready(())
     }
+    // --8<-- [end:reset_totals]
 
     async fn set_meter_window(
         &mut self,

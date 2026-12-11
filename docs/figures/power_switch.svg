@@ -1,0 +1,59 @@
+<svg class="vz-svg" viewBox="0 0 720 330" width="720" height="330" role="img" aria-label="The plug's VBUS path on the board: a suppressor diode at each connector, the load switch U601 with the parts on its pins that set its enable, overvoltage limit, current limit and soft start, the shunt resistor R606, and the current amplifier U602 that feeds the microcontroller's analog-to-digital converter." xmlns="http://www.w3.org/2000/svg">
+  <title>The power switch and the meter</title>
+  <desc>VBUS runs from the receptacle through the load switch U601 and the 5 milliohm shunt R606 to the plug. A suppressor diode sits at each connector. Resistors and capacitors on U601's pins set its behaviour: R601 holds the enable low until the firmware drives PWR_EN, R602 sets the overvoltage limit to 24 V, R605 and R608 set the current limit to about 6.2 A, and C604 and C606 set the soft start. U602 amplifies the voltage across the shunt 50 times for the analog-to-digital converter on PB0. A divider on the receptacle VBUS feeds PA3.</desc>
+  <!-- the VBUS line -->
+  <path d="M30 80 H200" class="line"/>
+  <path d="M330 80 H420" class="line"/>
+  <path d="M480 80 H690" class="line"/>
+  <text x="30" y="68" class="small">receptacle VBUS</text>
+  <text x="690" y="68" text-anchor="end" class="small">plug VBUS</text>
+  <text x="375" y="68" text-anchor="middle" class="soft small">VINT</text>
+  <!-- suppressor diodes -->
+  <path d="M70 80 V120" class="line"/>
+  <rect x="30.5" y="120" width="80" height="36" rx="4" class="tint-teal"/>
+  <text x="70.5" y="136" text-anchor="middle" class="small strong">D401</text>
+  <text x="70.5" y="150" text-anchor="middle" class="soft small">suppressor</text>
+  <path d="M640 80 V120" class="line"/>
+  <rect x="600.5" y="120" width="80" height="36" rx="4" class="tint-teal"/>
+  <text x="640.5" y="136" text-anchor="middle" class="small strong">D501</text>
+  <text x="640.5" y="150" text-anchor="middle" class="soft small">suppressor</text>
+  <!-- divider to PA3 -->
+  <path d="M150 80 V120" class="line"/>
+  <rect x="120.5" y="120" width="60" height="36" rx="4" class="hollow"/>
+  <text x="150.5" y="136" text-anchor="middle" class="small strong">divider</text>
+  <text x="150.5" y="150" text-anchor="middle" class="soft small">÷ 7.17</text>
+  <path d="M150 156 V180" class="thin"/>
+  <text x="150" y="194" text-anchor="middle" class="mono small">PA3</text>
+  <!-- the load switch -->
+  <rect x="200.5" y="56" width="130" height="64" rx="4" class="tint-amber"/>
+  <text x="265.5" y="80" text-anchor="middle" class="strong">U601</text>
+  <text x="265.5" y="97" text-anchor="middle" class="soft small">bidirectional</text>
+  <text x="265.5" y="111" text-anchor="middle" class="soft small">load switch</text>
+  <path d="M265 120 V212" class="thin"/>
+  <!-- what sits on its pins -->
+  <rect x="200.5" y="212" width="350" height="104" rx="4" class="hollow"/>
+  <text x="214" y="232" class="mono small strong">EN</text>
+  <text x="262" y="232" class="small">PWR_EN from the microcontroller; R601 holds it low</text>
+  <text x="214" y="252" class="mono small strong">OVP</text>
+  <text x="262" y="252" class="small">R602 10 kΩ: opens above 24 V</text>
+  <text x="214" y="272" class="mono small strong">ILIM</text>
+  <text x="262" y="272" class="small">R605 + R608 = 51.7 kΩ: about 6.2 A</text>
+  <text x="214" y="292" class="mono small strong">SS</text>
+  <text x="262" y="292" class="small">C604 + C606: the soft start</text>
+  <text x="214" y="309" class="mono small strong">FLT</text>
+  <text x="262" y="309" class="small">low after a fault, read by the firmware</text>
+  <!-- the shunt -->
+  <rect x="420.5" y="68" width="60" height="24" rx="3" class="tint-blue"/>
+  <text x="450.5" y="84" text-anchor="middle" class="small strong">R606</text>
+  <text x="450.5" y="56" text-anchor="middle" class="soft small">5 mΩ shunt</text>
+  <!-- the current amplifier -->
+  <path d="M428 92 V140" class="thin"/>
+  <path d="M472 92 V140" class="thin"/>
+  <rect x="400.5" y="140" width="100" height="40" rx="4" class="tint-blue"/>
+  <text x="450.5" y="157" text-anchor="middle" class="small strong">U602</text>
+  <text x="450.5" y="172" text-anchor="middle" class="soft small">amplifier × 50</text>
+  <path d="M500 160 H556" class="line"/>
+  <path d="M564 160 l-8 -4 v8 Z" class="line head"/>
+  <text x="568" y="164" class="mono small">PB0</text>
+  <text x="530" y="198" text-anchor="middle" class="soft small">1 mV at the pin = 4 mA</text>
+</svg>

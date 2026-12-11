@@ -238,10 +238,12 @@ impl Meter {
         }
     }
 
+    // --8<-- [start:reset_totals]
     fn reset_totals(&self, py: Python<'_>) -> PyResult<()> {
         self.shared
             .run(py, async |d| d.meter().reset_totals().await)
     }
+    // --8<-- [end:reset_totals]
 
     /// Board temperature in °C.
     fn temperature(&self, py: Python<'_>) -> PyResult<f64> {

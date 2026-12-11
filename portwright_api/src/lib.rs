@@ -199,6 +199,7 @@ pub trait Settings {
 // ---------------------------------------------------------------------------------------------------------------
 // meter
 
+// --8<-- [start:power_meter]
 /// Power meter on the receptacle side: VBUS_IN and the current to the DUT, from one ADC window.
 #[ww_trait]
 pub trait PowerMeter {
@@ -224,6 +225,7 @@ pub trait PowerMeter {
     /// Calibration in use: offset and gain per channel, defaults until FW-9.
     property!(ro calibration: MeterCalibration);
 }
+// --8<-- [end:power_meter]
 
 /// One meter reading, all from the same ADC window (or sequence, for samples).
 #[derive_shrink_wrap(
