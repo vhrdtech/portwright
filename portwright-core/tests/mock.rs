@@ -6,7 +6,7 @@ use std::time::Duration;
 use portwright_core::api::*;
 use portwright_core::client::observe::{BatchedOwned, PlugObserve, PowerMeterObserve, on_change};
 use portwright_core::levels::{Measurement, Side};
-use portwright_core::mock::MockDevice;
+use portwright_core::mock::{MockDevice, MockState, Revision};
 use portwright_core::{DeviceErrorKind, Dongle, Error};
 use ww_si::Prefix;
 
@@ -19,9 +19,14 @@ fn ms(v: i32) -> Second {
 }
 
 async fn start(path: &str) -> (MockDevice, Dongle) {
+    start_at(path, MockState::default()).await
+}
+
+/// A mock of the board revision of `state`: the pin rules of the `debug` level differ between revisions.
+async fn start_at(path: &str, state: MockState) -> (MockDevice, Dongle) {
     // a device answering with an error outside an item's #[errors(..)] fails the test
     wire_weaver_client::set_strict_error_lists(true);
-    let mock = MockDevice::start(path);
+    let mock = MockDevice::start_with(path, state);
     let dongle = mock.open().await.expect("open the mock");
     (mock, dongle)
 }
@@ -40,7 +45,7 @@ async fn device_contract() {
     let board = device.board().await.unwrap();
     assert_eq!(
         (board.name.as_str(), board.revision.as_str()),
-        ("Portwright B153", "A")
+        ("Portwright B153", "B")
     );
     assert_eq!(device.uid().await.unwrap(), "0049002A3133510B37363436");
     assert_eq!(
@@ -471,9 +476,46 @@ async fn io_levels_served() {
     dongle.gpio(Side::Header).input_level(3).await.unwrap();
 }
 
+/// A reboot opens the relay and switches the header's VBUS_SW off: the enables return to their pull-downs, and rev B's
+/// I/O expander resets with the MCU.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reboot_opens_the_relay_and_header_vbus() {
+    let (mock, dongle) = start("core/reboot-header").await;
+    let header = dongle.header();
+    header.set_relay(true).await.unwrap();
+    header
+        .set_vbus_sw_mode(portwright_core::vbus::force_on(5.5))
+        .await
+        .unwrap();
+    assert_eq!(header.vbus_sw().await.unwrap(), VbusState::On);
+    dongle
+        .device()
+        .reboot(ww_dfu::BootTarget::App)
+        .await
+        .unwrap();
+    let (relay, vbus) = mock.with(|s| (s.relay, s.header_vbus)).await;
+    assert_eq!((relay, vbus), (false, VbusState::Off));
+}
+
+/// Rev B's hub boots in its default mode (FW-52): attached, nothing on SMBus.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hub_in_default_mode_on_rev_b() {
+    let (_mock, dongle) = start("core/hub-rev-b").await;
+    assert_eq!(
+        dongle.hub().state().await.unwrap().phase,
+        HubPhase::Attached
+    );
+    let e = dongle.debug().hub_read(0x00, 4).await.unwrap_err();
+    let Error::Device { error, .. } = &e else {
+        panic!("{e:?}")
+    };
+    assert_eq!(error.typed::<DebugError>(), Some(&DebugError::Nack));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn debug() {
-    let (mock, dongle) = start("core/debug").await;
+    // the rev A pin table: RELAY_EN on PA5, PB1 tied to IO7, V_SBU selected by PD3
+    let (mock, dongle) = start_at("core/debug", MockState::at(Revision::A)).await;
     let debug = dongle.debug();
     let relay_en = portwright_core::nets::pin("RELAY_EN").expect("RELAY_EN in the table");
     let state = debug
@@ -1209,6 +1251,29 @@ async fn scene_i2c_sensor() {
     assert_eq!(i2c.scan().await.unwrap(), vec![]);
     let e = i2c.read(sensor, &[0x00], 2).await.unwrap_err();
     assert_eq!(device_kind(e), DeviceErrorKind::Specific);
+}
+
+/// The plug bus idles high only when something pulls it up: `sbu.pullups` (2.2 kOhm to VIO on rev B) or the
+/// powered sensor board's own.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plug_i2c_lines_need_pull_ups() {
+    use portwright_core::mock::scene::Scene;
+    let idle = async |i2c: &portwright_core::levels::I2c<'_>| {
+        let lines = i2c.raw().i2c_lines_state().call().await.unwrap();
+        lines.is_scl_high && lines.is_sda_high
+    };
+    let (_mock, dongle) = start("core/i2c_pullups").await;
+    let i2c = dongle.i2c(Side::Plug);
+    i2c.configure(i2c_master(100)).await.unwrap();
+    assert!(!idle(&i2c).await, "nothing pulls the lines up");
+    dongle.sbu().set_pullups(true).await.unwrap();
+    assert!(idle(&i2c).await, "sbu.pullups");
+
+    let mock = MockDevice::start_scene("core/i2c_pullups_sensor", Scene::I2cSensor);
+    let dongle = mock.open().await.unwrap();
+    let i2c = dongle.i2c(Side::Plug);
+    i2c.configure(i2c_master(100)).await.unwrap();
+    assert!(idle(&i2c).await, "the sensor board's own pull-ups");
 }
 
 fn i2c_master(khz: u16) -> ww_i2c::I2cConfig {

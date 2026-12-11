@@ -7,10 +7,11 @@ hide:
 
 # Portwright
 
-![The Portwright USB Type-C dongle, a small board with a USB-C plug and receptacle](assets/images/portwright.png){ width="420" style="display:block;margin:0 auto" }
+![The Portwright USB Type-C dongle, a small board with a USB-C plug and receptacle](assets/images/portwright.png){
+width="420" style="display:block;margin:0 auto" }
 
 Portwright is a USB Type-C [[dongle]] that sits between your computer and the device you are working on. It switches
-and measures the device's power, connects and disconnects its USB data, and acts as a debug probe on the device's
+and measures the device's power, connects and disconnects its USB data, and acts as a [[debug probe]] on the device's
 USB-C connector. You control all of it from `pw`, a command-line tool, or from your own Python and Rust programs.
 
 <figure class="vz-figure" markdown="0">
@@ -25,7 +26,7 @@ Portwright to your computer.
 
 ## What Portwright replaces on a bench
 
-A bench for a USB-C device often holds a hub, a USB power meter, and a debug probe with its adapter cable. Someone
+A bench for a USB-C device often holds a hub, a USB power meter, and a [[debug probe]] with its adapter cable. Someone
 also unplugs the cable whenever the device must start again. Portwright does these jobs on one cable, under
 the control of a script:
 
@@ -35,7 +36,7 @@ the control of a script:
 | A USB power meter | A meter for the voltage, current, power, charge, and energy that the DUT takes |
 | Unplugging the cable to cut the power | A switch that turns the DUT's power on and off, with limits it enforces by itself |
 | Unplugging the cable to make the DUT connect again | A switch that disconnects and reconnects the DUT's USB data, with the power left on |
-| A debug probe and an adapter cable | A Serial Wire Debug (SWD) probe on the spare pins of the USB-C plug |
+| A debug probe and an adapter cable | An SWD probe on the spare pins of the USB-C plug |
 | A finger on the reset button | An isolated relay contact on the header |
 
 One command shows the state of the switches and the meter. Here the DUT is a phone that charges at about 1.4 A:
@@ -44,7 +45,7 @@ One command shows the state of the switches and the meter. Here the DUT is a pho
 --8<-- "docs/generated/index/status.txt"
 ```
 
-I2C and the general-purpose pins on the [[plug]] and the header are still being built. The
+I2C and the general-purpose pins on the [[plug]] and the header are built but not yet tested on a board. The
 [feature list on GitHub](https://github.com/vhrdtech/portwright/blob/main/FEATURES.md) shows where each feature
 stands.
 

@@ -63,8 +63,8 @@ reports an incompatible firmware.
 
 ## Turning on the phone's power
 
-Inside Portwright, the phone's VBUS runs through a switch and then through the meter. The USB data runs straight
-through, so the phone can talk to your computer as soon as it has power.
+Inside Portwright, the phone's VBUS runs through a switch and then through the meter. The USB data passes
+Portwright's hub and is connected from power-up, so the phone can talk to your computer as soon as it has power.
 
 <figure class="vz-figure" markdown="0">
 --8<-- "docs/figures/first_hour_setup.svg"

@@ -1,0 +1,42 @@
+<svg class="vz-svg" viewBox="0 0 680 260" width="680" height="260" role="img" aria-label="One declaration in the API crate feeds two servers, the firmware and the mock, and one client, the library, which pw and the Python package call." xmlns="http://www.w3.org/2000/svg">
+  <title>The six places of one API method</title>
+  <desc>On the left, the API crate portwright_api declares the method. The generated code carries it to three places: the handler in the firmware, the handler in the simulated dongle, and the typed method of the library portwright-core. The library talks to either server, the firmware over USB or the mock in the same process. The command-line tool pw and the Python package both call the library.</desc>
+  <!-- api -->
+  <rect x="20.5" y="90.5" width="150" height="70" rx="4" class="tint-amber"/>
+  <text x="95.5" y="120" text-anchor="middle" class="strong">API crate</text>
+  <text x="95.5" y="142" text-anchor="middle" class="small mono">portwright_api</text>
+  <!-- servers -->
+  <rect x="250.5" y="20.5" width="160" height="60" rx="4" class="faint"/>
+  <text x="330.5" y="46" text-anchor="middle" class="strong">firmware</text>
+  <text x="330.5" y="66" text-anchor="middle" class="small">handler on the dongle</text>
+  <rect x="250.5" y="100.5" width="160" height="60" rx="4" class="faint"/>
+  <text x="330.5" y="126" text-anchor="middle" class="strong">mock</text>
+  <text x="330.5" y="146" text-anchor="middle" class="small">simulated dongle</text>
+  <!-- client -->
+  <rect x="250.5" y="180.5" width="160" height="60" rx="4" class="tint-blue"/>
+  <text x="330.5" y="206" text-anchor="middle" class="strong">library</text>
+  <text x="330.5" y="226" text-anchor="middle" class="small mono">portwright-core</text>
+  <!-- users -->
+  <rect x="500.5" y="150.5" width="160" height="40" rx="4" class="faint"/>
+  <text x="580.5" y="175" text-anchor="middle" class="strong">pw</text>
+  <rect x="500.5" y="200.5" width="160" height="40" rx="4" class="faint"/>
+  <text x="580.5" y="225" text-anchor="middle" class="strong">Python package</text>
+  <!-- generated code arrows -->
+  <path d="M170.5 125.5 H210.5" class="line"/>
+  <path d="M210.5 50.5 V210.5" class="line"/>
+  <path d="M210.5 50.5 H242" class="line"/>
+  <path d="M250 50.5 l-8 -4 v8 Z" class="line head"/>
+  <path d="M210.5 130.5 H242" class="line"/>
+  <path d="M250 130.5 l-8 -4 v8 Z" class="line head"/>
+  <path d="M210.5 210.5 H242" class="line"/>
+  <path d="M250 210.5 l-8 -4 v8 Z" class="line head"/>
+  <text x="190" y="110" text-anchor="middle" class="soft small">generated</text>
+  <!-- library talks to servers -->
+  <path d="M420.5 210.5 H450.5 V50.5 H420" class="thin dash"/>
+  <text x="458" y="100" class="soft small">USB or</text>
+  <text x="458" y="116" class="soft small">in-process</text>
+  <!-- users call library -->
+  <path d="M500.5 170.5 H470 V205.5 H418" class="line"/>
+  <path d="M500.5 220.5 H470" class="line"/>
+  <path d="M410 205.5 l8 -4 v8 Z" class="line head"/>
+</svg>

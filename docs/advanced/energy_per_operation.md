@@ -35,27 +35,33 @@ about 2 ms.
 
 ## Measuring a command
 
-`pw power measure` zeroes the meter's totals, lets the operation run, and reads the totals again, so the numbers cover exactly that span: the time, the energy, the charge, the peak current, and the mean current and power.
+The command `pw power measure` zeroes the meter's totals, lets the operation run, and reads the totals again. The
+numbers therefore cover exactly that span: the time, the energy, the charge, the peak current, and the mean current
+and power.
 
-The operation is a command, given after `--`. Portwright waits for the command to end, and `pw` exits with the command's own exit code, so a script still sees a failed operation. The command's output goes to stderr, which keeps stdout for the result.
+The operation is a command, given after `--`. Portwright waits for the command to end, and `pw` exits with the
+command's own [[exit code]], so a script still sees a failed operation. The command's output goes to standard error,
+which keeps standard output for the result.
 
 ```console
 $ pw power measure -- ./send-one-message.sh
 ```
 
-When nothing on the host marks the span, measure a fixed time instead:
+When no command on the computer marks the span, measure a fixed time instead:
 
 ```console
 --8<-- "docs/generated/advanced/energy_per_operation/for.txt"
 ```
 
-One run varies, so run the operation several times and use the mean. `--repeat` does that and prints each run and their mean:
+One run varies, so run the operation several times and use the mean. The option `--repeat` does that and prints each
+run and their mean:
 
 ```console
 --8<-- "docs/generated/advanced/energy_per_operation/repeat.txt"
 ```
 
-With `--format json` the runs and the mean come as one object, in SI units (`energy_j`, `charge_c`, `peak_current_a`, `mean_current_a`, `mean_power_w`), with the command's exit code in each run.
+With `--format json`, the runs and the mean come as one object in SI units, with the command's exit code in each
+run. The fields are `energy_j`, `charge_c`, `peak_current_a`, `mean_current_a`, and `mean_power_w`.
 
 The same measurement in Python is `meter.measure(duration)`, or a `with` block around the operation:
 
@@ -65,7 +71,8 @@ with pw.meter.measuring() as m:
 print(m.result.energy, m.result.mean_power)
 ```
 
-The meter has one set of totals, and `measure` zeroes them. It is not safe to run two measurements, or `pw power totals`, at the same time.
+The meter has one set of totals, and a measurement zeroes them. Do not run two measurements, or a measurement and
+`pw power totals`, at the same time.
 
 ## Subtracting the idle energy
 
@@ -111,7 +118,7 @@ result is more exact than either total on its own. For an absolute number, first
 The time window has to cover the whole operation. Cut it too short and the result misses energy; make it longer and
 the subtraction removes the extra idle time again. Make the window a little longer than the operation needs.
 
-## Try it
+## Try it: Energy per operation
 
-Lab 21, [Energy per operation](https://github.com/vhrdtech/portwright/tree/main/labs/energy-per-operation), measures an
+The lab [Energy per operation](https://github.com/vhrdtech/portwright/tree/main/labs/energy-per-operation) measures an
 operation of your own device. It turns the result into a test that fails when a new firmware spends more.

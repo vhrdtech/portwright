@@ -105,7 +105,7 @@ The `--format` option on the command line always wins over both.
 
 The [exit code reference](../reference/exit_codes.md) lists the codes again with more failures.
 
-## Try it
+## Try it: Phone charging
 
-Lab 2, [How much does my phone charge with?](https://github.com/vhrdtech/portwright/tree/main/labs/phone-charging),
+The lab [How much does my phone charge with?](https://github.com/vhrdtech/portwright/tree/main/labs/phone-charging)
 watches a phone charge and logs its readings to a JSON Lines file for a plot later.

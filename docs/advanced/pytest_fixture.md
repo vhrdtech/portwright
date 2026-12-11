@@ -36,7 +36,7 @@ The `dut` fixture does these steps before each test:
 1. Turns the power off and waits 0.5 s, so that the board's capacitors discharge and it starts from the same state
    every time.
 2. Resets the meter's totals, so that they count from this test's power-on.
-3. Opens the plug's UART as the board's console, so that the console keeps the board's boot log.
+3. Opens the [[plug]]'s UART as the board's console, so that the console keeps the board's boot log.
 4. Turns the power on with a current limit of 1 A for the [[power guard]].
 
 After the test, the plugin reads the meter's totals and records the energy and the peak current in the report. If the
@@ -72,22 +72,26 @@ above the idle current alone.
 
 ## The console
 
-The console is the plug's UART, which the board prints its log on. The fixture opens it before the power goes on, so
+The console is the [[plug]]'s UART, which the board prints its log on. The fixture opens it before the power goes on, so
 the console holds everything the board printed since power-on. The console stays off unless you give its baud rate,
-because the UART drives the plug's SBU lines.
+because the UART drives the plug's SBU pins.
 
-`dut.console.expect("app: idle")` waits for a line that contains `app: idle` and returns that line. The search starts
-after the line that the last `expect` matched, so a line that came before the call is found too. A line that matches
-one of the `fail_on` patterns raises `portwright.ExpectFailed`, and no match within `timeout` seconds raises
+The call `dut.console.expect("app: idle")` waits for a line that contains `app: idle` and returns that line. The search
+starts after the line that the last `expect` matched, so a line that came before the call is found too. A line that
+matches one of the `fail_on` patterns raises `portwright.ExpectFailed`, and no match within `timeout` seconds raises
 `portwright.Timeout`. With `regex=True`, the pattern is a regular expression.
 
 To talk to the board's shell, send a command with `dut.console.sendline("version")` and wait for its answer with
 `expect`. The property `dut.console.log` holds the console's output as text.
 
-The console's transmit and receive lines follow the cable orientation of the plug's SBU lines. Set the orientation
-of your bench with `portwright_orientation`: `normal` or `swapped`. If the console stays empty, the bench uses the
-other orientation. The default, `auto`, finds the orientation once the board has power: it listens on both lines and
-keeps the one that carries the board's first line, so the boot output is not lost.
+### The cable orientation
+
+The console's transmit and receive lines follow the cable orientation of the [[plug]]'s SBU pins. Set the orientation
+of your bench with the option `portwright_orientation`:
+
+- `normal` or `swapped` fixes the orientation. If the console stays empty, the bench uses the other one.
+- `auto`, the default, finds the orientation once the board has power: it listens on both lines and keeps the one
+  that carries the board's first line, so the boot output is not lost.
 
 When a test fails, the report shows the console's output in a section named `portwright console`. You see what the
 board printed up to the failure without running the test again.
@@ -95,8 +99,8 @@ board printed up to the failure without running the test again.
 ## Running the tests
 
 A `pytest.ini` file next to the tests sets the plugin's options and the report. It turns the console on at 115200 baud,
-sets the cable orientation, and sets the power guard's limit. It also makes pytest write a report in the JUnit XML format, which CI servers read,
-in the variant that keeps the recorded properties:
+sets the cable orientation, and sets the [[power guard]]'s limit. It also makes pytest write a report in the JUnit XML
+format, which CI servers read, in the variant that keeps the recorded properties:
 
 ```ini title="hil/pytest.ini"
 --8<-- "portwright-py/examples/hil/pytest.ini:ini"
@@ -119,7 +123,7 @@ The plugin's options can go on the command line or into `pytest.ini`:
 |---|---|---|---|
 | `--portwright DEVICE` | `portwright` | The only dongle | The dongle, the same way as `pw --device`: a serial number, an index, a USB path, or a label |
 | `--portwright-uart LINE` | `portwright_uart` | No console | The console's baud rate, and optionally its framing: `115200` or `115200 8N1` |
-| `--portwright-orientation` | `portwright_orientation` | `auto` | The cable orientation of the plug's SBU lines for the session: `normal`, `swapped`, or `auto`; the dongle's own setting comes back after the session |
+| `--portwright-orientation` | `portwright_orientation` | `auto` | The cable orientation of the plug's SBU pins for the session: `normal`, `swapped`, or `auto`; the dongle's own setting comes back after the session |
 | `--portwright-mock SCENE` | | Hardware | A simulated dongle with this scene in place of hardware |
 | | `portwright_trip_a` | `1.0` | The power guard's limit in A, or `none` for no limit |
 | | `portwright_off_s` | `0.5` | How long the board stays off before each test, in s |
@@ -131,8 +135,8 @@ gives the test a limit of 2 A and an off time of 1 s. The marker's `trip=None` t
 
 ## Testing the tests without hardware
 
-The option `--portwright-mock SCENE` runs the tests against the simulated dongle of `portwright.mock.MockDevice` with
-the scene you name. The simulated board moves on only while a test waits on the dongle. With this option,
+The option `--portwright-mock SCENE` runs the tests against the simulated [[dongle]] of `portwright.mock.MockDevice`
+with the scene you name. The simulated board moves on only while a test waits on the dongle. With this option,
 `time.sleep` therefore moves the simulated board on instead of waiting:
 
 ```sh
@@ -142,7 +146,7 @@ uv run pytest hil --portwright-mock booting-board
 The tests run in a fraction of a second, with the same result on every run. The output on this page comes from such a
 run, with the scene `booting-board`.
 
-## Try it
+## Try it: Hardware tests with pytest
 
-Lab 23, [Hardware tests with pytest](https://github.com/vhrdtech/portwright/tree/main/labs/pytest-fixture), writes
-tests for a USB device of your own with this plugin.
+The lab [Hardware tests with pytest](https://github.com/vhrdtech/portwright/tree/main/labs/pytest-fixture) writes tests
+for a USB device of your own with this plugin.

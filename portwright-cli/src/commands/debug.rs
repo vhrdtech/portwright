@@ -507,7 +507,7 @@ fn print_reg(format: Format, addr: u32, words: &[u32], out: &mut impl Write) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use portwright_core::mock::MockDevice;
+    use portwright_core::mock::{MockDevice, MockState, Revision};
 
     fn rt() -> tokio::runtime::Runtime {
         tokio::runtime::Builder::new_multi_thread()
@@ -550,7 +550,8 @@ mod tests {
 
     #[test]
     fn debug_output_from_the_mock() {
-        let mock = MockDevice::start("cli/debug");
+        // the net names and the SMBus hub are rev A's (rev B's hub runs in its default mode, FW-52)
+        let mock = MockDevice::start_with("cli/debug", MockState::at(Revision::A));
         let relay = parse_pin("RELAY_EN").unwrap();
         let (set, refused, boot, now, hub, ucpd, reg) = rt().block_on(async {
             let dongle = mock.open().await.unwrap();

@@ -28,5 +28,5 @@
   <path d="M140.5 150 H580" class="thin dash"/>
   <path d="M580.5 150 V130" class="thin dash"/>
   <path d="M140.5 150 V130" class="thin dash"/>
-  <text x="360.5" y="164" text-anchor="middle" class="soft small">USB data, straight through</text>
+  <text x="360.5" y="164" text-anchor="middle" class="soft small">USB data, through the hub</text>
 </svg>

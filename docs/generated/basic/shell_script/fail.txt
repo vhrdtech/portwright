@@ -1,5 +1,5 @@
 $ ./smoke.sh 0.3A
 recorded 20 readings in current.jsonl
-0.00 mAh   0.00 mWh   peak 620.6 mA   since 2s 300ms
+0.00 mAh   0.00 mWh   peak 619.4 mA   since 2s 300ms
 FAIL: Portwright cut the power: the board drew more than 0.3A
 [exit 1]

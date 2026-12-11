@@ -23,8 +23,8 @@ The USB-C [[plug]] sticks out of the left end of the board and goes straight int
 - **VBUS**, the USB supply line, through a switch and the power meter. The switch is off until you turn it on.
 - **USB data** (D+ and D−), from port 2 of the hub, through a switch that connects or cuts it.
 - **CC**, the configuration channel that USB-C uses to agree on power, to a PD controller.
-- **The SBU pins**, two sideband pins that a USB-C cable leaves free. Portwright uses them as a debug probe or
-  as another port of the hub.
+- **The SBU pins**, two spare pins of the USB-C connector. Portwright uses them for a serial console, I2C, or
+  SWD.
 
 The two metal tabs beside the plug are mounting holes. They hold the board in a fixture or a case, so the plug does
 not carry the weight of the cables.
@@ -78,5 +78,5 @@ bench with several.
 ## The extension socket
 
 The 2×3 socket next to the [[plug]] takes a PD extension board. It carries the switched VBUS, an input that turns the
-VBUS switch off without the microcontroller, and one microcontroller pin. The [datasheet](../assets/portwright_datasheet.pdf)
-lists its pins.
+VBUS switch off without the microcontroller, and one microcontroller pin. The
+[datasheet](../assets/portwright_datasheet.pdf) lists its pins.

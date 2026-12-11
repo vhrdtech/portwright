@@ -1,0 +1,32 @@
+<svg class="vz-svg" viewBox="0 0 680 230" width="680" height="230" role="img" aria-label="The device's console text and its current reach Portwright, which stamps both with its own clock. USB carries them to the computer in batches and late, but the trace file keeps the dongle's times." xmlns="http://www.w3.org/2000/svg">
+  <title>One clock for the console and the meter</title>
+  <desc>On the left, the device under test sends console text on its UART and draws current through Portwright's meter. In the middle, Portwright stamps each piece of console text and each meter reading with its own clock in microseconds. On the right, USB carries the stamped records to the computer in batches, tens of milliseconds late, and pw trace record writes them to the trace file with the dongle's times, so the delay on the way does not change them.</desc>
+  <!-- device -->
+  <rect x="20.5" y="40.5" width="150" height="150" rx="4" class="faint"/>
+  <text x="95.5" y="70" text-anchor="middle" class="strong">device under test</text>
+  <text x="95.5" y="110" text-anchor="middle" class="small">console text</text>
+  <text x="95.5" y="160" text-anchor="middle" class="small">current</text>
+  <!-- dongle -->
+  <rect x="250.5" y="40.5" width="170" height="150" rx="4" class="tint-blue"/>
+  <text x="335.5" y="70" text-anchor="middle" class="strong">Portwright</text>
+  <text x="335.5" y="110" text-anchor="middle" class="small">stamps each line and</text>
+  <text x="335.5" y="128" text-anchor="middle" class="small">each reading with</text>
+  <text x="335.5" y="146" text-anchor="middle" class="small">its own clock, in µs</text>
+  <!-- computer -->
+  <rect x="500.5" y="40.5" width="160" height="150" rx="4" class="faint"/>
+  <text x="580.5" y="70" text-anchor="middle" class="strong">computer</text>
+  <text x="580.5" y="110" text-anchor="middle" class="small">trace file with</text>
+  <text x="580.5" y="128" text-anchor="middle" class="small">the dongle's times</text>
+  <text x="580.5" y="160" text-anchor="middle" class="small mono">pw trace record</text>
+  <!-- arrows -->
+  <path d="M170.5 106.5 H242" class="line"/>
+  <path d="M250 106.5 l-8 -4 v8 Z" class="line head"/>
+  <text x="210.5" y="98" text-anchor="middle" class="soft small">UART</text>
+  <path d="M170.5 156.5 H242" class="line"/>
+  <path d="M250 156.5 l-8 -4 v8 Z" class="line head"/>
+  <text x="210.5" y="148" text-anchor="middle" class="soft small">meter</text>
+  <path d="M420.5 120.5 H492" class="line"/>
+  <path d="M500 120.5 l-8 -4 v8 Z" class="line head"/>
+  <text x="460.5" y="112" text-anchor="middle" class="soft small">USB</text>
+  <text x="460.5" y="210" text-anchor="middle" class="soft small">in batches, tens of milliseconds late: the stamps stay right</text>
+</svg>

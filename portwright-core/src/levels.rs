@@ -13,7 +13,8 @@ use portwright_api::{
     BoardVariant, ButtonAction, ButtonState, CcRole, CcState, DataPath, DebugError, HubState, Led,
     LedMode, McuPin, MeterCalibration, MeterDeadband, MeterError, MeterReading, MeterTotals,
     Orientation, PdSourceError, PinDumpOwned, PinMode, PinState, PowerError, SbuFunction, SwdMode,
-    SwdSession, SwitchPosition, UcpdPort, UcpdState, VbusMode, VbusPulse, VbusState,
+    SwdSession, SwitchPosition, UcpdPort, UcpdState, VbusMode, VbusPulse, VbusState, VioError,
+    VioRange,
 };
 use wire_weaver::prelude::DeserializeShrinkWrapOwned;
 use wire_weaver::shrink_wrap::MaxLen;
@@ -816,6 +817,55 @@ impl Sbu<'_> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// vio
+
+level!(
+    /// `vio`: the signal level of the plug SBU lines and the header lines H1..H3 (FW-81).
+    Vio
+);
+
+/// What `pw vio status` shows: the level VIO is at and the range this board takes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct VioStatus {
+    pub level: Volt,
+    pub range: VioRange,
+}
+
+impl Vio<'_> {
+    pub async fn status(&self) -> Result<VioStatus> {
+        Ok(VioStatus {
+            level: self.level().await?,
+            range: self.range().await?,
+        })
+    }
+
+    /// The level VIO is at.
+    pub async fn level(&self) -> Result<Volt> {
+        read("Vio::level", self.c.vio().read_level()).await
+    }
+
+    /// Sets VIO; it applies at once to every function on SBU and to H1..H3. `VioError::Range` outside
+    /// [Vio::range], `VioError::Fixed` on a board with a fixed VIO (rev A).
+    pub async fn set_level(&self, level: Volt) -> Result<()> {
+        write::<VioError>("Vio::level", self.c.vio().write_level(level)).await
+    }
+
+    /// [Vio::set_level] in volts, rounded to mV.
+    pub async fn set_volts(&self, volts: f64) -> Result<()> {
+        self.set_level(crate::vbus::millivolts(volts)).await
+    }
+
+    /// The lowest and highest level this board takes.
+    pub async fn range(&self) -> Result<VioRange> {
+        read("Vio::range", self.c.vio().read_range()).await
+    }
+
+    pub async fn observe(&self, cfg: VioObserve) -> Result<Observer<VioUpdate>> {
+        subscribe(self.c, "Vio", self.c.vio().observe(cfg)).await
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // inputs, hub, swd
 
 level!(
@@ -1311,6 +1361,10 @@ impl crate::Dongle {
 
     pub fn sbu(&self) -> Sbu<'_> {
         Sbu::new(&self.client)
+    }
+
+    pub fn vio(&self) -> Vio<'_> {
+        Vio::new(&self.client)
     }
 
     pub fn inputs(&self) -> Inputs<'_> {

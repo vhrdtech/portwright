@@ -29,11 +29,11 @@ run, even when the computer is busy or the USB bus is slow. The off time is 500 
 
 ## Cutting the power at a set moment
 
-A power-cut test often has to hit a point in the device's own work, for example 1 s after a command that starts a
-flash write. Sending the cycle at that moment from the computer adds the delay of the USB bus and the operating
-system, which varies by milliseconds. The `--after` option instead sends the cycle first and lets Portwright's timer
-wait: VBUS goes off that long after the command, from 0 s to 60 s, and the same timer runs the off time. The examples
-in this section and the next use a microcontroller board on the plug, powered with `pw power on`:
+A power-cut test often has to hit a point in the device's own work, for example 1 s after a command that starts a flash
+write. Sending the cycle at that moment from the computer adds the delay of the USB bus and the operating system, which
+varies by milliseconds. The option `--after` instead sends the cycle first and lets Portwright's timer wait. VBUS goes
+off that long after the command, from 0 s to 60 s, and the same timer runs the off time. The examples in this section
+and the next use a microcontroller board on the [[plug]], powered with `pw power on`:
 
 ```console
 --8<-- "docs/generated/advanced/power_cut_tests/after.txt"
@@ -44,24 +44,32 @@ the computer one after the other, and only the second one still has the computer
 
 ## Short dropouts
 
-`pw power pulse` cuts VBUS for a short time, from 10 µs to 1 s, 1 ms by default. Both edges come from the hardware
-timer, not from the scheduler. The command prints what the timer counted: how long the enable input of the power
-switch stayed low (`off`), and how late the off edge came after its planned time (`late`). On a rev A dongle the off
-edge comes 8 to 9 µs late, and `off` is 12 to 14 µs longer than asked, because the dongle checks the current limit
-before it switches back on. A pulse of 100 µs therefore keeps the enable input low for about 113 µs, and the shortest
-pulse for about 27 µs. The output below comes from the simulated dongle, which counts no delay:
+The command `pw power pulse` cuts VBUS for a short time, from 10 µs to 1 s, 1 ms by default. Both edges come from the
+hardware timer, not from the scheduler. The command prints what the timer counted: how long the enable input of the
+power switch stayed low (`off`), and how late the off edge came after its planned time (`late`). On a real [[dongle]],
+each edge can come a few microseconds late, and these two values show by how much. The output below comes from the
+simulated dongle, which counts no delay:
 
 ```console
 --8<-- "docs/generated/advanced/power_cut_tests/pulse.txt"
 ```
 
-The device under test sees a longer dropout than `off`. The power switch, an AOZ1375, ramps VBUS back up slowly to
-limit the inrush current into the device's capacitors. Its datasheet gives a typical turn-on delay of 1.6 ms from its
-enable input to 10 % of the output, and another 0.4 ms to rise to 90 %. A pulse of any length therefore shows up on the
-plug as a dropout of about 2 ms or more. VBUS also falls only as fast as the device's own load discharges its
-capacitors, so a lightly loaded device may not see a short pulse at all.
+The [[device under test]] sees a longer dropout than `off`. The power switch, an AOZ1375, waits before it turns on and
+then ramps VBUS up slowly, to limit the inrush current into the device's capacitors. At 20 V, its datasheet gives a
+typical turn-on delay of 1.6 ms from its enable input to 10 % of the output. The rise to 90 % takes another 0.4 ms. A
+pulse of any length therefore shows up on the [[plug]] as a dropout of about 2 ms or more.
 
-`--after` works here as well, and `--format json` gives the counted times as numbers for a script:
+<figure class="vz-figure" markdown="0">
+--8<-- "docs/figures/power_pulse_timing.svg"
+<figcaption>A pulse of 1 ms at the switch's enable input, and VBUS at the plug, with the datasheet's typical times at
+20 V. The device sees a dropout of about 3 ms.</figcaption>
+</figure>
+
+VBUS also falls only as fast as the device's own load discharges its capacitors, so a lightly loaded device may not see
+a short pulse at all. Nobody has measured the times at 5 V and the delays of a real dongle yet. When a test depends on
+them, measure the dropout at your device.
+
+The option `--after` works here as well, and `--format json` gives the counted times as numbers for a script:
 
 ```console
 --8<-- "docs/generated/advanced/power_cut_tests/pulse_json.txt"
@@ -76,9 +84,8 @@ Only one timed cut runs at a time: a second `pw power cycle`, `pw power pulse`, 
 refused. A cut needs VBUS on by its mode: with `pw power off` it is refused. Setting a new mode while a cut waits for
 its `--after` time cancels the cut, and the command answers with the state that the new mode gives.
 
-The `--after` option and `pw power pulse` need firmware that speaks wire revision w2.2 of the Portwright API or a
-later wire line (`portwright_api` 0.9.0 or later). With older firmware, `pw` refuses them before it sends anything, so an older firmware never
-runs a cut at the wrong moment.
+The `--after` option and `pw power pulse` need firmware with `portwright_api` 0.9.0 or later. With older firmware,
+`pw` refuses them before it sends anything, so an older firmware never runs a cut at the wrong moment.
 
 ## A power-cut test in Python
 
@@ -135,7 +142,11 @@ as well. Then compare the number of start messages with the number of rounds.
 
 ## Judging the recovery by the console
 
-After a cut, the device has recovered when its console says so. `pw uart expect` waits for that line and takes the verdict from its exit code: 0 for the line, 1 for a line named with `--fail-on` (such as `panic`), and 5 when the line does not come in time. Add `--power-cycle` and the command cuts the power itself after it has started listening, so the first lines of the boot log are not lost. The [serial console](../basic/serial_console.md#waiting-for-a-line-from-the-device) page shows the output.
+After a cut, the device has recovered when its console says so. The command `pw uart expect` waits for that line, and
+its [[exit code]] gives the verdict. The code is 0 for the line, 1 for a line named with `--fail-on` (such as `panic`),
+and 5 when the line does not come in time. Add `--power-cycle` and the command cuts the power itself after it has
+started listening, so the first lines of the boot log are not lost. The [serial
+console](../basic/serial_console.md#waiting-for-a-line-from-the-device) page shows the output.
 
 ```bash
 pw uart expect 'app: idle' --fail-on panic --power-cycle 200ms --timeout 5s --log "run-$i.log"
@@ -169,9 +180,9 @@ Some faults survive a data reconnect, because the device keeps its power and wit
 `pw usb cycle` turns the VBUS of the [[plug]] off as well, as a real unplug does. In Python, the same round is
 `pw.usb.cycle(off=1.0, wait_for="1209:0001")`, which returns the time in seconds.
 
-## Try it
+## Try it: Pull the plug
 
-Lab 20, [Pull the plug at the worst moment](https://github.com/vhrdtech/portwright/tree/main/labs/power-cut-test),
-cuts the power while a device writes its flash and checks that its data survives. Lab 19,
-[Hot-plug torture](https://github.com/vhrdtech/portwright/tree/main/labs/hotplug-torture), connects and disconnects a
-USB device a thousand times.
+The lab [Pull the plug at the worst moment](https://github.com/vhrdtech/portwright/tree/main/labs/power-cut-test) cuts
+the power while a device writes its flash and checks that its data survives. The lab [Hot-plug
+torture](https://github.com/vhrdtech/portwright/tree/main/labs/hotplug-torture) connects and disconnects a USB device a
+thousand times.

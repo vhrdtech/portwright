@@ -90,7 +90,7 @@ undo each other, so the firmware takes only one of them. The refusal has [[exit 
 
 The command `pw pd log` prints every message on CC, in both directions, with the [[dongle]]'s time in seconds. It also
 prints the attach and each change of VBUS between the messages. A negotiation happens once per attach, so `--restart`
-stops the source and starts it again. `--for 1` stops the log after 1 s:
+stops the source and starts it again. The option `--for 1` stops the log after 1 s:
 
 ```console
 --8<-- "docs/generated/advanced/pd_source/log.txt"
@@ -103,7 +103,7 @@ receives it (`rx`). Then it says whether the message arrived intact, and gives i
 
 The times show where a sink is slow. This phone sends its request 1.9 ms after its receipt for the PDOs. The source
 waits 30 ms for it, the longest time that the USB PD specification allows. With `--out pd.jsonl`, the log also goes to a
-file as JSON lines, one record per line, for a script to compare runs.
+file as JSON Lines, one record per line, for a script to compare runs.
 
 ## Changing the offer
 
@@ -114,8 +114,8 @@ sees a detach and a new attach. It then negotiates with the new offer:
 --8<-- "docs/generated/advanced/pd_source/current.txt"
 ```
 
-`--sender-response-ms` gives a slow sink more time to answer the PDOs than the 30 ms of the specification. It is a
-test setting outside the specification. With it, you measure how much time a sink needs, for example one whose PD
+The option `--sender-response-ms` gives a slow sink more time to answer the PDOs than the 30 ms of the specification. It
+is a test setting outside the specification. With it, you measure how much time a sink needs, for example one whose PD
 stack runs on a computer.
 
 ## Stopping the source
@@ -126,7 +126,7 @@ The command `pw pd source off` opens CC and turns the [[plug]]'s VBUS off. After
 --8<-- "docs/generated/advanced/pd_source/off.txt"
 ```
 
-## Try it
+## Try it: PD edge cases
 
-Lab 46, [PD edge cases for your own device](https://github.com/vhrdtech/portwright/tree/main/labs/pd-edge-cases),
-plays awkward but valid offers against your own PD sink and records how it answers.
+The lab [PD edge cases for your own device](https://github.com/vhrdtech/portwright/tree/main/labs/pd-edge-cases) plays
+unusual but valid offers against your own PD sink and records how it answers.
