@@ -93,6 +93,17 @@ impl<R> Deref for Paced<R> {
     }
 }
 
+impl<T, Tf> Paced<PositionedStream<T, Tf>>
+where
+    T: DeserializeShrinkWrapOwned + Send + Sync,
+    Tf: ItemTime + Send + Sync,
+{
+    /// The next event if one is queued on the host, without waiting and without moving a mock's clock.
+    pub fn try_recv_event(&mut self) -> Result<Option<StreamEvent<T, Tf>>, StreamError> {
+        self.inner.try_recv_event()
+    }
+}
+
 impl<U, T> Paced<wire_weaver_client::observe::Observer<U, T>>
 where
     wire_weaver_client::observe::Observer<U, T>: Receive<Event = ObserveEvent<T>>,

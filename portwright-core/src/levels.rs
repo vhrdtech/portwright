@@ -937,6 +937,31 @@ impl<'a> Uart<'a> {
         call_plain("Uart::configure", self.raw().configure(config)).await
     }
 
+    /// The line a console asks for: `settings.uart_plug` for the plug (115200 8N1 with the back-feed guard on a
+    /// firmware without settings), 115200 8N1 for the header; in line mode, with `baud` and `framing` over it.
+    pub async fn line(
+        &self,
+        baud: Option<u32>,
+        framing: Option<crate::console::line::Framing>,
+    ) -> Result<ww_uart::UartConfig> {
+        let plug = self.side == Side::Plug;
+        let mut config = crate::console::line::default_line(plug);
+        if plug && let Some(saved) = optional(Settings::new(self.c).uart_plug().await)? {
+            config = saved;
+        }
+        config.mode = ww_uart::Mode::Asynchronous;
+        if let Some(baud) = baud {
+            config.baud_rate = ww_si::Baud::new(ww_si::Prefix::Unit, baud);
+        }
+        if let Some(framing) = framing {
+            framing.apply(&mut config);
+        }
+        if !plug {
+            config.prevent_back_feed = false;
+        }
+        Ok(config)
+    }
+
     /// Sets the line up as [Uart::configure] does and opens its streams: what arrives on RX, what to send on TX.
     /// The plug UART answers `InUse` while another function has SBU or its monitor runs.
     pub async fn open(

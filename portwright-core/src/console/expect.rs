@@ -119,13 +119,19 @@ impl Expecter {
 
     /// Feeds `bytes`; the outcome once a pattern matched, `None` while the wait goes on.
     pub fn feed(&mut self, bytes: &[u8]) -> Option<ExpectOutcome> {
-        for &b in bytes {
+        self.feed_counted(bytes).map(|(_, outcome)| outcome)
+    }
+
+    /// Feeds `bytes` as [Expecter::feed] does; with the outcome, how many of `bytes` it took: up to the end of the
+    /// line that matched, or all of them when the line still being received matched.
+    pub fn feed_counted(&mut self, bytes: &[u8]) -> Option<(usize, ExpectOutcome)> {
+        for (i, &b) in bytes.iter().enumerate() {
             match b {
                 b'\n' => {
                     let outcome = self.test();
                     self.open.clear();
-                    if outcome.is_some() {
-                        return outcome;
+                    if let Some(outcome) = outcome {
+                        return Some((i + 1, outcome));
                     }
                 }
                 b'\r' => {}
@@ -133,7 +139,7 @@ impl Expecter {
                 _ => {}
             }
         }
-        self.test()
+        self.test().map(|outcome| (bytes.len(), outcome))
     }
 
     fn test(&self) -> Option<ExpectOutcome> {
@@ -159,11 +165,26 @@ pub async fn expect(
     log: &mut dyn Write,
     stop: impl Future<Output = ()>,
 ) -> Result<ExpectSummary> {
+    let mut expecter = Expecter::new(options.clone());
+    receive_until(port, options.timeout, stop, |bytes| {
+        write_out(log, bytes)?;
+        Ok(expecter.feed(bytes))
+    })
+    .await
+}
+
+/// Receives on `port` and hands each piece to `on_bytes` until it answers an outcome, `timeout` runs out, the
+/// stream closes or `stop` resolves.
+pub(crate) async fn receive_until(
+    port: &mut UartPort,
+    timeout: Duration,
+    stop: impl Future<Output = ()>,
+    mut on_bytes: impl FnMut(&[u8]) -> Result<Option<ExpectOutcome>>,
+) -> Result<ExpectSummary> {
     tokio::pin!(stop);
     let started = Instant::now();
-    let deadline = tokio::time::sleep(options.timeout);
+    let deadline = tokio::time::sleep(timeout);
     tokio::pin!(deadline);
-    let mut expecter = Expecter::new(options.clone());
     let mut summary = ExpectSummary {
         outcome: ExpectOutcome::Closed,
         received: 0,
@@ -179,8 +200,7 @@ pub async fn expect(
                         summary.errors.add(value.flags.as_ref());
                         let bytes = value.bytes.into_inner();
                         summary.received += bytes.len() as u64;
-                        write_out(log, &bytes)?;
-                        if let Some(outcome) = expecter.feed(&bytes) {
+                        if let Some(outcome) = on_bytes(&bytes)? {
                             summary.outcome = outcome;
                             break;
                         }
@@ -230,6 +250,22 @@ mod tests {
                 line: "radio: ready, channel 11".to_owned()
             })
         );
+    }
+
+    #[test]
+    fn feed_counted_says_where_the_match_ends() {
+        let mut e = Expecter::new(options(Pattern::text("ok"), vec![]));
+        assert_eq!(
+            e.feed_counted(b"one\r\nok\r\nthree\n"),
+            Some((
+                9,
+                ExpectOutcome::Matched {
+                    line: "ok".to_owned()
+                }
+            ))
+        );
+        let mut e = Expecter::new(options(Pattern::text("> "), vec![]));
+        assert_eq!(e.feed_counted(b"x\n> ").map(|(n, _)| n), Some(4));
     }
 
     #[test]

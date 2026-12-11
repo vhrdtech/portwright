@@ -472,40 +472,8 @@ pub(super) fn uart_plug_json(cfg: &UartConfig) -> serde_json::Value {
 
 /// `"115200 8N1"` -> baud, data bits, parity, stop bits.
 pub(super) fn parse_uart_value(value: &str) -> Result<(u32, DataBits, Parity, StopBits), String> {
-    let mut parts = value.split_whitespace();
-    let usage = || format!("{value}: expected \"BAUD BITSPARITYSTOP\", e.g. \"115200 8N1\"");
-    let baud_s = parts.next().ok_or_else(usage)?;
-    let framing = parts.next().ok_or_else(usage)?;
-    if parts.next().is_some() {
-        return Err(usage());
-    }
-    let baud: u32 = baud_s
-        .parse()
-        .map_err(|_| format!("{baud_s}: not a baud rate"))?;
-    let mut chars = framing.chars();
-    let data_bits = match chars.next() {
-        Some('5') => DataBits::Five,
-        Some('6') => DataBits::Six,
-        Some('7') => DataBits::Seven,
-        Some('8') => DataBits::Eight,
-        Some('9') => DataBits::Nine,
-        _ => return Err(format!("{framing}: data bits must be 5-9")),
-    };
-    let parity = match chars.next() {
-        Some('N') | Some('n') => Parity::None,
-        Some('O') | Some('o') => Parity::Odd,
-        Some('E') | Some('e') => Parity::Even,
-        _ => return Err(format!("{framing}: parity must be N, O or E")),
-    };
-    let stop_bits = match chars.next() {
-        Some('1') => StopBits::Stop1,
-        Some('2') => StopBits::Stop2,
-        _ => return Err(format!("{framing}: stop bits must be 1 or 2")),
-    };
-    if chars.next().is_some() {
-        return Err(format!("{framing}: expected BITSPARITYSTOP, e.g. 8N1"));
-    }
-    Ok((baud, data_bits, parity, stop_bits))
+    let (baud, f) = portwright_core::console::line::parse_line(value).map_err(|e| e.to_string())?;
+    Ok((baud, f.data_bits, f.parity, f.stop_bits))
 }
 
 fn set_uart_plug(ctx: &Context, args: &Set) -> anyhow::Result<ExitCode> {

@@ -1089,9 +1089,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   unit tests, `portwright_bench/tests/it/lock.rs`, `portwright-py/tests/test_lock.py`, all on the mock; not run with
   a USB dongle (serial from a real listing). Exclusive functions are API-33's leases once CORE-12 lets several
   processes share a dongle. Labs `ci-runner`, `test-farm`.
-- 💡 **CORE-9 pytest plugin** (`pytest-portwright`): a `dut` fixture (power-cycled device, console, meter), per-test
+- 🚧 **CORE-9 pytest plugin** (`pytest-portwright`): a `dut` fixture (power-cycled device, console, meter), per-test
   energy and peak current in the report, console output kept on failure; `--portwright`, `--portwright-uart`. Lab
-  `pytest-fixture`.
+  `pytest-fixture`. Done: core `console::Console` (`portwright-core/src/console/session.rs`), a UART that keeps its
+  log, and waits that start after the last match; `Uart::line` gives the default line.
 - 💡 **CORE-10 Remote dongles**: `pw serve` shares a PC's dongles over the network (WireWeaver over UDP / WebSocket
   through the host), `pw --remote HOST` and `portwright.connect(HOST)` use them like local ones. Needs authentication and
   an allow-list before it listens beyond localhost: security-sensitive, plan on `top`. Lab `test-farm`.

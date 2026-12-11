@@ -1623,3 +1623,84 @@ async fn trace_puts_console_and_meter_on_one_clock() {
     let sleep_a = sleep.current.mean_a.expect("readings during sleep");
     assert!(sleep_a < 0.001, "sleep mean {sleep_a}");
 }
+
+/// A console keeps the boot log, finds lines that came before a wait started, moves on past each match, answers a
+/// shell command and keeps only its newest bytes (CORE-9).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn console_keeps_the_log_and_waits_from_the_last_match() {
+    use portwright_core::console::Console;
+    use portwright_core::console::expect::{ExpectOptions, ExpectOutcome, Pattern};
+    use portwright_core::mock::scene::Scene;
+    let wait = |pattern: &str, fail_on: &[&str], timeout_ms: u64| ExpectOptions {
+        pattern: Pattern::text(pattern),
+        fail_on: fail_on.iter().map(|p| Pattern::text(*p)).collect(),
+        timeout: std::time::Duration::from_millis(timeout_ms),
+    };
+    let matched = |line: &str| ExpectOutcome::Matched {
+        line: line.to_owned(),
+    };
+    let mock = MockDevice::start_scene("core/console_log", Scene::BootingBoard);
+    let dongle = mock.open().await.unwrap();
+    let line = dongle.uart(Side::Plug).line(None, None).await.unwrap();
+    let (_, port) = dongle.uart(Side::Plug).open(line.clone()).await.unwrap();
+    let mut console = Console::new(port, std::num::NonZeroUsize::new(4096).unwrap());
+    dongle
+        .plug()
+        .set_vbus_mode(VbusMode::ForceOn {
+            max_voltage: mv(5_500),
+        })
+        .await
+        .unwrap();
+
+    let s = console
+        .expect(&wait("app: idle", &[], 20_000))
+        .await
+        .unwrap();
+    assert_eq!(s.outcome, matched("app: idle, LED heartbeat 1 Hz"));
+    // the lines before it are in the log: a later wait for one of them finds nothing new and times out
+    let text = String::from_utf8(console.log().to_vec()).unwrap();
+    assert!(text.contains("radio: ready, channel 11"), "{text}");
+    let s = console
+        .expect(&wait("radio: ready", &[], 300))
+        .await
+        .unwrap();
+    assert_eq!(s.outcome, ExpectOutcome::Timeout);
+
+    console.send(b"version\r").await.unwrap();
+    let s = console
+        .expect(&wait("firmware", &["unknown command"], 20_000))
+        .await
+        .unwrap();
+    assert!(
+        matches!(&s.outcome, ExpectOutcome::Matched { line } if line.contains("2.4.1")),
+        "{s:?}"
+    );
+    // the prompt after the answer came in the same piece: the next wait finds it in the log
+    let s = console.expect(&wait("> ", &[], 300)).await.unwrap();
+    assert_eq!(s.outcome, matched("> "));
+    assert_eq!(s.received, 0, "found in the log, nothing more received");
+    assert_eq!(console.dropped(), 0);
+    assert_eq!(console.lost(), 0);
+    drop(console);
+
+    // a small log keeps the newest bytes
+    let (_, port) = dongle.uart(Side::Plug).open(line).await.unwrap();
+    let mut console = Console::new(port, std::num::NonZeroUsize::new(64).unwrap());
+    dongle
+        .plug()
+        .vbus_cycle(ww_si::Second::milli(100), false, None)
+        .await
+        .unwrap();
+    let s = console
+        .expect(&wait("app: idle", &[], 20_000))
+        .await
+        .unwrap();
+    assert_eq!(s.outcome, matched("app: idle, LED heartbeat 1 Hz"));
+    assert_eq!(console.log().len(), 64);
+    assert!(console.dropped() > 0);
+    assert!(
+        console
+            .log()
+            .ends_with(b"app: idle, LED heartbeat 1 Hz\r\n")
+    );
+}
