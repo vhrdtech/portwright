@@ -23,6 +23,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Firmware: plug UART `auto` listens on both SBU lines, so the DUT's first line is kept (FW-87).
 - The book's glossary and chapter links work on every page; a term gets one card per section (PKG-1).
 - Book read-through: rev B facts, one name per concept, lab links, new figures, rev B gaps marked (PKG-1).
+- Firmware: the power guard refuses an `Auto` mode above 3.3 A with `CurrentAbove`, also as boot setting; no API change (FW-90).
 
 ### Changed
 
@@ -37,6 +38,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Mock: plug I2C lines idle high only with `sbu.pullups` or the target's own pull-ups (CLI-72).
 - Mock: a reboot opens the relay and switches the header's VBUS_SW off (FW-14).
 - Tested on B153A rev A, firmware a74ee05: `pw vio` reads 3.3 V and refuses 1.8 V; plug UART `auto` banner 10 of 10 (FW-81, FW-87).
+- The mock refuses an `Auto` mode above 3.3 A with `CurrentAbove` (FW-90).
 
 ## [0.35.1] - 2026-12-11
 

@@ -684,6 +684,7 @@ fn error_name(e: ModeError) -> defmt::Str {
     match e {
         ModeError::Invalid => defmt::intern!("invalid limits"),
         ModeError::VoltageAbove => defmt::intern!("max_voltage above the highest limit"),
+        ModeError::CurrentAbove => defmt::intern!("max_current above the rating"),
         ModeError::OverVoltage { .. } => defmt::intern!("VBUS over max_voltage"),
         ModeError::NoMeasurement => defmt::intern!("no measurement yet"),
         ModeError::CurrentNotMeasured => defmt::intern!("Auto without a current measurement"),

@@ -330,7 +330,9 @@ impl ServerState {
     }
 
     /// Boot values from the settings that only apply at boot: plug VBUS, through the guard once the ADC has a
-    /// reading (a guarded mode is refused without one, or above its `max_voltage`: VBUS stays off then).
+    /// reading (a guarded mode is refused without one, above its `max_voltage`, or with a `max_current` above the
+    /// rating, FW-90: VBUS stays off then and `plug_vbus_at_boot_refused` counts it). A stored mode above the
+    /// rating (an older firmware took it) is not rewritten: it is refused again at every boot, never applied.
     pub(super) async fn apply_boot_settings(&mut self) {
         if let Some(us) = meter::window_us_of(&self.user.get().meter_window) {
             crate::adc::set_window_us(us);
