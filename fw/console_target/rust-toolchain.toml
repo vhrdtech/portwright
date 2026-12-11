@@ -1,0 +1,6 @@
+[toolchain]
+# pinned nightly (FW-12 of portwright_template, embedded_bedrock TPL-81): trim-paths, -Zlocation-detail and build-std
+# core for a smaller firmware; the same nightly as portwright_template, moved on purpose and measured with `just fw-size`
+channel = "nightly-2026-11-19"
+components = ["rustfmt", "clippy", "rust-src"]
+targets = ["thumbv6m-none-eabi"]

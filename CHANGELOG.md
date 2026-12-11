@@ -6,11 +6,16 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Added
+
+- `fw/console_target`: NUCLEO-G0B1RE test firmware printing a console line at each 1 s current step (CLI-38).
+
 ### Changed
 
 - Tested on B153A rev A: header pins H0..H3 drive, pull up and read; H1 / H2 go from the UART to GPIO and back (CLI-70).
 - Tested on B153A with a B129A target: `pw swd memtest` over the plug's SBU passes all patterns at 1 MHz (CLI-18).
 - Tested on B153A with a B129A: `pw trace record` of the meter; `--every 10ms` drops 15% of readings (API-71).
+- Tested on B153A with a NUCLEO-G0B1RE console: `pw trace view` gives busy lines 46 mA, idle 40 mA (CLI-38).
 
 ## [0.32.0] - 2026-12-10
 

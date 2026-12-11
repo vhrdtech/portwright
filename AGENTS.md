@@ -63,6 +63,7 @@ Our internal tooling reads this file to log progress, so a missing entry means w
     scene, the same transcript on every run; the book's `pw` transcripts are its `book_output*` tests.
 - `fw/portwright/` — firmware (embassy, thumbv6m), a separate Cargo project with its own `Cargo.lock` and toolchain:
   `src/main.rs` (clocks, tasks, fault handlers), `led.rs`, `adc.rs`, `button.rs`, `ww.rs` (API server), `init.rs`.
+- `fw/console_target/` — NUCLEO-G0B1RE bench target for `pw trace`, its own Cargo project like `fw/portwright/`.
 - `docs/` — the book (Zensical with the `vhrd-zensical` kit), published to vhrdtech.github.io/portwright;
   `design/` — design notes, not part of the book. `developer-notes.md` — CLI implementation notes.
 
