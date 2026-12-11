@@ -1522,7 +1522,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 ## Packaging and docs (`PKG`)
 
 - 🚧 **PKG-1 Documentation site**: a book on the `vhrd-zensical` kit (`zensical.toml`, `book_checks.toml`), parts
-  Introduction, Basic, Advanced, Nomicon, then Reference and Labs shelves; `just build-docs` is strict, `vz check` is
+  Introduction (readers comment on a selection or suggest an edit: `vz_comments` in `zensical.toml`, issues get the `docs` label), Basic, Advanced, Nomicon, then Reference and Labs shelves; `just build-docs` is strict, `vz check` is
   part of `just test`, published by `.github/workflows/docs.yml`. Written: the Introduction (`docs/index.md`,
   `docs/intro/`: board tour, first hour with a phone, limits and safety, how to read the book), with figures in
   `docs/figures/` and transcripts from `book_output_index`, `book_output_first_hour` and `book_output_limits`. Basic,

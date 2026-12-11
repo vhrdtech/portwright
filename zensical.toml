@@ -193,6 +193,7 @@ accent = "custom"
 
 [project.extra]
 vz_home_link = true
+vz_comments = { github = "vhrdtech/portwright", labels = ["docs"] }
 vz_social = { image = "assets/images/social.jpg", twitter_image = "assets/images/social.png", alt = "Portwright docs, with the Portwright board" }
 
 [[project.extra.social]]
@@ -275,6 +276,8 @@ pymdownx.tilde = {}
 # A read badge above "On this page" and review marks beside each block, from target/vz/review.json
 # (`just book-review`); without the file, nothing
 "vhrd_zensical.review" = {}
+# Comment and Suggest a change buttons on a selection: one prefilled GitHub issue per review (`extra.vz_comments`)
+"vhrd_zensical.comments" = {}
 # [`Name`], [`file.rs`], [`file.rs:section`]: an item or file of these crates, its code on hover, its lines on GitHub
 # on click; a name that matches nothing fails the build
 # `/// cast`: a terminal recording from docs/generated/, its transcript shown where it cannot play
