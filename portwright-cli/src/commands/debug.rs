@@ -9,7 +9,7 @@ use std::io::Write;
 use clap::{Args, Subcommand, ValueEnum};
 use clap_complete::engine::ArgValueCandidates;
 use portwright_core::api::{CcRole, Level, McuPin, PinMode, PinState, PortRegs, UcpdPort};
-use portwright_core::debug::{self, Pin};
+use portwright_core::debug::{self, Pin, Revision};
 use portwright_core::nets;
 
 use crate::cli::Format;
@@ -17,11 +17,82 @@ use crate::completion;
 use crate::context::Context;
 use crate::exit::ExitCode;
 
-/// An MCU pin by net name (`RELAY_EN`, `~PWR_FLT`) or port pin (`PA5`).
-fn parse_pin(s: &str) -> Result<McuPin, String> {
-    nets::pin(s).ok_or_else(|| {
-        format!("{s:?} is neither a net of the B153A (`pw debug pins` lists them) nor a port pin like PA5")
+/// An MCU pin by net name (`RELAY_EN`, `~PWR_FLT`) or port pin (`PA5`): a name of any board revision here, the pin
+/// it is on once the dongle has said its revision ([resolve]).
+fn parse_pin(s: &str) -> Result<String, String> {
+    if nets::known(s) {
+        Ok(s.trim().to_owned())
+    } else {
+        Err(format!(
+            "{s:?} is neither a net of a B153 board (`pw debug pins` lists them) nor a port pin like PA5"
+        ))
+    }
+}
+
+/// `B153A`, `B153B`.
+fn board_name(rev: Revision) -> &'static str {
+    match rev {
+        Revision::A => "B153A",
+        Revision::B => "B153B",
+    }
+}
+
+/// The pin `name` is on in board revision `rev`.
+fn resolve(rev: Revision, name: &str) -> Result<McuPin, String> {
+    nets::pin(rev, name).ok_or_else(|| {
+        format!(
+            "{name:?} is not a net of the {} (`pw debug pins` lists them)",
+            board_name(rev)
+        )
     })
+}
+
+/// What `pin get`, `pin set` and `pin af` do to the pin.
+enum PinOp {
+    Get,
+    Set(PinMode, Option<Level>),
+    Af(u8),
+}
+
+/// Runs `op` on the pin `name` names on the dongle's board revision and prints the pin's state.
+fn pin_command(
+    ctx: &Context,
+    name: &str,
+    op: PinOp,
+    out: &mut impl Write,
+) -> anyhow::Result<ExitCode> {
+    let done = super::with_dongle(ctx, async |d| {
+        let rev = d.device().revision().await?;
+        let pin = match resolve(rev, name) {
+            Ok(pin) => pin,
+            Err(e) => return Ok(Err(e)),
+        };
+        let debug = d.debug();
+        let state = match op {
+            PinOp::Get => debug.pin_get(pin).await?,
+            PinOp::Set(mode, level) => debug.pin_set(pin, mode, level).await?,
+            PinOp::Af(af) => debug.pin_af(pin, af).await?,
+        };
+        Ok(Ok((rev, pin, state)))
+    })?;
+    match done {
+        Ok((rev, pin, state)) => {
+            print_pin(ctx.format, rev, pin, &state, out)?;
+            Ok(ExitCode::Success)
+        }
+        Err(e) => bad_args(ctx, e),
+    }
+}
+
+/// Reports `message` as a usage error on `pw`'s stderr, in the output format: exit code 2.
+fn bad_args(ctx: &Context, message: String) -> anyhow::Result<ExitCode> {
+    crate::output::report_error(
+        ctx.format,
+        &anyhow::anyhow!(message),
+        ExitCode::BadArgs,
+        &mut ctx.host.stderr.writer(),
+    )?;
+    Ok(ExitCode::BadArgs)
 }
 
 /// A number in decimal or `0x` hex.
@@ -112,9 +183,9 @@ fn mode_level(
 /// One MCU pin.
 #[derive(Debug, Clone, Args)]
 pub struct PinArg {
-    /// Net name (`RELAY_EN`, `~PWR_FLT`) or port pin (`PA5`)
+    /// Net name of the dongle's board (`RELAY_EN` on a B153A) or port pin (`PA5`)
     #[arg(value_name = "PIN", value_parser = parse_pin, add = ArgValueCandidates::new(completion::nets))]
-    pub pin: McuPin,
+    pub pin: String,
 }
 
 #[derive(Debug, Subcommand)]
@@ -253,8 +324,7 @@ pub fn run(ctx: &Context, cmd: Debug) -> anyhow::Result<ExitCode> {
     let out = &mut ctx.host.stdout.writer();
     match cmd {
         Debug::Pin(DebugPin::Get(PinArg { pin })) => {
-            let state = super::with_dongle(ctx, async |d| d.debug().pin_get(pin).await)?;
-            print_pin(ctx.format, pin, &state, out)?;
+            return pin_command(ctx, &pin, PinOp::Get, out);
         }
         Debug::Pin(DebugPin::Set {
             pin: PinArg { pin },
@@ -263,34 +333,30 @@ pub fn run(ctx: &Context, cmd: Debug) -> anyhow::Result<ExitCode> {
         }) => {
             let (mode, level) = match mode_level(setting, level) {
                 Ok(v) => v,
-                Err(e) => {
-                    eprintln!("portwright: {e}");
-                    return Ok(ExitCode::BadArgs);
-                }
+                Err(e) => return bad_args(ctx, e),
             };
-            let state =
-                super::with_dongle(ctx, async |d| d.debug().pin_set(pin, mode, level).await)?;
-            print_pin(ctx.format, pin, &state, out)?;
+            return pin_command(ctx, &pin, PinOp::Set(mode, level), out);
         }
         Debug::Pin(DebugPin::Af {
             pin: PinArg { pin },
             af,
         }) => {
-            let state = super::with_dongle(ctx, async |d| d.debug().pin_af(pin, af).await)?;
-            print_pin(ctx.format, pin, &state, out)?;
+            return pin_command(ctx, &pin, PinOp::Af(af), out);
         }
         Debug::Pins { boot, diff } => {
-            let dump = super::with_dongle(ctx, async |d| {
-                if boot {
-                    d.debug().boot_pins().await
+            let (rev, dump) = super::with_dongle(ctx, async |d| {
+                let rev = d.device().revision().await?;
+                let dump = if boot {
+                    d.debug().boot_pins().await?
                 } else {
-                    d.debug().pins().await
-                }
+                    d.debug().pins().await?
+                };
+                Ok((rev, dump))
             })?;
             if boot && dump.ports.is_empty() {
                 anyhow::bail!("the firmware has no boot capture");
             }
-            print_pins(ctx.format, &dump.ports, diff, out)?;
+            print_pins(ctx.format, rev, &dump.ports, diff, out)?;
         }
         Debug::Hub(DebugHub::Read { reg, len }) => {
             let data = super::with_dongle(ctx, async |d| d.debug().hub_read(reg, len).await)?;
@@ -331,18 +397,18 @@ pub fn run(ctx: &Context, cmd: Debug) -> anyhow::Result<ExitCode> {
     Ok(ExitCode::Success)
 }
 
-fn net_name(pin: McuPin) -> &'static str {
-    nets::net_of(pin).map(|n| n.name).unwrap_or("-")
+fn net_name(rev: Revision, pin: McuPin) -> &'static str {
+    nets::net_of(rev, pin).map(|n| n.name).unwrap_or("-")
 }
 
 fn level(high: bool) -> &'static str {
     if high { "high" } else { "low" }
 }
 
-fn pin_json(pin: McuPin, s: &PinState) -> serde_json::Value {
+fn pin_json(pin: McuPin, net: Option<&nets::Net>, s: &PinState) -> serde_json::Value {
     serde_json::json!({
         "pin": nets::port_pin_name(pin),
-        "net": nets::net_of(pin).map(|n| n.name),
+        "net": net.map(|n| n.name),
         "mode": debug::mode_text(s),
         "moder": s.moder,
         "open_drain": s.open_drain,
@@ -356,6 +422,7 @@ fn pin_json(pin: McuPin, s: &PinState) -> serde_json::Value {
 
 fn print_pin(
     format: Format,
+    rev: Revision,
     pin: McuPin,
     s: &PinState,
     out: &mut impl Write,
@@ -365,28 +432,34 @@ fn print_pin(
             out,
             "{} {}: {}, reads {}",
             nets::port_pin_name(pin),
-            net_name(pin),
+            net_name(rev, pin),
             debug::mode_text(s),
             level(s.input)
         )?,
-        Format::Json | Format::Jsonl => writeln!(out, "{}", pin_json(pin, s))?,
+        Format::Json | Format::Jsonl => {
+            writeln!(out, "{}", pin_json(pin, nets::net_of(rev, pin), s))?;
+        }
     }
     Ok(())
 }
 
 fn print_pins(
     format: Format,
+    rev: Revision,
     ports: &[PortRegs],
     diff: bool,
     out: &mut impl Write,
 ) -> anyhow::Result<()> {
     let rows: Vec<(Pin, Option<PinState>)> = if diff {
-        debug::diff_reset(ports)
+        debug::diff_reset(ports, rev)
             .into_iter()
             .map(|d| (d.pin, Some(d.reset)))
             .collect()
     } else {
-        debug::pins(ports).into_iter().map(|p| (p, None)).collect()
+        debug::pins(ports, rev)
+            .into_iter()
+            .map(|p| (p, None))
+            .collect()
     };
     match format {
         Format::Text => {
@@ -429,7 +502,7 @@ fn print_pins(
 }
 
 fn row_json(p: &Pin, reset: Option<&PinState>) -> serde_json::Value {
-    let mut j = pin_json(p.pin, &p.state);
+    let mut j = pin_json(p.pin, p.net, &p.state);
     if let Some(reset) = reset {
         j["reset"] = serde_json::Value::String(debug::mode_text(reset));
     }
@@ -525,10 +598,16 @@ mod tests {
 
     #[test]
     fn pins_by_net_or_port_pin() {
-        let relay = parse_pin("RELAY_EN").unwrap();
-        assert_eq!(parse_pin("pa5").unwrap(), relay);
+        assert_eq!(parse_pin(" RELAY_EN").unwrap(), "RELAY_EN");
+        assert!(parse_pin("CP_PWM").is_ok(), "a net of rev B only");
+        assert!(parse_pin("pa5").is_ok());
         assert!(parse_pin("NOPE").is_err());
         assert!(parse_pin("PA16").is_err());
+        let relay = resolve(Revision::A, "RELAY_EN").unwrap();
+        assert_eq!(resolve(Revision::A, "pa5"), Ok(relay));
+        let e = resolve(Revision::B, "RELAY_EN").unwrap_err();
+        assert!(e.contains("B153B"), "{e}");
+        assert_eq!(resolve(Revision::B, "PWR_EN").map(|p| p.pin), Ok(13));
         assert_eq!(parse_u32("0x4002_1000"), Ok(0x4002_1000));
         assert_eq!(parse_u8("255"), Ok(255));
         assert!(parse_u8("0x100").is_err());
@@ -552,7 +631,7 @@ mod tests {
     fn debug_output_from_the_mock() {
         // the net names and the SMBus hub are rev A's (rev B's hub runs in its default mode, FW-52)
         let mock = MockDevice::start_with("cli/debug", MockState::at(Revision::A));
-        let relay = parse_pin("RELAY_EN").unwrap();
+        let relay = resolve(Revision::A, "RELAY_EN").unwrap();
         let (set, refused, boot, now, hub, ucpd, reg) = rt().block_on(async {
             let dongle = mock.open().await.unwrap();
             let d = dongle.debug();
@@ -561,7 +640,11 @@ mod tests {
                 .await
                 .unwrap();
             let refused = d
-                .pin_set(parse_pin("LED_RED").unwrap(), PinMode::Input, None)
+                .pin_set(
+                    resolve(Revision::A, "LED_RED").unwrap(),
+                    PinMode::Input,
+                    None,
+                )
                 .await
                 .unwrap_err();
             let boot = d.boot_pins().await.unwrap();
@@ -583,29 +666,32 @@ mod tests {
             (set, refused, boot, now, hub, ucpd, reg)
         });
 
-        insta::assert_snapshot!("pin_set", text(|o| print_pin(Format::Text, relay, &set, o)));
+        insta::assert_snapshot!(
+            "pin_set",
+            text(|o| print_pin(Format::Text, Revision::A, relay, &set, o))
+        );
         insta::assert_snapshot!(
             "pin_set_json",
-            text(|o| print_pin(Format::Json, relay, &set, o))
+            text(|o| print_pin(Format::Json, Revision::A, relay, &set, o))
         );
         let refused = anyhow::Error::from(refused);
         assert!(matches!(ExitCode::from(&refused), ExitCode::DeviceError));
         insta::assert_snapshot!("pin_in_use", format!("{refused:#}"));
         insta::assert_snapshot!(
             "boot_diff",
-            text(|o| print_pins(Format::Text, &boot.ports, true, o))
+            text(|o| print_pins(Format::Text, Revision::A, &boot.ports, true, o))
         );
         insta::assert_snapshot!(
             "pins_diff",
-            text(|o| print_pins(Format::Text, &now.ports, true, o))
+            text(|o| print_pins(Format::Text, Revision::A, &now.ports, true, o))
         );
         insta::assert_snapshot!(
             "pins_diff_jsonl",
-            text(|o| print_pins(Format::Jsonl, &now.ports, true, o))
+            text(|o| print_pins(Format::Jsonl, Revision::A, &now.ports, true, o))
         );
         insta::assert_snapshot!(
             "pins",
-            text(|o| print_pins(Format::Text, &now.ports, false, o))
+            text(|o| print_pins(Format::Text, Revision::A, &now.ports, false, o))
         );
         insta::assert_snapshot!("hub_read", text(|o| print_hub(Format::Text, 0x00, &hub, o)));
         insta::assert_snapshot!("ucpd", text(|o| print_ucpd(Format::Text, &ucpd, o)));

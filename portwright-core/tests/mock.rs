@@ -517,7 +517,8 @@ async fn debug() {
     // the rev A pin table: RELAY_EN on PA5, PB1 tied to IO7, V_SBU selected by PD3
     let (mock, dongle) = start_at("core/debug", MockState::at(Revision::A)).await;
     let debug = dongle.debug();
-    let relay_en = portwright_core::nets::pin("RELAY_EN").expect("RELAY_EN in the table");
+    let relay_en =
+        portwright_core::nets::pin(Revision::A, "RELAY_EN").expect("RELAY_EN in the table");
     let state = debug
         .pin_set(relay_en, PinMode::PushPull, Some(Level::High))
         .await
@@ -529,7 +530,7 @@ async fn debug() {
 
     let e = debug.pin_af(relay_en, 8).await.unwrap_err();
     assert_eq!(device_kind(e), DeviceErrorKind::InvalidArgument, "AF 0..=7");
-    let led = portwright_core::nets::pin("LED_RED").expect("LED_RED in the table");
+    let led = portwright_core::nets::pin(Revision::A, "LED_RED").expect("LED_RED in the table");
     let e = debug.pin_set(led, PinMode::Input, None).await.unwrap_err();
     assert_eq!(device_kind(e), DeviceErrorKind::InUse, "the LEDs hold PF0");
     // PB1 and PB3 are both IO7 (H1) on rev A: PB3 belongs to the header UART, PB1 is held with it
@@ -568,8 +569,8 @@ async fn debug() {
     debug.pin_set(sbu, PinMode::OpenDrain, None).await.unwrap();
 
     for refused in ["NRST", "USB_DP", "SWDIO", "PWR_EN"] {
-        let pin =
-            portwright_core::nets::pin(refused).unwrap_or_else(|| panic!("{refused} in the table"));
+        let pin = portwright_core::nets::pin(Revision::A, refused)
+            .unwrap_or_else(|| panic!("{refused} in the table"));
         let e = debug.pin_set(pin, PinMode::Input, None).await.unwrap_err();
         assert_eq!(device_kind(e), DeviceErrorKind::Refused, "{refused}");
     }

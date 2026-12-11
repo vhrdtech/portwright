@@ -5,7 +5,7 @@ mod adc;
 mod board;
 mod boot;
 mod button;
-#[cfg(feature = "swd-host")]
+#[cfg(swd_host)]
 mod cmsis_dap;
 mod cpu;
 mod hub;
@@ -40,7 +40,8 @@ use embassy_stm32::{
     usart,
 };
 
-// The pins and timers that differ between board revisions are `board::BoardResources` (src/board.rs).
+// The pins and timers that differ between board revisions are `board::BoardResources` (src/board.rs): the hub's,
+// the VBUS switches', the SWD host's and the plug UART's among them.
 assign_resources! {
     adc: AdcResources {
         adc: ADC1,
@@ -61,51 +62,9 @@ assign_resources! {
         /// USB D-
         pa11: PA11,
     }
-    hub: HubResources {
-        /// Hub RESET_N (B153A rework, hw_b153a.md §6), high releases the hub
-        pc13: PC13,
-        i2c2: I2C2,
-        /// I2C2_SCL
-        pb10: PB10,
-        /// I2C2_SDA
-        pb14: PB14,
-        /// SBU_TO_USB (U901 S): board-variant strap (R902, Plus only, hw_b153a.md §9/§11) read before hub
-        /// config, driven low (SBU to MCU, its normal state) afterward
-        pa10: PA10,
-    }
     pwr: PwrResources {
-        /// PWR_EN: U601 AOZ1375 enable, receptacle VBUS -> plug VBUS. R601 pull-down, off at reset. Driven by
-        /// `plug.vbus_mode` through the guard (`src/power.rs`, API-11).
-        pa6: PA6,
-        /// ~PWR_FLT: U601 FLTB, open drain with no external pull-up (hw_b153a.md §3): the MCU's pull-up.
-        pc14: PC14,
-        /// DATA_CUT: U701 S, R702 pull-down, high disconnects the DUT's USB data (hw_b153a.md §7).
-        pa9: PA9,
-        /// RELAY_EN: U101 photo-MOS LED through R106, high closes RL1-RL2.
-        pa5: PA5,
         /// The microsecond clock of the timed plug VBUS edges (FW-32): 32 bits, its compare interrupts.
         tim2: TIM2,
-    }
-    swd: SwdResources {
-        /// SBU1 net, plug side of the level shifter (hw_b153a.md §8): SWCLK in [`portwright_api::Orientation::Normal`],
-        /// SWDIO swapped. R211/R212 (the 0 Ω bypass to PB8/PB6) are not fitted on B153A (checked on the bench 12 Oct
-        /// 2026), so this is the only MCU pin wired straight to the plug SBU1. PB8 is the SPI mode's, below.
-        pa1: PA1,
-        /// SBU2 net: SWDIO in Normal, SWCLK swapped. PB6/PB11 (the `_VT` side) are the SPI mode's, below.
-        pa0: PA0,
-        /// SBU_OE: TXS0102 level shifter output enable. Low (shifter off) except while SPI-mode SWD is engaged
-        /// (FW-21): the bit-bang SWD-host drives the SBU side directly.
-        pb2: PB2,
-        /// SBU_PU_EN: switched 3K3 pull-ups to V_SBU on SBU1/SBU2. Always driven low: the bit-bang driver uses
-        /// its own weak pull during SWD turnaround and none at all when released to Hi-Z.
-        pc15: PC15,
-        /// SBU1_VT, B side of the level shifter: SPI2_SCK (AF1) = SWCLK in SPI mode (FW-21, `src/swd.rs`).
-        pb8: PB8,
-        /// SBU2_VT: SPI2_MOSI (AF0) = SWDIO out in SPI mode.
-        pb11: PB11,
-        /// SBU2_VT: SPI2_MISO (AF4) = SWDIO in in SPI mode.
-        pb6: PB6,
-        spi2: SPI2,
     }
     uart: UartResources {
         usart5: USART5,
@@ -128,21 +87,6 @@ assign_resources! {
         i2c1_rx_dma: DMA2_CH3,
         i2c3_tx_dma: DMA2_CH4,
         i2c3_rx_dma: DMA2_CH5,
-    }
-    plug_uart: PlugUartResources {
-        /// `uart[0]` on SBU (`src/sbu_uart.rs`, API-14): TX on PB8, RX on PB9, CR2.SWAP when swapped; the monitor's
-        /// line B. PB8 is the SWD host's above, shared through the claim table (`Holder::SbuUart`).
-        usart3: USART3,
-        /// The monitor's line A: USART1_RX on PB7.
-        usart1: USART1,
-        /// SBU1_VT, B side of the level shifter: USART1_RX (AF0).
-        pb7: PB7,
-        /// SBU2_VT: USART3_RX (AF4), its TX with CR2.SWAP.
-        pb9: PB9,
-        /// Must match the DMA interrupt bound in Irqs
-        tx_dma: DMA1_CH6,
-        rx_dma: DMA1_CH7,
-        monitor_dma: DMA2_CH1,
     }
     pd: PdResources {
         /// The plug CC PHY: the PD source (`src/pd/mod.rs`, API-30). Its pins are shared with the SWD host's CC drive
@@ -226,6 +170,15 @@ async fn boot(spawner: embassy_executor::Spawner, start: boot::Start) {
     // the rev A hub hold, FW-12) survives a system reset only while this matches what BDCR holds, else embassy resets
     // the domain to change it
     config.rcc.ls = LsConfig::default_lsi();
+    // Rev B: UCPD1's dead-battery Rd (DBCC1 PA9, DBCC2 PA10) is what keeps the computer's VBUS on, and the board runs
+    // from it. embassy's init would strobe it away with UCPD1 off, so it stays until UCPD1 is a sink below. RM0444
+    // 7.3.16: "first configure the peripheral then load the configuration to the UCPD_CCx GPIOs through the strobe
+    // bits in SYSCFG registers" (notes_b153b.md N7). UCPD2 is strobed by the init as on rev A: its CC1 / DBCC1 pins
+    // are the LEDs, and the plug's CC gets no Rd, so a DUT is never asked for VBUS.
+    #[cfg(not(feature = "rev_a"))]
+    {
+        config.enable_ucpd1_dead_battery = true;
+    }
     let p = embassy_stm32::init(config);
     // Flash prefetch off again: embassy-stm32 main turns it on with the 2 wait states 64 MHz needs (embassy#7276), but
     // on the G0B1 a prefetch can fail on a branch or call into the other flash bank (ES0548 2.2.10, every silicon
@@ -238,11 +191,16 @@ async fn boot(spawner: embassy_executor::Spawner, start: boot::Start) {
     let r = split_resources!(p);
     let b = board::split_board!(p);
     board::hold(b.fixed);
+    #[cfg(not(feature = "rev_a"))]
+    if let Err(e) = ucpd::set_role(portwright_api::UcpdPort::Ucpd1, portwright_api::CcRole::Rd) {
+        cnt!(ucpd1_sink_refused: u32, warn);
+        error!("UCPD1 sink: {}", e);
+    }
 
     // A boot loop (FW-45): the hub is all the ROM bootloader needs to be seen on USB, and the code that crashes may
     // come after it. Hub up, then reset into the ROM.
     if start == boot::Start::Rescue {
-        hub::bring_up(r.hub, b.hub_i2c_en, warm).await;
+        hub::bring_up(b.hub, warm).await;
         boot::rescue();
     }
     // The FW-45 test image: crashes at every start before USB is up
@@ -267,7 +225,7 @@ async fn boot(spawner: embassy_executor::Spawner, start: boot::Start) {
     // The MCU's USB is on hub port 1: nothing enumerates until the hub is configured and attached; a hub that ran
     // through the reset with this config stays as it is, with the DUT on its other ports (FW-46). The watchdog
     // (FW-18) redoes this after a brown-out resets the hub without resetting the MCU.
-    let hub = hub::bring_up(r.hub, b.hub_i2c_en, warm).await;
+    let hub = hub::bring_up(b.hub, warm).await;
     spawner.spawn(unwrap!(hub::watchdog_task(hub)));
 
     // Composite USB device (FS, HSI48 clock above): WireWeaver and CMSIS-DAP v2 (FW-15) on bedrock_usb, see
@@ -280,7 +238,12 @@ async fn boot(spawner: embassy_executor::Spawner, start: boot::Start) {
         &ww::USB_STATE,
         HCLK_HZ,
     );
-    let swd_host = swd::SwdHost::new(r.swd, b.swd);
+    // rev A's SBU pins to their safe state: V_SBU 3.3 V, shifter and pull-ups off, SBU and CC Hi-Z
+    #[cfg(feature = "rev_a")]
+    let swd_host = swd::SwdHost::new(b.swd);
+    // no CMSIS-DAP task to own it: dropping it would hand the pins back to their reset state
+    #[cfg(all(feature = "rev_a", not(swd_host)))]
+    core::mem::forget(swd_host);
     // device.settings and the label (API-19): their boot values are applied by ww::start
     let settings = settings::open(r.settings.flash).await;
     #[cfg(feature = "header-uart")]
@@ -288,12 +251,16 @@ async fn boot(spawner: embassy_executor::Spawner, start: boot::Start) {
     // IO7 / IO8 stay in their reset state (analog)
     #[cfg(not(feature = "header-uart"))]
     let _ = r.uart;
-    // idle, every SBU pin Hi-Z, until a host configures `uart[0]`
-    sbu_uart::spawn(spawner, r.plug_uart);
+    // idle, every SBU pin Hi-Z, until a host configures `uart[0]`; rev B's SBU path is not built yet (FW-97)
+    #[cfg(feature = "rev_a")]
+    sbu_uart::spawn(spawner, b.plug_uart);
     i2c::spawn(spawner, r.i2c);
     // off until a host sets `plug.pd.source`
     pd::start(r.pd);
+    #[cfg(swd_host)]
     ww::start(spawner, usb_driver, swd_host, last_reset, settings).await;
+    #[cfg(not(swd_host))]
+    ww::start(spawner, usb_driver, last_reset, settings).await;
 
     info!("init done");
 }

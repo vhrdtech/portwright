@@ -3,8 +3,10 @@
 //!
 //! A role turns the port's clock and UCPD on (CFGR1 as embassy's driver sets it: HSI16 / 2, half-bit / 13, ...) and
 //! holds its CC pins in the claim table (`src/pins.rs`), analog for the CC PHY; `Off` turns the CC PHY and UCPD off
-//! again and gives the pins back. The SYSCFG strobe that hands the CC pins from the dead-battery pull-down to UCPD_CR is set with the first
-//! role and left set: UCPD1's is set at boot already (`src/hub.rs`, the PA10 strap).
+//! again and gives the pins back. The SYSCFG strobe that hands the CC pins from the dead-battery pull-down to UCPD_CR
+//! is set with the first role and left set. UCPD1's is set at boot already: on rev A by `src/hub.rs` (the PA10
+//! strap), on rev B by the Rd role `src/main.rs` gives UCPD1 right after the HAL init, which keeps the computer's
+//! VBUS on.
 
 use crate::pins;
 use embassy_stm32::pac;
@@ -65,7 +67,7 @@ pub fn set_role(port: UcpdPort, role: CcRole) -> Result<UcpdState, Denied> {
         pins::release(holder(port));
         return Ok(state(port));
     }
-    pins::claim(holder(port)).map_err(Denied::InUse)?;
+    pins::claim(holder(port))?;
     pins::set_analog(portwright_board::pins::holder_pins(holder(port), pins::REV));
     critical_section::with(|_| {
         pac::RCC.apbenr1().modify(|w| match port {

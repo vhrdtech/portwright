@@ -98,22 +98,30 @@ pub fn framings() -> Vec<CompletionCandidate> {
     .collect()
 }
 
-/// MCU pins for `pw debug pin`: the net names of the B153A with their port pin and what they do; the ones the
-/// firmware always refuses say so.
+/// MCU pins for `pw debug pin`: the net names of every board revision with their port pin and what they do, per
+/// revision; the ones the firmware always refuses say so.
 pub fn nets() -> Vec<CompletionCandidate> {
-    portwright_core::nets::B153A
-        .iter()
-        .map(|n| {
-            let refused =
-                portwright_core::debug::refused(n.pin, portwright_core::debug::Revision::A)
-                    .map(|r| format!(" (refused: {r})"))
-                    .unwrap_or_default();
-            CompletionCandidate::new(n.name).help(help(format!(
-                "{}: {}{refused}",
-                portwright_core::nets::port_pin_name(n.pin),
+    use portwright_core::nets::{self, Revision};
+    let mut names: Vec<(&str, Vec<String>)> = Vec::new();
+    for (rev, board) in [(Revision::A, "rev A"), (Revision::B, "rev B")] {
+        for n in nets::table(rev) {
+            let refused = portwright_core::debug::refused(n.pin, rev)
+                .map(|r| format!(" (refused: {r})"))
+                .unwrap_or_default();
+            let line = format!(
+                "{board} {}: {}{refused}",
+                nets::port_pin_name(n.pin),
                 n.note
-            )))
-        })
+            );
+            match names.iter_mut().find(|(name, _)| *name == n.name) {
+                Some((_, lines)) => lines.push(line),
+                None => names.push((n.name, vec![line])),
+            }
+        }
+    }
+    names
+        .into_iter()
+        .map(|(name, lines)| CompletionCandidate::new(name).help(help(lines.join("; "))))
         .collect()
 }
 

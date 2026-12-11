@@ -563,6 +563,48 @@ fn reset_cause_clear_says_so_on_stderr() {
     );
 }
 
+/// `pw debug pin` names a net on the pin of the dongle's own board revision (FW-92): PWR_EN is PB13 on a B153B and
+/// PA6 on a B153A, and a net only the other revision has is refused before anything is sent.
+#[test]
+fn debug_pin_names_follow_the_board_revision() {
+    let bench = Bench::new(Scene::Phone);
+    let b = bench.run("pw debug pin get PWR_EN");
+    assert_eq!(b.code, ExitCode::Success, "{b:?}");
+    assert!(b.stdout.starts_with("PB13 PWR_EN: "), "{b:?}");
+    let relay = bench.run("pw debug pin get RELAY_EN");
+    assert_eq!(relay.code, ExitCode::BadArgs, "{relay:?}");
+    assert!(relay.stdout.is_empty(), "{relay:?}");
+    assert!(
+        relay
+            .stderr
+            .contains("\"RELAY_EN\" is not a net of the B153B"),
+        "{relay:?}"
+    );
+    let pins = bench.run("pw debug pins --format jsonl");
+    assert!(pins.stdout.contains(r#""net":"CP_PWM""#), "{pins:?}");
+
+    bench.with_state(|s| s.revision = portwright_core::debug::Revision::A);
+    let a = bench.run("pw debug pin get PWR_EN");
+    assert_eq!(a.code, ExitCode::Success, "{a:?}");
+    assert!(a.stdout.starts_with("PA6 PWR_EN: "), "{a:?}");
+    let relay = bench.run("pw debug pin get RELAY_EN");
+    assert!(relay.stdout.starts_with("PA5 RELAY_EN: "), "{relay:?}");
+    let typo = bench.run("pw debug pin get NOPE");
+    assert_eq!(typo.code, ExitCode::BadArgs, "{typo:?}");
+}
+
+/// A setting `pw debug pin set` cannot take is a usage error on `pw`'s stderr, JSON under `--format json`.
+#[test]
+fn debug_pin_set_reports_a_bad_setting_on_its_stderr() {
+    let bench = Bench::new(Scene::Phone);
+    let text = bench.run("pw debug pin set PA5 high low");
+    assert_eq!(text.code, ExitCode::BadArgs, "{text:?}");
+    assert!(text.stderr.contains("a level is given once"), "{text:?}");
+    let json = bench.run("pw --format json debug pin set PA5 high low");
+    let e: serde_json::Value = serde_json::from_str(json.stderr.trim()).expect("a JSON error");
+    assert_eq!(e["error"]["exit"], "bad_args", "{e}");
+}
+
 /// Meter lines of a `trace record --format jsonl` run.
 fn meter_records(stdout: &str) -> Vec<serde_json::Value> {
     stdout

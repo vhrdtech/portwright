@@ -6,6 +6,15 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- A rev B firmware drives only rev B's pins; functions it lacks there answer Unsupported (FW-92).
+- `pw debug pin set` reports a bad setting on its stderr, as JSON under `--format json` (CLI-23).
+
+### Changed
+
+- `pw debug pin` and `debug pins` use the net names of the dongle's board revision, B153A or B153B (FW-92).
+
 ## [0.36.0] - 2026-12-11
 
 ### Added

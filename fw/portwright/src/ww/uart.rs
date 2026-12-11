@@ -409,9 +409,8 @@ fn take_plug() -> Result<(), CommonError<'static>> {
             by: MaxLen::new_unchecked("uart[0] monitor"),
         });
     }
-    pins::claim(Holder::SbuUart).map_err(|by| CommonError::InUse {
-        by: MaxLen::new_unchecked(portwright_board::pins::holder_name(by)),
-    })
+    // `Unsupported` on rev B, which has no plug UART yet (FW-97)
+    pins::claim(Holder::SbuUart).map_err(super::debug::common_error)
 }
 
 fn wrong_state(reason: &'static str) -> CommonError<'static> {

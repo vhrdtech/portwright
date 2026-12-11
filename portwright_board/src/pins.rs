@@ -5,7 +5,8 @@
 //!
 //! 1. **Refused, always** ([`refused`]): NRST, the pins tied to a supply, our own USB and SWD, `CC_DA_EN` (rev A
 //!    bug), the VBUS enables (`plug` / `header` with their guard) and the hub's reset and I2C (`hub_read` /
-//!    `hub_write`), from hw_b153a.md §14. Pins not on the LQFP48 are an invalid argument.
+//!    `hub_write`), from hw_b153a.md §14; on rev B also its CC, VIO and SBU control pins the firmware does not drive
+//!    yet. Pins not on the LQFP48 are an invalid argument.
 //! 2. **In use** ([`Claims`]): a pin a running function holds, the MCU pin -> holder table. The firmware fills it at
 //!    boot ([`Claims::boot`]: LEDs, meter, button, header UART, V_SBU select) and as functions start and stop (an
 //!    SWD session, a UCPD role). The SBU owner (API-14) builds on the same table.
@@ -159,34 +160,59 @@ pub const fn bonded(p: McuPin) -> bool {
 }
 
 /// Why a pin is never changed by `debug` on a board of revision `rev`, `None` for a pin it may change (subject to
-/// [Claims] and [Violations]).
+/// [Claims] and [Violations]). The pins of a [supported] holder are never refused.
 pub const fn refused(p: McuPin, rev: Revision) -> Option<&'static str> {
     use GpioPort::*;
     Some(match (rev, p.port, p.pin) {
-        // PD1 is the green LED on rev B, held by the LEDs
+        (_, F, 2) => "NRST",
+        (_, C, 6) => "tied to GND",
+        (_, C, 7) => "tied to 3.3 V",
+        (_, A, 11) | (_, A, 12) => "our own USB",
+        (_, A, 13) | (_, A, 14) => "our own SWD and BOOT0",
+        (_, C, 13) => "hub reset: use hub.recover",
+        // hw_b153a.md §14; PD1 is the green LED on rev B, held by the LEDs
         (Revision::A, D, 1) => "5V_EN: use header.vbus_sw_mode, it has the guard",
-        // rev B, notes_b153b.md N9 and N4
+        (Revision::A, A, 15) => "CC_DA_EN: Rp on the computer's CC on rev A",
+        (Revision::A, A, 6) => "PWR_EN: use plug.vbus_mode, it has the guard",
+        (Revision::A, A, 4) | (Revision::A, B, 10) | (Revision::A, B, 14) => {
+            "hub I2C: use hub_read / hub_write"
+        }
+        // rev B, notes_b153b.md N4, N7, N9, N12, N13 and the B153B schematic
         (Revision::B, F, 0) => "HUB_I2C_EN: the hub's bus pull-ups, they pick its mode",
         (Revision::B, F, 1) => "PLUG_CC2_RD_EN: the Rd on the plug's B5",
-        (_, port, pin) => return refused_on_both(port, pin),
+        (Revision::B, B, 13) => "PWR_EN: use plug.vbus_mode, it has the guard",
+        (Revision::B, C, 14) | (Revision::B, C, 15) => "the hub and expander bus",
+        (Revision::B, A, 4) => "VIO_SP: the VIO DAC",
+        (Revision::B, A, 6) => "CP_PWM: the VIO charge pump",
+        (Revision::B, A, 9) | (Revision::B, A, 10) => {
+            "UCPD1 dead-battery pins on the receptacle CC"
+        }
+        (Revision::B, A, 15) => "PLUG_RP_DA_EN: the Rp on the plug's CC",
+        (Revision::B, B, 2) => "PLUG_CC2: the plug's B5, up to 5.5 V",
+        (Revision::B, B, 12) => "MCU_PU_EN: the SBU and header pull-ups",
+        (Revision::B, A, 2) | (Revision::B, B, 14) => "SBU_DIR: the SBU level shifter's direction",
+        (Revision::B, B, 6..=11) => "SBU level shifter: not driven by this firmware",
+        _ => return None,
     })
 }
 
-/// The pins `debug` never changes on either revision.
-const fn refused_on_both(port: GpioPort, pin: u8) -> Option<&'static str> {
-    use GpioPort::*;
-    Some(match (port, pin) {
-        (F, 2) => "NRST",
-        (C, 6) => "tied to GND",
-        (C, 7) => "tied to 3.3 V",
-        (A, 11) | (A, 12) => "our own USB",
-        (A, 13) | (A, 14) => "our own SWD and BOOT0",
-        (A, 15) => "CC_DA_EN: Rp on the computer's CC on rev A",
-        (A, 6) => "PWR_EN: use plug.vbus_mode, it has the guard",
-        (C, 13) => "hub reset: use hub.recover",
-        (A, 4) | (B, 10) | (B, 14) => "hub I2C: use hub_read / hub_write",
-        _ => return None,
-    })
+/// Whether a board of revision `rev` has `holder`'s function in this firmware. Rev B's SBU path (LSF and LXC level
+/// shifters, the TCA6408 expander) is not built yet (FW-96, FW-97): the SWD host, `uart[0]`, `i2c[0]`, `sbu.route_usb` and
+/// SBU1 / SBU2 of `gpio[0]` are rev A's, on rev A's pins. The firmware answers `Unsupported` for them; the mock
+/// serves its rev B scene with rev A's SBU path.
+pub const fn supported(holder: Holder, rev: Revision) -> bool {
+    !matches!(
+        (rev, holder),
+        (
+            Revision::B,
+            Holder::Swd
+                | Holder::SwdCc
+                | Holder::SbuUart
+                | Holder::SbuUsb
+                | Holder::SbuI2c
+                | Holder::PlugSbu
+        )
+    )
 }
 
 /// Every holder, in the order of their claim bytes.
@@ -550,6 +576,8 @@ pub enum Denied {
     Refused(&'static str),
     /// `InUse { by }`.
     InUse(Holder),
+    /// `Unsupported`: a function this board does not have in this firmware ([supported]).
+    Unsupported,
 }
 
 /// The write `change` takes on a pin whose registers are `now` (a mode keeps the AF bits, an AF keeps type and
@@ -897,6 +925,9 @@ mod tests {
         for h in HOLDERS {
             assert_eq!(from_claim_byte(claim_byte(h)), Some(h));
             for rev in [Revision::A, Revision::B] {
+                if !supported(h, rev) {
+                    continue;
+                }
                 for p in holder_pins(h, rev) {
                     assert!(
                         bonded(*p) && refused(*p, rev).is_none(),
@@ -983,6 +1014,57 @@ mod tests {
         );
         assert!(refused(pin(D, 1), Revision::A).is_some());
         assert_eq!(refused(pin(F, 0), Revision::A), None);
+    }
+
+    #[test]
+    fn rev_b_refuses_the_pins_rev_a_drives_for_other_nets() {
+        // rev A's PWR_EN, DATA_CUT, SBU_TO_USB, SBU_OE, SBU_PU_EN, hub I2C and ~PWR_FLT are rev B's CP_PWM, DBCC1,
+        // RCPT_CC2, PLUG_CC2, the expander bus and SBU1_DIR (notes_b153b.md N12)
+        for p in [
+            pin(A, 6),
+            pin(A, 9),
+            pin(A, 10),
+            pin(B, 2),
+            pin(C, 14),
+            pin(C, 15),
+            pin(B, 10),
+            pin(B, 14),
+            pin(B, 13),
+        ] {
+            assert!(refused(p, Revision::B).is_some(), "{p:?}");
+        }
+        // rev A keeps its own list: DATA_CUT, SBU_TO_USB and SBU_OE stay free for `debug`
+        for p in [pin(A, 9), pin(A, 10), pin(B, 2), pin(B, 13)] {
+            assert_eq!(refused(p, Revision::A), None, "{p:?}");
+        }
+        assert!(refused(pin(A, 6), Revision::A).is_some());
+    }
+
+    #[test]
+    fn rev_b_has_no_sbu_function_yet() {
+        for h in HOLDERS {
+            assert!(supported(h, Revision::A), "{h:?}");
+        }
+        for h in [
+            Holder::Swd,
+            Holder::SwdCc,
+            Holder::SbuUart,
+            Holder::SbuUsb,
+            Holder::SbuI2c,
+            Holder::PlugSbu,
+        ] {
+            assert!(!supported(h, Revision::B), "{h:?}");
+        }
+        for h in [
+            Holder::Ucpd1,
+            Holder::Ucpd2,
+            Holder::PdSource,
+            Holder::HeaderUart,
+            Holder::HeaderGpioH0,
+            Holder::HeaderGpioH3,
+        ] {
+            assert!(supported(h, Revision::B), "{h:?}");
+        }
     }
 
     #[test]

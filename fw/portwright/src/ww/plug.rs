@@ -98,6 +98,10 @@ impl ServerState {
         if with_vbus && pd::holds_vbus() {
             return Ready(Err(PowerError::PdHoldsVbus.into()));
         }
+        // no pin for DATA_CUT on this board (rev B, FW-96)
+        if !power::data_switch_driven() {
+            return Ready(Err(wire_weaver::Error::Common(CommonError::Unsupported)));
+        }
         match power::start_usb_cycle(&off, with_vbus, cx.reply_to()).await {
             Ok(()) => {
                 self.mark_changed_plug_data();
@@ -115,6 +119,10 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         value: DataPath,
     ) -> SetResult<CommonError<'_>> {
+        // a cut with no pin for DATA_CUT (rev B, FW-96)
+        if value != DataPath::Connected && !power::data_switch_driven() {
+            return SetError(CommonError::Unsupported);
+        }
         power::set_data(value);
         self.mark_changed_plug_data();
         Set
@@ -168,6 +176,9 @@ impl ServerState {
             Err(pd::SetError::Invalid(e)) => SetError(PdSourceError::from(e).into()),
             Err(pd::SetError::Unsafe(e)) => SetError(PdSourceError::from(e).into()),
             Err(pd::SetError::NoMeasurement) => SetError(PdSourceError::NoMeasurement.into()),
+            Err(pd::SetError::Unsupported) => {
+                SetError(wire_weaver::Error::Common(CommonError::Unsupported))
+            }
         }
     }
 

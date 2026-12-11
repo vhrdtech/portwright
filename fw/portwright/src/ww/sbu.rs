@@ -7,6 +7,7 @@ use defmt::info;
 use embassy_stm32::pac;
 use embassy_stm32::pac::gpio::vals;
 use portwright_api::BoardVariant;
+use portwright_board::pins::{Holder, supported};
 use wire_weaver::prelude::*;
 
 /// VSBU_SEL, PD3: high sets V_SBU to 3.3 V, low to 1.8 V (hw_b153a.md §8). The SWD host sets it high at boot.
@@ -39,6 +40,10 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<ww_si::Volt, CommonError<'_>> {
+        // rev B's SBU level is VIO (notes_b153b.md N13), not set by this firmware yet (FW-81, FW-97)
+        if pins::REV != portwright_board::Revision::A {
+            return GetError(CommonError::Unsupported);
+        }
         let high = pac::GPIOD.odr().read().odr(VSBU_SEL) == vals::Odr::High;
         Value(ww_si::Volt::milli(if high { 3300 } else { 1800 }))
     }
@@ -50,9 +55,7 @@ impl ServerState {
     ) -> SetResult<wire_weaver::CommonError<'_>> {
         match pins::set_sbu_pullups(value) {
             Ok(()) => Set,
-            Err(by) => SetError(CommonError::InUse {
-                by: MaxLen::new_unchecked(portwright_board::pins::holder_name(by)),
-            }),
+            Err(d) => SetError(super::debug::common_error(d)),
         }
     }
 
@@ -69,7 +72,7 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         enabled: bool,
     ) -> RpcResult<Result<(), CommonError<'_>>> {
-        if hub::board_variant() != BoardVariant::Plus {
+        if hub::board_variant() != BoardVariant::Plus || !supported(Holder::SbuUsb, pins::REV) {
             return Ready(Err(CommonError::Unsupported));
         }
         Ready(

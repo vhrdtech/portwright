@@ -1,5 +1,6 @@
-//! Plug VBUS (U601 AOZ1375, PA6 / FLTB PC14), header VBUS_SW (Q102, PD1), plug data switch (U701, PA9) and the
-//! relay (U101, PA5): API-11, FW-8, FW-14.
+//! Plug VBUS (U601 AOZ1375), header VBUS_SW (Q102), plug data switch (U701) and the relay (U101): API-11, FW-8,
+//! FW-14. The pins are the board's (`src/board.rs`): rev A drives all of them, rev B only PWR_EN (PB13) so far;
+//! there the others are on the I2C expander (FW-96), and [`data_switch_driven`] / [`relay_driven`] say so.
 //!
 //! The modes, states and the guard are `portwright_board::power::Switch`, unit-tested on the host; this module owns the pins,
 //! feeds the guard from every ADC update ([`on_adc`], called by the ADC task, ~15 ms) and runs one cycle at a time:
@@ -24,7 +25,7 @@ use core::cell::RefCell;
 use cnt::cnt;
 use defmt::{info, warn};
 use embassy_futures::select::{Either3, select3};
-use embassy_stm32::gpio::{Input, Level, Output, Pull, Speed};
+use embassy_stm32::gpio::{Input, Level, Output};
 use embassy_stm32::interrupt;
 use embassy_stm32::interrupt::{InterruptExt, Priority};
 use embassy_stm32::pac::timer::TimGp32;
@@ -62,15 +63,14 @@ struct Power {
     data: DataSwitch,
     /// PWR_EN, U601 EN (R601 pull-down).
     plug_en: Output<'static>,
-    /// ~PWR_FLT, U601 FLTB: open drain, no external pull-up, so the MCU's.
-    plug_flt: Input<'static>,
-    /// The header VBUS_SW enable: rev A 5V_EN, Q101/Q102 (R109 pull-down); `None` where the firmware has no pin
-    /// for it (src/board.rs).
+    /// ~PWR_FLT, U601 FLTB; `None` where the firmware has no pin for it (rev B: expander P4).
+    plug_flt: Option<Input<'static>>,
+    /// The header VBUS_SW enable; `None` where the firmware has no pin for it.
     header_en: Option<Output<'static>>,
-    /// DATA_CUT, U701 S (R702 pull-down): high = DUT data disconnected.
-    data_cut: Output<'static>,
-    /// RELAY_EN, U101 LED through R106: high = RL1-RL2 closed.
-    relay: Output<'static>,
+    /// DATA_CUT, high = DUT data disconnected; `None` where the firmware has no pin for it.
+    data_cut: Option<Output<'static>>,
+    /// RELAY_EN, high = RL1-RL2 closed; `None` where the firmware has no pin for it.
+    relay: Option<Output<'static>>,
     /// What the red LED shows of plug VBUS now ([`plug_led`]).
     red: led::Mode,
     /// TIM2, the clock of the timed cycles' edges.
@@ -132,8 +132,9 @@ impl Power {
         if let Some(en) = &mut self.header_en {
             en.set_level(Level::from(self.header.enabled()));
         }
-        self.data_cut
-            .set_level(Level::from(self.data.path() == DataPath::Cut));
+        if let Some(cut) = &mut self.data_cut {
+            cut.set_level(Level::from(self.data.path() == DataPath::Cut));
+        }
         let red = plug_led(self.plug.state());
         if red != self.red {
             led::set(led::Led::Power, red);
@@ -345,16 +346,17 @@ pub fn init(r: PwrResources, b: board::PwrBoardResources) {
     regs.egr().write(|w| w.set_ug(true));
     regs.sr().write_value(SrGp16(0));
     timer.start();
+    let pins = board::pwr_pins(b);
     let power = Power {
         plug: Switch::new(true),
         // VBUS_SW comes off the receptacle before the shunt: its current isn't measured
         header: Switch::new(false),
         data: DataSwitch::new(),
-        plug_en: Output::new(r.pa6, Level::Low, Speed::Low),
-        plug_flt: Input::new(r.pc14, Pull::Up),
-        header_en: board::header_vbus_en(b),
-        data_cut: Output::new(r.pa9, Level::Low, Speed::Low),
-        relay: Output::new(r.pa5, Level::Low, Speed::Low),
+        plug_en: pins.plug_en,
+        plug_flt: pins.plug_flt,
+        header_en: pins.header_en,
+        data_cut: pins.data_cut,
+        relay: pins.relay,
         red: led::Mode::Off,
         timer,
         timed: None,
@@ -404,6 +406,16 @@ pub fn header_switch_driven() -> bool {
     with(|p| p.header_en.is_some())
 }
 
+/// Whether the firmware drives the plug data switch on this board: `plug.data` Cut and `plug.usb_cycle` need it.
+pub fn data_switch_driven() -> bool {
+    with(|p| p.data_cut.is_some())
+}
+
+/// Whether the firmware drives the header relay on this board.
+pub fn relay_driven() -> bool {
+    with(|p| p.relay.is_some())
+}
+
 pub fn mode(which: Which) -> VbusMode {
     with(|p| p.switch(which).mode().clone())
 }
@@ -416,7 +428,7 @@ pub fn state(which: Which) -> VbusState {
 pub fn on_adc() {
     let s = sample();
     let changed = with(|p| {
-        let fault = p.plug_flt.is_low();
+        let fault = p.plug_flt.as_ref().is_some_and(|f| f.is_low());
         let plug = p.plug.on_sample(s, fault);
         let header = p.header.on_sample(s, false);
         if plug || header {
@@ -658,11 +670,15 @@ pub fn data() -> DataPath {
 
 pub fn set_relay(closed: bool) {
     info!("relay {}", if closed { "closed" } else { "open" });
-    with(|p| p.relay.set_level(Level::from(closed)));
+    with(|p| {
+        if let Some(relay) = &mut p.relay {
+            relay.set_level(Level::from(closed));
+        }
+    });
 }
 
 pub fn relay() -> bool {
-    with(|p| p.relay.is_set_high())
+    with(|p| p.relay.as_ref().is_some_and(|r| r.is_set_high()))
 }
 
 // Names for the log, interned by defmt so the text stays out of the image; `Debug2Format` would pull in

@@ -50,6 +50,7 @@ pub(super) fn common_error(d: Denied) -> CommonError<'static> {
         Denied::InUse(holder) => CommonError::InUse {
             by: MaxLen::new_unchecked(portwright_board::pins::holder_name(holder)),
         },
+        Denied::Unsupported => CommonError::Unsupported,
     }
 }
 
@@ -59,6 +60,7 @@ fn smbus_error(e: hub::SmbusError) -> wire_weaver::Error<'static, DebugError> {
         hub::SmbusError::Timeout => wire_weaver::Error::Common(CommonError::Timeout),
         // arbitration or a bus error: the hub or the watchdog's probe was on the bus
         hub::SmbusError::Bus => wire_weaver::Error::Common(CommonError::Busy),
+        hub::SmbusError::NoBus => wire_weaver::Error::Common(CommonError::Unsupported),
     }
 }
 

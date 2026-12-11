@@ -65,8 +65,9 @@ impl Pin {
     }
 }
 
-/// The bonded pins of a dump (`pins` / `boot_pins`), in port order; ports a dump doesn't carry are left out.
-pub fn pins(ports: &[PortRegs]) -> Vec<Pin> {
+/// The bonded pins of a dump (`pins` / `boot_pins`), in port order, with the nets of board revision `rev`; ports a
+/// dump doesn't carry are left out.
+pub fn pins(ports: &[PortRegs], rev: Revision) -> Vec<Pin> {
     ports
         .iter()
         .flat_map(|r| {
@@ -77,7 +78,7 @@ pub fn pins(ports: &[PortRegs]) -> Vec<Pin> {
                 };
                 bonded(pin).then(|| Pin {
                     pin,
-                    net: nets::net_of(pin),
+                    net: nets::net_of(rev, pin),
                     state: pin_state(r, n),
                 })
             })
@@ -96,9 +97,9 @@ pub struct PinDiff {
 /// The bonded pins of `ports` whose configuration (MODER, OTYPER, OSPEEDR, PUPDR, ODR, AFR; not IDR, which is what
 /// the pin reads) differs from the reset state ([reset_state], RM0444 §7.4). Empty for a healthy `boot_pins`
 /// (verify_b153a SYS-1).
-pub fn diff_reset(ports: &[PortRegs]) -> Vec<PinDiff> {
+pub fn diff_reset(ports: &[PortRegs], rev: Revision) -> Vec<PinDiff> {
     let reset = reset_state();
-    pins(ports)
+    pins(ports, rev)
         .into_iter()
         .filter_map(|pin| {
             let r = &reset[portwright_board::pins::port_index(pin.pin.port)];
@@ -209,12 +210,14 @@ mod tests {
     fn reset_state_has_no_diff_and_idr_is_ignored() {
         let mut ports = dump(reset_state());
         ports[1].idr = 0xFFFF;
-        assert!(diff_reset(&ports).is_empty());
+        assert!(diff_reset(&ports, Revision::A).is_empty());
         ports[0].moder &= !(3 << 10); // PA5 input
-        let diff = diff_reset(&ports);
+        let diff = diff_reset(&ports, Revision::A);
         assert_eq!(diff.len(), 1);
         assert_eq!(diff[0].pin.name(), "PA5");
         assert_eq!(diff[0].pin.net.map(|n| n.name), Some("RELAY_EN"));
+        let diff = diff_reset(&ports, Revision::B);
+        assert_eq!(diff[0].pin.net.map(|n| n.name), Some("VBUS_PLUG_S"));
         assert_eq!(mode_text(&diff[0].reset), "analog");
         assert_eq!(mode_text(&diff[0].pin.state), "input");
     }
@@ -222,7 +225,7 @@ mod tests {
     #[test]
     fn only_bonded_pins() {
         let ports = dump(reset_state());
-        let pins = pins(&ports);
+        let pins = pins(&ports, Revision::B);
         // PA0..15, PB0..15, PC6, PC7, PC13..15, PD0..3, PF0..2
         assert_eq!(pins.len(), 16 + 16 + 5 + 4 + 3);
         assert!(pins.iter().all(|p| p.pin.port != GpioPort::E));
