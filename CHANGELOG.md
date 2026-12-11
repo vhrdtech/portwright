@@ -6,6 +6,14 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Added
+
+- `fw/console_target`: NUCLEO-G0B1RE test firmware printing a console line at each 1 s current step (CLI-38).
+
+### Changed
+
+- Tested on B153A with a NUCLEO-G0B1RE console: `pw trace view` gives busy lines 46 mA, idle 40 mA (CLI-38).
+
 ## [0.33.0] - 2026-12-11
 
 ### Changed

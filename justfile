@@ -160,9 +160,16 @@ fw-lint:
     cargo clippy --locked --bins --examples --all-features -- -D warnings
     cargo clippy --locked --bins --examples --no-default-features -- -D warnings
 
+# Format check and clippy (warnings are errors) of the NUCLEO-G0B1RE bench target
+[group: 'fw']
+[working-directory('fw/console_target')]
+fw-lint-console-target:
+    cargo fmt --check
+    cargo clippy --locked --bins -- -D warnings
+
 # Format check and clippy of the host workspace and the firmware, the static part of verify
 [group: 'rust']
-lint: format-check clippy fw-lint
+lint: format-check clippy fw-lint fw-lint-console-target
 
 # Format check, lint and test
 [group: 'rust']
