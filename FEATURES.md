@@ -954,6 +954,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   the charger's PDOs downstream, requests upstream what the DUT asks, VBUS through U601 without glitches; both sides
   in one log on one clock; fault injection (drop GoodCRC, delay, mutate, refuse). CC is not passed through, so a
   passive sniffer is impossible; this is the next best.
+- 🐛 **API-71 Meter updates faster than about 85 per second are dropped**: `pw trace record --every 10ms` on B153A
+  rev A (11 Dec 2026, 0.32.0) gets 255 of 300 readings in 3 s, every run, and warns that the link was full. The
+  readings come about 12 ms apart. `--every 20ms`, `50ms` and every sample (1.6 kHz, batched) lose none. A
+  `meter.reading` update carries one decimated reading, so a short interval sends one update per reading; it
+  should batch several (API-39, CLI-38).
 
 ## Host library (`CORE`)
 
