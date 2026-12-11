@@ -18,6 +18,12 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - **Breaking:** API 0.11.0 (wire w4.0): power, PD and meter refusals are typed; w3 CLIs reach the dongle only for `fw update` (API-73).
 - Tested on B153A rev A: `pytest-portwright` with a NUCLEO-G0B1RE console target passes 5 of 5 hardware tests (CORE-9).
+- Tested on B153A rev A with a NUCLEO console on a swapped cable: open first, then power on, receives clean lines (FW-84).
+
+### Fixed
+
+- Plug UART with orientation `auto` opened before power-on waits for the DUT's TX instead of taking normal (FW-84).
+- Plug UART back-feed guard parks after `pw power off` even when it saw the DUT's TX high before (FW-84).
 
 ## [0.34.0] - 2026-12-11
 

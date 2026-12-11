@@ -46,11 +46,12 @@ device transmits on SBU1, and Portwright swaps its lines to match.</figcaption>
 </figure>
 
 The orientation setting is `auto` by default. In `auto`, Portwright listens before it drives anything. A UART's TX
-idles high, so when the UART starts, the SBU pin that is high is the device's TX. Portwright receives on that pin and
-transmits on the other one. When both pins read the same, for example because the device is still off, Portwright
-takes the normal orientation.
+idles high, so the SBU pin that is high is the device's TX. Portwright receives on that pin and transmits on the other
+one. While both pins read low, for example because the device is still off, Portwright drives neither pin and keeps
+looking, once every millisecond.
 
-So switch the device on before the console starts, and `auto` finds the right way. For a device whose TX does not idle
+So the console can start before the device does: `auto` finds the right way as soon as the device switches its TX on.
+The few bytes the device sends in the first millisecond after that can be lost. For a device whose TX does not idle
 high, set the orientation by hand with `pw sbu orientation normal` or `pw sbu orientation swapped`. The setting also
 applies to SWD on the same pins. `pw sbu status` shows who uses the SBU pins, and `pw sbu orientation` shows the
 setting:
