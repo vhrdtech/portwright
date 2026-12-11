@@ -1258,8 +1258,9 @@ dependencies = [
 
 [[package]]
 name = "portwright_api"
-version = "0.10.2"
+version = "0.11.0"
 dependencies = [
+ "defmt 1.2.0",
  "ww_adc",
  "ww_api",
  "ww_board_info",

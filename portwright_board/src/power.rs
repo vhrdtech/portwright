@@ -127,6 +127,41 @@ pub enum CycleError {
     InvalidAfter,
 }
 
+impl From<ModeError> for portwright_api::PowerError {
+    fn from(e: ModeError) -> Self {
+        match e {
+            ModeError::Invalid => Self::InvalidMode,
+            ModeError::OverVoltage { measured_mv } => Self::OverVoltage {
+                measured: volt(measured_mv),
+            },
+            ModeError::NoMeasurement => Self::NoMeasurement,
+            ModeError::CurrentNotMeasured => Self::CurrentNotMeasured,
+        }
+    }
+}
+
+/// The off times `vbus_cycle` and `usb_cycle` take, in µs.
+pub const CYCLE_OFF_RANGE_US: (u32, u32) = (0, MAX_CYCLE_OFF_MS * 1000);
+/// The off times `vbus_pulse` takes, in µs.
+pub const PULSE_OFF_RANGE_US: (u32, u32) = (PULSE_OFF_US_MIN, PULSE_OFF_US_MAX);
+
+/// A cycle that didn't start as the method's error; `off_range_us` is the off times the method takes
+/// ([`CYCLE_OFF_RANGE_US`] or [`PULSE_OFF_RANGE_US`]).
+pub fn cycle_error(e: CycleError, off_range_us: (u32, u32)) -> portwright_api::PowerError {
+    use portwright_api::PowerError;
+    match e {
+        CycleError::WrongState => PowerError::ForceOff,
+        CycleError::Busy => PowerError::CycleRunning,
+        CycleError::Invalid => PowerError::OffRange {
+            min: ww_si::Micros::new(off_range_us.0),
+            max: ww_si::Micros::new(off_range_us.1),
+        },
+        CycleError::InvalidAfter => PowerError::AfterRange {
+            max: ww_si::Micros::new(AFTER_US_MAX),
+        },
+    }
+}
+
 /// When the edges of a timed cycle (`vbus_cycle`, `vbus_pulse`) come: off `after_us` from the call, on again
 /// `off_us` later. Both together stay far below the 32-bit microsecond timer's wrap (71 min).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

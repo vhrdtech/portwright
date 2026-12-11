@@ -66,7 +66,7 @@ pub fn set_role(port: UcpdPort, role: CcRole) -> Result<UcpdState, Denied> {
         return Ok(state(port));
     }
     pins::claim(holder(port)).map_err(Denied::InUse)?;
-    pins::set_analog(holder(port).pins(pins::REV));
+    pins::set_analog(portwright_board::pins::holder_pins(holder(port), pins::REV));
     critical_section::with(|_| {
         pac::RCC.apbenr1().modify(|w| match port {
             UcpdPort::Ucpd1 => w.set_ucpd1en(true),

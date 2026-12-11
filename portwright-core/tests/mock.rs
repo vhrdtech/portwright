@@ -295,7 +295,7 @@ async fn plug_vbus_guard_and_cycle() {
         panic!("expected a device error, got {e:?}");
     };
     assert_eq!(item, "Plug::vbus_cycle");
-    assert_eq!(error.kind, DeviceErrorKind::Specific);
+    assert_eq!(error.kind, DeviceErrorKind::Refused);
     assert_eq!(
         error.typed::<PowerError>(),
         Some(&PowerError::OverVoltage {

@@ -183,22 +183,23 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::VbusMode,
-    ) -> SetResult<CommonError<'_>> {
+    ) -> SetResult<wire_weaver::Error<'_, portwright_api::PowerError>> {
         // what plug.vbus_mode would refuse whatever VBUS is; the voltage is checked at boot
         if Limits::from_mode(&value).is_err() {
-            return SetError(meter::invalid("not a mode plug.vbus_mode takes"));
+            return SetError(portwright_api::PowerError::InvalidMode.into());
         }
         self.user.set(now_ms(), |s| s.plug_vbus_at_boot = value);
         match self.persist_settings().await {
             Ok(()) => Set,
-            Err(e) => SetError(e),
+            Err(e) => SetError(e.into()),
         }
     }
 
     pub(super) async fn get_device_settings_plug_vbus_at_boot(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::VbusMode, CommonError<'_>> {
+    ) -> GetResult<portwright_api::VbusMode, wire_weaver::Error<'_, portwright_api::PowerError>>
+    {
         Value(self.user.get().plug_vbus_at_boot.clone())
     }
 
@@ -226,22 +227,22 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: ww_si::Second,
-    ) -> SetResult<CommonError<'_>> {
+    ) -> SetResult<wire_weaver::Error<'_, portwright_api::MeterError>> {
         let Some(us) = meter::window_us_of(&value) else {
-            return SetError(meter::invalid(meter::WINDOW_INVALID));
+            return SetError(meter::window_error().into());
         };
         crate::adc::set_window_us(us);
         self.user.set(now_ms(), |s| s.meter_window = value);
         match self.persist_settings().await {
             Ok(()) => Set,
-            Err(e) => SetError(e),
+            Err(e) => SetError(e.into()),
         }
     }
 
     pub(super) async fn get_device_settings_meter_window(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<ww_si::Second, CommonError<'_>> {
+    ) -> GetResult<ww_si::Second, wire_weaver::Error<'_, portwright_api::MeterError>> {
         Value(self.user.get().meter_window)
     }
 
@@ -249,22 +250,23 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::MeterDeadband,
-    ) -> SetResult<CommonError<'_>> {
+    ) -> SetResult<wire_weaver::Error<'_, portwright_api::MeterError>> {
         let Some((mv, ma)) = meter::deadband_of(&value) else {
-            return SetError(meter::invalid(meter::DEADBAND_INVALID));
+            return SetError(portwright_api::MeterError::DeadbandInvalid.into());
         };
         super::meter::set_deadband(mv, ma);
         self.user.set(now_ms(), |s| s.meter_deadband = value);
         match self.persist_settings().await {
             Ok(()) => Set,
-            Err(e) => SetError(e),
+            Err(e) => SetError(e.into()),
         }
     }
 
     pub(super) async fn get_device_settings_meter_deadband(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::MeterDeadband, CommonError<'_>> {
+    ) -> GetResult<portwright_api::MeterDeadband, wire_weaver::Error<'_, portwright_api::MeterError>>
+    {
         Value(self.user.get().meter_deadband.clone())
     }
 

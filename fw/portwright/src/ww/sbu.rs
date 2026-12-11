@@ -51,7 +51,7 @@ impl ServerState {
         match pins::set_sbu_pullups(value) {
             Ok(()) => Set,
             Err(by) => SetError(CommonError::InUse {
-                by: MaxLen::new_unchecked(by.name()),
+                by: MaxLen::new_unchecked(portwright_board::pins::holder_name(by)),
             }),
         }
     }
@@ -74,7 +74,7 @@ impl ServerState {
         }
         Ready(
             pins::route_sbu_usb(enabled).map_err(|by| CommonError::InUse {
-                by: MaxLen::new_unchecked(by.name()),
+                by: MaxLen::new_unchecked(portwright_board::pins::holder_name(by)),
             }),
         )
     }

@@ -19,6 +19,7 @@
 //! [`PinWrite`] it gets; the mock in `portwright-core` does the same on its register model.
 
 use crate::Revision;
+pub use portwright_api::Holder;
 use portwright_api::{GpioPort, McuPin, PinMode};
 
 /// GPIOA..F.
@@ -175,178 +176,133 @@ pub const fn refused(p: McuPin) -> Option<&'static str> {
     })
 }
 
-/// A function of the firmware that holds pins, as `InUse { by }` names it.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
-#[repr(u8)]
-pub enum Holder {
-    /// PF0 / PF1 on TIM14 / TIM15: `debug.led_set` or `leds`.
-    Leds = 1,
-    /// VBUS_IN (PA3) and the current (PB0) on the ADC.
-    Meter,
-    /// The button and switch divider (PA7) on the ADC.
-    Button,
-    /// `uart[1]`: USART5 on H1 / H2 (PB3 / PB4); on rev A also PB1, which is tied to H1 (IO7).
-    HeaderUart,
-    /// V_SBU select (PD3), held at 3.3 V before PA0 / PA1 ever drive.
-    VSbu,
-    /// A CMSIS-DAP session: the SBU pins on both sides of the level shifter, its OE, the pull-ups.
-    Swd,
-    /// A CMSIS-DAP session's stopgap drive of the plug CC lines (FW-17), taken only when UCPD2 doesn't hold them.
-    SwdCc,
-    /// UCPD1 with a CC role: the receptacle CC pins.
-    Ucpd1,
-    /// UCPD2 with a CC role: the plug CC pins.
-    Ucpd2,
-    /// The PD source on the plug (`plug.pd`, API-30): the plug CC pins, as [`Holder::Ucpd2`].
-    PdSource,
-    /// `gpio[0]` with SBU1 or SBU2 out of analog mode: PA1 and PA0 (API-15).
-    PlugSbu,
-    /// `gpio[0]` with A2 or B2 out of analog mode: PB13 and PB5 (API-15). Rev A only.
-    PlugIo,
-    /// `uart[0]` on SBU (API-14): the level shifter's B side (PB6..PB9, PB11), its OE, and PA0 / PA1 held as inputs.
-    SbuUart,
-    /// `sbu.route_usb` (Plus, API-14): the plug SBU lines on hub port 4 through U901, the MCU's SBU pins Hi-Z.
-    SbuUsb,
-    /// `i2c[0]` on SBU (API-16): the same pins as [`Holder::SbuUart`], I2C1 on the level shifter's B side.
-    SbuI2c,
-    /// `i2c[1]` (API-16): I2C3 on H1 / H2, the pins of [`Holder::HeaderUart`]. Takes them from it and gives them
-    /// back (`portwright_board::header`).
-    HeaderI2c,
-    /// `gpio[1]` with H0 out of analog mode (API-15): PB1 on rev B, PA2 (IO9) on rev A.
-    HeaderGpioH0,
-    /// `gpio[1]` with H1 or H2 out of analog mode: the pins of [`Holder::HeaderUart`], taken from it and given back as
-    /// [`Holder::HeaderI2c`] does.
-    HeaderGpioH1H2,
-    /// `gpio[1]` with H3 out of analog mode: PB5 on rev B, PB12 (IO10) on rev A.
-    HeaderGpioH3,
+/// Every holder, in the order of their claim bytes.
+const HOLDERS: [Holder; 19] = [
+    Holder::Leds,
+    Holder::Meter,
+    Holder::Button,
+    Holder::HeaderUart,
+    Holder::VSbu,
+    Holder::Swd,
+    Holder::SwdCc,
+    Holder::Ucpd1,
+    Holder::Ucpd2,
+    Holder::PdSource,
+    Holder::PlugSbu,
+    Holder::PlugIo,
+    Holder::SbuUart,
+    Holder::SbuUsb,
+    Holder::SbuI2c,
+    Holder::HeaderI2c,
+    Holder::HeaderGpioH0,
+    Holder::HeaderGpioH1H2,
+    Holder::HeaderGpioH3,
+];
+
+/// A holder's byte in the claim table: 1-based, 0 is a free pin.
+pub const fn claim_byte(holder: Holder) -> u8 {
+    holder as u8 + 1
 }
 
-impl Holder {
-    const ALL: [Holder; 19] = [
-        Holder::Leds,
-        Holder::Meter,
-        Holder::Button,
-        Holder::HeaderUart,
-        Holder::VSbu,
-        Holder::Swd,
-        Holder::SwdCc,
-        Holder::Ucpd1,
-        Holder::Ucpd2,
-        Holder::PdSource,
-        Holder::PlugSbu,
-        Holder::PlugIo,
-        Holder::SbuUart,
-        Holder::SbuUsb,
-        Holder::SbuI2c,
-        Holder::HeaderI2c,
-        Holder::HeaderGpioH0,
-        Holder::HeaderGpioH1H2,
-        Holder::HeaderGpioH3,
+/// The holder with `byte` in the claim table.
+pub const fn from_claim_byte(byte: u8) -> Option<Holder> {
+    match byte.checked_sub(1) {
+        Some(i) if (i as usize) < HOLDERS.len() => Some(HOLDERS[i as usize]),
+        _ => None,
+    }
+}
+
+/// The name in `InUse { by }` (32 bytes at most): the items of the standard APIs (`uart`, `i2c`, `gpio`, `sbu`, `adc`)
+/// carry the holder as text, their error type is not this crate's.
+pub const fn holder_name(holder: Holder) -> &'static str {
+    match holder {
+        Holder::Leds => "the LEDs (use led_set)",
+        Holder::Meter => "the power meter",
+        Holder::Button => "the button",
+        Holder::HeaderUart => "the header UART (uart[1])",
+        Holder::VSbu => "V_SBU select",
+        Holder::Swd => "an SWD session",
+        Holder::SwdCc => "an SWD session (plug CC)",
+        Holder::Ucpd1 => "UCPD1 (ucpd_role)",
+        Holder::Ucpd2 => "UCPD2 (ucpd_role)",
+        Holder::PdSource => "the PD source (plug.pd)",
+        Holder::PlugSbu => "gpio on SBU1 / SBU2",
+        Holder::PlugIo => "gpio on A2 / B2",
+        Holder::SbuUart => "the plug UART (uart[0])",
+        Holder::SbuUsb => "SBU routed to USB",
+        Holder::SbuI2c => "the plug I2C (i2c[0])",
+        Holder::HeaderI2c => "the header I2C (i2c[1])",
+        Holder::HeaderGpioH0 => "gpio on H0",
+        Holder::HeaderGpioH1H2 => "gpio on H1 / H2",
+        Holder::HeaderGpioH3 => "gpio on H3",
+    }
+}
+
+/// The pins `holder` holds while it runs, on a board of revision `rev`.
+pub const fn holder_pins(holder: Holder, rev: Revision) -> &'static [McuPin] {
+    use GpioPort::*;
+    const LEDS: &[McuPin] = &[pin(F, 0), pin(F, 1)];
+    const METER: &[McuPin] = &[pin(A, 3), pin(B, 0)];
+    const BUTTON: &[McuPin] = &[pin(A, 7)];
+    const HEADER_BUS_A: &[McuPin] = &[pin(B, 3), pin(B, 4), pin(B, 1)];
+    const HEADER_BUS_B: &[McuPin] = &[pin(B, 3), pin(B, 4)];
+    let header_bus = match rev {
+        Revision::A => HEADER_BUS_A,
+        Revision::B => HEADER_BUS_B,
+    };
+    const VSBU: &[McuPin] = &[pin(D, 3)];
+    const SWD: &[McuPin] = &[
+        pin(A, 0),
+        pin(A, 1),
+        pin(B, 2),
+        pin(B, 6),
+        pin(B, 8),
+        pin(B, 11),
+        pin(C, 15),
     ];
-
-    /// The name in `InUse { by }` (32 bytes at most).
-    pub const fn name(self) -> &'static str {
-        match self {
-            Holder::Leds => "the LEDs (use led_set)",
-            Holder::Meter => "the power meter",
-            Holder::Button => "the button",
-            Holder::HeaderUart => "the header UART (uart[1])",
-            Holder::VSbu => "V_SBU select",
-            Holder::Swd => "an SWD session",
-            Holder::SwdCc => "an SWD session (plug CC)",
-            Holder::Ucpd1 => "UCPD1 (ucpd_role)",
-            Holder::Ucpd2 => "UCPD2 (ucpd_role)",
-            Holder::PdSource => "the PD source (plug.pd)",
-            Holder::PlugSbu => "gpio on SBU1 / SBU2",
-            Holder::PlugIo => "gpio on A2 / B2",
-            Holder::SbuUart => "the plug UART (uart[0])",
-            Holder::SbuUsb => "SBU routed to USB",
-            Holder::SbuI2c => "the plug I2C (i2c[0])",
-            Holder::HeaderI2c => "the header I2C (i2c[1])",
-            Holder::HeaderGpioH0 => "gpio on H0",
-            Holder::HeaderGpioH1H2 => "gpio on H1 / H2",
-            Holder::HeaderGpioH3 => "gpio on H3",
-        }
-    }
-
-    /// The pins this function holds while it runs, on a board of revision `rev`.
-    pub const fn pins(self, rev: Revision) -> &'static [McuPin] {
-        use GpioPort::*;
-        const LEDS: &[McuPin] = &[pin(F, 0), pin(F, 1)];
-        const METER: &[McuPin] = &[pin(A, 3), pin(B, 0)];
-        const BUTTON: &[McuPin] = &[pin(A, 7)];
-        const HEADER_BUS_A: &[McuPin] = &[pin(B, 3), pin(B, 4), pin(B, 1)];
-        const HEADER_BUS_B: &[McuPin] = &[pin(B, 3), pin(B, 4)];
-        let header_bus = match rev {
-            Revision::A => HEADER_BUS_A,
-            Revision::B => HEADER_BUS_B,
-        };
-        const VSBU: &[McuPin] = &[pin(D, 3)];
-        const SWD: &[McuPin] = &[
-            pin(A, 0),
-            pin(A, 1),
-            pin(B, 2),
-            pin(B, 6),
-            pin(B, 8),
-            pin(B, 11),
-            pin(C, 15),
-        ];
-        const SWD_CC: &[McuPin] = &[pin(D, 0), pin(D, 2)];
-        const UCPD1: &[McuPin] = &[pin(A, 8), pin(B, 15)];
-        const UCPD2: &[McuPin] = &[pin(D, 0), pin(D, 2)];
-        const PLUG_SBU: &[McuPin] = &[pin(A, 1), pin(A, 0)];
-        const PLUG_IO_A: &[McuPin] = &[pin(B, 13), pin(B, 5)];
-        const H0_A: &[McuPin] = &[pin(A, 2)];
-        const H0_B: &[McuPin] = &[pin(B, 1)];
-        const H3_A: &[McuPin] = &[pin(B, 12)];
-        const H3_B: &[McuPin] = &[pin(B, 5)];
-        const SBU_UART: &[McuPin] = &[
-            pin(A, 0),
-            pin(A, 1),
-            pin(B, 2),
-            pin(B, 6),
-            pin(B, 7),
-            pin(B, 8),
-            pin(B, 9),
-            pin(B, 11),
-        ];
-        match self {
-            Holder::Leds => LEDS,
-            Holder::Meter => METER,
-            Holder::Button => BUTTON,
-            Holder::HeaderUart | Holder::HeaderI2c | Holder::HeaderGpioH1H2 => header_bus,
-            Holder::VSbu => VSBU,
-            Holder::Swd => SWD,
-            Holder::SwdCc => SWD_CC,
-            Holder::Ucpd1 => UCPD1,
-            Holder::Ucpd2 | Holder::PdSource => UCPD2,
-            Holder::PlugSbu => PLUG_SBU,
-            Holder::PlugIo => match rev {
-                Revision::A => PLUG_IO_A,
-                Revision::B => &[],
-            },
-            Holder::HeaderGpioH0 => match rev {
-                Revision::A => H0_A,
-                Revision::B => H0_B,
-            },
-            Holder::HeaderGpioH3 => match rev {
-                Revision::A => H3_A,
-                Revision::B => H3_B,
-            },
-            Holder::SbuUart | Holder::SbuUsb | Holder::SbuI2c => SBU_UART,
-        }
-    }
-
-    const fn from_u8(v: u8) -> Option<Holder> {
-        let mut i = 0;
-        while i < Holder::ALL.len() {
-            if Holder::ALL[i] as u8 == v {
-                return Some(Holder::ALL[i]);
-            }
-            i += 1;
-        }
-        None
+    const SWD_CC: &[McuPin] = &[pin(D, 0), pin(D, 2)];
+    const UCPD1: &[McuPin] = &[pin(A, 8), pin(B, 15)];
+    const UCPD2: &[McuPin] = &[pin(D, 0), pin(D, 2)];
+    const PLUG_SBU: &[McuPin] = &[pin(A, 1), pin(A, 0)];
+    const PLUG_IO_A: &[McuPin] = &[pin(B, 13), pin(B, 5)];
+    const H0_A: &[McuPin] = &[pin(A, 2)];
+    const H0_B: &[McuPin] = &[pin(B, 1)];
+    const H3_A: &[McuPin] = &[pin(B, 12)];
+    const H3_B: &[McuPin] = &[pin(B, 5)];
+    const SBU_UART: &[McuPin] = &[
+        pin(A, 0),
+        pin(A, 1),
+        pin(B, 2),
+        pin(B, 6),
+        pin(B, 7),
+        pin(B, 8),
+        pin(B, 9),
+        pin(B, 11),
+    ];
+    match holder {
+        Holder::Leds => LEDS,
+        Holder::Meter => METER,
+        Holder::Button => BUTTON,
+        Holder::HeaderUart | Holder::HeaderI2c | Holder::HeaderGpioH1H2 => header_bus,
+        Holder::VSbu => VSBU,
+        Holder::Swd => SWD,
+        Holder::SwdCc => SWD_CC,
+        Holder::Ucpd1 => UCPD1,
+        Holder::Ucpd2 | Holder::PdSource => UCPD2,
+        Holder::PlugSbu => PLUG_SBU,
+        Holder::PlugIo => match rev {
+            Revision::A => PLUG_IO_A,
+            Revision::B => &[],
+        },
+        Holder::HeaderGpioH0 => match rev {
+            Revision::A => H0_A,
+            Revision::B => H0_B,
+        },
+        Holder::HeaderGpioH3 => match rev {
+            Revision::A => H3_A,
+            Revision::B => H3_B,
+        },
+        Holder::SbuUart | Holder::SbuUsb | Holder::SbuI2c => SBU_UART,
     }
 }
 
@@ -385,10 +341,10 @@ impl Claims {
         ];
         let mut i = 0;
         while i < boot.len() {
-            let pins = boot[i].pins(rev);
+            let pins = holder_pins(boot[i], rev);
             let mut j = 0;
             while j < pins.len() {
-                c.held[port_index(pins[j].port)][pins[j].pin as usize & 15] = boot[i] as u8;
+                c.held[port_index(pins[j].port)][pins[j].pin as usize & 15] = claim_byte(boot[i]);
                 j += 1;
             }
             i += 1;
@@ -398,20 +354,20 @@ impl Claims {
 
     /// Who holds `p`, `None` when it is free.
     pub fn holder(&self, p: McuPin) -> Option<Holder> {
-        Holder::from_u8(*self.held.get(port_index(p.port))?.get(p.pin as usize)?)
+        from_claim_byte(*self.held.get(port_index(p.port))?.get(p.pin as usize)?)
     }
 
     /// `holder` takes all of its [pins](Holder::pins), or none of them when another function holds one: that one's
     /// holder is the error. Taking pins it already holds is fine.
     pub fn claim(&mut self, holder: Holder) -> Result<(), Holder> {
-        for p in holder.pins(self.rev) {
+        for p in holder_pins(holder, self.rev) {
             match self.holder(*p) {
                 Some(other) if other != holder => return Err(other),
                 _ => {}
             }
         }
-        for p in holder.pins(self.rev) {
-            self.held[port_index(p.port)][p.pin as usize & 15] = holder as u8;
+        for p in holder_pins(holder, self.rev) {
+            self.held[port_index(p.port)][p.pin as usize & 15] = claim_byte(holder);
         }
         Ok(())
     }
@@ -420,7 +376,7 @@ impl Claims {
     pub fn release(&mut self, holder: Holder) {
         for port in self.held.iter_mut() {
             for h in port.iter_mut() {
-                if *h == holder as u8 {
+                if *h == claim_byte(holder) {
                     *h = 0;
                 }
             }
@@ -907,10 +863,9 @@ mod tests {
             check(pin(B, 1), set(PinMode::Input, None), &c, &reset_state()),
             Err(Denied::InUse(Holder::HeaderUart))
         );
-        for h in Holder::ALL {
-            assert!(h.name().len() <= 32, "{h:?}");
-            assert_eq!(Holder::from_u8(h as u8), Some(h));
-            for p in h.pins(Revision::A) {
+        for h in HOLDERS {
+            assert_eq!(from_claim_byte(claim_byte(h)), Some(h));
+            for p in holder_pins(h, Revision::A) {
                 assert!(bonded(*p) && refused(*p).is_none(), "{h:?} {p:?}");
             }
         }
@@ -952,7 +907,6 @@ mod tests {
         c.release(Holder::PdSource);
         c.claim(Holder::Ucpd2).unwrap();
         assert_eq!(c.claim(Holder::PdSource), Err(Holder::Ucpd2));
-        assert!(Holder::PdSource.name().len() <= 32);
     }
 
     #[test]
@@ -960,7 +914,7 @@ mod tests {
         let mut c = Claims::new(Revision::A);
         c.claim(Holder::Ucpd2).unwrap();
         // a made-up overlap: Swd's pins are free, but take one of them first
-        c.held[0][0] = Holder::Leds as u8;
+        c.held[0][0] = claim_byte(Holder::Leds);
         assert_eq!(c.claim(Holder::Swd), Err(Holder::Leds));
         assert_eq!(c.holder(pin(A, 1)), None);
     }

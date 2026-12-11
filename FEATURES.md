@@ -959,6 +959,14 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   readings come about 12 ms apart. `--every 20ms`, `50ms` and every sample (1.6 kHz, batched) lose none. A
   `meter.reading` update carries one decimated reading, so a short interval sends one update per reading; it
   should batch several (API-39, CLI-38).
+- 🚧 **API-73 typed-refusals**: refusals of the power, PD source and meter items are typed variants (`PowerError`,
+  `PdSourceError`, `MeterError`, limits as numbers), the English text is `portwright-core`'s `texts`, so scripts keep
+  their `kind`. API 0.11.0, wire w4.0 (error types added to existing items). Done: `plug.vbus_mode`,
+  `header.vbus_sw_mode`, the cycles, `plug.pd.source`, `meter.window`, `meter.deadband` and their boot settings.
+  Open: the pin claims (`Denied`, `refused`, `Violations`) and `Holder` names are text on the standard `gpio`,
+  `uart`, `i2c` and `sbu` items, whose `CommonError` is `ww_stdlib`'s; they leave the image once those traits take an
+  error type. Release text 337988 to 338884 B: the new codecs outweigh the 0.8 KB of removed text. Not tested on
+  hardware.
 
 ## Host library (`CORE`)
 

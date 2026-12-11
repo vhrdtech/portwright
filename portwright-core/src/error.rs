@@ -6,6 +6,7 @@
 use std::any::Any;
 use std::fmt;
 
+use crate::texts;
 use wire_weaver::ww_api::ww_error::CommonErrorOwned;
 use wire_weaver::ww_version::WireVersion;
 use wire_weaver_client::CallError;
@@ -337,14 +338,18 @@ impl Error {
         E: fmt::Display + Send + Sync + 'static,
     {
         match e {
-            CallError::Device(e) => Error::Device {
-                item: item.into(),
-                error: DeviceError {
-                    kind: DeviceErrorKind::Specific,
-                    message: e.to_string(),
-                    typed: Box::new(e),
-                },
-            },
+            CallError::Device(e) => {
+                let (kind, message) = texts::describe(item, &e)
+                    .unwrap_or_else(|| (DeviceErrorKind::Specific, e.to_string()));
+                Error::Device {
+                    item: item.into(),
+                    error: DeviceError {
+                        kind,
+                        message,
+                        typed: Box::new(e),
+                    },
+                }
+            }
             CallError::Common(common) => Error::common(item, common),
             CallError::Unimplemented { .. } => Error::Unimplemented { item: item.into() },
             CallError::Client(e) => Error::client(item, e),

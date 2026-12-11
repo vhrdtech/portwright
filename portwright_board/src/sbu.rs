@@ -341,10 +341,13 @@ mod tests {
             SBU2_VT_USART3,
             SBU1_VT_USART1,
         ] {
-            assert!(Holder::SbuUart.pins(Revision::A).contains(&p), "{p:?}");
+            assert!(
+                crate::pins::holder_pins(Holder::SbuUart, Revision::A).contains(&p),
+                "{p:?}"
+            );
         }
         // the pull-ups are `sbu.pullups`' own
-        assert!(!Holder::SbuUart.pins(Revision::A).contains(&SBU_PU_EN));
+        assert!(!crate::pins::holder_pins(Holder::SbuUart, Revision::A).contains(&SBU_PU_EN));
     }
 
     #[test]

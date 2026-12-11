@@ -182,8 +182,7 @@ pub fn rule_port(port: GpioPort) -> Port {
 }
 
 fn holder_holds(claims: &Claims, holder: Holder) -> bool {
-    holder
-        .pins(REV)
+    portwright_board::pins::holder_pins(holder, REV)
         .first()
         .is_some_and(|p| claims.holder(*p) == Some(holder))
 }

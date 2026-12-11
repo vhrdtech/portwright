@@ -2,7 +2,7 @@
 
 use super::ServerState;
 use crate::power::{self, Which};
-use portwright_api::PinMode;
+use portwright_api::{PinMode, PowerError};
 use portwright_board::header;
 use portwright_board::pins::{Change, Holder};
 use wire_weaver::prelude::*;
@@ -21,21 +21,21 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::VbusMode,
-    ) -> SetResult<CommonError<'_>> {
+    ) -> SetResult<wire_weaver::Error<'_, PowerError>> {
         match power::set_mode(Which::Header, value) {
             Ok(()) => {
                 self.mark_changed_header_vbus_sw_mode();
                 self.mark_changed_header_vbus_sw();
                 Set
             }
-            Err(e) => SetError(super::plug::mode_error(e)),
+            Err(e) => SetError(PowerError::from(e).into()),
         }
     }
 
     pub(super) fn get_header_vbus_sw_mode(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::VbusMode, CommonError<'_>> {
+    ) -> GetResult<portwright_api::VbusMode, wire_weaver::Error<'_, PowerError>> {
         Value(power::mode(Which::Header))
     }
 
