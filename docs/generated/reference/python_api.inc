@@ -130,6 +130,7 @@ Constructor: `UartConfig(baud: int=115200, data_bits: int=8, parity: Parity='non
 - `prevent_back_feed: bool` (attribute)
 - `io_level: float | None` (attribute)
 - `idle_chars: int` (attribute)
+- `replace(*, baud: int=..., data_bits: int=..., parity: Parity=..., stop_bits: int=..., flow: Flow=..., prevent_back_feed: bool=..., io_level: float | None=..., idle_chars: int=...) -> UartConfig` (method): A copy with the fields named changed, checked as by the constructor: `pw.settings.uart_plug = pw.settings.uart_plug.replace(baud=921600)`.
 
 ### `Power`
 

@@ -95,15 +95,17 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   power-on, the shifter is on 0.4 ms after its TX goes high). Power-first and orientation `swapped` set by hand
   receive as before. `pw uart monitor` (guard always on) parks within 1 ms of `pw power off` and stays parked.
   Not tested: the other cable orientation (the bench is wired swapped), and a port with `prevent_back_feed` on,
-  which `pw uart open` cannot ask for (FW-85). The `Orientation::Auto` doc comment in `portwright_api` still says
+  which `pw uart open` could not ask for (FW-85). The `Orientation::Auto` doc comment in `portwright_api` still says
   `Auto` acts as `Normal` outside SWD; fixing it needs an API version bump.
-- 🐛 **FW-85 Plug UART back-feed guard off by default**: `device.settings.uart_plug` defaults to
-  `prevent_back_feed: false` (`default_uart` in `fw/portwright/src/settings.rs`), and `pw uart open`, `expect`, `pty`
-  and `trace` take the line from that setting (`line_for` in `portwright-cli/src/commands/uart.rs`), so the plug
-  UART drives SBU toward an unpowered DUT unless something stored the guard on. `pw settings set uart_plug` keeps
-  the stored flag and has no way to change it; `--allow-back-feed` can only turn it off. The book says the guard is
-  on (`docs/basic/serial_console.md`, back-feeding). B153A 204B319B5431 shows `back-feed guard off` (11 Dec 2026).
-  Needs the default on, and a way to set the flag.
+- ✅ **FW-85 Plug UART back-feed guard on by default** (`fw/portwright/src/settings.rs`,
+  `pw settings set uart_plug --back-feed-guard on|off`, Python `UartConfig.replace`): `device.settings.uart_plug`
+  defaulted to `prevent_back_feed: false`, so `pw uart open`, `expect`, `pty` and `trace` drove SBU toward an
+  unpowered DUT, though the book says the guard is on. `uart_plug` moved to settings slot 7 with the guard on, slot 6
+  retired: ww_settings stores only what differs from the default, and a stored slot 6 could only hold the old default
+  (nothing could set the flag), so a new default would have left it off on every board that had saved a baud rate.
+  Such a board's plug UART line goes back to 115200 8N1 once. Tested 11 Dec 2026 on B153A rev A (204B319B5431,
+  release build): stored `back-feed guard off` read `on` after the update, the other settings kept; with VBUS off
+  `pw uart break` answers no power (exit 4).
 - 🐛 **FW-87 Plug UART `Auto` loses the first line after the DUT boots**: with FW-84, a console opened before
   power-on resolves the orientation only when a line idles high, so the DUT's first line is lost: its boot banner
   goes out at once after its UART starts. Seen 11 Dec 2026 on B153A rev A with the NUCLEO-G0B1RE console target and

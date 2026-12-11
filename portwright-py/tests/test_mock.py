@@ -203,10 +203,19 @@ def test_settings(pw):
     assert s.meter_window == pytest.approx(0.05)
     s.meter_deadband = portwright.Deadband(0.1, 0.02)
     assert s.meter_deadband == portwright.Deadband(0.1, 0.02)
-    cfg = portwright.UartConfig(baud=9600)
-    s.uart_plug = cfg
+    # the back-feed guard is on by default and stays on through a baud change
+    assert s.uart_plug.prevent_back_feed
+    s.uart_plug = s.uart_plug.replace(baud=9600)
     assert s.uart_plug.baud == 9600
+    assert s.uart_plug.prevent_back_feed
+    s.uart_plug = s.uart_plug.replace(prevent_back_feed=False)
+    assert not s.uart_plug.prevent_back_feed
+    with pytest.raises(TypeError):
+        s.uart_plug.replace(speed=9600)
+    with pytest.raises(ValueError):
+        s.uart_plug.replace(parity="sometimes")
     s.reset()
+    assert s.uart_plug.prevent_back_feed
     assert s.plug_vbus_at_boot == portwright.VbusMode.off()
 
 

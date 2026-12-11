@@ -56,6 +56,8 @@ fn book_output_serial_console() {
                 &[
                     "pw settings set uart_plug '921600 8N1'",
                     "pw settings set uart_plug '115200 8N1'",
+                    "pw settings set uart_plug --back-feed-guard off",
+                    "pw settings set uart_plug --back-feed-guard on",
                 ],
             ),
             (

@@ -6,8 +6,9 @@ use portwright_core::api::{
 };
 use portwright_core::levels::{DeviceSummary, Measurement};
 use portwright_core::{DeviceEntry, vbus};
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::PyDict;
 use ww_si::{Ampere, Baud, Prefix, Volt};
 use ww_uart::{DataBits, Parity, StopBits};
 
@@ -489,6 +490,33 @@ impl UartConfig {
         };
         config.to_api()?;
         Ok(config)
+    }
+
+    /// A copy with the fields named changed, checked as by the constructor:
+    /// `pw.settings.uart_plug = pw.settings.uart_plug.replace(baud=921600)`.
+    #[pyo3(signature = (**changes))]
+    fn replace(&self, changes: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
+        let mut c = self.clone();
+        for (key, value) in changes.into_iter().flatten() {
+            let key: String = key.extract()?;
+            match key.as_str() {
+                "baud" => c.baud = value.extract()?,
+                "data_bits" => c.data_bits = value.extract()?,
+                "parity" => c.parity = value.extract()?,
+                "stop_bits" => c.stop_bits = value.extract()?,
+                "flow" => c.flow = value.extract()?,
+                "prevent_back_feed" => c.prevent_back_feed = value.extract()?,
+                "io_level" => c.io_level = value.extract()?,
+                "idle_chars" => c.idle_chars = value.extract()?,
+                k => {
+                    return Err(PyTypeError::new_err(format!(
+                        "UartConfig has no field {k:?}"
+                    )));
+                }
+            }
+        }
+        c.to_api()?;
+        Ok(c)
     }
 
     fn __repr__(&self) -> String {
