@@ -91,9 +91,12 @@ pub enum Udev {
     ///
     /// Nothing is installed. To install the rules, pipe them to the rules file and reload udev:
     ///
-    ///   portwright udev generate --group plugdev | sudo tee /etc/udev/rules.d/60-portwright.rules
+    ///   portwright udev generate | sudo tee /etc/udev/rules.d/60-portwright.rules
     ///   sudo udevadm control --reload-rules
     ///   sudo udevadm trigger
+    ///
+    /// The default rules grant access to the user logged in at the computer. Without such a login,
+    /// as on a CI runner, add `--group plugdev` and make the user a member of that group.
     ///
     /// To remove them:
     ///

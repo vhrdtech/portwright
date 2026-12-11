@@ -1093,7 +1093,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `sudo tee` and runs `udevadm`. `status` reports the installed rules (also in the vendor dirs) and each connected
   dongle's node, mode, owner and whether this user can open it (exit 1 if not; text / json). Tested: core against
   tempdirs and a fake sysfs, `generate` and `status` run for real. On a Linux PC with a board check: `pw udev generate
-  --group plugdev | sudo tee /etc/udev/rules.d/60-portwright.rules`, reload, replug, `pw udev status` shows accessible
+  | sudo tee /etc/udev/rules.d/60-portwright.rules`, reload, replug, `pw udev status` shows accessible
   without sudo; `fw update` reaches the DFU device without root. ^revB
 - 🧪 **CLI-9 `config generate / show / path / validate`** (`portwright-core/src/config.rs`, `portwright-cli/src/commands/config.rs`,
   `context.rs`): layering defaults < `/etc/portwright/portwright.toml` < `$XDG_CONFIG_HOME/portwright/portwright.toml` < `./portwright.toml`

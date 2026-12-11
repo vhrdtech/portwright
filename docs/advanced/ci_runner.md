@@ -35,7 +35,8 @@ On Linux, a [[udev rule]] decides who may open the [[dongle]]. The default rule 
 the computer's own screen and keyboard. A runner usually runs as a service with a user of its own. That user is never
 logged in this way, so the default rule does not help it.
 
-Install the rule for a group instead, and add the runner's user to that group:
+Install the rule for a group instead, because group membership works without a login at the computer. Then add the
+runner's user to that group:
 
 ```console
 $ pw udev generate --group plugdev | sudo tee /etc/udev/rules.d/60-portwright.rules

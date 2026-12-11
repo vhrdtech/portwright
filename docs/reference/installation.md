@@ -34,22 +34,15 @@ In a checkout of the repository, `just install` builds `portwright` in deploy mo
 
 ## Give your user access to the dongle
 
-On Linux, a user needs permission to open the dongle's USB device. The package's rule grants it to the user logged in at a local seat. That does not cover a session over SSH or a machine without a screen, and a source build installs no rule at all.
-
-For these cases, [`pw udev generate`](cli/udev.md) prints a rule that grants access to the members of a group. Write it to the system and reload udev:
+On Linux, a user needs permission to open the dongle's USB device. The package's rule grants it to the user logged in at a local seat, but a source build installs no rule. In that case, [`pw udev generate`](cli/udev.md) prints the rule. Write it to the system and reload udev:
 
 ```console
-$ pw udev generate --group plugdev | sudo tee /etc/udev/rules.d/60-portwright.rules
+$ pw udev generate | sudo tee /etc/udev/rules.d/60-portwright.rules
 $ sudo udevadm control --reload-rules
 $ sudo udevadm trigger
 ```
 
-Your user must be a member of the group. Create the group if your system does not have it, add your user to it, then log out and in again:
-
-```console
-$ sudo groupadd --force plugdev
-$ sudo usermod -aG plugdev $USER
-```
+A session over SSH or a service on a machine without a screen has no local seat, so it needs a rule for a group. The page about a [CI runner](../advanced/ci_runner.md#access-for-the-runners-user) shows how to set that up.
 
 The command `pw udev status` tells you whether the rules are installed and whether your user can open the dongle.
 
