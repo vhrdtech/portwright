@@ -32,8 +32,13 @@ pub type Store = ww_settings::Store<SettingsFlash, RECORD_LEN>;
 pub type User = ww_settings::Settings<UserSettings, RECORD_LEN>;
 
 /// What users change, in [Key::USER]. A slot belongs to its field for good: a removed field's slot goes into
-/// `#[settings(retired(..))]`, see WireWeaver `docs/evolution/rules.md` ("Settings stored on a device").
+/// `#[settings(retired(..))]`, see WireWeaver `docs/evolution/rules_settings.md`.
+///
+/// Retired: slot 6, `uart_plug` with the back-feed guard off by default (FW-85). A stored slot 6 could only hold
+/// the guard off, as nothing could set it on, so `uart_plug` took slot 7 rather than a new default: a record that
+/// stored a baud rate kept the old flag with it. Its line settings go back to 115200 8N1 once.
 #[derive(ww_settings::Settings, Clone, Debug, PartialEq)]
+#[settings(retired(6))]
 pub struct UserSettings {
     /// `device.label.name`.
     #[setting(slot = 0, default = ArrayString::new())]
@@ -54,7 +59,7 @@ pub struct UserSettings {
     #[setting(slot = 5, default = default_deadband())]
     pub meter_deadband: MeterDeadband,
     /// `uart[0]` default config, also CDC-ACM's until the tty sets a line coding (API-14, API-20).
-    #[setting(slot = 6, default = default_uart())]
+    #[setting(slot = 7, default = default_uart())]
     pub uart_plug: UartConfig,
 }
 
@@ -66,7 +71,7 @@ pub fn default_deadband() -> MeterDeadband {
     }
 }
 
-/// 115200 8N1, no flow control, V_SBU left as it is.
+/// 115200 8N1, no flow control, the back-feed guard on, V_SBU left as it is.
 fn default_uart() -> UartConfig {
     UartConfig {
         baud_rate: ww_si::Baud::base(115_200u32),
@@ -74,7 +79,7 @@ fn default_uart() -> UartConfig {
         parity: Parity::None,
         stop_bits: StopBits::Stop1,
         mode: Mode::Asynchronous,
-        prevent_back_feed: false,
+        prevent_back_feed: true,
         io_level: None,
         idle_chars: ww_si::Fixed::new(ww_uart::IDLE_CHARS_DEFAULT),
     }

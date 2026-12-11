@@ -90,12 +90,8 @@ The console's transmit and receive lines follow the cable orientation of the [[p
 of your bench with the option `portwright_orientation`:
 
 - `normal` or `swapped` fixes the orientation. If the console stays empty, the bench uses the other one.
-- `auto`, the default, finds the orientation when the console opens, from the board's transmit line, which idles high
-  once the board runs.
-
-The fixture opens the console before the power goes on, so the transmit line is still low then, and `auto` takes
-`normal`. Until the firmware finds the orientation once the board is up, `auto` works only for a board with its own
-supply.
+- `auto`, the default, finds the orientation once the board has power: it listens on both lines and keeps the one
+  that carries the board's first line, so the boot output is not lost.
 
 When a test fails, the report shows the console's output in a section named `portwright console`. You see what the
 board printed up to the failure without running the test again.

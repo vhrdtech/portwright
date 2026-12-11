@@ -9,6 +9,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Added
 
 - The book's Nomicon: power path, firmware inside, your own API method, SBU convention, building from source (PKG-1).
+- `pw settings set uart_plug --back-feed-guard on|off` sets the plug UART's saved back-feed guard (FW-85).
+- Python: `UartConfig.replace(...)` changes some fields, e.g. `pw.settings.uart_plug.replace(baud=9600)` (FW-85).
 - `portwright_api` 0.11.1 (wire w4.1): `vio.level`, `vio.range`; old CLIs still work, new ones need it for `vio` (API-74).
 - `pw vio status | set` and Python `pw.vio`: the level of SBU and H1..H3, 1.2 to 3.3 V on rev B (CLI-77).
 - Firmware answers `vio` at a fixed 3.3 V and refuses other levels with `VioError::Fixed` (FW-81).
@@ -17,6 +19,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - A rev B firmware drives the LEDs on PD0 / PD1 and leaves the hub enable and plug Rd alone (FW-88).
 - Book: the switch limits current toward the computer only; SWD, UART and I2C run at 3.3 V for now (PKG-1).
+- Firmware: the plug UART's back-feed guard is on by default; its saved line resets to 115200 8N1 once (FW-85).
+- Firmware: plug UART `auto` listens on both SBU lines, so the DUT's first line is kept (FW-87).
 - The book's glossary and chapter links work on every page; a term gets one card per section (PKG-1).
 - Book read-through: rev B facts, one name per concept, lab links, new figures, rev B gaps marked (PKG-1).
 
@@ -24,6 +28,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - Firmware: usbpd's message names and the VBUS log names leave the image; release flash 331.36 to 329.46 KiB, no API change (API-73).
 - `just build-docs` checks every internal link, image and anchor of the built book (PKG-1).
+- Firmware: a swapped plug UART receives on USART1 (PB7); FLASH +3.1 KiB, RAM +424 B (FW-87).
+- Tested on B153A rev A: `auto` catches the banner 10 of 10 with `--power-cycle`; pytest-portwright 5 of 5 (FW-87).
 - The mock dongle is a rev B board by default; `MockState::at(Revision::A)` keeps rev A (CORE-3).
 - The mock refuses an `Auto` mode above 3.3 A with `CurrentAbove`; the firmware does not check yet (FW-90).
 - Mock, rev B: the comparators cut VBUS within a scene step; U601 latches off above 6.2 A toward the computer (FW-76).

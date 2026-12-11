@@ -102,7 +102,8 @@ Most UARTs accept up to about 2 % of difference, so the 6 MBd line above may not
 parity, and 1 or 2 stop bits.
 
 When you omit `--baud` and `--framing`, the plug UART uses a saved default, which survives a reset. You set it with
-`pw settings set`:
+`pw settings set`. Its `--back-feed-guard off` option saves `--allow-back-feed` as the default, and `on` restores
+the guard:
 
 ```console
 --8<-- "docs/generated/basic/serial_console/settings.txt"

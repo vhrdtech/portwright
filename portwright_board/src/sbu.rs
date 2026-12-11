@@ -127,26 +127,27 @@ pub fn resolve(setting: Orientation, sbu1_high: bool, sbu2_high: bool) -> Option
     }
 }
 
-/// `uart[0]`'s USART3 set-up for an orientation in use.
+/// `uart[0]`'s pins for an orientation in use: USART3 sends, the USART on the DUT's TX line receives.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct UartPins {
-    /// CR2.SWAP: TX on the SBU2 net, RX on SBU1.
+    /// USART3's CR2.SWAP: its TX on the SBU2 net.
     pub swap: bool,
-    /// The pin that sends.
+    /// The pin that sends (USART3).
     pub tx: McuPin,
-    /// The pin that receives.
+    /// The pin that receives: USART3_RX on the SBU2 net, USART1_RX on SBU1 (swapped). The receiver of each net is
+    /// the same in every session, so `Auto` can listen on both and keep the one that decodes ([`Drive::Listen`]).
     pub rx: McuPin,
     /// The A side pin of the RX net: what reads the DUT's TX idle level while the shifter is off.
     pub rx_direct: McuPin,
 }
 
-/// The USART3 pins for `orientation` (resolved first, see [`resolve`]; `Auto` is taken as `Normal` here).
+/// The pins for `orientation` (resolved first, see [`resolve`]; `Auto` is taken as `Normal` here).
 pub const fn uart_pins(orientation: Orientation) -> UartPins {
     match orientation {
         Orientation::Swapped => UartPins {
             swap: true,
             tx: SBU2_VT_USART3,
-            rx: SBU1_VT_USART3,
+            rx: SBU1_VT_USART1,
             rx_direct: SBU1,
         },
         Orientation::Normal | Orientation::Auto => UartPins {
@@ -155,6 +156,16 @@ pub const fn uart_pins(orientation: Orientation) -> UartPins {
             rx: SBU2_VT_USART3,
             rx_direct: SBU2,
         },
+    }
+}
+
+/// The orientation in which the DUT's TX is the SBU1 net (`sbu1`) or the SBU2 net: the line that decoded while
+/// `Auto` listened.
+pub const fn orientation_of_rx(sbu1: bool) -> Orientation {
+    if sbu1 {
+        Orientation::Swapped
+    } else {
+        Orientation::Normal
     }
 }
 
@@ -178,23 +189,45 @@ pub const fn may_drive(prevent_back_feed: bool, power: DutPower) -> bool {
 /// with it its TX, takes a while to fall once the switch opens.
 pub const SUPPLY_DECAY_MS: u32 = 200;
 
+/// How often `Auto` looks at the idle levels while it listens and nothing decoded: a DUT that stays silent until
+/// spoken to is resolved this way. A look turns the shifter off for about 0.1 ms, and a byte that starts then is
+/// lost, so looks are rare.
+pub const LISTEN_LOOK_MS: u32 = 250;
+
+/// What the level shifter of `uart[0]` does after a look of the guard ([`UartGuard::poll`]).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Drive {
+    /// Off: nothing on SBU is driven, PA0 / PA1 read the idle levels with pull-downs.
+    Park,
+    /// On with no TX driven: `Auto` is not resolved, the DUT may be driven. The SBU1 net's receiver (USART1) and the
+    /// SBU2 net's (USART3) both listen, and the first that decodes a chunk resolves it ([`UartGuard::decoded`]).
+    /// The DUT's first line after power-on goes out right after its TX goes high, faster than a look at the idle
+    /// levels could follow.
+    Listen,
+    /// On, TX driven, in this orientation.
+    Line(Orientation),
+}
+
 /// The back-feed guard of `uart[0]` over a session: from one look at plug VBUS and the idle levels to the next, it
-/// says whether the level shifter is on and with which orientation ([`UartGuard::poll`]).
+/// says what the level shifter does ([`UartGuard::poll`]).
 ///
 /// The idle levels can be read only while the shifter is off. A line read high while plug VBUS was on says nothing
 /// about a supply of the DUT's own, so the guard parks the port when plug VBUS goes off and looks again: the DUT
 /// keeps its TX high for [`SUPPLY_DECAY_MS`] on its own supply only. Once `Auto` is resolved, a look with both lines
 /// low keeps the orientation while plug VBUS is on (the DUT sending a start bit) and forgets it while VBUS is off
-/// (the DUT is off); a look with the other line high changes it.
+/// (the DUT is off); a look with the other line high changes it. While `Auto` is not resolved and the DUT may be
+/// driven, the guard listens ([`Drive::Listen`]) and looks every [`LISTEN_LOOK_MS`], or at once when asked.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct UartGuard {
     setting: Orientation,
     prevent_back_feed: bool,
-    /// The orientation to drive with, `None` while `Auto` has not seen a line idle high.
+    /// The orientation to drive with, `None` while `Auto` has not seen a line idle high or decode.
     orientation: Option<Orientation>,
     own_supply: bool,
     /// How long plug VBUS has been off, up to [`SUPPLY_DECAY_MS`].
     vbus_off_ms: u32,
+    /// How long since the idle levels were read, up to [`LISTEN_LOOK_MS`].
+    since_look_ms: u32,
 }
 
 impl UartGuard {
@@ -215,18 +248,19 @@ impl UartGuard {
             orientation,
             own_supply: false,
             vbus_off_ms: SUPPLY_DECAY_MS,
+            since_look_ms: 0,
         }
     }
 
     /// One look, `elapsed_ms` after the last: plug VBUS now and the idle levels of SBU1 and SBU2 when the shifter
-    /// is off (`None` while it is on). The orientation to drive with, `None` to keep the shifter off: only while
-    /// [`may_drive`] allows it and the orientation is known ([`resolve`]).
+    /// is off (`None` while it is on). [`Drive::Park`] unless [`may_drive`] allows it; then the orientation once
+    /// known ([`resolve`]), [`Drive::Listen`] before.
     pub fn poll(
         &mut self,
         elapsed_ms: u32,
         plug_vbus: bool,
         levels: Option<(bool, bool)>,
-    ) -> Option<Orientation> {
+    ) -> Drive {
         self.vbus_off_ms = if plug_vbus {
             0
         } else {
@@ -235,6 +269,7 @@ impl UartGuard {
                 .min(SUPPLY_DECAY_MS)
         };
         if let Some(l) = levels {
+            self.since_look_ms = 0;
             self.own_supply = !plug_vbus && self.vbus_off_ms >= SUPPLY_DECAY_MS && (l.0 || l.1);
             match resolve(self.setting, l.0, l.1) {
                 Some(o) => self.orientation = Some(o),
@@ -242,15 +277,37 @@ impl UartGuard {
                 None if !plug_vbus => self.orientation = None,
                 None => {}
             }
+        } else {
+            self.since_look_ms = self
+                .since_look_ms
+                .saturating_add(elapsed_ms)
+                .min(LISTEN_LOOK_MS);
         }
         let power = DutPower {
             plug_vbus,
             own_supply: self.own_supply,
         };
         if !may_drive(self.prevent_back_feed, power) {
-            return None;
+            return Drive::Park;
         }
-        self.orientation
+        match self.orientation {
+            Some(o) => Drive::Line(o),
+            None => Drive::Listen,
+        }
+    }
+
+    /// Whether the next [`poll`](Self::poll) of a listening guard should get the idle levels: every
+    /// [`LISTEN_LOOK_MS`], or at once when `asked` (the host sent bytes that need the orientation).
+    pub const fn look_due(&self, asked: bool) -> bool {
+        self.orientation.is_none() && (asked || self.since_look_ms >= LISTEN_LOOK_MS)
+    }
+
+    /// The receiver of the SBU1 net (`sbu1`) or the SBU2 net decoded a chunk while the guard listened: that line is
+    /// the DUT's TX. Only `Auto` takes it, and only while not resolved.
+    pub fn decoded(&mut self, sbu1: bool) {
+        if self.setting == Orientation::Auto && self.orientation.is_none() {
+            self.orientation = Some(orientation_of_rx(sbu1));
+        }
     }
 }
 
@@ -410,38 +467,82 @@ mod tests {
     const SBU1_HIGH: (bool, bool) = (true, false);
     const SBU2_HIGH: (bool, bool) = (false, true);
 
-    /// The guard's answers for `(plug VBUS, levels)` steps 5 ms apart, the shifter on while it says so.
-    fn run<const N: usize>(
-        guard: &mut UartGuard,
-        steps: [(bool, (bool, bool)); N],
-    ) -> [Option<Orientation>; N] {
+    /// The guard's answers for `(plug VBUS, levels)` steps 5 ms apart, the shifter on while it says so; the
+    /// levels are read while it is off, and while it listens when a look is due.
+    fn run<const N: usize>(guard: &mut UartGuard, steps: [(bool, (bool, bool)); N]) -> [Drive; N] {
         let mut on = false;
         steps.map(|(vbus, levels)| {
-            let drive = guard.poll(5, vbus, (!on).then_some(levels));
-            on = drive.is_some();
+            let look = !on || guard.look_due(false);
+            let drive = guard.poll(5, vbus, look.then_some(levels));
+            on = drive != Drive::Park;
             drive
         })
     }
 
     /// 5 ms steps of the decay time.
     const DECAY_STEPS: usize = (SUPPLY_DECAY_MS / 5) as usize;
+    /// 5 ms steps between two looks of a listening guard.
+    const LOOK_STEPS: usize = (LISTEN_LOOK_MS / 5) as usize;
+
+    use Drive::{Line, Listen, Park};
 
     #[test]
-    fn auto_parks_until_the_dut_idles_its_tx_high() {
+    fn auto_listens_once_the_dut_may_be_driven_and_takes_the_line_that_decodes() {
         use Orientation::*;
-        // a console opened before power-on on a swapped bench: VBUS off, then on, then the DUT's TX comes up
-        for prevent_back_feed in [true, false] {
-            let mut g = UartGuard::new(Auto, prevent_back_feed, None);
-            let got = run(
-                &mut g,
-                [(false, OFF), (true, OFF), (true, OFF), (true, SBU1_HIGH)],
-            );
-            assert_eq!(
-                got,
-                [None, None, None, Some(Swapped)],
-                "prevent_back_feed {prevent_back_feed}"
-            );
-        }
+        // a console opened before power-on on a swapped bench: VBUS off, then on, the banner decodes on SBU1
+        let mut g = UartGuard::new(Auto, true, None);
+        assert_eq!(
+            run(&mut g, [(false, OFF), (true, OFF), (true, OFF)]),
+            [Park, Listen, Listen]
+        );
+        g.decoded(true);
+        assert_eq!(run(&mut g, [(true, SBU1_HIGH)]), [Line(Swapped)]);
+        // a decode after that changes nothing: a resolved orientation changes only by a look
+        g.decoded(false);
+        assert_eq!(run(&mut g, [(true, SBU1_HIGH)]), [Line(Swapped)]);
+        let mut g = UartGuard::new(Auto, true, None);
+        assert_eq!(run(&mut g, [(true, OFF)]), [Listen]);
+        g.decoded(false);
+        assert_eq!(run(&mut g, [(true, OFF)]), [Line(Normal)]);
+    }
+
+    #[test]
+    fn without_the_guard_auto_listens_at_once() {
+        let mut g = UartGuard::new(Orientation::Auto, false, None);
+        assert_eq!(run(&mut g, [(false, OFF)]), [Listen]);
+    }
+
+    #[test]
+    fn a_set_orientation_takes_no_decode() {
+        let mut g = UartGuard::new(Orientation::Normal, true, None);
+        g.decoded(true);
+        assert_eq!(run(&mut g, [(true, OFF)]), [Line(Orientation::Normal)]);
+    }
+
+    #[test]
+    fn a_listening_auto_looks_now_and_then_for_a_silent_dut() {
+        use Orientation::*;
+        let mut g = UartGuard::new(Auto, true, None);
+        // the DUT's TX idles high without a byte: the look after LISTEN_LOOK_MS resolves it
+        let steps: [_; 2 + LOOK_STEPS] =
+            core::array::from_fn(|i| (true, if i < 2 { OFF } else { SBU2_HIGH }));
+        let got = run(&mut g, steps);
+        assert!(
+            got[..1 + LOOK_STEPS].iter().all(|d| *d == Listen),
+            "{got:?}"
+        );
+        assert_eq!(got.last(), Some(&Line(Normal)));
+    }
+
+    #[test]
+    fn a_listening_auto_looks_at_once_when_asked() {
+        let mut g = UartGuard::new(Orientation::Auto, true, None);
+        assert_eq!(run(&mut g, [(true, OFF)]), [Listen]);
+        assert!(!g.look_due(false));
+        assert!(g.look_due(true));
+        assert_eq!(g.poll(5, true, Some(SBU1_HIGH)), Line(Orientation::Swapped));
+        // resolved: no more looks
+        assert!(!g.look_due(true));
     }
 
     #[test]
@@ -449,7 +550,7 @@ mod tests {
         let mut g = UartGuard::new(Orientation::Auto, true, None);
         assert_eq!(
             run(&mut g, [(true, SBU2_HIGH)]),
-            [Some(Orientation::Normal)]
+            [Line(Orientation::Normal)]
         );
     }
 
@@ -458,11 +559,7 @@ mod tests {
         use Orientation::*;
         // the session after a reorient starts while the DUT sends: both lines read low at its first look
         let mut g = UartGuard::new(Auto, true, Some(Swapped));
-        assert_eq!(run(&mut g, [(true, OFF)]), [Some(Swapped)]);
-        // and a session that resolved itself keeps it the same way
-        let mut g = UartGuard::new(Auto, true, None);
-        let got = run(&mut g, [(true, OFF), (true, SBU1_HIGH)]);
-        assert_eq!(got, [None, Some(Swapped)]);
+        assert_eq!(run(&mut g, [(true, OFF)]), [Line(Swapped)]);
     }
 
     #[test]
@@ -470,17 +567,10 @@ mod tests {
         use Orientation::*;
         let mut g = UartGuard::new(Auto, true, Some(Swapped));
         // VBUS off parks the port, the DUT goes off, and the cable comes back the other way round
-        let steps = [
-            (true, SBU1_HIGH),
-            (false, OFF),
-            (false, OFF),
-            (true, OFF),
-            (true, SBU2_HIGH),
-        ];
-        assert_eq!(
-            run(&mut g, steps),
-            [Some(Swapped), None, None, None, Some(Normal)]
-        );
+        let steps = [(true, SBU1_HIGH), (false, OFF), (false, OFF), (true, OFF)];
+        assert_eq!(run(&mut g, steps), [Line(Swapped), Park, Park, Listen]);
+        g.decoded(false);
+        assert_eq!(run(&mut g, [(true, OFF)]), [Line(Normal)]);
     }
 
     #[test]
@@ -489,13 +579,13 @@ mod tests {
         let mut g = UartGuard::new(Swapped, true, None);
         assert_eq!(
             run(&mut g, [(false, OFF), (true, OFF)]),
-            [None, Some(Swapped)]
+            [Park, Line(Swapped)]
         );
         let mut g = UartGuard::new(Normal, false, None);
-        assert_eq!(run(&mut g, [(false, OFF)]), [Some(Normal)]);
+        assert_eq!(run(&mut g, [(false, OFF)]), [Line(Normal)]);
         // a DUT on its own supply
         let mut g = UartGuard::new(Normal, true, None);
-        assert_eq!(run(&mut g, [(false, SBU1_HIGH)]), [Some(Normal)]);
+        assert_eq!(run(&mut g, [(false, SBU1_HIGH)]), [Line(Normal)]);
     }
 
     #[test]
@@ -509,8 +599,8 @@ mod tests {
             _ => (false, OFF),
         });
         let got = run(&mut g, steps);
-        assert_eq!(got[..2], [Some(Swapped); 2]);
-        assert!(got[2..].iter().all(Option::is_none), "{got:?}");
+        assert_eq!(got[..2], [Line(Swapped); 2]);
+        assert!(got[2..].iter().all(|d| *d == Park), "{got:?}");
     }
 
     #[test]
@@ -518,9 +608,15 @@ mod tests {
         let mut g = UartGuard::new(Orientation::Auto, true, None);
         let steps: [_; 2 + DECAY_STEPS] = core::array::from_fn(|i| (i == 0, SBU2_HIGH));
         let got = run(&mut g, steps);
-        assert_eq!(got[0], Some(Orientation::Normal));
-        assert!(got[1..DECAY_STEPS].iter().all(Option::is_none), "{got:?}");
-        assert_eq!(got.last(), Some(&Some(Orientation::Normal)));
+        assert_eq!(got[0], Line(Orientation::Normal));
+        assert!(got[1..DECAY_STEPS].iter().all(|d| *d == Park), "{got:?}");
+        assert_eq!(got.last(), Some(&Line(Orientation::Normal)));
+    }
+
+    #[test]
+    fn the_decoding_line_names_the_orientation() {
+        assert_eq!(orientation_of_rx(true), Orientation::Swapped);
+        assert_eq!(orientation_of_rx(false), Orientation::Normal);
     }
 
     #[test]
@@ -533,7 +629,7 @@ mod tests {
         let s = uart_pins(Orientation::Swapped);
         assert_eq!(
             (s.swap, s.tx, s.rx, s.rx_direct),
-            (true, SBU2_VT_USART3, SBU1_VT_USART3, SBU1)
+            (true, SBU2_VT_USART3, SBU1_VT_USART1, SBU1)
         );
     }
 

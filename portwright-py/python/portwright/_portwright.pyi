@@ -142,6 +142,19 @@ class UartConfig:
         io_level: float | None = None,
         idle_chars: int = ...,
     ) -> None: ...
+    def replace(
+        self,
+        *,
+        baud: int = ...,
+        data_bits: int = ...,
+        parity: Parity = ...,
+        stop_bits: int = ...,
+        flow: Flow = ...,
+        prevent_back_feed: bool = ...,
+        io_level: float | None = ...,
+        idle_chars: int = ...,
+    ) -> UartConfig:
+        """A copy with the fields named changed: `pw.settings.uart_plug = pw.settings.uart_plug.replace(baud=921600)`."""
 
 class Power:
     def on(self, max_voltage: float = 5.5, trip: float | None = None) -> VbusStatus: ...
