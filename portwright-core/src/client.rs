@@ -65,7 +65,7 @@ pub mod observe {
     pub use wire_weaver_client::StreamEvent;
     pub use wire_weaver_client::observe::{
         Granted, ObserveEvent, ObserveMode, Observed, PreparedObserve, on_change,
-        on_change_or_beat, periodic, samples,
+        on_change_or_beat, periodic, samples, samples_every,
     };
 
     /// An observer of a level, pacing a mock's scene clock ([crate::paced]).

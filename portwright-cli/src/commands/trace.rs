@@ -52,7 +52,8 @@ pub struct Record {
     /// Write the trace to this file (JSON lines), for `pw trace view`
     #[arg(long, short = 'o', value_name = "FILE")]
     out: Option<PathBuf>,
-    /// A meter reading every interval instead of every sample (about 1.6 kHz): smaller files for long runs
+    /// One meter reading per interval, the mean of the samples in it, instead of every sample (about 1.6 kHz):
+    /// smaller files for long runs
     #[arg(long, value_name = "DURATION", value_parser = parse_duration)]
     every: Option<Duration>,
     /// Which UART the console is on
@@ -123,25 +124,26 @@ fn record(ctx: &Context, args: &Record) -> anyhow::Result<ExitCode> {
             config.prevent_back_feed = false;
         }
         let (set, mut port) = dongle.uart(side).open(config).await?;
-        let (mut observer, meter) = match args.every {
-            Some(every) => {
-                let cfg = PowerMeterObserve::default().reading(periodic(every));
-                (dongle.meter().observe(cfg).await?, Meter::Every(every))
+        // `--every`: one reading per interval, the mean of the samples in it (API-71); every one arrives
+        let every = args.every.unwrap_or(Duration::ZERO);
+        let (mut observer, meter) = match dongle
+            .meter()
+            .observe_samples_every(every, SAMPLES_BATCH_AGE)
+            .await
+        {
+            Ok(o) => (o, args.every.map_or(Meter::Samples, Meter::Every)),
+            Err(e) if e.is_unimplemented() => {
+                let fallback = args.every.unwrap_or(EVERY_FALLBACK);
+                writeln!(
+                    ctx.host.stderr.writer(),
+                    "portwright: warning: this firmware takes no meter samples (feature meter-samples): \
+                     a reading every {} instead",
+                    format_value(fallback.as_secs_f64(), "s")
+                )?;
+                let cfg = PowerMeterObserve::default().reading(periodic(fallback));
+                (dongle.meter().observe(cfg).await?, Meter::Every(fallback))
             }
-            None => match dongle.meter().observe_samples(SAMPLES_BATCH_AGE).await {
-                Ok(o) => (o, Meter::Samples),
-                Err(e) if e.is_unimplemented() => {
-                    writeln!(
-                        ctx.host.stderr.writer(),
-                        "portwright: warning: this firmware takes no meter samples (feature meter-samples): \
-                         a reading every {} instead",
-                        format_value(EVERY_FALLBACK.as_secs_f64(), "s")
-                    )?;
-                    let cfg = PowerMeterObserve::default().reading(periodic(EVERY_FALLBACK));
-                    (dongle.meter().observe(cfg).await?, Meter::Every(EVERY_FALLBACK))
-                }
-                Err(e) => return Err(e.into()),
-            },
+            Err(e) => return Err(e.into()),
         };
         let header = Header {
             format: FORMAT,

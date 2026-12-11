@@ -53,6 +53,10 @@
 //! `PdSourceError`, the meter's settings `MeterError`; the free-text `reason` of the common errors is gone from these items.
 //! `Holder` names who holds MCU pins. `plug.vbus_mode`, `header.vbus_sw_mode`, `plug.pd.source`, `meter.window` and
 //! `meter.deadband` now carry an error type: a wire break, so firmware and host move to 0.11 together.
+//!
+//! 0.12.0 makes the rows of `meter.reading` in `Samples` mode with an `every` the mean of all ADC sequences since the
+//! row before (API-71), where 0.11 took the first sequence of each interval. Same wire shape: older hosts and
+//! devices keep connecting.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -205,7 +209,8 @@ pub trait Settings {
 pub trait PowerMeter {
     /// The latest reading, averaged over `window`. `OnChange` means a move beyond `deadband`. Observed in
     /// `Samples` mode: every ADC sequence (622 µs, ~1.6 kHz; 714 µs while `adc` samples H0), each
-    /// 32x oversampled in hardware but not averaged over `window`, with its own time.
+    /// 32x oversampled in hardware but not averaged over `window`, with its own time. With an `every`, one row
+    /// per interval: the mean of every sequence since the row before, at the time of its last one.
     property!(ro+observe+batched reading: MeterReading);
     /// MCU die temperature.
     property!(ro+observe temperature: DieTemperature);

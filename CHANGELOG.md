@@ -12,6 +12,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Fixed
 
+- `pw trace record --every` keeps every reading, each the mean of its interval; `portwright_api` 0.12.0, old CLIs still work (API-71).
 - Book: the switch limits current toward the computer only; SWD, UART and I2C run at 3.3 V for now (PKG-1).
 - The book's glossary and chapter links work on every page; a term gets one card per section (PKG-1).
 

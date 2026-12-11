@@ -105,7 +105,8 @@ one reading per interval instead:
 $ pw trace record --every 10ms --for 1h --out night.jsonl
 ```
 
-Each of these readings is the mean over the meter's averaging window, 10 ms by default. The view holds each reading
-until the next one, so a peak shorter than the window shows lower than it was, and a span shorter than the interval
-gets the current of the reading before it. A firmware that cannot send every sample makes `pw trace record` fall back
-to one reading every 20 ms, with a warning.
+Each of these readings is the mean of every sample the meter took in its interval. A burst shorter than the interval
+still counts toward the charge, but its peak shows lower than it was. The view holds each reading until the next one, so
+a span shorter than the interval gets the current of the reading before it. A firmware that cannot send samples makes
+`pw trace record` take the meter's latest reading once per interval instead (every 20 ms without `--every`), with a
+warning.

@@ -985,11 +985,17 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   the charger's PDOs downstream, requests upstream what the DUT asks, VBUS through U601 without glitches; both sides
   in one log on one clock; fault injection (drop GoodCRC, delay, mutate, refuse). CC is not passed through, so a
   passive sniffer is impossible; this is the next best.
-- 🐛 **API-71 Meter updates faster than about 85 per second are dropped**: `pw trace record --every 10ms` on B153A
+- 🧪 **API-71 Meter updates faster than about 85 per second are dropped**: `pw trace record --every 10ms` on B153A
   rev A (11 Dec 2026, 0.32.0) gets 255 of 300 readings in 3 s, every run, and warns that the link was full. The
   readings come about 12 ms apart. `--every 20ms`, `50ms` and every sample (1.6 kHz, batched) lose none. A
-  `meter.reading` update carries one decimated reading, so a short interval sends one update per reading; it
-  should batch several (API-39, CLI-38).
+  `meter.reading` update carries one decimated reading, so a short interval sends one update per reading.
+  Fix (`portwright_api` 0.12.0): `--every` observes `meter.reading` in `Samples` mode with that `every`
+  (`Meter::observe_samples_every` in `portwright-core/src/levels.rs`), so the readings come in batches like every
+  sample does. Each row is the mean of every ADC sequence since the row before (`portwright_board/src/meter.rs`,
+  written by `MeterSamples` in `fw/portwright/src/ww/meter.rs`; the mock in `mock/server.rs` `sample_meter`), so a
+  burst shorter than the interval keeps its charge. A firmware without the feature `meter-samples` gets the
+  periodic reading, with a warning. Tests: `trace_record_every_10ms_keeps_every_reading` (bench, 300 of 300),
+  `decimated_meter_samples_are_the_mean_of_their_interval` (mock). Built, not tested on a board.
 - 🚧 **API-73 typed-refusals**: refusals of the power, PD source and meter items are typed variants (`PowerError`,
   `PdSourceError`, `MeterError`, limits as numbers), the English text is `portwright-core`'s `texts`, so scripts keep
   their `kind`. API 0.11.0, wire w4.0 (error types added to existing items). Firmware refuses `max_voltage` above 21 V (`VoltageAbove`), not yet tested on a board. Done: `plug.vbus_mode`,

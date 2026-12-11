@@ -65,6 +65,12 @@ pub struct MockServer {
     /// Observed properties: what the host observes and when it is due, see `poll_properties`; `meter.reading`
     /// samples (API-39) taken every step of the scene clock while observed, see [MockServer::sample_meter]
     pub observe: api_impl::ObserveState<api_impl::ObserveBatches>,
+    /// Which steps' readings a host observing `meter.reading` with an `every` gets (API-71), on the grid the
+    /// device's own gate keeps, so each row can be the mean of its interval as the firmware sends it
+    meter_gate: ww_stream::observe::SampleGate,
+    meter_cursor: ww_stream::observe::GateCursor,
+    /// Sums of VBUS_IN in V and the current in A since the last row taken, and their count
+    meter_mean: (f64, f64, u32),
     /// Backing store of borrowed replies (`debug.pins`, `debug.reg_read`, `device.uid.IDS`)
     dump: Vec<PortRegs>,
     words: Vec<u32>,
@@ -130,6 +136,9 @@ impl MockServer {
                 },
                 api_impl::ObserveBatches::new(ww_stream::batch::DEFAULT_POLICY),
             ),
+            meter_gate: ww_stream::observe::SampleGate::new(),
+            meter_cursor: ww_stream::observe::GateCursor::new(),
+            meter_mean: (0.0, 0.0, 0),
             dump: vec![],
             words: vec![],
             uid: [ww_uid::UniqueId {
@@ -141,13 +150,39 @@ impl MockServer {
     }
 
     /// One `meter.reading` sample at `now_us` (the mock's clock): the reading the test put into the state, as the
-    /// firmware takes one per ADC sequence.
+    /// firmware takes one per ADC sequence. With a host's `every`, the step on its grid gets the mean of every step
+    /// since the row before, as the firmware's rows are (API-71, `portwright_board::meter`).
     pub fn sample_meter(&mut self, now_us: u64) {
-        let reading = self.state.reading.clone();
-        self.observe.samplers().root_meter.sample(
-            Second::micro(now_us),
-            api_impl::PowerMeterSamples { reading },
-        );
+        let t = Second::micro(now_us);
+        let every_us = self
+            .observe
+            .root_meter
+            .level_samples()
+            .map(|(every, _)| every);
+        self.meter_gate.set(every_us);
+        let reading = if every_us.is_some_and(|every| every > 0) {
+            let (v, a, n) = &mut self.meter_mean;
+            *v += self.state.reading.vbus_in.to_f64();
+            *a += self.state.reading.current.to_f64();
+            *n += 1;
+            if !self.meter_cursor.take(&self.meter_gate, &t) {
+                return;
+            }
+            let n = f64::from(*n);
+            let mean = MeterReading {
+                vbus_in: Volt::micro(super::scene::micro(*v / n)),
+                current: Ampere::micro(super::scene::micro(*a / n)),
+            };
+            self.meter_mean = (0.0, 0.0, 0);
+            mean
+        } else {
+            self.meter_mean = (0.0, 0.0, 0);
+            self.state.reading.clone()
+        };
+        self.observe
+            .samplers()
+            .root_meter
+            .sample(t, api_impl::PowerMeterSamples { reading });
     }
 
     /// Moves the clock and the scene on by `step_us` and marks what changed. Answers the clock.

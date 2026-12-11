@@ -1710,3 +1710,71 @@ async fn console_keeps_the_log_and_waits_from_the_last_match() {
             .ends_with(b"app: idle, LED heartbeat 1 Hz\r\n")
     );
 }
+
+/// `meter.reading` rows of a sensor node's first `span`, observed as samples one per `every` (zero: every sample),
+/// as `(device time in s, current in A)`.
+async fn sensor_node_rows(path: &str, every: Duration, span: f64) -> Vec<(f64, f64)> {
+    use portwright_core::mock::scene::Scene;
+    let mock = MockDevice::start_scene(path, Scene::SensorNode);
+    let dongle = mock.open().await.unwrap();
+    dongle
+        .plug()
+        .set_vbus_mode(VbusMode::ForceOn {
+            max_voltage: mv(5_500),
+        })
+        .await
+        .unwrap();
+    let mut meter = dongle
+        .meter()
+        .observe_samples_every(every, Duration::from_millis(50))
+        .await
+        .unwrap();
+    let mut rows: Vec<(f64, f64)> = vec![];
+    while rows.last().is_none_or(|r| r.0 - rows[0].0 < span) {
+        let u = meter.recv().await.expect("meter update");
+        assert_eq!(u.missed, 0, "no row lost");
+        if let Some(reading @ BatchedOwned::Samples(_)) = u.value.reading {
+            let paired = reading
+                .into_samples(u.t, u.sample_times.as_deref())
+                .expect("one time per sample");
+            rows.extend(paired.into_iter().map(|(r, t)| {
+                let t = t.expect("every sample has its time").to_f64();
+                (t, r.current.to_f64())
+            }));
+        }
+    }
+    rows
+}
+
+/// Samples one per 10 ms are each the mean of every sample since the row before (API-71): a decimated trace keeps
+/// the charge of the sensor node's short radio bursts.
+#[tokio::test]
+async fn decimated_meter_samples_are_the_mean_of_their_interval() {
+    let every = sensor_node_rows("core/samples_all", Duration::ZERO, 1.2).await;
+    let rows = sensor_node_rows("core/samples_10ms", Duration::from_millis(10), 1.0).await;
+    assert!(rows.len() >= 100, "{} rows", rows.len());
+    let mut bursts = 0;
+    for w in rows.windows(2) {
+        let ((t0, _), (t1, mean_a)) = (w[0], w[1]);
+        assert!(
+            (t1 - t0 - 0.010).abs() < 1e-9,
+            "rows 10 ms apart: {t0} {t1}"
+        );
+        let interval: Vec<f64> = every
+            .iter()
+            .filter(|(t, _)| *t > t0 && *t <= t1)
+            .map(|(_, a)| *a)
+            .collect();
+        assert_eq!(interval.len(), 10, "1 ms samples in ({t0}, {t1}]");
+        let expected = interval.iter().sum::<f64>() / 10.0;
+        assert!(
+            (mean_a - expected).abs() < 2e-6,
+            "at {t1}: {mean_a} A, mean {expected} A"
+        );
+        let peak = interval.iter().copied().fold(f64::MIN, f64::max);
+        if peak - mean_a > 1e-3 {
+            bursts += 1;
+        }
+    }
+    assert!(bursts > 0, "no interval with a burst shorter than it");
+}

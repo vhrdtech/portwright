@@ -1,6 +1,6 @@
 $ pw fw version
 portwright 0.24.0 (release)
-portwright_api 0.11.0
+portwright_api 0.12.0
 latest could not check: could not fetch https://api.github.com/repos/vhrdtech/portwright/releases/latest: network is unreachable
 $ pw fw update
 portwright: error: could not fetch https://api.github.com/repos/vhrdtech/portwright/releases/latest: network is unreachable

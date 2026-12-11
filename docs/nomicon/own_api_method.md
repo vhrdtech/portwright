@@ -50,7 +50,7 @@ so WireWeaver's evolution rules count it as an addition. An addition takes three
 1. Raise the wire revision in `Cargo.toml`, the key `wire` under `[package.metadata.wire_weaver]`: from `w4.0` to
    `w4.1`, for example.
 2. Mark the new method with `#[since = "w4.1"]`, so that a program knows an older firmware lacks it.
-3. Raise the crate's version by one patch step, from 0.11.0 to 0.11.1.
+3. Raise the crate's version by one patch step, from 0.12.0 to 0.12.1.
 
 The command `just api-check` compares the API with the saved snapshot of each version and fails when a change has
 no bump, or too small a bump. `just api-save` saves the snapshot of the new version; commit it with the change.

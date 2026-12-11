@@ -1,6 +1,6 @@
 [package]
 name = "portwright_api"
-version = "0.11.0" # identifies the API on the wire, bump with every change
+version = "0.12.0" # identifies the API on the wire, bump with every change
 edition.workspace = true
 license.workspace = true
 description = "WireWeaver API of the portwright firmware"
