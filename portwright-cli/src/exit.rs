@@ -164,6 +164,14 @@ pub fn message(err: &anyhow::Error) -> String {
         Some(portwright_core::Error::Locked { waited, .. }) if waited.is_zero() => {
             format!("{err:#}; wait for it with --lock-wait DURATION (e.g. --lock-wait 10m)")
         }
+        // a cycle of a port that is off: the firmware's wording names its state, not what to do
+        Some(portwright_core::Error::Device { item, error })
+            if item == "Plug::vbus_cycle"
+                && error.kind == portwright_core::error::DeviceErrorKind::WrongState =>
+        {
+            "plug VBUS is off, so there is nothing to cycle: switch it on first with `pw power on`"
+                .to_owned()
+        }
         _ => format!("{err:#}"),
     }
 }
