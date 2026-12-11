@@ -36,6 +36,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Mock, rev B: the hub runs in its default mode; `debug.hub_read` and `hub_write` answer `Nack` (FW-52).
 - Mock: plug I2C lines idle high only with `sbu.pullups` or the target's own pull-ups (CLI-72).
 - Mock: a reboot opens the relay and switches the header's VBUS_SW off (FW-14).
+- Tested on B153A rev A, firmware a74ee05: `pw vio` reads 3.3 V and refuses 1.8 V; plug UART `auto` banner 10 of 10 (FW-81, FW-87).
 
 ## [0.35.1] - 2026-12-11
 

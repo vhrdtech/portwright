@@ -121,6 +121,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `pw power on` 10 of 10, no byte above 0x7F in the logs; echo works; `swapped` set by hand 3 of 3; pytest-portwright
   with `auto` (banner first, phases, echo, peak < 1 A, clean log) 5 of 5, twice. Not tested: the other cable
   orientation (bench wired swapped).
+- 🐛 **FW-94 First request after a flash can time out**: seen twice on B153A rev A (11 Dec 2026): `pw power off`
+  right after `pw fw update` (0.34.0) and `pw vio status` after `pw device info` right after an update (a74ee05) answered
+  `Timeout` (exit 5). Not reproduced in two more updates and 40 `vio status` and 20 `power status` runs after them.
+  Needs a loop of update, then one request, to find the window.
 - 🧪 **FW-88 LEDs on rev B pins**: the pins that differ between revisions are named in one place,
   `fw/portwright/src/board.rs`, chosen by `rev_a` (FW-47). Rev B drives `LED_RED` on PD0 (TIM16_CH1) and `LED_GREEN`
   on PD1 (TIM17_CH1), active high; it holds PF0 `HUB_I2C_EN` low (hub bus pull-ups off, the hub in its default mode,
