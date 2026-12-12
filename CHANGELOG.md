@@ -6,6 +6,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-12
+
 ### Changed
 
 - Pin-claim and argument refusals carry a typed `Cause` detail; `pw` prints the same texts. API 0.12.0, wire w4.2 (API-73).
