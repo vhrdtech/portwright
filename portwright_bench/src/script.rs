@@ -199,6 +199,7 @@ mod tests {
             stderr: "portwright: warning: x\n".to_owned(),
             pieces: Vec::new(),
             code: ExitCode::NoDevice,
+            screen: None,
         };
         let reply = parse_reply(&encode_reply(&run)).unwrap();
         assert_eq!(
