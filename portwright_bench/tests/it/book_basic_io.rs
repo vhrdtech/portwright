@@ -175,3 +175,14 @@ fn sbu_pullups_switch_and_release() {
         (ExitCode::Success, "pullups: off\n")
     );
 }
+
+/// The signal level on the serial console page: VIO at its start-up 3.3 V, set to 1.8 V for a device with 1.8 V I/O,
+/// and the SBU pins at the new level.
+#[test]
+fn book_output_vio() {
+    check_transcript(
+        "basic/serial_console/vio.txt",
+        Scene::BootingBoard,
+        &["pw vio status", "pw vio set 1.8", "pw sbu status"],
+    );
+}

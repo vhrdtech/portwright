@@ -48,13 +48,20 @@ apply more than 22 V to either connector.
 
 ## Current limits
 
-The VBUS switch carries up to 5 A in either direction. The meter measures from −6.6 A to +6.6 A, positive when the
-current flows toward the device. The two directions are protected differently:
+Portwright is a 3 A device: its VBUS path carries up to 3 A in either direction. The meter measures from −6.6 A to
++6.6 A, positive when the current flows toward the device. The two directions are protected differently:
 
 | Direction | Protection |
 |---|---|
 | Computer to device | Only the power guard. The switch has no current limit of its own in this direction; it opens on a short circuit. |
-| Device to computer | The switch limits the current to about 6.2 A by itself and turns off. The power guard can cut earlier. |
+| Device to computer | The power guard, and in hardware the switch, which limits the current to about 6.2 A by itself and turns off. |
+
+The [[power guard]] takes a trip current of up to 3.3 A, the rating of 3 A with a margin. It refuses a higher one with
+[[exit code]] 4 and leaves VBUS as it was:
+
+```console
+--8<-- "docs/generated/intro/limits/rating.txt"
+```
 
 The [[power guard]] checks the voltage and the current about every 15 ms. This is fast enough for a device that draws
 too much or a charger that changes its voltage, but it is not a fuse. A short circuit on the device's side reaches
@@ -115,7 +122,7 @@ The header connects to your bench with bare wires, so its pins have limits of th
 
 | Pin | Limit |
 |---|---|
-| H0 to H3 | ±20 V from outside without a time limit, powered or not. H1 to H3 work at 3.3 V for now, and a level from 1.2 V to 3.3 V that you set is planned; H0 works at 3.3 V only. |
+| H0 to H3 | ±20 V from outside without a time limit, powered or not. H1 to H3 work at the [[VIO]] level that you set, from 1.2 V to 3.3 V; H0 works at 3.3 V only. |
 | 3.3 V out | Up to 300 mA. Never connect a supply to this pin: it is the board's own 3.3 V rail. |
 | VBUS_SW | The computer's own VBUS, up to 20 V after a PD negotiation. Turning it on prints the present voltage, and more than 5.5 V needs `--allow-voltage`. |
 | RL1, RL2 | An isolated contact for up to 60 V and 550 mA. |

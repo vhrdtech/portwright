@@ -76,8 +76,9 @@ U601 protects the device without any help from the firmware. It watches for four
   about 6.2 A.
 
 So in the usual direction, from the computer to the device, the switch has no current limit of its own. A device
-that draws too much meets the short-circuit protection and the [[power guard]] in the firmware. The datasheet rates
-the switch for 5 A.
+that draws too much meets the short-circuit protection and the [[power guard]] in the firmware. The datasheet of
+U601 rates the switch for 5 A, but Portwright is a 3 A device: the power guard refuses a trip current above 3.3 A,
+the 3 A rating with a margin. The limit of about 6.2 A acts in hardware, toward the computer only. It is not a rating.
 
 After a fault, U601 latches off. The suffix -02 of the part number selects this behaviour; the -01 version would
 turn on again by itself after 64 ms. The switch then pulls its fault output `FLT` low.

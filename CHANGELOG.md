@@ -10,6 +10,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - Book: the SWD page says plainly how `auto` finds the orientation and why it needs a powered target (PKG-1).
 - Book: one header pinout figure in the datasheet's pin colours, on the tour, GPIO, and pinout pages (PKG-1).
+- Book: rev B's VIO, set from 1.2 to 3.3 V with `pw vio set`, replaces "3.3 V for now" (PKG-1).
+- Book: Portwright is a 3 A device; the guard refuses trips above 3.3 A, 6.2 A only toward the computer (PKG-1).
 
 ## [0.36.1] - 2026-12-11
 

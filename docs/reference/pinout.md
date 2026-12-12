@@ -61,8 +61,8 @@ The [[dongle]] has four connectors. The [[receptacle]] J401 goes to the computer
 | 11 | RL1 | Isolated photo-MOS relay contact. |
 | 12 | RL2 | Isolated photo-MOS relay contact. |
 
-[[VIO]] is the signal level of the SBU pins and the header lines H1 to H3. The board can set it from 1.2 V to
-3.3 V; the firmware holds it at 3.3 V for now, and a settable level is planned.
+[[VIO]] is the signal level of the SBU pins and the header lines H1 to H3. It is 3.3 V when Portwright starts, and
+`pw vio set` sets it from 1.2 V to 3.3 V.
 
 ### Extension socket J702, 2×3, 2.54 mm
 
@@ -93,7 +93,7 @@ Stress beyond these may damage the board.
 | Parameter | Min | Max | Unit | Notes |
 |---|---|---|---|---|
 | VBUS, either port | −0.3 | 22 | V | Steady. The 20 V TVS conducts from 22.2 V; the switch part is rated 28 V. |
-| VBUS current through the switch | | 5 | A | Hardware limit 5.45 to 6.9 A towards the computer only; above 3 A not verified. |
+| VBUS current through the switch | | 5 | A | The switch part's rating. The board is rated for 3 A; above 3 A not verified. |
 | CC, SBU, either connector | −0.3 | 24 | V | |
 | D+, D−, either connector | −0.3 | 6 | V | |
 | J701 H0 to H3 | −22 | 22 | V | Steady, powered or not. |
@@ -107,8 +107,8 @@ Stress beyond these may damage the board.
 | Parameter | Min | Typ | Max | Unit | Notes |
 |---|---|---|---|---|---|
 | Computer VBUS | 4.5 | 5.0 | 20 | V | Above 5.5 V only on request. |
-| VBUS current through the switch | | | 3 | A | Either direction. |
-| VIO, SBU and header H1 to H3 level | 1.2 | | 3.3 | V | Set by the DAC; 3.3 V only for now, settable level planned. |
+| VBUS current through the switch | | | 3 | A | Either direction. The power guard refuses a trip current above 3.3 A. |
+| VIO, SBU and header H1 to H3 level | 1.2 | | 3.3 | V | Set by the DAC with `pw vio set`; 3.3 V at start-up. |
 | Voltage on J701 H0 to H3 | −20 | | 20 | V | No time limit. |
 | Voltage on CC, SBU | 0 | | 20 | V | Above 5.5 V (CC) or 4.3 V (SBU) the protector opens. |
 | VIO load | −20 | | 30 | mA | |
@@ -134,8 +134,10 @@ without power, the board is in this state:
 | Parameter | Min | Typ | Max | Unit | Notes |
 |---|---|---|---|---|---|
 | Voltage | | | 20 | V | Over-voltage cut-off at 24 V. |
-| Current, computer to device | | | 3 | A | No hardware limit; firmware guard, and the switch opens on a short circuit. |
-| Current, device to computer | 5.45 | 6.2 | 6.9 | A | Hardware limit, latches off. |
+| Current, either direction | | | 3 | A | The rating of the board. |
+| Trip current of the power guard | | | 3.3 | A | The rating with a margin; a higher trip current is refused. |
+| Current limit, computer to device | | | | | None in hardware: the power guard, and the switch opens on a short circuit. |
+| Current limit, device to computer | 5.45 | 6.2 | 6.9 | A | In hardware, the switch's own; latches off. |
 | On resistance | | 23 | | mΩ | 18 mΩ switch and 5 mΩ shunt. |
 | Guard reaction (firmware) | | 15 | | ms | One ADC update. |
 | Power cycle off time | 0 | | 60 | s | |
@@ -153,7 +155,7 @@ without power, the board is in this state:
 
 | Parameter | Min | Typ | Max | Unit | Notes |
 |---|---|---|---|---|---|
-| SBU level, VIO | 1.2 | | 3.3 | V | 3.3 V only for now, settable level planned. |
+| SBU level, VIO | 1.2 | | 3.3 | V | Set with `pw vio set`. |
 | SBU pull-ups, device side | | 2.2 | | kΩ | To VIO, switched. |
 | SBU pull-ups, MCU side | | 3.3 | | kΩ | To 3.3 V, switched. |
 | SWD clock | | | 3 | MHz | Bit-banged; up to 4 MHz SPI-driven, experimental. |
