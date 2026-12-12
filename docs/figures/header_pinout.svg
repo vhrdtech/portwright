@@ -1,44 +1,74 @@
-<svg class="vz-svg" viewBox="0 0 680 260" width="680" height="260" role="img" aria-label="Header J701 has twelve pins. Pins 1 to 4 are the signal lines H0 to H3. Pin 5 is 3.3 V out, pins 6 and 9 are ground, pins 7 and 8 are USB D+ and D−, pin 10 is VBUS_SW, and pins 11 and 12 are the relay contact." xmlns="http://www.w3.org/2000/svg">
+<svg class="vz-svg" viewBox="0 0 680 236" width="680" height="236" role="img" aria-label="Header J701 has twelve pins. Pins 1 to 4 are the signal lines H0 to H3. Pin 5 is 3.3 V out, pins 6 and 9 are ground, pins 7 and 8 are USB D+ and D− of hub port 3, pin 10 is VBUS_SW, and pins 11 and 12 are the relay contact." xmlns="http://www.w3.org/2000/svg">
   <title>The pins of the header J701</title>
-  <desc>The header J701 is a row of twelve pins with a 2.54 mm pitch. Pins 1 to 4 are the signal lines H0 to H3. H0 on pin 1 is a general-purpose pin and an analog input, at 3.3 V only. H1 on pin 2 is the transmit line of the header UART and the clock line SCL of the header I2C bus. H2 on pin 3 is the receive line of the header UART and the data line SDA of the I2C bus. H3 on pin 4 is a general-purpose pin. H1 to H3 run at the level VIO, from 1.2 V to 3.3 V. Pin 5 is the board's 3.3 V, pins 6 and 9 are ground, pins 7 and 8 are D+ and D− of the hub's port 3, pin 10 is VBUS_SW, and pins 11 and 12 are the isolated relay contact.</desc>
-  <!-- the header -->
-  <rect x="232.5" y="40" width="432" height="44" rx="4" class="faint"/>
-  <text x="240.5" y="30" class="soft small">J701</text>
-  <g class="small" text-anchor="middle">
-    <circle cx="250.5" cy="62" r="7" class="ink"/><text x="250.5" y="102">1</text>
-    <circle cx="286.5" cy="62" r="7" class="ink"/><text x="286.5" y="102">2</text>
-    <circle cx="322.5" cy="62" r="7" class="ink"/><text x="322.5" y="102">3</text>
-    <circle cx="358.5" cy="62" r="7" class="ink"/><text x="358.5" y="102">4</text>
-    <circle cx="394.5" cy="62" r="7" class="hollow"/><text x="394.5" y="102">5</text>
-    <circle cx="430.5" cy="62" r="7" class="hollow"/><text x="430.5" y="102">6</text>
-    <circle cx="466.5" cy="62" r="7" class="hollow"/><text x="466.5" y="102">7</text>
-    <circle cx="502.5" cy="62" r="7" class="hollow"/><text x="502.5" y="102">8</text>
-    <circle cx="538.5" cy="62" r="7" class="hollow"/><text x="538.5" y="102">9</text>
-    <circle cx="574.5" cy="62" r="7" class="hollow"/><text x="574.5" y="102">10</text>
-    <circle cx="610.5" cy="62" r="7" class="hollow"/><text x="610.5" y="102">11</text>
-    <circle cx="646.5" cy="62" r="7" class="hollow"/><text x="646.5" y="102">12</text>
+  <desc>The header J701 is a row of twelve pins with a 2.54 mm pitch, each coloured by its kind as in the datasheet: signal lines blue, power orange, ground grey, USB light blue, and the relay violet. Pins 1 to 4 are the signal lines H0 to H3, and each is a GPIO pin. H0 on pin 1 is also an analog input. H1 on pin 2 is also the transmit line of the header UART and the clock line SCL of the header I2C bus. H2 on pin 3 is also the receive line of the header UART and the data line SDA of the I2C bus. H0 runs at 3.3 V, and H1 to H3 run at the level VIO, from 1.2 V to 3.3 V. Pin 5 is the board's 3.3 V as an output, pins 6 and 9 are ground, pins 7 and 8 are D+ and D− of the hub's port 3, pin 10 is VBUS_SW, the computer's VBUS through a switch, and pins 11 and 12 are the isolated relay contact.</desc>
+  <text x="30" y="20" class="soft small">J701</text>
+  <!-- signal names above the pins -->
+  <g class="strong small" text-anchor="middle">
+    <text x="54" y="42">H0</text>
+    <text x="106" y="42">H1</text>
+    <text x="158" y="42">H2</text>
+    <text x="210" y="42">H3</text>
+    <text x="262" y="42">3.3 V</text>
+    <text x="314" y="42">GND</text>
+    <text x="366" y="42">D+</text>
+    <text x="418" y="42">D−</text>
+    <text x="470" y="42">GND</text>
+    <text x="522" y="42">VBUS_SW</text>
+    <text x="574" y="42">RL1</text>
+    <text x="626" y="42">RL2</text>
   </g>
+  <!-- the pins, coloured by kind as in the datasheet's pinout table -->
+  <rect x="30" y="50" width="48" height="36" rx="3" class="pin-io"/>
+  <rect x="82" y="50" width="48" height="36" rx="3" class="pin-io"/>
+  <rect x="134" y="50" width="48" height="36" rx="3" class="pin-io"/>
+  <rect x="186" y="50" width="48" height="36" rx="3" class="pin-io"/>
+  <rect x="238" y="50" width="48" height="36" rx="3" class="pin-power"/>
+  <rect x="290" y="50" width="48" height="36" rx="3" class="pin-gnd"/>
+  <rect x="342" y="50" width="48" height="36" rx="3" class="pin-usb"/>
+  <rect x="394" y="50" width="48" height="36" rx="3" class="pin-usb"/>
+  <rect x="446" y="50" width="48" height="36" rx="3" class="pin-gnd"/>
+  <rect x="498" y="50" width="48" height="36" rx="3" class="pin-power"/>
+  <rect x="550" y="50" width="48" height="36" rx="3" class="pin-relay"/>
+  <rect x="602" y="50" width="48" height="36" rx="3" class="pin-relay"/>
+  <g class="pin-label" text-anchor="middle">
+    <text x="54" y="73">1</text>
+    <text x="106" y="73">2</text>
+    <text x="158" y="73">3</text>
+    <text x="210" y="73">4</text>
+    <text x="262" y="73">5</text>
+    <text x="314" y="73">6</text>
+    <text x="366" y="73">7</text>
+    <text x="418" y="73">8</text>
+    <text x="470" y="73">9</text>
+    <text x="522" y="73">10</text>
+    <text x="574" y="73">11</text>
+    <text x="626" y="73">12</text>
+  </g>
+  <!-- what each pin does -->
   <g class="soft small" text-anchor="middle">
-    <text x="394.5" y="30">3.3 V</text>
-    <text x="430.5" y="30">GND</text>
-    <text x="466.5" y="30">D+</text>
-    <text x="502.5" y="30">D−</text>
-    <text x="538.5" y="30">GND</text>
-    <text x="574.5" y="14">VBUS_SW</text>
-    <text x="628.5" y="30">relay</text>
+    <text x="54" y="106">GPIO</text>
+    <text x="54" y="121">ADC</text>
+    <text x="106" y="106">GPIO</text>
+    <text x="106" y="121">UART TX</text>
+    <text x="106" y="136">I2C SCL</text>
+    <text x="158" y="106">GPIO</text>
+    <text x="158" y="121">UART RX</text>
+    <text x="158" y="136">I2C SDA</text>
+    <text x="210" y="106">GPIO</text>
+    <text x="262" y="106">output</text>
+    <text x="392" y="112">hub port 3</text>
+    <text x="522" y="106">switched</text>
+    <text x="600" y="112">relay contact</text>
   </g>
-  <!-- the signal lines -->
-  <path d="M250.5 110 V136 H222" class="line"/>
-  <path d="M286.5 110 V161 H222" class="line"/>
-  <path d="M322.5 110 V186 H222" class="line"/>
-  <path d="M358.5 110 V211 H222" class="line"/>
-  <g class="small" text-anchor="end">
-    <text x="214.5" y="140"><tspan class="strong">H0</tspan> GPIO, analog input</text>
-    <text x="214.5" y="165"><tspan class="strong">H1</tspan> UART TX, I2C SCL</text>
-    <text x="214.5" y="190"><tspan class="strong">H2</tspan> UART RX, I2C SDA</text>
-    <text x="214.5" y="215"><tspan class="strong">H3</tspan> GPIO</text>
+  <path d="M366 92 V97 H418 V92" class="thin"/>
+  <path d="M574 92 V97 H626 V92" class="thin"/>
+  <!-- legend -->
+  <g class="small">
+    <rect x="160" y="168" width="14" height="14" rx="2" class="pin-io"/><text x="180" y="179">IO</text>
+    <rect x="230" y="168" width="14" height="14" rx="2" class="pin-power"/><text x="250" y="179">Power</text>
+    <rect x="320" y="168" width="14" height="14" rx="2" class="pin-gnd"/><text x="340" y="179">GND</text>
+    <rect x="400" y="168" width="14" height="14" rx="2" class="pin-usb"/><text x="420" y="179">USB</text>
+    <rect x="476" y="168" width="14" height="14" rx="2" class="pin-relay"/><text x="496" y="179">Relay</text>
   </g>
-  <text x="20.5" y="246" class="soft small">H0 at 3.3 V only; H1 to H3 at VIO, 1.2 V to 3.3 V</text>
-  <text x="466.5" y="136" text-anchor="middle" class="soft small">hub port 3</text>
-  <path d="M466.5 112 V120 H502.5 V112" class="thin"/>
+  <text x="340" y="216" text-anchor="middle" class="soft small">H0 works at 3.3 V, H1 to H3 at VIO (1.2 V to 3.3 V). All four withstand ±20 V.</text>
 </svg>

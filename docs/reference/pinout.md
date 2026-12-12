@@ -41,6 +41,11 @@ The [[dongle]] has four connectors. The [[receptacle]] J401 goes to the computer
 
 ### Header J701, 1×12, 2.54 mm
 
+<figure class="vz-figure" markdown="0">
+--8<-- "docs/figures/header_pinout.svg"
+<figcaption>The header J701, its pins coloured by kind as in the datasheet's pinout table.</figcaption>
+</figure>
+
 | Pin | Signal | Function |
 |---|---|---|
 | 1 | H0 | PB1, 3.3 V only: analog input, FDCAN2 TX. |

@@ -12,8 +12,8 @@ read the analog inputs with `pw adc`.
 
 <figure class="vz-figure" markdown="0">
 --8<-- "docs/figures/header_pinout.svg"
-<figcaption>The header J701 seen from above. Pins 1 to 4 are H0 to H3, the pins for your own signals; the others carry
-power, USB, and the relay.</figcaption>
+<figcaption>The header J701. Pins 1 to 4 are the signal lines H0 to H3; the others carry power, ground, USB, and the
+relay contact.</figcaption>
 </figure>
 
 A GPIO pin has one of these modes:

@@ -9,6 +9,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Fixed
 
 - Book: the SWD page says plainly how `auto` finds the orientation and why it needs a powered target (PKG-1).
+- Book: one header pinout figure in the datasheet's pin colours, on the tour, GPIO, and pinout pages (PKG-1).
 
 ## [0.36.1] - 2026-12-11
 
