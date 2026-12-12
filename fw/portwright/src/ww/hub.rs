@@ -1,7 +1,7 @@
 //! `hub`: hub state and recovery (`Hub`, API-17).
 
-use portwright_api::Cause;
 use super::ServerState;
+use portwright_api::Cause;
 use wire_weaver::prelude::*;
 
 impl ServerState {

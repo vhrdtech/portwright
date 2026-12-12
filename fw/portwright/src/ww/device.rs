@@ -1,6 +1,5 @@
 //! `device`: the device contract (API-9, API-10) and the settings (API-19), and the values of the `const` items.
 
-use portwright_api::Cause;
 use super::{ServerState, meter};
 use crate::power::{self, Which};
 use crate::settings::UserSettings;
@@ -10,6 +9,7 @@ use core::sync::atomic::AtomicU32;
 use defmt::{info, warn};
 use embassy_time::Instant;
 use portwright_api::BoardVariant;
+use portwright_api::Cause;
 use portwright_board::power::Limits;
 use wire_weaver::CommonError;
 use wire_weaver::prelude::*;
@@ -199,8 +199,10 @@ impl ServerState {
     pub(super) async fn get_device_settings_plug_vbus_at_boot(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::VbusMode, wire_weaver::Error<'_, portwright_api::PowerError, Cause>>
-    {
+    ) -> GetResult<
+        portwright_api::VbusMode,
+        wire_weaver::Error<'_, portwright_api::PowerError, Cause>,
+    > {
         Value(self.user.get().plug_vbus_at_boot.clone())
     }
 
@@ -266,8 +268,10 @@ impl ServerState {
     pub(super) async fn get_device_settings_meter_deadband(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::MeterDeadband, wire_weaver::Error<'_, portwright_api::MeterError, Cause>>
-    {
+    ) -> GetResult<
+        portwright_api::MeterDeadband,
+        wire_weaver::Error<'_, portwright_api::MeterError, Cause>,
+    > {
         Value(self.user.get().meter_deadband.clone())
     }
 

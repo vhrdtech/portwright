@@ -7,11 +7,11 @@
 //! of analog takes them ([pins::header_take]); once both are analog again `uart[1]` has them back. Pin events
 //! answer `Unimplemented`.
 
-use portwright_api::Cause;
 use super::ServerState;
 use super::debug::common_error;
 use crate::pins;
 use cnt::cnt;
+use portwright_api::Cause;
 use portwright_api::PinMode;
 use portwright_board::gpio::{self as bank, Bank, BankPin};
 use portwright_board::pins::{Change, Denied, Holder, Port, supported};
@@ -68,7 +68,11 @@ fn level(high: bool) -> Level {
 }
 
 /// Changes `p` to `mode` with `pull` (`None` keeps ODR), for its bank.
-fn change(p: &BankPin, mode: PinMode, level: Option<bool>) -> Result<(), CommonError<'static, Cause>> {
+fn change(
+    p: &BankPin,
+    mode: PinMode,
+    level: Option<bool>,
+) -> Result<(), CommonError<'static, Cause>> {
     pins::set_held(p.mcu, Change::Mode { mode, level }, p.holder)
         .map(|_| ())
         .map_err(common_error)

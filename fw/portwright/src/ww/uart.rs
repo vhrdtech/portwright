@@ -1,11 +1,11 @@
 //! `uart[]`: 0 = plug SBU (`src/sbu_uart.rs`), 1 = header IO7/IO8 (`src/uart.rs`) (`ww_uart::Uart`, API-14).
 
-use portwright_api::Cause;
 use super::ServerState;
 use super::UsbServer;
 use crate::sbu_uart::{self, PortError, PortMode};
 use crate::{pins, uart};
 use embassy_time::Instant;
+use portwright_api::Cause;
 use portwright_board::pins::Holder;
 use portwright_board::vio;
 #[cfg(feature = "header-uart")]
@@ -322,10 +322,7 @@ impl ServerState {
                 reason: Detail::Typed(Cause::BreakUpTo5s),
             }));
         };
-        Ready(
-            sbu_uart::send_break(ms)
-                .map_err(|e| port_error(e, Cause::PortNotLineMode)),
-        )
+        Ready(sbu_uart::send_break(ms).map_err(|e| port_error(e, Cause::PortNotLineMode)))
     }
 
     pub(super) fn uart_tx_pending(

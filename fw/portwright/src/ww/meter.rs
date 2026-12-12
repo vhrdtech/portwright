@@ -1,11 +1,11 @@
 //! `meter`: the power meter in SI units (`PowerMeter`, API-12), from the ADC task's windowed readings
 //! (`src/adc.rs`). Values are integers: V and A in milli, W in milli, J and C in milli, °C in milli.
 
-use portwright_api::Cause;
 use super::ServerState;
 use crate::adc::{self, Readings};
 use embassy_time::{Duration, Instant, Timer};
 use portable_atomic::{AtomicU32, Ordering};
+use portwright_api::Cause;
 use portwright_api::{DieTemperature, MeterError};
 use portwright_api::{MeterCalibration, MeterDeadband, MeterReading, MeterTotals};
 use wire_weaver::CommonError;

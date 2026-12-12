@@ -5,10 +5,13 @@
 //! SMBus through the hub watchdog task that owns the bus (`src/hub.rs`), UCPD through `src/ucpd.rs`. No memory
 //! writes: `reg_read` reads peripheral space only.
 
-use portwright_api::Cause;
 use super::ServerState;
 use crate::{hub, led, pins, ucpd};
 use cnt::cnt;
+use portwright_api::Cause;
+
+type DebugWords<'a> =
+    Result<MaxLen<RefVec<'a, u32>, 32>, wire_weaver::Error<'a, DebugError, Cause>>;
 use portwright_api::{DebugError, LedMode, PinDump, PinState, PortRegs, UcpdState};
 use portwright_board::pins::{Change, Denied, HUB_REG_STATUS_COMMAND, check_reg_read};
 use wire_weaver::prelude::*;
@@ -157,7 +160,8 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         reg: u8,
         len: ww_si::Bytes<u8>,
-    ) -> RpcResult<Result<MaxLen<RefVec<'_, u8>, 32>, wire_weaver::Error<'_, DebugError, Cause>>> {
+    ) -> RpcResult<Result<MaxLen<RefVec<'_, u8>, 32>, wire_weaver::Error<'_, DebugError, Cause>>>
+    {
         if !cfg!(feature = "debug-api") {
             return RpcResult::Unimplemented;
         }
@@ -194,9 +198,7 @@ impl ServerState {
             return RpcResult::Unimplemented;
         }
         if reg == HUB_REG_STATUS_COMMAND {
-            return Ready(Err(denied(Denied::Refused(
-                Cause::HubStatusCommand,
-            ))));
+            return Ready(Err(denied(Denied::Refused(Cause::HubStatusCommand))));
         }
         let bytes = data.as_slice();
         if bytes.len() > hub::SMBUS_BLOCK_MAX {
@@ -283,7 +285,7 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         addr: u32,
         words: u8,
-    ) -> RpcResult<Result<MaxLen<RefVec<'_, u32>, 32>, wire_weaver::Error<'_, DebugError, Cause>>> {
+    ) -> RpcResult<DebugWords<'_>> {
         if !cfg!(feature = "debug-api") {
             return RpcResult::Unimplemented;
         }
@@ -321,8 +323,9 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         capture: portwright_api::ReplayCapture,
-    ) -> RpcResult<Result<ww_si::Bytes<u32>, wire_weaver::Error<'_, portwright_api::DebugError, Cause>>>
-    {
+    ) -> RpcResult<
+        Result<ww_si::Bytes<u32>, wire_weaver::Error<'_, portwright_api::DebugError, Cause>>,
+    > {
         if !cfg!(feature = "debug-api") {
             return RpcResult::Unimplemented;
         }

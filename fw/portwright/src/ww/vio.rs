@@ -4,10 +4,10 @@
 //! (PA4, the op-amp follower, the charge pump on PA6 and `VIO_DISCH`) is not in this firmware yet (FW-81): VIO_SP
 //! and CP_PWM stay at their pull-downs, so VIO is not up, and every `vio` property answers `Unsupported`.
 
-use portwright_api::Cause;
 use super::ServerState;
 use crate::pins;
 use cnt::cnt;
+use portwright_api::Cause;
 use portwright_api::{VioError, VioRange};
 use portwright_board::Revision;
 use portwright_board::power::volt;

@@ -6,11 +6,11 @@
 //! `InUse` while the GPIO bank `gpio[1]` holds H0: the switch would set the pin analog under it.
 //! `sbu1` / `sbu2` (PA1 / PA0) answer `Busy` until the SBU level (API-14) says who owns the pins.
 
-use portwright_api::Cause;
 use super::ServerState;
 use super::meter::readings;
 use crate::adc::{self, ChannelSet, Readings};
 use embassy_time::{Duration, Instant, Timer};
+use portwright_api::Cause;
 use portwright_board::pins::{Denied, Holder};
 use wire_weaver::CommonError;
 use wire_weaver::prelude::*;

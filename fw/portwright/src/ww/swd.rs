@@ -1,10 +1,10 @@
 //! `swd`: SWD-host mode and CMSIS-DAP session (`Swd`, API-17).
 
-use portwright_api::Cause;
 use super::ServerState;
 use crate::swd;
 use cnt::cnt;
 use defmt::{info, warn};
+use portwright_api::Cause;
 use portwright_api::SwdMode;
 use wire_weaver::prelude::*;
 

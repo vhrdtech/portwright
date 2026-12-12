@@ -3,9 +3,9 @@
 //! behind the hub, `ww dfu stm32 flash`), the boot state is always `Confirmed`, there is nothing to revert to. The
 //! resets themselves are `crate::boot`'s.
 
-use portwright_api::Cause;
 use super::ServerState;
 use crate::boot::{REBOOT, Reboot};
+use portwright_api::Cause;
 use wire_weaver::prelude::*;
 use ww_dfu::{
     BootState, BootTarget, Error, LastResult, NodeInfo, Offers, Outcome, Profile, Role, Seal,

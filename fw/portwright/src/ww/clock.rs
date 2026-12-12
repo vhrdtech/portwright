@@ -4,10 +4,10 @@
 //! answers `Unsupported` and `set_time_of_day` always `WrongState`) and no oscillator backend (HSI16 trim is too
 //! coarse, decided 21 Oct 2026).
 
-use portwright_api::Cause;
 use super::ServerState;
 use crate::sync::SYNC;
 use bedrock_sync::clock::ClockServer;
+use portwright_api::Cause;
 use wire_weaver::CommonError;
 use wire_weaver::prelude::*;
 use ww_si::ww_numeric::NumericValue;

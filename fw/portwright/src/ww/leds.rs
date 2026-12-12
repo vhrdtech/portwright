@@ -2,12 +2,12 @@
 //! RAM only: mode and brightness are back to `Normal` after a reset until the settings store (API-19). The peaks and
 //! the identify bookkeeping are `bedrock_led::indication`, shared with the other bedrock boards.
 
-use portwright_api::Cause;
 use super::ServerState;
 use crate::led::{self, DEFAULT_PEAK, Led};
 use bedrock_led::indication::{Identify, PEAKS, Peaks};
 use cnt::cnt;
 use embassy_time::Instant;
+use portwright_api::Cause;
 use wire_weaver::CommonError;
 use wire_weaver::prelude::*;
 use ww_indication::{Brightness, Mode};

@@ -1,10 +1,10 @@
 //! `i2c[]`: 0 = plug SBU (I2C1), 1 = header IO7/IO8 (I2C3) (`ww_i2c::I2c`, API-16). The bus task (`src/i2c.rs`)
 //! does the transfers; the handlers check the request (`portwright_board::i2c`), take the pins and wait for it.
 
-use portwright_api::Cause;
 use super::ServerState;
 use crate::i2c::{self, Op, Reply, Req, Xfer};
 use cnt::cnt;
+use portwright_api::Cause;
 use portwright_api::Orientation;
 use portwright_board::i2c::{self as rules, Bus, Failure, Lines, OpShape, Reject, Setup};
 use portwright_board::pins::Denied;

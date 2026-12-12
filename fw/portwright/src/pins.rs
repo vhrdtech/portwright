@@ -6,8 +6,8 @@
 //! change are the ones no driver holds, and embassy's own GPIO writes take a critical section too, so a
 //! read-modify-write here never races one of them.
 
-use portwright_api::Cause;
 use core::cell::{Cell, RefCell};
+use portwright_api::Cause;
 
 use cnt::cnt;
 

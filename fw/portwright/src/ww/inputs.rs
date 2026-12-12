@@ -1,7 +1,7 @@
 //! `inputs`: button and slide switch (`Inputs`, API-13).
 
-use portwright_api::Cause;
 use super::ServerState;
+use portwright_api::Cause;
 use wire_weaver::prelude::*;
 
 impl ServerState {

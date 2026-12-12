@@ -1,8 +1,8 @@
 //! `header`: J101 VBUS_SW switch and the relay (`Header`, API-11), who has H1 / H2 (API-16).
 
-use portwright_api::Cause;
 use super::ServerState;
 use crate::power::{self, Which};
+use portwright_api::Cause;
 use portwright_api::{PinMode, PowerError};
 use portwright_board::header;
 use portwright_board::pins::{Change, Holder};

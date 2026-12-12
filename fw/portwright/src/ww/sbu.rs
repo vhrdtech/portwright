@@ -1,6 +1,5 @@
 //! `sbu`: owner of the plug SBU lines, V_SBU, pull-ups, release (`Sbu`, API-14).
 
-use portwright_api::Cause;
 use super::ServerState;
 use crate::{hub, pins, sbu_uart, swd};
 use cnt::cnt;
@@ -8,6 +7,7 @@ use defmt::info;
 use embassy_stm32::pac;
 use embassy_stm32::pac::gpio::vals;
 use portwright_api::BoardVariant;
+use portwright_api::Cause;
 use portwright_board::pins::{Holder, supported};
 use wire_weaver::prelude::*;
 

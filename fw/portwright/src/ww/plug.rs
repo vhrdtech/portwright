@@ -1,10 +1,10 @@
 //! `plug`: plug VBUS, data switch, orientation, CC (`Plug`, API-11), and the PD source `plug.pd` (API-30, `src/pd.rs`).
 
-use portwright_api::Cause;
 use super::ServerState;
 use crate::power::{self, CycleMethod, Which};
 use crate::{pd, swd};
 use defmt::info;
+use portwright_api::Cause;
 use portwright_api::{DataPath, PdSourceError, PowerError};
 use portwright_board::power::{CYCLE_OFF_RANGE_US, PULSE_OFF_RANGE_US, Timed, cycle_error};
 use wire_weaver::prelude::*;
@@ -53,7 +53,8 @@ impl ServerState {
         off: ww_si::Second,
         release_sbu: bool,
         after: Option<ww_si::Second>,
-    ) -> RpcResult<Result<portwright_api::VbusState, wire_weaver::Error<'_, PowerError, Cause>>> {
+    ) -> RpcResult<Result<portwright_api::VbusState, wire_weaver::Error<'_, PowerError, Cause>>>
+    {
         if pd::holds_vbus() {
             return Ready(Err(PowerError::PdHoldsVbus.into()));
         }
@@ -75,7 +76,8 @@ impl ServerState {
         cx: &mut Context<'_, impl EventOut>,
         off: ww_si::Second,
         after: Option<ww_si::Second>,
-    ) -> RpcResult<Result<portwright_api::VbusPulse, wire_weaver::Error<'_, PowerError, Cause>>> {
+    ) -> RpcResult<Result<portwright_api::VbusPulse, wire_weaver::Error<'_, PowerError, Cause>>>
+    {
         if pd::holds_vbus() {
             return Ready(Err(PowerError::PdHoldsVbus.into()));
         }
@@ -95,7 +97,8 @@ impl ServerState {
         cx: &mut Context<'_, impl EventOut>,
         off: ww_si::Second,
         with_vbus: bool,
-    ) -> RpcResult<Result<portwright_api::VbusState, wire_weaver::Error<'_, PowerError, Cause>>> {
+    ) -> RpcResult<Result<portwright_api::VbusState, wire_weaver::Error<'_, PowerError, Cause>>>
+    {
         if with_vbus && pd::holds_vbus() {
             return Ready(Err(PowerError::PdHoldsVbus.into()));
         }
