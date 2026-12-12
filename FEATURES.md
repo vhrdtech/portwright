@@ -1085,7 +1085,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   Pin claims (`Denied`, `refused`, `Violations`) and `Holder` names are typed too: `portwright_api::Cause` is the
   `#[ww_api_root(detail = Cause)]` detail of every `CommonError`, API 0.12.0 (wire w4.2), the English text is its
   `display` doc lines, shown by the same CLI and Python texts as before. Release flash 329.46 to 324.92 KiB (12 Dec 2026,
-  includes the wire_weaver 0.7 / SRV-66 port). Built and mock-tested only, not tested on a board.
+  includes the wire_weaver 0.7 / SRV-66 port). Tested on B153A rev A (12 Dec 2026): an `InUse` holder refusal reads as before; the `debug-api` pin refusals are mock-tested only.
 
 ## Host library (`CORE`)
 
