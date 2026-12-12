@@ -9,6 +9,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Fixed
 
 - Book: the photo on the main page shows at its set size again (PKG-1).
+- Book: the USB hub figure shows the SBU switch between port 4, the microcontroller, and the plug (PKG-1).
 
 ## [0.36.1] - 2026-12-11
 

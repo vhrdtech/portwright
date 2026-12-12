@@ -30,7 +30,8 @@ The figure shows where the switch sits among the ports of Portwright's hub, whic
 <figure class="vz-figure" markdown="0">
 --8<-- "docs/figures/usb_hub.svg"
 <figcaption>The data switch sits on port 2 of the hub, between the hub and the device on the plug. Ports 1, 3, and 4
-do not pass it.</figcaption>
+do not pass it. The SBU pins have a switch of their own, which connects them either to port 4 or to the
+microcontroller.</figcaption>
 </figure>
 
 ## Cutting and connecting the data lines
