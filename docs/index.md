@@ -7,8 +7,7 @@ hide:
 
 # Portwright
 
-![The Portwright USB Type-C dongle, a small board with a USB-C plug and receptacle](assets/images/portwright.png){
-width="420" style="display:block;margin:0 auto" }
+![The Portwright USB Type-C dongle, a small board with a USB-C plug and receptacle](assets/images/portwright.png){ width="420" style="display:block;margin:0 auto" }
 
 Portwright is a USB Type-C [[dongle]] that sits between your computer and the device you are working on. It switches
 and measures the device's power, connects and disconnects its USB data, and acts as a [[debug probe]] on the device's

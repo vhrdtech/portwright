@@ -30,9 +30,29 @@ Portwright has two UARTs:
 | Plug UART | SBU1 and SBU2 of the plug, TX and RX set by the cable orientation | `plug`, the default of most commands |
 | Header UART | H1 (TX) and H2 (RX) of the header J701 | `header` |
 
-Both work at 3.3 V for now, so a device with 1.8 V I/O needs a level adapter. A [[VIO]] level that you set from 1.2 V to
-3.3 V is planned. The commands are the same for both ports. This page uses the UART on the [[plug]], and the [last
+The commands are the same for both ports. This page uses the UART on the [[plug]], and the [last
 section](#the-header-uart) shows the header UART.
+
+## Setting the signal level
+
+Both UARTs run at [[VIO]], the signal level that Portwright sets for the SBU pins and the header pins H1 to H3. VIO is
+3.3 V when Portwright starts, and you can set it from 1.2 V to 3.3 V. Set it to the I/O voltage of the device. A
+microcontroller that runs its pins from 1.8 V, for example, needs VIO at 1.8 V and no level adapter.
+
+The command `pw vio status` shows the level and the range that the board takes, and `pw vio set` changes the level.
+The command `pw sbu status` then shows the new level of the SBU pins:
+
+```console
+--8<-- "docs/generated/basic/serial_console/vio.txt"
+```
+
+The command `pw vio set` also takes millivolts, as in `pw vio set 1800mV`. A level outside the range fails with [[exit
+code]] 4 and leaves VIO as it was. The I2C buses and the GPIO pins on the same lines run at the same level, so one
+setting covers all of them. The header pin H0 always works at 3.3 V.
+
+!!! warning "Not on rev B yet"
+    The rev B firmware does not drive VIO yet, so on a rev B board `pw vio` answers that the board does not support
+    it. The first boards, rev A, have VIO fixed at 3.3 V, and `pw vio set` refuses any other level there.
 
 ## How the transmit and receive lines flip
 

@@ -133,7 +133,15 @@ pub struct Theme {
 impl Theme {
     /// Colour per `--color`, `NO_COLOR` and whether stdout is a terminal (see [colour_enabled]).
     /// The theme for `sink` (CLI-57): colour only on a terminal, unless `mode` says always or never.
+    /// A tap that stands for a terminal (a book recording) gets 16 colours unless `mode` says never, whatever the
+    /// environment says, so the recording is the same on every PC (PKG-16).
     pub fn for_sink(mode: ColorMode, sink: &crate::host::Sink) -> Self {
+        if sink.tap_terminal().is_some() {
+            return Theme {
+                colour: !matches!(mode, ColorMode::Never),
+                truecolor: false,
+            };
+        }
         Self::new(colour_enabled(mode, sink.is_terminal()))
     }
 

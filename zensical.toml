@@ -142,8 +142,8 @@ nav = [
 # recordings, whose player the script loads on the first one that plays; vz-comments.css and vz-comments.js: the
 # Comment and Suggest a change buttons on a selection. The vz files and the footer's age script are
 # written by `vz prep` (`just build-docs`) and are not in git.
-extra_css = ["stylesheets/vhrd.css", "stylesheets/vz-refs.css", "stylesheets/vz-code.css", "stylesheets/vz-figures.css", "stylesheets/vz-review.css", "stylesheets/vz-search-clear.css", "stylesheets/vz-casts.css", "stylesheets/vz-comments.css"]
-extra_javascript = ["javascripts/vz-refs.js", "javascripts/vz-stamp-age.js", "javascripts/vz-review.js", "javascripts/vz-search-clear.js", "javascripts/vz-casts.js", "javascripts/vz-comments.js"]
+extra_css = ["stylesheets/vhrd.css", "stylesheets/vz-refs.css", "stylesheets/vz-code.css", "stylesheets/vz-figures.css", "stylesheets/vz-review.css", "stylesheets/vz-search-clear.css", "stylesheets/vz-casts.css", "stylesheets/vz-comments.css", "stylesheets/vz-copy.css"]
+extra_javascript = ["javascripts/vz-refs.js", "javascripts/vz-stamp-age.js", "javascripts/vz-review.js", "javascripts/vz-search-clear.js", "javascripts/vz-casts.js", "javascripts/vz-comments.js", "javascripts/vz-copy.js"]
 
 [project.theme]
 # overrides/main.html: the reading level badge above a page's title, from its `level:` front matter;
@@ -273,6 +273,8 @@ pymdownx.tasklist = {
 pymdownx.tilde = {}
 # `[[term]]`: a glossary term from docs/glossary.toml, its entry on hover; glossary.md lists every entry
 "vhrd_zensical.glossary" = {}
+# `[[fig:NAME]]`: a labelled figure's number, linked to it; its caption starts with the number
+"vhrd_zensical.numbers" = {}
 # VBUS, SBU and every abbreviation of docs/abbreviations.toml: its long form on hover, through `abbr` above
 "vhrd_zensical.abbreviations" = {}
 # A read badge above "On this page" and review marks beside each block, from target/vz/review.json

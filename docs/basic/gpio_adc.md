@@ -12,8 +12,8 @@ read the analog inputs with `pw adc`.
 
 <figure class="vz-figure" markdown="0">
 --8<-- "docs/figures/header_pinout.svg"
-<figcaption>The header J701 seen from above. Pins 1 to 4 are H0 to H3, the pins for your own signals; the others carry
-power, USB, and the relay.</figcaption>
+<figcaption>The header J701. Pins 1 to 4 are the signal lines H0 to H3; the others carry power, ground, USB, and the
+relay contact.</figcaption>
 </figure>
 
 A GPIO pin has one of these modes:
@@ -31,8 +31,9 @@ It holds the line at a known level while nothing else drives it.
 ## The plug's SBU pins
 
 The SBU pins of the [[plug]], `sbu1` and `sbu2`, become GPIO pins when the console, I2C, and SWD leave them free. They
-work at 3.3 V for now; a [[VIO]] level that you set from 1.2 V to 3.3 V is planned. Below, the first command makes SBU1
-an input with a pull-up, and the second reads it. The last two drive SBU2 high and then toggle it low:
+work at the [[VIO]] level, which `pw vio set` changes, as
+[setting the signal level](serial_console.md#setting-the-signal-level) shows. Below, the first command makes SBU1 an
+input with a pull-up, and the second reads it. The last two drive SBU2 high and then toggle it low:
 
 ```console
 --8<-- "docs/generated/basic/gpio_adc/sbu.txt"
@@ -59,8 +60,8 @@ The header has four pins for your own signals, H0 to H3, where the figure at the
 command `pw gpio` reads and drives them by those names, the same way as the plug's `sbu1` and `sbu2`. Each pin
 withstands ±20 V from outside, powered or not.
 
-All four pins work at 3.3 V for now. H1 to H3 will follow the [[VIO]] level once you can set it, and H0 stays at
-3.3 V. As on the [[plug]], power the board on the header first, or a pin that drives high feeds it.
+H1 to H3 work at the [[VIO]] level, the same as the plug's SBU pins, and H0 always works at 3.3 V. As on the
+[[plug]], power the board on the header first, or a pin that drives high feeds it.
 
 H1 and H2 belong to the header UART from power-up, so `pw gpio status` shows them as `used by uart`. Writing one of
 them or setting its mode stops the UART and hands both pins to `pw gpio`. When both are `off` again, the UART has them

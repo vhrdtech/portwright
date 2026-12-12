@@ -10,7 +10,8 @@
 //! the PC: transcripts are the same on every run and PC.
 //!
 //! Each piece of output carries the scene time it came at ([Piece]), so [Bench::record] also writes a terminal
-//! recording of the session ([cast]), the same on every run as the transcript.
+//! recording of the session ([cast]), the same on every run as the transcript. A recording runs `pw` as on a
+//! terminal ([TERMINAL]): in colour, and `pw power plot` draws its charts.
 
 pub mod cast;
 #[cfg(unix)]
@@ -21,7 +22,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use portwright_cli::exit::ExitCode;
-use portwright_cli::host::{Host, Sink, Tap};
+use portwright_cli::host::{Host, Sink, Tap, TapTerminal};
 pub use portwright_core::mock::release::MockReleases;
 pub use portwright_core::mock::scene::Scene;
 use portwright_core::mock::{BENCH_USB_PATH, MockDevice, MockState};
@@ -29,6 +30,13 @@ use portwright_core::mock::{BENCH_USB_PATH, MockDevice, MockState};
 /// Scene time between the end of one command line and the start of the next: about how long a person takes to
 /// read the output and type the next command.
 pub const PAUSE_DEFAULT: Duration = Duration::from_secs(2);
+
+/// The terminal a recording runs `pw` on: 80 columns by 24 lines, a full-screen view kept 12 s.
+pub const TERMINAL: TapTerminal = TapTerminal {
+    columns: 80,
+    rows: 24,
+    view_for: Duration::from_secs(12),
+};
 
 /// The latest firmware release a bench's host finds (CLI-60): one minor after the version a scene's dongle runs.
 pub const LATEST_RELEASE: [u32; 3] = [0, 25, 0];
@@ -60,6 +68,8 @@ pub struct Run {
     pub pieces: Vec<Piece>,
     /// The exit code.
     pub code: ExitCode,
+    /// The last screen of a full-screen view (`power plot`) on a recording's terminal, as plain text.
+    pub screen: Option<String>,
 }
 
 /// One write of `pw` and the scene time it came at.
@@ -98,6 +108,10 @@ struct Tape {
     /// The running line's start on each mock's scene clock, in µs.
     starts_us: Mutex<Vec<u64>>,
     pieces: Mutex<Vec<(u64, Stream, Vec<u8>)>>,
+    /// The terminal both streams stand for while a recording runs.
+    terminal: Mutex<Option<TapTerminal>>,
+    /// The last screen of a full-screen view since the last take.
+    screen: Mutex<Option<String>>,
 }
 
 impl std::fmt::Debug for Tape {
@@ -180,6 +194,22 @@ impl Tap for TapeStream {
     fn write(&self, data: &[u8]) {
         self.tape.write(self.stream, data);
     }
+
+    fn terminal(&self) -> Option<TapTerminal> {
+        *self
+            .tape
+            .terminal
+            .lock()
+            .expect("a writer never panics holding the tape")
+    }
+
+    fn last_screen(&self, text: &str) {
+        *self
+            .tape
+            .screen
+            .lock()
+            .expect("a writer never panics holding the tape") = Some(text.to_owned());
+    }
 }
 
 impl Bench {
@@ -257,6 +287,8 @@ impl Bench {
             mocks: mocks.clone(),
             starts_us: Mutex::default(),
             pieces: Mutex::default(),
+            terminal: Mutex::default(),
+            screen: Mutex::default(),
         });
         let sink = |stream| {
             Sink::Tap(Arc::new(TapeStream {
@@ -357,6 +389,12 @@ impl Bench {
         self.tape.start(&starts_us);
         let code = portwright_cli::run(args, &self.host);
         let pieces = self.tape.take();
+        let screen = self
+            .tape
+            .screen
+            .lock()
+            .expect("a writer never panics holding the tape")
+            .take();
         let text_of = |stream| {
             pieces
                 .iter()
@@ -371,6 +409,7 @@ impl Bench {
             stderr: text_of(Stream::Stderr),
             pieces,
             code,
+            screen,
         };
         self.rest();
         run
@@ -379,25 +418,44 @@ impl Bench {
     /// Runs `lines` one after the other and answers them as a person's terminal shows them: each line after `$ `,
     /// its stdout, its stderr, and `[exit N]` when it failed.
     pub fn transcript(&self, lines: &[&str]) -> String {
-        self.record(lines).transcript
+        let runs: Vec<Run> = lines.iter().map(|line| self.run(line)).collect();
+        transcript(&runs)
     }
 
-    /// Runs `lines` one after the other and answers both the [Bench::transcript] and the terminal recording.
+    /// Runs `lines` one after the other on [TERMINAL] and answers both the [Bench::transcript] and the terminal
+    /// recording. The transcript is the recording's text without its colours; a full-screen view shows its last
+    /// screen.
+    ///
+    /// # Panics
+    ///
+    /// As [Bench::run].
     pub fn record(&self, lines: &[&str]) -> Recording {
+        self.set_terminal(Some(TERMINAL));
         let runs: Vec<Run> = lines.iter().map(|line| self.run(line)).collect();
-        let mut transcript = String::new();
-        for run in &runs {
-            transcript.push_str("$ ");
-            transcript.push_str(&run.line);
-            transcript.push('\n');
-            transcript.push_str(&run.stdout);
-            transcript.push_str(&run.stderr);
-            if let Some(exit) = exit_line(run.code) {
-                transcript.push_str(&exit);
-            }
+        self.set_terminal(None);
+        let transcript = transcript(&runs);
+        let mut columns = usize::from(TERMINAL.columns);
+        let mut rows = 1;
+        for line in transcript.lines() {
+            columns = columns.max(line.chars().count());
+            rows += 1;
         }
-        let cast = cast::write(&runs, self.pause);
+        let rows = if runs.iter().any(|run| run.screen.is_some()) {
+            usize::from(TERMINAL.rows)
+        } else {
+            rows.min(cast::ROWS_MAX)
+        };
+        let cast = cast::write(&runs, self.pause, columns, rows);
         Recording { transcript, cast }
+    }
+
+    /// Makes both streams stand for `terminal`, or for none.
+    fn set_terminal(&self, terminal: Option<TapTerminal>) {
+        *self
+            .tape
+            .terminal
+            .lock()
+            .expect("a writer never panics holding the tape") = terminal;
     }
 
     /// Moves the scene of every dongle on by `by`, as if the bench sat that long with nothing typed.
@@ -494,6 +552,28 @@ impl Slot {
         self.label.clone_into(&mut state.label);
         state
     }
+}
+
+/// `runs` as a person's terminal shows them, without colours: each line after `$ `, its stdout and stderr (or the
+/// last screen of a full-screen view), and `[exit N]` when it failed.
+fn transcript(runs: &[Run]) -> String {
+    let mut transcript = String::new();
+    for run in runs {
+        transcript.push_str("$ ");
+        transcript.push_str(&run.line);
+        transcript.push('\n');
+        match &run.screen {
+            Some(screen) => transcript.push_str(screen),
+            None => {
+                transcript.push_str(&cast::plain(&run.stdout));
+                transcript.push_str(&cast::plain(&run.stderr));
+            }
+        }
+        if let Some(exit) = exit_line(run.code) {
+            transcript.push_str(&exit);
+        }
+    }
+    transcript
 }
 
 /// The line a transcript adds after a failed command: `[exit N]`.

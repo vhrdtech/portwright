@@ -6,10 +6,10 @@ icon: lucide/map
 # A tour of the board
 
 Portwright is a board of 54.1 × 37.3 mm with a connector at each short end and a header along one long edge. This
-page shows what sits on each side of the board and what you connect there. The figure shows the top of the board,
-with the [[plug]] on the left.
+page shows what sits on each side of the board and what you connect there. [[fig:board-sides]] shows the top of
+the board, with the [[plug]] on the left.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:board-sides" markdown="0">
 --8<-- "docs/figures/board_sides.svg"
 <figcaption>The plug end faces the device under test, the receptacle end faces your computer, and the header gives
 the same signals to wires on a bench.</figcaption>
@@ -47,7 +47,16 @@ still shows up as a phone, and a development board still shows up with its seria
 ## The header connects wires on your bench
 
 The 1×12 header along the top edge has a 2.54 mm pitch, so jumper wires and a ribbon cable fit it. It gives a bench
-setup the same kind of control that the [[plug]] gives a USB-C device:
+setup the same kind of control that the [[plug]] gives a USB-C device. The colours show the kind of each pin, as in
+the datasheet:
+
+<figure class="vz-figure" markdown="0">
+--8<-- "docs/figures/header_pinout.svg"
+<figcaption>The header J701. Pins 1 to 4 are the signal lines H0 to H3; the others carry power, ground, USB, and the
+relay contact.</figcaption>
+</figure>
+
+The table says what you connect to each group of pins:
 
 | Pins | Signals | What you connect |
 |---|---|---|

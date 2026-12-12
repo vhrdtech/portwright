@@ -13,10 +13,10 @@ says what the part does by itself, what the firmware adds, and where the numbers
 
 VBUS enters at the [[receptacle]], passes a load switch and a shunt resistor, and leaves at the [[plug]]. A load
 switch is a chip with power transistors inside that connects or disconnects a supply line on command. A shunt is a
-resistor with a small, exact value: the voltage across it tells the current through it. The figure shows the path
-and the parts that set its behaviour:
+resistor with a small, exact value: the voltage across it tells the current through it. [[fig:power-switch]] shows
+the path and the parts that set its behaviour:
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:power-switch" markdown="0">
 --8<-- "docs/figures/power_switch.svg"
 <figcaption>The load switch U601 switches VBUS, and the resistors and capacitors on its pins set its limits. The
 shunt R606 and the amplifier U602 measure the current for the microcontroller.</figcaption>
@@ -76,8 +76,9 @@ U601 protects the device without any help from the firmware. It watches for four
   about 6.2 A.
 
 So in the usual direction, from the computer to the device, the switch has no current limit of its own. A device
-that draws too much meets the short-circuit protection and the [[power guard]] in the firmware. The datasheet rates
-the switch for 5 A.
+that draws too much meets the short-circuit protection and the [[power guard]] in the firmware. The datasheet of
+U601 rates the switch for 5 A, but Portwright is a 3 A device: the power guard refuses a trip current above 3.3 A,
+the 3 A rating with a margin. The limit of about 6.2 A acts in hardware, toward the computer only. It is not a rating.
 
 After a fault, U601 latches off. The suffix -02 of the part number selects this behaviour; the -01 version would
 turn on again by itself after 64 ms. The switch then pulls its fault output `FLT` low.
