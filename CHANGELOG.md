@@ -6,6 +6,13 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Changed
+
+- Pin-claim and argument refusals carry a typed `Cause` detail; `pw` prints the same texts. API 0.12.0, wire w4.2 (API-73).
+- Firmware release flash 329.46 to 324.92 KiB; claim-reason English text is gone from the image (API-73).
+- Pinned wire_weaver c8a646b3, ww_stdlib b9bb5ff, bedrock_sync a60c6515; firmware and CLI must be updated together (API-73).
+- Built, not tested on a board: no B153A answered on the probe, only the host mock (API-73).
+
 ## [0.36.1] - 2026-12-11
 
 ### Fixed

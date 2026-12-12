@@ -1076,16 +1076,16 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   burst shorter than the interval keeps its charge. A firmware without the feature `meter-samples` gets the
   periodic reading, with a warning. Tests: `trace_record_every_10ms_keeps_every_reading` (bench, 300 of 300),
   `decimated_meter_samples_are_the_mean_of_their_interval` (mock). Built, not tested on a board.
-- 🚧 **API-73 typed-refusals**: refusals of the power, PD source and meter items are typed variants (`PowerError`,
+- 🧪 **API-73 typed-refusals**: refusals of the power, PD source and meter items are typed variants (`PowerError`,
   `PdSourceError`, `MeterError`, limits as numbers), the English text is `portwright-core`'s `texts`, so scripts keep
   their `kind`. API 0.11.0, wire w4.0 (error types added to existing items). Firmware refuses `max_voltage` above 21 V (`VoltageAbove`), not yet tested on a board. Done: `plug.vbus_mode`,
   `header.vbus_sw_mode`, the cycles, `plug.pd.source`, `meter.window`, `meter.deadband` and their boot settings.
   The usbpd message-name tables and the power log names are out of the image (usbpd's `defmt` feature, interned
   log names; flash 331.36 to 329.46 KiB, 11 Dec 2026). Not tested on a board.
-  Open, waiting on P2401#11dec-1350 (typed `CommonError` details in ww_stdlib): the pin claims (`Denied`, `refused`, `Violations`) and `Holder` names are text on the standard `gpio`,
-  `uart`, `i2c` and `sbu` items, whose `CommonError` is `ww_stdlib`'s; they leave the image once those traits take an
-  error type. Release text 337988 to 338884 B: the new codecs outweigh the 0.8 KB of removed text. Not tested on
-  hardware.
+  Pin claims (`Denied`, `refused`, `Violations`) and `Holder` names are typed too: `portwright_api::Cause` is the
+  `#[ww_api_root(detail = Cause)]` detail of every `CommonError`, API 0.12.0 (wire w4.2), the English text is its
+  `display` doc lines, shown by the same CLI and Python texts as before. Release flash 329.46 to 324.92 KiB (12 Dec 2026,
+  includes the wire_weaver 0.7 / SRV-66 port). Built and mock-tested only, not tested on a board.
 
 ## Host library (`CORE`)
 
