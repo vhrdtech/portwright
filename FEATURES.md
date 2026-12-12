@@ -868,23 +868,26 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   Enough for typed commands; a fast DUT input path needs it.
 - 🚧 **API-15 GPIO banks**: plug (SBU1, SBU2; A2, B2 on rev A only) and header (H0..H3) as `ww_gpio::Bank` with pin
   events.
-  With FW-10. ^v1.0 🧪 `gpio[0]`, the plug, is served (`fw/portwright/src/ww/gpio.rs`, `portwright_board::gpio`, also
+  With FW-10. ^v1.0 ✅ `gpio[0]`, the plug, is served and tested on B153A (`fw/portwright/src/ww/gpio.rs`, `portwright_board::gpio`, also
   in the mock): modes push-pull, open drain, input, analog; pulls none / up / down; output and input levels, toggle,
   speed; one IO level, 3.3 V. The pins are the plug's own contacts, `plug.orientation` doesn't move them. A pin out
   of analog mode is held (`Holder::PlugSbu` PA1 / PA0, `Holder::PlugIo` PB13 / PB5), so an SWD session and the
   bank refuse each other: the bank answers `InUse`, and while it holds SBU every CMSIS-DAP command that moves the
-  pins gets its failure answer (`portwright_dap::refusal`). Every change passes the board's pin rules. 🧪 `gpio[1]`,
+  pins gets its failure answer (`portwright_dap::refusal`). Every change passes the board's pin rules. ✅ `gpio[1]`,
   the header (0.10.2, wire w3.2): H0..H3 are PB1, PB3, PB4, PB5 on rev B and IO9 (PA2), IO7 (PB3), IO8 (PB4), IO10
   (PB12) on rev A, one IO level 3.3 V (rev B's H1..H3 follow VIO: FW-81). H1 / H2 out of analog mode take both pins
   from `uart[1]` (`Holder::HeaderGpioH1H2`, `HeaderFunction::Gpio`; the firmware stops USART5 first) and give them
   back once both are analog or on `header.release_io`; H0 and H3 are held alone (`HeaderGpioH0`, `HeaderGpioH3`).
-  Header bank built, not tested on a board (the B153A was not connected, 10 Dec 2026). Check on B153A: `gpio write
-  h0..h3 high/low` and `read` with a jumper or a meter on IO9, IO7, IO8, IO10; `gpio write h1` stops the header UART
-  (`header.io_function` Gpio), both off gives it back, `header.release_io` too; `adc read h0` answers in use while the
-  bank has H0 and follows a wire to 3.3 V after `gpio mode h0 off`; IO7 and PB1 never drive together (NT201).
+  Header bank tested 12 Dec 2026 on B153A (firmware 0.36.1, nothing on J101): H0..H3 drive high and low and read
+  it back, pull up and pull down read high and low; `gpio write h1` takes H1 and H2 from the header UART (H2 shows
+  `off`), and once both are `off` the UART has them again (`uart configure --port header` answers before and after).
+  Not run: a jumper loopback between header pins, `adc read h0` (needs the `adc-api` build), `header.release_io`.
+  IO7 and PB1 never drive together (NT201).
   Still to come: the pin events (`Unimplemented`). Plug bank tested on B153A with a B129A on the plug: SBU1
   and SBU2 drive and read back, `cnt read` and `probe-rs info` refused while the bank holds SBU2, SWD works again
-  after `gpio mode sbu2 off`.
+  after `gpio mode sbu2 off`. Again 12 Dec 2026 with a NUCLEO-G0B1RE on the plug (its USART1 TX on SBU1): SBU1 as
+  an input with pull-down reads the NUCLEO's idle TX high, and low with plug VBUS off; SBU2 drives and pulls;
+  `i2c scan` answers `In use by gpio on SBU1 / SBU2` while the bank holds SBU.
 - 🧪 **API-16 I2C buses**: plug SBU (I2C1) and header (I2C3) as `ww_i2c::I2c`. With FW-10. ^v1.0
   B153A rev A, 9 Dec 2026, nothing on either bus: plug scan empty, plug read not acknowledged (exit 4), header scan
   `bus stuck: SDA low` without pull-ups (exit 4), no panic. Once, the first plug read after a flash and a header scan

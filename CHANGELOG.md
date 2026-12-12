@@ -6,6 +6,11 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Changed
+
+- Tested on B153A rev A: header GPIO H0 to H3 and the header UART handover; plug GPIO against a NUCLEO (API-15).
+- Book: the main page says rev B is not yet received; the I2C page says I2C is not yet tried on a board (PKG-1).
+
 ## [0.37.0] - 2026-12-12
 
 ### Changed

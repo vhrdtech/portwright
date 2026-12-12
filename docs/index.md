@@ -44,7 +44,7 @@ One command shows the state of the switches and the meter. Here the DUT is a pho
 --8<-- "docs/generated/index/status.txt"
 ```
 
-I2C and the general-purpose pins on the [[plug]] and the header are built but not yet tested on a board. The
+This book describes revision B of the board, which has not been received yet. The
 [feature list on GitHub](https://github.com/vhrdtech/portwright/blob/main/FEATURES.md) shows where each feature
 stands.
 
