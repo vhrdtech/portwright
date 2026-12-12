@@ -426,9 +426,9 @@ async fn receive(
                 s.gaps += 1;
                 s.end = at + units;
             }
-            StreamEvent::Resumed { ended, .. } => {
+            StreamEvent::Resumed { session, .. } => {
                 s.resumed += 1;
-                if ended.is_some() {
+                if session.ended.is_some() {
                     s.restarted += 1;
                     s.end = 0;
                 }

@@ -6,6 +6,13 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Changed
+
+- Pin-claim and argument refusals carry a typed `Cause` detail; `pw` prints the same texts. API 0.12.0, wire w4.2 (API-73).
+- Firmware release flash 329.46 to 324.92 KiB; claim-reason English text is gone from the image (API-73).
+- Pinned wire_weaver c8a646b3, ww_stdlib b9bb5ff, bedrock_sync a60c6515; firmware and CLI must be updated together (API-73).
+- Tested on B153A rev A, firmware 28d007d release image: `pw i2c scan` with SBU1 held by gpio prints "In use by gpio on SBU1 / SBU2", kind in_use, exit 4, as before (API-73).
+
 ### Added
 
 - Book: the first hour plays `pw power plot` as a terminal recording while the phone charges (PKG-16).

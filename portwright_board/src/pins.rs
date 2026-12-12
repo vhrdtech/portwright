@@ -21,7 +21,7 @@
 
 use crate::Revision;
 pub use portwright_api::Holder;
-use portwright_api::{GpioPort, McuPin, PinMode};
+use portwright_api::{Cause, GpioPort, McuPin, PinMode};
 
 /// GPIOA..F.
 pub const PORTS: [GpioPort; 6] = [
@@ -161,37 +161,33 @@ pub const fn bonded(p: McuPin) -> bool {
 
 /// Why a pin is never changed by `debug` on a board of revision `rev`, `None` for a pin it may change (subject to
 /// [Claims] and [Violations]). The pins of a [supported] holder are never refused.
-pub const fn refused(p: McuPin, rev: Revision) -> Option<&'static str> {
+pub const fn refused(p: McuPin, rev: Revision) -> Option<Cause> {
     use GpioPort::*;
     Some(match (rev, p.port, p.pin) {
-        (_, F, 2) => "NRST",
-        (_, C, 6) => "tied to GND",
-        (_, C, 7) => "tied to 3.3 V",
-        (_, A, 11) | (_, A, 12) => "our own USB",
-        (_, A, 13) | (_, A, 14) => "our own SWD and BOOT0",
-        (_, C, 13) => "hub reset: use hub.recover",
+        (_, F, 2) => Cause::Nrst,
+        (_, C, 6) => Cause::TiedToGnd,
+        (_, C, 7) => Cause::TiedTo3v3,
+        (_, A, 11) | (_, A, 12) => Cause::OwnUsb,
+        (_, A, 13) | (_, A, 14) => Cause::OwnSwdBoot0,
+        (_, C, 13) => Cause::HubReset,
         // hw_b153a.md §14; PD1 is the green LED on rev B, held by the LEDs
-        (Revision::A, D, 1) => "5V_EN: use header.vbus_sw_mode, it has the guard",
-        (Revision::A, A, 15) => "CC_DA_EN: Rp on the computer's CC on rev A",
-        (Revision::A, A, 6) => "PWR_EN: use plug.vbus_mode, it has the guard",
-        (Revision::A, A, 4) | (Revision::A, B, 10) | (Revision::A, B, 14) => {
-            "hub I2C: use hub_read / hub_write"
-        }
+        (Revision::A, D, 1) => Cause::Pin5vEn,
+        (Revision::A, A, 15) => Cause::CcDaEn,
+        (Revision::A, A, 6) => Cause::PwrEn,
+        (Revision::A, A, 4) | (Revision::A, B, 10) | (Revision::A, B, 14) => Cause::HubI2cPins,
         // rev B, notes_b153b.md N4, N7, N9, N12, N13 and the B153B schematic
-        (Revision::B, F, 0) => "HUB_I2C_EN: the hub's bus pull-ups, they pick its mode",
-        (Revision::B, F, 1) => "PLUG_CC2_RD_EN: the Rd on the plug's B5",
-        (Revision::B, B, 13) => "PWR_EN: use plug.vbus_mode, it has the guard",
-        (Revision::B, C, 14) | (Revision::B, C, 15) => "the hub and expander bus",
-        (Revision::B, A, 4) => "VIO_SP: the VIO DAC",
-        (Revision::B, A, 6) => "CP_PWM: the VIO charge pump",
-        (Revision::B, A, 9) | (Revision::B, A, 10) => {
-            "UCPD1 dead-battery pins on the receptacle CC"
-        }
-        (Revision::B, A, 15) => "PLUG_RP_DA_EN: the Rp on the plug's CC",
-        (Revision::B, B, 2) => "PLUG_CC2: the plug's B5, up to 5.5 V",
-        (Revision::B, B, 12) => "MCU_PU_EN: the SBU and header pull-ups",
-        (Revision::B, A, 2) | (Revision::B, B, 14) => "SBU_DIR: the SBU level shifter's direction",
-        (Revision::B, B, 6..=11) => "SBU level shifter: not driven by this firmware",
+        (Revision::B, F, 0) => Cause::HubI2cEn,
+        (Revision::B, F, 1) => Cause::PlugCc2RdEn,
+        (Revision::B, B, 13) => Cause::PwrEn,
+        (Revision::B, C, 14) | (Revision::B, C, 15) => Cause::HubExpanderBus,
+        (Revision::B, A, 4) => Cause::VioSp,
+        (Revision::B, A, 6) => Cause::CpPwm,
+        (Revision::B, A, 9) | (Revision::B, A, 10) => Cause::Ucpd1DeadBattery,
+        (Revision::B, A, 15) => Cause::PlugRpDaEn,
+        (Revision::B, B, 2) => Cause::PlugCc2,
+        (Revision::B, B, 12) => Cause::McuPuEn,
+        (Revision::B, A, 2) | (Revision::B, B, 14) => Cause::SbuDir,
+        (Revision::B, B, 6..=11) => Cause::SbuShifter,
         _ => return None,
     })
 }
@@ -248,32 +244,6 @@ pub const fn from_claim_byte(byte: u8) -> Option<Holder> {
     match byte.checked_sub(1) {
         Some(i) if (i as usize) < HOLDERS.len() => Some(HOLDERS[i as usize]),
         _ => None,
-    }
-}
-
-/// The name in `InUse { by }` (32 bytes at most): the items of the standard APIs (`uart`, `i2c`, `gpio`, `sbu`, `adc`)
-/// carry the holder as text, their error type is not this crate's.
-pub const fn holder_name(holder: Holder) -> &'static str {
-    match holder {
-        Holder::Leds => "the LEDs (use led_set)",
-        Holder::Meter => "the power meter",
-        Holder::Button => "the button",
-        Holder::HeaderUart => "the header UART (uart[1])",
-        Holder::VSbu => "V_SBU select",
-        Holder::Swd => "an SWD session",
-        Holder::SwdCc => "an SWD session (plug CC)",
-        Holder::Ucpd1 => "UCPD1 (ucpd_role)",
-        Holder::Ucpd2 => "UCPD2 (ucpd_role)",
-        Holder::PdSource => "the PD source (plug.pd)",
-        Holder::PlugSbu => "gpio on SBU1 / SBU2",
-        Holder::PlugIo => "gpio on A2 / B2",
-        Holder::SbuUart => "the plug UART (uart[0])",
-        Holder::SbuUsb => "SBU routed to USB",
-        Holder::SbuI2c => "the plug I2C (i2c[0])",
-        Holder::HeaderI2c => "the header I2C (i2c[1])",
-        Holder::HeaderGpioH0 => "gpio on H0",
-        Holder::HeaderGpioH1H2 => "gpio on H1 / H2",
-        Holder::HeaderGpioH3 => "gpio on H3",
     }
 }
 
@@ -492,24 +462,24 @@ impl Violations {
         Violations(v)
     }
 
-    /// The reason of the lowest rule in the set, for `Refused { reason }` (64 bytes at most).
-    pub fn reason(self) -> &'static str {
+    /// The reason of the lowest rule in the set, for `Refused { reason }`; `None` for no violation.
+    pub fn reason(self) -> Option<Cause> {
         let v = self.0;
-        if v & violation::TIED_IO7 != 0 {
-            "PB1 and PB3 (IO7) share a net: only one may drive"
+        Some(if v & violation::TIED_IO7 != 0 {
+            Cause::TiedIo7
         } else if v & violation::TIED_SBU2_VT != 0 {
-            "PB6, PB9 and PB11 share SBU2_VT: only one may drive"
+            Cause::TiedSbu2Vt
         } else if v & violation::TIED_SBU1_VT != 0 {
-            "PB7 and PB8 share SBU1_VT: only one may drive"
+            Cause::TiedSbu1Vt
         } else if v & violation::OE_WITH_DIRECT != 0 {
-            "SBU_OE high while PA0 / PA1 drive the SBU lines"
+            Cause::OeWithDirect
         } else if v & violation::DIRECT_WITHOUT_VSBU != 0 {
-            "PA0 / PA1 push-pull need V_SBU at 3.3 V (PD3 high)"
+            Cause::DirectWithoutVsbu
         } else if v & violation::PWR_FLT_PUSH_PULL != 0 {
-            "~PWR_FLT is U601's open-drain FLTB: input or open drain only"
+            Cause::PwrFltPushPull
         } else {
-            "no violation"
-        }
+            return None;
+        })
     }
 }
 
@@ -571,9 +541,9 @@ impl PinWrite {
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum Denied {
     /// `InvalidArgument { arg, reason }`.
-    Invalid { arg: u8, reason: &'static str },
+    Invalid { arg: u8, reason: Cause },
     /// `Refused { reason }`.
-    Refused(&'static str),
+    Refused(Cause),
     /// `InUse { by }`.
     InUse(Holder),
     /// `Unsupported`: a function this board does not have in this firmware ([supported]).
@@ -597,7 +567,7 @@ pub fn plan(change: Change, now: &Port, pin: u8) -> Result<PinWrite, Denied> {
                 _ => {
                     return Err(Denied::Invalid {
                         arg: 1,
-                        reason: "unknown pin mode",
+                        reason: Cause::UnknownPinMode,
                     });
                 }
             };
@@ -618,7 +588,7 @@ pub fn plan(change: Change, now: &Port, pin: u8) -> Result<PinWrite, Denied> {
         }),
         Change::Af(_) => Err(Denied::Invalid {
             arg: 1,
-            reason: "AF 0..=7",
+            reason: Cause::AfRange,
         }),
     }
 }
@@ -640,13 +610,13 @@ pub fn check_by(
     if p.pin > 15 {
         return Err(Denied::Invalid {
             arg: 0,
-            reason: "pin 0..=15",
+            reason: Cause::PinRange,
         });
     }
     if !bonded(p) {
         return Err(Denied::Invalid {
             arg: 0,
-            reason: "not a pin of the LQFP48",
+            reason: Cause::NotAPin,
         });
     }
     if let Some(reason) = refused(p, claims.revision()) {
@@ -663,8 +633,8 @@ pub fn check_by(
     write.apply(p.pin, &mut after[port]);
     let before = Violations::of(now, claims.revision()).0;
     let new = Violations::of(&after, claims.revision()).0 & !before;
-    if new != 0 {
-        return Err(Denied::Refused(Violations(new).reason()));
+    if let Some(reason) = Violations(new).reason() {
+        return Err(Denied::Refused(reason));
     }
     Ok(write)
 }
@@ -749,21 +719,21 @@ pub fn check_reg_read(addr: u32, words: u8) -> Result<(), Denied> {
     if words == 0 || words > REG_READ_MAX_WORDS {
         return Err(Denied::Invalid {
             arg: 1,
-            reason: "words 1..=32",
+            reason: Cause::WordsRange,
         });
     }
     if !addr.is_multiple_of(4) {
         return Err(Denied::Invalid {
             arg: 0,
-            reason: "not word aligned",
+            reason: Cause::NotWordAligned,
         });
     }
     for i in 0..words as u32 {
         let Some(word) = addr.checked_add(4 * i) else {
-            return Err(Denied::Refused("not peripheral space"));
+            return Err(Denied::Refused(Cause::NotPeripheralSpace));
         };
         if !PERIPHERAL_BLOCKS.contains(&(word & !0x3FF)) {
-            return Err(Denied::Refused("no peripheral at this address"));
+            return Err(Denied::Refused(Cause::NoPeripheralAtAddress));
         }
     }
     Ok(())
@@ -1090,7 +1060,7 @@ mod tests {
         try_set(&mut ports, pin(B, 3), set(PinMode::PushPull, Some(false))).unwrap();
         assert!(matches!(
             try_set(&mut ports, pin(B, 1), set(PinMode::PushPull, Some(true))),
-            Err(Denied::Refused(r)) if r.contains("PB1")
+            Err(Denied::Refused(Cause::TiedIo7))
         ));
         assert!(matches!(
             try_set(&mut ports, pin(B, 1), Change::Af(0)),
@@ -1101,13 +1071,13 @@ mod tests {
         for p in [pin(B, 6), pin(B, 11)] {
             assert!(matches!(
                 try_set(&mut ports, p, set(PinMode::OpenDrain, Some(false))),
-                Err(Denied::Refused(r)) if r.contains("SBU2_VT")
+                Err(Denied::Refused(Cause::TiedSbu2Vt))
             ));
         }
         try_set(&mut ports, pin(B, 7), set(PinMode::PushPull, Some(true))).unwrap();
         assert!(matches!(
             try_set(&mut ports, pin(B, 8), set(PinMode::PushPull, Some(true))),
-            Err(Denied::Refused(r)) if r.contains("SBU1_VT")
+            Err(Denied::Refused(Cause::TiedSbu1Vt))
         ));
     }
 
@@ -1120,7 +1090,7 @@ mod tests {
         // OE high now would let the shifter drive against PA1
         assert!(matches!(
             apply(&mut ports, pin(B, 2), set(PinMode::PushPull, Some(true))),
-            Err(Denied::Refused(r)) if r.contains("SBU_OE")
+            Err(Denied::Refused(Cause::OeWithDirect))
         ));
         // OE as an output, low, is fine
         apply(&mut ports, pin(B, 2), set(PinMode::PushPull, Some(false))).unwrap();
@@ -1142,7 +1112,7 @@ mod tests {
         let mut ports = reset_state();
         assert!(matches!(
             apply(&mut ports, pin(A, 0), set(PinMode::PushPull, Some(false))),
-            Err(Denied::Refused(r)) if r.contains("PD3")
+            Err(Denied::Refused(Cause::DirectWithoutVsbu))
         ));
         // open drain is fine: it never drives V_SBU's side high
         apply(&mut ports, pin(A, 0), set(PinMode::OpenDrain, Some(false))).unwrap();
@@ -1157,7 +1127,7 @@ mod tests {
         apply(&mut ports, pin(C, 14), set(PinMode::OpenDrain, Some(false))).unwrap();
         assert!(matches!(
             apply(&mut ports, pin(C, 14), set(PinMode::PushPull, Some(true))),
-            Err(Denied::Refused(r)) if r.contains("PWR_FLT")
+            Err(Denied::Refused(Cause::PwrFltPushPull))
         ));
     }
 
@@ -1180,19 +1150,11 @@ mod tests {
     }
 
     #[test]
-    fn reasons_fit_the_wire() {
+    fn every_violation_has_a_reason() {
         for bit in 0..6 {
-            assert!(Violations(1 << bit).reason().len() <= 64);
+            assert!(Violations(1 << bit).reason().is_some());
         }
-        for rev in [Revision::A, Revision::B] {
-            for port in PORTS {
-                for p in 0..16 {
-                    if let Some(r) = refused(pin(port, p), rev) {
-                        assert!(r.len() <= 64, "{r}");
-                    }
-                }
-            }
-        }
+        assert_eq!(Violations(0).reason(), None);
     }
 
     #[test]

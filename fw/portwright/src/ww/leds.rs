@@ -7,6 +7,7 @@ use crate::led::{self, DEFAULT_PEAK, Led};
 use bedrock_led::indication::{Identify, PEAKS, Peaks};
 use cnt::cnt;
 use embassy_time::Instant;
+use portwright_api::Cause;
 use wire_weaver::CommonError;
 use wire_weaver::prelude::*;
 use ww_indication::{Brightness, Mode};
@@ -47,7 +48,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: ww_indication::Mode,
-    ) -> SetResult<CommonError<'_>> {
+    ) -> SetResult<CommonError<'_, Cause>> {
         let (power, status) = match value {
             Mode::AllOff => (false, false),
             Mode::OnlyEssential => (true, false),
@@ -67,7 +68,7 @@ impl ServerState {
     pub(super) fn get_leds_mode(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<ww_indication::Mode, CommonError<'_>> {
+    ) -> GetResult<ww_indication::Mode, CommonError<'_, Cause>> {
         Value(self.leds.mode)
     }
 
@@ -75,7 +76,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: ww_indication::Brightness,
-    ) -> SetResult<CommonError<'_>> {
+    ) -> SetResult<CommonError<'_, Cause>> {
         let peak = LED_PEAKS.peak(value).unwrap_or_else(|| {
             cnt!(leds_brightness_unknown: u32);
             DEFAULT_PEAK
@@ -88,7 +89,7 @@ impl ServerState {
     pub(super) fn get_leds_brightness(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<ww_indication::Brightness, CommonError<'_>> {
+    ) -> GetResult<ww_indication::Brightness, CommonError<'_, Cause>> {
         Value(self.leds.brightness)
     }
 
@@ -97,7 +98,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         duration: ww_si::Second,
-    ) -> RpcResult<Result<(), wire_weaver::CommonError<'_>>> {
+    ) -> RpcResult<Result<(), wire_weaver::CommonError<'_, Cause>>> {
         let now = Instant::now();
         if self.leds.identify.busy(now) {
             return Ready(Err(CommonError::Busy));
@@ -105,7 +106,7 @@ impl ServerState {
         let Some(ms) = to_ms(&duration) else {
             return Ready(Err(CommonError::InvalidArgument {
                 arg: ww_si::Index::new(0),
-                reason: MaxLen::new_unchecked("not an integer number of s, ms or us"),
+                reason: Detail::Typed(Cause::NotWholeDuration),
             }));
         };
         led::identify(self.leds.identify.start(now, ms));

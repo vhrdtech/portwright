@@ -47,7 +47,7 @@ use embassy_futures::select::{Either5, select5};
 use embassy_time::{Duration, Instant, Timer};
 use static_cell::{ConstStaticCell, StaticCell};
 use wire_weaver::prelude::*;
-use wire_weaver::{EventWriter, MessageSink, WireWeaverAsyncApiBackend};
+use wire_weaver::{EventQueue, NoopRawMutex, WireWeaverAsyncApiBackend};
 use ww_device::{EmbassyClock, FramedRx, FramedTx, LinkConfig, LinkEvent, RxBuffer};
 use ww_stream::observe::ObserveLimits;
 use ww_stream::sink::SinkCredit;
@@ -386,10 +386,12 @@ mod server_impl {
 
 impl WireWeaverAsyncApiBackend for ServerState {
     type Medium = ();
+    // thread-mode task: the queue needs no critical section
+    type Lock = NoopRawMutex;
 
     async fn process_bytes<'a>(
         &mut self,
-        out: &mut EventWriter<'_, impl MessageSink>,
+        out: &mut EventQueue<'_, Self::Lock>,
         medium: (),
         data: &[u8],
         scratch: &'a mut [u8],

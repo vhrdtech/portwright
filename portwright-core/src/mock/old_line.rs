@@ -2,9 +2,9 @@
 //! `portwright_api` 0.9.0 ([portwright_api_w2]), served from the same [MockState](super::MockState) until a firmware
 //! update boots an image of this host's line.
 
+use wire_weaver::WireWeaverAsyncApiBackend;
 use wire_weaver::prelude::*;
 use wire_weaver::ww_version::{FullVersion, Version};
-use wire_weaver::{EventWriter, MessageSink, WireWeaverAsyncApiBackend};
 use ww_firmware_info::FirmwareSummary;
 
 use super::server::MockServer;
@@ -86,10 +86,11 @@ pub(super) struct OldBackend {
 
 impl WireWeaverAsyncApiBackend for OldBackend {
     type Medium = ();
+    type Lock = wire_weaver::CriticalSectionRawMutex;
 
     async fn process_bytes<'a>(
         &mut self,
-        out: &mut EventWriter<'_, impl MessageSink>,
+        out: &mut wire_weaver::EventQueue<'_, Self::Lock>,
         medium: (),
         data: &[u8],
         scratch: &'a mut [u8],

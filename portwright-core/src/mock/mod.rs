@@ -60,8 +60,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use portwright_api::*;
 use tokio::sync::{mpsc, oneshot};
 use wire_weaver::CommonError;
+use wire_weaver::WireWeaverAsyncApiBackend;
 use wire_weaver::prelude::*;
-use wire_weaver::{EventWriter, MessageSink, WireWeaverAsyncApiBackend};
 use wire_weaver_client::in_process::{self, TokioClock};
 /// Why the mock says it last reset, as a test sets it in [MockState::last_reset_cause].
 pub use ww_firmware_info::ResetCause;
@@ -421,7 +421,7 @@ impl MockState {
         if pin.pin > 15 || !bonded(pin) {
             return Err(Denied::Invalid {
                 arg: 0,
-                reason: "not a pin of the LQFP48",
+                reason: Cause::NotAPin,
             });
         }
         Ok(self.pin(pin))
@@ -446,11 +446,11 @@ impl MockState {
         mode: ww_gpio::Mode,
         pull: ww_gpio::Pull,
         level: Option<bool>,
-    ) -> core::result::Result<PinState, CommonError<'static>> {
+    ) -> core::result::Result<PinState, CommonError<'static, Cause>> {
         let Some(p) = bank.pin(self.revision, index) else {
             return Err(common_error(Denied::Invalid {
                 arg: 0,
-                reason: "no such pin in the bank",
+                reason: Cause::NoSuchPin,
             }));
         };
         let Some(mode) = portwright_board::gpio::pin_mode(mode, pull) else {
@@ -654,22 +654,22 @@ impl MockState {
 }
 
 /// The API error of a refused change, as the firmware answers it.
-fn denied(d: Denied) -> wire_weaver::Error<'static, DebugError> {
+fn denied(d: Denied) -> wire_weaver::Error<'static, DebugError, Cause> {
     wire_weaver::Error::Common(common_error(d))
 }
 
 /// The common error of a refused pin change, also `gpio[]`'s.
-pub(super) fn common_error(d: Denied) -> CommonError<'static> {
+pub(super) fn common_error(d: Denied) -> CommonError<'static, Cause> {
     match d {
         Denied::Invalid { arg, reason } => CommonError::InvalidArgument {
             arg: ww_si::Index::new(arg),
-            reason: MaxLen::new_unchecked(reason),
+            reason: Detail::Typed(reason),
         },
         Denied::Refused(reason) => CommonError::Refused {
-            reason: MaxLen::new_unchecked(reason),
+            reason: Detail::Typed(reason),
         },
         Denied::InUse(holder) => CommonError::InUse {
-            by: MaxLen::new_unchecked(portwright_board::pins::holder_name(holder)),
+            by: Detail::Typed(Cause::Holder(holder)),
         },
         Denied::Unsupported => CommonError::Unsupported,
     }
@@ -1211,10 +1211,11 @@ struct Backend {
 
 impl WireWeaverAsyncApiBackend for Backend {
     type Medium = ();
+    type Lock = wire_weaver::CriticalSectionRawMutex;
 
     async fn process_bytes<'a>(
         &mut self,
-        out: &mut EventWriter<'_, impl MessageSink>,
+        out: &mut wire_weaver::EventQueue<'_, Self::Lock>,
         medium: (),
         data: &[u8],
         scratch: &'a mut [u8],

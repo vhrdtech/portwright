@@ -7,9 +7,10 @@ use std::any::Any;
 use std::fmt;
 
 use crate::texts;
-use wire_weaver::ww_api::ww_error::CommonErrorOwned;
+use wire_weaver::ww_api::ww_error::{CommonErrorOwned, RawCommonErrorOwned};
 use wire_weaver::ww_version::WireVersion;
 use wire_weaver_client::CallError;
+use wire_weaver_client::CommonReply;
 
 /// Convenience alias
 pub type Result<T> = std::result::Result<T, Error>;
@@ -202,7 +203,7 @@ impl DeviceErrorKind {
         }
     }
 
-    fn of(common: &CommonErrorOwned) -> Self {
+    fn of<D>(common: &CommonErrorOwned<D>) -> Self {
         match common {
             CommonErrorOwned::Unsupported => DeviceErrorKind::Unsupported,
             CommonErrorOwned::InvalidArgument { .. } => DeviceErrorKind::InvalidArgument,
@@ -244,7 +245,7 @@ impl Error {
         let Error::Device { error, .. } = self else {
             return None;
         };
-        let CommonErrorOwned::Fault { code } = error.typed::<CommonErrorOwned>()? else {
+        let CommonErrorOwned::Fault { code } = error.typed::<RawCommonErrorOwned>()? else {
             return None;
         };
         Some(match *code {
@@ -285,7 +286,7 @@ impl Error {
             return Error::Unimplemented { item: item.into() };
         }
         if let Some(common) = e.common() {
-            return Error::common(item, common.clone());
+            return Error::common_raw(item, common.clone());
         }
         match e {
             E::Timeout | E::LinkSetupTimeout | E::NoPingFromDevice => {
@@ -320,13 +321,23 @@ impl Error {
         }
     }
 
-    /// From a common error the device answered `item` with.
-    pub(crate) fn common(item: &str, common: CommonErrorOwned) -> Self {
+    /// From a common error the device answered `item` with, its typed detail printed in English.
+    pub(crate) fn common(item: &str, reply: CommonReply) -> Self {
+        Error::common_raw(item, reply.common().clone())
+    }
+
+    /// [Error::common] from the error as the protocol carries it: a detail of the API's own [Cause] is read here,
+    /// whatever the client knew of the type, one this host can't read stays as its bytes.
+    pub(crate) fn common_raw(item: &str, common: RawCommonErrorOwned) -> Self {
+        let message = match common.typed::<portwright_api::Cause>() {
+            Ok(typed) => typed.to_string(),
+            Err(_) => common.to_string(),
+        };
         Error::Device {
             item: item.into(),
             error: DeviceError {
                 kind: DeviceErrorKind::of(&common),
-                message: common.to_string(),
+                message,
                 typed: Box::new(common),
             },
         }

@@ -8,7 +8,6 @@ use std::any::Any;
 use std::fmt::Write as _;
 
 use portwright_api::{MeterError, PdSourceError, PowerError, VioError};
-use portwright_board::pins::holder_name;
 
 use crate::error::DeviceErrorKind;
 
@@ -71,10 +70,7 @@ fn power(item: &str, e: &PowerError) -> (DeviceErrorKind, String) {
 
 fn pd_source(e: &PdSourceError) -> (DeviceErrorKind, String) {
     match e {
-        PdSourceError::InUse { by } => (
-            DeviceErrorKind::InUse,
-            format!("In use by {}", holder_name(*by)),
-        ),
+        PdSourceError::InUse { by } => (DeviceErrorKind::InUse, format!("In use by {}", by)),
         PdSourceError::CurrentRange { min_ma, max_ma } => invalid(&format!(
             "max_current: {}..={}",
             milli(*min_ma, "mA", "A"),

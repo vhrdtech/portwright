@@ -11,6 +11,7 @@ use super::ServerState;
 use super::debug::common_error;
 use crate::pins;
 use cnt::cnt;
+use portwright_api::Cause;
 use portwright_api::PinMode;
 use portwright_board::gpio::{self as bank, Bank, BankPin};
 use portwright_board::pins::{Change, Denied, Holder, Port, supported};
@@ -28,7 +29,7 @@ const MODES: [Mode; 5] = [
 const PULLS: [Pull; 3] = [Pull::None, Pull::Up, Pull::Down];
 const SPEEDS: [Speed; 4] = [Speed::Slow, Speed::Medium, Speed::Fast, Speed::VeryFast];
 
-type GpioResult<'a, T> = RpcResult<Result<T, wire_weaver::Error<'a, GpioError>>>;
+type GpioResult<'a, T> = RpcResult<Result<T, wire_weaver::Error<'a, GpioError, Cause>>>;
 
 /// The bank at `chain`, `None` past the two.
 fn bank_at(chain: [ww_client_server::ResourceIndex; 1]) -> Option<Bank> {
@@ -67,7 +68,11 @@ fn level(high: bool) -> Level {
 }
 
 /// Changes `p` to `mode` with `pull` (`None` keeps ODR), for its bank.
-fn change(p: &BankPin, mode: PinMode, level: Option<bool>) -> Result<(), CommonError<'static>> {
+fn change(
+    p: &BankPin,
+    mode: PinMode,
+    level: Option<bool>,
+) -> Result<(), CommonError<'static, Cause>> {
     pins::set_held(p.mcu, Change::Mode { mode, level }, p.holder)
         .map(|_| ())
         .map_err(common_error)
@@ -75,12 +80,12 @@ fn change(p: &BankPin, mode: PinMode, level: Option<bool>) -> Result<(), CommonE
 
 /// Sets `p`'s output register to `high` in its current mode: on an input or analog pin it shows once the pin
 /// becomes an output.
-fn set_output(p: &BankPin, high: bool) -> Result<(), CommonError<'static>> {
+fn set_output(p: &BankPin, high: bool) -> Result<(), CommonError<'static, Cause>> {
     let (port, pin) = now(p);
     let mode = bank::mode(&port, pin);
     if matches!(mode, Mode::Custom(_)) {
         return Err(CommonError::Refused {
-            reason: MaxLen::new_unchecked("the pin is on an alternate function"),
+            reason: Detail::Typed(Cause::PinOnAlternate),
         });
     }
     let Some(mode) = bank::pin_mode(mode, bank::pull(&port, pin)) else {
@@ -176,7 +181,7 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
         level: Level,
-    ) -> RpcResult<Result<(), CommonError<'_>>> {
+    ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
         let Some(p) = bank_pin(index_chain) else {
             return Unimplemented.into();
         };
@@ -188,7 +193,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
-    ) -> RpcResult<Result<(), CommonError<'_>>> {
+    ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
         let Some(p) = bank_pin(index_chain) else {
             return Unimplemented.into();
         };
@@ -213,7 +218,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
-    ) -> RpcResult<Result<Level, CommonError<'_>>> {
+    ) -> RpcResult<Result<Level, CommonError<'_, Cause>>> {
         let Some(p) = bank_pin(index_chain) else {
             return Unimplemented.into();
         };
@@ -295,7 +300,7 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
         value: Pull,
-    ) -> SetResult<wire_weaver::Error<'_, GpioError>> {
+    ) -> SetResult<wire_weaver::Error<'_, GpioError, Cause>> {
         let Some(p) = bank_pin(index_chain) else {
             return Unimplemented.into();
         };
@@ -313,7 +318,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
-    ) -> GetResult<Pull, wire_weaver::Error<'_, GpioError>> {
+    ) -> GetResult<Pull, wire_weaver::Error<'_, GpioError, Cause>> {
         let Some(p) = bank_pin(index_chain) else {
             return Unimplemented.into();
         };
@@ -326,7 +331,7 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
         value: Speed,
-    ) -> SetResult<wire_weaver::Error<'_, GpioError>> {
+    ) -> SetResult<wire_weaver::Error<'_, GpioError, Cause>> {
         let Some(p) = bank_pin(index_chain) else {
             return Unimplemented.into();
         };
@@ -343,7 +348,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
-    ) -> GetResult<Speed, wire_weaver::Error<'_, GpioError>> {
+    ) -> GetResult<Speed, wire_weaver::Error<'_, GpioError, Cause>> {
         let Some(p) = bank_pin(index_chain) else {
             return Unimplemented.into();
         };

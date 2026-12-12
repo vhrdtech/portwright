@@ -5,6 +5,7 @@
 
 use super::ServerState;
 use crate::boot::{REBOOT, Reboot};
+use portwright_api::Cause;
 use wire_weaver::prelude::*;
 use ww_dfu::{
     BootState, BootTarget, Error, LastResult, NodeInfo, Offers, Outcome, Profile, Role, Seal,
@@ -22,7 +23,7 @@ impl ServerState {
     pub(super) fn device_boot_confirm(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> RpcResult<Result<(), wire_weaver::Error<'_, Error>>> {
+    ) -> RpcResult<Result<(), wire_weaver::Error<'_, Error, Cause>>> {
         Ready(Ok(()))
     }
 
@@ -30,7 +31,7 @@ impl ServerState {
     pub(super) fn device_boot_revert(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> RpcResult<Result<(), wire_weaver::Error<'_, Error>>> {
+    ) -> RpcResult<Result<(), wire_weaver::Error<'_, Error, Cause>>> {
         Ready(Err(Error::Unsupported.into()))
     }
 
@@ -40,7 +41,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         into: BootTarget,
-    ) -> RpcResult<Result<(), wire_weaver::Error<'_, Error>>> {
+    ) -> RpcResult<Result<(), wire_weaver::Error<'_, Error, Cause>>> {
         REBOOT.signal(match into {
             BootTarget::App => Reboot::App,
             BootTarget::Updater => Reboot::RomBootloader,

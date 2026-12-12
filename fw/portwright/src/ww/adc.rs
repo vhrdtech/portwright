@@ -10,6 +10,7 @@ use super::ServerState;
 use super::meter::readings;
 use crate::adc::{self, ChannelSet, Readings};
 use embassy_time::{Duration, Instant, Timer};
+use portwright_api::Cause;
 use portwright_board::pins::{Denied, Holder};
 use wire_weaver::CommonError;
 use wire_weaver::prelude::*;
@@ -118,7 +119,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         channel: ww_si::Index<ww_si::units::Channel, u8>,
-    ) -> RpcResult<Result<Reading, wire_weaver::Error<'_, AdcError>>> {
+    ) -> RpcResult<Result<Reading, wire_weaver::Error<'_, AdcError, Cause>>> {
         let Some(&(ch, _, _)) = CHANNELS.get(channel.get() as usize) else {
             return Ready(Err(AdcError::NoSuchChannel.into()));
         };

@@ -7,6 +7,7 @@
 use super::ServerState;
 use crate::pins;
 use cnt::cnt;
+use portwright_api::Cause;
 use portwright_api::{VioError, VioRange};
 use portwright_board::Revision;
 use portwright_board::power::volt;
@@ -23,7 +24,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: ww_si::Volt,
-    ) -> SetResult<wire_weaver::Error<'_, VioError>> {
+    ) -> SetResult<wire_weaver::Error<'_, VioError, Cause>> {
         if pins::REV != Revision::A {
             return SetError(wire_weaver::Error::Common(CommonError::Unsupported));
         }
@@ -39,7 +40,7 @@ impl ServerState {
     pub(super) fn get_vio_level(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<ww_si::Volt, wire_weaver::Error<'_, VioError>> {
+    ) -> GetResult<ww_si::Volt, wire_weaver::Error<'_, VioError, Cause>> {
         if pins::REV != Revision::A {
             return GetError(wire_weaver::Error::Common(CommonError::Unsupported));
         }
@@ -49,7 +50,7 @@ impl ServerState {
     pub(super) fn get_vio_range(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<VioRange, CommonError<'_>> {
+    ) -> GetResult<VioRange, CommonError<'_, Cause>> {
         if pins::REV != Revision::A {
             return GetError(CommonError::Unsupported);
         }

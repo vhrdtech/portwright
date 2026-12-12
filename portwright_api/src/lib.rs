@@ -57,6 +57,11 @@
 //! 0.11.2 makes the rows of `meter.reading` in `Samples` mode with an `every` the mean of all ADC sequences since the
 //! row before (API-71), where 0.11.1 took the first sequence of each interval. Same wire shape and wire `w4.1`: older
 //! hosts and devices keep connecting, and no host before it observed with an `every`.
+//!
+//! 0.12.0, wire `w4.2`: the root names a detail type, [`Cause`] (`#[ww_api_root(detail = Cause)]`, API-73). The
+//! common errors of every item, the standard `gpio`, `uart`, `i2c` and `sbu` ones too, carry a [`Cause`] (a holder, a
+//! refused pin, a limit) instead of English text; the text is [`Cause`]'s `Display` on the host. Firmware and host
+//! move to 0.12 together: the common errors travel in WireWeaver 0.7's typed-detail protocol.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -74,7 +79,7 @@ pub type DieTemperature = ww_si::Point<
 pub type GainCorrection = ww_si::Fixed<ww_si::units::Ratio, ww_si::prefix::Micro, i32>;
 
 /// Portwright: USB Type-C dongle with a hub, power switch and meter, and SWD / UART / I2C / GPIO on the plug SBU lines.
-#[ww_api_root]
+#[ww_api_root(detail = Cause)]
 pub trait PortwrightApi {
     /// Device contract: firmware, last reset, board, ids, label, counters, log, settings (API-9, API-10, API-19).
     ww_impl!(device: Device);
@@ -724,47 +729,209 @@ ww_api::api_error!(MeterError);
     derive(Copy, Clone, Debug, PartialEq, Eq),
     ww_repr = unib32,
     no_future_version,
+    display,
     cfg_attr_borrowed(feature = "defmt", derive(defmt::Format))
 )]
 pub enum Holder {
     /// PF0 / PF1 on TIM14 / TIM15: `debug.led_set` or `leds`.
+    #[display("the LEDs (use led_set)")]
     Leds,
     /// VBUS_IN (PA3) and the current (PB0) on the ADC.
+    #[display("the power meter")]
     Meter,
     /// The button and switch divider (PA7) on the ADC.
+    #[display("the button")]
     Button,
     /// `uart[1]`: USART5 on H1 / H2 (PB3 / PB4); on rev A also PB1, which is tied to H1 (IO7).
+    #[display("the header UART (uart[1])")]
     HeaderUart,
     /// V_SBU select (PD3), held at 3.3 V before PA0 / PA1 ever drive.
+    #[display("V_SBU select")]
     VSbu,
     /// A CMSIS-DAP session: the SBU pins on both sides of the level shifter, its OE, the pull-ups.
+    #[display("an SWD session")]
     Swd,
     /// A CMSIS-DAP session's stopgap drive of the plug CC lines (FW-17), taken only when UCPD2 doesn't hold them.
+    #[display("an SWD session (plug CC)")]
     SwdCc,
     /// UCPD1 with a CC role: the receptacle CC pins.
+    #[display("UCPD1 (ucpd_role)")]
     Ucpd1,
     /// UCPD2 with a CC role: the plug CC pins.
+    #[display("UCPD2 (ucpd_role)")]
     Ucpd2,
     /// The PD source on the plug (`plug.pd`, API-30): the plug CC pins, as [`Holder::Ucpd2`].
+    #[display("the PD source (plug.pd)")]
     PdSource,
     /// `gpio[0]` with SBU1 or SBU2 out of analog mode: PA1 and PA0 (API-15).
+    #[display("gpio on SBU1 / SBU2")]
     PlugSbu,
     /// `gpio[0]` with A2 or B2 out of analog mode: PB13 and PB5 (API-15). Rev A only.
+    #[display("gpio on A2 / B2")]
     PlugIo,
     /// `uart[0]` on SBU (API-14): the level shifter's B side (PB6..PB9, PB11), its OE, and PA0 / PA1 held as inputs.
+    #[display("the plug UART (uart[0])")]
     SbuUart,
     /// `sbu.route_usb` (Plus, API-14): the plug SBU lines on hub port 4 through U901, the MCU's SBU pins Hi-Z.
+    #[display("SBU routed to USB")]
     SbuUsb,
     /// `i2c[0]` on SBU (API-16): the same pins as [`Holder::SbuUart`], I2C1 on the level shifter's B side.
+    #[display("the plug I2C (i2c[0])")]
     SbuI2c,
     /// `i2c[1]` (API-16): I2C3 on H1 / H2, the pins of [`Holder::HeaderUart`].
+    #[display("the header I2C (i2c[1])")]
     HeaderI2c,
     /// `gpio[1]` with H0 out of analog mode (API-15): PB1 on rev B, PA2 (IO9) on rev A.
+    #[display("gpio on H0")]
     HeaderGpioH0,
     /// `gpio[1]` with H1 or H2 out of analog mode: the pins of [`Holder::HeaderUart`].
+    #[display("gpio on H1 / H2")]
     HeaderGpioH1H2,
     /// `gpio[1]` with H3 out of analog mode: PB5 on rev B, PB12 (IO10) on rev A.
+    #[display("gpio on H3")]
     HeaderGpioH3,
+}
+
+/// Who or why in a common error of any item (`InUse { by }`, `Refused { reason }`, `InvalidArgument { reason }`,
+/// `WrongState { reason }`, `NoPower { rail }`): the root's detail type (`#[ww_api_root(detail = Cause)]`, API-73).
+/// The firmware sends the variant, the text of its doc line is the host's `Display`; what a script reads
+/// (`refused`, `invalid_argument`, ...) is the common error's kind, as before.
+#[derive_shrink_wrap(
+    borrowed,
+    owned(feature = "std"),
+    derive(Copy, Clone, Debug, PartialEq, Eq),
+    ww_repr = unib32,
+    display,
+    cfg_attr_borrowed(feature = "defmt", derive(defmt::Format))
+)]
+pub enum Cause {
+    /// A function of the firmware holds the pins or the port: its name.
+    #[display("{0}")]
+    Holder(Holder),
+    /// NRST
+    Nrst,
+    /// tied to GND
+    TiedToGnd,
+    /// tied to 3.3 V
+    TiedTo3v3,
+    /// our own USB
+    OwnUsb,
+    /// our own SWD and BOOT0
+    OwnSwdBoot0,
+    /// hub reset: use hub.recover
+    HubReset,
+    /// 5V_EN: use header.vbus_sw_mode, it has the guard
+    Pin5vEn,
+    /// CC_DA_EN: Rp on the computer's CC on rev A
+    CcDaEn,
+    /// PWR_EN: use plug.vbus_mode, it has the guard
+    PwrEn,
+    /// hub I2C: use hub_read / hub_write
+    HubI2cPins,
+    /// HUB_I2C_EN: the hub's bus pull-ups, they pick its mode
+    HubI2cEn,
+    /// PLUG_CC2_RD_EN: the Rd on the plug's B5
+    PlugCc2RdEn,
+    /// the hub and expander bus
+    HubExpanderBus,
+    /// VIO_SP: the VIO DAC
+    VioSp,
+    /// CP_PWM: the VIO charge pump
+    CpPwm,
+    /// UCPD1 dead-battery pins on the receptacle CC
+    Ucpd1DeadBattery,
+    /// PLUG_RP_DA_EN: the Rp on the plug's CC
+    PlugRpDaEn,
+    /// PLUG_CC2: the plug's B5, up to 5.5 V
+    PlugCc2,
+    /// MCU_PU_EN: the SBU and header pull-ups
+    McuPuEn,
+    /// SBU_DIR: the SBU level shifter's direction
+    SbuDir,
+    /// SBU level shifter: not driven by this firmware
+    SbuShifter,
+    /// PB1 and PB3 (IO7) share a net: only one may drive
+    TiedIo7,
+    /// PB6, PB9 and PB11 share SBU2_VT: only one may drive
+    TiedSbu2Vt,
+    /// PB7 and PB8 share SBU1_VT: only one may drive
+    TiedSbu1Vt,
+    /// SBU_OE high while PA0 / PA1 drive the SBU lines
+    OeWithDirect,
+    /// PA0 / PA1 push-pull need V_SBU at 3.3 V (PD3 high)
+    DirectWithoutVsbu,
+    /// ~PWR_FLT is U601's open-drain FLTB: input or open drain only
+    PwrFltPushPull,
+    /// not peripheral space
+    NotPeripheralSpace,
+    /// no peripheral at this address
+    NoPeripheralAtAddress,
+    /// UCPD1's Rd keeps the computer's VBUS on (rev B)
+    Ucpd1RdOnly,
+    /// Rp on UCPD1 presents a source to the computer (rev A)
+    Ucpd1RpPresentsSource,
+    /// CC pins in use by an SWD session
+    CcHeldBySwd,
+    /// CC pins in use by the PD source
+    CcHeldByPdSource,
+    /// CC pins in use
+    CcHeld,
+    /// STATUS/COMMAND drops our own USB: use hub.recover
+    HubStatusCommand,
+    /// unknown pin mode
+    UnknownPinMode,
+    /// AF 0..=7
+    AfRange,
+    /// pin 0..=15
+    PinRange,
+    /// not a pin of the LQFP48
+    NotAPin,
+    /// no such pin in the bank
+    NoSuchPin,
+    /// words 1..=32
+    WordsRange,
+    /// not word aligned
+    NotWordAligned,
+    /// unknown CC role
+    UnknownCcRole,
+    /// at most 32 bytes
+    AtMost32Bytes,
+    /// len 1..=32
+    LenRange,
+    /// unknown level
+    UnknownLevel,
+    /// unknown mode
+    UnknownMode,
+    /// unknown capture
+    UnknownCapture,
+    /// not an integer number of s, ms or us
+    NotWholeDuration,
+    /// outside what the bus does
+    OutsideBus,
+    /// i2c not configured as a master
+    I2cNotMaster,
+    /// no sync line, never a master
+    ClockNoSync,
+    /// a break of up to 5 s
+    BreakUpTo5s,
+    /// the pin is on an alternate function
+    PinOnAlternate,
+    /// the port is not open in line mode
+    PortNotLineMode,
+    /// no test mode on this port
+    NoTestModeOnPort,
+    /// TX and RX only
+    TxRxOnly,
+    /// test mode only
+    TestModeOnly,
+    /// uart[0] port
+    UartPort,
+    /// uart[0] monitor
+    UartMonitor,
+    /// plug VBUS
+    PlugVbus,
+    /// bus pull-ups
+    BusPullups,
 }
 
 /// The answer of [`Plug::vbus_pulse`]: the state after the pulse and its edges as the timer saw them.

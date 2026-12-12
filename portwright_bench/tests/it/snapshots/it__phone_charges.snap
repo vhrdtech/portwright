@@ -1,17 +1,18 @@
 ---
 source: portwright_bench/tests/it/main.rs
+assertion_line: 38
 expression: transcript
 ---
 $ pw device list
 INDEX SERIAL                   PATH  API     LABEL
-0     0035002B3133510A37363436 3-2.1 0.11.2
+0     0035002B3133510A37363436 3-2.1 0.12.0
 $ pw device info
 path        3-2.1
 serial      0035002B3133510A37363436
 variant     Main
 board       Portwright B153 rev B
 firmware    portwright 0.24.0
-api         0.11.2
+api         0.12.0
 uid         0035002B3133510A37363436
 label
 last reset  PowerOn
