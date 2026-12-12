@@ -1587,7 +1587,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   screen keeps about as many readings (30 s at 100 ms becomes 3 s at 10 ms), `v` VBUS chart, space pauses, `+` / `-` halve or double the window, `q` / Esc / Ctrl-C quit. The header line counts missed, dropped and
   malformed updates and shows a link drop. Long windows of samples are drawn as a min / max envelope per column,
   so spikes stay visible. Refuses a stdout that is not a terminal and `--format json|jsonl` (pointing to `power
-  watch --format jsonl`). The model (`MeterTrace`, `Axis`, `format_value`) is in core for the GUI's meter tab.
+  watch --format jsonl`). Recorded for the book (a bench `Tap` that is a terminal), it draws an 80x24 screen
+  on mock time for `TapTerminal::view_for`, without keys. The model (`MeterTrace`, `Axis`, `format_value`) is in
+  core for the GUI's meter tab.
   Unit tests, screen snapshots on ratatui's test backend, mock tests (readings and samples) and binary tests.
   Tested on B153A (2 Dec 2026, firmware 486aacb, an rM2 as DUT): 10 s window at 100 ms showing 106-108 mA steps
   and a 269 mA spike, `q` exits and restores the terminal; `s` stepped 100 → 50 → 20 → 10 ms with nothing missed,
@@ -1669,6 +1671,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   own module (inventory, clap's builder API) instead of the central `Command` enum in `cli.rs` and the match in
   `commands/mod.rs`; help, completion, and the reference pages read the same registry, and a test checks the
   registered commands against the expected list.
+- 💡 **CLI-78 `pw` talks to every wire line**: once a new `portwright_api` wire line ships, `pw` and core keep a
+  client for each older line beside their own (WireWeaver has an example of serving several wire versions), so an
+  older firmware keeps working after a `pw` upgrade. `basic/firmware_update.md` already says so. Until then, CLI-66.
 
 ## GUI (`GUI`)
 
@@ -1706,7 +1711,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   the board's faulting `selftest` (CORE-22). Nomicon: `docs/nomicon/power_path.md`, `firmware.md`,
   `own_api_method.md` (follows `reset_totals` through every layer by snippet sections), `sbu_convention.md` and
   `building.md`, with transcripts from `portwright_bench/tests/it/book_nomicon.rs`. The other chapters are one-line
-  stubs. Design notes are in `design/`.
+  stubs. Kit v0.9.0 (`justfile` `kit`): each command of a transcript has a copy button (`vz-copy`), and a figure that
+  a page's text refers to carries a label, so its caption and the reference show its number (`vhrd_zensical.numbers`,
+  `[[fig:NAME]]`). Design notes are in `design/`.
 - ✅ **PKG-2 CI and hooks**: `just verify` in GitHub Actions, prek pre-commit / pre-push hooks.
 - 🧪 **PKG-3 Packages**: `.deb` / `.rpm` first, then Homebrew and Chocolatey; man pages, completions and the udev rule
   installed by the package (`design/packaging/`, `docs/reference/installation.md`). `just package` builds both:
@@ -1768,10 +1775,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🚧 **PKG-16 Book recordings**: a page plays a running command as a terminal recording, its transcript shown where
   the player cannot run (the kit's `/// cast` block, `vhrd_zensical.casts`). `Bench::record` in `portwright_bench`
   writes the session as asciicast v2 (`portwright_bench/src/cast.rs`): each piece of output at the scene time of the
-  last reading the mock sent (`MockDevice::scene_sent_us`), command lines typed at a fixed pace, so the file is the
-  same on every run. `book_output_*` tests write `docs/generated/**/X.cast` beside `X.txt`; a stale one fails
-  `just test`. On a page: `pw power watch` on `basic/measuring_current.md`. Next: a meter while a phone charges,
-  `usb cycle --wait`, `uart monitor` once they exist. The kit is pinned to a git commit until it releases the
+  last reading the mock sent (`MockDevice::scene_sent_us`). It reads as a real recording: `pw` runs on an 80-column
+  terminal in 16 colours (`TapTerminal`, `portwright_bench::TERMINAL`), lines are typed at an uneven, seeded pace, `pw` takes a
+  moment to start, and times have µs. The file is the same on every run. `book_output_*` tests write `docs/generated/**/X.cast` beside `X.txt`; a stale one fails
+  `just test`. On a page: `pw power watch` on `basic/measuring_current.md`, the full-screen `pw power plot` on
+  `intro/first_hour.md` (its transcript is the last screen). Next: `usb cycle --wait`, `uart monitor` once they exist. The kit is pinned to a git commit until it releases the
   recordings (b796039: the player measures in the page's code font, its cursor is light in dark mode).
 
 ## Dropped and superseded

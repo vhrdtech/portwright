@@ -13,10 +13,10 @@ says what the part does by itself, what the firmware adds, and where the numbers
 
 VBUS enters at the [[receptacle]], passes a load switch and a shunt resistor, and leaves at the [[plug]]. A load
 switch is a chip with power transistors inside that connects or disconnects a supply line on command. A shunt is a
-resistor with a small, exact value: the voltage across it tells the current through it. The figure shows the path
-and the parts that set its behaviour:
+resistor with a small, exact value: the voltage across it tells the current through it. [[fig:power-switch]] shows
+the path and the parts that set its behaviour:
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:power-switch" markdown="0">
 --8<-- "docs/figures/power_switch.svg"
 <figcaption>The load switch U601 switches VBUS, and the resistors and capacitors on its pins set its limits. The
 shunt R606 and the amplifier U602 measure the current for the microcontroller.</figcaption>

@@ -6,12 +6,22 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Added
+
+- Book: the first hour plays `pw power plot` as a terminal recording while the phone charges (PKG-16).
+- Book: the firmware update page says `pw` will talk to firmware of every wire line (CLI-78).
+- Book: a copy button on each command, and numbered figures where the text refers to one (PKG-1).
+
 ### Fixed
 
 - Book: the SWD page says plainly how `auto` finds the orientation and why it needs a powered target (PKG-1).
 - Book: one header pinout figure in the datasheet's pin colours, on the tour, GPIO, and pinout pages (PKG-1).
 - Book: rev B's VIO, set from 1.2 to 3.3 V with `pw vio set`, replaces "3.3 V for now" (PKG-1).
 - Book: Portwright is a 3 A device; the guard refuses trips above 3.3 A, 6.2 A only toward the computer (PKG-1).
+- Book: the photo on the main page shows at its set size again (PKG-1).
+- Book: the USB hub figure shows the SBU switch between port 4, the microcontroller, and the plug (PKG-1).
+- Book: the output page names the Python package and the Rust crate as other ways to the dongle (PKG-1).
+- Book: recordings play on an 80-column terminal in colour, typed at a human pace (PKG-16).
 
 ## [0.36.1] - 2026-12-11
 

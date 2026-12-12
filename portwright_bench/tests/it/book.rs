@@ -21,10 +21,23 @@ pub(super) fn check_transcript(name: &str, scene: Scene, lines: &[&str]) {
 /// Checks `docs/generated/<stem>.txt` and `<stem>.cast` against the transcript and the recording of `lines` on a
 /// fresh bench with `scene`, after a second bench recorded the same.
 fn check_recording(stem: &str, scene: Scene, lines: &[&str]) {
-    let recording = Bench::new(scene).record(lines);
+    check_recording_after(stem, scene, &[], lines);
+}
+
+/// As [check_recording], with `setup` run on each bench first and left out of the recording.
+fn check_recording_after(stem: &str, scene: Scene, setup: &[&str], lines: &[&str]) {
+    let record = || {
+        let bench = Bench::new(scene);
+        for line in setup {
+            let run = bench.run(line);
+            assert_eq!(run.code, ExitCode::Success, "`{line}`: {}", run.stderr);
+        }
+        bench.record(lines)
+    };
+    let recording = record();
     assert_eq!(
         recording,
-        Bench::new(scene).record(lines),
+        record(),
         "two benches with {scene} record the same"
     );
     book_outputs::check(&format!("{stem}.txt"), &recording.transcript);
@@ -134,6 +147,17 @@ fn book_output_first_hour() {
             ),
             ("intro/first_hour/off.txt", &["pw power off"]),
         ],
+    );
+}
+
+/// The first hour, "Watching the current": `pw power plot` on the phone that charges, as a recording.
+#[test]
+fn book_output_first_hour_plot() {
+    check_recording_after(
+        "intro/first_hour/plot",
+        Scene::Phone,
+        &["pw power on"],
+        &["pw power plot --window 10s"],
     );
 }
 

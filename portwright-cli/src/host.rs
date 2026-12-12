@@ -27,6 +27,27 @@ pub enum Sink {
 pub trait Tap: std::fmt::Debug + Send + Sync {
     /// Takes one write.
     fn write(&self, data: &[u8]);
+
+    /// The terminal the tap stands for, if any (PKG-16): `pw` then writes to it as to a terminal, in 16 colours
+    /// whatever this process's environment says, so a recording is the same on every PC.
+    fn terminal(&self) -> Option<TapTerminal> {
+        None
+    }
+
+    /// Takes the last screen of a full-screen view (`power plot`) as plain text, as it stood when the view quit:
+    /// what a transcript shows of the view.
+    fn last_screen(&self, _text: &str) {}
+}
+
+/// A terminal a [Tap] stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TapTerminal {
+    /// Its width in characters.
+    pub columns: u16,
+    /// Its height in lines.
+    pub rows: u16,
+    /// How long a full-screen view (`power plot`) runs, in the dongle's time, before it quits as on `q`.
+    pub view_for: std::time::Duration,
 }
 
 impl Sink {
@@ -50,7 +71,23 @@ impl Sink {
         match self {
             Sink::Stdout => io::stdout().is_terminal(),
             Sink::Stderr => io::stderr().is_terminal(),
-            Sink::Buffer(_) | Sink::Tap(_) => false,
+            Sink::Buffer(_) => false,
+            Sink::Tap(tap) => tap.terminal().is_some(),
+        }
+    }
+
+    /// The terminal a tap stands for; none for the process's own streams and a buffer.
+    pub fn tap_terminal(&self) -> Option<TapTerminal> {
+        match self {
+            Sink::Tap(tap) => tap.terminal(),
+            Sink::Stdout | Sink::Stderr | Sink::Buffer(_) => None,
+        }
+    }
+
+    /// Hands a full-screen view's last screen to a tap ([Tap::last_screen]); nothing for any other sink.
+    pub fn last_screen(&self, text: &str) {
+        if let Sink::Tap(tap) = self {
+            tap.last_screen(text);
         }
     }
 

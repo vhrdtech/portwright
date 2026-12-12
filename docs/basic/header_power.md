@@ -18,7 +18,7 @@ board.</figcaption>
 ## What VBUS_SW is
 
 VBUS_SW is your computer's own VBUS. It branches off before the main VBUS switch and passes a second switch of its own,
-as the [figure on switching power](switching_power.md#where-the-switch-sits) shows. The header's ground pins, 6 and
+as [[fig:power-path]] on switching power shows. The header's ground pins, 6 and
 9, are its return.
 
 VBUS_SW differs from the [[plug]]'s VBUS in what Portwright measures and checks:

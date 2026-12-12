@@ -2,6 +2,7 @@
 //! the window's data in the unit that suits it (µA, mA or A). The window, statistics and axes are
 //! `portwright_core::meter_trace`; this module draws them and reads the keys.
 
+use std::io::Write as _;
 use std::time::{Duration, Instant};
 
 use portwright_core::Dongle;
@@ -104,6 +105,11 @@ pub(super) fn run(ctx: &Context, source: Source, window: Duration) -> anyhow::Re
         if matches!(source, Source::Samples(_)) {
             plot.speeds.samples = Some(true);
         }
+        if let Some(screen) = ctx.host.stdout.tap_terminal() {
+            let result = record(ctx, &mut plot, &mut observer, screen, colour.colour()).await;
+            dongle.close().await?;
+            return result;
+        }
         let result = {
             let mut terminal = ratatui::try_init()?;
             let _restore = RestoreOnDrop;
@@ -145,6 +151,87 @@ pub(super) fn run(ctx: &Context, source: Source, window: Duration) -> anyhow::Re
         result
     })?;
     Ok(ExitCode::Success)
+}
+
+/// `power plot` on a terminal a test's tap stands for (PKG-16), for a book recording: one frame per update into
+/// the tap, at the dongle's pace and on its clock, until `screen.view_for` of readings went by; then the view quits
+/// as on `q` and hands its last screen to the tap as text. A real terminal gets the same bytes: the alternate
+/// screen, the frames as ratatui draws them, and the main screen back.
+async fn record(
+    ctx: &Context,
+    plot: &mut Plot,
+    observer: &mut Observer<PowerMeterUpdate>,
+    screen: crate::host::TapTerminal,
+    colour: bool,
+) -> anyhow::Result<()> {
+    use ratatui::backend::CrosstermBackend;
+    use ratatui::crossterm::style::Colored;
+    use ratatui::{Terminal, TerminalOptions, Viewport};
+
+    // crossterm drops colours when this process has NO_COLOR: the recording follows the theme alone
+    Colored::set_ansi_color_disabled(!colour);
+
+    // the alternate screen, cleared, as `ratatui::init` asks for
+    ctx.host.stdout.writer().write_all(b"\x1b[?1049h\x1b[2J")?;
+    let area = Rect::new(0, 0, screen.columns, screen.rows);
+    let mut terminal = Terminal::with_options(
+        CrosstermBackend::new(ctx.host.stdout.writer()),
+        TerminalOptions {
+            viewport: Viewport::Fixed(area),
+        },
+    )?;
+    let mut first_s = None;
+    loop {
+        match observer.recv_event().await? {
+            ObserveEvent::Update(mut u) => {
+                // the dongle's clock is the host's: the recording plays at the scene's pace
+                let Some(t_s) = u.t.as_ref().map(Second::to_f64) else {
+                    continue;
+                };
+                let since = Duration::from_secs_f64((t_s - *first_s.get_or_insert(t_s)).max(0.0));
+                u.received = plot.started + since;
+                plot.on_update(u);
+                plot.tick(plot.started + since);
+                terminal.draw(|frame| plot.draw(frame))?;
+                if since >= screen.view_for {
+                    break;
+                }
+            }
+            ObserveEvent::Disconnected => plot.link_up = false,
+            ObserveEvent::Resumed => plot.link_up = true,
+            ObserveEvent::Dropped { events } => plot.dropped += events,
+            ObserveEvent::Ended => anyhow::bail!("the device ended the observation"),
+        }
+    }
+    ctx.host
+        .stdout
+        .last_screen(&screen_text(plot, screen.columns, screen.rows));
+    // the cursor and the main screen back, as `ratatui::restore` does
+    ctx.host
+        .stdout
+        .writer()
+        .write_all(b"\x1b[?25h\x1b[?1049l")?;
+    Ok(())
+}
+
+/// What `plot` draws on a terminal of `columns` by `rows`, as plain text: each line without its trailing spaces.
+fn screen_text(plot: &Plot, columns: u16, rows: u16) -> String {
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(columns, rows))
+        .expect("a test backend always draws");
+    terminal
+        .draw(|frame| plot.draw(frame))
+        .expect("a test backend always draws");
+    let buffer = terminal.backend().buffer();
+    let mut out = String::new();
+    for y in 0..buffer.area.height {
+        let mut line = String::new();
+        for x in 0..buffer.area.width {
+            line.push_str(buffer[(x, y)].symbol());
+        }
+        out.push_str(line.trim_end());
+        out.push('\n');
+    }
+    out
 }
 
 /// Subscribe to the source a key asked for, if any, in place of `observer`. Every sample on a firmware without

@@ -101,6 +101,17 @@ The `pw power totals` command adds up what the phone took since Portwright start
 in mWh, and the highest current. These totals answer questions that a single reading cannot, such as how much energy
 a device takes to start up.
 
+For a longer look, `pw power plot` draws the readings as live charts that fill the terminal. Here it shows the current
+and the power of the last 10 s:
+
+/// cast | `pw power plot --window 10s`: the phone's current and power while it charges
+    recording: docs/generated/intro/first_hour/plot.cast
+    transcript: docs/generated/intro/first_hour/plot.txt
+///
+
+The charts move on with every new reading. Press `q` to leave them, Space to pause them, and `+` or `-` to zoom the
+time axis.
+
 ## Turning off the power
 
 When you are done, turn the phone's power off again:

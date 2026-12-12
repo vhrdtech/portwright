@@ -9,6 +9,12 @@ A script needs two things from every `pw` command: data it can read without gues
 it work?". The `--format` option gives the first, and the [[exit code]] gives the second. This page shows both, so
 that the [shell script](shell_script.md) on the next page can build on them.
 
+The command-line tool `pw` is not the only way to reach the [[dongle]]. A Python program can use the package
+`portwright`, which you install as a wheel, a ready-built Python package file. The page
+[Python in full](../advanced/python_in_full.md) covers it. A Rust program can use the crate `portwright_core`, which
+[the Rust library](../advanced/rust_library.md) covers. Both return typed values and report typed errors, so a
+program that uses them needs neither JSON nor exit codes.
+
 ## Text for you, JSON for programs
 
 Every command prints text by default: aligned columns with units, made for reading. The same command with
