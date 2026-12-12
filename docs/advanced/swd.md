@@ -67,10 +67,14 @@ The orientation is a setting with three values:
 | `normal` | SWCLK | SWDIO | A board without the pull-down, with the plug in one way |
 | `swapped` | SWDIO | SWCLK | A board without the pull-down, with the plug turned over |
 
-With `auto`, Portwright finds the orientation each time a debugger connects. It briefly pulls both lines up and reads
-them back. The [[target]] pulls its SWCLK pin low through a resistor, so the line that reads low leads to SWCLK. This
-needs a powered target, because the target's circuits on these pins run from its own supply. When neither line reads
-low, Portwright uses `normal`.
+With `auto`, Portwright finds the orientation each time a debugger connects. It pulls both lines up weakly for 1 ms
+and reads them. On a board made for `auto`, a pull-down resistor on SWCLK holds that line low against the weak
+pull-up, and SWDIO reads high. The line that reads low therefore leads to SWCLK. When both lines read the same, Portwright uses
+`normal`.
+
+The detection needs a powered [[target]]. On a target without power, the pull-ups push a small current through the
+protection diodes of its pins into its supply rail, and both lines read low. A board that connects SWD to its SBU pins
+through a switch also needs its supply to turn that switch on.
 
 !!! warning "Not on rev B yet"
     On a rev B board, the firmware does not run the detection yet. The detection reads the target through its analog

@@ -6,6 +6,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- Book: the SWD page says plainly how `auto` finds the orientation and why it needs a powered target (PKG-1).
+
 ## [0.36.1] - 2026-12-11
 
 ### Fixed
