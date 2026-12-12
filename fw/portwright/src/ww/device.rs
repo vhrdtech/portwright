@@ -1,5 +1,6 @@
 //! `device`: the device contract (API-9, API-10) and the settings (API-19), and the values of the `const` items.
 
+use portwright_api::Cause;
 use super::{ServerState, meter};
 use crate::power::{self, Which};
 use crate::settings::UserSettings;
@@ -28,7 +29,7 @@ impl ServerState {
     pub(super) fn get_device_variant(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::BoardVariant, CommonError<'_>> {
+    ) -> GetResult<portwright_api::BoardVariant, CommonError<'_, Cause>> {
         Value(hub::board_variant())
     }
 
@@ -68,7 +69,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: wire_weaver::shrink_wrap::MaxLen<&'_ str, 32>,
-    ) -> SetResult<wire_weaver::Error<'_, ww_user_info::UserInfoError>> {
+    ) -> SetResult<wire_weaver::Error<'_, ww_user_info::UserInfoError, Cause>> {
         // the bound is checked when the request is read (MaxLen), so this never cuts
         let name = ArrayString::try_from(*value).unwrap_or_default();
         self.user.set(now_ms(), |s| s.label = name);
@@ -83,7 +84,7 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<
         wire_weaver::shrink_wrap::MaxLen<&'_ str, 32>,
-        wire_weaver::Error<'_, ww_user_info::UserInfoError>,
+        wire_weaver::Error<'_, ww_user_info::UserInfoError, Cause>,
     > {
         Value(MaxLen::new_unchecked(self.user.get().label.as_str()))
     }
@@ -93,7 +94,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: wire_weaver::shrink_wrap::MaxLen<&'_ str, 256>,
-    ) -> SetResult<wire_weaver::Error<'_, ww_user_info::UserInfoError>> {
+    ) -> SetResult<wire_weaver::Error<'_, ww_user_info::UserInfoError, Cause>> {
         let notes = ArrayString::try_from(*value).unwrap_or_default();
         self.user.set(now_ms(), |s| s.notes = notes);
         match self.persist_settings().await {
@@ -107,7 +108,7 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<
         wire_weaver::shrink_wrap::MaxLen<&'_ str, 256>,
-        wire_weaver::Error<'_, ww_user_info::UserInfoError>,
+        wire_weaver::Error<'_, ww_user_info::UserInfoError, Cause>,
     > {
         Value(MaxLen::new_unchecked(self.user.get().notes.as_str()))
     }
@@ -125,7 +126,7 @@ impl ServerState {
                 wire_weaver::shrink_wrap::RefVec<'_, wire_weaver::shrink_wrap::UVlq32>,
                 64,
             >,
-            CommonError<'_>,
+            CommonError<'_, Cause>,
         >,
     > {
         let (words, used) = counter_buffer(buffer);
@@ -141,7 +142,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         buffer: ww_counters::CounterBuffer,
-    ) -> RpcResult<Result<(), CommonError<'_>>> {
+    ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
         reset_words(counter_buffer(buffer).0);
         Ready(Ok(()))
     }
@@ -151,7 +152,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         _period: ww_si::Second,
-    ) -> RpcResult<Result<ww_si::Second, CommonError<'_>>> {
+    ) -> RpcResult<Result<ww_si::Second, CommonError<'_, Cause>>> {
         Unimplemented.into()
     }
 
@@ -167,7 +168,7 @@ impl ServerState {
     pub(super) fn device_log_frames(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> RpcResult<Result<(), CommonError<'_>>> {
+    ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
         Ready(Ok(()))
     }
 
@@ -183,7 +184,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::VbusMode,
-    ) -> SetResult<wire_weaver::Error<'_, portwright_api::PowerError>> {
+    ) -> SetResult<wire_weaver::Error<'_, portwright_api::PowerError, Cause>> {
         // what plug.vbus_mode would refuse whatever VBUS is; the voltage is checked at boot
         if let Err(e) = Limits::from_mode(&value) {
             return SetError(portwright_api::PowerError::from(e).into());
@@ -198,7 +199,7 @@ impl ServerState {
     pub(super) async fn get_device_settings_plug_vbus_at_boot(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::VbusMode, wire_weaver::Error<'_, portwright_api::PowerError>>
+    ) -> GetResult<portwright_api::VbusMode, wire_weaver::Error<'_, portwright_api::PowerError, Cause>>
     {
         Value(self.user.get().plug_vbus_at_boot.clone())
     }
@@ -208,7 +209,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::ButtonAction,
-    ) -> SetResult<CommonError<'_>> {
+    ) -> SetResult<CommonError<'_, Cause>> {
         self.user.set(now_ms(), |s| s.button_action = value);
         match self.persist_settings().await {
             Ok(()) => Set,
@@ -219,7 +220,7 @@ impl ServerState {
     pub(super) async fn get_device_settings_button_action(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::ButtonAction, CommonError<'_>> {
+    ) -> GetResult<portwright_api::ButtonAction, CommonError<'_, Cause>> {
         Value(self.user.get().button_action)
     }
 
@@ -227,7 +228,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: ww_si::Second,
-    ) -> SetResult<wire_weaver::Error<'_, portwright_api::MeterError>> {
+    ) -> SetResult<wire_weaver::Error<'_, portwright_api::MeterError, Cause>> {
         let Some(us) = meter::window_us_of(&value) else {
             return SetError(meter::window_error().into());
         };
@@ -242,7 +243,7 @@ impl ServerState {
     pub(super) async fn get_device_settings_meter_window(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<ww_si::Second, wire_weaver::Error<'_, portwright_api::MeterError>> {
+    ) -> GetResult<ww_si::Second, wire_weaver::Error<'_, portwright_api::MeterError, Cause>> {
         Value(self.user.get().meter_window)
     }
 
@@ -250,7 +251,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::MeterDeadband,
-    ) -> SetResult<wire_weaver::Error<'_, portwright_api::MeterError>> {
+    ) -> SetResult<wire_weaver::Error<'_, portwright_api::MeterError, Cause>> {
         let Some((mv, ma)) = meter::deadband_of(&value) else {
             return SetError(portwright_api::MeterError::DeadbandInvalid.into());
         };
@@ -265,7 +266,7 @@ impl ServerState {
     pub(super) async fn get_device_settings_meter_deadband(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::MeterDeadband, wire_weaver::Error<'_, portwright_api::MeterError>>
+    ) -> GetResult<portwright_api::MeterDeadband, wire_weaver::Error<'_, portwright_api::MeterError, Cause>>
     {
         Value(self.user.get().meter_deadband.clone())
     }
@@ -275,7 +276,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: ww_uart::UartConfig,
-    ) -> SetResult<CommonError<'_>> {
+    ) -> SetResult<CommonError<'_, Cause>> {
         self.user.set(now_ms(), |s| s.uart_plug = value);
         match self.persist_settings().await {
             Ok(()) => Set,
@@ -286,14 +287,14 @@ impl ServerState {
     pub(super) async fn get_device_settings_uart_plug(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<ww_uart::UartConfig, CommonError<'_>> {
+    ) -> GetResult<ww_uart::UartConfig, CommonError<'_, Cause>> {
         Value(self.user.get().uart_plug.clone())
     }
 
     pub(super) async fn device_settings_reset(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> RpcResult<Result<(), CommonError<'_>>> {
+    ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
         self.user.reset_to_defaults(now_ms());
         // the live values a settings write sets go back with them; plug VBUS is only a boot value
         let defaults = UserSettings::default();
@@ -311,7 +312,7 @@ impl ServerState {
     /// Writes the record before answering, so `Ok` means the settings survive a power cut (what `ww_user_info`
     /// promises for the label; the same for every setting). One copy for every handler: they change the settings in
     /// RAM, then await this.
-    async fn persist_settings(&mut self) -> Result<(), CommonError<'static>> {
+    async fn persist_settings(&mut self) -> Result<(), CommonError<'static, Cause>> {
         match self.user.persist(self.store).await {
             Ok(Persisted::Written(stats)) => {
                 info!("settings written: {}", stats);

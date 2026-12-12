@@ -3,6 +3,7 @@
 //! behind the hub, `ww dfu stm32 flash`), the boot state is always `Confirmed`, there is nothing to revert to. The
 //! resets themselves are `crate::boot`'s.
 
+use portwright_api::Cause;
 use super::ServerState;
 use crate::boot::{REBOOT, Reboot};
 use wire_weaver::prelude::*;
@@ -22,7 +23,7 @@ impl ServerState {
     pub(super) fn device_boot_confirm(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> RpcResult<Result<(), wire_weaver::Error<'_, Error>>> {
+    ) -> RpcResult<Result<(), wire_weaver::Error<'_, Error, Cause>>> {
         Ready(Ok(()))
     }
 
@@ -30,7 +31,7 @@ impl ServerState {
     pub(super) fn device_boot_revert(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> RpcResult<Result<(), wire_weaver::Error<'_, Error>>> {
+    ) -> RpcResult<Result<(), wire_weaver::Error<'_, Error, Cause>>> {
         Ready(Err(Error::Unsupported.into()))
     }
 
@@ -40,7 +41,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         into: BootTarget,
-    ) -> RpcResult<Result<(), wire_weaver::Error<'_, Error>>> {
+    ) -> RpcResult<Result<(), wire_weaver::Error<'_, Error, Cause>>> {
         REBOOT.signal(match into {
             BootTarget::App => Reboot::App,
             BootTarget::Updater => Reboot::RomBootloader,

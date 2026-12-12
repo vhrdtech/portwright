@@ -1,5 +1,6 @@
 //! `hub`: hub state and recovery (`Hub`, API-17).
 
+use portwright_api::Cause;
 use super::ServerState;
 use wire_weaver::prelude::*;
 
@@ -9,7 +10,7 @@ impl ServerState {
     pub(super) fn get_hub_state(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::HubState, CommonError<'_>> {
+    ) -> GetResult<portwright_api::HubState, CommonError<'_, Cause>> {
         Value(crate::hub::state())
     }
 

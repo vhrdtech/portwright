@@ -1,6 +1,7 @@
 //! `i2c[]`: 0 = plug SBU (I2C1), 1 = header IO7/IO8 (I2C3) (`ww_i2c::I2c`, API-16). The bus task (`src/i2c.rs`)
 //! does the transfers; the handlers check the request (`portwright_board::i2c`), take the pins and wait for it.
 
+use portwright_api::Cause;
 use super::ServerState;
 use crate::i2c::{self, Op, Reply, Req, Xfer};
 use cnt::cnt;
@@ -21,7 +22,7 @@ macro_rules! limit {
     };
 }
 
-type Err<'a> = wire_weaver::Error<'a, I2cError>;
+type Err<'a> = wire_weaver::Error<'a, I2cError, Cause>;
 
 const DRIVER: &str = "STM32G0 I2C";
 
@@ -34,7 +35,7 @@ fn reject(r: Reject) -> Err<'static> {
     match r {
         Reject::InvalidArgument => CommonError::InvalidArgument {
             arg: ww_si::Index::new(0),
-            reason: MaxLen::new_unchecked("outside what the bus does"),
+            reason: Detail::Typed(Cause::OutsideBus),
         },
         Reject::Unsupported => CommonError::Unsupported,
         Reject::BufferTooBig => return wire_weaver::Error::Api(I2cError::BufferTooBig),
@@ -44,7 +45,7 @@ fn reject(r: Reject) -> Err<'static> {
 
 fn in_use(by: portwright_board::pins::Holder) -> Err<'static> {
     CommonError::InUse {
-        by: MaxLen::new_unchecked(portwright_board::pins::holder_name(by)),
+        by: Detail::Typed(Cause::Holder(by)),
     }
     .into()
 }
@@ -63,7 +64,7 @@ fn failure(f: Failure) -> Err<'static> {
         }
         Failure::Timeout => CommonError::Timeout.into(),
         Failure::NoPower => CommonError::NoPower {
-            rail: MaxLen::new_unchecked("bus pull-ups"),
+            rail: Detail::Typed(Cause::BusPullups),
         }
         .into(),
     }
@@ -71,7 +72,7 @@ fn failure(f: Failure) -> Err<'static> {
 
 fn wrong_state() -> Err<'static> {
     CommonError::WrongState {
-        reason: MaxLen::new_unchecked("i2c not configured as a master"),
+        reason: Detail::Typed(Cause::I2cNotMaster),
     }
     .into()
 }
@@ -559,7 +560,7 @@ impl ServerState {
                 cnt!(i2c_pullups_refused: u32);
                 match d {
                     Denied::InUse(by) => CommonError::Refused {
-                        reason: MaxLen::new_unchecked(portwright_board::pins::holder_name(by)),
+                        reason: Detail::Typed(Cause::Holder(by)),
                     },
                     _ => CommonError::Unsupported,
                 }

@@ -184,6 +184,7 @@ pub fn idle(holder: Holder, ports: &crate::pins::Ports, rev: Revision) -> bool {
 mod tests {
     use super::*;
     use crate::pins::{Change, Claims, Denied, Ports, check, check_by};
+    use portwright_api::Cause;
 
     fn analog() -> Port {
         Port {
@@ -402,7 +403,7 @@ mod tests {
         };
         assert!(matches!(
             set(&mut ports, SBU2.mcu, change, &claims, Holder::PlugSbu),
-            Err(Denied::Refused(r)) if r.contains("V_SBU")
+            Err(Denied::Refused(Cause::DirectWithoutVsbu))
         ));
     }
 

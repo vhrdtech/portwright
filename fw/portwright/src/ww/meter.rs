@@ -1,6 +1,7 @@
 //! `meter`: the power meter in SI units (`PowerMeter`, API-12), from the ADC task's windowed readings
 //! (`src/adc.rs`). Values are integers: V and A in milli, W in milli, J and C in milli, °C in milli.
 
+use portwright_api::Cause;
 use super::ServerState;
 use crate::adc::{self, Readings};
 use embassy_time::{Duration, Instant, Timer};
@@ -146,7 +147,7 @@ impl ServerState {
     pub(super) async fn get_meter_reading(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<MeterReading, CommonError<'_>> {
+    ) -> GetResult<MeterReading, CommonError<'_, Cause>> {
         let Some(r) = readings().await else {
             return GetError(CommonError::Timeout);
         };
@@ -156,7 +157,7 @@ impl ServerState {
     pub(super) async fn get_meter_temperature(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<DieTemperature, CommonError<'_>> {
+    ) -> GetResult<DieTemperature, CommonError<'_, Cause>> {
         let Some(r) = readings().await else {
             return GetError(CommonError::Timeout);
         };
@@ -166,7 +167,7 @@ impl ServerState {
     pub(super) fn get_meter_totals(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<MeterTotals, CommonError<'_>> {
+    ) -> GetResult<MeterTotals, CommonError<'_, Cause>> {
         Value(totals_of(&adc::totals()))
     }
 
@@ -185,7 +186,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: Second,
-    ) -> SetResult<wire_weaver::Error<'_, MeterError>> {
+    ) -> SetResult<wire_weaver::Error<'_, MeterError, Cause>> {
         let Some(us) = window_us_of(&value) else {
             return SetError(window_error().into());
         };
@@ -196,7 +197,7 @@ impl ServerState {
     pub(super) fn get_meter_window(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<Second, wire_weaver::Error<'_, MeterError>> {
+    ) -> GetResult<Second, wire_weaver::Error<'_, MeterError, Cause>> {
         Value(Second::micro(adc::window_us() as i32))
     }
 
@@ -204,7 +205,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: MeterDeadband,
-    ) -> SetResult<wire_weaver::Error<'_, MeterError>> {
+    ) -> SetResult<wire_weaver::Error<'_, MeterError, Cause>> {
         let Some((mv, ma)) = deadband_of(&value) else {
             return SetError(MeterError::DeadbandInvalid.into());
         };
@@ -215,7 +216,7 @@ impl ServerState {
     pub(super) fn get_meter_deadband(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<MeterDeadband, wire_weaver::Error<'_, MeterError>> {
+    ) -> GetResult<MeterDeadband, wire_weaver::Error<'_, MeterError, Cause>> {
         Value(MeterDeadband {
             voltage: Volt::milli(DEADBAND_MV.load(Ordering::Relaxed) as i32),
             current: Ampere::milli(DEADBAND_MA.load(Ordering::Relaxed) as i32),
@@ -225,7 +226,7 @@ impl ServerState {
     pub(super) fn get_meter_calibration(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<MeterCalibration, CommonError<'_>> {
+    ) -> GetResult<MeterCalibration, CommonError<'_, Cause>> {
         // FW-9 brings factory data: nominal values until then
         Value(MeterCalibration {
             calibrated: false,

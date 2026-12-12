@@ -1,5 +1,6 @@
 //! `sbu`: owner of the plug SBU lines, V_SBU, pull-ups, release (`Sbu`, API-14).
 
+use portwright_api::Cause;
 use super::ServerState;
 use crate::{hub, pins, sbu_uart, swd};
 use cnt::cnt;
@@ -19,7 +20,7 @@ impl ServerState {
     pub(super) fn get_sbu_function(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::SbuFunction, CommonError<'_>> {
+    ) -> GetResult<portwright_api::SbuFunction, CommonError<'_, Cause>> {
         Value(pins::sbu_function())
     }
 
@@ -39,7 +40,7 @@ impl ServerState {
     pub(super) fn get_sbu_level(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<ww_si::Volt, CommonError<'_>> {
+    ) -> GetResult<ww_si::Volt, CommonError<'_, Cause>> {
         // rev B's SBU level is VIO (notes_b153b.md N13), not set by this firmware yet (FW-81, FW-97)
         if pins::REV != portwright_board::Revision::A {
             return GetError(CommonError::Unsupported);
@@ -52,7 +53,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: bool,
-    ) -> SetResult<wire_weaver::CommonError<'_>> {
+    ) -> SetResult<wire_weaver::CommonError<'_, Cause>> {
         match pins::set_sbu_pullups(value) {
             Ok(()) => Set,
             Err(d) => SetError(super::debug::common_error(d)),
@@ -62,7 +63,7 @@ impl ServerState {
     pub(super) fn get_sbu_pullups(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<bool, wire_weaver::CommonError<'_>> {
+    ) -> GetResult<bool, wire_weaver::CommonError<'_, Cause>> {
         Value(pins::sbu_pullups())
     }
 
@@ -71,13 +72,13 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         enabled: bool,
-    ) -> RpcResult<Result<(), CommonError<'_>>> {
+    ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
         if hub::board_variant() != BoardVariant::Plus || !supported(Holder::SbuUsb, pins::REV) {
             return Ready(Err(CommonError::Unsupported));
         }
         Ready(
             pins::route_sbu_usb(enabled).map_err(|by| CommonError::InUse {
-                by: MaxLen::new_unchecked(portwright_board::pins::holder_name(by)),
+                by: Detail::Typed(Cause::Holder(by)),
             }),
         )
     }

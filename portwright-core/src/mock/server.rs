@@ -276,7 +276,7 @@ impl MockServer {
         mode: ww_gpio::Mode,
         pull: ww_gpio::Pull,
         level: Option<bool>,
-    ) -> Result<PinState, CommonError<'static>> {
+    ) -> Result<PinState, CommonError<'static, Cause>> {
         let sbu = self.state.sbu_function;
         let result = self.state.bank_gpio_change(bank, index, mode, pull, level);
         if self.state.sbu_function != sbu {
@@ -286,11 +286,11 @@ impl MockServer {
     }
 
     /// Takes SBU for `uart[0]`, or names the function that has it.
-    fn take_sbu_for_uart(&mut self) -> Result<(), CommonError<'static>> {
+    fn take_sbu_for_uart(&mut self) -> Result<(), CommonError<'static, Cause>> {
         let by = sbu_holder(self.state.sbu_function).filter(|&h| h != Holder::SbuUart);
         if let Some(by) = by {
             return Err(CommonError::InUse {
-                by: MaxLen::new_unchecked(portwright_board::pins::holder_name(by)),
+                by: Detail::Typed(Cause::Holder(by)),
             });
         }
         let function = SbuFunction::Uart {
@@ -356,7 +356,7 @@ impl MockServer {
     async fn get_device_variant(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::BoardVariant, CommonError<'_>> {
+    ) -> GetResult<portwright_api::BoardVariant, CommonError<'_, Cause>> {
         Value(self.state.variant)
     }
 
@@ -409,14 +409,14 @@ impl MockServer {
     async fn device_boot_confirm(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> RpcResult<Result<(), wire_weaver::Error<'_, ww_dfu::Error>>> {
+    ) -> RpcResult<Result<(), wire_weaver::Error<'_, ww_dfu::Error, Cause>>> {
         Ready(Ok(()))
     }
 
     async fn device_boot_revert(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> RpcResult<Result<(), wire_weaver::Error<'_, ww_dfu::Error>>> {
+    ) -> RpcResult<Result<(), wire_weaver::Error<'_, ww_dfu::Error, Cause>>> {
         Ready(Err(ww_dfu::Error::Unsupported.into()))
     }
 
@@ -424,7 +424,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         into: ww_dfu::BootTarget,
-    ) -> RpcResult<Result<(), wire_weaver::Error<'_, ww_dfu::Error>>> {
+    ) -> RpcResult<Result<(), wire_weaver::Error<'_, ww_dfu::Error, Cause>>> {
         self.state.reboots.push(into);
         // the I/O expander (rev B) resets with the MCU and the enables have pull-downs: the relay opens and the
         // header's VBUS_SW goes off whatever the firmware held
@@ -474,7 +474,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: wire_weaver::shrink_wrap::MaxLen<&'_ str, 32>,
-    ) -> SetResult<wire_weaver::Error<'_, ww_user_info::UserInfoError>> {
+    ) -> SetResult<wire_weaver::Error<'_, ww_user_info::UserInfoError, Cause>> {
         self.state.label = value.to_string();
         Set
     }
@@ -484,7 +484,7 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<
         wire_weaver::shrink_wrap::MaxLen<&'_ str, 32>,
-        wire_weaver::Error<'_, ww_user_info::UserInfoError>,
+        wire_weaver::Error<'_, ww_user_info::UserInfoError, Cause>,
     > {
         Value(MaxLen::new_unchecked(self.state.label.as_str()))
     }
@@ -494,7 +494,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: wire_weaver::shrink_wrap::MaxLen<&'_ str, 256>,
-    ) -> SetResult<wire_weaver::Error<'_, ww_user_info::UserInfoError>> {
+    ) -> SetResult<wire_weaver::Error<'_, ww_user_info::UserInfoError, Cause>> {
         self.state.label_notes = value.to_string();
         Set
     }
@@ -504,7 +504,7 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<
         wire_weaver::shrink_wrap::MaxLen<&'_ str, 256>,
-        wire_weaver::Error<'_, ww_user_info::UserInfoError>,
+        wire_weaver::Error<'_, ww_user_info::UserInfoError, Cause>,
     > {
         Value(MaxLen::new_unchecked(self.state.label_notes.as_str()))
     }
@@ -522,7 +522,7 @@ impl MockServer {
                 wire_weaver::shrink_wrap::RefVec<'_, wire_weaver::shrink_wrap::UVlq32>,
                 64,
             >,
-            CommonError<'_>,
+            CommonError<'_, Cause>,
         >,
     > {
         Unimplemented.into()
@@ -532,7 +532,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         _buffer: ww_counters::CounterBuffer,
-    ) -> RpcResult<Result<(), CommonError<'_>>> {
+    ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
         Unimplemented.into()
     }
 
@@ -541,7 +541,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         _period: ww_si::Second,
-    ) -> RpcResult<Result<ww_si::Second, CommonError<'_>>> {
+    ) -> RpcResult<Result<ww_si::Second, CommonError<'_, Cause>>> {
         Unimplemented.into()
     }
 
@@ -556,7 +556,7 @@ impl MockServer {
     async fn device_log_frames(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> RpcResult<Result<(), CommonError<'_>>> {
+    ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
         Unimplemented.into()
     }
 
@@ -574,7 +574,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::VbusMode,
-    ) -> SetResult<wire_weaver::Error<'_, PowerError>> {
+    ) -> SetResult<wire_weaver::Error<'_, PowerError, Cause>> {
         if let Some(code) = self.state.settings_fault {
             return SetError(CommonError::Fault { code }.into());
         }
@@ -588,7 +588,7 @@ impl MockServer {
     async fn get_device_settings_plug_vbus_at_boot(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::VbusMode, wire_weaver::Error<'_, PowerError>> {
+    ) -> GetResult<portwright_api::VbusMode, wire_weaver::Error<'_, PowerError, Cause>> {
         Value(self.state.settings.plug_vbus_at_boot.clone())
     }
 
@@ -596,7 +596,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::ButtonAction,
-    ) -> SetResult<wire_weaver::CommonError<'_>> {
+    ) -> SetResult<wire_weaver::CommonError<'_, Cause>> {
         if let Some(code) = self.state.settings_fault {
             return SetError(CommonError::Fault { code });
         }
@@ -608,7 +608,7 @@ impl MockServer {
     async fn get_device_settings_button_action(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::ButtonAction, wire_weaver::CommonError<'_>> {
+    ) -> GetResult<portwright_api::ButtonAction, wire_weaver::CommonError<'_, Cause>> {
         Value(self.state.settings.button_action)
     }
 
@@ -616,7 +616,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: ww_si::Second,
-    ) -> SetResult<wire_weaver::Error<'_, MeterError>> {
+    ) -> SetResult<wire_weaver::Error<'_, MeterError, Cause>> {
         if let Some(code) = self.state.settings_fault {
             return SetError(CommonError::Fault { code }.into());
         }
@@ -631,7 +631,7 @@ impl MockServer {
     async fn get_device_settings_meter_window(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<ww_si::Second, wire_weaver::Error<'_, MeterError>> {
+    ) -> GetResult<ww_si::Second, wire_weaver::Error<'_, MeterError, Cause>> {
         Value(self.state.settings.meter_window)
     }
 
@@ -639,7 +639,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::MeterDeadband,
-    ) -> SetResult<wire_weaver::Error<'_, MeterError>> {
+    ) -> SetResult<wire_weaver::Error<'_, MeterError, Cause>> {
         if let Some(code) = self.state.settings_fault {
             return SetError(CommonError::Fault { code }.into());
         }
@@ -651,7 +651,7 @@ impl MockServer {
     async fn get_device_settings_meter_deadband(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::MeterDeadband, wire_weaver::Error<'_, MeterError>> {
+    ) -> GetResult<portwright_api::MeterDeadband, wire_weaver::Error<'_, MeterError, Cause>> {
         Value(self.state.settings.meter_deadband.clone())
     }
 
@@ -659,7 +659,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: ww_uart::UartConfig,
-    ) -> SetResult<wire_weaver::CommonError<'_>> {
+    ) -> SetResult<wire_weaver::CommonError<'_, Cause>> {
         if let Some(code) = self.state.settings_fault {
             return SetError(CommonError::Fault { code });
         }
@@ -670,14 +670,14 @@ impl MockServer {
     async fn get_device_settings_uart_plug(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<ww_uart::UartConfig, wire_weaver::CommonError<'_>> {
+    ) -> GetResult<ww_uart::UartConfig, wire_weaver::CommonError<'_, Cause>> {
         Value(self.state.settings.uart_plug.clone())
     }
 
     async fn device_settings_reset(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> RpcResult<Result<(), wire_weaver::CommonError<'_>>> {
+    ) -> RpcResult<Result<(), wire_weaver::CommonError<'_, Cause>>> {
         if let Some(code) = self.state.settings_fault {
             return Ready(Err(CommonError::Fault { code }));
         }
@@ -721,7 +721,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         _config: ww_timebase::SyncConfig,
-    ) -> RpcResult<Result<(), CommonError<'_>>> {
+    ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
         Unimplemented.into()
     }
 
@@ -743,7 +743,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         _t: ww_timebase::DateTime,
-    ) -> RpcResult<Result<(), CommonError<'_>>> {
+    ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
         Unimplemented.into()
     }
 
@@ -751,7 +751,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         _point: ww_timebase::SteerPoint<'_>,
-    ) -> RpcResult<Result<Option<ww_timebase::SyncSource>, CommonError<'_>>> {
+    ) -> RpcResult<Result<Option<ww_timebase::SyncSource>, CommonError<'_, Cause>>> {
         Unimplemented.into()
     }
 
@@ -771,7 +771,7 @@ impl MockServer {
                 8,
             >,
         >,
-    ) -> RpcResult<Result<(), CommonError<'_>>> {
+    ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
         Unimplemented.into()
     }
 
@@ -795,7 +795,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: ww_indication::Mode,
-    ) -> SetResult<CommonError<'_>> {
+    ) -> SetResult<CommonError<'_, Cause>> {
         self.state.leds_mode = value;
         Set
     }
@@ -803,7 +803,7 @@ impl MockServer {
     async fn get_leds_mode(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<ww_indication::Mode, CommonError<'_>> {
+    ) -> GetResult<ww_indication::Mode, CommonError<'_, Cause>> {
         Value(self.state.leds_mode)
     }
 
@@ -812,7 +812,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: ww_indication::Brightness,
-    ) -> SetResult<CommonError<'_>> {
+    ) -> SetResult<CommonError<'_, Cause>> {
         self.state.leds_brightness = value;
         Set
     }
@@ -820,7 +820,7 @@ impl MockServer {
     async fn get_leds_brightness(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<ww_indication::Brightness, CommonError<'_>> {
+    ) -> GetResult<ww_indication::Brightness, CommonError<'_, Cause>> {
         Value(self.state.leds_brightness)
     }
 
@@ -829,7 +829,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         duration: ww_si::Second,
-    ) -> RpcResult<Result<(), wire_weaver::CommonError<'_>>> {
+    ) -> RpcResult<Result<(), wire_weaver::CommonError<'_, Cause>>> {
         if duration.to_f64() > 60.0 {
             // a range this device doesn't do; identify lists only Unsupported and Busy
             return Ready(Err(CommonError::Unsupported));
@@ -843,21 +843,21 @@ impl MockServer {
     async fn get_meter_reading(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::MeterReading, CommonError<'_>> {
+    ) -> GetResult<portwright_api::MeterReading, CommonError<'_, Cause>> {
         Value(self.state.reading.clone())
     }
 
     async fn get_meter_temperature(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::DieTemperature, CommonError<'_>> {
+    ) -> GetResult<portwright_api::DieTemperature, CommonError<'_, Cause>> {
         Value(self.state.temperature)
     }
 
     async fn get_meter_totals(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::MeterTotals, CommonError<'_>> {
+    ) -> GetResult<portwright_api::MeterTotals, CommonError<'_, Cause>> {
         Value(self.state.totals.clone())
     }
 
@@ -874,7 +874,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: ww_si::Second,
-    ) -> SetResult<wire_weaver::Error<'_, MeterError>> {
+    ) -> SetResult<wire_weaver::Error<'_, MeterError, Cause>> {
         if let Err(e) = check_window(value) {
             return SetError(e.into());
         }
@@ -885,7 +885,7 @@ impl MockServer {
     async fn get_meter_window(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<ww_si::Second, wire_weaver::Error<'_, MeterError>> {
+    ) -> GetResult<ww_si::Second, wire_weaver::Error<'_, MeterError, Cause>> {
         Value(self.state.meter_window)
     }
 
@@ -893,7 +893,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::MeterDeadband,
-    ) -> SetResult<wire_weaver::Error<'_, MeterError>> {
+    ) -> SetResult<wire_weaver::Error<'_, MeterError, Cause>> {
         self.state.meter_deadband = value;
         Set
     }
@@ -901,14 +901,14 @@ impl MockServer {
     async fn get_meter_deadband(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::MeterDeadband, wire_weaver::Error<'_, MeterError>> {
+    ) -> GetResult<portwright_api::MeterDeadband, wire_weaver::Error<'_, MeterError, Cause>> {
         Value(self.state.meter_deadband.clone())
     }
 
     async fn get_meter_calibration(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::MeterCalibration, CommonError<'_>> {
+    ) -> GetResult<portwright_api::MeterCalibration, CommonError<'_, Cause>> {
         Value(self.state.calibration.clone())
     }
 
@@ -917,7 +917,7 @@ impl MockServer {
     async fn get_plug_vbus(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::VbusState, CommonError<'_>> {
+    ) -> GetResult<portwright_api::VbusState, CommonError<'_, Cause>> {
         Value(self.state.plug_vbus)
     }
 
@@ -925,7 +925,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::VbusMode,
-    ) -> SetResult<wire_weaver::Error<'_, PowerError>> {
+    ) -> SetResult<wire_weaver::Error<'_, PowerError, Cause>> {
         if self.state.pd_holds_vbus() {
             return SetError(PowerError::PdHoldsVbus.into());
         }
@@ -947,7 +947,7 @@ impl MockServer {
     async fn get_plug_vbus_mode(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::VbusMode, wire_weaver::Error<'_, PowerError>> {
+    ) -> GetResult<portwright_api::VbusMode, wire_weaver::Error<'_, PowerError, Cause>> {
         Value(self.state.plug_vbus_mode.clone())
     }
 
@@ -958,7 +958,10 @@ impl MockServer {
         release_sbu: bool,
         after: Option<ww_si::Second>,
     ) -> RpcResult<
-        Result<portwright_api::VbusState, wire_weaver::Error<'_, portwright_api::PowerError>>,
+        Result<
+            portwright_api::VbusState,
+            wire_weaver::Error<'_, portwright_api::PowerError, Cause>,
+        >,
     > {
         let timed = match portwright_board::power::Timed::cycle(&off, after.as_ref()) {
             Ok(t) => t,
@@ -977,7 +980,10 @@ impl MockServer {
         off: ww_si::Second,
         after: Option<ww_si::Second>,
     ) -> RpcResult<
-        Result<portwright_api::VbusPulse, wire_weaver::Error<'_, portwright_api::PowerError>>,
+        Result<
+            portwright_api::VbusPulse,
+            wire_weaver::Error<'_, portwright_api::PowerError, Cause>,
+        >,
     > {
         let timed = match portwright_board::power::Timed::pulse(&off, after.as_ref()) {
             Ok(t) => t,
@@ -1001,21 +1007,23 @@ impl MockServer {
         off: ww_si::Second,
         with_vbus: bool,
     ) -> RpcResult<
-        Result<portwright_api::VbusState, wire_weaver::Error<'_, portwright_api::PowerError>>,
+        Result<
+            portwright_api::VbusState,
+            wire_weaver::Error<'_, portwright_api::PowerError, Cause>,
+        >,
     > {
         let Ok(off_ms) = portwright_board::power::cycle_off_ms(&off) else {
-            return Ready(Err(wire_weaver::Error::Common(
-                CommonError::InvalidArgument {
-                    arg: ww_si::Index::new(0),
-                    reason: MaxLen::new_unchecked("off: 0..=60 s"),
-                },
+            return Ready(Err(cycle_refused(
+                portwright_board::power::CycleError::Invalid,
+                CYCLE_OFF_RANGE_US,
             )));
         };
         if with_vbus {
             if matches!(self.state.plug_vbus_mode, VbusMode::ForceOff) {
-                return Ready(Err(wire_weaver::Error::Common(CommonError::WrongState {
-                    reason: MaxLen::new_unchecked("vbus_mode is ForceOff"),
-                })));
+                return Ready(Err(cycle_refused(
+                    portwright_board::power::CycleError::WrongState,
+                    CYCLE_OFF_RANGE_US,
+                )));
             }
             let max = max_voltage(&self.state.plug_vbus_mode);
             if self.state.reading.vbus_in.to_f64() > max {
@@ -1050,7 +1058,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::DataPath,
-    ) -> SetResult<wire_weaver::CommonError<'_>> {
+    ) -> SetResult<wire_weaver::CommonError<'_, Cause>> {
         self.state.plug_data = value;
         self.mark_changed_plug_data();
         Set
@@ -1059,7 +1067,7 @@ impl MockServer {
     async fn get_plug_data(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::DataPath, wire_weaver::CommonError<'_>> {
+    ) -> GetResult<portwright_api::DataPath, wire_weaver::CommonError<'_, Cause>> {
         Value(self.state.plug_data)
     }
 
@@ -1067,7 +1075,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::Orientation,
-    ) -> SetResult<CommonError<'_>> {
+    ) -> SetResult<CommonError<'_, Cause>> {
         self.state.orientation = value;
         self.mark_changed_plug_orientation();
         Set
@@ -1076,14 +1084,14 @@ impl MockServer {
     async fn get_plug_orientation(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::Orientation, CommonError<'_>> {
+    ) -> GetResult<portwright_api::Orientation, CommonError<'_, Cause>> {
         Value(self.state.orientation)
     }
 
     async fn get_plug_cc(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::CcState, CommonError<'_>> {
+    ) -> GetResult<portwright_api::CcState, CommonError<'_, Cause>> {
         Value(self.state.cc)
     }
 
@@ -1093,7 +1101,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::PdSource,
-    ) -> SetResult<wire_weaver::Error<'_, PdSourceError>> {
+    ) -> SetResult<wire_weaver::Error<'_, PdSourceError, Cause>> {
         if let Err(e) = self.state.pd_set(value) {
             return SetError(e.into());
         }
@@ -1108,14 +1116,14 @@ impl MockServer {
     async fn get_plug_pd_source(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::PdSource, wire_weaver::Error<'_, PdSourceError>> {
+    ) -> GetResult<portwright_api::PdSource, wire_weaver::Error<'_, PdSourceError, Cause>> {
         Value(self.state.pd_source.clone())
     }
 
     async fn get_plug_pd_state(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::PdState, CommonError<'_>> {
+    ) -> GetResult<portwright_api::PdState, CommonError<'_, Cause>> {
         Value(self.state.pd_phase().to_api())
     }
 
@@ -1138,7 +1146,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: ww_si::Volt,
-    ) -> SetResult<wire_weaver::Error<'_, VioError>> {
+    ) -> SetResult<wire_weaver::Error<'_, VioError, Cause>> {
         match self.state.vio_supply.check(&value) {
             Ok(mv) => {
                 self.state.vio_mv = mv;
@@ -1153,14 +1161,14 @@ impl MockServer {
     async fn get_vio_level(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<ww_si::Volt, wire_weaver::Error<'_, VioError>> {
+    ) -> GetResult<ww_si::Volt, wire_weaver::Error<'_, VioError, Cause>> {
         Value(portwright_board::power::volt(self.state.vio_mv.into()))
     }
 
     async fn get_vio_range(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<VioRange, CommonError<'_>> {
+    ) -> GetResult<VioRange, CommonError<'_, Cause>> {
         Value(self.state.vio_supply.range())
     }
 
@@ -1169,7 +1177,7 @@ impl MockServer {
     async fn get_header_vbus_sw(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::VbusState, CommonError<'_>> {
+    ) -> GetResult<portwright_api::VbusState, CommonError<'_, Cause>> {
         Value(self.state.header_vbus)
     }
 
@@ -1177,7 +1185,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::VbusMode,
-    ) -> SetResult<wire_weaver::Error<'_, PowerError>> {
+    ) -> SetResult<wire_weaver::Error<'_, PowerError, Cause>> {
         if let Err(e) = check_mode(&value) {
             return SetError(e.into());
         }
@@ -1198,14 +1206,14 @@ impl MockServer {
     async fn get_header_vbus_sw_mode(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::VbusMode, wire_weaver::Error<'_, PowerError>> {
+    ) -> GetResult<portwright_api::VbusMode, wire_weaver::Error<'_, PowerError, Cause>> {
         Value(self.state.header_vbus_mode.clone())
     }
 
     async fn get_header_io_function(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::HeaderFunction, wire_weaver::CommonError<'_>> {
+    ) -> GetResult<portwright_api::HeaderFunction, wire_weaver::CommonError<'_, Cause>> {
         Value(portwright_board::header::function(&self.state.claims))
     }
 
@@ -1231,7 +1239,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: bool,
-    ) -> SetResult<CommonError<'_>> {
+    ) -> SetResult<CommonError<'_, Cause>> {
         self.state.relay = value;
         self.mark_changed_header_relay();
         Set
@@ -1240,7 +1248,7 @@ impl MockServer {
     async fn get_header_relay(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<bool, CommonError<'_>> {
+    ) -> GetResult<bool, CommonError<'_, Cause>> {
         Value(self.state.relay)
     }
 
@@ -1249,7 +1257,7 @@ impl MockServer {
     async fn get_sbu_function(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::SbuFunction, CommonError<'_>> {
+    ) -> GetResult<portwright_api::SbuFunction, CommonError<'_, Cause>> {
         Value(self.state.sbu_function)
     }
 
@@ -1266,7 +1274,7 @@ impl MockServer {
     async fn get_sbu_level(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<ww_si::Volt, CommonError<'_>> {
+    ) -> GetResult<ww_si::Volt, CommonError<'_, Cause>> {
         Value(portwright_board::power::volt(self.state.vio_mv.into()))
     }
 
@@ -1274,10 +1282,10 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: bool,
-    ) -> SetResult<wire_weaver::CommonError<'_>> {
+    ) -> SetResult<wire_weaver::CommonError<'_, Cause>> {
         if matches!(self.state.sbu_function, SbuFunction::Swd) {
             return SetError(CommonError::InUse {
-                by: MaxLen::new_unchecked(portwright_board::pins::holder_name(Holder::Swd)),
+                by: Detail::Typed(Cause::Holder(Holder::Swd)),
             });
         }
         self.state.sbu_pullups = value;
@@ -1287,7 +1295,7 @@ impl MockServer {
     async fn get_sbu_pullups(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<bool, wire_weaver::CommonError<'_>> {
+    ) -> GetResult<bool, wire_weaver::CommonError<'_, Cause>> {
         Value(self.state.sbu_pullups)
     }
 
@@ -1295,14 +1303,15 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         enabled: bool,
-    ) -> RpcResult<Result<(), CommonError<'_>>> {
+    ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
         match self.state.variant {
             BoardVariant::Plus => {
                 let now = match (enabled, self.state.sbu_function) {
                     (true, SbuFunction::Off | SbuFunction::Usb) => SbuFunction::Usb,
                     (true, other) => {
                         return Ready(Err(CommonError::InUse {
-                            by: MaxLen::new_unchecked(sbu_holder_name(other)),
+                            by: sbu_holder(other)
+                                .map_or(Detail::none(), |h| Detail::Typed(Cause::Holder(h))),
                         }));
                     }
                     (false, SbuFunction::Usb) => SbuFunction::Off,
@@ -1323,14 +1332,14 @@ impl MockServer {
     async fn get_inputs_button(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::ButtonState, CommonError<'_>> {
+    ) -> GetResult<portwright_api::ButtonState, CommonError<'_, Cause>> {
         Value(self.state.button.clone())
     }
 
     async fn get_inputs_switch(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::SwitchPosition, CommonError<'_>> {
+    ) -> GetResult<portwright_api::SwitchPosition, CommonError<'_, Cause>> {
         Value(self.state.switch)
     }
 
@@ -1348,7 +1357,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::ButtonAction,
-    ) -> SetResult<wire_weaver::CommonError<'_>> {
+    ) -> SetResult<wire_weaver::CommonError<'_, Cause>> {
         self.state.button_action = value;
         Set
     }
@@ -1356,7 +1365,7 @@ impl MockServer {
     async fn get_inputs_button_action(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::ButtonAction, wire_weaver::CommonError<'_>> {
+    ) -> GetResult<portwright_api::ButtonAction, wire_weaver::CommonError<'_, Cause>> {
         Value(self.state.button_action)
     }
 
@@ -1365,7 +1374,7 @@ impl MockServer {
     async fn get_hub_state(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::HubState, CommonError<'_>> {
+    ) -> GetResult<portwright_api::HubState, CommonError<'_, Cause>> {
         Value(self.state.hub)
     }
 
@@ -1382,7 +1391,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::SwdMode,
-    ) -> SetResult<wire_weaver::CommonError<'_>> {
+    ) -> SetResult<wire_weaver::CommonError<'_, Cause>> {
         self.state.swd_mode = value;
         Set
     }
@@ -1390,14 +1399,14 @@ impl MockServer {
     async fn get_swd_mode(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::SwdMode, wire_weaver::CommonError<'_>> {
+    ) -> GetResult<portwright_api::SwdMode, wire_weaver::CommonError<'_, Cause>> {
         Value(self.state.swd_mode)
     }
 
     async fn get_swd_session(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::SwdSession, CommonError<'_>> {
+    ) -> GetResult<portwright_api::SwdSession, CommonError<'_, Cause>> {
         Value(self.state.swd_session.clone())
     }
 
@@ -1518,7 +1527,7 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 1],
         config: ww_uart::UartConfig,
-    ) -> RpcResult<Result<ww_uart::UartConfig, CommonError<'_>>> {
+    ) -> RpcResult<Result<ww_uart::UartConfig, CommonError<'_, Cause>>> {
         let plug = index_chain[0].get().0 == 0;
         let mode_ok = match config.mode {
             ww_uart::Mode::Asynchronous => true,
@@ -1539,7 +1548,7 @@ impl MockServer {
         if plug {
             if self.state.plug_uart == PlugUart::Monitor {
                 return Ready(Err(CommonError::InUse {
-                    by: MaxLen::new_unchecked("uart[0] monitor"),
+                    by: Detail::Typed(Cause::UartMonitor),
                 }));
             }
             if let Err(e) = self.take_sbu_for_uart() {
@@ -1564,7 +1573,7 @@ impl MockServer {
         index_chain: [ww_client_server::ResourceIndex; 1],
         pin: ww_uart::Pin,
         _is_high: bool,
-    ) -> RpcResult<Result<(), CommonError<'_>>> {
+    ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
         let test = matches!(
             self.state.plug_uart,
             PlugUart::Port {
@@ -1574,12 +1583,12 @@ impl MockServer {
         );
         if index_chain[0].get().0 != 0 || !test {
             return Ready(Err(CommonError::WrongState {
-                reason: MaxLen::new_unchecked("test mode only"),
+                reason: Detail::Typed(Cause::TestModeOnly),
             }));
         }
         if !matches!(pin, ww_uart::Pin::Tx | ww_uart::Pin::Rx) {
             return Ready(Err(CommonError::WrongState {
-                reason: MaxLen::new_unchecked("TX and RX only"),
+                reason: Detail::Typed(Cause::TxRxOnly),
             }));
         }
         if self.state.plug_uart_parked() {
@@ -1593,7 +1602,7 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 1],
         duration: ww_si::Second,
-    ) -> RpcResult<Result<(), CommonError<'_>>> {
+    ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
         if index_chain[0].get().0 != 0 {
             return Unimplemented.into();
         }
@@ -1606,7 +1615,7 @@ impl MockServer {
             .filter(|ms| *ms <= BREAK_MS_MAX);
         let Some(ms) = ms else {
             return Ready(Err(CommonError::Refused {
-                reason: MaxLen::new_unchecked("a break of up to 5 s"),
+                reason: Detail::Typed(Cause::BreakUpTo5s),
             }));
         };
         let line = matches!(
@@ -1618,7 +1627,7 @@ impl MockServer {
         );
         if !line {
             return Ready(Err(CommonError::WrongState {
-                reason: MaxLen::new_unchecked("the port is not open in line mode"),
+                reason: Detail::Typed(Cause::PortNotLineMode),
             }));
         }
         if self.state.plug_uart_parked() {
@@ -1646,7 +1655,7 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 1],
         config: ww_uart::MonitorConfig,
-    ) -> RpcResult<Result<ww_uart::MonitorConfig, CommonError<'_>>> {
+    ) -> RpcResult<Result<ww_uart::MonitorConfig, CommonError<'_, Cause>>> {
         if index_chain[0].get().0 != 0 {
             return Ready(Err(CommonError::Unsupported));
         }
@@ -1660,7 +1669,7 @@ impl MockServer {
         };
         if matches!(self.state.plug_uart, PlugUart::Port { .. }) {
             return Ready(Err(CommonError::InUse {
-                by: MaxLen::new_unchecked("uart[0] port"),
+                by: Detail::Typed(Cause::UartPort),
             }));
         }
         if let Err(e) = self.take_sbu_for_uart() {
@@ -1743,7 +1752,7 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 1],
         config: ww_i2c::I2cConfig,
-    ) -> RpcResult<Result<ww_i2c::I2cConfig, wire_weaver::Error<'_, ww_i2c::I2cError>>> {
+    ) -> RpcResult<Result<ww_i2c::I2cConfig, wire_weaver::Error<'_, ww_i2c::I2cError, Cause>>> {
         let Some(bus) = i2c_bus(index_chain) else {
             return Unimplemented.into();
         };
@@ -1806,7 +1815,7 @@ impl MockServer {
         };
         if let Err(by) = self.i2c_take(bus) {
             return Ready(Err(wire_weaver::Error::Common(CommonError::InUse {
-                by: MaxLen::new_unchecked(portwright_board::pins::holder_name(by)),
+                by: Detail::Typed(Cause::Holder(by)),
             })));
         }
         self.i2c[bus as usize] = Some((freq_hz, stretch_ms));
@@ -1827,8 +1836,9 @@ impl MockServer {
         addr: ww_i2c::I2cAddress,
         data: wire_weaver::shrink_wrap::MaxLen<wire_weaver::shrink_wrap::RefVec<'_, u8>, 512>,
         delay_after: Option<ww_si::Second>,
-    ) -> RpcResult<Result<ww_i2c::I2cTransactionTimeRange, wire_weaver::Error<'_, ww_i2c::I2cError>>>
-    {
+    ) -> RpcResult<
+        Result<ww_i2c::I2cTransactionTimeRange, wire_weaver::Error<'_, ww_i2c::I2cError, Cause>>,
+    > {
         let Some(bus) = i2c_bus(index_chain) else {
             return Unimplemented.into();
         };
@@ -1851,8 +1861,9 @@ impl MockServer {
         kind: ww_i2c::I2cReadKind<'_>,
         len: ww_si::Bytes<u16>,
         delay_after: Option<ww_si::Second>,
-    ) -> RpcResult<Result<ww_i2c::I2cReadEnvelope<'_>, wire_weaver::Error<'_, ww_i2c::I2cError>>>
-    {
+    ) -> RpcResult<
+        Result<ww_i2c::I2cReadEnvelope<'_>, wire_weaver::Error<'_, ww_i2c::I2cError, Cause>>,
+    > {
         let Some(bus) = i2c_bus(index_chain) else {
             return Unimplemented.into();
         };
@@ -1896,7 +1907,7 @@ impl MockServer {
                 wire_weaver::shrink_wrap::RefVec<'_, ww_i2c::I2cAddress>,
                 128,
             >,
-            wire_weaver::Error<'_, ww_i2c::I2cError>,
+            wire_weaver::Error<'_, ww_i2c::I2cError, Cause>,
         >,
     > {
         let Some(bus) = i2c_bus(index_chain) else {
@@ -1923,8 +1934,9 @@ impl MockServer {
             wire_weaver::shrink_wrap::RefVec<'_, ww_i2c::I2cOp<'_>>,
             16,
         >,
-    ) -> RpcResult<Result<ww_i2c::I2cTransactionResult<'_>, wire_weaver::Error<'_, ww_i2c::I2cError>>>
-    {
+    ) -> RpcResult<
+        Result<ww_i2c::I2cTransactionResult<'_>, wire_weaver::Error<'_, ww_i2c::I2cError, Cause>>,
+    > {
         let Some(bus) = i2c_bus(index_chain) else {
             return Unimplemented.into();
         };
@@ -2006,7 +2018,8 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 1],
         _count: ww_si::Count<ww_si::units::Cycle, u8>,
-    ) -> RpcResult<Result<ww_i2c::I2cLinesState, wire_weaver::Error<'_, ww_i2c::I2cError>>> {
+    ) -> RpcResult<Result<ww_i2c::I2cLinesState, wire_weaver::Error<'_, ww_i2c::I2cError, Cause>>>
+    {
         let Some(bus) = i2c_bus(index_chain) else {
             return Unimplemented.into();
         };
@@ -2018,7 +2031,7 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 1],
         enabled: bool,
-    ) -> RpcResult<Result<(), wire_weaver::Error<'_, ww_i2c::I2cError>>> {
+    ) -> RpcResult<Result<(), wire_weaver::Error<'_, ww_i2c::I2cError, Cause>>> {
         match i2c_bus(index_chain) {
             None => Unimplemented.into(),
             // the header bus has its own pull-ups
@@ -2028,9 +2041,7 @@ impl MockServer {
             Some(I2cBus::Plug) => {
                 if matches!(self.state.sbu_function, SbuFunction::Swd) {
                     return Ready(Err(wire_weaver::Error::Common(CommonError::Refused {
-                        reason: MaxLen::new_unchecked(portwright_board::pins::holder_name(
-                            Holder::Swd,
-                        )),
+                        reason: Detail::Typed(Cause::Holder(Holder::Swd)),
                     })));
                 }
                 self.state.sbu_pullups = enabled;
@@ -2094,7 +2105,8 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 1],
         config: ww_gpio::BankConfig,
-    ) -> RpcResult<Result<ww_gpio::BankConfig, wire_weaver::Error<'_, ww_gpio::GpioError>>> {
+    ) -> RpcResult<Result<ww_gpio::BankConfig, wire_weaver::Error<'_, ww_gpio::GpioError, Cause>>>
+    {
         let Some(bank) = Bank::at(index_chain[0].get().0) else {
             return Unimplemented.into();
         };
@@ -2127,7 +2139,7 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
         level: ww_gpio::Level,
-    ) -> RpcResult<Result<(), CommonError<'_>>> {
+    ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
         self.plug_output(index_chain, |_| level.is_high())
     }
 
@@ -2135,7 +2147,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
-    ) -> RpcResult<Result<(), CommonError<'_>>> {
+    ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
         self.plug_output(index_chain, |was| !was)
     }
 
@@ -2169,7 +2181,7 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         _index_chain: [ww_client_server::ResourceIndex; 2],
         _enabled: ww_gpio::IoPinEnabledEvents<'_>,
-    ) -> RpcResult<Result<(), wire_weaver::Error<'_, ww_gpio::GpioError>>> {
+    ) -> RpcResult<Result<(), wire_weaver::Error<'_, ww_gpio::GpioError, Cause>>> {
         Unimplemented.into()
     }
 
@@ -2193,7 +2205,7 @@ impl MockServer {
         index_chain: [ww_client_server::ResourceIndex; 2],
         mode: ww_gpio::Mode,
         initial: Option<ww_gpio::Level>,
-    ) -> RpcResult<Result<(), wire_weaver::Error<'_, ww_gpio::GpioError>>> {
+    ) -> RpcResult<Result<(), wire_weaver::Error<'_, ww_gpio::GpioError, Cause>>> {
         let Some((bank, index)) = bank_index(index_chain) else {
             return Unimplemented.into();
         };
@@ -2233,7 +2245,7 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
         value: ww_gpio::Pull,
-    ) -> SetResult<wire_weaver::Error<'_, ww_gpio::GpioError>> {
+    ) -> SetResult<wire_weaver::Error<'_, ww_gpio::GpioError, Cause>> {
         let Some((bank, index)) = bank_index(index_chain) else {
             return Unimplemented.into();
         };
@@ -2251,7 +2263,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
-    ) -> GetResult<ww_gpio::Pull, wire_weaver::Error<'_, ww_gpio::GpioError>> {
+    ) -> GetResult<ww_gpio::Pull, wire_weaver::Error<'_, ww_gpio::GpioError, Cause>> {
         let Some((port, pin)) =
             bank_index(index_chain).and_then(|(b, i)| self.state.bank_gpio(b, i))
         else {
@@ -2265,7 +2277,7 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         _index_chain: [ww_client_server::ResourceIndex; 2],
         _value: ww_gpio::Speed,
-    ) -> SetResult<wire_weaver::Error<'_, ww_gpio::GpioError>> {
+    ) -> SetResult<wire_weaver::Error<'_, ww_gpio::GpioError, Cause>> {
         Unimplemented.into()
     }
 
@@ -2273,7 +2285,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
-    ) -> GetResult<ww_gpio::Speed, wire_weaver::Error<'_, ww_gpio::GpioError>> {
+    ) -> GetResult<ww_gpio::Speed, wire_weaver::Error<'_, ww_gpio::GpioError, Cause>> {
         let Some((port, pin)) =
             bank_index(index_chain).and_then(|(b, i)| self.state.bank_gpio(b, i))
         else {
@@ -2319,7 +2331,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         channel: ww_si::Index<ww_si::units::Channel, u8>,
-    ) -> RpcResult<Result<ww_adc::Reading, wire_weaver::Error<'_, ww_adc::AdcError>>> {
+    ) -> RpcResult<Result<ww_adc::Reading, wire_weaver::Error<'_, ww_adc::AdcError, Cause>>> {
         let Some(&(name, _)) = ADC_CHANNELS.get(channel.get() as usize) else {
             return Ready(Err(ww_adc::AdcError::NoSuchChannel.into()));
         };
@@ -2377,7 +2389,7 @@ impl MockServer {
         mode: portwright_api::PinMode,
         level: Option<ww_gpio::Level>,
     ) -> RpcResult<
-        Result<portwright_api::PinState, wire_weaver::Error<'_, portwright_api::DebugError>>,
+        Result<portwright_api::PinState, wire_weaver::Error<'_, portwright_api::DebugError, Cause>>,
     > {
         let level = match level {
             None => None,
@@ -2387,7 +2399,7 @@ impl MockServer {
             Some(_) => {
                 return Ready(Err(denied(Denied::Invalid {
                     arg: 2,
-                    reason: "unknown level",
+                    reason: Cause::UnknownLevel,
                 })));
             }
         };
@@ -2403,7 +2415,7 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         pin: portwright_api::McuPin,
     ) -> RpcResult<
-        Result<portwright_api::PinState, wire_weaver::Error<'_, portwright_api::DebugError>>,
+        Result<portwright_api::PinState, wire_weaver::Error<'_, portwright_api::DebugError, Cause>>,
     > {
         Ready(self.state.pin_get(pin).map_err(denied))
     }
@@ -2414,7 +2426,7 @@ impl MockServer {
         pin: portwright_api::McuPin,
         af: u8,
     ) -> RpcResult<
-        Result<portwright_api::PinState, wire_weaver::Error<'_, portwright_api::DebugError>>,
+        Result<portwright_api::PinState, wire_weaver::Error<'_, portwright_api::DebugError, Cause>>,
     > {
         Ready(self.state.pin_change(pin, Change::Af(af)).map_err(denied))
     }
@@ -2447,14 +2459,14 @@ impl MockServer {
     ) -> RpcResult<
         Result<
             wire_weaver::shrink_wrap::MaxLen<wire_weaver::shrink_wrap::RefVec<'_, u8>, 32>,
-            wire_weaver::Error<'_, portwright_api::DebugError>,
+            wire_weaver::Error<'_, portwright_api::DebugError, Cause>,
         >,
     > {
         let (reg, len) = (reg as usize, len.get() as usize);
         if len == 0 || len > 32 {
             return Ready(Err(denied(Denied::Invalid {
                 arg: 1,
-                reason: "len 1..=32",
+                reason: Cause::LenRange,
             })));
         }
         if reg + len > self.state.hub_regs.len() {
@@ -2470,11 +2482,9 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         reg: u8,
         data: wire_weaver::shrink_wrap::MaxLen<wire_weaver::shrink_wrap::RefVec<'_, u8>, 32>,
-    ) -> RpcResult<Result<(), wire_weaver::Error<'_, portwright_api::DebugError>>> {
+    ) -> RpcResult<Result<(), wire_weaver::Error<'_, portwright_api::DebugError, Cause>>> {
         if reg == HUB_REG_STATUS_COMMAND {
-            return Ready(Err(denied(Denied::Refused(
-                "STATUS/COMMAND drops our own USB: use hub.recover",
-            ))));
+            return Ready(Err(denied(Denied::Refused(Cause::HubStatusCommand))));
         }
         let reg = reg as usize;
         if reg + data.len() > self.state.hub_regs.len() {
@@ -2498,13 +2508,14 @@ impl MockServer {
         port: portwright_api::UcpdPort,
         role: portwright_api::CcRole,
     ) -> RpcResult<
-        Result<portwright_api::UcpdState, wire_weaver::Error<'_, portwright_api::DebugError>>,
+        Result<
+            portwright_api::UcpdState,
+            wire_weaver::Error<'_, portwright_api::DebugError, Cause>,
+        >,
     > {
         Ready(self.state.ucpd_role(port, role).map_err(|d| match d {
-            Denied::InUse(Holder::SwdCc) => {
-                denied(Denied::Refused("CC pins in use by an SWD session"))
-            }
-            Denied::InUse(_) => denied(Denied::Refused("CC pins in use")),
+            Denied::InUse(Holder::SwdCc) => denied(Denied::Refused(Cause::CcHeldBySwd)),
+            Denied::InUse(_) => denied(Denied::Refused(Cause::CcHeld)),
             d => denied(d),
         }))
     }
@@ -2533,8 +2544,9 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         _capture: portwright_api::ReplayCapture,
-    ) -> RpcResult<Result<ww_si::Bytes<u32>, wire_weaver::Error<'_, portwright_api::DebugError>>>
-    {
+    ) -> RpcResult<
+        Result<ww_si::Bytes<u32>, wire_weaver::Error<'_, portwright_api::DebugError, Cause>>,
+    > {
         Ready(Err(wire_weaver::Error::Common(CommonError::Unsupported)))
     }
 
@@ -2546,7 +2558,7 @@ impl MockServer {
     ) -> RpcResult<
         Result<
             wire_weaver::shrink_wrap::MaxLen<wire_weaver::shrink_wrap::RefVec<'_, u32>, 32>,
-            wire_weaver::Error<'_, portwright_api::DebugError>,
+            wire_weaver::Error<'_, portwright_api::DebugError, Cause>,
         >,
     > {
         if let Err(d) = check_reg_read(addr, words) {
@@ -2578,9 +2590,9 @@ enum I2cStep<'a> {
     Read(u16),
 }
 
-fn not_configured() -> wire_weaver::Error<'static, ww_i2c::I2cError> {
+fn not_configured() -> wire_weaver::Error<'static, ww_i2c::I2cError, Cause> {
     wire_weaver::Error::Common(CommonError::WrongState {
-        reason: MaxLen::new_unchecked("i2c not configured as a master"),
+        reason: Detail::Typed(Cause::I2cNotMaster),
     })
 }
 
@@ -2588,25 +2600,29 @@ fn i2c_bus(index_chain: [ww_client_server::ResourceIndex; 1]) -> Option<I2cBus> 
     I2cBus::from_index(index_chain[0].get().0)
 }
 
-fn i2c_reject(r: I2cReject) -> wire_weaver::Error<'static, ww_i2c::I2cError> {
+fn i2c_reject(r: I2cReject) -> wire_weaver::Error<'static, ww_i2c::I2cError, Cause> {
     match r {
         I2cReject::InvalidArgument => wire_weaver::Error::Common(CommonError::InvalidArgument {
             arg: ww_si::Index::new(0),
-            reason: MaxLen::new_unchecked("outside what the bus does"),
+            reason: Detail::Typed(Cause::OutsideBus),
         }),
         I2cReject::Unsupported => wire_weaver::Error::Common(CommonError::Unsupported),
         I2cReject::BufferTooBig => wire_weaver::Error::Api(ww_i2c::I2cError::BufferTooBig),
     }
 }
 
-fn i2c_address(a: ww_i2c::I2cAddress) -> Result<(), wire_weaver::Error<'static, ww_i2c::I2cError>> {
+fn i2c_address(
+    a: ww_i2c::I2cAddress,
+) -> Result<(), wire_weaver::Error<'static, ww_i2c::I2cError, Cause>> {
     match a {
         ww_i2c::I2cAddress::Seven(_) => Ok(()),
         _ => Err(wire_weaver::Error::Common(CommonError::Unsupported)),
     }
 }
 
-fn i2c_delay(d: Option<Second>) -> Result<(), wire_weaver::Error<'static, ww_i2c::I2cError>> {
+fn i2c_delay(
+    d: Option<Second>,
+) -> Result<(), wire_weaver::Error<'static, ww_i2c::I2cError, Cause>> {
     let Some(d) = d else { return Ok(()) };
     d.to_in::<u32>(
         ww_si::Prefix::Milli,
@@ -2629,7 +2645,10 @@ fn i2c_lines(up: bool) -> ww_i2c::I2cLinesState {
 
 impl MockServer {
     /// The bus is a master: `configure` came first.
-    fn i2c_on(&self, bus: I2cBus) -> Result<(), wire_weaver::Error<'static, ww_i2c::I2cError>> {
+    fn i2c_on(
+        &self,
+        bus: I2cBus,
+    ) -> Result<(), wire_weaver::Error<'static, ww_i2c::I2cError, Cause>> {
         if self.i2c[bus as usize].is_some() {
             Ok(())
         } else {
@@ -2704,7 +2723,7 @@ impl MockServer {
         steps: &[I2cStep<'_>],
     ) -> Result<
         (ww_i2c::I2cTransactionTimeRange, Vec<u8>),
-        wire_weaver::Error<'static, ww_i2c::I2cError>,
+        wire_weaver::Error<'static, ww_i2c::I2cError, Cause>,
     > {
         let Some((hz, _)) = self.i2c[bus as usize] else {
             return Err(not_configured());
@@ -2857,7 +2876,7 @@ impl MockServer {
         &mut self,
         chain: [ww_client_server::ResourceIndex; 2],
         to: impl FnOnce(bool) -> bool,
-    ) -> RpcResult<Result<(), CommonError<'static>>> {
+    ) -> RpcResult<Result<(), CommonError<'static, Cause>>> {
         let Some((bank, index)) = bank_index(chain) else {
             return Unimplemented.into();
         };
@@ -2867,7 +2886,7 @@ impl MockServer {
         let mode = portwright_board::gpio::mode(&port, pin);
         if matches!(mode, ww_gpio::Mode::Custom(_)) {
             return Ready(Err(CommonError::Refused {
-                reason: MaxLen::new_unchecked("the pin is on an alternate function"),
+                reason: Detail::Typed(Cause::PinOnAlternate),
             }));
         }
         let pull = portwright_board::gpio::pull(&port, pin);
@@ -2908,15 +2927,10 @@ fn line_rate(
 }
 
 /// `NoPower` of `uart[0]` while the back-feed guard parks it.
-fn no_power() -> CommonError<'static> {
+fn no_power() -> CommonError<'static, Cause> {
     CommonError::NoPower {
-        rail: MaxLen::new_unchecked("plug VBUS"),
+        rail: Detail::Typed(Cause::PlugVbus),
     }
-}
-
-/// The name `InUse` gives for the holder of SBU, as the firmware's claim table names it.
-fn sbu_holder_name(function: SbuFunction) -> &'static str {
-    sbu_holder(function).map_or("", portwright_board::pins::holder_name)
 }
 
 /// The channels of the firmware's `adc` (`fw/portwright/src/ww/adc.rs`, API-12), in its order.
@@ -2987,7 +3001,7 @@ impl MockServer {
         &mut self,
         t: portwright_board::power::Timed,
         release_sbu: bool,
-    ) -> Result<(), wire_weaver::Error<'static, portwright_api::PowerError>> {
+    ) -> Result<(), wire_weaver::Error<'static, portwright_api::PowerError, Cause>> {
         if self.state.pd_holds_vbus() {
             return Err(PowerError::PdHoldsVbus.into());
         }
@@ -3020,6 +3034,6 @@ impl MockServer {
 fn cycle_refused(
     e: portwright_board::power::CycleError,
     off_range_us: (u32, u32),
-) -> wire_weaver::Error<'static, portwright_api::PowerError> {
+) -> wire_weaver::Error<'static, portwright_api::PowerError, Cause> {
     portwright_board::power::cycle_error(e, off_range_us).into()
 }

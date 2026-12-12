@@ -6,6 +6,7 @@
 //! change are the ones no driver holds, and embassy's own GPIO writes take a critical section too, so a
 //! read-modify-write here never races one of them.
 
+use portwright_api::Cause;
 use core::cell::{Cell, RefCell};
 
 use cnt::cnt;
@@ -117,7 +118,7 @@ pub fn get(p: McuPin) -> Result<PinState, Denied> {
     if p.pin > 15 || !rules::bonded(p) {
         return Err(Denied::Invalid {
             arg: 0,
-            reason: "not a pin of the LQFP48",
+            reason: Cause::NotAPin,
         });
     }
     Ok(pin_state(&read_port(p.port), p.pin))

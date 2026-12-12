@@ -1,5 +1,6 @@
 //! `inputs`: button and slide switch (`Inputs`, API-13).
 
+use portwright_api::Cause;
 use super::ServerState;
 use wire_weaver::prelude::*;
 
@@ -9,14 +10,14 @@ impl ServerState {
     pub(super) fn get_inputs_button(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::ButtonState, CommonError<'_>> {
+    ) -> GetResult<portwright_api::ButtonState, CommonError<'_, Cause>> {
         Unimplemented.into()
     }
 
     pub(super) fn get_inputs_switch(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::SwitchPosition, CommonError<'_>> {
+    ) -> GetResult<portwright_api::SwitchPosition, CommonError<'_, Cause>> {
         Unimplemented.into()
     }
 
@@ -34,14 +35,14 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         _value: portwright_api::ButtonAction,
-    ) -> SetResult<wire_weaver::CommonError<'_>> {
+    ) -> SetResult<wire_weaver::CommonError<'_, Cause>> {
         Unimplemented.into()
     }
 
     pub(super) fn get_inputs_button_action(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::ButtonAction, wire_weaver::CommonError<'_>> {
+    ) -> GetResult<portwright_api::ButtonAction, wire_weaver::CommonError<'_, Cause>> {
         Unimplemented.into()
     }
 }

@@ -1,0 +1,20 @@
+# The files of this api_snapshots/ directory with their SHA-256, written by `ww api save`.
+# Codegen includes this file, so a snapshot added here rebuilds the crates that read the directory.
+# `ww api check` fails when it doesn't match the files: run `ww api save` again rather than editing it.
+index_format = 1
+
+[files]
+"history/donguru_api_0_7_0.ron" = "be4b1e4e248bd84b4b003726c5f6d38deea433d639c638a684566cbd7b005834"
+"history/donguru_api_0_8_0.ron" = "9b95ebe0a662e9d77c2d1f6331860b5ff37e73a2082fa656a8915ccef474f828"
+"portwright_api_0_10_0.ron" = "6faa8f2b34cdedea53263677fbe6b96417831a94f7633d58af35faa28afe828c"
+"portwright_api_0_10_1.ron" = "73f7305e4c1738378c03dcb2ae0a94fdd696a3012577588f77cc479493332a45"
+"portwright_api_0_10_2.ron" = "32ce1f8cb530b38eaed84a23e4163276a15d94d7cd77d31a5f4bdfa696388398"
+"portwright_api_0_11_0.ron" = "0098520a83b40f48a6e48d4200839c90b11833d4f53c09c4a4a4132881022d8f"
+"portwright_api_0_11_1.ron" = "816eee4435033f1a2778f4686ea010878a373ae28d64b19687c41e5697c3e465"
+"portwright_api_0_11_2.ron" = "a8b5255c95b4b640867c4377989920e68c8600e6d03c48efc37d0c6ddd2c3c92"
+"portwright_api_0_12_0.ron" = "251132930498cc138d50fcad5dcf03f5e71bd6e3c0376f611aaa2343d9733e5f"
+"portwright_api_0_8_0.ron" = "e19548ac32baeb009329d9795a95f926405c04b4c06dc3c9835bb1d5c3f866bd"
+"portwright_api_0_8_1.ron" = "ba50cfbd2cb29e03f6a8642745856b54f523b42436777d085b827ccfb1e7a19a"
+"portwright_api_0_8_2.ron" = "1867f933c248d348a2c547bad4f4195012d3dc96a4085701e7eb822672c07253"
+"portwright_api_0_8_3.ron" = "e530948c0420949092d1bbc558cb5c585b27ff75498c3d441217fe7148e4760c"
+"portwright_api_0_9_0.ron" = "3dc173a2a8ca1fa14c01d4978411f4ca323f33dc3f3910f02683db41575c84b7"

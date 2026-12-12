@@ -5,6 +5,7 @@
 //! SMBus through the hub watchdog task that owns the bus (`src/hub.rs`), UCPD through `src/ucpd.rs`. No memory
 //! writes: `reg_read` reads peripheral space only.
 
+use portwright_api::Cause;
 use super::ServerState;
 use crate::{hub, led, pins, ucpd};
 use cnt::cnt;
@@ -33,28 +34,28 @@ impl DebugState {
 }
 
 /// The API error of a refused change.
-fn denied(d: Denied) -> wire_weaver::Error<'static, DebugError> {
+fn denied(d: Denied) -> wire_weaver::Error<'static, DebugError, Cause> {
     wire_weaver::Error::Common(common_error(d))
 }
 
 /// The common error of a refused pin change, also `gpio[]`'s.
-pub(super) fn common_error(d: Denied) -> CommonError<'static> {
+pub(super) fn common_error(d: Denied) -> CommonError<'static, Cause> {
     match d {
         Denied::Invalid { arg, reason } => CommonError::InvalidArgument {
             arg: ww_si::Index::new(arg),
-            reason: MaxLen::new_unchecked(reason),
+            reason: Detail::Typed(reason),
         },
         Denied::Refused(reason) => CommonError::Refused {
-            reason: MaxLen::new_unchecked(reason),
+            reason: Detail::Typed(reason),
         },
         Denied::InUse(holder) => CommonError::InUse {
-            by: MaxLen::new_unchecked(portwright_board::pins::holder_name(holder)),
+            by: Detail::Typed(Cause::Holder(holder)),
         },
         Denied::Unsupported => CommonError::Unsupported,
     }
 }
 
-fn smbus_error(e: hub::SmbusError) -> wire_weaver::Error<'static, DebugError> {
+fn smbus_error(e: hub::SmbusError) -> wire_weaver::Error<'static, DebugError, Cause> {
     match e {
         hub::SmbusError::Nack => DebugError::Nack.into(),
         hub::SmbusError::Timeout => wire_weaver::Error::Common(CommonError::Timeout),
@@ -64,7 +65,7 @@ fn smbus_error(e: hub::SmbusError) -> wire_weaver::Error<'static, DebugError> {
     }
 }
 
-fn invalid(arg: u8, reason: &'static str) -> wire_weaver::Error<'static, DebugError> {
+fn invalid(arg: u8, reason: Cause) -> wire_weaver::Error<'static, DebugError, Cause> {
     denied(Denied::Invalid { arg, reason })
 }
 
@@ -77,7 +78,7 @@ impl ServerState {
         pin: portwright_api::McuPin,
         mode: portwright_api::PinMode,
         level: Option<ww_gpio::Level>,
-    ) -> RpcResult<Result<PinState, wire_weaver::Error<'_, DebugError>>> {
+    ) -> RpcResult<Result<PinState, wire_weaver::Error<'_, DebugError, Cause>>> {
         if !cfg!(feature = "debug-api") {
             return RpcResult::Unimplemented;
         }
@@ -86,7 +87,7 @@ impl ServerState {
             Some(ww_gpio::Level::Low) => Some(false),
             Some(ww_gpio::Level::High) => Some(true),
             #[allow(unreachable_patterns)] // a level of a newer host
-            Some(_) => return Ready(Err(invalid(2, "unknown level"))),
+            Some(_) => return Ready(Err(invalid(2, Cause::UnknownLevel))),
         };
         cnt!(debug_pin_set_calls: u32);
         Ready(pins::set(pin, Change::Mode { mode, level }).map_err(denied))
@@ -96,7 +97,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         pin: portwright_api::McuPin,
-    ) -> RpcResult<Result<PinState, wire_weaver::Error<'_, DebugError>>> {
+    ) -> RpcResult<Result<PinState, wire_weaver::Error<'_, DebugError, Cause>>> {
         if !cfg!(feature = "debug-api") {
             return RpcResult::Unimplemented;
         }
@@ -108,7 +109,7 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         pin: portwright_api::McuPin,
         af: u8,
-    ) -> RpcResult<Result<PinState, wire_weaver::Error<'_, DebugError>>> {
+    ) -> RpcResult<Result<PinState, wire_weaver::Error<'_, DebugError, Cause>>> {
         if !cfg!(feature = "debug-api") {
             return RpcResult::Unimplemented;
         }
@@ -156,13 +157,13 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         reg: u8,
         len: ww_si::Bytes<u8>,
-    ) -> RpcResult<Result<MaxLen<RefVec<'_, u8>, 32>, wire_weaver::Error<'_, DebugError>>> {
+    ) -> RpcResult<Result<MaxLen<RefVec<'_, u8>, 32>, wire_weaver::Error<'_, DebugError, Cause>>> {
         if !cfg!(feature = "debug-api") {
             return RpcResult::Unimplemented;
         }
         let len = len.get();
         if len == 0 || len as usize > hub::SMBUS_BLOCK_MAX {
-            return Ready(Err(invalid(1, "len 1..=32")));
+            return Ready(Err(invalid(1, Cause::LenRange)));
         }
         self.debug.seq = self.debug.seq.wrapping_add(1);
         let request = hub::SmbusRequest {
@@ -188,18 +189,18 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         reg: u8,
         data: MaxLen<RefVec<'_, u8>, 32>,
-    ) -> RpcResult<Result<(), wire_weaver::Error<'_, DebugError>>> {
+    ) -> RpcResult<Result<(), wire_weaver::Error<'_, DebugError, Cause>>> {
         if !cfg!(feature = "debug-api") {
             return RpcResult::Unimplemented;
         }
         if reg == HUB_REG_STATUS_COMMAND {
             return Ready(Err(denied(Denied::Refused(
-                "STATUS/COMMAND drops our own USB: use hub.recover",
+                Cause::HubStatusCommand,
             ))));
         }
         let bytes = data.as_slice();
         if bytes.len() > hub::SMBUS_BLOCK_MAX {
-            return Ready(Err(invalid(1, "at most 32 bytes")));
+            return Ready(Err(invalid(1, Cause::AtMost32Bytes)));
         }
         self.debug.seq = self.debug.seq.wrapping_add(1);
         let mut request = hub::SmbusRequest {
@@ -230,7 +231,7 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         port: portwright_api::UcpdPort,
         role: portwright_api::CcRole,
-    ) -> RpcResult<Result<UcpdState, wire_weaver::Error<'_, DebugError>>> {
+    ) -> RpcResult<Result<UcpdState, wire_weaver::Error<'_, DebugError, Cause>>> {
         if !cfg!(feature = "debug-api") {
             return RpcResult::Unimplemented;
         }
@@ -238,9 +239,9 @@ impl ServerState {
         Ready(ucpd::set_role(port, role).map_err(|d| match d {
             // the CC pins of a running function: an SWD session's stopgap CC drive (FW-17)
             Denied::InUse(holder) => denied(Denied::Refused(match holder {
-                portwright_board::pins::Holder::SwdCc => "CC pins in use by an SWD session",
-                portwright_board::pins::Holder::PdSource => "CC pins in use by the PD source",
-                _ => "CC pins in use",
+                portwright_board::pins::Holder::SwdCc => Cause::CcHeldBySwd,
+                portwright_board::pins::Holder::PdSource => Cause::CcHeldByPdSource,
+                _ => Cause::CcHeld,
             })),
             d => denied(d),
         }))
@@ -282,7 +283,7 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         addr: u32,
         words: u8,
-    ) -> RpcResult<Result<MaxLen<RefVec<'_, u32>, 32>, wire_weaver::Error<'_, DebugError>>> {
+    ) -> RpcResult<Result<MaxLen<RefVec<'_, u32>, 32>, wire_weaver::Error<'_, DebugError, Cause>>> {
         if !cfg!(feature = "debug-api") {
             return RpcResult::Unimplemented;
         }
@@ -320,7 +321,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         capture: portwright_api::ReplayCapture,
-    ) -> RpcResult<Result<ww_si::Bytes<u32>, wire_weaver::Error<'_, portwright_api::DebugError>>>
+    ) -> RpcResult<Result<ww_si::Bytes<u32>, wire_weaver::Error<'_, portwright_api::DebugError, Cause>>>
     {
         if !cfg!(feature = "debug-api") {
             return RpcResult::Unimplemented;
@@ -332,7 +333,7 @@ impl ServerState {
                 return Ready(Err(wire_weaver::Error::Common(
                     CommonError::InvalidArgument {
                         arg: ww_si::Index::new(0),
-                        reason: MaxLen::new_unchecked("unknown capture"),
+                        reason: Detail::Typed(Cause::UnknownCapture),
                     },
                 )));
             };

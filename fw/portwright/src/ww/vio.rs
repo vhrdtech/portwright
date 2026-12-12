@@ -4,6 +4,7 @@
 //! (PA4, the op-amp follower, the charge pump on PA6 and `VIO_DISCH`) is not in this firmware yet (FW-81): VIO_SP
 //! and CP_PWM stay at their pull-downs, so VIO is not up, and every `vio` property answers `Unsupported`.
 
+use portwright_api::Cause;
 use super::ServerState;
 use crate::pins;
 use cnt::cnt;
@@ -23,7 +24,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: ww_si::Volt,
-    ) -> SetResult<wire_weaver::Error<'_, VioError>> {
+    ) -> SetResult<wire_weaver::Error<'_, VioError, Cause>> {
         if pins::REV != Revision::A {
             return SetError(wire_weaver::Error::Common(CommonError::Unsupported));
         }
@@ -39,7 +40,7 @@ impl ServerState {
     pub(super) fn get_vio_level(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<ww_si::Volt, wire_weaver::Error<'_, VioError>> {
+    ) -> GetResult<ww_si::Volt, wire_weaver::Error<'_, VioError, Cause>> {
         if pins::REV != Revision::A {
             return GetError(wire_weaver::Error::Common(CommonError::Unsupported));
         }
@@ -49,7 +50,7 @@ impl ServerState {
     pub(super) fn get_vio_range(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<VioRange, CommonError<'_>> {
+    ) -> GetResult<VioRange, CommonError<'_, Cause>> {
         if pins::REV != Revision::A {
             return GetError(CommonError::Unsupported);
         }

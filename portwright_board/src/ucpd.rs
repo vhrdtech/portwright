@@ -10,7 +10,7 @@
 
 use crate::Revision;
 use crate::pins::{Denied, Holder};
-use portwright_api::{CcRole, UcpdPort};
+use portwright_api::{Cause, CcRole, UcpdPort};
 
 /// UCPD_CR fields of a CC role.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -59,9 +59,7 @@ pub const fn holder(port: UcpdPort) -> Holder {
 pub fn role_fields(port: UcpdPort, role: CcRole, rev: Revision) -> Result<RoleFields, Denied> {
     let ccenable = cc_lines(port, rev);
     if rev == Revision::B && port == UcpdPort::Ucpd1 && role != CcRole::Rd {
-        return Err(Denied::Refused(
-            "UCPD1's Rd keeps the computer's VBUS on (rev B)",
-        ));
+        return Err(Denied::Refused(Cause::Ucpd1RdOnly));
     }
     let fields = match role {
         CcRole::Off => RoleFields {
@@ -76,9 +74,7 @@ pub fn role_fields(port: UcpdPort, role: CcRole, rev: Revision) -> Result<RoleFi
         },
         CcRole::Rp0A9 | CcRole::Rp1A5 | CcRole::Rp3A0 => {
             if rev == Revision::A && port == UcpdPort::Ucpd1 {
-                return Err(Denied::Refused(
-                    "Rp on UCPD1 presents a source to the computer (rev A)",
-                ));
+                return Err(Denied::Refused(Cause::Ucpd1RpPresentsSource));
             }
             RoleFields {
                 sink: false,
@@ -94,7 +90,7 @@ pub fn role_fields(port: UcpdPort, role: CcRole, rev: Revision) -> Result<RoleFi
         _ => {
             return Err(Denied::Invalid {
                 arg: 1,
-                reason: "unknown CC role",
+                reason: Cause::UnknownCcRole,
             });
         }
     };
@@ -128,7 +124,7 @@ mod tests {
         for role in [CcRole::Rp0A9, CcRole::Rp1A5, CcRole::Rp3A0] {
             assert!(matches!(
                 role_fields(UcpdPort::Ucpd1, role, Revision::A),
-                Err(Denied::Refused(r)) if r.len() <= 64
+                Err(Denied::Refused(_))
             ));
             assert!(role_fields(UcpdPort::Ucpd2, role, Revision::A).is_ok());
         }
@@ -140,7 +136,7 @@ mod tests {
         for role in [CcRole::Off, CcRole::Rp0A9, CcRole::Rp1A5, CcRole::Rp3A0] {
             assert!(matches!(
                 role_fields(UcpdPort::Ucpd1, role, Revision::B),
-                Err(Denied::Refused(r)) if r.len() <= 64
+                Err(Denied::Refused(_))
             ));
         }
     }

@@ -1,5 +1,6 @@
 //! `uart[]`: 0 = plug SBU (`src/sbu_uart.rs`), 1 = header IO7/IO8 (`src/uart.rs`) (`ww_uart::Uart`, API-14).
 
+use portwright_api::Cause;
 use super::ServerState;
 use super::UsbServer;
 use crate::sbu_uart::{self, PortError, PortMode};
@@ -250,7 +251,7 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 1],
         config: ww_uart::UartConfig,
-    ) -> RpcResult<Result<ww_uart::UartConfig, CommonError<'_>>> {
+    ) -> RpcResult<Result<ww_uart::UartConfig, CommonError<'_, Cause>>> {
         let plug = index_chain[0].get().0 as usize == PLUG;
         let Some((line, rate)) = line_config(&config, plug) else {
             return Ready(Err(CommonError::Unsupported));
@@ -289,15 +290,15 @@ impl ServerState {
         index_chain: [ww_client_server::ResourceIndex; 1],
         pin: ww_uart::Pin,
         is_high: bool,
-    ) -> RpcResult<Result<(), CommonError<'_>>> {
+    ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
         if index_chain[0].get().0 as usize != PLUG {
-            return Ready(Err(wrong_state("no test mode on this port")));
+            return Ready(Err(wrong_state(Cause::NoTestModeOnPort)));
         }
         // `Unsupported` is not in the method's error list
         if !matches!(pin, ww_uart::Pin::Tx | ww_uart::Pin::Rx) {
-            return Ready(Err(wrong_state("TX and RX only")));
+            return Ready(Err(wrong_state(Cause::TxRxOnly)));
         }
-        Ready(sbu_uart::set_pin(pin, is_high).map_err(|e| port_error(e, "test mode only")))
+        Ready(sbu_uart::set_pin(pin, is_high).map_err(|e| port_error(e, Cause::TestModeOnly)))
     }
 
     pub(super) fn uart_send_break(
@@ -305,7 +306,7 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 1],
         duration: ww_si::Second,
-    ) -> RpcResult<Result<(), CommonError<'_>>> {
+    ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
         if index_chain[0].get().0 as usize != PLUG {
             return Unimplemented.into();
         }
@@ -318,12 +319,12 @@ impl ServerState {
             .filter(|ms| *ms <= portwright_board::sbu::BREAK_MS_MAX);
         let Some(ms) = ms else {
             return Ready(Err(CommonError::Refused {
-                reason: MaxLen::new_unchecked("a break of up to 5 s"),
+                reason: Detail::Typed(Cause::BreakUpTo5s),
             }));
         };
         Ready(
             sbu_uart::send_break(ms)
-                .map_err(|e| port_error(e, "the port is not open in line mode")),
+                .map_err(|e| port_error(e, Cause::PortNotLineMode)),
         )
     }
 
@@ -344,7 +345,7 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 1],
         config: ww_uart::MonitorConfig,
-    ) -> RpcResult<Result<ww_uart::MonitorConfig, CommonError<'_>>> {
+    ) -> RpcResult<Result<ww_uart::MonitorConfig, CommonError<'_, Cause>>> {
         // the header has one receive line
         if index_chain[0].get().0 as usize != PLUG {
             return Ready(Err(CommonError::Unsupported));
@@ -364,7 +365,7 @@ impl ServerState {
         };
         if sbu_uart::port_open() {
             return Ready(Err(CommonError::InUse {
-                by: MaxLen::new_unchecked("uart[0] port"),
+                by: Detail::Typed(Cause::UartPort),
             }));
         }
         if let Err(e) = take_plug() {
@@ -403,27 +404,27 @@ impl ServerState {
 }
 
 /// Takes SBU for `uart[0]`: `InUse` while another function has it, or while the monitor runs (for a port).
-fn take_plug() -> Result<(), CommonError<'static>> {
+fn take_plug() -> Result<(), CommonError<'static, Cause>> {
     if sbu_uart::monitoring() {
         return Err(CommonError::InUse {
-            by: MaxLen::new_unchecked("uart[0] monitor"),
+            by: Detail::Typed(Cause::UartMonitor),
         });
     }
     // `Unsupported` on rev B, which has no plug UART yet (FW-97)
     pins::claim(Holder::SbuUart).map_err(super::debug::common_error)
 }
 
-fn wrong_state(reason: &'static str) -> CommonError<'static> {
+fn wrong_state(reason: Cause) -> CommonError<'static, Cause> {
     CommonError::WrongState {
-        reason: MaxLen::new_unchecked(reason),
+        reason: Detail::Typed(reason),
     }
 }
 
-fn port_error(e: PortError, wrong: &'static str) -> CommonError<'static> {
+fn port_error(e: PortError, wrong: Cause) -> CommonError<'static, Cause> {
     match e {
         PortError::WrongState => wrong_state(wrong),
         PortError::NoPower => CommonError::NoPower {
-            rail: MaxLen::new_unchecked("plug VBUS"),
+            rail: Detail::Typed(Cause::PlugVbus),
         },
         PortError::Unsupported => CommonError::Unsupported,
     }

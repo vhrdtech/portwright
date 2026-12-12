@@ -1,5 +1,6 @@
 //! `header`: J101 VBUS_SW switch and the relay (`Header`, API-11), who has H1 / H2 (API-16).
 
+use portwright_api::Cause;
 use super::ServerState;
 use crate::power::{self, Which};
 use portwright_api::{PinMode, PowerError};
@@ -13,7 +14,7 @@ impl ServerState {
     pub(super) fn get_header_vbus_sw(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::VbusState, CommonError<'_>> {
+    ) -> GetResult<portwright_api::VbusState, CommonError<'_, Cause>> {
         Value(power::state(Which::Header))
     }
 
@@ -21,7 +22,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::VbusMode,
-    ) -> SetResult<wire_weaver::Error<'_, PowerError>> {
+    ) -> SetResult<wire_weaver::Error<'_, PowerError, Cause>> {
         // a mode that could turn VBUS_SW on, with no pin to do it (rev B, FW-96)
         if value != portwright_api::VbusMode::ForceOff && !power::header_switch_driven() {
             return SetError(wire_weaver::Error::Common(CommonError::Unsupported));
@@ -39,7 +40,7 @@ impl ServerState {
     pub(super) fn get_header_vbus_sw_mode(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::VbusMode, wire_weaver::Error<'_, PowerError>> {
+    ) -> GetResult<portwright_api::VbusMode, wire_weaver::Error<'_, PowerError, Cause>> {
         Value(power::mode(Which::Header))
     }
 
@@ -47,7 +48,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: bool,
-    ) -> SetResult<CommonError<'_>> {
+    ) -> SetResult<CommonError<'_, Cause>> {
         // closing it with no pin for RELAY_EN (rev B, FW-96)
         if value && !power::relay_driven() {
             return SetError(CommonError::Unsupported);
@@ -60,14 +61,14 @@ impl ServerState {
     pub(super) fn get_header_relay(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<bool, CommonError<'_>> {
+    ) -> GetResult<bool, CommonError<'_, Cause>> {
         Value(power::relay())
     }
 
     pub(super) fn get_header_io_function(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::HeaderFunction, CommonError<'_>> {
+    ) -> GetResult<portwright_api::HeaderFunction, CommonError<'_, Cause>> {
         Value(crate::pins::header_function())
     }
 

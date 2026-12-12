@@ -6,6 +6,7 @@
 //! `InUse` while the GPIO bank `gpio[1]` holds H0: the switch would set the pin analog under it.
 //! `sbu1` / `sbu2` (PA1 / PA0) answer `Busy` until the SBU level (API-14) says who owns the pins.
 
+use portwright_api::Cause;
 use super::ServerState;
 use super::meter::readings;
 use crate::adc::{self, ChannelSet, Readings};
@@ -118,7 +119,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         channel: ww_si::Index<ww_si::units::Channel, u8>,
-    ) -> RpcResult<Result<Reading, wire_weaver::Error<'_, AdcError>>> {
+    ) -> RpcResult<Result<Reading, wire_weaver::Error<'_, AdcError, Cause>>> {
         let Some(&(ch, _, _)) = CHANNELS.get(channel.get() as usize) else {
             return Ready(Err(AdcError::NoSuchChannel.into()));
         };

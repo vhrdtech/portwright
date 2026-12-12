@@ -1,5 +1,6 @@
 //! `plug`: plug VBUS, data switch, orientation, CC (`Plug`, API-11), and the PD source `plug.pd` (API-30, `src/pd.rs`).
 
+use portwright_api::Cause;
 use super::ServerState;
 use crate::power::{self, CycleMethod, Which};
 use crate::{pd, swd};
@@ -14,7 +15,7 @@ impl ServerState {
     pub(super) fn get_plug_vbus(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::VbusState, CommonError<'_>> {
+    ) -> GetResult<portwright_api::VbusState, CommonError<'_, Cause>> {
         Value(power::state(Which::Plug))
     }
 
@@ -22,7 +23,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::VbusMode,
-    ) -> SetResult<wire_weaver::Error<'_, PowerError>> {
+    ) -> SetResult<wire_weaver::Error<'_, PowerError, Cause>> {
         if pd::holds_vbus() {
             return SetError(PowerError::PdHoldsVbus.into());
         }
@@ -41,7 +42,7 @@ impl ServerState {
     pub(super) fn get_plug_vbus_mode(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::VbusMode, wire_weaver::Error<'_, PowerError>> {
+    ) -> GetResult<portwright_api::VbusMode, wire_weaver::Error<'_, PowerError, Cause>> {
         Value(power::mode(Which::Plug))
     }
 
@@ -52,7 +53,7 @@ impl ServerState {
         off: ww_si::Second,
         release_sbu: bool,
         after: Option<ww_si::Second>,
-    ) -> RpcResult<Result<portwright_api::VbusState, wire_weaver::Error<'_, PowerError>>> {
+    ) -> RpcResult<Result<portwright_api::VbusState, wire_weaver::Error<'_, PowerError, Cause>>> {
         if pd::holds_vbus() {
             return Ready(Err(PowerError::PdHoldsVbus.into()));
         }
@@ -74,7 +75,7 @@ impl ServerState {
         cx: &mut Context<'_, impl EventOut>,
         off: ww_si::Second,
         after: Option<ww_si::Second>,
-    ) -> RpcResult<Result<portwright_api::VbusPulse, wire_weaver::Error<'_, PowerError>>> {
+    ) -> RpcResult<Result<portwright_api::VbusPulse, wire_weaver::Error<'_, PowerError, Cause>>> {
         if pd::holds_vbus() {
             return Ready(Err(PowerError::PdHoldsVbus.into()));
         }
@@ -94,7 +95,7 @@ impl ServerState {
         cx: &mut Context<'_, impl EventOut>,
         off: ww_si::Second,
         with_vbus: bool,
-    ) -> RpcResult<Result<portwright_api::VbusState, wire_weaver::Error<'_, PowerError>>> {
+    ) -> RpcResult<Result<portwright_api::VbusState, wire_weaver::Error<'_, PowerError, Cause>>> {
         if with_vbus && pd::holds_vbus() {
             return Ready(Err(PowerError::PdHoldsVbus.into()));
         }
@@ -118,7 +119,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: DataPath,
-    ) -> SetResult<CommonError<'_>> {
+    ) -> SetResult<CommonError<'_, Cause>> {
         // a cut with no pin for DATA_CUT (rev B, FW-96)
         if value != DataPath::Connected && !power::data_switch_driven() {
             return SetError(CommonError::Unsupported);
@@ -131,7 +132,7 @@ impl ServerState {
     pub(super) fn get_plug_data(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<DataPath, CommonError<'_>> {
+    ) -> GetResult<DataPath, CommonError<'_, Cause>> {
         Value(power::data())
     }
 
@@ -139,7 +140,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         orientation: portwright_api::Orientation,
-    ) -> SetResult<CommonError<'_>> {
+    ) -> SetResult<CommonError<'_, Cause>> {
         // only SWD uses it so far (FW-15): from its next DAP_Connect, not for a session already connected
         info!("plug orientation set");
         swd::set_orientation(orientation);
@@ -150,14 +151,14 @@ impl ServerState {
     pub(super) fn get_plug_orientation(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::Orientation, CommonError<'_>> {
+    ) -> GetResult<portwright_api::Orientation, CommonError<'_, Cause>> {
         Value(swd::orientation())
     }
 
     pub(super) fn get_plug_cc(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::CcState, CommonError<'_>> {
+    ) -> GetResult<portwright_api::CcState, CommonError<'_, Cause>> {
         Unimplemented.into()
     }
 }
@@ -169,7 +170,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::PdSource,
-    ) -> SetResult<wire_weaver::Error<'_, PdSourceError>> {
+    ) -> SetResult<wire_weaver::Error<'_, PdSourceError, Cause>> {
         match pd::set(&value) {
             Ok(()) => Set,
             Err(pd::SetError::InUse(by)) => SetError(PdSourceError::InUse { by }.into()),
@@ -185,14 +186,14 @@ impl ServerState {
     pub(super) fn get_plug_pd_source(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::PdSource, wire_weaver::Error<'_, PdSourceError>> {
+    ) -> GetResult<portwright_api::PdSource, wire_weaver::Error<'_, PdSourceError, Cause>> {
         Value(pd::setting())
     }
 
     pub(super) fn get_plug_pd_state(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> GetResult<portwright_api::PdState, CommonError<'_>> {
+    ) -> GetResult<portwright_api::PdState, CommonError<'_, Cause>> {
         Value(pd::phase().to_api())
     }
 }
@@ -200,7 +201,7 @@ impl ServerState {
 /// The answer of a deferred `plug.vbus_pulse`: the state and the edges as TIM2 saw them.
 pub(super) fn pulse_result(
     done: &power::CycleDone,
-) -> Result<portwright_api::VbusPulse, wire_weaver::Error<'static, PowerError>> {
+) -> Result<portwright_api::VbusPulse, wire_weaver::Error<'static, PowerError, Cause>> {
     cycle_result(done.result).map(|state| portwright_api::VbusPulse {
         state,
         off: portwright_board::power::second_us(done.off_us),
@@ -211,6 +212,6 @@ pub(super) fn pulse_result(
 /// The answer of a deferred `plug.vbus_cycle` or `plug.usb_cycle`.
 pub(super) fn cycle_result(
     result: Result<portwright_api::VbusState, portwright_board::power::ModeError>,
-) -> Result<portwright_api::VbusState, wire_weaver::Error<'static, PowerError>> {
+) -> Result<portwright_api::VbusState, wire_weaver::Error<'static, PowerError, Cause>> {
     result.map_err(|e| PowerError::from(e).into())
 }

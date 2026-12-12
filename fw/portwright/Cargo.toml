@@ -94,6 +94,10 @@ usb251xb = { version = "0.1.0", default-features = false, features = ["async", "
 usbpd = { version = "100", default-features = false, features = ["defmt"] }
 usbpd-traits = { version = "100", default-features = false }
 
+# the wire version of the settings record this crate stores in flash (UserSettings): a stored value outlives the build
+[package.metadata.wire_weaver]
+wire = "w1.0"
+
 # ww_date_time is named only by the generated server (ww_codegen!), which cargo machete does not see
 [package.metadata.cargo-machete]
 ignored = ["ww_date_time"]

@@ -4,6 +4,7 @@
 //! answers `Unsupported` and `set_time_of_day` always `WrongState`) and no oscillator backend (HSI16 trim is too
 //! coarse, decided 21 Oct 2026).
 
+use portwright_api::Cause;
 use super::ServerState;
 use crate::sync::SYNC;
 use bedrock_sync::clock::ClockServer;
@@ -77,11 +78,12 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         config: SyncConfig,
-    ) -> RpcResult<Result<(), CommonError<'_>>> {
+    ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
         Ready(
             self.clock
                 .server
-                .configure_sync(config, ClockServer::NO_LINE),
+                .configure_sync(config, ClockServer::NO_LINE)
+                .map_err(CommonError::with_detail_type),
         )
     }
 
@@ -104,9 +106,9 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         _t: DateTime,
-    ) -> RpcResult<Result<(), CommonError<'_>>> {
+    ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
         Ready(Err(CommonError::WrongState {
-            reason: MaxLen::new_unchecked("no sync line, never a master"),
+            reason: Detail::Typed(Cause::ClockNoSync),
         }))
     }
 
@@ -116,7 +118,7 @@ impl ServerState {
         &mut self,
         cx: &mut Context<'_, impl EventOut>,
         point: SteerPoint<'_>,
-    ) -> RpcResult<Result<Option<SyncSource>, CommonError<'_>>> {
+    ) -> RpcResult<Result<Option<SyncSource>, CommonError<'_, Cause>>> {
         let result = SYNC.with(|clock, now_us| self.clock.server.steer(clock, now_us, &point));
         if result.is_ok()
             && self.clock.time_map_open
@@ -128,7 +130,7 @@ impl ServerState {
                 .time_map_send(&tp, cx)
                 .await;
         }
-        Ready(result)
+        Ready(result.map_err(CommonError::with_detail_type))
     }
 
     pub(super) fn clock_shared_now(
@@ -144,11 +146,12 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         sources: Option<MaxLen<RefVec<'_, SyncSource>, 8>>,
-    ) -> RpcResult<Result<(), CommonError<'_>>> {
+    ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
         Ready(SYNC.with(|clock, _now_us| {
             self.clock
                 .server
                 .set_sources(clock, sources, ClockServer::NO_LINE)
+                .map_err(CommonError::with_detail_type)
         }))
     }
 
