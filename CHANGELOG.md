@@ -6,6 +6,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Added
+
+- Book: the first hour plays `pw power plot` as a terminal recording while the phone charges (PKG-16).
+
 ### Fixed
 
 - Book: the photo on the main page shows at its set size again (PKG-1).
