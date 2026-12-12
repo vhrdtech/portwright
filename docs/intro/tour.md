@@ -6,10 +6,10 @@ icon: lucide/map
 # A tour of the board
 
 Portwright is a board of 54.1 × 37.3 mm with a connector at each short end and a header along one long edge. This
-page shows what sits on each side of the board and what you connect there. The figure shows the top of the board,
-with the [[plug]] on the left.
+page shows what sits on each side of the board and what you connect there. [[fig:board-sides]] shows the top of
+the board, with the [[plug]] on the left.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:board-sides" markdown="0">
 --8<-- "docs/figures/board_sides.svg"
 <figcaption>The plug end faces the device under test, the receptacle end faces your computer, and the header gives
 the same signals to wires on a bench.</figcaption>

@@ -16,7 +16,7 @@ computer runs through a switch and then through the meter to the [[plug]]. The c
 switch. A second switch sends the same VBUS to pin 10 of the header; [power from the header](header_power.md)
 covers it.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:power-path" markdown="0">
 --8<-- "docs/figures/power_path.svg"
 <figcaption>The VBUS switch and the meter sit between your computer and the device. The header's VBUS_SW is taken
 before the switch and does not pass the meter.</figcaption>

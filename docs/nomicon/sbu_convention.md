@@ -27,9 +27,9 @@ A board that follows the convention keeps four rules:
 
 ## Wiring the receptacle
 
-The figure shows the parts on the device board, from the [[receptacle]] to the microcontroller:
+[[fig:sbu-wiring]] shows the parts on the device board, from the [[receptacle]] to the microcontroller:
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:sbu-wiring" markdown="0">
 --8<-- "docs/figures/sbu_wiring.svg"
 <figcaption>Comparators on both CC lines turn on the analog switch, which connects SBU1 and SBU2 to the microcontroller.
 The pull-down on SWCLK lets Portwright find the plug orientation.</figcaption>

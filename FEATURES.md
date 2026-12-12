@@ -1711,7 +1711,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   the board's faulting `selftest` (CORE-22). Nomicon: `docs/nomicon/power_path.md`, `firmware.md`,
   `own_api_method.md` (follows `reset_totals` through every layer by snippet sections), `sbu_convention.md` and
   `building.md`, with transcripts from `portwright_bench/tests/it/book_nomicon.rs`. The other chapters are one-line
-  stubs. Design notes are in `design/`.
+  stubs. Kit v0.9.0 (`justfile` `kit`): each command of a transcript has a copy button (`vz-copy`), and a figure that
+  a page's text refers to carries a label, so its caption and the reference show its number (`vhrd_zensical.numbers`,
+  `[[fig:NAME]]`). Design notes are in `design/`.
 - ✅ **PKG-2 CI and hooks**: `just verify` in GitHub Actions, prek pre-commit / pre-push hooks.
 - 🧪 **PKG-3 Packages**: `.deb` / `.rpm` first, then Homebrew and Chocolatey; man pages, completions and the udev rule
   installed by the package (`design/packaging/`, `docs/reference/installation.md`). `just package` builds both:

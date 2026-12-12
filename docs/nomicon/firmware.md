@@ -25,7 +25,7 @@ shows.
 
 The firmware runs its work at three levels. A higher level interrupts a lower one at any moment:
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:firmware-tasks" markdown="0">
 --8<-- "docs/figures/firmware_tasks.svg"
 <figcaption>Interrupt handlers come first, then the PD task on its own executor, then every other task. The server
 task serves the API levels on the right.</figcaption>
@@ -99,8 +99,8 @@ once, as Rust traits in the crate `portwright_api`. A macro reads these traits a
 firmware gets the dispatcher, and `portwright-core` gets the typed client that `pw`, the Python package, and your own
 programs use.
 
-The root trait `PortwrightApi` has one level per part of the [[dongle]], shown on the right of the figure above. A level
-holds three kinds of items:
+The root trait `PortwrightApi` has one level per part of the [[dongle]], shown on the right of
+[[fig:firmware-tasks]]. A level holds three kinds of items:
 
 - **Methods**, calls with arguments and a result, such as `reset_totals()`.
 - **Properties**, values to read and, where allowed, to write. An observed property sends a new value whenever it
