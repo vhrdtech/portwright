@@ -149,3 +149,12 @@
   --vz-fig-accent-light: #c8141c;
   --vz-fig-accent-dark: #f24c44;
 }
+
+/* Pin kinds of a pinout figure, the fills of the datasheet's pinout table (vhrd Typst package, pin-kinds), the same
+   in both schemes; the text on a pin stays dark on them */
+.vz-svg .pin-io { fill: #acc7e1; stroke: none; }
+.vz-svg .pin-power { fill: #f5bf91; stroke: none; }
+.vz-svg .pin-gnd { fill: #bebebe; stroke: none; }
+.vz-svg .pin-usb { fill: #a6c4e7; stroke: none; }
+.vz-svg .pin-relay { fill: #c9bbdd; stroke: none; }
+.vz-svg .pin-label text { fill: #1a1a1a; font-weight: 600; }

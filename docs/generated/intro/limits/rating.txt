@@ -1,0 +1,3 @@
+$ pw power on --trip 5A
+portwright: error: Plug::vbus_mode: Argument number 0 is invalid: max_current 0..=3.3 A
+[exit 4]

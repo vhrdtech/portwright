@@ -137,7 +137,8 @@ fn book_output_first_hour() {
     );
 }
 
-/// The limits page: the phone charging at about 1.4 A, a trip current under it, then one over it.
+/// The limits page: the phone charging at about 1.4 A, a trip current under it, then one over it, and a trip current
+/// above Portwright's 3.3 A limit, refused.
 #[test]
 fn book_output_limits() {
     check_session(
@@ -152,6 +153,7 @@ fn book_output_limits() {
                 "intro/limits/rearm.txt",
                 &["pw power on --trip 2A", "pw power status"],
             ),
+            ("intro/limits/rating.txt", &["pw power on --trip 5A"]),
         ],
     );
 }

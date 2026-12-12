@@ -87,9 +87,10 @@ hand, as [SWD over USB-C](../advanced/swd.md#the-plug-orientation) shows.
 
 ## Choosing signal levels
 
-The firmware runs the SBU pins at 3.3 V for now, for the UART and for SWD alike. A [[VIO]] level that you set from 1.2 V
-to 3.3 V is planned. Until then, design the SBU path of a new board for 3.3 V, or put a level shifter between the analog
-switch and a microcontroller with 1.8 V I/O. The limits of every SBU pin are in [Limits and safety](../intro/limits.md).
+Portwright runs the SBU pins at the [[VIO]] level, for the UART, I2C, and SWD alike. You set VIO from 1.2 V to 3.3 V
+with `pw vio set`, so the SBU path of a new board needs no level shifter: connect the analog switch to the
+microcontroller's pins directly and set VIO to their I/O voltage. A board whose I/O runs below 1.2 V or above 3.3 V
+still needs a level shifter. The limits of every SBU pin are in [Limits and safety](../intro/limits.md).
 
 ## Checking a new board
 
