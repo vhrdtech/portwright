@@ -8,7 +8,8 @@ icon: lucide/cable
 Many small chips, such as temperature sensors, EEPROMs, and power monitors, talk over I2C. Portwright can be the
 controller of an I2C bus on the [[plug]]'s SBU pins or on the header. A script can then read a sensor on the
 [[device under test]], check what an EEPROM holds, or set a register. This page shows how to
-find the devices on a bus, read and write them, and when to switch on Portwright's pull-ups.
+find the devices on a bus, read and write them, and when to switch on Portwright's pull-ups. I2C has not yet been
+tried with a device on a board.
 
 ## What I2C is
 
