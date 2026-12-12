@@ -78,8 +78,15 @@ failure, so a script can tell that something went wrong.
 ## Updating a firmware on an older wire line
 
 The API between the firmware and `pw` changes over time. Most changes keep both sides working together. A change
-that does not starts a new wire line, a new generation of the API. A `pw` talks only to a firmware on its own wire
-line, so after a `pw` upgrade an older firmware refuses every command except the firmware commands.
+that does not starts a new wire line, a new generation of the API. The first number of the wire version names the
+line: `wire w4.1` is line 4.
+
+Once the next wire line ships, `pw` will talk to the firmware of every wire line. It will carry the older lines
+next to its own, so a new `pw` keeps working with a dongle that you have not updated. You then update the firmware
+when you want its new features, not because `pw` changed.
+
+Until then, a `pw` talks only to a firmware on its own wire line. After a `pw` upgrade, an older firmware refuses
+every command except the firmware commands.
 
 The `pw fw update` command works with a firmware on any wire line. It uses only the part of the API that every
 firmware keeps: the version, the serial number, and the restart into the ROM bootloader. The other commands say

@@ -1671,6 +1671,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   own module (inventory, clap's builder API) instead of the central `Command` enum in `cli.rs` and the match in
   `commands/mod.rs`; help, completion, and the reference pages read the same registry, and a test checks the
   registered commands against the expected list.
+- 💡 **CLI-78 `pw` talks to every wire line**: once a new `portwright_api` wire line ships, `pw` and core keep a
+  client for each older line beside their own (WireWeaver has an example of serving several wire versions), so an
+  older firmware keeps working after a `pw` upgrade. `basic/firmware_update.md` already says so. Until then, CLI-66.
 
 ## GUI (`GUI`)
 

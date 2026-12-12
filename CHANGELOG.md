@@ -9,6 +9,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Added
 
 - Book: the first hour plays `pw power plot` as a terminal recording while the phone charges (PKG-16).
+- Book: the firmware update page says `pw` will talk to firmware of every wire line (CLI-78).
 
 ### Fixed
 
