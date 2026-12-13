@@ -16,9 +16,8 @@ LD202 = { label = "Green LED", colour = "green" }
 U601 = { label = "Load switch", note = "U601" }
 R606 = { label = "Shunt", note = "R606" }
 U602 = { label = "Shunt amplifier", note = "U602" }
-Q702 = { label = "VBUS_SW switch" }
-U701 = { label = "Relay" }
-header_lines = { block = "Header GPIO", label = "Signal lines H0 to H3" }
+Q702 = { label = "Header VBUS switch", note = "pin 10" }
+U701 = { label = "Relay", note = "pins 11 and 12" }
 
 [groups]
 outside = ["J501", "J401", "J701", "J702", "SW201", "SW202", "LD201", "LD202"]
@@ -34,6 +33,5 @@ highlight = ["U601", "R606", "U602"]
 
 [views.header]
 sides = ["front"]
-show = ["J701", "header_lines", "Q702", "U701", "J401", "J501"]
-highlight = ["J701"]
-dim = ["J401", "J501"]
+show = ["J701", "Q702", "U701", "J401", "J501"]
+highlight = ["Q702", "U701"]

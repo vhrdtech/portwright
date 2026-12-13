@@ -15,13 +15,12 @@ isolated contact. This page shows how to use both and what to watch out for.
 board.</figcaption>
 </figure>
 
-Both outputs have their parts at the receptacle end of the board, as [[fig:header-parts]] shows. The switch of
-VBUS_SW sits just below the end of the header, and the relay sits in the corner across from it.
+Both outputs have their parts at the receptacle end of the board, as [[fig:header-parts]] shows. The header's VBUS
+switch sits just below the end of the header, and the relay sits in the corner below it.
 
 /// board | b153
     view: header
-    dim: header_lines
-    caption: The switch of VBUS_SW and the relay sit at the receptacle end of the board.
+    caption: The header's VBUS switch and the relay sit at the receptacle end of the board.
     label: fig:header-parts
 ///
 
