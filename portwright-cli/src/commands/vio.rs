@@ -93,10 +93,7 @@ mod tests {
         insta::assert_snapshot!(crate::output::render(crate::cli::Format::Json, &set));
         assert!((dongle.sbu().level().await.unwrap().to_f64() - 1.8).abs() < 1e-9);
         let err = dongle.vio().set_volts(5.0).await.unwrap_err();
-        assert!(
-            err.to_string().contains("invalid: level: 1.2..=3.3 V"),
-            "{err}"
-        );
+        assert!(err.to_string().contains("VIO must be 1.2-3.3 V"), "{err}");
         dongle.close().await.unwrap();
     }
 

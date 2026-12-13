@@ -165,6 +165,21 @@ impl fmt::Debug for DeviceError {
     }
 }
 
+/// The text of a common error. An invalid argument keeps its reason, which says what is wrong, and drops
+/// WireWeaver's argument number, which names nothing the user typed.
+fn common_text<D>(common: &CommonErrorOwned<D>) -> String
+where
+    D: fmt::Display,
+    CommonErrorOwned<D>: fmt::Display,
+{
+    match common {
+        CommonErrorOwned::InvalidArgument { reason, .. } => {
+            format!("Invalid argument: {reason}")
+        }
+        other => other.to_string(),
+    }
+}
+
 /// Category of a [DeviceError]: the `CommonError` variants, or [Specific](DeviceErrorKind::Specific) for an item's
 /// own variant (`PowerError::OverVoltage`, `DebugError::Nack`).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -330,8 +345,8 @@ impl Error {
     /// whatever the client knew of the type, one this host can't read stays as its bytes.
     pub(crate) fn common_raw(item: &str, common: RawCommonErrorOwned) -> Self {
         let message = match common.typed::<portwright_api::Cause>() {
-            Ok(typed) => typed.to_string(),
-            Err(_) => common.to_string(),
+            Ok(typed) => common_text(&typed),
+            Err(_) => common_text(&common),
         };
         Error::Device {
             item: item.into(),
