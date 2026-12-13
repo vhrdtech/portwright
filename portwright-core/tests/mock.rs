@@ -529,6 +529,10 @@ async fn debug() {
     assert_eq!((state.moder, state.af), (2, 4));
 
     let e = debug.pin_af(relay_en, 8).await.unwrap_err();
+    assert!(
+        e.to_string().ends_with(": Invalid argument: AF 0..=7"),
+        "{e}"
+    );
     assert_eq!(device_kind(e), DeviceErrorKind::InvalidArgument, "AF 0..=7");
     let led = portwright_core::nets::pin(Revision::A, "LED_RED").expect("LED_RED in the table");
     let e = debug.pin_set(led, PinMode::Input, None).await.unwrap_err();
