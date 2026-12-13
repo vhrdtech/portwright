@@ -13,30 +13,30 @@
   <rect x="570.5" y="70" width="90" height="60" rx="4" class="tint-green"/>
   <text x="615.5" y="104" text-anchor="middle" class="strong">device</text>
   <!-- VBUS: computer, VBUS switch, meter, device -->
-  <path d="M130.5 100 H252" class="line"/>
-  <circle cx="254" cy="100" r="3" class="ink"/>
-  <path d="M254 100 L288 83" class="accent-line"/>
-  <circle cx="292" cy="100" r="3" class="ink"/>
-  <path d="M292 100 H394" class="line"/>
+  <path d="M130.5 100 H272" class="line"/>
+  <circle cx="274" cy="100" r="3" class="ink"/>
+  <path d="M274 100 L308 83" class="accent-line"/>
+  <circle cx="312" cy="100" r="3" class="ink"/>
+  <path d="M312 100 H394" class="line"/>
   <circle cx="410" cy="100" r="16" class="hollow"/>
   <text x="410" y="105" text-anchor="middle" class="strong">A</text>
   <path d="M426 100 H570" class="line"/>
   <text x="140.5" y="93" class="soft small">VBUS</text>
-  <text x="272.5" y="127" text-anchor="middle" class="small">VBUS switch</text>
-  <text x="272.5" y="142" text-anchor="middle" class="soft small mono">pw power on / off / cycle</text>
-  <text x="410.5" y="135" text-anchor="middle" class="small">meter</text>
-  <text x="410.5" y="150" text-anchor="middle" class="soft small mono">pw power meter / watch / totals</text>
-  <path d="M440 70 H500" class="thin"/>
-  <path d="M504 70 l-8 -4 v8 Z" class="thin head"/>
-  <text x="470.5" y="62" text-anchor="middle" class="soft small">positive current</text>
+  <text x="293" y="127" text-anchor="middle" class="small">VBUS switch</text>
+  <text x="293" y="142" text-anchor="middle" class="soft small mono">pw power on / off / cycle</text>
+  <text x="410" y="60" text-anchor="middle" class="small">meter</text>
+  <text x="410" y="75" text-anchor="middle" class="soft small mono">pw power meter / watch / totals</text>
+  <path d="M446 116 H506" class="thin"/>
+  <path d="M510 116 l-8 -4 v8 Z" class="thin head"/>
+  <text x="478" y="134" text-anchor="middle" class="soft small">positive current</text>
   <!-- header VBUS_SW: tapped before the VBUS switch, not metered -->
-  <circle cx="210" cy="100" r="2.5" class="ink"/>
-  <path d="M210 100 V195 H252" class="line"/>
-  <circle cx="254" cy="195" r="3" class="ink"/>
-  <path d="M254 195 L288 178" class="accent-line"/>
-  <circle cx="292" cy="195" r="3" class="ink"/>
-  <path d="M292 195 H570" class="line"/>
-  <text x="300.5" y="218" class="soft small mono">pw header vbus on / off</text>
+  <circle cx="200" cy="100" r="2.5" class="ink"/>
+  <path d="M200 100 V195 H272" class="line"/>
+  <circle cx="274" cy="195" r="3" class="ink"/>
+  <path d="M274 195 L308 178" class="accent-line"/>
+  <circle cx="312" cy="195" r="3" class="ink"/>
+  <path d="M312 195 H570" class="line"/>
+  <text x="320.5" y="218" class="soft small mono">pw header vbus on / off</text>
   <text x="522.5" y="187" text-anchor="end" class="soft small">not metered</text>
   <rect x="570.5" y="175" width="90" height="40" rx="4" class="tint-amber"/>
   <text x="615.5" y="192" text-anchor="middle" class="small strong">header pin 10</text>

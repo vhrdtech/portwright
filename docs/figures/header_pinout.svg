@@ -49,11 +49,13 @@
     <text x="54" y="106">GPIO</text>
     <text x="54" y="121">ADC</text>
     <text x="106" y="106">GPIO</text>
-    <text x="106" y="121">UART TX</text>
-    <text x="106" y="136">I2C SCL</text>
+    <text x="106" y="121">TX</text>
+    <text x="106" y="136">SCL</text>
     <text x="158" y="106">GPIO</text>
-    <text x="158" y="121">UART RX</text>
-    <text x="158" y="136">I2C SDA</text>
+    <text x="132" y="121">UART</text>
+    <text x="132" y="136">I2C</text>
+    <text x="158" y="121">RX</text>
+    <text x="158" y="136">SDA</text>
     <text x="210" y="106">GPIO</text>
     <text x="262" y="106">output</text>
     <text x="392" y="112">hub port 3</text>

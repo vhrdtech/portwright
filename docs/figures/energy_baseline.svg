@@ -15,12 +15,12 @@
   <!-- the start-up window -->
   <path d="M80.5 220.5 V40 H80.8 V189.1 H101.5 V131.3 H150.5 V68.4 H154 V131.3 H168 V68.4 H171.5 V131.3 H185.5 V68.4 H189 V131.3 H203 V68.4 H206.5 V131.3 H220.5 V68.4 H224 V131.3 H238 V68.4 H241.5 V131.3 H255.5 V68.4 H259 V131.3 H273 V177.9 H290.5 V220.5 H80.5 Z" class="tint-green"/>
   <path d="M290.5 220.5 V40" class="thin dash"/>
-  <text x="185.5" y="52" text-anchor="middle" class="small">start-up window, 1.2 s</text>
-  <text x="185.5" y="68" text-anchor="middle" class="soft small">528 mJ measured</text>
+  <text x="185.5" y="38" text-anchor="middle" class="small">start-up window, 1.2 s</text>
+  <text x="185.5" y="54" text-anchor="middle" class="soft small">528 mJ measured</text>
   <!-- the idle window -->
   <path d="M290.5 177.9 H640.5" class="line"/>
-  <text x="465.5" y="52" text-anchor="middle" class="small">idle window, 2 s</text>
-  <text x="465.5" y="68" text-anchor="middle" class="soft small">218 mW on average</text>
+  <text x="465.5" y="38" text-anchor="middle" class="small">idle window, 2 s</text>
+  <text x="465.5" y="54" text-anchor="middle" class="soft small">218 mW on average</text>
   <!-- the idle power under the start-up -->
   <path d="M80.5 177.9 H290.5" class="accent-line dash"/>
   <text x="298.5" y="199.9" class="accent small">idle power × 1.2 s = 262 mJ, spent anyway</text>

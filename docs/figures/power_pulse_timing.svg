@@ -3,10 +3,10 @@
   <desc>The upper trace is the enable input of the power switch. It goes low at 0 ms and high again at 1 ms, the time that pw power pulse reports as off. The lower trace is VBUS at the plug. It falls as the device's load discharges its capacitors. After the enable input is high again, the switch waits a typical 1.6 ms, then VBUS rises from 10 % to 90 % in a typical 0.4 ms. These are the datasheet's typical values at 20 V. The device therefore sees a dropout of about 3 ms for a pulse of 1 ms.</desc>
   <!-- time axis -->
   <path d="M80.5 250.5 H640" class="thin"/>
-  <path d="M150.5 246 V255" class="thin"/>
-  <path d="M290.5 246 V255" class="thin"/>
-  <path d="M430.5 246 V255" class="thin"/>
-  <path d="M570.5 246 V255" class="thin"/>
+  <path d="M150.5 250.5 V256" class="thin"/>
+  <path d="M290.5 250.5 V256" class="thin"/>
+  <path d="M430.5 250.5 V256" class="thin"/>
+  <path d="M570.5 250.5 V256" class="thin"/>
   <text x="150.5" y="270" text-anchor="middle" class="soft small">0</text>
   <text x="290.5" y="270" text-anchor="middle" class="soft small">1 ms</text>
   <text x="430.5" y="270" text-anchor="middle" class="soft small">2 ms</text>
@@ -25,5 +25,5 @@
   <text x="402.5" y="244" text-anchor="middle" class="soft small">turn-on delay 1.6 ms</text>
   <path d="M514.5 230.5 H570.5" class="accent-line"/>
   <text x="580" y="226" class="accent small">rise 0.4 ms</text>
-  <text x="170" y="200" class="soft small">falls with the load</text>
+  <text x="164" y="204" text-anchor="end" class="soft small">falls with the load</text>
 </svg>

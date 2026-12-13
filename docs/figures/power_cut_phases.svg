@@ -14,8 +14,8 @@
   <!-- the current -->
   <path d="M80.5 220.5 V40 H81.3 V195.7 H128.5 V150.1 H240.5 V100.5 H248.5 V150.1 H280.5 V100.5 H288.5 V150.1 H320.5 V100.5 H328.5 V150.1 H360.5 V100.5 H368.5 V150.1 H400.5 V100.5 H408.5 V150.1 H440.5 V100.5 H448.5 V150.1 H480.5 V100.5 H488.5 V150.1 H520.5 V186.9 H640.5" class="line"/>
   <text x="88" y="48" class="small">620 mA for 2 ms</text>
-  <text x="104.5" y="211.7" text-anchor="middle" class="soft small">bootloader</text>
-  <text x="200" y="142.1" text-anchor="middle" class="small">application, 88 mA</text>
+  <text x="112" y="210" text-anchor="middle" class="soft small">bootloader</text>
+  <text x="184" y="142.1" text-anchor="middle" class="small">application, 88 mA</text>
   <text x="352" y="92.5" text-anchor="middle" class="small">radio calibration, bursts of 150 mA</text>
   <text x="580" y="178.9" text-anchor="middle" class="small">idle, 42 mA</text>
   <!-- the cuts -->
