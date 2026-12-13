@@ -6,6 +6,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+## [0.37.1] - 2026-12-13
+
 ### Changed
 
 - Out-of-range errors name the argument and range, not `Argument number 0 is invalid` (CORE-2).
