@@ -83,6 +83,7 @@ just hooks-install       # once after cloning: prek pre-commit / pre-push hooks
 just serve-docs          # the book with live reload
 just build-docs          # the book, strict; just book-check is its frame check, also in just test
 just book-outputs        # write docs/generated/ again: transcripts and outputs from book_output* tests on the mock
+just board-pull          # the B153 snapshot docs/figures/b153.board.toml again, from ../hw; --check: is it current
 just fw-size             # firmware release build, FLASH / RAM use, biggest symbols, counters
 
 cd fw/portwright && cargo run              # flash and run with probe-rs, defmt logs over RTT

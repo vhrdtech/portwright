@@ -22,6 +22,15 @@ the path and the parts that set its behaviour:
 shunt R606 and the amplifier U602 measure the current for the microcontroller.</figcaption>
 </figure>
 
+[[fig:vbus-path]] shows where the load switch, the shunt, and the amplifier sit on the board, if you want to find
+them with a probe:
+
+/// board | b153
+    view: vbus
+    caption: The load switch U601, the shunt R606, and the amplifier U602 sit in the plug half of the board.
+    label: fig:vbus-path
+///
+
 | Part | Value | What it does |
 |---|---|---|
 | D401, D501 | SMF20A | Suppressor diodes: absorb the voltage spikes of plugging in a cable. |

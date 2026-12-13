@@ -1,0 +1,39 @@
+# How the book draws Portwright B153 rev B (the kit's board diagrams). b153.board.toml is the snapshot of the board,
+# written by `just board-pull`; pages show the views below with a `/// board | b153` block.
+format = 1
+board = "b153.board.toml"
+turn = 90
+
+[elements]
+J501 = { label = "USB-C plug", note = "to the device" }
+J401 = { label = "USB-C receptacle", note = "to your computer" }
+J701 = { label = "12-pin header", note = "to wires on your bench" }
+J702 = { label = "PD extension socket" }
+SW201 = { label = "Slide switch" }
+SW202 = { label = "Button" }
+LD201 = { label = "Red LED", note = "plug VBUS on", colour = "red" }
+LD202 = { label = "Green LED", colour = "green" }
+U601 = { label = "Load switch", note = "U601" }
+R606 = { label = "Shunt", note = "R606" }
+U602 = { label = "Shunt amplifier", note = "U602" }
+Q702 = { label = "VBUS_SW switch" }
+U701 = { label = "Relay" }
+header_lines = { block = "Header GPIO", label = "Signal lines H0 to H3" }
+
+[groups]
+outside = ["J501", "J401", "J701", "J702", "SW201", "SW202", "LD201", "LD202"]
+
+[views.tour]
+sides = ["front"]
+show = ["outside"]
+
+[views.vbus]
+sides = ["front"]
+show = ["J401", "J501", "U601", "R606", "U602"]
+highlight = ["U601", "R606", "U602"]
+
+[views.header]
+sides = ["front"]
+show = ["J701", "header_lines", "Q702", "U701", "J401", "J501"]
+highlight = ["J701"]
+dim = ["J401", "J501"]

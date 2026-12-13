@@ -1,0 +1,3993 @@
+format = 1
+board = "../../../hw/b153_portwright/source/b153b/b153b_portwright.kicad_pcb"
+sha256 = "b6edd132b2fe9d20533cdc63e59267000ee628cc179ac752f691d746a26966de"
+origin = [143.6175, 124.7]
+
+[outline]
+start = [-18.65, -38.4]
+edges = [
+  { to = [-18.65, -50.4] },
+  { to = [-17.65, -51.4], mid = [-17.942893, -50.692893] },
+  { to = [-17.650001, -53.100001] },
+  { to = [-16.65, -54.1], mid = [-17.357107, -53.807107] },
+  { to = [-11.1, -54.1] },
+  { to = [-10.1, -53.1], mid = [-10.392893, -53.807107] },
+  { to = [-10.1, -51.4] },
+  { to = [-9.1, -50.4], mid = [-9.807107, -50.692893] },
+  { to = [7.1, -50.4] },
+  { to = [8.1, -51.4], mid = [7.807107, -50.692893] },
+  { to = [8.100001, -53.100001] },
+  { to = [9.1, -54.1], mid = [8.392893, -53.807107] },
+  { to = [14.65, -54.1] },
+  { to = [15.65, -53.1], mid = [15.357107, -53.807107] },
+  { to = [15.65, -51.4] },
+  { to = [16.65, -50.4], mid = [15.942893, -50.692893] },
+  { to = [16.65, -44.999979] },
+  { to = [18.65, -38.0], mid = [17.159811, -41.359935] },
+  { to = [18.65, -1.0] },
+  { to = [17.65, 0.0], mid = [18.357107, -0.292893] },
+  { to = [-17.65, 0.0] },
+  { to = [-18.65, -1.0], mid = [-18.357107, -0.292893] },
+  { to = [-18.65, -24.4] },
+  { to = [-18.65, -38.4], mid = [-16.65, -31.4] },
+]
+
+[[hole]]
+at = [-13.875, -52.2]
+diameter = 1.8
+
+[[hole]]
+at = [0.0, -2.8]
+diameter = 1.8
+
+[[hole]]
+at = [11.875, -52.2]
+diameter = 1.8
+
+[[hole]]
+at = [15.05, -47.15]
+diameter = 0.9
+
+[[hole]]
+at = [8.25, -47.15]
+diameter = 0.9
+
+[[footprint]]
+ref = "TP513"
+value = "WirePoint"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.2mm"
+at = [-6.45, -45.0]
+body = [[-0.7, -0.7], [0.7, 0.7]]
+
+[[footprint]]
+ref = "C504"
+value = "330pF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [-1.1, -38.5]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "Q202"
+value = "SSM3J35AMFV,L3F"
+library = "VHRD_Package_TO_SOT_SMD:SOT-723"
+at = [-9.8, -24.65]
+rotation = -90.0
+body = [[-0.6, -0.625], [0.4, 0.625]]
+
+[[footprint]]
+ref = "TP503"
+value = "WirePoint"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.2mm"
+at = [2.3, -43.95]
+body = [[-0.7, -0.7], [0.7, 0.7]]
+
+[[footprint]]
+ref = "U901"
+value = "74LVC1G17"
+library = "VHRD_Package_TO_SOT_SMD:TI_DCK0005A_SC-70-5"
+at = [-15.8125, -19.75]
+rotation = -90.0
+body = [[-1.05, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "C601"
+value = "10uF"
+library = "VHRD_Capacitor_SMD:C_1206_3216Metric_H1.6"
+at = [-15.55, -37.0]
+rotation = 90.0
+body = [[-1.6, -0.8], [1.6, 0.8]]
+
+[[footprint]]
+ref = "Q701"
+value = "NMOS_Logic40V"
+library = "VHRD_Package_TO_SOT_SMD:SOT-323_SC-70"
+at = [10.4, -2.3]
+rotation = 90.0
+body = [[-1.05, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "R306"
+value = "12K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [3.0, -16.0]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP515"
+value = "WirePoint"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.2mm"
+at = [-4.9, -45.4]
+body = [[-0.7, -0.7], [0.7, 0.7]]
+
+[[footprint]]
+ref = "C301"
+value = "12pF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [0.25, -14.56]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "E703"
+value = "SparkGap"
+library = "VHRD_NetTie:SPARK_GAP_015"
+at = [15.7, -23.2374]
+rotation = 90.0
+body = [[-0.55, -0.63], [0.55, 0.63]]
+
+[[footprint]]
+ref = "R305"
+value = "100K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-6.06, -16.85]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C901"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [-14.1, -18.85]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "J401"
+value = "USB_C_Receptacle_USB2.0_16P"
+library = "VHRD_Connector_USB:USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal"
+at = [0.0, -3.735]
+body = [[-4.47, -3.725], [4.47, 3.675]]
+connector = true
+pads = [
+  { at = [-2.89, -2.605], size = [0.65, 0.65], shape = "circle", drill = 0.65 },
+  { at = [2.89, -2.605], size = [0.65, 0.65], shape = "circle", drill = 0.65 },
+  { number = "A1", at = [-3.2, -3.68], size = [0.6, 1.15], shape = "rect" },
+  { number = "A4", at = [-2.4, -3.68], size = [0.6, 1.15], shape = "rect" },
+  { number = "A5", at = [-1.25, -3.68], size = [0.3, 1.15], shape = "rect" },
+  { number = "A6", at = [-0.25, -3.68], size = [0.3, 1.15], shape = "rect" },
+  { number = "A7", at = [0.25, -3.68], size = [0.3, 1.15], shape = "rect" },
+  { number = "A8", at = [1.25, -3.68], size = [0.3, 1.15], shape = "rect" },
+  { number = "A9", at = [2.4, -3.68], size = [0.6, 1.15], shape = "rect" },
+  { number = "A12", at = [3.2, -3.68], size = [0.6, 1.15], shape = "rect" },
+  { number = "B1", at = [3.2, -3.68], size = [0.6, 1.15], shape = "rect" },
+  { number = "B4", at = [2.4, -3.68], size = [0.6, 1.15], shape = "rect" },
+  { number = "B5", at = [1.75, -3.68], size = [0.3, 1.15], shape = "rect" },
+  { number = "B6", at = [0.75, -3.68], size = [0.3, 1.15], shape = "rect" },
+  { number = "B7", at = [-0.75, -3.68], size = [0.3, 1.15], shape = "rect" },
+  { number = "B8", at = [-1.75, -3.68], size = [0.3, 1.15], shape = "rect" },
+  { number = "B9", at = [-2.4, -3.68], size = [0.6, 1.15], shape = "rect" },
+  { number = "B12", at = [-3.2, -3.68], size = [0.6, 1.15], shape = "rect" },
+  { number = "SH", at = [-4.32, -3.105], size = [1.0, 2.1], shape = "oval", drill = 0.6 },
+  { number = "SH", at = [-4.32, 1.075], size = [1.0, 1.8], shape = "oval", drill = 0.6 },
+  { number = "SH", at = [4.32, -3.105], size = [1.0, 2.1], shape = "oval", drill = 0.6 },
+  { number = "SH", at = [4.32, 1.075], size = [1.0, 1.8], shape = "oval", drill = 0.6 },
+]
+
+[[footprint]]
+ref = "D714"
+value = "BAT54CW"
+library = "VHRD_Package_TO_SOT_SMD:SOT-323_SC-70"
+at = [5.5, -11.8]
+rotation = 180.0
+body = [[-1.05, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "Q501"
+value = "NMOS_Logic40V"
+library = "VHRD_Package_TO_SOT_SMD:SOT-323_SC-70"
+at = [8.05, -33.05]
+body = [[-1.05, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "D905"
+value = "RB751S40"
+library = "VHRD_Diode_SMD:D_SOD-523"
+at = [7.9, -22.0]
+rotation = -90.0
+body = [[-0.6, -0.4], [0.6, 0.4]]
+
+[[footprint]]
+ref = "R304"
+value = "100K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-6.06, -14.85]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "Q706"
+value = "NX3020NAKS"
+library = "VHRD_Package_TO_SOT_SMD:SOT-363_SC-70-6"
+at = [10.5875, -6.7]
+body = [[-0.625, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "R912"
+value = "330R"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-12.2, -20.75]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R606"
+value = "5m"
+library = "VHRD_Resistor_SMD:R_Shunt_1206_3216Metric_H0.6_Pad1.85x1.85mm_Gap0.45mm"
+at = [-11.55, -47.8]
+rotation = 90.0
+body = [[-1.6, -0.8], [1.6, 0.8]]
+
+[[footprint]]
+ref = "R805"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-16.45, -5.85]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C910"
+value = "1uF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [-15.4, -24.1]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "U906"
+value = "TS3USB221A"
+library = "VHRD_Package_DFN_QFN:TI_RSE0010A_UQFN-10_1.5x2mm_P0.5mm"
+at = [4.05, -21.95]
+body = [[-0.76, -1.01], [0.76, 1.01]]
+
+[[footprint]]
+ref = "Q704"
+value = "BC847BS"
+library = "VHRD_Package_TO_SOT_SMD:SOT-363_SC-70-6"
+at = [13.6875, -17.3]
+body = [[-0.625, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "H101"
+value = "MountingHole"
+library = "VHRD_MountingHole:MountingHole_1.8mm_M1.6"
+at = [-13.875, -52.2]
+body = [[-2.05, -2.05], [2.05, 2.05]]
+
+[[footprint]]
+ref = "C205"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [0.55, -36.3]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "SW202"
+value = "GSPTS0020"
+library = "VHRD_Button_Switch_SMD:PTS815"
+at = [13.3, -41.2]
+rotation = 180.0
+body = [[-2.1, -1.6], [2.1, 1.6]]
+outline = [[-2.1, 1.35], [-2.093, 1.508], [-2.042, 1.578], [-1.95, 1.6], [1.962, 1.6], [2.037, 1.581], [2.081, 1.537], [2.099, 1.469], [2.1, -1.35], [2.093, -1.508], [2.042, -1.578], [1.95, -1.6], [-1.962, -1.6], [-2.037, -1.581], [-2.081, -1.537], [-2.099, -1.469]]
+
+[[footprint]]
+ref = "U701"
+value = "Photorelay SOP-4"
+library = "VHRD_Package_SO:SOP-4_4.4x4.3mm_P2.54mm"
+at = [-14.0, -2.5]
+body = [[-3.5, -2.15], [3.5, 2.15]]
+outline = [[-2.2, -0.85], [-2.2, 0.85], [-3.5, 0.85], [-3.5, 1.69], [-2.2, 1.69], [-2.2, 1.975], [-2.025, 2.15], [2.025, 2.15], [2.2, 1.975], [2.2, 1.69], [3.5, 1.69], [3.5, 0.85], [2.2, 0.85], [2.2, -0.85], [3.5, -0.85], [3.5, -1.69], [2.2, -1.69], [2.2, -1.975], [2.025, -2.15], [-2.025, -2.15], [-2.2, -1.975], [-2.2, -1.69], [-3.5, -1.69], [-3.5, -0.85]]
+
+[[footprint]]
+ref = "E705"
+value = "SparkGap"
+library = "VHRD_NetTie:SPARK_GAP_015"
+at = [15.7, -2.93]
+rotation = 90.0
+body = [[-0.55, -0.63], [0.55, 0.63]]
+
+[[footprint]]
+ref = "U602"
+value = "INA181"
+library = "VHRD_Package_TO_SOT_SMD:TI_DBV0006A_SOT-23-6"
+at = [-8.65, -47.8]
+rotation = -90.0
+body = [[-1.4, -1.45], [1.4, 1.45]]
+
+[[footprint]]
+ref = "R308"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-6.06, -18.85]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "D702"
+value = "RB751S40"
+library = "VHRD_Diode_SMD:D_SOD-523"
+at = [6.0, -18.75]
+rotation = -90.0
+body = [[-0.6, -0.4], [0.6, 0.4]]
+
+[[footprint]]
+ref = "R311"
+value = "100K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-6.06, -15.85]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R920"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-3.95, -38.1]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "H103"
+value = "MountingHole"
+library = "VHRD_MountingHole:MountingHole_1.8mm_M1.6"
+at = [0.0, -2.8]
+body = [[-2.05, -2.05], [2.05, 2.05]]
+
+[[footprint]]
+ref = "R909"
+value = "100K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-12.5, -24.05]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "NT202"
+value = "NetTie_2"
+library = "VHRD_NetTie:NetTie-2_SMD_Pad0.15mm"
+at = [3.435, -31.55]
+
+[[footprint]]
+ref = "C602"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [-13.75, -37.85]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C204"
+value = "4.7uF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [-1.45, -36.3]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "U502"
+value = "TS3USB221A"
+library = "VHRD_Package_DFN_QFN:TI_RSE0010A_UQFN-10_1.5x2mm_P0.5mm"
+at = [-5.325, -42.55]
+body = [[-0.76, -1.01], [0.76, 1.01]]
+
+[[footprint]]
+ref = "TP502"
+value = "WirePoint"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.2mm"
+at = [1.45, -45.4]
+body = [[-0.7, -0.7], [0.7, 0.7]]
+
+[[footprint]]
+ref = "D802"
+value = "CUS15S40"
+library = "VHRD_Diode_SMD:D_SOD-323"
+at = [-9.5, -12.4]
+rotation = 180.0
+body = [[-0.85, -0.625], [0.85, 0.625]]
+
+[[footprint]]
+ref = "C503"
+value = "330pF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [-2.05, -38.5]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C807"
+value = "22uF"
+library = "VHRD_Capacitor_SMD:C_0805_2012Metric_H1.25"
+at = [-12.75, -10.7]
+rotation = 180.0
+body = [[-1.0, -0.625], [1.0, 0.625]]
+
+[[footprint]]
+ref = "C309"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [-4.16, -14.85]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "U401"
+value = "TPD6S300A"
+library = "VHRD_Package_DFN_QFN:TI_RUK0020B_WQFN-20-1EP_3x3mm_P0.4mm_EP1.7x1.7mm_ThermalVias"
+at = [-5.86, -11.35]
+rotation = -90.0
+body = [[-1.52, -1.52], [1.52, 1.52]]
+
+[[footprint]]
+ref = "Q201"
+value = "NMOS_Logic40V"
+library = "VHRD_Package_TO_SOT_SMD:SOT-323_SC-70"
+at = [-10.25, -27.2]
+rotation = -90.0
+body = [[-1.05, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "D701"
+value = "PESD2CANFD24V-T"
+library = "VHRD_Package_TO_SOT_SMD:SOT-23_CANFD-ESD"
+at = [13.1, -28.6]
+rotation = 180.0
+body = [[-1.25, -1.5], [1.25, 1.5]]
+
+[[footprint]]
+ref = "Q711"
+value = "NX3020NAKS"
+library = "VHRD_Package_TO_SOT_SMD:SOT-363_SC-70-6"
+at = [10.5875, -17.3]
+body = [[-0.625, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "U301"
+value = "USB2514B_Bi"
+library = "VHRD_Package_DFN_QFN:QFN-36-1EP_6x6mm_P0.5mm_EP3.7x3.7mm_ThermalVias0.4x0.2mm"
+at = [-1.03, -19.35]
+rotation = 180.0
+body = [[-3.0, -3.0], [3.0, 3.0]]
+
+[[footprint]]
+ref = "R904"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-10.55, -29.8]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C806"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [-17.25, -11.25]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C902"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [-12.7, -18.4]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R203"
+value = "4K7"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-8.65, -27.3]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "D711"
+value = "BAS16TW"
+library = "VHRD_Package_TO_SOT_SMD:SOT-363_SC-70-6"
+at = [10.5875, -11.5]
+body = [[-0.625, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "D704"
+value = "RB751S40"
+library = "VHRD_Diode_SMD:D_SOD-523"
+at = [8.05, -9.05]
+rotation = -90.0
+body = [[-0.6, -0.4], [0.6, 0.4]]
+
+[[footprint]]
+ref = "R502"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-5.15, -40.0]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "D902"
+value = "RB751S40"
+library = "VHRD_Diode_SMD:D_SOD-523"
+at = [-10.95, -16.15]
+rotation = -90.0
+body = [[-0.6, -0.4], [0.6, 0.4]]
+
+[[footprint]]
+ref = "D401"
+value = "TVS_Avalanche20V"
+library = "VHRD_Diode_SMD:D_SMF"
+at = [-8.65, -6.7]
+rotation = 180.0
+body = [[-1.4, -0.9], [1.4, 0.9]]
+
+[[footprint]]
+ref = "Q708"
+value = "NX3020NAKS"
+library = "VHRD_Package_TO_SOT_SMD:SOT-363_SC-70-6"
+at = [10.5875, -14.9]
+body = [[-0.625, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "TP514"
+value = "WirePoint"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.2mm"
+at = [-3.35, -45.4]
+body = [[-0.7, -0.7], [0.7, 0.7]]
+
+[[footprint]]
+ref = "R902"
+value = "100R"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-17.55, -18.85]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "D712"
+value = "BAS16TW"
+library = "VHRD_Package_TO_SOT_SMD:SOT-363_SC-70-6"
+at = [13.6875, -14.9]
+body = [[-0.625, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "E702"
+value = "SparkGap"
+library = "VHRD_NetTie:SPARK_GAP_015"
+at = [15.7, -31.0352]
+rotation = 90.0
+body = [[-0.55, -0.63], [0.55, 0.63]]
+
+[[footprint]]
+ref = "L801"
+value = "10µH"
+library = "VHRD_Inductor_SMD:NRS5030T100MMGJ"
+at = [-15.35, -14.6]
+body = [[-2.51, -2.5], [2.51, 2.5]]
+
+[[footprint]]
+ref = "R806"
+value = "1K62"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-4.9, -38.1]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "Q902"
+value = "SSM3J35AMFV,L3F"
+library = "VHRD_Package_TO_SOT_SMD:SOT-723"
+at = [13.3, -34.85]
+body = [[-0.6, -0.625], [0.4, 0.625]]
+
+[[footprint]]
+ref = "R906"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-12.5, -29.8]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "D903"
+value = "RB751S40"
+library = "VHRD_Diode_SMD:D_SOD-523"
+at = [-10.95, -18.65]
+rotation = -90.0
+body = [[-0.6, -0.4], [0.6, 0.4]]
+
+[[footprint]]
+ref = "U903"
+value = "SN74LXC1T45DCKR"
+library = "VHRD_Package_TO_SOT_SMD:TI_DCK0006A_SC-70-6"
+at = [8.45, -26.4875]
+body = [[-0.625, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "H102"
+value = "MountingHole"
+library = "VHRD_MountingHole:MountingHole_1.8mm_M1.6"
+at = [11.875, -52.2]
+body = [[-2.05, -2.05], [2.05, 2.05]]
+
+[[footprint]]
+ref = "Q905"
+value = "NMOS_Logic40V"
+library = "VHRD_Package_TO_SOT_SMD:SOT-323_SC-70"
+at = [8.05, -35.4]
+body = [[-1.05, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "U501"
+value = "TPD6S300A"
+library = "VHRD_Package_DFN_QFN:TI_RUK0020B_WQFN-20-1EP_3x3mm_P0.4mm_EP1.7x1.7mm_ThermalVias"
+at = [-0.4, -42.15]
+body = [[-1.52, -1.52], [1.52, 1.52]]
+
+[[footprint]]
+ref = "U201"
+value = "STM32G0B1CETx"
+library = "VHRD_Package_QFP:LQFP-48_UFQFPN-48_7x7mm_P0.5mm_PasteUFQFPN_ThermalVias0.4x0.2mm"
+at = [-1.7, -29.8]
+rotation = -90.0
+body = [[-3.5, -3.5], [3.5, 3.5]]
+
+[[footprint]]
+ref = "C302"
+value = "12pF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [-1.65, -14.56]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "SW201"
+value = "CL-SB-12B-01T"
+library = "VHRD_Button_Switch_SMD:CL-SB-12B-01T"
+at = [11.65, -47.15]
+rotation = 180.0
+body = [[-4.25, -2.5], [4.25, 2.5]]
+outline = [[-4.25, 1.75], [-2.8, 1.75], [-2.8, 2.5], [-2.2, 2.5], [-2.2, 1.75], [2.2, 1.75], [2.2, 2.5], [2.8, 2.5], [2.8, 1.75], [4.25, 1.75], [4.25, -1.75], [0.3, -1.75], [0.3, -2.5], [-0.3, -2.5], [-0.3, -1.75], [-4.25, -1.75]]
+
+[[footprint]]
+ref = "Q709"
+value = "BC847BS"
+library = "VHRD_Package_TO_SOT_SMD:SOT-363_SC-70-6"
+at = [13.6375, -9.1]
+body = [[-0.625, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "Q703"
+value = "NX3020NAKS"
+library = "VHRD_Package_TO_SOT_SMD:SOT-363_SC-70-6"
+at = [10.5875, -9.1]
+body = [[-0.625, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "Y301"
+value = "ECS-240-8-33-AGN-TR3"
+library = "VHRD_Oscillator:Oscillator_SMD_ECS-4Pin_3.2x2.5mm_1"
+at = [0.01, -12.06]
+body = [[-1.6, -1.25], [1.6, 1.25]]
+
+[[footprint]]
+ref = "R309"
+value = "100K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-6.06, -17.85]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "LD201"
+value = "150060RS75000"
+library = "VHRD_LED_SMD:LED_0603_1608Metric_H0.8_Red"
+at = [8.85, -44.1]
+rotation = 180.0
+body = [[-0.8, -0.4], [0.8, 0.4]]
+
+[[footprint]]
+ref = "C804"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [-5.85, -38.1]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "V105"
+value = "PRODUCT NAME"
+library = "VHRD_Symbol:VHRD_PRODUCT_SO"
+at = [4.9, -30.95]
+rotation = -90.0
+body = [[-1.3, -1.3], [1.3, 1.3]]
+
+[[footprint]]
+ref = "Q707"
+value = "BC847BS"
+library = "VHRD_Package_TO_SOT_SMD:SOT-363_SC-70-6"
+at = [13.6875, -19.7]
+body = [[-0.625, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "D703"
+value = "RB751S40"
+library = "VHRD_Diode_SMD:D_SOD-523"
+at = [4.95, -15.4]
+rotation = 90.0
+body = [[-0.6, -0.4], [0.6, 0.4]]
+
+[[footprint]]
+ref = "TP520"
+value = "WirePoint"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.2mm"
+at = [3.1, -45.4]
+body = [[-0.7, -0.7], [0.7, 0.7]]
+
+[[footprint]]
+ref = "C405"
+value = "1uF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [-9.0, -10.55]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "NT902"
+value = "NetTie_2"
+library = "VHRD_NetTie:NetTie-2_SMD_Pad0.15mm"
+at = [-13.875, -26.85]
+rotation = 180.0
+
+[[footprint]]
+ref = "E709"
+value = "SparkGap"
+library = "VHRD_NetTie:SPARK_GAP_015"
+at = [17.95, -15.75]
+rotation = 90.0
+body = [[-0.55, -0.63], [0.55, 0.63]]
+
+[[footprint]]
+ref = "C903"
+value = "4.7uF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [-13.15, -20.75]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C507"
+value = "1uF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [0.4, -38.9]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R807"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-17.4, -5.85]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R919"
+value = "0"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-3.0, -38.1]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R602"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-15.7, -33.1]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "E704"
+value = "SparkGap"
+library = "VHRD_NetTie:SPARK_GAP_015"
+at = [15.7, -25.7406]
+rotation = 90.0
+body = [[-0.55, -0.63], [0.55, 0.63]]
+
+[[footprint]]
+ref = "D801"
+value = "CUS15S40"
+library = "VHRD_Diode_SMD:D_SOD-323"
+at = [-9.4875, -8.8]
+rotation = 180.0
+body = [[-0.85, -0.625], [0.85, 0.625]]
+
+[[footprint]]
+ref = "Q904"
+value = "SSM3J35AMFV,L3F"
+library = "VHRD_Package_TO_SOT_SMD:SOT-723"
+at = [15.7, -34.85]
+body = [[-0.6, -0.625], [0.4, 0.625]]
+
+[[footprint]]
+ref = "R504"
+value = "100R"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [1.35, -38.9]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "Q601"
+value = "NMOS_Logic40V"
+library = "VHRD_Package_TO_SOT_SMD:SOT-323_SC-70"
+at = [-7.55, -40.0]
+rotation = 90.0
+body = [[-1.05, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "U902"
+value = "SN74LXC1T45DCKR"
+library = "VHRD_Package_TO_SOT_SMD:TI_DCK0006A_SC-70-6"
+at = [8.45, -29.0]
+body = [[-0.625, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "TP511"
+value = "WirePoint"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.2mm"
+at = [6.15, -44.3]
+body = [[-0.7, -0.7], [0.7, 0.7]]
+
+[[footprint]]
+ref = "C606"
+value = "330pF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [-7.7, -33.9]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP505"
+value = "WirePoint"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.2mm"
+at = [-1.775, -45.4]
+body = [[-0.7, -0.7], [0.7, 0.7]]
+
+[[footprint]]
+ref = "D705"
+value = "BAT54CW"
+library = "VHRD_Package_TO_SOT_SMD:SOT-323_SC-70"
+at = [5.5, -9.4]
+rotation = 180.0
+body = [[-1.05, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "J702"
+value = "Socket 2.54 2x3"
+library = "VHRD_Connector_PinSocket_2.54mm:PinSocket_2x03_P2.54mm_Vertical"
+at = [-16.74, -43.67]
+rotation = 90.0
+body = [[-3.81, -1.27], [1.27, 6.35]]
+connector = true
+pads = [
+  { number = "1", at = [0.0, 0.0], size = [1.7, 1.7], shape = "circle", drill = 1.0 },
+  { number = "2", at = [-2.54, 0.0], size = [1.7, 1.7], shape = "circle", drill = 1.0 },
+  { number = "3", at = [0.0, 2.54], size = [1.7, 1.7], shape = "circle", drill = 1.0 },
+  { number = "4", at = [-2.54, 2.54], size = [1.7, 1.7], shape = "circle", drill = 1.0 },
+  { number = "5", at = [0.0, 5.08], size = [1.7, 1.7], shape = "circle", drill = 1.0 },
+  { number = "6", at = [-2.54, 5.08], size = [1.7, 1.7], shape = "circle", drill = 1.0 },
+]
+
+[[footprint]]
+ref = "NT901"
+value = "NetTie_2"
+library = "VHRD_NetTie:NetTie-2_SMD_Pad0.15mm"
+at = [10.35, -36.9]
+
+[[footprint]]
+ref = "D706"
+value = "RB751S40"
+library = "VHRD_Diode_SMD:D_SOD-523"
+at = [8.05, -1.55]
+rotation = -90.0
+body = [[-0.6, -0.4], [0.6, 0.4]]
+
+[[footprint]]
+ref = "R910"
+value = "4K7"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-15.6, -29.8]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "U202"
+value = "TCA6408ARGT"
+library = "VHRD_Package_DFN_QFN:TI_RGT0016A_VQFN-16-1EP_3x3mm_P0.5mm_EP1.45x1.45mm_ThermalVias0.4x0.2mm"
+at = [5.75, -41.0175]
+body = [[-1.52, -1.52], [1.52, 1.52]]
+
+[[footprint]]
+ref = "C203"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [-0.45, -36.3]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R701"
+value = "1K2"
+library = "VHRD_Resistor_SMD:R_0805_2012Metric_H0.55"
+at = [7.65, -18.75]
+rotation = 90.0
+body = [[-1.0, -0.625], [1.0, 0.625]]
+
+[[footprint]]
+ref = "R905"
+value = "100K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-9.6, -29.8]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R302"
+value = "100K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-6.06, -20.85]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP504"
+value = "WirePoint"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.2mm"
+at = [-0.225, -45.4]
+body = [[-0.7, -0.7], [0.7, 0.7]]
+
+[[footprint]]
+ref = "U802"
+value = "TLV75533PDBV"
+library = "VHRD_Package_TO_SOT_SMD:TI_DBV0005A_SOT-23-5"
+at = [-8.55, -20.2]
+rotation = 90.0
+body = [[-1.4, -1.45], [1.4, 1.45]]
+
+[[footprint]]
+ref = "R907"
+value = "2K2"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-14.65, -29.8]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP521"
+value = "WirePoint"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.2mm"
+at = [4.45, -44.3]
+body = [[-0.7, -0.7], [0.7, 0.7]]
+
+[[footprint]]
+ref = "Q204"
+value = "SSM3J35AMFV,L3F"
+library = "VHRD_Package_TO_SOT_SMD:SOT-723"
+at = [10.9, -33.0]
+body = [[-0.6, -0.625], [0.4, 0.625]]
+
+[[footprint]]
+ref = "D709"
+value = "BZX585-C5V1"
+library = "VHRD_Diode_SMD:D_SOD-523"
+at = [8.05, -4.05]
+rotation = -90.0
+body = [[-0.6, -0.4], [0.6, 0.4]]
+
+[[footprint]]
+ref = "Q705"
+value = "NX3020NAKS"
+library = "VHRD_Package_TO_SOT_SMD:SOT-363_SC-70-6"
+at = [7.3, -15.1]
+body = [[-0.625, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "C908"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [-11.5, -29.8]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "D716"
+value = "PESD2CANFD24V-T"
+library = "VHRD_Package_TO_SOT_SMD:SOT-23_CANFD-ESD"
+at = [13.0375, -22.7]
+rotation = 180.0
+body = [[-1.25, -1.5], [1.25, 1.5]]
+
+[[footprint]]
+ref = "D713"
+value = "BAS16TW"
+library = "VHRD_Package_TO_SOT_SMD:SOT-363_SC-70-6"
+at = [13.6375, -11.5]
+body = [[-0.625, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "R601"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-14.6, -33.1]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "U905"
+value = "LSF0102DCUR"
+library = "VHRD_Package_SO:TI_DCU0008A_VSSOP-8_2.3x2mm_P0.5mm"
+at = [13.25, -37.1325]
+rotation = 180.0
+body = [[-1.55, -1.0], [1.15, 1.0]]
+
+[[footprint]]
+ref = "R501"
+value = "100R"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [2.3, -38.9]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "U601"
+value = "AOZ1375DI-02"
+library = "VHRD_Package_DFN_QFN:DFN-12-AOZ"
+at = [-12.3, -35.0]
+body = [[-1.52, -1.5], [1.52, 1.5]]
+
+[[footprint]]
+ref = "J701"
+value = "Conn_01x12_Pin"
+library = "VHRD_Connector_PinHeader_2.54mm:PinHeader_1x12_P2.54mm_Vertical"
+at = [16.85, -29.76]
+body = [[-1.27, -1.27], [1.27, 29.21]]
+connector = true
+pads = [
+  { number = "1", at = [0.0, 0.0], size = [1.7, 1.7], shape = "circle", drill = 1.0 },
+  { number = "2", at = [0.0, 2.54], size = [1.7, 1.7], shape = "circle", drill = 1.0 },
+  { number = "3", at = [0.0, 5.08], size = [1.7, 1.7], shape = "circle", drill = 1.0 },
+  { number = "4", at = [0.0, 7.62], size = [1.7, 1.7], shape = "circle", drill = 1.0 },
+  { number = "5", at = [0.0, 10.16], size = [1.7, 1.7], shape = "circle", drill = 1.0 },
+  { number = "6", at = [0.0, 12.7], size = [1.7, 1.7], shape = "circle", drill = 1.0 },
+  { number = "7", at = [0.0, 15.24], size = [1.7, 1.7], shape = "circle", drill = 1.0 },
+  { number = "8", at = [0.0, 17.78], size = [1.7, 1.7], shape = "circle", drill = 1.0 },
+  { number = "9", at = [0.0, 20.32], size = [1.7, 1.7], shape = "circle", drill = 1.0 },
+  { number = "10", at = [0.0, 22.86], size = [1.7, 1.7], shape = "circle", drill = 1.0 },
+  { number = "11", at = [0.0, 25.4], size = [1.7, 1.7], shape = "circle", drill = 1.0 },
+  { number = "12", at = [0.0, 27.94], size = [1.7, 1.7], shape = "circle", drill = 1.0 },
+]
+
+[[footprint]]
+ref = "R605"
+value = "47K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-7.7, -35.8]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "D710"
+value = "PESD2CANFD24V-T"
+library = "VHRD_Package_TO_SOT_SMD:SOT-23_CANFD-ESD"
+at = [-16.75, -47.75]
+rotation = 90.0
+body = [[-1.25, -1.5], [1.25, 1.5]]
+
+[[footprint]]
+ref = "D708"
+value = "BAT54CW"
+library = "VHRD_Package_TO_SOT_SMD:SOT-323_SC-70"
+at = [13.5, -5.95]
+rotation = 90.0
+body = [[-1.05, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "C909"
+value = "1nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [-13.7, -29.8]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "J501"
+value = "USB_C_Plug"
+library = "VHRD_Connector_USB:PLUG-USBC-241SMT-4BC2SS"
+at = [-1.0, -50.4]
+rotation = 180.0
+body = [[-4.35, -3.0], [4.35, 10.75]]
+outline = [[-4.35, -0.5], [-3.8, -0.5], [-3.8, 0.05], [-4.125, 0.05], [-4.125, 10.55], [-4.093, 10.658], [-4.008, 10.732], [-3.925, 10.75], [3.925, 10.75], [4.041, 10.713], [4.109, 10.629], [4.125, 10.55], [4.125, 0.05], [3.8, 0.05], [3.8, -0.5], [4.35, -0.5], [4.35, -3.0], [3.068, -3.0], [2.924, -2.92], [-2.924, -2.92], [-3.068, -3.0], [-4.35, -3.0]]
+connector = true
+pads = [
+  { number = "A1", at = [2.75, -2.470001], size = [0.3, 1.1], shape = "rect" },
+  { number = "A2", at = [2.25, -2.470001], size = [0.3, 1.1], shape = "rect" },
+  { number = "A3", at = [1.75, -2.470001], size = [0.3, 1.1], shape = "rect" },
+  { number = "A4", at = [1.25, -2.470001], size = [0.3, 1.1], shape = "rect" },
+  { number = "A5", at = [0.75, -2.470001], size = [0.3, 1.1], shape = "rect" },
+  { number = "A6", at = [0.25, -2.470001], size = [0.3, 1.1], shape = "rect" },
+  { number = "A7", at = [-0.25, -2.470001], size = [0.3, 1.1], shape = "rect" },
+  { number = "A8", at = [-0.75, -2.470001], size = [0.3, 1.1], shape = "rect" },
+  { number = "A9", at = [-1.25, -2.470001], size = [0.3, 1.1], shape = "rect" },
+  { number = "A10", at = [-1.75, -2.470001], size = [0.3, 1.1], shape = "rect" },
+  { number = "A11", at = [-2.25, -2.470001], size = [0.3, 1.1], shape = "rect" },
+  { number = "A12", at = [-2.75, -2.470001], size = [0.3, 1.1], shape = "rect" },
+  { number = "B1", at = [-2.75, -0.775], size = [0.3, 0.95], shape = "rect" },
+  { number = "B2", at = [-2.25, -0.775], size = [0.3, 0.95], shape = "rect" },
+  { number = "B3", at = [-1.75, -0.775], size = [0.3, 0.95], shape = "rect" },
+  { number = "B4", at = [-1.25, -0.775], size = [0.3, 0.95], shape = "rect" },
+  { number = "B5", at = [-0.75, -0.775], size = [0.3, 0.95], shape = "rect" },
+  { number = "B6", at = [-0.25, -0.775], size = [0.3, 0.95], shape = "rect" },
+  { number = "B7", at = [0.25, -0.775], size = [0.3, 0.95], shape = "rect" },
+  { number = "B8", at = [0.75, -0.775], size = [0.3, 0.95], shape = "rect" },
+  { number = "B9", at = [1.25, -0.775], size = [0.3, 0.95], shape = "rect" },
+  { number = "B10", at = [1.75, -0.775], size = [0.3, 0.95], shape = "rect" },
+  { number = "B11", at = [2.25, -0.775], size = [0.3, 0.95], shape = "rect" },
+  { number = "B12", at = [2.75, -0.775], size = [0.3, 0.95], shape = "rect" },
+  { number = "S1", at = [-4.275, -2.3], size = [2.5, 1.0], shape = "oval", rotation = 90.0, drill = 0.5 },
+  { number = "S1", at = [-3.575, -1.05], size = [0.5, 1.5], shape = "rect" },
+  { number = "S1", at = [3.575, -1.05], size = [0.5, 1.5], shape = "rect" },
+  { number = "S1", at = [4.275, -2.3], size = [2.5, 1.0], shape = "oval", rotation = 90.0, drill = 0.5 },
+]
+
+[[footprint]]
+ref = "NT201"
+value = "NetTie_2"
+library = "VHRD_NetTie:NetTie-2_SMD_Pad0.15mm"
+at = [3.435, -31.05]
+
+[[footprint]]
+ref = "R901"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-14.1, -20.75]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C605"
+value = "4.7uF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [-7.8, -44.4]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C607"
+value = "10uF"
+library = "VHRD_Capacitor_SMD:C_1206_3216Metric_H1.6"
+at = [-13.9, -47.8]
+rotation = -90.0
+body = [[-1.6, -0.8], [1.6, 0.8]]
+
+[[footprint]]
+ref = "R908"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-13.45, -24.05]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R301"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-6.06, -21.85]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C802"
+value = "2.2uF"
+library = "VHRD_Capacitor_SMD:C_0805_2012Metric_H1.25"
+at = [-12.75, -6.7]
+rotation = 180.0
+body = [[-1.0, -0.625], [1.0, 0.625]]
+
+[[footprint]]
+ref = "Q205"
+value = "SSM3J35AMFV,L3F"
+library = "VHRD_Package_TO_SOT_SMD:SOT-723"
+at = [15.7, -33.0]
+body = [[-0.6, -0.625], [0.4, 0.625]]
+
+[[footprint]]
+ref = "C604"
+value = "1nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [-7.7, -34.85]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C307"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [-6.06, -19.85]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "D901"
+value = "BZX585-C5V1"
+library = "VHRD_Diode_SMD:D_SOD-523"
+at = [-10.95, -21.15]
+rotation = -90.0
+body = [[-0.6, -0.4], [0.6, 0.4]]
+
+[[footprint]]
+ref = "R911"
+value = "0R47"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-16.35, -24.1]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "D501"
+value = "TVS_Avalanche20V"
+library = "VHRD_Diode_SMD:D_SMF"
+at = [5.6, -47.7]
+rotation = 90.0
+body = [[-1.4, -0.9], [1.4, 0.9]]
+
+[[footprint]]
+ref = "C808"
+value = "22uF"
+library = "VHRD_Capacitor_SMD:C_0805_2012Metric_H1.25"
+at = [-12.75, -8.7]
+rotation = 180.0
+body = [[-1.0, -0.625], [1.0, 0.625]]
+
+[[footprint]]
+ref = "Q903"
+value = "SSM3J35AMFV,L3F"
+library = "VHRD_Package_TO_SOT_SMD:SOT-723"
+at = [10.9, -34.85]
+body = [[-0.6, -0.625], [0.4, 0.625]]
+
+[[footprint]]
+ref = "R803"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-4.2, -40.0]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C911"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [-11.55, -24.05]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "LD202"
+value = "150060VS75000"
+library = "VHRD_LED_SMD:LED_0603_1608Metric_H0.8_Green"
+at = [14.5, -44.1]
+rotation = 180.0
+body = [[-0.8, -0.4], [0.8, 0.4]]
+
+[[footprint]]
+ref = "U904"
+value = "TLV9061xDCK"
+library = "VHRD_Package_TO_SOT_SMD:TI_DCK0005A_SC-70-5"
+at = [-12.65, -26.95]
+rotation = -90.0
+body = [[-1.05, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "D707"
+value = "RB751S40"
+library = "VHRD_Diode_SMD:D_SOD-523"
+at = [8.05, -6.55]
+rotation = -90.0
+body = [[-0.6, -0.4], [0.6, 0.4]]
+
+[[footprint]]
+ref = "R804"
+value = "75K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-15.5, -5.85]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C803"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [-15.4, -11.25]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "Q206"
+value = "SSM3J35AMFV,L3F"
+library = "VHRD_Package_TO_SOT_SMD:SOT-723"
+at = [13.3, -33.0]
+body = [[-0.6, -0.625], [0.4, 0.625]]
+
+[[footprint]]
+ref = "E710"
+value = "SparkGap"
+library = "VHRD_NetTie:SPARK_GAP_015"
+at = [17.95, -10.7]
+rotation = -90.0
+body = [[-0.55, -0.63], [0.55, 0.63]]
+
+[[footprint]]
+ref = "E701"
+value = "SparkGap"
+library = "VHRD_NetTie:SPARK_GAP_015"
+at = [15.7, -28.3156]
+rotation = 90.0
+body = [[-0.55, -0.63], [0.55, 0.63]]
+
+[[footprint]]
+ref = "D904"
+value = "RB751S40"
+library = "VHRD_Diode_SMD:D_SOD-523"
+at = [9.7, -22.0]
+rotation = -90.0
+body = [[-0.6, -0.4], [0.6, 0.4]]
+
+[[footprint]]
+ref = "NT602"
+value = "NetTie_2"
+library = "VHRD_NetTie:NetTie-2_SMD_Pad0.15mm"
+at = [-10.3, -47.6]
+rotation = 180.0
+
+[[footprint]]
+ref = "R608"
+value = "4K7"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-7.7, -36.75]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "NT601"
+value = "NetTie_2"
+library = "VHRD_NetTie:NetTie-2_SMD_Pad0.15mm"
+at = [-10.3, -47.9]
+rotation = 180.0
+
+[[footprint]]
+ref = "E706"
+value = "SparkGap"
+library = "VHRD_NetTie:SPARK_GAP_015"
+at = [15.7, -5.48]
+rotation = 90.0
+body = [[-0.55, -0.63], [0.55, 0.63]]
+
+[[footprint]]
+ref = "Q702"
+value = "SLMT330V3CP"
+library = "VHRD_Package_TO_SOT_SMD:SOT-23W"
+at = [13.3, -2.3]
+rotation = 90.0
+body = [[-0.955, -1.49], [0.955, 1.49]]
+
+[[footprint]]
+ref = "C501"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+at = [-3.2, -41.05]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "U801"
+value = "AP64060WU-7"
+library = "VHRD_Package_TO_SOT_SMD:SOT23-6"
+at = [-16.45, -8.8]
+rotation = 90.0
+body = [[-1.4, -1.45], [1.4, 1.45]]
+
+[[footprint]]
+ref = "Q901"
+value = "BC847BPN"
+library = "VHRD_Package_TO_SOT_SMD:SOT-363_SC-70-6"
+at = [-15.0, -26.9]
+rotation = -90.0
+body = [[-0.625, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "Q203"
+value = "NMOS_Logic40V"
+library = "VHRD_Package_TO_SOT_SMD:SOT-323_SC-70"
+at = [8.05, -37.75]
+body = [[-1.05, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "Q710"
+value = "NX3020NAKS"
+library = "VHRD_Package_TO_SOT_SMD:SOT-363_SC-70-6"
+at = [10.5875, -19.7]
+body = [[-0.625, -1.0], [0.625, 1.0]]
+
+[[footprint]]
+ref = "R604"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+at = [-8.75, -44.4]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R505"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [8.4, -33.05]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R310"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [-6.06, -16.85]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP517"
+value = "WirePoint"
+library = "VHRD_TestPoint:TestPoint_Pad_0.8x0.8mm"
+side = "back"
+at = [-4.1, -49.7]
+rotation = 180.0
+body = [[-0.65, -0.65], [0.65, 0.65]]
+
+[[footprint]]
+ref = "C907"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [9.4, -29.65]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R503"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [4.55, -37.25]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R725"
+value = "56"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [12.1, -11.9888]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R718"
+value = "22R"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [10.15, -23.6]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R709"
+value = "330R"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [-7.6, -8.15]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C705"
+value = "1nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [13.3, -2.1]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R724"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [14.55, -19.0]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C305"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [1.45, -19.0]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C809"
+value = "1uF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [-9.75, -21.1]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C701"
+value = "1nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [8.85, -13.3]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R728"
+value = "22R"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [8.05, -17.05]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R219"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [10.65, -41.85]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C401"
+value = "330pF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [-8.7, -15.38]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP701"
+value = "TestPoint_Probe"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.5mm"
+side = "back"
+at = [5.3, -4.7]
+rotation = 180.0
+body = [[-1.25, -1.25], [1.25, 1.25]]
+
+[[footprint]]
+ref = "R744"
+value = "22R"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [10.15, -6.55]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R603"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [-8.75, -44.37]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R213"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [8.4, -38.25]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R923"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [4.8, -42.25]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R738"
+value = "470K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [12.1, -15.7]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R202"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [2.2, -26.25]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R719"
+value = "1K8"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [2.25, -29.5]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "D715"
+value = "RCLAMP0502BA"
+library = "VHRD_Package_TO_SOT_SMD:SOT-416"
+side = "back"
+at = [14.25, -13.1]
+rotation = 180.0
+body = [[-0.5, -0.8], [0.5, 0.8]]
+
+[[footprint]]
+ref = "C202"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [-1.55, -25.75]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R717"
+value = "1M"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [9.8, -15.2]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R218"
+value = "470K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [8.45, -44.6]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R729"
+value = "1K8"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [2.25, -31.4]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R932"
+value = "2K2"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [14.45, -36.9]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R801"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [-6.15, -31.9]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C702"
+value = "1nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [7.9, -11.35]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP519"
+value = "WirePoint"
+library = "VHRD_TestPoint:TestPoint_Pad_0.8x0.8mm"
+side = "back"
+at = [2.1, -49.7]
+rotation = 180.0
+body = [[-0.65, -0.65], [0.65, 0.65]]
+
+[[footprint]]
+ref = "TP525"
+value = "WirePoint"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.2mm"
+side = "back"
+at = [-3.65, -47.55]
+rotation = 90.0
+body = [[-0.7, -0.7], [0.7, 0.7]]
+
+[[footprint]]
+ref = "R802"
+value = "1K62"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [-5.15, -31.9]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "V103"
+value = "PCB NUMBER"
+library = "VHRD_Symbol:BOARD_ID"
+side = "back"
+at = [0.05, -2.6]
+rotation = 180.0
+body = [[-1.3, -1.3], [1.3, 1.3]]
+
+[[footprint]]
+ref = "R201"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [2.2, -27.2]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R928"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [15.7, -33.7]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R216"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [8.45, -41.85]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R903"
+value = "100K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [10.9, -35.5]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R205"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [7.35, -42.25]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R731"
+value = "22R"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [7.7, -6.1]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R711"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [-15.8, -46.65]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "D301"
+value = "RB751S40"
+library = "VHRD_Diode_SMD:D_SOD-523"
+side = "back"
+at = [-4.2, -15.25]
+rotation = 90.0
+body = [[-0.6, -0.4], [0.6, 0.4]]
+
+[[footprint]]
+ref = "C304"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [-0.66, -22.0]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R721"
+value = "1M"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [9.8, -17.05]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP501"
+value = "WirePoint"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.2mm"
+side = "back"
+at = [1.55, -47.55]
+rotation = 180.0
+body = [[-0.7, -0.7], [0.7, 0.7]]
+
+[[footprint]]
+ref = "R402"
+value = "100R"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [-4.0, -22.2]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R735"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [14.4192, -10.287]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C703"
+value = "1nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [13.962, -7.3152]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C314"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [-6.06, -17.85]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R217"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [9.55, -44.6]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C208"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [-3.1, -33.95]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "E708"
+value = "SparkGap"
+library = "VHRD_NetTie:SPARK_GAP_015"
+side = "back"
+at = [-15.5, -42.43]
+body = [[-0.55, -0.63], [0.55, 0.63]]
+
+[[footprint]]
+ref = "R210"
+value = "100K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [-4.4, -25.75]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C707"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [13.3, -3.9]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R918"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [9.55, -28.1]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R743"
+value = "22R"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [7.1, -17.05]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP522"
+value = "TestPoint_Probe"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.2mm"
+side = "back"
+at = [-5.5, -42.05]
+rotation = 180.0
+body = [[-0.7, -0.7], [0.7, 0.7]]
+
+[[footprint]]
+ref = "R307"
+value = "100K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [-6.06, -18.85]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP902"
+value = "TestPoint_Probe"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.5mm"
+side = "back"
+at = [2.95, -20.5]
+rotation = 180.0
+body = [[-1.25, -1.25], [1.25, 1.25]]
+
+[[footprint]]
+ref = "R931"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [8.4, -36.25]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R506"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [8.4, -34.55]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C306"
+value = "1uF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [-1.6, -22.0]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R303"
+value = "100K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [-6.06, -14.85]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C706"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [7.6, -2.0]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R921"
+value = "100K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [10.9, -34.55]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP506"
+value = "WirePoint"
+library = "VHRD_TestPoint:TestPoint_Pad_0.8x0.8mm"
+side = "back"
+at = [-0.38, -49.7]
+rotation = 180.0
+body = [[-0.65, -0.65], [0.65, 0.65]]
+
+[[footprint]]
+ref = "TP507"
+value = "WirePoint"
+library = "VHRD_TestPoint:TestPoint_Pad_0.8x0.8mm"
+side = "back"
+at = [-1.62, -49.7]
+rotation = 180.0
+body = [[-0.65, -0.65], [0.65, 0.65]]
+
+[[footprint]]
+ref = "R922"
+value = "330R"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [14.55, -17.09]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C506"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [-4.25, -44.85]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R206"
+value = "3K3"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [15.7, -32.75]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R704"
+value = "1K8"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [2.25, -30.45]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R926"
+value = "1M"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [7.75, -21.7]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R609"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [-6.45, -37.9]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP903"
+value = "TestPoint_Probe"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.5mm"
+side = "back"
+at = [11.95, -30.95]
+rotation = 180.0
+body = [[-1.25, -1.25], [1.25, 1.25]]
+
+[[footprint]]
+ref = "R703"
+value = "470K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [6.15, -15.2]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R929"
+value = "2K2"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [13.3, -35.1]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP518"
+value = "WirePoint"
+library = "VHRD_TestPoint:TestPoint_Pad_0.8x0.8mm"
+side = "back"
+at = [0.86, -49.7]
+rotation = 180.0
+body = [[-0.65, -0.65], [0.65, 0.65]]
+
+[[footprint]]
+ref = "R714"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [12.1, -13.8]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C201"
+value = "4.7uF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [-2.5, -25.75]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R702"
+value = "330R"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [-7.6, -31.25]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP508"
+value = "WirePoint"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.2mm"
+side = "back"
+at = [-0.15, -47.55]
+rotation = 180.0
+body = [[-0.7, -0.7], [0.7, 0.7]]
+
+[[footprint]]
+ref = "E707"
+value = "SparkGap"
+library = "VHRD_NetTie:SPARK_GAP_015"
+side = "back"
+at = [-15.5, -39.85]
+body = [[-0.55, -0.63], [0.55, 0.63]]
+
+[[footprint]]
+ref = "R404"
+value = "100R"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [-1.25, -11.1]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R715"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [7.9, -13.3]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C801"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [-4.15, -31.9]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R733"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [12.1, -9.1]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C313"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [0.84, -16.65]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C308"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [-0.16, -16.65]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R925"
+value = "22R"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [7.75, -20.75]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "V106"
+value = "~"
+library = "VHRD_Symbol:DOC_LINK"
+side = "back"
+at = [-17.0, -12.0]
+rotation = -90.0
+body = [[-1.3, -1.3], [1.3, 1.3]]
+
+[[footprint]]
+ref = "R708"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [7.6, -4.0]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R730"
+value = "1M"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [9.8, -9.3]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R916"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [10.15, -22.65]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C404"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [-5.25, -12.85]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "V104"
+value = "RELEASE DATE"
+library = "VHRD_Symbol:DATE"
+side = "back"
+at = [0.05, -4.6]
+rotation = 180.0
+body = [[-1.3, -1.3], [1.3, 1.3]]
+
+[[footprint]]
+ref = "C315"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [-6.06, -15.85]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C912"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [7.1, -27.15]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C311"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [1.25, -22.0]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "JP201"
+value = "SolderJumper_2_Open"
+library = "VHRD_Jumper:SolderJumper-2_P1.3mm_Open_RoundedPad1.0x1.5mm"
+side = "back"
+at = [5.85, -32.4]
+rotation = -90.0
+body = [[-1.65, -1.25], [1.65, 1.25]]
+
+[[footprint]]
+ref = "R204"
+value = "12K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [-5.65, -27.9]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP516"
+value = "WirePoint"
+library = "VHRD_TestPoint:TestPoint_Pad_0.8x0.8mm"
+side = "back"
+at = [-2.86, -49.7]
+rotation = 180.0
+body = [[-0.65, -0.65], [0.65, 0.65]]
+
+[[footprint]]
+ref = "R706"
+value = "4K7"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [10.6, -3.1]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R209"
+value = "1M"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [0.6, -25.76]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP804"
+value = "TestPoint_Probe"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.5mm"
+side = "back"
+at = [-0.6, -14.55]
+rotation = 180.0
+body = [[-1.25, -1.25], [1.25, 1.25]]
+
+[[footprint]]
+ref = "R734"
+value = "56"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [12.1, -10.1]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C805"
+value = "1uF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [-9.0, -17.05]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP901"
+value = "TestPoint_Probe"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.5mm"
+side = "back"
+at = [3.1, -22.6]
+rotation = 180.0
+body = [[-1.25, -1.25], [1.25, 1.25]]
+
+[[footprint]]
+ref = "R924"
+value = "22R"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [10.15, -20.75]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP512"
+value = "WirePoint"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.2mm"
+side = "back"
+at = [-6.45, -45.0]
+rotation = 180.0
+body = [[-0.7, -0.7], [0.7, 0.7]]
+
+[[footprint]]
+ref = "R927"
+value = "1M"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [10.15, -21.7]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R726"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [12.1, -16.7]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP302"
+value = "TestPoint_Probe"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.5mm"
+side = "back"
+at = [-10.4, -8.25]
+rotation = 180.0
+body = [[-1.25, -1.25], [1.25, 1.25]]
+
+[[footprint]]
+ref = "V101"
+value = "VHRD LOGO"
+library = "VHRD_Symbol:VHRD_TECH_LOGO_SO"
+side = "back"
+at = [-13.1, -28.95]
+rotation = -90.0
+body = [[-1.3, -1.3], [1.3, 1.3]]
+
+[[footprint]]
+ref = "R727"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [4.95, -13.0]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R722"
+value = "22R"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [6.2912, -9.2964]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C312"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [-2.55, -22.0]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP201"
+value = "TestPoint_Probe"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.5mm"
+side = "back"
+at = [1.2, -10.7]
+rotation = 180.0
+body = [[-1.25, -1.25], [1.25, 1.25]]
+
+[[footprint]]
+ref = "R214"
+value = "4K7"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [13.3, -33.65]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C505"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [5.75, -47.85]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R705"
+value = "47K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [10.6, -4.1]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R915"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [7.75, -23.95]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C310"
+value = "1uF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [-1.15, -16.65]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R712"
+value = "56"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [12.1125, -14.75]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R720"
+value = "22R"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [12.95, -25.75]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C906"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [9.55, -27.15]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C603"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [-8.2, -46.8]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C402"
+value = "330pF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [-7.7, -15.38]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP523"
+value = "TestPoint_Probe"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.2mm"
+side = "back"
+at = [-6.2, -40.6]
+rotation = 180.0
+body = [[-0.7, -0.7], [0.7, 0.7]]
+
+[[footprint]]
+ref = "R215"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [9.55, -41.85]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP801"
+value = "TestPoint_Probe"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.5mm"
+side = "back"
+at = [-9.8, -5.3]
+rotation = 180.0
+body = [[-1.25, -1.25], [1.25, 1.25]]
+
+[[footprint]]
+ref = "R732"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [12.95, -5.4]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP802"
+value = "TestPoint_Probe"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.5mm"
+side = "back"
+at = [-10.3, -15.45]
+rotation = 90.0
+body = [[-1.25, -1.25], [1.25, 1.25]]
+
+[[footprint]]
+ref = "C704"
+value = "1nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [7.5612, -15.6464]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R737"
+value = "22R"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [10.15, -5.6]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R707"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [7.6, -3.0]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R208"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [-0.35, -25.75]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C708"
+value = "1nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [13.3, -3.0]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C904"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [7.1, -29.65]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP509"
+value = "WirePoint"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.2mm"
+side = "back"
+at = [-1.75, -47.55]
+rotation = 180.0
+body = [[-0.7, -0.7], [0.7, 0.7]]
+
+[[footprint]]
+ref = "R710"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [-17.05, -46.65]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "V102"
+value = "PRODUCT NAME"
+library = "VHRD_Symbol:VHRD_PRODUCT_SO"
+side = "back"
+at = [-12.9, -12.0]
+rotation = -90.0
+body = [[-1.3, -1.3], [1.3, 1.3]]
+
+[[footprint]]
+ref = "R742"
+value = "22R"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [12.95, -26.7]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP803"
+value = "TestPoint_Probe"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.5mm"
+side = "back"
+at = [-8.4, -12.3]
+rotation = 90.0
+body = [[-1.25, -1.25], [1.25, 1.25]]
+
+[[footprint]]
+ref = "TP205"
+value = "TestPoint_Probe"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.5mm"
+side = "back"
+at = [13.1, -44.65]
+body = [[-1.25, -1.25], [1.25, 1.25]]
+
+[[footprint]]
+ref = "R917"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [9.5, -25.75]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C206"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [6.25, -42.25]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R739"
+value = "470K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [10.6, -2.1]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R211"
+value = "4K7"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [-5.65, -29.7]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C905"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [12.1, -36.9]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R930"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [8.4, -37.25]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R212"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [5.7, -37.25]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R403"
+value = "100R"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [-1.25, -12.85]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP203"
+value = "TestPoint_Probe"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.5mm"
+side = "back"
+at = [2.05, -38.65]
+rotation = 180.0
+body = [[-1.25, -1.25], [1.25, 1.25]]
+
+[[footprint]]
+ref = "R401"
+value = "100R"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [-5.35, -25.75]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R723"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [9.8, -11.3]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C303"
+value = "4.7uF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [0.3, -22.0]
+rotation = -90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R736"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [13.974, -6.3604]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R913"
+value = "22R"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [7.1, -28.35]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R607"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [-7.55, -37.9]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R207"
+value = "3K3"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [13.3, -32.7]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP904"
+value = "TestPoint_Probe"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.5mm"
+side = "back"
+at = [12.4, -19.45]
+rotation = 180.0
+body = [[-1.25, -1.25], [1.25, 1.25]]
+
+[[footprint]]
+ref = "C207"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [10.65, -44.6]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP526"
+value = "WirePoint"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.2mm"
+side = "back"
+at = [-7.0, -49.0]
+rotation = 90.0
+body = [[-0.7, -0.7], [0.7, 0.7]]
+
+[[footprint]]
+ref = "R220"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0603_1608Metric_Pad0.98x0.95mm_HandSolder"
+side = "back"
+at = [-3.55, -28.7]
+rotation = -90.0
+body = [[-0.8, -0.4], [0.8, 0.4]]
+
+[[footprint]]
+ref = "R221"
+value = "10K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [-1.15, -33.95]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R716"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [9.8, -13.3]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "R312"
+value = "100K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [-6.06, -19.85]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP524"
+value = "WirePoint"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.2mm"
+side = "back"
+at = [5.35, -45.75]
+rotation = 90.0
+body = [[-0.7, -0.7], [0.7, 0.7]]
+
+[[footprint]]
+ref = "R741"
+value = "470K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [7.9, -9.3]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "C403"
+value = "100nF"
+library = "VHRD_Capacitor_SMD:C_0402_1005Metric_H0.5"
+side = "back"
+at = [-7.6, -7.15]
+rotation = 180.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP510"
+value = "WirePoint"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.2mm"
+side = "back"
+at = [3.25, -45.75]
+rotation = 180.0
+body = [[-0.7, -0.7], [0.7, 0.7]]
+
+[[footprint]]
+ref = "R740"
+value = "470K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [12.1, -17.7]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP204"
+value = "TestPoint_Probe"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.5mm"
+side = "back"
+at = [12.15, -39.95]
+body = [[-1.25, -1.25], [1.25, 1.25]]
+
+[[footprint]]
+ref = "TP301"
+value = "TestPoint_Probe"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.5mm"
+side = "back"
+at = [-6.95, -21.8]
+rotation = 180.0
+body = [[-1.25, -1.25], [1.25, 1.25]]
+
+[[footprint]]
+ref = "R713"
+value = "1K"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [14.55, -15.2]
+rotation = 90.0
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[footprint]]
+ref = "TP202"
+value = "TestPoint_Probe"
+library = "VHRD_TestPoint:TestPoint_Pad_D1.5mm"
+side = "back"
+at = [1.1, -13.1]
+rotation = 180.0
+body = [[-1.25, -1.25], [1.25, 1.25]]
+
+[[footprint]]
+ref = "R914"
+value = "22R"
+library = "VHRD_Resistor_SMD:R_0402_1005Metric_H0.35"
+side = "back"
+at = [7.6, -25.7375]
+body = [[-0.5, -0.25], [0.5, 0.25]]
+
+[[region]]
+layer = "rooms"
+label = "Power"
+points = [[-6.9, -18.1], [-10.2, -18.1], [-10.2, -22.3], [-6.9, -22.3]]
+
+[[region]]
+layer = "rooms"
+label = "SBU Frontend"
+points = [[-2.5, -37.2], [-4.4, -37.2], [-4.4, -39.0], [-2.5, -39.0]]
+
+[[region]]
+layer = "rooms"
+label = "USB Plug"
+points = [[9.6, -31.6], [6.3, -31.6], [6.3, -34.2], [9.6, -34.2]]
+
+[[region]]
+layer = "rooms"
+label = "MCU"
+points = [[17.1, -31.8], [9.8, -31.8], [9.8, -33.9], [17.1, -33.9]]
+
+[[region]]
+layer = "rooms"
+label = "User and Exp Header"
+points = [[-15.1, -45.4], [-9.5, -45.4], [-9.5, -39.3], [-18.5, -39.3], [-18.5, -49.7], [-15.1, -49.7]]
+
+[[region]]
+layer = "rooms"
+label = "User and Exp Header"
+points = [[-9.8, -0.1], [-18.2, -0.1], [-18.2, -0.560017], [-18.4, -1.003674], [-18.4, -4.9], [-9.8, -4.9]]
+
+[[region]]
+layer = "rooms"
+label = "SBU Frontend"
+points = [[10.5, -20.6], [2.8, -20.6], [2.8, -23.7], [6.3, -23.7], [6.3, -31.5], [10.5, -31.5]]
+
+[[region]]
+layer = "rooms"
+label = "Power"
+points = [[-3.7, -39.1], [-4.4, -39.1], [-4.4, -37.1], [-6.4, -37.1], [-6.4, -39.0], [-4.7, -39.0], [-4.7, -41.0], [-3.7, -41.0]]
+
+[[region]]
+layer = "rooms"
+label = "SBU Frontend"
+points = [[15.8, -36.0], [17.1, -36.0], [17.1, -34.2], [6.5, -34.2], [6.5, -36.6], [10.7, -36.6], [10.7, -38.7], [15.8, -38.7]]
+
+[[region]]
+layer = "rooms"
+label = "USB Hub"
+points = [[2.7, -17.3], [3.8, -17.3], [3.8, -14.7], [2.7, -14.7], [2.7, -9.8], [-2.6, -9.8], [-2.6, -14.0], [-7.0, -14.0], [-7.0, -23.3], [2.7, -23.3]]
+
+[[region]]
+layer = "rooms"
+label = "User and Exp Header"
+points = [[18.6, -0.3], [7.0, -0.3], [7.0, -8.5], [4.0, -8.5], [4.0, -17.0], [5.0, -17.0], [5.0, -20.5], [10.8, -20.5], [10.8, -30.6], [14.7, -30.6], [14.7, -31.6], [18.6, -31.6]]
+
+[[region]]
+layer = "rooms"
+label = "Power"
+points = [[-12.2, -13.3], [-7.9, -13.3], [-7.9, -11.4], [-10.4, -11.4], [-10.4, -9.7], [-7.8, -9.7], [-7.8, -7.9], [-11.0, -7.9], [-11.0, -5.6], [-15.0, -5.6], [-15.0, -4.9], [-18.0, -4.9], [-18.0, -17.5], [-12.2, -17.5]]
+
+[[region]]
+layer = "rooms"
+label = "SBU Frontend"
+points = [[-8.8, -28.8], [-11.4, -28.8], [-11.4, -22.5], [-10.3, -22.5], [-10.3, -14.6], [-12.0, -14.6], [-12.0, -17.8], [-18.4, -17.8], [-18.4, -20.1], [-17.2, -20.1], [-17.2, -25.4], [-16.4, -25.4], [-16.4, -31.1], [-8.8, -31.1]]
+
+[[region]]
+layer = "rooms"
+label = "USB Receptacle"
+points = [[-3.5, -8.5], [5.3, -8.5], [5.3, 0.4], [-5.3, 0.4], [-5.3, -5.2], [-11.0, -5.2], [-11.0, -7.8], [-7.4, -7.8], [-7.4, -9.3], [-7.9, -9.3], [-7.9, -10.0], [-10.0, -10.0], [-10.0, -11.1], [-7.9, -11.1], [-7.9, -13.7], [-3.5, -13.7]]
+
+[[region]]
+layer = "rooms"
+label = "Power Switch"
+points = [[-9.103674, -50.1], [-7.2, -50.1], [-7.2, -41.5], [-6.8, -41.5], [-6.8, -33.3], [-13.8, -33.3], [-13.8, -31.9], [-16.6, -31.9], [-16.6, -34.405], [-17.0, -35.535171], [-17.0, -38.9], [-12.9, -38.9], [-12.9, -37.1], [-9.4, -37.1], [-9.4, -45.7], [-15.0, -45.7], [-15.0, -50.2], [-9.581643, -50.2]]
+
+[[region]]
+layer = "rooms"
+label = "USB Plug"
+points = [[4.3, -50.1], [6.9, -50.1], [6.9, -43.4], [3.1, -43.4], [3.1, -37.6], [-2.5, -37.6], [-2.5, -40.1], [-3.7, -40.1], [-3.7, -41.0], [-4.7, -41.0], [-4.7, -39.1], [-5.7, -39.1], [-5.7, -41.0], [-6.6, -41.0], [-6.6, -44.2], [-7.2, -44.2], [-7.2, -45.7], [-6.3, -45.7], [-6.3, -61.6], [4.3, -61.6]]
+
+[[region]]
+layer = "rooms"
+label = "MCU"
+points = [[16.245, -50.395], [16.3, -50.351507], [16.3, -44.998957], [16.6, -42.427691], [16.6, -38.9], [9.8, -38.9], [9.8, -36.6], [3.8, -36.6], [3.8, -24.3], [-8.6, -24.3], [-8.6, -23.3], [-10.7, -23.3], [-10.7, -25.7], [-11.3, -25.7], [-11.3, -28.7], [-6.8, -28.7], [-6.8, -35.0], [-2.3, -35.0], [-2.3, -37.5], [3.5, -37.5], [3.5, -43.2], [7.1, -43.2], [7.1, -50.3], [7.930073, -50.3], [8.180072, -50.6], [15.995002, -50.6]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "USB Hub"
+points = [[-9.0, -6.9], [-12.0, -6.9], [-12.0, -9.8], [-9.0, -9.8]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "Power"
+points = [[-8.2, -3.7], [-11.4, -3.7], [-11.4, -6.6], [-8.2, -6.6]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "Power Switch"
+points = [[-7.2, -43.1], [-9.6, -43.1], [-9.6, -47.6], [-7.2, -47.6]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "USB Receptacle"
+points = [[-7.1, -14.2], [-9.2, -14.2], [-9.2, -16.3], [-7.1, -16.3]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "User and Exp Header"
+points = [[-7.0, -30.0], [-8.4, -30.0], [-8.4, -32.5], [-7.0, -32.5]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "USB Receptacle"
+points = [[-6.6, -6.6], [-8.6, -6.6], [-8.6, -7.6], [-6.6, -7.6]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "User and Exp Header"
+points = [[-6.3, -7.7], [-8.7, -7.7], [-8.7, -9.0], [-6.3, -9.0]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "Power Switch"
+points = [[-5.6, -36.6], [-8.4, -36.6], [-8.4, -39.2], [-5.6, -39.2]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "USB Receptacle"
+points = [[-4.9, -24.7], [-6.2, -24.7], [-6.2, -26.8], [-4.9, -26.8]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "USB Receptacle"
+points = [[-3.4, -20.9], [-4.8, -20.9], [-4.8, -23.5], [-3.4, -23.5]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "Power"
+points = [[-3.3, -30.6], [-6.7, -30.6], [-6.7, -32.9], [-3.3, -32.9]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "User and Exp Header"
+points = [[3.5, -28.7], [1.0, -28.7], [1.0, -32.2], [3.5, -32.2]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "USB Plug"
+points = [[5.1, -36.0], [3.7, -36.0], [3.7, -38.5], [5.1, -38.5]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "SBU Frontend"
+points = [[5.4, -41.0], [4.0, -41.0], [4.0, -43.5], [5.4, -43.5]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "USB Plug"
+points = [[9.5, -32.2], [7.4, -32.2], [7.4, -35.3], [9.5, -35.3]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "User and Exp Header"
+points = [[11.2, -23.1], [9.1, -23.1], [9.1, -24.4], [11.2, -24.4]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "User and Exp Header"
+points = [[14.2, -24.9], [11.7, -24.9], [11.7, -27.5], [14.2, -27.5]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "User and Exp Header"
+points = [[15.1, -18.1], [14.0, -18.1], [14.0, -20.3], [15.1, -20.3]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "SBU Frontend"
+points = [[15.1, -16.2], [14.0, -16.2], [14.0, -18.0], [15.1, -18.0]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "User and Exp Header"
+points = [[-14.6, -38.9], [-16.4, -38.9], [-16.4, -45.4], [-17.9, -45.4], [-17.9, -47.9], [-14.6, -47.9]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "MCU"
+points = [[3.1, -9.5], [0.1, -9.5], [0.1, -12.2], [-0.3, -12.2], [-0.3, -15.1], [3.1, -15.1]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "MCU"
+points = [[14.3, -33.2], [16.7, -33.2], [16.7, -32.2], [12.3, -32.2], [12.3, -34.2], [14.3, -34.2]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "USB Receptacle"
+points = [[-0.3, -12.3], [-0.7, -12.3], [-0.7, -11.8], [-0.2, -11.8], [-0.2, -10.3], [-2.5, -10.3], [-2.5, -12.0], [-6.5, -12.0], [-6.5, -13.4], [-0.3, -13.4]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "MCU"
+points = [[-2.5, -28.0], [3.5, -28.0], [3.5, -24.5], [-4.9, -24.5], [-4.9, -27.1], [-6.9, -27.1], [-6.9, -30.5], [-3.2, -30.5], [-3.2, -32.9], [-3.9, -32.9], [-3.9, -35.2], [-2.5, -35.2]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "Power"
+points = [[-8.9, -17.9], [-7.7, -17.9], [-7.7, -16.5], [-9.1, -16.5], [-9.1, -13.8], [-6.8, -13.8], [-6.8, -9.9], [-10.0, -9.9], [-10.0, -13.9], [-11.9, -13.9], [-11.9, -17.0], [-10.6, -17.0], [-10.6, -22.4], [-8.9, -22.4]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "USB Plug"
+points = [[2.8, -49.1], [6.6, -49.1], [6.6, -44.7], [2.2, -44.7], [2.2, -46.5], [-3.0, -46.5], [-3.0, -44.0], [-4.5, -44.0], [-4.5, -39.6], [-7.2, -39.6], [-7.2, -47.7], [-8.0, -47.7], [-8.0, -50.3], [2.8, -50.3]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "USB Hub"
+points = [[-4.9, -20.8], [-3.1, -20.8], [-3.1, -22.9], [1.7, -22.9], [1.7, -21.1], [1.3, -21.1], [1.3, -19.5], [2.4, -19.5], [2.4, -15.4], [-3.2, -15.4], [-3.2, -13.8], [-7.1, -13.8], [-7.1, -20.2], [-8.5, -20.2], [-8.5, -23.4], [-4.9, -23.4]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "User and Exp Header"
+points = [[13.6, -16.1], [15.1, -16.1], [15.1, -14.6], [15.8, -14.6], [15.8, -1.3], [6.3, -1.3], [6.3, -3.1], [3.7, -3.1], [3.7, -6.3], [5.5, -6.3], [5.5, -12.2], [3.7, -12.2], [3.7, -13.8], [5.3, -13.8], [5.3, -18.2], [13.6, -18.2]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "MCU"
+points = [[11.5, -40.6], [9.4, -40.6], [9.4, -37.8], [7.2, -37.8], [7.2, -30.6], [4.3, -30.6], [4.3, -35.9], [5.1, -35.9], [5.1, -38.6], [3.6, -38.6], [3.6, -37.1], [0.5, -37.1], [0.5, -40.2], [5.7, -40.2], [5.7, -43.5], [7.6, -43.5], [7.6, -45.9], [11.5, -45.9]]
+
+[[region]]
+layer = "rooms"
+side = "back"
+label = "SBU Frontend"
+points = [[15.7, -34.5], [17.0, -34.5], [17.0, -33.2], [14.8, -33.2], [14.8, -34.5], [12.3, -34.5], [12.3, -32.2], [13.3, -32.2], [13.3, -29.4], [10.8, -29.4], [10.8, -24.5], [8.8, -24.5], [8.8, -23.1], [11.4, -23.1], [11.4, -21.0], [13.7, -21.0], [13.7, -18.2], [11.1, -18.2], [11.1, -19.3], [1.7, -19.3], [1.7, -24.2], [5.8, -24.2], [5.8, -30.5], [9.8, -30.5], [9.8, -35.5], [7.4, -35.5], [7.4, -37.7], [15.7, -37.7]]
+
+[[region]]
+layer = "blocks"
+label = "VIO sink/source supply"
+points = [[-15.9, -22.8], [-17.2, -22.8], [-17.2, -25.4], [-15.9, -25.4]]
+
+[[region]]
+layer = "blocks"
+label = "VIO discharge"
+points = [[-14.6, -23.1], [-15.9, -23.1], [-15.9, -25.1], [-14.6, -25.1]]
+
+[[region]]
+layer = "blocks"
+label = "Vsense"
+points = [[-11.0, -5.6], [-14.5, -5.6], [-14.5, -7.7], [-11.0, -7.7]]
+
+[[region]]
+layer = "blocks"
+label = "Bidirectional Load Switch"
+points = [[-10.4, -45.5], [-15.0, -45.5], [-15.0, -50.5], [-10.4, -50.5]]
+
+[[region]]
+layer = "blocks"
+label = "MCU"
+points = [[-9.2, -25.7], [-11.4, -25.7], [-11.4, -28.7], [-9.2, -28.7]]
+
+[[region]]
+layer = "blocks"
+label = "Debug Accessory Pull Up/Down"
+points = [[-8.6, -23.3], [-10.7, -23.3], [-10.7, -25.7], [-8.6, -25.7]]
+
+[[region]]
+layer = "blocks"
+label = "Vsense"
+points = [[-7.9, -11.5], [-11.2, -11.5], [-11.2, -13.4], [-7.9, -13.4]]
+
+[[region]]
+layer = "blocks"
+label = "Debug Accessory Pull Up/Down"
+points = [[-7.8, -26.4], [-9.1, -26.4], [-9.1, -28.3], [-7.8, -28.3]]
+
+[[region]]
+layer = "blocks"
+label = "Vsense"
+points = [[-7.8, -7.9], [-11.1, -7.9], [-11.1, -9.7], [-7.8, -9.7]]
+
+[[region]]
+layer = "blocks"
+label = "3V8 DC-DC 500mA"
+points = [[-6.9, -18.1], [-10.2, -18.1], [-10.2, -22.3], [-6.9, -22.3]]
+
+[[region]]
+layer = "blocks"
+label = "USB Type-C port protector"
+points = [[-6.8, -33.1], [-8.7, -33.1], [-8.7, -34.4], [-6.8, -34.4]]
+
+[[region]]
+layer = "blocks"
+label = "Power Switch"
+points = [[-6.5, -38.2], [-9.0, -38.2], [-9.0, -41.5], [-6.5, -41.5]]
+
+[[region]]
+layer = "blocks"
+label = "USB Hub - Power"
+points = [[-5.1, -19.4], [-7.0, -19.4], [-7.0, -21.3], [-5.1, -21.3]]
+
+[[region]]
+layer = "blocks"
+label = "USB Hub - Power"
+points = [[-5.1, -15.4], [-7.0, -15.4], [-7.0, -18.3], [-5.1, -18.3]]
+
+[[region]]
+layer = "blocks"
+label = "USB Hub"
+points = [[-5.1, -14.3], [-7.3, -14.3], [-7.3, -15.3], [-5.1, -15.3]]
+
+[[region]]
+layer = "blocks"
+label = "USB Hub"
+points = [[-4.8, -18.4], [-7.0, -18.4], [-7.0, -19.3], [-4.8, -19.3]]
+
+[[region]]
+layer = "blocks"
+label = "VIO sink/source supply"
+points = [[-2.5, -36.8], [-4.4, -36.8], [-4.4, -39.0], [-2.5, -39.0]]
+
+[[region]]
+layer = "blocks"
+label = "Full protector H1"
+points = [[6.7, -17.5], [5.0, -17.5], [5.0, -20.0], [6.7, -20.0]]
+
+[[region]]
+layer = "blocks"
+label = "Full protector H1"
+points = [[7.0, -10.7], [4.0, -10.7], [4.0, -13.2], [7.0, -13.2]]
+
+[[region]]
+layer = "blocks"
+label = "GPIO Expander"
+points = [[7.8, -39.0], [3.5, -39.0], [3.5, -43.1], [7.8, -43.1]]
+
+[[region]]
+layer = "blocks"
+label = "Header VBUS switch"
+points = [[8.8, -0.2], [7.3, -0.2], [7.3, -5.3], [8.8, -5.3]]
+
+[[region]]
+layer = "blocks"
+label = "SBU Frontend"
+points = [[9.6, -34.2], [6.5, -34.2], [6.5, -36.6], [9.6, -36.6]]
+
+[[region]]
+layer = "blocks"
+label = "USB Plug"
+points = [[9.6, -31.6], [6.3, -31.6], [6.3, -34.2], [9.6, -34.2]]
+
+[[region]]
+layer = "blocks"
+label = "MCU"
+points = [[9.8, -36.6], [6.5, -36.6], [6.5, -38.9], [9.8, -38.9]]
+
+[[region]]
+layer = "blocks"
+label = "USB to SBU switch"
+points = [[10.4, -20.6], [2.8, -20.6], [2.8, -23.7], [10.4, -23.7]]
+
+[[region]]
+layer = "blocks"
+label = "LEDs"
+points = [[10.6, -43.2], [7.0, -43.2], [7.0, -45.0], [10.6, -45.0]]
+
+[[region]]
+layer = "blocks"
+label = "Push-Pull translators"
+points = [[10.6, -24.9], [6.3, -24.9], [6.3, -30.6], [10.6, -30.6]]
+
+[[region]]
+layer = "blocks"
+label = "User and Exp Header"
+points = [[11.5, -0.8], [9.2, -0.8], [9.2, -3.8], [11.5, -3.8]]
+
+[[region]]
+layer = "blocks"
+label = "User switch"
+points = [[12.0, -32.1], [9.8, -32.1], [9.8, -33.9], [12.0, -33.9]]
+
+[[region]]
+layer = "blocks"
+label = "Full protector H1"
+points = [[12.1, -13.9], [9.0, -13.9], [9.0, -16.2], [12.1, -16.2]]
+
+[[region]]
+layer = "blocks"
+label = "Header GPIO"
+points = [[15.0, -26.8], [10.8, -26.8], [10.8, -30.4], [15.0, -30.4]]
+
+[[region]]
+layer = "blocks"
+label = "PD Expansion Header"
+points = [[15.0, -20.7], [10.8, -20.7], [10.8, -24.3], [15.0, -24.3]]
+
+[[region]]
+layer = "blocks"
+label = "Header VBUS switch"
+points = [[15.0, -0.3], [11.5, -0.3], [11.5, -4.3], [15.0, -4.3]]
+
+[[region]]
+layer = "blocks"
+label = "Full protector H1"
+points = [[15.1, -18.5], [9.1, -18.5], [9.1, -20.6], [15.1, -20.6]]
+
+[[region]]
+layer = "blocks"
+label = "Open-Drain translator"
+points = [[15.8, -35.8], [10.7, -35.8], [10.7, -38.7], [15.8, -38.7]]
+
+[[region]]
+layer = "blocks"
+label = "LEDs"
+points = [[16.2, -43.2], [12.8, -43.2], [12.8, -45.0], [16.2, -45.0]]
+
+[[region]]
+layer = "blocks"
+label = "Header GPIO"
+points = [[16.3, -30.5], [15.0, -30.5], [15.0, -31.7], [16.3, -31.7]]
+
+[[region]]
+layer = "blocks"
+label = "Header GPIO"
+points = [[16.3, -27.8], [15.0, -27.8], [15.0, -28.9], [16.3, -28.9]]
+
+[[region]]
+layer = "blocks"
+label = "PD Expansion Header"
+points = [[16.3, -25.2], [15.0, -25.2], [15.0, -26.3], [16.3, -26.3]]
+
+[[region]]
+layer = "blocks"
+label = "PD Expansion Header"
+points = [[16.3, -22.7], [15.0, -22.7], [15.0, -23.8], [16.3, -23.8]]
+
+[[region]]
+layer = "blocks"
+label = "Header SSR Relay"
+points = [[16.3, -4.9], [15.0, -4.9], [15.0, -6.0], [16.3, -6.0]]
+
+[[region]]
+layer = "blocks"
+label = "Header SSR Relay"
+points = [[16.3, -2.4], [15.1, -2.4], [15.1, -3.5], [16.3, -3.5]]
+
+[[region]]
+layer = "blocks"
+label = "User button / BOOT"
+points = [[16.6, -38.9], [10.2, -38.9], [10.2, -43.2], [16.6, -43.2]]
+
+[[region]]
+layer = "blocks"
+label = "SBU Pull-Up"
+points = [[17.1, -33.9], [9.8, -33.9], [9.8, -35.8], [17.1, -35.8]]
+
+[[region]]
+layer = "blocks"
+label = "SBU Pull Up (MCU side)"
+points = [[17.1, -32.0], [12.2, -32.0], [12.2, -33.9], [17.1, -33.9]]
+
+[[region]]
+layer = "blocks"
+label = "Header GPIO"
+points = [[18.6, -15.2], [17.3, -15.2], [17.3, -16.3], [18.6, -16.3]]
+
+[[region]]
+layer = "blocks"
+label = "Header GPIO"
+points = [[18.6, -10.2], [17.3, -10.2], [17.3, -11.2], [18.6, -11.2]]
+
+[[region]]
+layer = "blocks"
+label = "IO 2.54 Header"
+points = [[18.6, -0.1], [15.1, -0.1], [15.1, -31.5], [18.6, -31.5]]
+
+[[region]]
+layer = "blocks"
+label = "PD Expansion Header"
+points = [[-15.1, -45.4], [-9.5, -45.4], [-9.5, -39.3], [-18.5, -39.3], [-18.5, -49.7], [-15.1, -49.7]]
+
+[[region]]
+layer = "blocks"
+label = "Header SSR Relay"
+points = [[-9.8, -0.1], [-18.2, -0.1], [-18.2, -0.560017], [-18.4, -1.003674], [-18.4, -4.9], [-9.8, -4.9]]
+
+[[region]]
+layer = "blocks"
+label = "Current Sense"
+points = [[-7.2, -43.1], [-9.4, -43.1], [-9.4, -45.7], [-10.3, -45.7], [-10.3, -50.0], [-7.2, -50.0]]
+
+[[region]]
+layer = "blocks"
+label = "USB Hub"
+points = [[2.6, -15.7], [-4.7, -15.7], [-4.7, -21.4], [-7.0, -21.4], [-7.0, -23.3], [2.6, -23.3]]
+
+[[region]]
+layer = "blocks"
+label = "Lite protector"
+points = [[8.8, -13.7], [3.9, -13.7], [3.9, -17.0], [6.7, -17.0], [6.7, -20.5], [8.8, -20.5]]
+
+[[region]]
+layer = "blocks"
+label = "3V8 DC-DC 600mA"
+points = [[-12.2, -11.7], [-11.1, -11.7], [-11.1, -7.7], [-15.0, -7.7], [-15.0, -4.9], [-17.9, -4.9], [-17.9, -17.5], [-12.2, -17.5]]
+
+[[region]]
+layer = "blocks"
+label = "USB data cut switch"
+points = [[-4.0, -41.0], [-4.7, -41.0], [-4.7, -39.1], [-5.7, -39.1], [-5.7, -41.1], [-6.5, -41.1], [-6.5, -44.3], [-4.0, -44.3]]
+
+[[region]]
+layer = "blocks"
+label = "Vsense"
+points = [[-3.7, -39.1], [-4.4, -39.1], [-4.4, -37.2], [-6.4, -37.2], [-6.4, -39.0], [-4.7, -39.0], [-4.7, -41.0], [-3.7, -41.0]]
+
+[[region]]
+layer = "blocks"
+label = "USB Type-C port protector"
+points = [[-3.5, -9.3], [-7.9, -9.3], [-7.9, -10.0], [-10.0, -10.0], [-10.0, -11.1], [-7.9, -11.1], [-7.9, -13.7], [-3.5, -13.7]]
+
+[[region]]
+layer = "blocks"
+label = "MCU STM32G0"
+points = [[1.4, -35.3], [3.8, -35.3], [3.8, -24.3], [-6.8, -24.3], [-6.8, -35.0], [-2.3, -35.0], [-2.3, -37.3], [1.4, -37.3]]
+
+[[region]]
+layer = "blocks"
+label = "USB-C Receptacle"
+points = [[5.3, 0.4], [-5.3, 0.4], [-5.3, -5.2], [-11.0, -5.2], [-11.0, -7.8], [-5.7, -7.8], [-5.7, -8.5], [5.3, -8.5]]
+
+[[region]]
+layer = "blocks"
+label = "Full protector H3"
+points = [[14.6, -4.7], [12.1, -4.7], [12.1, -5.3], [7.3, -5.3], [7.3, -7.8], [12.2, -7.8], [12.2, -10.4], [14.6, -10.4]]
+
+[[region]]
+layer = "blocks"
+label = "User switch"
+points = [[16.245, -50.395], [16.3, -50.351507], [16.3, -44.0], [7.1, -44.0], [7.1, -50.3], [7.930073, -50.3], [8.180072, -50.6], [15.995002, -50.6]]
+
+[[region]]
+layer = "blocks"
+label = "AUX charge pump"
+points = [[-13.6, -19.4], [-11.7, -19.4], [-11.7, -19.9], [-10.3, -19.9], [-10.3, -14.6], [-12.0, -14.6], [-12.0, -17.8], [-18.4, -17.8], [-18.4, -21.9], [-13.6, -21.9]]
+
+[[region]]
+layer = "blocks"
+label = "USB Type-C port protector"
+points = [[1.6, -40.2], [3.1, -40.2], [3.1, -37.6], [-2.5, -37.6], [-2.5, -40.1], [-3.7, -40.1], [-3.7, -42.3], [-2.7, -42.3], [-2.7, -44.2], [1.6, -44.2]]
+
+[[region]]
+layer = "blocks"
+label = "USB Hub - Power"
+points = [[3.8, -14.7], [2.7, -14.7], [2.7, -9.8], [-2.6, -9.8], [-2.6, -14.0], [-5.1, -14.0], [-5.1, -15.4], [2.5, -15.4], [2.5, -16.9], [3.8, -16.9]]
+
+[[region]]
+layer = "blocks"
+label = "USB-C Plug"
+points = [[4.3, -50.1], [6.9, -50.1], [6.9, -43.2], [1.6, -43.2], [1.6, -44.3], [-7.2, -44.3], [-7.2, -45.7], [-6.3, -45.7], [-6.3, -61.6], [4.3, -61.6]]
+
+[[region]]
+layer = "blocks"
+label = "Bidirectional Load Switch"
+points = [[-12.9, -37.6], [-6.8, -37.6], [-6.8, -34.4], [-10.2, -34.4], [-10.2, -32.9], [-13.8, -32.9], [-13.8, -31.9], [-16.6, -31.9], [-16.6, -34.405], [-17.0, -35.535171], [-17.0, -38.9], [-12.9, -38.9]]
+
+[[region]]
+layer = "blocks"
+label = "VIO sink/source supply"
+points = [[-8.8, -28.8], [-11.4, -28.8], [-11.4, -22.5], [-10.3, -22.5], [-10.3, -19.9], [-13.6, -19.9], [-13.6, -22.8], [-14.5, -22.8], [-14.5, -25.4], [-16.4, -25.4], [-16.4, -31.1], [-8.8, -31.1]]
+
+[[region]]
+layer = "blocks"
+label = "Full protector H2"
+points = [[15.1, -14.0], [14.6, -14.0], [14.6, -12.6], [15.1, -12.6], [15.1, -10.4], [12.1, -10.4], [12.1, -8.2], [7.3, -8.2], [7.3, -8.5], [4.0, -8.5], [4.0, -10.4], [8.8, -10.4], [8.8, -13.6], [12.1, -13.6], [12.1, -16.2], [9.0, -16.2], [9.0, -18.4], [15.1, -18.4]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "USB-C Receptacle"
+points = [[-8.2, -14.2], [-9.2, -14.2], [-9.2, -16.5], [-8.2, -16.5]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "Lite protector"
+points = [[-7.0, -30.0], [-8.4, -30.0], [-8.4, -32.5], [-7.0, -32.5]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "USB Type-C port protector"
+points = [[-7.0, -14.4], [-8.2, -14.4], [-8.2, -16.4], [-7.0, -16.4]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "USB-C Receptacle"
+points = [[-6.6, -6.6], [-8.6, -6.6], [-8.6, -7.6], [-6.6, -7.6]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "Header SSR Relay"
+points = [[-6.3, -7.7], [-8.7, -7.7], [-8.7, -9.0], [-6.3, -9.0]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "Bidirectional Load Switch"
+points = [[-5.6, -36.6], [-8.4, -36.6], [-8.4, -39.2], [-5.6, -39.2]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "3V8 DC-DC 600mA"
+points = [[-5.4, -20.5], [-8.5, -20.5], [-8.5, -23.4], [-5.4, -23.4]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "USB Type-C port protector"
+points = [[-4.9, -24.5], [-6.2, -24.5], [-6.2, -27.0], [-4.9, -27.0]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "User switch"
+points = [[-3.6, -24.8], [-4.9, -24.8], [-4.9, -26.8], [-3.6, -26.8]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "USB Type-C port protector"
+points = [[-3.4, -20.9], [-4.8, -20.9], [-4.8, -23.5], [-3.4, -23.5]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "Vsense"
+points = [[-3.3, -30.6], [-6.7, -30.6], [-6.7, -32.9], [-3.3, -32.9]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "MCU STM32G0"
+points = [[-2.3, -32.9], [-3.9, -32.9], [-3.9, -35.2], [-2.3, -35.2]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "USB Hub - Power"
+points = [[-2.1, -21.0], [-3.4, -21.0], [-3.4, -23.0], [-2.1, -23.0]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "MCU STM32G0"
+points = [[-1.0, -24.5], [-3.3, -24.5], [-3.3, -26.8], [-1.0, -26.8]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "User switch"
+points = [[1.2, -24.5], [-0.9, -24.5], [-0.9, -27.0], [1.2, -27.0]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "Full protector H3"
+points = [[3.3, -30.9], [1.2, -30.9], [1.2, -32.2], [3.3, -32.2]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "Full protector H2"
+points = [[3.3, -30.0], [1.3, -30.0], [1.3, -30.9], [3.3, -30.9]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "Full protector H1"
+points = [[3.3, -28.7], [1.0, -28.7], [1.0, -30.0], [3.3, -30.0]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "MCU STM32G0"
+points = [[3.6, -37.1], [0.5, -37.1], [0.5, -40.2], [3.6, -40.2]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "USB data cut switch"
+points = [[5.1, -36.0], [3.7, -36.0], [3.7, -38.5], [5.1, -38.5]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "VIO discharge"
+points = [[5.4, -41.0], [4.0, -41.0], [4.0, -43.5], [5.4, -43.5]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "SBU Pull Up (MCU side)"
+points = [[6.5, -36.0], [5.1, -36.0], [5.1, -38.5], [6.5, -38.5]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "3V8 DC-DC 600mA"
+points = [[6.6, -3.1], [3.7, -3.1], [3.7, -6.3], [6.6, -6.3]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "MCU"
+points = [[7.2, -30.6], [4.3, -30.6], [4.3, -34.4], [7.2, -34.4]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "GPIO Expander"
+points = [[7.9, -41.0], [5.7, -41.0], [5.7, -43.5], [7.9, -43.5]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "User button / BOOT"
+points = [[8.9, -43.6], [7.6, -43.6], [7.6, -45.9], [8.9, -45.9]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "SBU Pull Up (MCU side)"
+points = [[9.4, -37.8], [7.1, -37.8], [7.1, -39.1], [9.4, -39.1]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "Bidirectional Load Switch"
+points = [[9.5, -34.0], [7.2, -34.0], [7.2, -35.3], [9.5, -35.3]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "LEDs"
+points = [[9.7, -32.2], [7.4, -32.2], [7.4, -33.6], [9.7, -33.6]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "User switch"
+points = [[10.1, -43.3], [9.0, -43.3], [9.0, -45.9], [10.1, -45.9]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "LEDs"
+points = [[10.1, -40.8], [7.9, -40.8], [7.9, -42.9], [10.1, -42.9]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "Push-Pull translators"
+points = [[10.7, -24.9], [5.8, -24.9], [5.8, -30.4], [10.7, -30.4]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "Full protector H1"
+points = [[11.2, -23.1], [9.1, -23.1], [9.1, -24.2], [11.2, -24.2]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "User button / BOOT"
+points = [[11.5, -40.6], [10.2, -40.6], [10.2, -45.9], [11.5, -45.9]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "3V8 DC-DC 600mA"
+points = [[13.2, -29.7], [10.7, -29.7], [10.7, -32.2], [13.2, -32.2]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "3V8 DC-DC 600mA"
+points = [[13.7, -18.2], [11.2, -18.2], [11.2, -20.8], [13.7, -20.8]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "Full protector H1"
+points = [[14.2, -24.9], [11.7, -24.9], [11.7, -27.5], [14.2, -27.5]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "Header VBUS switch"
+points = [[14.6, -1.3], [6.6, -1.3], [6.6, -4.7], [14.6, -4.7]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "VIO discharge"
+points = [[15.1, -16.2], [14.0, -16.2], [14.0, -18.0], [15.1, -18.0]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "Full protector H2"
+points = [[15.4, -18.1], [14.0, -18.1], [14.0, -20.3], [15.4, -20.3]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "User and Exp Header"
+points = [[15.8, -11.9], [13.1, -11.9], [13.1, -14.2], [15.8, -14.2]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "PD Expansion Header"
+points = [[-14.6, -38.9], [-16.4, -38.9], [-16.4, -45.4], [-17.9, -45.4], [-17.9, -47.9], [-14.6, -47.9]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "Current Sense"
+points = [[-6.9, -46.1], [-7.9, -46.1], [-7.9, -43.1], [-9.6, -43.1], [-9.6, -47.6], [-6.9, -47.6]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "USB Hub"
+points = [[-4.8, -16.8], [-3.2, -16.8], [-3.2, -13.8], [-7.0, -13.8], [-7.0, -20.4], [-4.8, -20.4]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "USB Hub - Filters"
+points = [[-0.2, -17.9], [1.6, -17.9], [1.6, -15.4], [-2.0, -15.4], [-2.0, -23.0], [-0.2, -23.0]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "User switch"
+points = [[3.1, -9.5], [0.1, -9.5], [0.1, -12.2], [-0.3, -12.2], [-0.3, -15.1], [3.1, -15.1]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "Lite protector"
+points = [[8.6, -14.8], [7.0, -14.8], [7.0, -13.9], [5.3, -13.9], [5.3, -16.1], [8.6, -16.1]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "SBU Pull-Up"
+points = [[10.7, -36.4], [9.5, -36.4], [9.5, -35.5], [7.4, -35.5], [7.4, -37.7], [10.7, -37.7]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "SBU Pull Up (MCU side)"
+points = [[14.3, -33.2], [17.0, -33.2], [17.0, -32.2], [12.3, -32.2], [12.3, -34.2], [14.3, -34.2]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "3V8 DC-DC 500mA"
+points = [[-8.9, -17.9], [-8.0, -17.9], [-8.0, -16.6], [-9.9, -16.6], [-9.9, -19.8], [-10.6, -19.8], [-10.6, -22.4], [-8.9, -22.4]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "USB data cut switch"
+points = [[-3.0, -44.0], [-4.5, -44.0], [-4.5, -39.6], [-7.2, -39.6], [-7.2, -43.1], [-5.3, -43.1], [-5.3, -45.7], [-3.0, -45.7]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "Debug Accessory Pull Up/Down"
+points = [[-2.5, -28.0], [3.5, -28.0], [3.5, -25.4], [1.2, -25.4], [1.2, -27.0], [-6.9, -27.0], [-6.9, -30.5], [-2.5, -30.5]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "USB Hub - Power"
+points = [[1.8, -21.0], [1.3, -21.0], [1.3, -19.5], [2.4, -19.5], [2.4, -18.2], [-0.1, -18.2], [-0.1, -23.0], [1.8, -23.0]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "USB to SBU switch"
+points = [[9.1, -23.1], [11.2, -23.1], [11.2, -19.9], [4.5, -19.9], [4.5, -19.3], [1.8, -19.3], [1.8, -24.8], [9.1, -24.8]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "Full protector H2"
+points = [[10.7, -17.8], [11.2, -17.8], [11.2, -18.2], [13.0, -18.2], [13.0, -16.2], [6.5, -16.2], [6.5, -18.3], [10.7, -18.3]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "Open-Drain translator"
+points = [[13.1, -36.1], [11.9, -36.1], [11.9, -33.7], [9.8, -33.7], [9.8, -36.3], [10.8, -36.3], [10.8, -37.7], [13.1, -37.7]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "Full protector H3"
+points = [[15.2, -4.8], [7.0, -4.8], [7.0, -10.3], [10.7, -10.3], [10.7, -10.9], [13.6, -10.9], [13.6, -11.5], [15.2, -11.5]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "USB Type-C port protector"
+points = [[-0.3, -12.4], [-0.7, -12.4], [-0.7, -11.8], [-0.2, -11.8], [-0.2, -10.3], [-2.5, -10.3], [-2.5, -12.0], [-6.5, -12.0], [-6.5, -13.3], [-0.3, -13.3]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "SBU Pull-Up"
+points = [[15.7, -34.5], [16.7, -34.5], [16.7, -33.2], [14.7, -33.2], [14.7, -34.5], [12.3, -34.5], [12.3, -36.0], [13.4, -36.0], [13.4, -37.7], [15.7, -37.7]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "Full protector H2"
+points = [[7.0, -12.3], [13.0, -12.3], [13.0, -11.2], [10.6, -11.2], [10.6, -10.3], [7.0, -10.3], [7.0, -8.0], [5.5, -8.0], [5.5, -12.2], [3.7, -12.2], [3.7, -13.8], [7.0, -13.8]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "Full protector H1"
+points = [[15.0, -14.3], [14.0, -14.3], [14.0, -14.7], [13.0, -14.7], [13.0, -13.2], [10.4, -13.2], [10.4, -12.3], [7.1, -12.3], [7.1, -14.6], [9.2, -14.6], [9.2, -16.1], [15.0, -16.1]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "3V8 DC-DC 600mA"
+points = [[-9.1, -13.8], [-6.8, -13.8], [-6.8, -10.7], [-9.0, -10.7], [-9.0, -6.6], [-8.2, -6.6], [-8.2, -3.7], [-12.0, -3.7], [-12.0, -9.8], [-10.0, -9.8], [-10.0, -13.9], [-11.9, -13.9], [-11.9, -16.7], [-9.1, -16.7]]
+
+[[region]]
+layer = "blocks"
+side = "back"
+label = "USB-C Plug"
+points = [[2.8, -49.1], [6.6, -49.1], [6.6, -44.7], [2.2, -44.7], [2.2, -46.5], [-5.6, -46.5], [-5.6, -44.0], [-7.5, -44.0], [-7.5, -45.9], [-6.8, -45.9], [-6.8, -47.7], [-8.0, -47.7], [-8.0, -50.3], [2.8, -50.3]]

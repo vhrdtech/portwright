@@ -36,6 +36,12 @@ build-docs: book-check book-review
 serve-docs: book-review
     uv run --with "{{ kit }}" vz serve --name portwright
 
+# The board snapshot the book draws B153 rev B from (docs/figures/b153.board.toml), pulled again from the board in the
+# hw repo checked out beside this one; `--check` only says whether the snapshot is older than the board
+[group: 'docs']
+board-pull *ARGS:
+    uv run --with "{{ kit }}" vz board pull {{ ARGS }} ../hw/b153_portwright/source/b153b/b153b_portwright.kicad_pcb --to docs/figures/b153.board.toml
+
 # The book's frame (book_checks.toml): the nav in level order, a level on every page, no page twice, no bare `rust`
 # fence, no generated file that no page includes, figures drawn with the kit's classes (also in `just test`)
 [group: 'docs']

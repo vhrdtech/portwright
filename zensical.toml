@@ -144,6 +144,8 @@ nav = [
 # written by `vz prep` (`just build-docs`) and are not in git.
 extra_css = ["stylesheets/vhrd.css", "stylesheets/vz-refs.css", "stylesheets/vz-code.css", "stylesheets/vz-figures.css", "stylesheets/vz-review.css", "stylesheets/vz-search-clear.css", "stylesheets/vz-casts.css", "stylesheets/vz-comments.css", "stylesheets/vz-copy.css"]
 extra_javascript = ["javascripts/vz-refs.js", "javascripts/vz-stamp-age.js", "javascripts/vz-review.js", "javascripts/vz-search-clear.js", "javascripts/vz-casts.js", "javascripts/vz-comments.js", "javascripts/vz-copy.js"]
+# `vz serve` draws a page again when a board diagram or snapshot in docs/figures changes
+watch = ["docs/figures"]
 
 [project.theme]
 # overrides/main.html: the reading level badge above a page's title, from its `level:` front matter;
@@ -282,8 +284,10 @@ pymdownx.tilde = {}
 "vhrd_zensical.review" = {}
 # Comment and Suggest a change buttons on a selection: one prefilled GitHub issue per review (`extra.vz_comments`)
 "vhrd_zensical.comments" = {}
-# [`Name`], [`file.rs`], [`file.rs:section`]: an item or file of these crates, its code on hover, its lines on GitHub
-# on click; a name that matches nothing fails the build
 # `/// cast`: a terminal recording from docs/generated/, its transcript shown where it cannot play
 "vhrd_zensical.casts" = {}
+# `/// board | b153`: a view of the board B153 rev B, drawn from docs/figures/b153.diagram.toml and its snapshot
+"vhrd_zensical.boards" = {}
+# [`Name`], [`file.rs`], [`file.rs:section`]: an item or file of these crates, its code on hover, its lines on GitHub
+# on click; a name that matches nothing fails the build
 "vhrd_zensical.code_refs" = { crates = ["portwright_core", "portwright_api", "portwright_cli"] }

@@ -6,6 +6,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Added
+
+- Book: the tour, power path and header power pages draw the board from B153 rev B's layout (PKG-1).
+
 ### Changed
 
 - Book on kit v0.11.0: six figures redrawn so no labels overlap or sit on a line (PKG-1).
