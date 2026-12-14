@@ -20,6 +20,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Fixed
 
+- Book on kit v0.12.1: recordings play after moving between pages, and transcripts start at the left edge (PKG-1).
 - `pw power plot`: a chart's name and live value are bold, no longer also dim (CLI-81).
 
 ## [0.37.1] - 2026-12-13
