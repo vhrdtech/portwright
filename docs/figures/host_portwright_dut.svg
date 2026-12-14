@@ -2,12 +2,12 @@
   <title>Where Portwright sits</title>
   <desc>Your computer connects with a USB-C cable to Portwright's receptacle. Portwright's plug goes straight into the device under test, and switches and measures its power, its USB data and its sideband pins. The header below Portwright connects wires on your bench.</desc>
   <!-- the computer -->
-  <rect x="20.5" y="50" width="150" height="70" rx="4" class="tint-blue"/>
-  <text x="95.5" y="80" text-anchor="middle" class="strong">your computer</text>
-  <text x="95.5" y="99" text-anchor="middle" class="soft small">runs pw</text>
+  <rect x="20.5" y="50" width="140" height="70" rx="4" class="tint-blue"/>
+  <text x="90.5" y="80" text-anchor="middle" class="strong">your computer</text>
+  <text x="90.5" y="99" text-anchor="middle" class="soft small">runs pw</text>
   <!-- the cable -->
-  <path d="M170.5 85 H240" class="line"/>
-  <text x="205.5" y="76" text-anchor="middle" class="soft small">USB-C cable</text>
+  <path d="M160.5 85 H240" class="line"/>
+  <text x="200.5" y="76" text-anchor="middle" class="soft small">USB-C cable</text>
   <!-- Portwright, with its receptacle on the left and its plug on the right -->
   <rect x="240.5" y="40" width="210" height="90" rx="4" class="tint-accent"/>
   <rect x="240.5" y="75" width="10" height="20" rx="2" class="ink"/>

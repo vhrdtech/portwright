@@ -38,7 +38,7 @@
   <!-- serves -->
   <path d="M400 266 H448" class="accent-line"/>
   <path d="M456 266 l-8 -4 v8 Z" class="accent-line head"/>
-  <text x="428" y="258" text-anchor="middle" class="soft small">serves</text>
+  <text x="430.5" y="258" text-anchor="middle" class="soft small">serves</text>
   <!-- the API tree -->
   <text x="460" y="24" class="strong">API levels</text>
   <rect x="460.5" y="40" width="240" height="364" rx="4" class="hollow"/>

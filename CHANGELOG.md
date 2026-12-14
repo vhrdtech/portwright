@@ -13,6 +13,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Changed
 
 - Book on kit v0.11.0: six figures redrawn so no labels overlap or sit on a line (PKG-1).
+- Book: five figures with labels centred in their gaps, clear of the boxes beside them, and captions on one baseline (PKG-1).
 
 ## [0.37.1] - 2026-12-13
 

@@ -19,9 +19,9 @@
   <circle cx="412" cy="85" r="16" class="hollow"/>
   <text x="412" y="90" text-anchor="middle" class="strong">A</text>
   <path d="M428 85 H580" class="line"/>
-  <text x="160.5" y="78" class="soft small">VBUS</text>
-  <text x="290.5" y="112" text-anchor="middle" class="small">switch</text>
-  <text x="290.5" y="127" text-anchor="middle" class="soft small mono">pw power on</text>
+  <text x="165.5" y="78" text-anchor="middle" class="soft small">VBUS</text>
+  <text x="290.5" y="120" text-anchor="middle" class="small">switch</text>
+  <text x="290.5" y="135" text-anchor="middle" class="soft small mono">pw power on</text>
   <text x="412.5" y="120" text-anchor="middle" class="small">meter</text>
   <text x="412.5" y="135" text-anchor="middle" class="soft small mono">pw power meter</text>
   <!-- USB data straight through -->
