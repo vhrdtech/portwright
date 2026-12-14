@@ -2977,23 +2977,20 @@ const fn adc_channel_info(index: usize) -> ww_adc::ChannelInfo<'static> {
     let (expr, min, max) = match unit {
         // the two VBUS channels, behind a divider
         AdcUnit::Volt if index == 0 || index == ADC_CHANNELS.len() - 1 => {
-            (SIExpr::named(<units::Volt as ww_si::Unit>::EXPR), 0, 25_800)
+            (<units::Volt as ww_si::Unit>::EXPR, 0, 25_800)
         }
-        AdcUnit::Volt => (SIExpr::named(<units::Volt as ww_si::Unit>::EXPR), 0, 3_600),
-        AdcUnit::Ampere => (
-            SIExpr::named(<units::Ampere as ww_si::Unit>::EXPR),
-            -7_200,
-            7_200,
-        ),
-        AdcUnit::Kelvin => (
-            SIExpr::named(<units::Kelvin as ww_si::Unit>::EXPR),
-            233_150,
-            398_150,
-        ),
+        AdcUnit::Volt => (<units::Volt as ww_si::Unit>::EXPR, 0, 3_600),
+        AdcUnit::Ampere => (<units::Ampere as ww_si::Unit>::EXPR, -7_200, 7_200),
+        AdcUnit::Kelvin => (<units::Kelvin as ww_si::Unit>::EXPR, 233_150, 398_150),
+    };
+    // as the firmware: the unit by its identity, which every host's table of built-in units lists
+    let unit = match expr.def() {
+        Some(def) => SIExpr::Ref(def.id),
+        None => SIExpr::named(expr),
     };
     ww_adc::ChannelInfo {
         name: MaxLen::new_unchecked(name),
-        unit: expr,
+        unit,
         prefix: ww_si::Prefix::Milli,
         min: ww_adc::NumericValue::I32(min),
         max: ww_adc::NumericValue::I32(max),

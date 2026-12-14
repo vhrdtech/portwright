@@ -176,9 +176,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   VIO above `sbu::SENSE_VIO_MIN_MV`, else `NoPower` with `Cause::Vio` (API 0.12.1, wire w4.3). Counter RAM buffer 96
   to 112 words. The mock serves the same channels with scene levels (the booting board idles SBU2 at 3.29 V and wires
   its 1.2 V core supply to H0); `pw adc read vbus_plug` on rev A names `vbus_in`, and a bare `pw adc read` shows the
-  SBU lines. Flash, release, measured 14 Dec 2026 against next aa081f4: rev A default 325.12 to 351.11 KiB (69.67 %),
-  rev B 301.61 to 327.59 KiB (65.00 %), `adc-api` 19.0 KiB of it; RAM 113.21 KiB (78.62 %). The dev build grows
-  439.12 to 467.72 KiB (92.80 %), above the 90 % rule. Built for rev A and rev B, dev and release; not run on a board.
+  SBU lines. The channels name their unit by identity (`SIExpr::Ref`): the capabilities reply shrinks from 741 to
+  351 B. Flash, release, measured 14 Dec 2026 against next a70fd0a: rev A default 325.12 to 344.75 KiB (68.40 %), rev
+  B 301.61 to 321.22 KiB (63.73 %); RAM 113.21 KiB (78.62 %). `adc-api` costs 19.0 KiB, 13 KiB of it the SIExpr
+  codec and the 412 B `ChannelInfo` (wire_weaver P2401#14dec-0901). The dev image keeps its checks in the firmware's
+  own crates only: rev A 439.12 to 400.96 KiB (79.56 %), rev B 372.72 KiB (73.95 %); with checks everywhere it
+  was 461.36 KiB (91.54 %). Built for rev A and rev B, dev and release; not run on a board.
   On B153A check: `pw adc read` lists every channel; `sbu1` / `sbu2` follow a wire and answer `InUse` while
   `pw gpio` has SBU; `vbus_plug` is refused and names `vbus_in`.
 - 🚧 **FW-8 Power switch and USB data switches** per downstream port, with safe defaults at boot: plug VBUS (U601),

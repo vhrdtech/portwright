@@ -75,13 +75,19 @@ enum Unit {
 }
 
 impl Unit {
+    /// The unit by its identity, which every host's table of built-in units lists: a `Def` would put each unit's
+    /// full definition into flash and on the wire.
     const fn expr(self) -> SIExpr<'static> {
-        match self {
-            Unit::Volt => SIExpr::named(<units::Volt as ww_si::Unit>::EXPR),
-            Unit::Ampere => SIExpr::named(<units::Ampere as ww_si::Unit>::EXPR),
+        let expr = match self {
+            Unit::Volt => <units::Volt as ww_si::Unit>::EXPR,
+            Unit::Ampere => <units::Ampere as ww_si::Unit>::EXPR,
             // °C is a point on the kelvin scale, which `AnyQuantity` doesn't carry yet (WireWeaver STD-74): the
             // channel reads kelvins
-            Unit::Kelvin => SIExpr::named(<units::Kelvin as ww_si::Unit>::EXPR),
+            Unit::Kelvin => <units::Kelvin as ww_si::Unit>::EXPR,
+        };
+        match expr.def() {
+            Some(def) => SIExpr::Ref(def.id),
+            None => SIExpr::named(expr),
         }
     }
 }

@@ -170,9 +170,28 @@ debug = 2
 debug-assertions = true
 incremental = false
 lto = "fat"
-opt-level = "z"         # with the FW-53 features on by default, opt-level 3 overflows FLASH by ~120 KB; z with LTO fits (~488 KB of 504)
+opt-level = "z"         # with the FW-53 features on by default, opt-level 3 overflows FLASH by ~120 KB
 overflow-checks = true
 trim-paths = "all"      # no home or registry paths in the binary (panic locations, debug info), FW-63
+
+# The dev image checks this firmware's own code. With the checks in every dependency and in `core` it took 461 KiB of
+# 504 (91.5 %, FW-99); with them only in the crates below 401 KiB (79.6 %). Per-package opt-level is left alone: LTO
+# merges it.
+[profile.dev.package."*"]
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev.package.portwright_board]
+debug-assertions = true
+overflow-checks = true
+
+[profile.dev.package.portwright_api]
+debug-assertions = true
+overflow-checks = true
+
+[profile.dev.package.portwright_dap]
+debug-assertions = true
+overflow-checks = true
 
 [profile.release]
 codegen-units = 1
