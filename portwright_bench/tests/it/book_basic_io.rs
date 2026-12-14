@@ -146,6 +146,27 @@ fn book_output_gpio_adc() {
     );
 }
 
+/// The SBU pins and H0 as analog inputs on a board that boots: every channel before the board has power, the console
+/// on SBU2 and the 1.2 V core supply on H0 once it has.
+#[test]
+fn book_output_gpio_adc_pins() {
+    check_session(
+        Scene::BootingBoard,
+        &[],
+        &[
+            ("basic/gpio_adc/all.txt", &["pw adc read"]),
+            (
+                "basic/gpio_adc/pins.txt",
+                &[
+                    "pw adc read sbu1 sbu2 h0 vbus_plug",
+                    "pw power on",
+                    "pw adc read sbu1 sbu2 h0 vbus_plug",
+                ],
+            ),
+        ],
+    );
+}
+
 /// `pw sbu pullups` (CLI-72) switches the pull-ups and reads them back; `status` shows them, `sbu release` switches
 /// them off.
 #[test]

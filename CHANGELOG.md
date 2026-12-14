@@ -10,6 +10,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - Book: the tour, power path and header power pages draw the board from B153 rev B's layout (PKG-1).
 - `pw adc read` reads the plug's SBU pins, and on rev B the plug's VBUS as `vbus_plug` (FW-99).
+- Book: the GPIO and ADC page reads the SBU pins and H0 as analog inputs, with recorded outputs (FW-99).
 
 ### Changed
 
