@@ -103,10 +103,10 @@ wire = "w1.0"
 ignored = ["ww_date_time"]
 
 [features]
-# The five FW-53 features are on by default again since the release build is at opt-level z (FW-57): all of them fit
-# with room to spare. Each is still a build choice (`--no-default-features --features rev_a,debug-button` drops
-# them, `just fw-size` shows the room).
-default = ["rev_a", "debug-button", "swd-host", "header-uart", "meter-samples"]
+# The five FW-53 features are on by default again since the release build is at opt-level z (FW-57), and `adc-api`
+# since FW-99: all of them fit with room to spare. Each is still a build choice (`--no-default-features --features
+# rev_a,debug-button` drops them, `just fw-size` shows the room).
+default = ["rev_a", "debug-button", "swd-host", "header-uart", "meter-samples", "adc-api"]
 # B153A, the boards built so far: the workarounds for its known bugs (hw/b153_portwright/doc/hw_b153a.md §0,
 # change/change_b153b.md), FW-47. A release firmware for rev B is built without it; the first boards keep it for
 # testing and jigs. Without it the firmware follows rev B's schematic where it is known, `TODO(ID)` where not.
@@ -124,9 +124,10 @@ header-uart = []
 # The API's doc comments in `ww introspect` (WireWeaver introspection `with_docs`); without them the tree and types
 # are there, the texts not. Off by default since FW-78: 54.8 KiB of flash (measured on 0.29.0 release).
 api-docs = []
-# The generic `adc` group (`ww_adc::Adc`, API-12): channels by index with SIExpr units. Without it the group is
-# omitted from the server (answers Unimplemented, hosts see it missing); the meter's sampling and its fixed units are
-# untouched. Off by default since FW-78: 18.9 KiB (release, measured 9 Dec 2026): its unit serialization pulls the SIExpr decoder and the channel table.
+# The generic `adc` group (`ww_adc::Adc`, API-12): channels by index with SIExpr units, H0, the plug SBU lines and,
+# on rev B, the plug's VBUS. Without it the group is omitted from the server (answers Unimplemented, hosts see it
+# missing); the meter's sampling and its fixed units are untouched. On by default again since FW-99: 19.0 KiB (rev A
+# release, measured 14 Dec 2026).
 adc-api = []
 # `meter.reading` observed in `Samples` mode: every ADC sequence as a row, batched (API-39). Without it hosts observe
 # the readings as before API-39, one value per change.

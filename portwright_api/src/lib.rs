@@ -62,6 +62,10 @@
 //! common errors of every item, the standard `gpio`, `uart`, `i2c` and `sbu` ones too, carry a [`Cause`] (a holder, a
 //! refused pin, a limit) instead of English text; the text is [`Cause`]'s `Display` on the host. Firmware and host
 //! move to 0.12 together: the common errors travel in WireWeaver 0.7's typed-detail protocol.
+//!
+//! 0.12.1 adds [`Cause::Vio`], the refusal of an SBU reading on rev B while VIO is off (FW-99). The default
+//! firmware serves `adc` again, with the plug SBU lines and, on rev B, the plug's VBUS. Wire `w4.3`: older hosts and
+//! devices keep connecting.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -108,8 +112,8 @@ pub trait PortwrightApi {
     /// GPIO banks: 0 = plug SBU1, SBU2 (and A2, B2 on rev A); 1 = header H0..H3 (API-15). Rev A maps H0..H3 to its
     /// header pins IO9, IO7, IO8, IO10.
     ww_impl!(gpio[]: ww_gpio::Bank);
-    /// ADC1 channels by index, with names in the capabilities (API-12). Optional (FW-78): a firmware built without
-    /// the `adc-api` feature leaves the group out, hosts see it missing in the introspection.
+    /// ADC1 channels by index, with names in the capabilities (API-12). Optional: a firmware built without the
+    /// `adc-api` feature, on by default, leaves the group out, hosts see it missing in the introspection.
     #[optional]
     ww_impl!(adc: ww_adc::Adc);
     /// Bring-up and production test: raw pins, hub registers, UCPD, LEDs (API-18). `Unimplemented` in a firmware
@@ -216,9 +220,10 @@ pub trait Settings {
 #[ww_trait]
 pub trait PowerMeter {
     /// The latest reading, averaged over `window`. `OnChange` means a move beyond `deadband`. Observed in
-    /// `Samples` mode: every ADC sequence (622 µs, ~1.6 kHz; 714 µs while `adc` samples H0), each
-    /// 32x oversampled in hardware but not averaged over `window`, with its own time. With an `every`, one row
-    /// per interval: the mean of every sequence since the row before, at the time of its last one.
+    /// `Samples` mode: every ADC sequence (622 µs, ~1.6 kHz; longer while `adc` samples more inputs: with H0
+    /// 714 µs on rev A, 806 µs on rev B, which adds the plug's VBUS; with the SBU lines too 898 µs and 1082 µs,
+    /// which adds VIO), each 32x oversampled in hardware but not averaged over `window`, with its own time. With an
+    /// `every`, one row per interval: the mean of every sequence since the row before, at the time of its last one.
     property!(ro+observe+batched reading: MeterReading);
     /// MCU die temperature.
     property!(ro+observe temperature: DieTemperature);
@@ -932,6 +937,9 @@ pub enum Cause {
     PlugVbus,
     /// bus pull-ups
     BusPullups,
+    /// VIO
+    #[since = "w4.3"]
+    Vio,
 }
 
 /// The answer of [`Plug::vbus_pulse`]: the state after the pulse and its edges as the timer saw them.

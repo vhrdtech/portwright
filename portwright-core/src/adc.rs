@@ -3,6 +3,7 @@
 //! The firmware answers calibrated integers in the channel's prefix (mV, mA, mK); this module turns them into the
 //! unit itself and names the channel. The die temperature is shown in °C: the wire carries kelvins.
 
+use crate::nets::Revision;
 use crate::{Dongle, Result};
 use ww_si::AnyQuantityOwned;
 
@@ -74,6 +75,21 @@ pub async fn channels(dongle: &Dongle) -> Result<Vec<Channel>> {
             prefix: info.prefix,
         })
         .collect())
+}
+
+/// Why the dongle has no channel `name` although this host knows it: rev A does not sense the plug's VBUS. `None` for
+/// a name no board has, or one this board should have.
+pub async fn not_on_board(dongle: &Dongle, name: &str) -> Result<Option<&'static str>> {
+    if !name.eq_ignore_ascii_case("vbus_plug") {
+        return Ok(None);
+    }
+    Ok(match dongle.device().revision().await? {
+        Revision::A => Some(
+            "this board (B153 rev A) does not measure the plug's VBUS: `vbus_plug` needs rev B; `vbus_in` is the \
+             computer's VBUS, which the plug gets while its switch is on",
+        ),
+        Revision::B => None,
+    })
 }
 
 /// One reading of `channel`.

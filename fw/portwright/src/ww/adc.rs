@@ -1,10 +1,10 @@
 //! `adc`: ADC1 channels by index with names (`ww_adc::Adc`, API-12), from the same sequence as the meter
 //! (`src/adc.rs`). Calibrated values are integers in the channel's prefix (mV, mA, m°C).
 //!
-//! The extended set's channel, `h0` (the header's H0), is not sampled while the base set runs: a read of it switches
-//! the ADC task to the extended set (a few ms gap in `meter.reading`) and it stays there. A read of `h0` answers
-//! `InUse` while the GPIO bank `gpio[1]` holds H0: the switch would set the pin analog under it.
-//! `sbu1` / `sbu2` (PA1 / PA0) answer `Busy` until the SBU level (API-14) says who owns the pins.
+//! `h0` (the header's H0), `vbus_plug` (rev B's plug VBUS) and `sbu1` / `sbu2` (the plug's SBU lines, FW-99) are not
+//! sampled while the base set runs: a read of one switches the ADC task to a larger set (a few ms gap in
+//! `meter.reading`), and it stays there. While a function has the pin, a read answers `InUse` with its name. On rev B
+//! the SBU lines reach the converter through a level shifter on VIO: without VIO a read answers `NoPower`.
 
 use super::ServerState;
 use super::meter::readings;
@@ -12,6 +12,7 @@ use crate::adc::{self, ChannelSet, Readings};
 use embassy_time::{Duration, Instant, Timer};
 use portwright_api::Cause;
 use portwright_board::pins::{Denied, Holder};
+use portwright_board::{Revision, sbu};
 use wire_weaver::CommonError;
 use wire_weaver::prelude::*;
 use ww_adc::{AdcCapabilities, AdcError, ChannelInfo, Reading};
@@ -31,10 +32,22 @@ enum Ch {
     H0,
     Sbu1,
     Sbu2,
+    VbusPlug,
 }
 
-/// In API order: `adc.read(n)` is `CHANNELS[n]`.
-const CHANNELS: [(Ch, &str, Unit); 8] = [
+impl Ch {
+    /// The set that samples the channel.
+    const fn set(self) -> ChannelSet {
+        match self {
+            Ch::VbusIn | Ch::Current | Ch::Vdda | Ch::Temperature | Ch::Button => ChannelSet::Base,
+            Ch::H0 | Ch::VbusPlug => ChannelSet::Extended,
+            Ch::Sbu1 | Ch::Sbu2 => ChannelSet::Full,
+        }
+    }
+}
+
+/// In API order: `adc.read(n)` is `CHANNELS[n]`. The last one is rev B's only ([`served`]).
+const CHANNELS: [(Ch, &str, Unit); 9] = [
     (Ch::VbusIn, "vbus_in", Unit::Volt),
     (Ch::Current, "current", Unit::Ampere),
     (Ch::Vdda, "vdda", Unit::Volt),
@@ -43,7 +56,16 @@ const CHANNELS: [(Ch, &str, Unit); 8] = [
     (Ch::H0, "h0", Unit::Volt),
     (Ch::Sbu1, "sbu1", Unit::Volt),
     (Ch::Sbu2, "sbu2", Unit::Volt),
+    (Ch::VbusPlug, "vbus_plug", Unit::Volt),
 ];
+
+/// The channels this board has: rev A does not sense the plug's VBUS.
+const fn served() -> usize {
+    match crate::pins::REV {
+        Revision::A => CHANNELS.len() - 1,
+        Revision::B => CHANNELS.len(),
+    }
+}
 
 #[derive(Clone, Copy)]
 enum Unit {
@@ -73,16 +95,18 @@ fn value_of(ch: Ch, r: &Readings) -> Option<(i32, u16)> {
         Ch::Temperature => (r.temp_cdeg as i32 * 10 + 273_150, r.raw.temp),
         Ch::Button => (r.button_switch_mv as i32, r.raw.button_switch),
         Ch::H0 => (r.h0_mv? as i32, r.raw.h0),
-        Ch::Sbu1 | Ch::Sbu2 => return None,
+        Ch::Sbu1 => (r.sbu1_mv? as i32, r.raw.sbu1),
+        Ch::Sbu2 => (r.sbu2_mv? as i32, r.raw.sbu2),
+        Ch::VbusPlug => (r.vbus_plug_mv? as i32, r.raw.vbus_plug),
     })
 }
 
-/// 12 bit converter, values in milli units: V (VDDA up to 3.6 V, VBUS_IN through the PA3 divider up to 25.8 V),
+/// 12 bit converter, values in milli units: V (VDDA up to 3.6 V, VBUS through the 10K / 1K62 divider up to 25.8 V),
 /// A (+-7.2 A), m°C.
 const fn info(index: usize) -> ChannelInfo<'static> {
-    let (_, name, unit) = CHANNELS[index];
+    let (ch, name, unit) = CHANNELS[index];
     let (min, max) = match unit {
-        Unit::Volt if index == 0 => (0, 25_800),
+        Unit::Volt if matches!(ch, Ch::VbusIn | Ch::VbusPlug) => (0, 25_800),
         Unit::Volt => (0, 3_600),
         Unit::Ampere => (-7_200, 7_200),
         Unit::Kelvin => (233_150, 398_150),
@@ -101,7 +125,7 @@ const fn info(index: usize) -> ChannelInfo<'static> {
     }
 }
 
-static CHANNEL_INFO: [ChannelInfo<'static>; 8] = [
+static CHANNEL_INFO: [ChannelInfo<'static>; CHANNELS.len()] = [
     info(0),
     info(1),
     info(2),
@@ -110,7 +134,38 @@ static CHANNEL_INFO: [ChannelInfo<'static>; 8] = [
     info(5),
     info(6),
     info(7),
+    info(8),
 ];
+
+/// Makes the pin of `ch` analog, or says which function has it.
+fn sense(ch: Ch) -> Result<(), CommonError<'static, Cause>> {
+    let sensed = match ch {
+        Ch::H0 => crate::pins::sense_h0(),
+        Ch::Sbu1 | Ch::Sbu2 => crate::pins::sense_sbu(),
+        _ => Ok(()),
+    };
+    sensed.map_err(|by: Holder| {
+        cnt::cnt!(adc_pin_in_use: u32);
+        super::debug::common_error(Denied::InUse(by))
+    })
+}
+
+/// Waits until the ADC task samples `ch`; `None` after [`SWITCH_WAIT`].
+async fn sampled(ch: Ch) -> Option<Readings> {
+    adc::set_channels(ch.set());
+    let deadline = Instant::now() + SWITCH_WAIT;
+    loop {
+        if let Some(r) = adc::latest()
+            && value_of(ch, &r).is_some()
+        {
+            return Some(r);
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        Timer::after(Duration::from_millis(2)).await;
+    }
+}
 
 impl ServerState {
     // ww_adc::Adc at adc
@@ -120,37 +175,32 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         channel: ww_si::Index<ww_si::units::Channel, u8>,
     ) -> RpcResult<Result<Reading, wire_weaver::Error<'_, AdcError, Cause>>> {
-        let Some(&(ch, _, _)) = CHANNELS.get(channel.get() as usize) else {
+        let Some(&(ch, _, _)) = CHANNELS[..served()].get(channel.get() as usize) else {
             return Ready(Err(AdcError::NoSuchChannel.into()));
         };
-        if matches!(ch, Ch::Sbu1 | Ch::Sbu2) {
-            return Ready(Err(wire_weaver::Error::Common(CommonError::Busy)));
-        }
-        if ch == Ch::H0 && crate::pins::holds(Holder::HeaderGpioH0) {
-            cnt::cnt!(adc_h0_in_use: u32);
-            return Ready(Err(wire_weaver::Error::Common(super::debug::common_error(
-                Denied::InUse(Holder::HeaderGpioH0),
-            ))));
+        if let Err(e) = sense(ch) {
+            return Ready(Err(wire_weaver::Error::Common(e)));
         }
         let mut r = readings().await;
-        if ch == Ch::H0 && r.is_none_or(|r| value_of(ch, &r).is_none()) {
-            adc::set_channels(ChannelSet::Extended);
-            let deadline = Instant::now() + SWITCH_WAIT;
-            r = loop {
-                if let Some(r) = adc::latest()
-                    && value_of(ch, &r).is_some()
-                {
-                    break Some(r);
-                }
-                if Instant::now() >= deadline {
-                    break None;
-                }
-                Timer::after(Duration::from_millis(2)).await;
-            };
+        if r.is_none_or(|r| value_of(ch, &r).is_none()) {
+            r = sampled(ch).await;
+            // a debug probe's session can take SBU while this read waits: the level is its bus then
+            if let Err(e) = sense(ch) {
+                return Ready(Err(wire_weaver::Error::Common(e)));
+            }
         }
         let Some(r) = r else {
+            cnt::cnt!(adc_read_timeout: u32);
             return Ready(Err(wire_weaver::Error::Common(CommonError::Timeout)));
         };
+        if matches!(ch, Ch::Sbu1 | Ch::Sbu2)
+            && r.vio_mv.is_some_and(|vio| vio < sbu::SENSE_VIO_MIN_MV)
+        {
+            cnt::cnt!(adc_sbu_no_vio: u32);
+            return Ready(Err(wire_weaver::Error::Common(CommonError::NoPower {
+                rail: Detail::Typed(Cause::Vio),
+            })));
+        }
         let Some((value, raw)) = value_of(ch, &r) else {
             return Ready(Err(wire_weaver::Error::Common(CommonError::Timeout)));
         };
@@ -168,7 +218,7 @@ impl ServerState {
     ) -> RpcResult<AdcCapabilities<'_>> {
         Ready(AdcCapabilities {
             channels: MaxLen::new_unchecked(RefVec::Slice {
-                slice: &CHANNEL_INFO,
+                slice: &CHANNEL_INFO[..served()],
             }),
         })
     }

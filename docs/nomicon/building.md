@@ -73,14 +73,14 @@ The firmware builds for rev A boards by default. Cargo features turn parts on an
 | `header-uart` | on | The second UART, on the expansion header. |
 | `meter-samples` | on | Every sample of the meter, as `pw power watch --samples` shows them. |
 | `debug-button` | on | The button's state changes in the log. |
-| `adc-api` | off | The `adc` level of the API: every ADC channel by number. |
+| `adc-api` | on | The `adc` level of the API: every ADC channel by number, as `pw adc` reads them. |
 | `debug-api` | off | The `debug` level of the API, for bring-up and production tests. |
 | `api-docs` | off | The API's documentation texts, as `ww introspect` shows them. |
 
 To build for a rev B board, turn the default features off and name the others again:
 
 ```console
-$ cargo build --release --no-default-features --features swd-host,header-uart,meter-samples,debug-button
+$ cargo build --release --no-default-features --features swd-host,header-uart,meter-samples,debug-button,adc-api
 ```
 
 A rev B build drives only the pins that rev B has for each function, and it has not run on a rev B board yet. Some
