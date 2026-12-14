@@ -74,7 +74,7 @@ has a level of its own, and each lab level belongs to a part of the book:
 |---|---|
 | First hour, bench user | Introduction and Basic |
 | Test automation, embedded developer | Advanced |
-| Hardware hacker, insane | Nomicon |
+| Hardware hacker | Nomicon |
 
 The [labs page](../lab_book.md) explains where to find them.
 
