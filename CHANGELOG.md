@@ -16,6 +16,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Book: the header power figure draws J701 as the tour does, in the datasheet's pin colours with signal names (PKG-1).
 - Book: every figure and recording has a number, and the text refers to figures by number (PKG-1).
 - Book: the header pinout figure puts the UART and I2C functions of H1 and H2 under their own pins (PKG-1).
+- Book on kit v0.12.0: five figures with labels centred in their gaps, clear of the boxes beside them, and captions on one baseline (PKG-1).
 
 ## [0.37.1] - 2026-12-13
 

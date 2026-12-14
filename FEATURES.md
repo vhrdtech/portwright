@@ -1714,9 +1714,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   the board's faulting `selftest` (CORE-22). Nomicon: `docs/nomicon/power_path.md`, `firmware.md`,
   `own_api_method.md` (follows `reset_totals` through every layer by snippet sections), `sbu_convention.md` and
   `building.md`, with transcripts from `portwright_bench/tests/it/book_nomicon.rs`. The other chapters are one-line
-  stubs. Kit v0.11.0 (`justfile` `kit`): each command of a transcript has a copy button (`vz-copy`), a figure that
+  stubs. Kit v0.12.0 (`justfile` `kit`): each command of a transcript has a copy button (`vz-copy`), a figure that
   a page's text refers to carries a label, so its caption and the reference show its number (`vhrd_zensical.numbers`,
-  `[[fig:NAME]]`), and `vz check` holds every figure to the kit's layout rules (FRAME-7 to FRAME-12) with no
+  `[[fig:NAME]]`), and `vz check` holds every figure to the kit's layout rules (FRAME-7 to FRAME-15) with no
   `[figure_layout_waivers]`. The tour, the power path and the header power pages draw B153 rev B with `/// board`
   blocks (`vhrd_zensical.boards`): `docs/figures/b153.diagram.toml` holds the book's labels and the views `tour`,
   `vbus` and `header`, over the snapshot `b153.board.toml` that `just board-pull` writes from the hw repo. Design notes

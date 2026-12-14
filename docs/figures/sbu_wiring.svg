@@ -25,7 +25,7 @@
   <path d="M310.5 122.5 H330.5" class="thin"/>
   <path d="M320.5 150.5 V162.5" class="thin"/>
   <path d="M310.5 162.5 H330.5" class="thin"/>
-  <text x="305.5" y="180" class="soft small">5.1 kΩ Rd each</text>
+  <text x="305.5" y="184" class="soft small">5.1 kΩ Rd each</text>
   <rect x="370.5" y="90.5" width="140" height="80" rx="4" class="hollow"/>
   <text x="440.5" y="114" text-anchor="middle" class="small">comparators</text>
   <text x="440.5" y="132" text-anchor="middle" class="small">and AND gate</text>

@@ -21,7 +21,7 @@
   <circle cx="410" cy="100" r="16" class="hollow"/>
   <text x="410" y="105" text-anchor="middle" class="strong">A</text>
   <path d="M426 100 H570" class="line"/>
-  <text x="140.5" y="93" class="soft small">VBUS</text>
+  <text x="150.5" y="93" text-anchor="middle" class="soft small">VBUS</text>
   <text x="293" y="127" text-anchor="middle" class="small">VBUS switch</text>
   <text x="293" y="142" text-anchor="middle" class="soft small mono">pw power on / off / cycle</text>
   <text x="410" y="60" text-anchor="middle" class="small">meter</text>
