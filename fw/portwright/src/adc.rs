@@ -2,7 +2,13 @@
 //!
 //! Inputs, selected by [`ChannelSet`]:
 //! - [`ChannelSet::Base`]: PA3, PA7, PB0, Vtemp, Vrefint
-//! - [`ChannelSet::Extended`]: the above plus the header's H0: PA2 on rev A (IO9), PB1 on rev B
+//! - [`ChannelSet::Extended`]: the above, the header's H0 and, on rev B, the plug's VBUS
+//! - [`ChannelSet::Full`]: the above, the plug's SBU1 and SBU2 and, on rev B, VIO
+//!
+//! The pins that differ between the revisions are in [`AdcBoardInputs`]. The sampling never writes a pin's mode: H0
+//! and the SBU pins belong to other functions too, so `adc.read` puts them in analog mode under the claim table's
+//! lock (`crate::pins::sense_sbu`, `sense_h0`). When a function takes the SBU pins, the task leaves
+//! [`ChannelSet::Full`], so the converter does not load a running bus.
 //!
 //! Averaging is done in hardware (oversampling), and each update uses the newest sequence of a DMA half buffer.
 //! Software averaging over the whole half buffer is left commented out in [`run`].
@@ -25,8 +31,8 @@ use embassy_stm32::adc::{
     Adc, AdcChannel, BorrowedAdcChannel, Clock, Config as AdcConfig, Oversampling,
     OversamplingRatio, Prescaler, SampleTime, VREF_CALIB_MV,
 };
-use embassy_stm32::peripherals::ADC1;
-use embassy_stm32::{pac, rcc};
+use embassy_stm32::peripherals::{ADC1, DMA1_CH1};
+use embassy_stm32::{Peri, pac, rcc};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
@@ -34,6 +40,7 @@ use embassy_time::{Duration, Instant, block_for};
 use portwright_board::Revision;
 use static_cell::StaticCell;
 
+use crate::board::AdcBoardInputs;
 use crate::{AdcResources, Irqs};
 
 /// ADC clock = ADCSEL clock (PLL P, 32 MHz, set in main) / PRESC = 32 MHz.
@@ -46,21 +53,21 @@ const ADC_CLOCK_MAX_HZ: u32 = 35_000_000;
 const SAMPLE_TIME_INTERNAL: SampleTime = SampleTime::Cycles1605;
 const INTERNAL_SAMPLE_MIN_NS: u32 = 5_000;
 /// External pins. 79.5 cycles = 2.48 us at 32 MHz. 39.5 cycles (1.23 us) was too short for PA7 (button switch,
-/// read ~20 mV low), so keep this unless all sources on PA3, PA7, PB0 and H0 are low impedance.
+/// read ~20 mV low), so keep this unless all sources on the external inputs are low impedance.
 const SAMPLE_TIME_EXTERNAL: SampleTime = SampleTime::Cycles795;
 /// Hardware oversampling: 32 conversions summed and shifted right by 1, so each DMA value is the channel
 /// average in 1/16 LSB (<= 65520, the 16 bit data register limit), the unit the conversions below work in.
 /// Conversion = sample time + 12.5 cycles, so at 32 MHz one oversampled channel takes 173 us (internal) or
-/// 92 us (external): one sequence every 622 us (Base, ~1.6 kHz) or 714 us (Extended, ~1.4 kHz).
+/// 92 us (external): one sequence every 622 us (Base, ~1.6 kHz), and longer with more inputs ([`sequence_us`]).
 const OVERSAMPLING: Oversampling = Oversampling::new(OversamplingRatio::X32, 1);
+const INTERNAL_US: u32 = 173;
+const EXTERNAL_US: u32 = 92;
 /// Averaged calibration runs.
 const CAL_ITERATIONS: u32 = 8;
-/// DMA ring buffer length in samples. Every half (120) holds whole sequences of both sets (24 x 5, 20 x 6),
-/// giving one [`Readings`] update per ~15 ms (Base) or ~14.3 ms (Extended) at 32 MHz.
+/// DMA ring buffer length in samples. A set uses the part of it whose halves hold whole sequences ([`half_len`]),
+/// giving one [`Readings`] update per ~15 ms (Base) at 32 MHz.
 const DMA_BUF_LEN: usize = 240;
-const HALF_LEN: usize = DMA_BUF_LEN / 2;
-const _: () =
-    assert!(HALF_LEN.is_multiple_of(BASE.len()) && HALF_LEN.is_multiple_of(EXTENDED.len()));
+const HALF_LEN_MAX: usize = DMA_BUF_LEN / 2;
 /// 12 bit.
 const FULL_SCALE: u32 = 4095;
 /// TS_CAL1: Vtemp raw data at 30 °C, VDDA = VREF_CALIB_MV (DS13560, "Temperature sensor calibration values").
@@ -74,12 +81,9 @@ const VDDA_MAX_MV: u32 = 5000;
 /// I = (V - VDDA / 2) / (gain * shunt), here 1 mV = 4 mA, saturated range about +-6.6A or +-7.2 A if considering 3.6V.
 const SHUNT_MOHM: i32 = 5;
 const CURRENT_AMP_GAIN: i32 = 50;
-/// Voltage divider in front of PA3, Vin = Vpin * (top + bottom) / bottom (x7.17, up to ~25.8 V at 3.6 V).
+/// Voltage divider in front of PA3 and of rev B's PA5, Vin = Vpin * (top + bottom) / bottom (x7.17, up to ~25.8 V at 3.6 V).
 const PA3_R_TOP_OHM: u32 = 10_000;
 const PA3_R_BOT_OHM: u32 = 1_620;
-/// One sequence takes this long (see `OVERSAMPLING`), per [`ChannelSet`]: sets how many sequences make a window.
-const BASE_SEQUENCE_US: u32 = 622;
-const EXTENDED_SEQUENCE_US: u32 = 714;
 /// Default averaging window of the meter reading (API-12 `meter.window`).
 pub const DEFAULT_WINDOW_US: u32 = 10_000;
 #[cfg(feature = "debug-adc")]
@@ -89,10 +93,10 @@ const LOG_PERIOD: Duration = Duration::from_secs(1);
 pub enum ChannelSet {
     /// PA3, PA7, PB0, Vtemp, Vrefint
     Base,
-    /// The base set and H0
-    // only `adc.read` (feature `adc-api`, FW-78) switches to it
-    #[cfg_attr(not(feature = "adc-api"), allow(dead_code))]
+    /// The base set, H0 and rev B's plug VBUS
     Extended,
+    /// The extended set, SBU1, SBU2 and rev B's VIO
+    Full,
 }
 
 /// Latest converted values, from the newest sequence of a DMA half buffer.
@@ -113,15 +117,22 @@ pub struct Readings {
     pub peak_input_voltage_mv: u16,
     /// [`Readings::input_current_ma`] of the biggest magnitude in the half buffer, either sign.
     pub peak_input_current_ma: i16,
-    /// The header's H0 ([`H0`]), `None` with [`ChannelSet::Base`]. H1..H3 are not on ADC capable pins on rev B.
+    /// The header's H0, `None` with [`ChannelSet::Base`]. H1..H3 are not on ADC capable pins on rev B.
     pub h0_mv: Option<u16>,
+    /// Plug VBUS behind U601 (FW-99), `None` with [`ChannelSet::Base`] and on rev A, which does not sense it.
+    pub vbus_plug_mv: Option<u16>,
+    /// The plug's SBU1 and SBU2 nets (FW-99), `None` unless [`ChannelSet::Full`] runs.
+    pub sbu1_mv: Option<u16>,
+    pub sbu2_mv: Option<u16>,
+    /// VIO, `None` unless [`ChannelSet::Full`] runs and on rev A, whose SBU pins do not depend on it.
+    pub vio_mv: Option<u16>,
     /// The converter codes the values above come from (12 bit, averaged), for `adc.read`'s `raw`.
     pub raw: Raw,
     /// Boot-relative time of the update, ms.
     pub t_ms: u32,
 }
 
-/// 12 bit codes, averaged like the values. `h0` is 0 when its channel is not in the sequence.
+/// 12 bit codes, averaged like the values. An input that is not in the sequence is 0.
 #[derive(Clone, Copy, Default, defmt::Format)]
 pub struct Raw {
     pub vref: u16,
@@ -130,6 +141,9 @@ pub struct Raw {
     pub button_switch: u16,
     pub input_current: u16,
     pub h0: u16,
+    pub vbus_plug: u16,
+    pub sbu1: u16,
+    pub sbu2: u16,
 }
 
 /// Charge, energy and peak current since `since`, integrated over every update (API-12 `meter.totals`).
@@ -195,9 +209,10 @@ pub fn reset_totals() {
 static WINDOW_US: AtomicU32 = AtomicU32::new(DEFAULT_WINDOW_US);
 
 /// Longest averaging window: one DMA half buffer of the quickest set.
-pub const WINDOW_MAX_US: u32 = (HALF_LEN / BASE.len()) as u32 * BASE_SEQUENCE_US;
-/// Shortest: one sequence.
-pub const WINDOW_MIN_US: u32 = EXTENDED_SEQUENCE_US;
+pub const WINDOW_MAX_US: u32 =
+    sequences(ChannelSet::Base) * sequence_us(order(ChannelSet::Base, crate::pins::REV));
+/// Shortest: one sequence of the base set and one more input. A set with a longer sequence averages one.
+pub const WINDOW_MIN_US: u32 = sequence_us(order(ChannelSet::Base, crate::pins::REV)) + EXTERNAL_US;
 
 /// Averaging window of [`Readings`], in us; the ADC task takes it at the next update.
 pub fn set_window_us(us: u32) {
@@ -215,28 +230,34 @@ pub fn latest() -> Option<Readings> {
     LATEST.lock(Cell::get)
 }
 
+/// What the converter samples. The external ones come first: [`AdcInputs`] is indexed by them.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Input {
-    Pa2,
     Pa3,
     Pa7,
     Pb0,
-    Pb1,
+    H0,
+    VbusPlug,
+    Vio,
+    Sbu1,
+    Sbu2,
     Temp,
     Vrefint,
 }
 
-/// The header's H0: PA2 (IO9, ADC channel 2) on rev A, PB1 (channel 9) on rev B, where PA2 is SBU2_DIR.
-const H0: Input = match crate::pins::REV {
-    Revision::A => Input::Pa2,
-    Revision::B => Input::Pb1,
-};
+const EXTERNAL_INPUTS: usize = Input::Temp as usize;
+const INPUTS: usize = Input::Vrefint as usize + 1;
 
 impl Input {
+    const fn is_internal(self) -> bool {
+        matches!(self, Input::Temp | Input::Vrefint)
+    }
+
     fn sample_time(self) -> SampleTime {
-        match self {
-            Input::Temp | Input::Vrefint => SAMPLE_TIME_INTERNAL,
-            _ => SAMPLE_TIME_EXTERNAL,
+        if self.is_internal() {
+            SAMPLE_TIME_INTERNAL
+        } else {
+            SAMPLE_TIME_EXTERNAL
         }
     }
 }
@@ -257,33 +278,52 @@ fn sample_half_cycles(t: SampleTime) -> u32 {
 
 // With CHSELRMOD = 0 the G0 always scans enabled channels in ascending channel number order (SCANDIR = 0),
 // whatever the order passed to embassy, so the lists below are in that order (checked at startup).
-/// ADC channels 3, 7, 8, 12, 13
-const BASE: [Input; 5] = [
-    Input::Pa3,
-    Input::Pa7,
-    Input::Pb0,
-    Input::Temp,
-    Input::Vrefint,
-];
-/// ADC channels 2, 3, 7, 8, 12, 13 (rev A) or 3, 7, 8, 9, 12, 13 (rev B)
-const EXTENDED: [Input; 6] = match H0 {
-    Input::Pa2 => [
-        Input::Pa2,
-        Input::Pa3,
-        Input::Pa7,
-        Input::Pb0,
-        Input::Temp,
-        Input::Vrefint,
-    ],
-    _ => [
-        Input::Pa3,
-        Input::Pa7,
-        Input::Pb0,
-        Input::Pb1,
-        Input::Temp,
-        Input::Vrefint,
-    ],
-};
+const fn order(set: ChannelSet, rev: Revision) -> &'static [Input] {
+    use Input::*;
+    match (set, rev) {
+        // channels 3, 7, 8, 12, 13
+        (ChannelSet::Base, _) => &[Pa3, Pa7, Pb0, Temp, Vrefint],
+        // channels 2, 3, 7, 8, 12, 13
+        (ChannelSet::Extended, Revision::A) => &[H0, Pa3, Pa7, Pb0, Temp, Vrefint],
+        // channels 3, 5, 7, 8, 9, 12, 13
+        (ChannelSet::Extended, Revision::B) => &[Pa3, VbusPlug, Pa7, Pb0, H0, Temp, Vrefint],
+        // channels 0, 1, 2, 3, 7, 8, 12, 13
+        (ChannelSet::Full, Revision::A) => &[Sbu2, Sbu1, H0, Pa3, Pa7, Pb0, Temp, Vrefint],
+        // channels 0, 3, 5, 7, 8, 9, 11, 12, 13, 15
+        (ChannelSet::Full, Revision::B) => {
+            &[Vio, Pa3, VbusPlug, Pa7, Pb0, H0, Sbu1, Temp, Vrefint, Sbu2]
+        }
+    }
+}
+
+/// One sequence of `order` takes this long (see [`OVERSAMPLING`]): sets how many sequences make a window.
+const fn sequence_us(order: &[Input]) -> u32 {
+    let mut us = 0;
+    let mut i = 0;
+    while i < order.len() {
+        us += if order[i].is_internal() {
+            INTERNAL_US
+        } else {
+            EXTERNAL_US
+        };
+        i += 1;
+    }
+    us
+}
+
+/// Sequences of `set` in a DMA half buffer.
+const fn sequences(set: ChannelSet) -> u32 {
+    (HALF_LEN_MAX / order(set, crate::pins::REV).len()) as u32
+}
+
+/// Samples in a DMA half buffer of `set`: whole sequences only.
+const fn half_len(set: ChannelSet) -> usize {
+    sequences(set) as usize * order(set, crate::pins::REV).len()
+}
+
+/// The external inputs, made once at boot: making a channel sets its pin analog, which must not happen to a pin that
+/// another function took since.
+struct AdcInputs([Option<BorrowedAdcChannel<'static, ADC1>>; EXTERNAL_INPUTS]);
 
 /// Run the ADC calibration [`CAL_ITERATIONS`] times and apply the average of the resulting factors.
 /// Needs the regulator on, ADEN = 0 and DMAEN = 0 (see [`disable`]). Leaves the ADC enabled.
@@ -324,22 +364,46 @@ static SWITCH: Signal<CriticalSectionRawMutex, ChannelSet> = Signal::new();
 
 /// Switch the sampled channel set. The ADC is reinitialized and recalibrated, so [`latest`] returns `None`
 /// for one DMA half buffer (~15 ms) after the switch. No effect if `set` is already active.
-#[cfg_attr(not(feature = "adc-api"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "adc-api"),
+    expect(dead_code, reason = "adc.read is the only user")
+)]
 pub fn set_channels(set: ChannelSet) {
     SWITCH.signal(set);
 }
 
 #[embassy_executor::task]
-pub async fn adc_task(mut r: AdcResources, mut set: ChannelSet) {
+pub async fn adc_task(r: AdcResources, board: AdcBoardInputs) {
     static DMA_BUF: StaticCell<[u16; DMA_BUF_LEN]> = StaticCell::new();
     let dma_buf = DMA_BUF.init([0; DMA_BUF_LEN]);
+    let AdcResources {
+        mut adc,
+        mut dma,
+        pa3,
+        pa7,
+        pb0,
+    } = r;
+    // in the order of `Input`
+    let mut inputs = AdcInputs([
+        Some(pa3.degrade_adc()),
+        Some(pa7.degrade_adc()),
+        Some(pb0.degrade_adc()),
+        Some(board.h0),
+        board.vbus_plug,
+        board.vio,
+        Some(board.sbu1),
+        Some(board.sbu2),
+    ]);
+    let mut set = ChannelSet::Base;
     // meter.reading samples for hosts observing it in Samples mode (API-39); the task is spawned once
     let mut meter_samples = crate::ww::MeterSamples::take();
     // what observers of meter.reading / temperature / totals were last told (deadband, SRV-25)
     let mut meter_marks = crate::ww::MeterMarks::new();
     loop {
         set = run(
-            &mut r,
+            adc.reborrow(),
+            dma.reborrow(),
+            &mut inputs,
             dma_buf,
             set,
             meter_samples.as_mut(),
@@ -351,9 +415,12 @@ pub async fn adc_task(mut r: AdcResources, mut set: ChannelSet) {
     }
 }
 
-/// Sample `set` until a different set is requested with [`set_channels`], then return it.
+/// Sample `set` until a different set is requested with [`set_channels`], or a function takes the SBU pins that
+/// `set` samples, then return the set to go on with.
 async fn run(
-    r: &mut AdcResources,
+    adc: Peri<'_, ADC1>,
+    dma: Peri<'_, DMA1_CH1>,
+    inputs: &mut AdcInputs,
     dma_buf: &mut [u16; DMA_BUF_LEN],
     set: ChannelSet,
     mut meter_samples: Option<&mut crate::ww::MeterSamples>,
@@ -372,12 +439,11 @@ async fn run(
         internal_ns
     );
 
-    // Pins are not switched to analog here: that is the GPIO reset state on G0 (except PA13/PA14)
     let mut config = AdcConfig::default();
     config.clock = Clock::Async(PRESC);
     config.oversampling = Some(OVERSAMPLING);
     // Calibrated once (single run) and enabled: turned off again for the internal channels and our calibration
-    let mut adc = Adc::new_blocking(r.adc.reborrow(), config);
+    let mut adc = Adc::new_blocking(adc, config);
     disable();
     // CCR (VREFEN, TSEN) is only writable while ADEN = 0, so before calibrate() enables the ADC
     let mut vrefint = adc.enable_vrefint();
@@ -397,24 +463,17 @@ async fn run(
         ts_cal1
     );
 
-    let order: &[Input] = match set {
-        ChannelSet::Base => &BASE,
-        ChannelSet::Extended => &EXTENDED,
-    };
-    // a channel sets its pin analog: only those of the sequence are made, so H0 keeps its GPIO mode in the base set
-    // and the other revision's H0 pin (PA2 is SBU2_DIR on rev B) is never touched
-    let used = |input: Input| order.contains(&input);
-    let mut channels: [Option<BorrowedAdcChannel<'_, ADC1>>; 7] = [
-        used(Input::Pa2).then(|| r.pa2.reborrow().degrade_adc()),
-        Some(r.pa3.reborrow().degrade_adc()),
-        Some(r.pa7.reborrow().degrade_adc()),
-        Some(r.pb0.reborrow().degrade_adc()),
-        used(Input::Pb1).then(|| r.pb1.reborrow().degrade_adc()),
-        Some(temp.reborrow_adc()),
-        Some(vrefint.reborrow_adc()),
-    ];
+    let order = order(set, crate::pins::REV);
+    let half_len = half_len(set);
+    // copies of the channels made at boot: no pin changes its mode here
+    let mut channels: [Option<BorrowedAdcChannel<'_, ADC1>>; INPUTS] = [const { None }; INPUTS];
+    for (slot, ch) in channels.iter_mut().zip(&mut inputs.0) {
+        *slot = ch.as_mut().map(|ch| ch.reborrow_adc());
+    }
+    channels[Input::Temp as usize] = Some(temp.reborrow_adc());
+    channels[Input::Vrefint as usize] = Some(vrefint.reborrow_adc());
     let mut last_ch = None;
-    let mut hw_channels = [0u8; 8];
+    let mut hw_channels = [0u8; INPUTS];
     let sequence = order.iter().enumerate().map(|(i, &input)| {
         let ch = unwrap!(channels[input as usize].take());
         let hw = ch.get_hw_channel();
@@ -428,7 +487,7 @@ async fn run(
     });
 
     // Sample times per channel (SMPSEL) and CHSELR with its CCRDY handshake are set up by embassy
-    let mut ring = adc.into_ring_buffered(r.dma.reborrow(), dma_buf, Irqs, sequence, None);
+    let mut ring = adc.into_ring_buffered(dma, &mut dma_buf[..2 * half_len], Irqs, sequence, None);
     let smpr = pac::ADC1.smpr().read();
     for (&input, &hw) in order.iter().zip(&hw_channels) {
         let slot = smpr.smpsel(hw as usize) as usize;
@@ -442,12 +501,14 @@ async fn run(
     ring.start();
 
     let pos = |input: Input| order.iter().position(|&i| i == input);
-    let mut samples = [0u16; HALF_LEN];
+    let mut samples = [0u16; HALF_LEN_MAX];
+    let samples = &mut samples[..half_len];
+    let sequence_us = sequence_us(order);
     let mut last_update: Option<Instant> = None;
     #[cfg(feature = "debug-adc")]
     let mut next_log = embassy_time::Instant::now();
     loop {
-        let res = match select(ring.read(&mut samples), SWITCH.wait()).await {
+        let res = match select(ring.read(samples), SWITCH.wait()).await {
             Either::First(res) => res,
             Either::Second(new) if new != set => return new,
             // reads restart on a sequence boundary, so dropping the interrupted one is harmless
@@ -463,12 +524,8 @@ async fn run(
 
         // The newest `n` sequences of the half buffer (the meter window, at least one), averaged on top of the
         // hardware oversampling: in 1/16 LSB (<= 65520)
-        let sequence_us = match set {
-            ChannelSet::Base => BASE_SEQUENCE_US,
-            ChannelSet::Extended => EXTENDED_SEQUENCE_US,
-        };
-        let n = (window_us() / sequence_us).clamp(1, (HALF_LEN / order.len()) as u32);
-        let newest = &samples[HALF_LEN - n as usize * order.len()..];
+        let n = (window_us() / sequence_us).clamp(1, sequences(set));
+        let newest = &samples[half_len - n as usize * order.len()..];
         let avg_x16 = |p: usize| {
             let sum: u32 = newest
                 .iter()
@@ -486,9 +543,9 @@ async fn run(
         let mv = |input: Input| pos(input).map(to_mv);
         // Scaled back through the divider from the 1/16 mV pin voltage to keep resolution
         let input_mv = |code_x16: u32| {
-            let pa3_pin_x16 = vdda_mv * code_x16 / FULL_SCALE;
+            let pin_x16 = vdda_mv * code_x16 / FULL_SCALE;
             let div = 16 * PA3_R_BOT_OHM;
-            ((pa3_pin_x16 * (PA3_R_TOP_OHM + PA3_R_BOT_OHM) + div / 2) / div) as u16
+            ((pin_x16 * (PA3_R_TOP_OHM + PA3_R_BOT_OHM) + div / 2) / div) as u16
         };
         let pa3 = unwrap!(pos(Input::Pa3));
         let pb0 = unwrap!(pos(Input::Pb0));
@@ -539,7 +596,10 @@ async fn run(
                 input_voltage: code(Input::Pa3),
                 button_switch: code(Input::Pa7),
                 input_current: code(Input::Pb0),
-                h0: code(H0),
+                h0: code(Input::H0),
+                vbus_plug: code(Input::VbusPlug),
+                sbu1: code(Input::Sbu1),
+                sbu2: code(Input::Sbu2),
             },
             t_ms: now_ms,
             vdda_mv: vdda_mv as u16,
@@ -549,7 +609,11 @@ async fn run(
             input_current_ma,
             peak_input_voltage_mv,
             peak_input_current_ma,
-            h0_mv: mv(H0),
+            h0_mv: mv(Input::H0),
+            vbus_plug_mv: pos(Input::VbusPlug).map(|p| input_mv(avg_x16(p))),
+            sbu1_mv: mv(Input::Sbu1),
+            sbu2_mv: mv(Input::Sbu2),
+            vio_mv: mv(Input::Vio),
         };
         LATEST.lock(|l| l.set(Some(readings)));
         crate::power::on_adc();
@@ -562,7 +626,7 @@ async fn run(
             && m.is_sampling()
         {
             let now_us = now.as_micros() as u32;
-            let count = (HALF_LEN / order.len()) as u32;
+            let count = sequences(set);
             for (k, seq) in samples.chunks_exact(order.len()).enumerate() {
                 let t_us = now_us.wrapping_sub((count - 1 - k as u32) * sequence_us);
                 m.push(
@@ -584,6 +648,10 @@ async fn run(
                 v.add(current_ma, power_uw, dt_us);
                 t.set(v);
             });
+        }
+
+        if set == ChannelSet::Full && crate::pins::sbu_holder().is_some() {
+            return ChannelSet::Extended;
         }
 
         #[cfg(feature = "debug-adc")]

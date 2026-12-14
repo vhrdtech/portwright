@@ -18,7 +18,22 @@ pub use rev_a::*;
 #[cfg(not(feature = "rev_a"))]
 pub use rev_b::*;
 
+use embassy_stm32::adc::BorrowedAdcChannel;
 use embassy_stm32::gpio::{Input, Output};
+use embassy_stm32::peripherals::ADC1;
+
+/// The ADC inputs that differ between the revisions (`src/adc.rs`), `None` where the board has none. The channels
+/// only name converter inputs: who may use H0 and the SBU pins is the claim table's to say.
+pub struct AdcBoardInputs {
+    /// The header's H0.
+    pub h0: BorrowedAdcChannel<'static, ADC1>,
+    /// The plug's VBUS, behind the same divider as VBUS_IN.
+    pub vbus_plug: Option<BorrowedAdcChannel<'static, ADC1>>,
+    /// VIO, the supply of the level shifter between the plug and `sbu1` / `sbu2`.
+    pub vio: Option<BorrowedAdcChannel<'static, ADC1>>,
+    pub sbu1: BorrowedAdcChannel<'static, ADC1>,
+    pub sbu2: BorrowedAdcChannel<'static, ADC1>,
+}
 
 /// The pins of the VBUS switches, the data switch and the relay (`src/power.rs`), each at its off level; `None`
 /// where the firmware has no pin for it on this board.
@@ -37,10 +52,11 @@ pub struct PwrPins {
 
 #[cfg(feature = "rev_a")]
 mod rev_a {
+    use embassy_stm32::adc::AdcChannel;
     use embassy_stm32::gpio::{Flex, Input, Level, Output, Pull, Speed};
     use embassy_stm32::{Peri, peripherals};
 
-    use super::PwrPins;
+    use super::{AdcBoardInputs, PwrPins};
 
     /// Whether the plug's A5 is on UCPD2's CC2: no, CC1 (PD0), B5 on CC2 (PD2).
     pub const PLUG_A5_ON_UCPD2_CC2: bool = false;
@@ -57,6 +73,7 @@ mod rev_a {
         pub swd: SwdBoardResources,
         pub plug_uart: PlugUartResources,
         pub pwr: PwrBoardResources,
+        pub adc: AdcBoardResources,
         pub fixed: FixedPins,
     }
 
@@ -206,6 +223,28 @@ mod rev_a {
         }
     }
 
+    /// B153A's own ADC input (`src/adc.rs`).
+    pub struct AdcBoardResources {
+        /// IO9, ADC channel 2.
+        pub h0: Peri<'static, peripherals::PA2>,
+    }
+
+    /// B153A's ADC inputs, set analog: called once at boot, before any driver sets these pins up. SBU1 and SBU2 are
+    /// PA1 (channel 1) and PA0 (channel 0), straight on the plug's nets. The board senses neither the plug's VBUS
+    /// nor VIO.
+    pub fn adc_inputs(r: AdcBoardResources) -> AdcBoardInputs {
+        // SAFETY: the SWD host owns PA1 and PA0 as GPIO ([`SwdBoardResources`]) and does not exist yet. After the
+        // analog mode set here, which is their reset state, these copies only select a converter input.
+        let (sbu1, sbu2) = unsafe { (peripherals::PA1::steal(), peripherals::PA0::steal()) };
+        AdcBoardInputs {
+            h0: r.h0.degrade_adc(),
+            vbus_plug: None,
+            vio: None,
+            sbu1: sbu1.degrade_adc(),
+            sbu2: sbu2.degrade_adc(),
+        }
+    }
+
     /// Takes B153A's [`BoardResources`] out of `Peripherals`.
     macro_rules! split_board {
         ($p:ident) => {
@@ -253,6 +292,7 @@ mod rev_a {
                     relay: $p.PA5,
                     header_vbus_en: $p.PD1,
                 },
+                adc: $crate::board::AdcBoardResources { h0: $p.PA2 },
                 fixed: $crate::board::FixedPins,
             }
         };
@@ -262,10 +302,11 @@ mod rev_a {
 
 #[cfg(not(feature = "rev_a"))]
 mod rev_b {
+    use embassy_stm32::adc::AdcChannel;
     use embassy_stm32::gpio::{Input, Level, Output, OutputOpenDrain, Pull, Speed};
     use embassy_stm32::{Peri, peripherals};
 
-    use super::PwrPins;
+    use super::{AdcBoardInputs, PwrPins};
 
     /// Whether the plug's A5 is on UCPD2's CC2: yes, PD2 with its DBCC2 PD3 tied to it; CC1 (PD0) is LED_RED, B5 is
     /// on resistors (notes_b153b.md N4).
@@ -282,6 +323,7 @@ mod rev_b {
         pub leds: LedResources,
         pub hub: HubBoardResources,
         pub pwr: PwrBoardResources,
+        pub adc: AdcBoardResources,
         pub fixed: FixedPins,
     }
 
@@ -361,6 +403,31 @@ mod rev_b {
         }
     }
 
+    /// B153B's own ADC inputs (`src/adc.rs`, notes_b153b.md N12).
+    pub struct AdcBoardResources {
+        /// H0, ADC channel 9.
+        pub h0: Peri<'static, peripherals::PB1>,
+        /// VBUS_PLUG_S, channel 5: plug VBUS through 10K / 1K62, as VBUS_IN on PA3.
+        pub vbus_plug: Peri<'static, peripherals::PA5>,
+        /// VIO_S, channel 0: VIO through 1K.
+        pub vio: Peri<'static, peripherals::PA0>,
+        /// SBU1_GPIO_OD, channel 11: SBU1 through the LSF0102 (U203).
+        pub sbu1: Peri<'static, peripherals::PB10>,
+        /// SBU2_GPIO_OD, channel 15.
+        pub sbu2: Peri<'static, peripherals::PB11>,
+    }
+
+    /// B153B's ADC inputs, set analog, which is their reset state: called once at boot.
+    pub fn adc_inputs(r: AdcBoardResources) -> AdcBoardInputs {
+        AdcBoardInputs {
+            h0: r.h0.degrade_adc(),
+            vbus_plug: Some(r.vbus_plug.degrade_adc()),
+            vio: Some(r.vio.degrade_adc()),
+            sbu1: r.sbu1.degrade_adc(),
+            sbu2: r.sbu2.degrade_adc(),
+        }
+    }
+
     /// Takes B153B's [`BoardResources`] out of `Peripherals`.
     macro_rules! split_board {
         ($p:ident) => {
@@ -376,6 +443,13 @@ mod rev_b {
                     i2c_en: $p.PF0,
                 },
                 pwr: $crate::board::PwrBoardResources { plug_en: $p.PB13 },
+                adc: $crate::board::AdcBoardResources {
+                    h0: $p.PB1,
+                    vbus_plug: $p.PA5,
+                    vio: $p.PA0,
+                    sbu1: $p.PB10,
+                    sbu2: $p.PB11,
+                },
                 fixed: $crate::board::FixedPins {
                     plug_cc2_rd_en: $p.PF1,
                     plug_cc2: $p.PB2,

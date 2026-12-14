@@ -106,7 +106,7 @@ ignored = ["ww_date_time"]
 # The five FW-53 features are on by default again since the release build is at opt-level z (FW-57): all of them fit
 # with room to spare. Each is still a build choice (`--no-default-features --features rev_a,debug-button` drops
 # them, `just fw-size` shows the room).
-default = ["rev_a", "debug-button", "swd-host", "header-uart", "meter-samples"]
+default = ["rev_a", "debug-button", "swd-host", "header-uart", "meter-samples", "adc-api"]
 # B153A, the boards built so far: the workarounds for its known bugs (hw/b153_portwright/doc/hw_b153a.md §0,
 # change/change_b153b.md), FW-47. A release firmware for rev B is built without it; the first boards keep it for
 # testing and jigs. Without it the firmware follows rev B's schematic where it is known, `TODO(ID)` where not.

@@ -2332,26 +2332,24 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         channel: ww_si::Index<ww_si::units::Channel, u8>,
     ) -> RpcResult<Result<ww_adc::Reading, wire_weaver::Error<'_, ww_adc::AdcError, Cause>>> {
-        let Some(&(name, _)) = ADC_CHANNELS.get(channel.get() as usize) else {
+        let served = &ADC_CHANNELS[..adc_channel_count(self.state.revision)];
+        let Some(&(name, _)) = served.get(channel.get() as usize) else {
             return Ready(Err(ww_adc::AdcError::NoSuchChannel.into()));
         };
-        // as the firmware: the SBU pins belong to a function until the SBU level (API-14) says who owns them
-        if name.starts_with("sbu") {
-            return Ready(Err(wire_weaver::Error::Common(CommonError::Busy)));
-        }
-        // as the firmware: the switch to the extended set would set H0 analog under the GPIO bank
-        if name == "h0"
-            && self
-                .state
-                .claims
-                .holder(Bank::Header.pins(self.state.revision)[0].mcu)
-                == Some(Holder::HeaderGpioH0)
-        {
+        // as the firmware: a pin is sampled only while no other function has it
+        let h0 = Bank::Header.pins(self.state.revision)[0].mcu;
+        let held_by = match name {
+            "h0" => self.state.claims.holder(h0),
+            "sbu1" | "sbu2" => sbu_holder(self.state.sbu_function),
+            _ => None,
+        };
+        if let Some(by) = held_by {
             return Ready(Err(wire_weaver::Error::Common(common_error(
-                Denied::InUse(Holder::HeaderGpioH0),
+                Denied::InUse(by),
             ))));
         }
         let s = &self.state;
+        let [sbu1_v, sbu2_v] = s.sbu_levels_v();
         let (milli, max): (i32, i32) = match name {
             "vbus_in" => ((s.reading.vbus_in.to_f64() * 1e3).round() as i32, 25_800),
             "current" => ((s.reading.current.to_f64() * 1e3).round() as i32, 7_200),
@@ -2359,8 +2357,18 @@ impl MockServer {
             "temperature" => (s.temperature.coord.value + 273_150, 398_150),
             // PA7 with its pull-up: low while the button is held
             "button" => (if s.button.pressed { 0 } else { 3_300 }, 3_600),
-            // H0 with nothing on it: floating low
-            _ => (0, 3_600),
+            "sbu1" => ((sbu1_v * 1e3).round() as i32, 3_600),
+            "sbu2" => ((sbu2_v * 1e3).round() as i32, 3_600),
+            "vbus_plug" => {
+                let on = s.plug_vbus == VbusState::On;
+                let v = if on { s.reading.vbus_in.to_f64() } else { 0.0 };
+                ((v * 1e3).round() as i32, 25_800)
+            }
+            // H0: what the scene wires to it, near 0 V with nothing on it
+            _ => {
+                let v = s.scene.as_ref().map_or(0.0, |scene| scene.h0_v());
+                ((v * 1e3).round() as i32, 3_600)
+            }
         };
         let raw = (i64::from(milli.max(0)) * 4095 / i64::from(max)).clamp(0, 4095) as u32;
         let now_us = s.scene.as_ref().map_or(0, |scene| scene.now_us);
@@ -2376,7 +2384,9 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
     ) -> RpcResult<ww_adc::AdcCapabilities<'_>> {
         Ready(ww_adc::AdcCapabilities {
-            channels: MaxLen::new_unchecked(RefVec::Slice { slice: &ADC_INFO }),
+            channels: MaxLen::new_unchecked(RefVec::Slice {
+                slice: &ADC_INFO[..adc_channel_count(self.state.revision)],
+            }),
         })
     }
 
@@ -2934,7 +2944,7 @@ fn no_power() -> CommonError<'static, Cause> {
 }
 
 /// The channels of the firmware's `adc` (`fw/portwright/src/ww/adc.rs`, API-12), in its order.
-const ADC_CHANNELS: [(&str, AdcUnit); 8] = [
+const ADC_CHANNELS: [(&str, AdcUnit); 9] = [
     ("vbus_in", AdcUnit::Volt),
     ("current", AdcUnit::Ampere),
     ("vdda", AdcUnit::Volt),
@@ -2943,7 +2953,16 @@ const ADC_CHANNELS: [(&str, AdcUnit); 8] = [
     ("h0", AdcUnit::Volt),
     ("sbu1", AdcUnit::Volt),
     ("sbu2", AdcUnit::Volt),
+    ("vbus_plug", AdcUnit::Volt),
 ];
+
+/// How many of [ADC_CHANNELS] a board has: rev A does not sense the plug's VBUS, the last one.
+const fn adc_channel_count(rev: Revision) -> usize {
+    match rev {
+        Revision::A => ADC_CHANNELS.len() - 1,
+        Revision::B => ADC_CHANNELS.len(),
+    }
+}
 
 #[derive(Clone, Copy)]
 enum AdcUnit {
@@ -2956,7 +2975,8 @@ const fn adc_channel_info(index: usize) -> ww_adc::ChannelInfo<'static> {
     let (name, unit) = ADC_CHANNELS[index];
     use ww_si::{SIExpr, units};
     let (expr, min, max) = match unit {
-        AdcUnit::Volt if index == 0 => {
+        // the two VBUS channels, behind a divider
+        AdcUnit::Volt if index == 0 || index == ADC_CHANNELS.len() - 1 => {
             (SIExpr::named(<units::Volt as ww_si::Unit>::EXPR), 0, 25_800)
         }
         AdcUnit::Volt => (SIExpr::named(<units::Volt as ww_si::Unit>::EXPR), 0, 3_600),
@@ -2983,7 +3003,7 @@ const fn adc_channel_info(index: usize) -> ww_adc::ChannelInfo<'static> {
     }
 }
 
-static ADC_INFO: [ww_adc::ChannelInfo<'static>; 8] = [
+static ADC_INFO: [ww_adc::ChannelInfo<'static>; ADC_CHANNELS.len()] = [
     adc_channel_info(0),
     adc_channel_info(1),
     adc_channel_info(2),
@@ -2992,6 +3012,7 @@ static ADC_INFO: [ww_adc::ChannelInfo<'static>; 8] = [
     adc_channel_info(5),
     adc_channel_info(6),
     adc_channel_info(7),
+    adc_channel_info(8),
 ];
 
 impl MockServer {

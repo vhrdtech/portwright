@@ -932,6 +932,8 @@ pub enum Cause {
     PlugVbus,
     /// bus pull-ups
     BusPullups,
+    /// VIO
+    Vio,
 }
 
 /// The answer of [`Plug::vbus_pulse`]: the state after the pulse and its edges as the timer saw them.

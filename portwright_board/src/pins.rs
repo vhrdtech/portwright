@@ -384,6 +384,12 @@ impl Claims {
         from_claim_byte(*self.held.get(port_index(p.port))?.get(p.pin as usize)?)
     }
 
+    /// Whether `holder` holds a pin.
+    pub fn holds_any(&self, holder: Holder) -> bool {
+        let byte = claim_byte(holder);
+        self.held.iter().flatten().any(|h| *h == byte)
+    }
+
     /// `holder` takes all of its [pins](Holder::pins), or none of them when another function holds one: that one's
     /// holder is the error. Taking pins it already holds is fine.
     pub fn claim(&mut self, holder: Holder) -> Result<(), Holder> {

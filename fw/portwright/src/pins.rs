@@ -386,6 +386,54 @@ pub fn holds(holder: Holder) -> bool {
     CLAIMS.lock(|c| holder_holds(&c.borrow(), holder))
 }
 
+/// The function that has the plug SBU lines.
+pub fn sbu_holder() -> Option<Holder> {
+    CLAIMS.lock(|c| sbu::holder(&c.borrow()))
+}
+
+/// Makes the pins that sense SBU1 and SBU2 analog for `adc.read`; `Err` names the function that has the lines. Only
+/// `adc-api` calls it, as [sense_h0].
+#[cfg(feature = "adc-api")]
+pub fn sense_sbu() -> Result<(), Holder> {
+    CLAIMS.lock(|c| {
+        if let Some(by) = sbu::holder(&c.borrow()) {
+            return Err(by);
+        }
+        sense(&sbu::sense_pins(REV));
+        Ok(())
+    })
+}
+
+#[cfg(feature = "adc-api")]
+const H0: McuPin = rules::holder_pins(Holder::HeaderGpioH0, REV)[0];
+
+/// Makes H0 analog for `adc.read`; `Err` names the function that has the pin.
+#[cfg(feature = "adc-api")]
+pub fn sense_h0() -> Result<(), Holder> {
+    CLAIMS.lock(|c| {
+        if let Some(by) = c.borrow().holder(H0) {
+            return Err(by);
+        }
+        sense(&[H0]);
+        Ok(())
+    })
+}
+
+/// Analog mode without a pull: free pins are in it already, unless the `debug` level changed them. Inside the claim
+/// table's lock.
+#[cfg(feature = "adc-api")]
+fn sense(pins: &[McuPin]) {
+    for p in pins {
+        let pin = p.pin as usize & 15;
+        regs(p.port)
+            .pupdr()
+            .modify(|w| w.set_pupdr(pin, vals::Pupdr::Floating));
+        regs(p.port)
+            .moder()
+            .modify(|w| w.set_moder(pin, vals::Moder::Analog));
+    }
+}
+
 /// Puts `pins` in analog mode (a UCPD role's CC pins: the CC PHY takes them over).
 pub fn set_analog(pins: &[McuPin]) {
     CLAIMS.lock(|_| {
