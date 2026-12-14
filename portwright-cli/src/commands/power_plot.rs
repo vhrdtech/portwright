@@ -695,8 +695,11 @@ impl Plot {
                 .data(&data),
         ])
         .block(
+            // The title sits on the dim border: without DIM taken off, its name and value would be bold and dim at
+            // once, which a terminal with one intensity shows as whichever it was sent last.
             Block::bordered()
                 .title(Line::from(title))
+                .title_style(Style::new().remove_modifier(Modifier::DIM))
                 .border_style(self.palette.dim),
         )
         .x_axis(x_axis)
@@ -880,6 +883,39 @@ mod tests {
         assert_eq!(a, screen(&plot, 100, 24), "under a dot: nothing moves");
         plot.now_s += dot * 0.2;
         assert_ne!(a, screen(&plot, 100, 24), "a dot later: the trace moved");
+    }
+
+    #[test]
+    fn a_chart_title_is_bold_and_only_its_statistics_dim() {
+        let mut plot = Plot::new(
+            Source::Every(Duration::from_millis(200)),
+            Duration::from_secs(4),
+            Palette::new(true, false),
+            Instant::now(),
+        );
+        for i in 0..20 {
+            plot.on_reading(f64::from(i) * 0.2, &reading(4_900, 1_400 + i));
+        }
+        plot.now_s = 3.8;
+        let mut terminal = Terminal::new(TestBackend::new(100, 24)).unwrap();
+        terminal.draw(|f| plot.draw(f)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let row = (0..buffer.area.height)
+            .find(|&y| buffer[(1, y)].symbol() == " " && buffer[(2, y)].symbol() == "C")
+            .expect("the current chart's title row");
+        let cell = |x: u16| &buffer[(x, row)];
+        let line: String = (0..40).map(|x| cell(x).symbol()).collect();
+        assert!(line.starts_with("┌ Current 1.419 A  min"), "{line}");
+        // " Current " and "1.419 A" are bold only, the statistics dim only, the border dim.
+        for x in 2..17 {
+            let m = cell(x).modifier;
+            assert!(
+                cell(x).symbol() == " " || m == Modifier::BOLD,
+                "{x}: {m:?} in {line}"
+            );
+        }
+        assert_eq!(cell(19).modifier, Modifier::DIM, "min, in {line}");
+        assert_eq!(cell(0).modifier, Modifier::DIM, "the border, in {line}");
     }
 
     #[test]

@@ -1598,6 +1598,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   and a 269 mA spike, `q` exits and restores the terminal; `s` stepped 100 → 50 → 20 → 10 ms with nothing missed,
   then noted the missing samples and wrapped to 1 s. `--samples` not on a board: the default firmware lacks
   `meter-samples` (FW-65) and the command says so before drawing, exit 4. ^v1.0
+- ✅ **CLI-81 `pw power plot` chart titles bold, not bold and dim** (`portwright-cli/src/commands/power_plot.rs`):
+  the title sits on the chart's dim border and took its DIM, so a terminal with one intensity showed the live value
+  half bold, half faint (seen in the first_hour recording). The title's area now drops DIM; only the statistics are
+  dim. Unit test on ratatui's test backend.
 - 🧪 **CLI-57 `pw` in-process and on a mock scene** (`portwright-cli/src/host.rs`, `portwright_cli::run`): the
   binary runs `run(args, &Host::process())`; a test runs several command lines on `Host::isolated(devices)`, with
   stdout and stderr in buffers, no config files or environment, against one mock, so state carries from line to
