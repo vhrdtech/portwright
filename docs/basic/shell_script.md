@@ -45,9 +45,10 @@ the reason instead. The test then fails, and the script prints a message on stan
 ## Running it
 
 Make the script executable once with `chmod +x smoke.sh`, then run it with the board on Portwright's [[plug]]. The
-board in this example draws 620 mA for a moment while it starts, and about 42 mA after that:
+board in this example draws 620 mA for a moment while it starts, and about 42 mA after that, as [[fig:smoke-current]]
+shows. The script prints:
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:smoke-current" markdown="0">
 --8<-- "docs/figures/smoke_current.svg"
 <figcaption>The board's current over the 2 s the script records. Its start-up peak decides which limit it
 passes.</figcaption>

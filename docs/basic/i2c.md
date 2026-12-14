@@ -21,7 +21,7 @@ device is busy.
 Neither line is ever driven high. A device or the controller pulls a line low, and a resistor to the supply, the
 pull-up, brings it back high. Every bus therefore needs pull-ups somewhere, usually on the board with the devices.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:i2c-bus" markdown="0">
 --8<-- "docs/figures/i2c_bus.svg"
 <figcaption>The I2C bus on the plug. Portwright's controller and two devices share SCL and SDA, and switchable
 pull-ups in Portwright pull both lines up to VIO.</figcaption>

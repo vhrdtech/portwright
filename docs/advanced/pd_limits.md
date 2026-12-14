@@ -45,7 +45,7 @@ since the totals were last reset:
 --8<-- "docs/generated/advanced/pd_limits/inrush_ok.txt"
 ```
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:inrush-limits" markdown="0">
 --8<-- "docs/figures/smoke_current.svg"
 <figcaption>The booting board draws 620 mA for 2 ms while it starts, then less than 150 mA. A trip current of 0.3 A
 cuts it at the start, and a trip current of 1 A lets it run.</figcaption>

@@ -10,7 +10,7 @@ script reads, or a wake-up pulse. Other tests need a voltage. Portwright has GPI
 the header J701, and its ADC measures voltages. This page shows how to drive and read the pins with `pw gpio` and how to
 read the analog inputs with `pw adc`.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:gpio-header" markdown="0">
 --8<-- "docs/figures/header_pinout.svg"
 <figcaption>The header J701. Pins 1 to 4 are the signal lines H0 to H3; the others carry power, ground, USB, and the
 relay contact.</figcaption>

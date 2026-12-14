@@ -95,7 +95,7 @@ The function `energy_for` resets the totals, waits, and reads them again. The ti
 --8<-- "docs/generated/advanced/energy_per_operation/energy_per_boot.txt"
 ```
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:energy-baseline" markdown="0">
 --8<-- "docs/figures/energy_baseline.svg"
 <figcaption>The energy of the start-up window holds the idle power as well. The idle window measures that power, and the
 script subtracts it for the 1.2 s of the start-up.</figcaption>

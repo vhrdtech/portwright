@@ -15,7 +15,7 @@ The meter sits in VBUS between the VBUS switch and the [[plug]]. It measures the
 from −6.6 A to +6.6 A. The current is positive when it flows toward the device and negative when the device feeds the
 computer.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:meter-path" markdown="0">
 --8<-- "docs/figures/power_path.svg"
 <figcaption>The meter measures everything that flows between the VBUS switch and the device. The header's VBUS_SW
 does not pass it.</figcaption>
@@ -41,6 +41,7 @@ every 500 ms. The `pw power totals` command adds up what the device took. The de
 /// cast | The phone's charging current, read by `pw power meter`, `pw power watch` and `pw power totals`
     recording: docs/generated/basic/measuring_current/phone.cast
     transcript: docs/generated/basic/measuring_current/phone.txt
+    label: cast:phone-current
 ///
 
 The first column of `pw power watch` is the time since its first reading. The command prints a reading every 200 ms

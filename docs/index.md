@@ -13,7 +13,7 @@ Portwright is a USB Type-C [[dongle]] that sits between your computer and the de
 and measures the device's power, connects and disconnects its USB data, and acts as a [[debug probe]] on the device's
 USB-C connector. You control all of it from `pw`, a command-line tool, or from your own Python and Rust programs.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:host-portwright-device" markdown="0">
 --8<-- "docs/figures/host_portwright_dut.svg"
 <figcaption>Portwright plugs straight into the device under test. Its USB-C receptacle takes the cable from your
 computer, and everything the device gets from the computer passes through Portwright on the way.</figcaption>

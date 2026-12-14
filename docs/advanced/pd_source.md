@@ -21,7 +21,7 @@ From then on, both sides keep a [[PD contract]]: the sink may draw the current i
 supply it. The other side answers each message with GoodCRC, a short receipt. A message without its receipt is
 sent again.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:pd-negotiation" markdown="0">
 --8<-- "docs/figures/pd_negotiation.svg"
 <figcaption>A phone on Portwright's plug negotiates a contract in less than 60 ms. Each message goes one way and its
 GoodCRC receipt the other. The times come from the log further down this page.</figcaption>

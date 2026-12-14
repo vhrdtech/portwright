@@ -25,7 +25,7 @@ uv add --dev pytest pytest-portwright
 
 ## The dut fixture
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:fixture-steps" markdown="0">
 --8<-- "docs/figures/fixture_steps.svg"
 <figcaption>The <code>dut</code> fixture runs its steps around every test. The steps before <code>yield</code> prepare the board,
 and the steps after it record the totals and turn the power off.</figcaption>

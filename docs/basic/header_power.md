@@ -7,9 +7,9 @@ icon: lucide/plug-zap
 
 Some benches need more than one switched supply, or a button that a script can press. The header J701 on Portwright's
 side has two outputs for this. VBUS_SW on pin 10 is a second switched supply, and the relay on pins 11 and 12 is an
-isolated contact. This page shows how to use both and what to watch out for.
+isolated contact. [[fig:header-wiring]] shows both in use, and this page shows what to watch out for.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:header-wiring" markdown="0">
 --8<-- "docs/figures/header_power.svg"
 <figcaption>VBUS_SW and a ground pin power a small fan. The relay contact sits across the reset button of another
 board.</figcaption>

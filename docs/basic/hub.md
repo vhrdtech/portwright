@@ -12,9 +12,9 @@ connects to, and how to find Portwright and your device on the computer.
 ## The four ports
 
 The hub is a USB 2.0 hub with four downstream ports. Your computer connects to its upstream port through Portwright's
-[[receptacle]]:
+[[receptacle]], as [[fig:hub-ports]] shows.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:hub-ports" markdown="0">
 --8<-- "docs/figures/usb_hub.svg"
 <figcaption>Port 1 serves Portwright's own microcontroller. The other three ports lead out of Portwright: to the
 device, to the header, and to the plug's SBU pins.</figcaption>

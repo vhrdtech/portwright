@@ -53,7 +53,7 @@ A USB-C [[plug]] fits either way round. The board has SWCLK on one SBU pin of it
 other. With the plug in one way, Portwright's SBU1 meets the board's SBU1. With the plug turned over, it meets the
 board's SBU2. Portwright must therefore drive SWCLK on whichever of its own pins meets the board's SWCLK pin.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:swd-orientation" markdown="0">
 --8<-- "docs/figures/swd_sbu_orientation.svg"
 <figcaption>With the plug turned over, the plug crosses the two lines, and Portwright crosses them back: SWCLK reaches
 the board's SWCLK pin in both orientations.</figcaption>

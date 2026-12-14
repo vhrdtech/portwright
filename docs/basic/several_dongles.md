@@ -22,7 +22,7 @@ Each line shows a [[dongle]]'s index, serial number, USB path, API version, and 
 the list, sorted by USB path. The USB path names the port of the computer and of any hubs on the way. It stays the
 same as long as the cables stay in the same ports.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:two-dongles" markdown="0">
 --8<-- "docs/figures/two_dongles.svg"
 <figcaption>The two dongles of the transcript. Each one has an index, a USB path, a serial number, and a label, and
 any of the four picks it.</figcaption>

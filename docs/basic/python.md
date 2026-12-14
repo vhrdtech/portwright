@@ -76,7 +76,7 @@ like a real dongle with a device on its [[plug]]. A scene picks that device: `"p
 
 Because `main` takes the dongle as an argument, a test can pass it a simulated one.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:python-mock" markdown="0">
 --8<-- "docs/figures/python_mock.svg"
 <figcaption>The script passes a real Portwright to <code>main</code>, and a test passes a simulated one. The function
 runs the same way with both.</figcaption>

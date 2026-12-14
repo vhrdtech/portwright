@@ -15,7 +15,7 @@ a few registers, and for a Rust panic its message.
 A device can print its report on its serial console as it crashes. It can also keep the report in memory and hand it
 out after the next start. This page shows both, with a board that prints its report and with Portwright's own record.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:crash-report-paths" markdown="0">
 --8<-- "docs/figures/crash_report_paths.svg"
 <figcaption>A report on the console must be read as the device crashes. A record in RAM that a reset keeps can be read
 after the next start.</figcaption>

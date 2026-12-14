@@ -13,9 +13,9 @@ turns the [shell script](../basic/shell_script.md) of the Basic part into a CI j
 ## The bench
 
 A self-hosted runner is a computer of your own that runs jobs for GitHub Actions. On this bench, the runner has
-Portwright in one of its USB ports and the board under test on Portwright's [[plug]]:
+Portwright in one of its USB ports and the board under test on Portwright's [[plug]], as [[fig:ci-bench]] shows.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:ci-bench" markdown="0">
 --8<-- "docs/figures/ci_bench.svg"
 <figcaption>GitHub sends each job to the runner. The runner drives Portwright over USB, and Portwright powers and
 meters the board.</figcaption>

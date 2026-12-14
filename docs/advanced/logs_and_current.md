@@ -46,7 +46,7 @@ computer reads them late, so the arrival times on the computer can be off by ten
 each meter reading, and each piece of received console text, with its own clock in microseconds. A console line gets
 the time at which its first byte reached the dongle.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:trace-clock" markdown="0">
 --8<-- "docs/figures/trace_clock.svg"
 <figcaption>Portwright stamps the console text and the meter readings with one clock before they travel to the
 computer, so the delay of USB does not change their times.</figcaption>

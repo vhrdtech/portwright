@@ -41,7 +41,7 @@ The [[dongle]] has four connectors. The [[receptacle]] J401 goes to the computer
 
 ### Header J701, 1×12, 2.54 mm
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:pinout-header" markdown="0">
 --8<-- "docs/figures/header_pinout.svg"
 <figcaption>The header J701, its pins coloured by kind as in the datasheet's pinout table.</figcaption>
 </figure>

@@ -59,7 +59,7 @@ then ramps VBUS up slowly, to limit the inrush current into the device's capacit
 typical turn-on delay of 1.6 ms from its enable input to 10 % of the output. The rise to 90 % takes another 0.4 ms. A
 pulse of any length therefore shows up on the [[plug]] as a dropout of about 2 ms or more.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:power-pulse-timing" markdown="0">
 --8<-- "docs/figures/power_pulse_timing.svg"
 <figcaption>A pulse of 1 ms at the switch's enable input, and VBUS at the plug, with the datasheet's typical times at
 20 V. The device sees a dropout of about 3 ms.</figcaption>
@@ -112,7 +112,7 @@ at the same moment of the start-up, so you can debug it. A run of eight rounds o
 --8<-- "docs/generated/advanced/power_cut_tests/power_cuts.txt"
 ```
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:power-cut-phases" markdown="0">
 --8<-- "docs/figures/power_cut_phases.svg"
 <figcaption>The example board's current during its start-up, and the eight cuts of the run above. No cut fell into the
 bootloader's first 120 ms.</figcaption>

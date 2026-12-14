@@ -52,9 +52,9 @@ file until you press Ctrl+C.
 ## Data on standard output, messages on standard error
 
 Every program has two output channels. Standard output carries the data, and standard error carries messages for the
-person at the terminal. The `pw` tool keeps them apart in every format:
+person at the terminal. The `pw` tool keeps them apart in every format, as [[fig:output-channels]] shows.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:output-channels" markdown="0">
 --8<-- "docs/figures/output_channels.svg"
 <figcaption>Data goes to standard output, messages to standard error, and the result of the run to the exit
 code.</figcaption>

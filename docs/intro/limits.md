@@ -67,7 +67,7 @@ The [[power guard]] checks the voltage and the current about every 15 ms. This i
 too much or a charger that changes its voltage, but it is not a fuse. A short circuit on the device's side reaches
 the switch's own short-circuit protection first.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:vbus-protection" markdown="0">
 --8<-- "docs/figures/vbus_path.svg"
 <figcaption>The suppressors and the switch protect the device by themselves, with no software involved. The power
 guard adds the limits that you set, and it is the only current limit toward the device.</figcaption>

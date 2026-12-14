@@ -30,7 +30,7 @@ With the power on, the test runs in five steps. It halts the core and saves the 
 writes the saved contents back, and lets the core run again. The firmware on the board therefore continues as if
 nothing happened.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:memtest-steps" markdown="0">
 --8<-- "docs/figures/swd_memtest_steps.svg"
 <figcaption>One run of the test: the patterns run between a save and a restore of the RAM region, so the firmware
 continues afterwards.</figcaption>

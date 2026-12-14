@@ -60,7 +60,7 @@ its `trip_reason` says which limit the [[power guard]] saw exceeded: `"over_volt
 `"over_power"`. A trip is a state, not an exception, so a script checks `status.tripped` or reads `pw.power.state`
 again later.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:vbus-states" markdown="0">
 --8<-- "docs/figures/vbus_states.svg"
 <figcaption>The states of the plug's VBUS. A trip is a state that the script reads, and a new <code>power.on()</code>
 leaves it.</figcaption>

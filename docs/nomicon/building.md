@@ -11,7 +11,7 @@ package, and this book. It also shows how to write a firmware of your own to a [
 All parts live in one repository. Clone it, and run the commands of this page from its top folder unless a step says
 otherwise. The tasks are recipes of the `just` command runner, and `just` alone lists them.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:build-parts" markdown="0">
 --8<-- "docs/figures/build_parts.svg"
 <figcaption>The four parts of the repository, the command that builds each, and what it makes.</figcaption>
 </figure>

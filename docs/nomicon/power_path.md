@@ -64,7 +64,7 @@ Before the rise, the switch waits. The datasheet measures about 1.6 ms from `EN`
 with 1 nF and a 68 µF load. You see both times in `pw power pulse`: the dropout lasts longer than the time VBUS is
 off, because VBUS has to rise again.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:switch-pulse-timing" markdown="0">
 --8<-- "docs/figures/power_pulse_timing.svg"
 <figcaption>A pulse of 1 ms on the enable pin keeps VBUS at the plug low for longer: the switch waits, then rises
 slowly.</figcaption>
@@ -126,7 +126,7 @@ times, to 250 mV per ampere, and adds it to a reference of 1.65 V, half the 3.3 
 pulls the output below the reference, and current back from the device pushes it above. The microcontroller's
 ADC reads the output on pin `PB0`.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:meter-chain" markdown="0">
 --8<-- "docs/figures/meter_chain.svg"
 <figcaption>The shunt, the amplifier, and the ADC turn the current into a voltage that the firmware reads. Current
 toward the device pulls the output below the reference.</figcaption>

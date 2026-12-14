@@ -12,9 +12,10 @@ it touches. A new method of your own goes through the same places in the same or
 
 ## Where a method lives
 
-A method appears in six places. The API crate declares it; the others implement it or make it reachable:
+A method appears in six places. The API crate declares it, and the others implement it or make it reachable, as
+[[fig:api-method-places]] shows.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:api-method-places" markdown="0">
 --8<-- "docs/figures/api_method_places.svg"
 <figcaption>The declaration feeds the two servers, the firmware and the mock, and the library that
 <code>pw</code> and the Python package call.</figcaption>

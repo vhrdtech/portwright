@@ -31,7 +31,7 @@ A `Dongle` is one open connection. It has one method per part of the [[dongle]],
 `gpio(side)` for the plug's or the header's side. Each level has an async method per item of the firmware's API. For
 example, `dongle.plug().vbus().await` reads the state of the [[plug]]'s VBUS.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:core-layers" markdown="0">
 --8<-- "docs/figures/core_layers.svg"
 <figcaption>Every program calls the same library. With the feature <code>mock</code>, the library also serves a
 simulated dongle.</figcaption>

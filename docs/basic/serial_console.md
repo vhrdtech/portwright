@@ -17,7 +17,7 @@ receive line (RX), and one side's TX connects to the other side's RX. Both sides
 baud rate, which is the number of bits per second, and the framing. The framing names the data bits, the parity, and the
 stop bits; `8N1` means eight data bits, no parity, and one stop bit.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:uart-frame" markdown="0">
 --8<-- "docs/figures/uart_frame.svg"
 <figcaption>The letter A, byte 0x41, in 8N1: a start bit, eight data bits with the lowest first, and a stop bit. A
 break holds the line low for longer than a byte.</figcaption>
@@ -58,9 +58,9 @@ setting covers all of them. The header pin H0 always works at 3.3 V.
 
 A USB Type-C connector fits either way up. When you turn the cable over, the device's TX moves from one SBU pin to the
 other. A fixed wiring would therefore work in only one of the two orientations. Portwright swaps its own TX and RX
-instead, so the console works both ways:
+instead, so the console works both ways, as [[fig:uart-flip]] shows.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:uart-flip" markdown="0">
 --8<-- "docs/figures/uart_flip.svg"
 <figcaption>With the cable one way, Portwright transmits on SBU1 and receives on SBU2. With the cable flipped, the
 device transmits on SBU1, and Portwright swaps its lines to match.</figcaption>

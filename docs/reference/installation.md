@@ -45,9 +45,9 @@ to it, and installs the shell completions for your user. It installs no manual p
 ## Give your user access to the dongle
 
 On Linux, a user needs permission to open the [[dongle]]'s USB device. A [[udev rule]] grants it when the dongle is
-plugged in, and its policy decides to whom:
+plugged in, and its policy decides to whom, as [[fig:udev-access]] shows.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:udev-access" markdown="0">
 --8<-- "docs/figures/udev_access.svg"
 <figcaption>The rule's policy decides who may open the dongle. The package's rule uses <code>uaccess</code>.</figcaption>
 </figure>

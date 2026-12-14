@@ -66,7 +66,7 @@ reports an incompatible firmware.
 Inside Portwright, the phone's VBUS runs through a switch and then through the meter. The USB data passes
 Portwright's hub and is connected from power-up, so the phone can talk to your computer as soon as it has power.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:first-hour-setup" markdown="0">
 --8<-- "docs/figures/first_hour_setup.svg"
 <figcaption>The switch is open after power-up. Turning the power on closes it, and the meter then measures what the
 phone draws.</figcaption>
@@ -107,6 +107,7 @@ and the power of the last 10 s:
 /// cast | `pw power plot --window 10s`: the phone's current and power while it charges
     recording: docs/generated/intro/first_hour/plot.cast
     transcript: docs/generated/intro/first_hour/plot.txt
+    label: cast:power-plot
 ///
 
 The charts move on with every new reading. Press `q` to leave them, Space to pause them, and `+` or `-` to zoom the

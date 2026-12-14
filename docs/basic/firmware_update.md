@@ -111,7 +111,7 @@ an image that comes from the Portwright project. It relies on three checks:
 3. **The checksum.** Each release carries the image's SHA-256 checksum in its own file. The `pw` tool downloads both
    and compares them before anything reaches the dongle.
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:update-checks" markdown="0">
 --8<-- "docs/figures/firmware_update_checks.svg"
 <figcaption>The image and its checksum come from the latest release. Only an image that passes all three checks
 reaches the dongle.</figcaption>
@@ -135,9 +135,9 @@ refused before the dongle restarts.
 
 The microcontroller has a bootloader in its ROM, put there by the chip maker. This ROM bootloader
 can write the flash memory over USB, and nothing can erase it. An update therefore works even when the old firmware
-is broken. The update runs in five steps:
+is broken. The update runs in five steps, as [[fig:update-steps]] shows:
 
-<figure class="vz-figure" markdown="0">
+<figure class="vz-figure" id="fig:update-steps" markdown="0">
 --8<-- "docs/figures/firmware_update_steps.svg"
 <figcaption>For most of the update, the ROM bootloader runs instead of the firmware. The hub stays up, but the
 plug's VBUS turns off.</figcaption>
