@@ -6,6 +6,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-14
+
 ### Added
 
 - Book: the tour, power path and header power pages draw the board from B153 rev B's layout (PKG-1).
