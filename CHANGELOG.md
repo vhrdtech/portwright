@@ -17,6 +17,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Book: every figure and recording has a number, and the text refers to figures by number (PKG-1).
 - Book: the header pinout figure puts the UART and I2C functions of H1 and H2 under their own pins (PKG-1).
 - Book on kit v0.12.0: five figures with labels centred in their gaps, clear of the boxes beside them, and captions on one baseline (PKG-1).
+- Book and datasheet: the USB header pins (7, 8) are green (`#A1C4A3`), not a pale blue too close to the IO pins' (PKG-1).
 
 ### Fixed
 
