@@ -168,7 +168,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🚧 **FW-98 Rev B sense inputs**: PA5 `VBUS_PLUG_S` (plug VBUS, 10K / 1K62 as PA3) and PA0 `VIO_S` (VIO through
   1K). Since FW-99 both are sampled in the ADC's larger sets: `adc` reads plug VBUS as `vbus_plug`, and VIO gates the
   SBU reads. Open: the meter and the VBUS guard don't use plug VBUS, and VIO is not an `adc` channel.
-- 🧪 **FW-99 ADC on the pins in the default build**: `adc-api` is a default feature again, and `adc` reads the plug's
+- ✅ **FW-99 ADC on the pins in the default build**: `adc-api` is a default feature again, and `adc` reads the plug's
   SBU lines on both revisions (`sbu1` / `sbu2`: PA1 / PA0 on rev A, PB10 / PB11 behind the LSF0102 on rev B) and the
   plug's VBUS on rev B (`vbus_plug`, PA5). A read switches the ADC task to a larger set: H0 and plug VBUS, then SBU1,
   SBU2 and VIO; a sequence takes 622, 714 and 898 µs on rev A, 622, 806 and 1082 µs on rev B (`src/adc.rs`,
@@ -181,7 +181,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   B 301.61 to 321.22 KiB (63.73 %); RAM 113.21 KiB (78.62 %). `adc-api` costs 19.0 KiB, 13 KiB of it the SIExpr
   codec and the 412 B `ChannelInfo` (wire_weaver P2401#14dec-0901). The dev image keeps its checks in the firmware's
   own crates only: rev A 439.12 to 400.96 KiB (79.56 %), rev B 372.72 KiB (73.95 %); with checks everywhere it
-  was 461.36 KiB (91.54 %). Built for rev A and rev B, dev and release; not run on a board.
+  was 461.36 KiB (91.54 %). Built for rev A and rev B, dev and release. On B153A, 14 Dec 2026, 0.38.0 rev A release
+  flashed with `pw fw update`: `vbus_in` 5.027 V, `current` 6 mA, `vdda` 3.359 V, `temperature` 32 C, `button` 2.935 V,
+  `h0` 0.007 V, `sbu1` 0.064 V, `sbu2` 0.043 V (H0 and SBU undriven); `vbus_plug` refused plainly. Rev B not run.
   On B153A check: `pw adc read` lists every channel; `sbu1` / `sbu2` follow a wire and answer `InUse` while
   `pw gpio` has SBU; `vbus_plug` is refused and names `vbus_in`.
 - 🚧 **FW-8 Power switch and USB data switches** per downstream port, with safe defaults at boot: plug VBUS (U601),
