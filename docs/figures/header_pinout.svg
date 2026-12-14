@@ -1,4 +1,4 @@
-<svg class="vz-svg" viewBox="0 0 680 236" width="680" height="236" role="img" aria-label="Header J701 has twelve pins. Pins 1 to 4 are the signal lines H0 to H3. Pin 5 is 3.3 V out, pins 6 and 9 are ground, pins 7 and 8 are USB D+ and D− of hub port 3, pin 10 is VBUS_SW, and pins 11 and 12 are the relay contact." xmlns="http://www.w3.org/2000/svg">
+<svg class="vz-svg" viewBox="0 0 680 282" width="680" height="282" role="img" aria-label="Header J701 has twelve pins. Pins 1 to 4 are the signal lines H0 to H3. Pin 5 is 3.3 V out, pins 6 and 9 are ground, pins 7 and 8 are USB D+ and D− of hub port 3, pin 10 is VBUS_SW, and pins 11 and 12 are the relay contact." xmlns="http://www.w3.org/2000/svg">
   <title>The pins of the header J701</title>
   <desc>The header J701 is a row of twelve pins with a 2.54 mm pitch, each coloured by its kind as in the datasheet: signal lines blue, power orange, ground grey, USB light blue, and the relay violet. Pins 1 to 4 are the signal lines H0 to H3, and each is a GPIO pin. H0 on pin 1 is also an analog input. H1 on pin 2 is also the transmit line of the header UART and the clock line SCL of the header I2C bus. H2 on pin 3 is also the receive line of the header UART and the data line SDA of the I2C bus. H0 runs at 3.3 V, and H1 to H3 run at the level VIO, from 1.2 V to 3.3 V. Pin 5 is the board's 3.3 V as an output, pins 6 and 9 are ground, pins 7 and 8 are D+ and D− of the hub's port 3, pin 10 is VBUS_SW, the computer's VBUS through a switch, and pins 11 and 12 are the isolated relay contact.</desc>
   <text x="30" y="20" class="soft small">J701</text>
@@ -44,33 +44,35 @@
     <text x="574" y="73">11</text>
     <text x="626" y="73">12</text>
   </g>
-  <!-- what each pin does -->
+  <!-- what each pin does; the UART and I2C pairs of H1 and H2 under brackets, as hub port 3 -->
   <g class="soft small" text-anchor="middle">
     <text x="54" y="106">GPIO</text>
     <text x="54" y="121">ADC</text>
     <text x="106" y="106">GPIO</text>
     <text x="106" y="121">TX</text>
-    <text x="106" y="136">SCL</text>
+    <text x="106" y="169">SCL</text>
     <text x="158" y="106">GPIO</text>
-    <text x="132" y="121">UART</text>
-    <text x="132" y="136">I2C</text>
     <text x="158" y="121">RX</text>
-    <text x="158" y="136">SDA</text>
+    <text x="158" y="169">SDA</text>
+    <text x="132" y="146">UART</text>
+    <text x="132" y="194">I2C</text>
     <text x="210" y="106">GPIO</text>
     <text x="262" y="106">output</text>
     <text x="392" y="112">hub port 3</text>
     <text x="522" y="106">switched</text>
     <text x="600" y="112">relay contact</text>
   </g>
+  <path d="M106 127 V132 H158 V127" class="thin"/>
+  <path d="M106 175 V180 H158 V175" class="thin"/>
   <path d="M366 92 V97 H418 V92" class="thin"/>
   <path d="M574 92 V97 H626 V92" class="thin"/>
   <!-- legend -->
   <g class="small">
-    <rect x="160" y="168" width="14" height="14" rx="2" class="pin-io"/><text x="180" y="179">IO</text>
-    <rect x="230" y="168" width="14" height="14" rx="2" class="pin-power"/><text x="250" y="179">Power</text>
-    <rect x="320" y="168" width="14" height="14" rx="2" class="pin-gnd"/><text x="340" y="179">GND</text>
-    <rect x="400" y="168" width="14" height="14" rx="2" class="pin-usb"/><text x="420" y="179">USB</text>
-    <rect x="476" y="168" width="14" height="14" rx="2" class="pin-relay"/><text x="496" y="179">Relay</text>
+    <rect x="160" y="212" width="14" height="14" rx="2" class="pin-io"/><text x="180" y="223">IO</text>
+    <rect x="230" y="212" width="14" height="14" rx="2" class="pin-power"/><text x="250" y="223">Power</text>
+    <rect x="320" y="212" width="14" height="14" rx="2" class="pin-gnd"/><text x="340" y="223">GND</text>
+    <rect x="400" y="212" width="14" height="14" rx="2" class="pin-usb"/><text x="420" y="223">USB</text>
+    <rect x="476" y="212" width="14" height="14" rx="2" class="pin-relay"/><text x="496" y="223">Relay</text>
   </g>
-  <text x="340" y="216" text-anchor="middle" class="soft small">H0 works at 3.3 V, H1 to H3 at VIO (1.2 V to 3.3 V). All four withstand ±20 V.</text>
+  <text x="340" y="262" text-anchor="middle" class="soft small">H0 works at 3.3 V, H1 to H3 at VIO (1.2 V to 3.3 V). All four withstand ±20 V.</text>
 </svg>
