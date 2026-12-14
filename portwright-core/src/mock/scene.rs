@@ -12,6 +12,8 @@
 //! - [Scene::SensorNode]: a battery radio node that wakes once a second to measure and send, and logs each phase of
 //!   a wake on the plug UART as it starts it, so its current follows its log (`sensor_node`, CLI-38).
 //!
+//! A wire from the booting board's 1.2 V core supply goes to the header's H0, for `pw adc read h0`.
+//!
 //! In a scene the plug's guard runs as the firmware's does: an `Auto` mode whose limit the device under test goes
 //! over trips plug VBUS (`Tripped`) within one ADC update, and the device loses power until the next mode write.
 //! On rev B the comparators cut sooner (FW-76): COMP3 on the current sense and COMP2 on the receptacle VBUS open the
@@ -55,6 +57,10 @@ const NOISE_SEED: u64 = 0x5EED_B153_0000_0001;
 /// Host port voltage at no load and the drop per ampere (source and cable resistance).
 const SOURCE_V: f64 = 5.08;
 const SOURCE_OHM: f64 = 0.085;
+
+/// The I/O supply of the boards and the booting board's core supply, V.
+const DUT_IO_V: f64 = 3.291;
+const DUT_CORE_V: f64 = 1.203;
 
 /// I2C address of the sensor of [Scene::I2cSensor].
 pub const SENSOR_ADDRESS: u8 = 0x48;
@@ -348,6 +354,28 @@ impl SceneState {
     fn temperature_c(&self) -> f64 {
         let warm = self.powered_s().map_or(0.0, |t| 0.6 * (t / 120.0).min(1.0));
         23.4 + warm + noise(self.now_us / 250_000, 2) * 0.03
+    }
+
+    /// Levels of the plug's SBU1 and SBU2 lines that the device under test sets, V: the console boards idle their
+    /// UART's TX high on SBU2, the sensor board pulls both bus lines up.
+    fn sbu_driven_v(&self) -> [f64; 2] {
+        if self.powered_since_us.is_none() {
+            return [0.0; 2];
+        }
+        let high = |channel| DUT_IO_V + noise(self.now_us / STEP_US, channel) * 0.002;
+        match self.scene {
+            Scene::BootingBoard | Scene::SensorNode => [0.0, high(4)],
+            Scene::I2cSensor => [high(4), high(5)],
+            Scene::Phone => [0.0; 2],
+        }
+    }
+
+    /// Voltage on the header's H0, V: the booting board's core supply is wired to it, the other scenes leave it open.
+    pub(crate) fn h0_v(&self) -> f64 {
+        match (self.scene, self.powered_since_us) {
+            (Scene::BootingBoard, Some(_)) => DUT_CORE_V + noise(self.now_us / STEP_US, 6) * 0.001,
+            _ => 0.0,
+        }
     }
 
     /// The sensor answers on the bus: [Scene::I2cSensor] with VBUS on.
@@ -672,6 +700,18 @@ impl MockState {
 }
 
 impl MockState {
+    /// Voltages of the plug's SBU1 and SBU2 lines as the dongle senses them: the device's levels or the dongle's
+    /// pull-ups, whichever is higher, up to VIO (the level shifter passes no more).
+    pub(crate) fn sbu_levels_v(&self) -> [f64; 2] {
+        let vio = f64::from(self.vio_mv) / 1e3;
+        let pulled = if self.sbu_pullups { vio } else { 0.0 };
+        let driven = self
+            .scene
+            .as_ref()
+            .map_or([0.0; 2], SceneState::sbu_driven_v);
+        driven.map(|v| v.max(pulled).min(vio))
+    }
+
     /// Follows plug data: the device under test attaches at the moment data connects.
     fn sync_data(&self, scene: &mut SceneState) {
         match (self.plug_data, scene.data_since_us) {

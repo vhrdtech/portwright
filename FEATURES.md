@@ -165,8 +165,25 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `sbu.route_usb` (U901 through `SBU_TO_USB`, FW-96) answer Unsupported on rev B until they drive it. The board
   crate's rev B SBU tables (`gpio::PLUG_B`, `pins::holder_pins` for the SBU holders, the pin-fight rules) still
   hold rev A's pins; the mock serves its rev B scene with them.
-- 📋 **FW-98 Rev B sense inputs**: PA5 `VBUS_PLUG_S` (plug VBUS, 10K / 1K62 as PA3) and PA0 `VIO_S` (VIO through
-  1K) are not sampled. The plug side of U601 and VIO are not measured on rev B.
+- 🚧 **FW-98 Rev B sense inputs**: PA5 `VBUS_PLUG_S` (plug VBUS, 10K / 1K62 as PA3) and PA0 `VIO_S` (VIO through
+  1K). Since FW-99 both are sampled in the ADC's larger sets: `adc` reads plug VBUS as `vbus_plug`, and VIO gates the
+  SBU reads. Open: the meter and the VBUS guard don't use plug VBUS, and VIO is not an `adc` channel.
+- 🧪 **FW-99 ADC on the pins in the default build**: `adc-api` is a default feature again, and `adc` reads the plug's
+  SBU lines on both revisions (`sbu1` / `sbu2`: PA1 / PA0 on rev A, PB10 / PB11 behind the LSF0102 on rev B) and the
+  plug's VBUS on rev B (`vbus_plug`, PA5). A read switches the ADC task to a larger set: H0 and plug VBUS, then SBU1,
+  SBU2 and VIO; a sequence takes 622, 714 and 898 µs on rev A, 622, 806 and 1082 µs on rev B (`src/adc.rs`,
+  `ww/adc.rs`). A pin is read only while no function holds it (`InUse` with the holder); on rev B the SBU lines need
+  VIO above `sbu::SENSE_VIO_MIN_MV`, else `NoPower` with `Cause::Vio` (API 0.12.1, wire w4.3). Counter RAM buffer 96
+  to 112 words. The mock serves the same channels with scene levels (the booting board idles SBU2 at 3.29 V and wires
+  its 1.2 V core supply to H0); `pw adc read vbus_plug` on rev A names `vbus_in`, and a bare `pw adc read` shows the
+  SBU lines. The channels name their unit by identity (`SIExpr::Ref`): the capabilities reply shrinks from 741 to
+  351 B. Flash, release, measured 14 Dec 2026 against next a70fd0a: rev A default 325.12 to 344.75 KiB (68.40 %), rev
+  B 301.61 to 321.22 KiB (63.73 %); RAM 113.21 KiB (78.62 %). `adc-api` costs 19.0 KiB, 13 KiB of it the SIExpr
+  codec and the 412 B `ChannelInfo` (wire_weaver P2401#14dec-0901). The dev image keeps its checks in the firmware's
+  own crates only: rev A 439.12 to 400.96 KiB (79.56 %), rev B 372.72 KiB (73.95 %); with checks everywhere it
+  was 461.36 KiB (91.54 %). Built for rev A and rev B, dev and release; not run on a board.
+  On B153A check: `pw adc read` lists every channel; `sbu1` / `sbu2` follow a wire and answer `InUse` while
+  `pw gpio` has SBU; `vbus_plug` is refused and names `vbus_in`.
 - 🚧 **FW-8 Power switch and USB data switches** per downstream port, with safe defaults at boot: plug VBUS (U601),
   plug data (U701) and the relay through API-11 (`fw/portwright/src/power.rs`), all off / connected / open at boot.
   Tested 15 Oct 2026 on B153A (API-11). Open: the Plus variant's hub port 3 / 4 (no per-port hub control in v1). ^revB
@@ -274,6 +291,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   mock does the same and `portwright-core/tests/mock.rs` reads the tree through it. Tested on B153A, 9 Dec 2026, the
   default release image (FLASH 298.7 KiB): boot, plug VBUS on/off/cycle/pulse, meter, `ww introspect`; `pw adc list`
   and `pw debug pins` name the feature they need. A build with `--features adc-api` was not tried on the board.
+  `adc-api` is on by default again since FW-99.
 - 🧪 **FW-60 VBUS settle after a hard reset**: the PD source (API-30) waited its 50 ms VBUS settle only once per attach. After a hard reset VBUS came on again and Source_Capabilities went out 3 ms later, before U601's soft start was through, though PE_SRC_Transition_to_default goes on to PE_SRC_Startup only at vSafe5V (USB PD 3.2 §8.3.3.2.9) and rev A cannot read plug VBUS (FW-35). Now every switch-on in `wait_for_vbus` gets the settle. Seen and checked with rePort 027's `pd_probe --case hard-reset` (3 Nov 2026, a dev PC): Source_Capabilities 51 ms after VBUS on, was 3 ms. Built at opt-level z for the test: this branch at opt-level 3 overflows FLASH by 384 bytes (FW-53).
 - 🧪 **FW-66 USB on bedrock_usb**: the composite USB device (WireWeaver on EP1 OUT / EP2 IN double-buffered, CMSIS-DAP v2 on EP3, API-8) runs on embedded_bedrock's `bedrock_usb` (USBD-1..5) instead of embassy-usb, embassy-stm32's USB driver and `wire_weaver_usb_embassy`; none of the three is in `fw/portwright` any more, no feature switch, no second path (Roman, 8 Nov 2026). The device is a `const` in `fw/portwright/src/ww/mod.rs` (`DEVICE`, `bedrock_usb::descriptors!`): descriptors, endpoint registers and USB SRAM are fixed at build time, the same bytes as before (bedrock_usb's golden test `tests/portwright.rs`) except descriptor 0x40, which names the stack `bdus` instead of `wwue` (hosts don't read it). `UsbControl` serves the serial number and the WireWeaver interface string (API id with the label, API-19), and keeps HubWatch (a bus reset or lost configuration after the first configuration asks the hub for recovery, FW-18) and `boot::usb_configured` (FW-45). The WireWeaver server is `ww_device::Server` on `bedrock_usb::ww::Sender` / `Receiver`, same 1 ms accumulation window and 250 ms write timeout as before. `src/cmsis_dap.rs` is `cmsis_dap::FUNCTION` and `CmsisDap` on the typed bulk endpoints, `portwright_dap` unchanged; new: the CMSIS-DAP function has its own MS OS 2.0 function subset (WinUSB and the CMSIS-DAP v2 interface GUID `{CDB3B5AD-293B-4663-AA36-1AAE46463776}`), so Windows binds WinUSB to it without a driver. `examples/usb_serial.rs` (embassy-usb CDC ACM) is removed: bedrock_usb has no CDC class. Measured on release builds (9 Nov 2026, against main 5979815, full numbers in the CHANGELOG): text −9,920 B at opt-level z, RAM −952 B, USB code from DWARF 11,156 → 8,488 B at z; part of the text comes from the newer WireWeaver taken with it (API-64). Brings the ES0548 2.16.1 wait (CTR before the USB SRAM write is done) that embassy-stm32 skips on the G0 (embedded_bedrock check USB-5). Dev and release build, `just verify` passes, on embedded_bedrock 9f1a2c6 and wire_weaver e86f257. On B153A, Linux (v0.20.47, 9 Nov 2026): enumerates, `ww list` with the label, `pw` works; `ww usb-loopback` as fast as embassy-usb (1 KB 238 round trips/s, 64 B 595/s, 0 lost); `bedrock-usb-ch9` 19 of 20 pass, embassy-usb 17 (it also fails `wLength=0`), both fail bus-reset (FW-68). swd-host build with B129A on the plug: probe-rs reads it, `pw swd memtest` 144 KiB at 1 MHz passes. Still to check: Windows (WinUSB on both interfaces), the hub recovery after a brown-out and the healthy-boot mark.
 - ✅ **FW-68 Host bus reset no longer resets the hub**: a bus reset after the first configuration (`bedrock-usb-ch9` bus-reset, `usbreset`, a driver's error recovery) used to make `UsbControl::reset` ask for a hub recovery (FW-18), which reset U301 and dropped the dongle and the DUT. Now `watchdog_task` (`fw/portwright/src/hub.rs`) reads the hub back first (`Hub::check`, decision in `portwright_board::hub::recovery_step`, unit-tested): config kept → nothing, `cnt!(usb_reset_hub_kept)`; no answer → 3×20 ms retries; else recover as before. +154 B flash. Tested 10 Nov 2026 on B153A, Linux: `bedrock-usb-ch9` 20/20 with the bus-reset loop ×20 (was failing at loop 0, also on embassy-usb); 3 hub resets over SWD (PC13 through RTC_CR, as FW-18) each recovered within 1 s. A real brown-out (VBUS_SW inrush) not done.
@@ -810,8 +828,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (`plug.vbus_mode` ForceOn 5.5 V): 5.217 V, 16 mA (idle offset 6 mA, so ~10 mA as B129A is known), 83 mW, `totals`
   grow 16.4 mC/s and 85 mJ per 1 s step, peak 39 mA at switch-on (window-averaged inrush, plug-power saw 42-55 mA),
   observe quiet under the steady load. Not compared with a DMM: the ~6 mA idle offset is what FW-9 calibration
-  removes. FLASH 259.5 KiB. Open: `adc.sbu1` / `sbu2` answer
-  `Busy` until the SBU level (API-14) owns PA0 / PA1; `window` is 0.9 .. 14.9 ms (one sequence up to one half DMA buffer of
+  removes. FLASH 259.5 KiB. `adc.sbu1` / `sbu2` and, on rev B, `vbus_plug` are read since FW-99 (0.12.1). Open: `window` is 0.9 .. 14.9 ms (one sequence up to one half DMA buffer of
   sequences), longer needs averaging across updates; the minimum is 0.7 ms since 0.10.2. A read of `h0` (PA2 on rev
   A, PB1 on rev B) switches the ADC to the extended set and stays there (meter keeps working, sequence 0.62 -> 0.71
   ms); `h0` answers `InUse` while the GPIO bank holds H0, and the base set leaves the pin alone (rev B's PA2 is
@@ -881,7 +898,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   Header bank tested 12 Dec 2026 on B153A (firmware 0.36.1, nothing on J101): H0..H3 drive high and low and read
   it back, pull up and pull down read high and low; `gpio write h1` takes H1 and H2 from the header UART (H2 shows
   `off`), and once both are `off` the UART has them again (`uart configure --port header` answers before and after).
-  Not run: a jumper loopback between header pins, `adc read h0` (needs the `adc-api` build), `header.release_io`.
+  Not run: a jumper loopback between header pins, `adc read h0` (in the default build since FW-99),
+  `header.release_io`. `adc` reads `sbu1` / `sbu2` only while neither bank pin is held (FW-99).
   IO7 and PB1 never drive together (NT201).
   Still to come: the pin events (`Unimplemented`). Plug bank tested on B153A with a B129A on the plug: SBU1
   and SBU2 drive and read back, `cnt read` and `probe-rs info` refused while the bank holds SBU2, SWD works again
@@ -1399,11 +1417,13 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   and `lowest` is dim; `identify 3` blinks both LEDs for 3 s and returns to the mode; a second `identify` during one
   exits 4 (`Busy`); on a firmware without `leds.brightness` / `leds.identify` exit 4 with the plain message. ^revB
 - 🧪 **CLI-22 `adc`, `input`, `hub`**: `adc read`, `input status / watch`, `hub status / recover` (API-12, API-13,
-  API-17). `adc` needs a firmware with the feature `adc-api` since FW-78; without it the error names the feature. Done: `pw adc read [CHANNEL...]` (name or index; bare = all but `sbu1` / `sbu2`) and `pw adc list`
+  API-17). `adc` needs a firmware with the feature `adc-api`, a default one since FW-99; without it the error names the feature. Done: `pw adc read [CHANNEL...]` (name or index; bare = every channel but a pin another function has) and `pw adc list`
   (`portwright-cli/src/commands/adc.rs`, `portwright_core::adc`), the mock serves every channel in every scene
-  (`mock/server.rs`), book transcript `docs/generated/basic/gpio_adc/adc.txt`. On B153A check: `vbus_in` and
+  (`mock/server.rs`), book transcripts `docs/generated/basic/gpio_adc/adc.txt`, `all.txt`, `pins.txt`. `vbus_plug`
+  on rev B (FW-99); on rev A asking for it names `vbus_in`. On B153A check: `vbus_in` and
   `current` match a bench meter, `vdda` is about 3.3 V, `temperature` is near room temperature, `h0`
-  follows a wire to 3.3 V (the first read takes a few ms longer), `sbu1` exits 4 busy. `pw hub status` / `recover` (`portwright-cli/src/commands/hub.rs`, insta snapshots against the mock, book transcript `docs/generated/basic/hub/status.txt`, check list under API-17). Still to do: `input`.
+  follows a wire to 3.3 V (the first read takes a few ms longer), `sbu1` follows a wire and exits 4 in use while
+  `pw gpio` has SBU1. Rev B parts not tested on hardware. `pw hub status` / `recover` (`portwright-cli/src/commands/hub.rs`, insta snapshots against the mock, book transcript `docs/generated/basic/hub/status.txt`, check list under API-17). Still to do: `input`.
 - 🧪 **CLI-23 `debug`**: pins by net name or port pin, boot-state diff, hub registers, UCPD, register reads (API-18).
   ^revB Done: `pw debug pin get|set|af PIN`, `pins [--boot] [--diff]`, `hub read|write`, `ucpd [1|2] [--role]`,
   `reg ADDR [N]` (`portwright-cli/src/commands/debug.rs`, net-name completion), decode and reset diff in

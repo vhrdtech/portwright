@@ -103,10 +103,10 @@ wire = "w1.0"
 ignored = ["ww_date_time"]
 
 [features]
-# The five FW-53 features are on by default again since the release build is at opt-level z (FW-57): all of them fit
-# with room to spare. Each is still a build choice (`--no-default-features --features rev_a,debug-button` drops
-# them, `just fw-size` shows the room).
-default = ["rev_a", "debug-button", "swd-host", "header-uart", "meter-samples"]
+# The five FW-53 features are on by default again since the release build is at opt-level z (FW-57), and `adc-api`
+# since FW-99: all of them fit with room to spare. Each is still a build choice (`--no-default-features --features
+# rev_a,debug-button` drops them, `just fw-size` shows the room).
+default = ["rev_a", "debug-button", "swd-host", "header-uart", "meter-samples", "adc-api"]
 # B153A, the boards built so far: the workarounds for its known bugs (hw/b153_portwright/doc/hw_b153a.md §0,
 # change/change_b153b.md), FW-47. A release firmware for rev B is built without it; the first boards keep it for
 # testing and jigs. Without it the firmware follows rev B's schematic where it is known, `TODO(ID)` where not.
@@ -124,9 +124,10 @@ header-uart = []
 # The API's doc comments in `ww introspect` (WireWeaver introspection `with_docs`); without them the tree and types
 # are there, the texts not. Off by default since FW-78: 54.8 KiB of flash (measured on 0.29.0 release).
 api-docs = []
-# The generic `adc` group (`ww_adc::Adc`, API-12): channels by index with SIExpr units. Without it the group is
-# omitted from the server (answers Unimplemented, hosts see it missing); the meter's sampling and its fixed units are
-# untouched. Off by default since FW-78: 18.9 KiB (release, measured 9 Dec 2026): its unit serialization pulls the SIExpr decoder and the channel table.
+# The generic `adc` group (`ww_adc::Adc`, API-12): channels by index with SIExpr units, H0, the plug SBU lines and,
+# on rev B, the plug's VBUS. Without it the group is omitted from the server (answers Unimplemented, hosts see it
+# missing); the meter's sampling and its fixed units are untouched. On by default again since FW-99: 19.0 KiB (rev A
+# release, measured 14 Dec 2026).
 adc-api = []
 # `meter.reading` observed in `Samples` mode: every ADC sequence as a row, batched (API-39). Without it hosts observe
 # the readings as before API-39, one value per change.
@@ -169,9 +170,28 @@ debug = 2
 debug-assertions = true
 incremental = false
 lto = "fat"
-opt-level = "z"         # with the FW-53 features on by default, opt-level 3 overflows FLASH by ~120 KB; z with LTO fits (~488 KB of 504)
+opt-level = "z"         # with the FW-53 features on by default, opt-level 3 overflows FLASH by ~120 KB
 overflow-checks = true
 trim-paths = "all"      # no home or registry paths in the binary (panic locations, debug info), FW-63
+
+# The dev image checks this firmware's own code. With the checks in every dependency and in `core` it took 461 KiB of
+# 504 (91.5 %, FW-99); with them only in the crates below 401 KiB (79.6 %). Per-package opt-level is left alone: LTO
+# merges it.
+[profile.dev.package."*"]
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev.package.portwright_board]
+debug-assertions = true
+overflow-checks = true
+
+[profile.dev.package.portwright_api]
+debug-assertions = true
+overflow-checks = true
+
+[profile.dev.package.portwright_dap]
+debug-assertions = true
+overflow-checks = true
 
 [profile.release]
 codegen-units = 1

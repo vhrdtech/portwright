@@ -1,0 +1,10 @@
+$ pw adc read
+vbus_in       5.080 V  raw 806
+current       0.000 A  raw 0
+vdda          3.300 V  raw 3753
+temperature   30.0 °C  raw 3117
+button        3.300 V  raw 3753
+h0            0.000 V  raw 0
+sbu1          0.000 V  raw 0
+sbu2          0.000 V  raw 0
+vbus_plug     0.000 V  raw 0

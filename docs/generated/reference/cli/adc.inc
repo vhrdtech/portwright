@@ -60,9 +60,10 @@ Options:
 ```help
 Read analog channels: value with unit and the converter's raw code
 
-Without a channel, every channel except sbu1 and sbu2, and h0 while `pw gpio`
-has it. A channel is a name (`vbus_in`, `current`, `vdda`, `temperature`,
-`button`, `h0`, `sbu1`, `sbu2`) or its index; `adc list` shows them.
+Without a channel, every channel that can be read now: h0, sbu1 and sbu2 are
+left out while another function has the pin. A channel is a name (`vbus_in`,
+`current`, `vdda`, `temperature`, `button`, `h0`, `sbu1`, `sbu2`, `vbus_plug` on
+rev B) or its index; `adc list` shows them.
 
 Usage: portwright adc read [OPTIONS] [CHANNEL]...
 
@@ -116,6 +117,7 @@ Options:
 Examples:
   pw adc read
   pw adc read vbus_in current
+  pw adc read sbu1 sbu2
   pw adc read h0 --format json
 ```
 

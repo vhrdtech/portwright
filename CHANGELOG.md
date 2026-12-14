@@ -9,6 +9,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Added
 
 - Book: the tour, power path and header power pages draw the board from B153 rev B's layout (PKG-1).
+- `pw adc read` reads the plug's SBU pins, and on rev B the plug's VBUS as `vbus_plug` (FW-99).
+- Book: the GPIO and ADC page reads the SBU pins and H0 as analog inputs, with recorded outputs (FW-99).
 
 ### Changed
 
@@ -18,6 +20,12 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Book: the header pinout figure puts the UART and I2C functions of H1 and H2 under their own pins (PKG-1).
 - Book on kit v0.12.0: five figures with labels centred in their gaps, clear of the boxes beside them, and captions on one baseline (PKG-1).
 - Book and datasheet: the USB header pins (7, 8) are green (`#A1C4A3`), not a pale blue too close to the IO pins' (PKG-1).
+- The default firmware has the ADC commands again; release flash 325.12 to 344.75 KiB on rev A (FW-99).
+- `adc` capabilities name units by identity, not full definition: the reply shrinks from 741 to 351 bytes (FW-99).
+- Dev firmware keeps overflow checks and assertions only in Portwright's own crates: 79.6 % of flash (FW-99).
+- API 0.12.1, wire w4.3: `Cause::Vio` refuses rev B SBU reads without VIO; older hosts and devices still connect (FW-99).
+- A bare `pw adc read` shows `sbu1` and `sbu2`, leaving out only pins another function has (CLI-22).
+- Tested: firmware built for rev A and rev B, dev and release; not run on a board (FW-99).
 
 ### Fixed
 

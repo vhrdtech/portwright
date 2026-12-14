@@ -17,6 +17,7 @@
 //! once: USART1_RX on PB7 (SBU1 net) and USART3_RX on PB9 (SBU2 net). While the shifter is on (OE high), PA0 / PA1
 //! on its A side stay inputs.
 
+use crate::Revision;
 use crate::pins::{Claims, Holder};
 use portwright_api::{McuPin, Orientation, SbuFunction};
 
@@ -67,6 +68,28 @@ pub fn function(claims: &Claims) -> SbuFunction {
     }
     SbuFunction::Off
 }
+
+/// The function that has the SBU lines, `None` while they are free. It goes by the holders, so it is right on rev B
+/// too, whose SBU nets are on other pins.
+pub fn holder(claims: &Claims) -> Option<Holder> {
+    HOLDERS.into_iter().find(|h| claims.holds_any(*h))
+}
+
+/// The pins that sense the plug's SBU1 and SBU2 nets as analog inputs: rev A's are straight on the plug, rev B's
+/// (SBU1_GPIO_OD, SBU2_GPIO_OD) behind the LSF0102, which passes a level up to about VIO (notes_b153b.md N12).
+pub const fn sense_pins(rev: Revision) -> [McuPin; 2] {
+    match rev {
+        Revision::A => [SBU1, SBU2],
+        Revision::B => [
+            pin(portwright_api::GpioPort::B, 10),
+            pin(portwright_api::GpioPort::B, 11),
+        ],
+    }
+}
+
+/// Lowest VIO, in mV, at which rev B's SBU levels are read: below it the LSF0102 isolates the lines, and the
+/// converter would read 0 V whatever the plug carries. The VIO range starts at 1.2 V.
+pub const SENSE_VIO_MIN_MV: u16 = 1_000;
 
 /// Gives the SBU lines to `holder` while they are free (or its own already). Else they stay as they are and the
 /// error is the function that has them, for `InUse`.
@@ -317,7 +340,6 @@ pub const BREAK_MS_MAX: u32 = 5_000;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Revision;
 
     /// One SBU function each, as the firmware takes them.
     const FUNCTIONS: [(Holder, SbuFunction); 5] = [
@@ -361,8 +383,10 @@ mod tests {
         for (holder, f) in FUNCTIONS {
             let mut c = Claims::boot(Revision::A);
             assert_eq!(function(&c), SbuFunction::Off);
+            assert_eq!(super::holder(&c), None);
             assert_eq!(take(&mut c, holder), Ok(()));
             assert_eq!(function(&c), f);
+            assert_eq!(super::holder(&c), Some(holder));
             // taking again is fine
             assert_eq!(take(&mut c, holder), Ok(()));
             assert_eq!(function(&c), f);
@@ -382,6 +406,17 @@ mod tests {
                 );
                 // nothing moved
                 assert_eq!(function(&c), f);
+            }
+        }
+    }
+
+    /// Neither revision senses SBU on a pin that the boot functions hold.
+    #[test]
+    fn sense_pins_are_free_at_boot() {
+        for rev in [Revision::A, Revision::B] {
+            let c = Claims::boot(rev);
+            for p in sense_pins(rev) {
+                assert_eq!(c.holder(p), None, "{p:?} on {rev:?}");
             }
         }
     }

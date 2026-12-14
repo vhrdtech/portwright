@@ -17,17 +17,10 @@ cargo run            # dev profile
 cargo run --release
 ```
 
-Only the release image has to fit the 504 KiB. The dev profile (opt-level 3, debug assertions and overflow checks,
-also in `core` since it is built with the firmware) overflows FLASH by about 17.6 KB, and turning features off does
-not close that: with no features at all it is still 17.3 KB over, and `DEFMT_LOG=warn` still 13.6 KB. A dev image
-that fits keeps its checks and builds for size instead (measured 3 Nov 2026, FW-63):
-
-```
-CARGO_PROFILE_DEV_OPT_LEVEL=s cargo run   # 444,864 B of 516,096 B, assertions and overflow checks kept
-```
-
-`CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=false` at opt-level 3 fits too (482,680 B) but drops the assertions;
-`CARGO_PROFILE_DEV_OVERFLOW_CHECKS=false` alone is still 1.6 KB over.
+Both images build for size (opt-level `z`, fat LTO) and stay under 90 % of the 504 KiB FLASH. The dev image keeps
+debug assertions and overflow checks in this firmware and its own crates (`portwright_board`, `portwright_api`,
+`portwright_dap`); dependencies and `core` build without them. With them everywhere it took 91.5 %; as set up it takes
+401 KiB, 79.6 % (rev A, measured 14 Dec 2026, FW-99). `[profile.dev.package.*]` in `Cargo.toml` holds the split.
 
 ## WireWeaver API
 
