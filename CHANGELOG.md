@@ -13,6 +13,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Changed
 
 - Book on kit v0.11.0: six figures redrawn so no labels overlap or sit on a line (PKG-1).
+- Book: the header power figure draws J701 as the tour does, in the datasheet's pin colours with signal names (PKG-1).
 
 ## [0.37.1] - 2026-12-13
 
