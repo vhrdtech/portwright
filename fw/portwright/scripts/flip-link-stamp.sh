@@ -5,7 +5,8 @@ set -euo pipefail
 flip-link "$@"
 while [ "$1" != -o ]; do shift; done
 elf=$(realpath "$2")
-# a host tool of the workspace: not this build's toolchain, flags or target
-unset RUSTUP_TOOLCHAIN CARGO_ENCODED_RUSTFLAGS RUSTFLAGS CARGO_MAKEFLAGS MAKEFLAGS
+# a host tool of the workspace: not this build's toolchain, flags or target, and not its target directory, whose lock the
+# build holds until this script ends
+unset CARGO_TARGET_DIR RUSTUP_TOOLCHAIN CARGO_ENCODED_RUSTFLAGS RUSTFLAGS CARGO_MAKEFLAGS MAKEFLAGS
 cd "$(dirname "$0")/../../.."
 cargo run --quiet --locked -p portwright_stamp -- image "$elf"
