@@ -74,7 +74,10 @@ async fn a_good_board_passes_every_step() {
     let rig = Arc::new(SimRig::new([]));
     let report = test_with(&rig, Box::new(|_| {}), never()).await;
     assert_eq!(report.outcome, Outcome::Pass, "{}", report.summary());
-    assert!(report.serial.is_some(), "the board's serial number is known");
+    assert!(
+        report.serial.is_some(),
+        "the board's serial number is known"
+    );
     for step in STEPS {
         let r = report.step(step.id).expect("every step has a result");
         if step.waits_for().is_some() {
@@ -183,7 +186,10 @@ async fn faults_of_the_vbus_switches_fail_their_steps() {
 #[test]
 fn every_step_with_a_limit_has_a_bad_board() {
     let all = [POWER, USB, SIGNALS, VBUS].concat();
-    let covered: BTreeSet<&str> = all.iter().flat_map(|(ids, _)| ids.iter().copied()).collect();
+    let covered: BTreeSet<&str> = all
+        .iter()
+        .flat_map(|(ids, _)| ids.iter().copied())
+        .collect();
     let runnable = STEPS.iter().filter(|s| s.waits_for().is_none());
     let expected: BTreeSet<&str> = runnable
         .map(|s| s.id)
@@ -320,7 +326,10 @@ async fn a_batch_keeps_a_file_per_board_and_is_gone_on_with() {
     for line in &done.boards {
         let report = BoardReport::load(&dir.path().join(&line.file)).expect("the file reads");
         let report = report.expect("every board has a file");
-        assert_eq!((report.outcome, &report.serial), (line.outcome, &line.serial));
+        assert_eq!(
+            (report.outcome, &report.serial),
+            (line.outcome, &line.serial)
+        );
     }
     assert_eq!(done.failures()[0], ("HDR-1", 1));
 
@@ -357,7 +366,12 @@ async fn the_operator_sees_and_hears_the_result() {
     let screen = Screen::default();
     let unsafe_board = Some(Fault::OverLimit);
     let jig_fault = Some(Fault::Refuses("volts"));
-    let faults = [None, Some(Fault::HubSpeed(Mbps(12))), unsafe_board, jig_fault];
+    let faults = [
+        None,
+        Some(Fault::HubSpeed(Mbps(12))),
+        unsafe_board,
+        jig_fault,
+    ];
     let ask = batch("seen", dir.path(), faults.len());
     let rig = Arc::new(SimRig::new(faults));
     let went = run_batch(rig, &ask, &screen.view(), &mut never()).await;

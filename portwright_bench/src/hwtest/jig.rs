@@ -136,7 +136,10 @@ pub enum Line {
 pub enum Drive {
     Open,
     /// A voltage behind a resistor.
-    Source { volts: f64, ohms: f64 },
+    Source {
+        volts: f64,
+        ohms: f64,
+    },
     /// A current drawn out of the line, in mA; negative, it is fed into the line from at most 3.3 V.
     DrawMa(f64),
 }
@@ -340,7 +343,10 @@ const fn computer(name: &'static str, what: &'static str) -> Operation {
 
 /// Every operation of [Jig]. The tests check that a whole run uses each of them.
 pub static OPERATIONS: &[Operation] = &[
-    firmware("info", "name, serial number and firmware version of the jig"),
+    firmware(
+        "info",
+        "name, serial number and firmware version of the jig",
+    ),
     firmware("is_lever_closed", "the lever's switch"),
     firmware(
         "all_off",

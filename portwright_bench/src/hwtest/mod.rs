@@ -173,12 +173,7 @@ impl Cx {
         Ok(v)
     }
 
-    pub(crate) async fn supply(
-        &self,
-        at: Connector,
-        volts: f64,
-        limit_a: f64,
-    ) -> Result<(), Halt> {
+    pub(crate) async fn supply(&self, at: Connector, volts: f64, limit_a: f64) -> Result<(), Halt> {
         let supply = Supply {
             volts,
             limit_a,
@@ -190,9 +185,7 @@ impl Cx {
     /// The jig as a plain computer: 5 V and the default Rp on CC1 of the receptacle.
     pub(crate) async fn supply_as_host(&self) -> Result<(), Halt> {
         let rp = CcEnd::Rp(RpLevel::Default);
-        self.jig()
-            .cc(Connector::Receptacle, CcPin::Cc1, rp)
-            .await?;
+        self.jig().cc(Connector::Receptacle, CcPin::Cc1, rp).await?;
         self.supply(Connector::Receptacle, VBUS_V, RUN_LIMIT_A)
             .await
     }

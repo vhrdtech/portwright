@@ -497,7 +497,8 @@ impl MockServer {
     ) -> RpcResult<Result<(), wire_weaver::Error<'_, ww_dfu::Error, Cause>>> {
         self.state.reboots.push(into);
         if into == ww_dfu::BootTarget::App {
-            self.state.start_again(ww_firmware_info::ResetCause::Software);
+            self.state
+                .start_again(ww_firmware_info::ResetCause::Software);
             self.state.scene_refresh();
             self.mark_changed_plug_vbus_mode();
             self.mark_changed_plug_vbus();

@@ -310,7 +310,11 @@ impl BatchReport {
 /// Nothing is overwritten.
 pub fn board_file(dir: &Path, serial: Option<&str>) -> PathBuf {
     // the serial number comes from the board: nothing of it may lead out of the folder
-    let plain = |s: &str| s.chars().filter(char::is_ascii_alphanumeric).collect::<String>();
+    let plain = |s: &str| {
+        s.chars()
+            .filter(char::is_ascii_alphanumeric)
+            .collect::<String>()
+    };
     let name = serial.map(plain).filter(|s| !s.is_empty());
     let name = name.as_deref().unwrap_or("no-serial");
     let first = dir.join(format!("{name}.json"));

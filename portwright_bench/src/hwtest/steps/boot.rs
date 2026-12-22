@@ -42,9 +42,7 @@ pub fn firmware(cx: &mut Cx) -> Work<'_> {
                 cx.noted("bootloader_behind_the_hub", "not seen: it has a firmware");
                 cx.serial = Some(entry.serial.clone());
                 let link = AnyLine::open_entry(entry).await?;
-                let r = link
-                    .update_firmware(&boards, &image, |_, _, _| {})
-                    .await?;
+                let r = link.update_firmware(&boards, &image, |_, _, _| {}).await?;
                 cx.measured("flash_seconds", r.seconds, "s");
                 r.new
             }
@@ -243,7 +241,7 @@ pub fn receptacle_fault(cx: &mut Cx) -> Work<'_> {
 }
 
 pub fn plug_fault(cx: &mut Cx) -> Work<'_> {
-    Box::pin(async move {
-        overvoltage(cx, Line::Plug(PlugPin::A5), "verify_b153b.md PLUG-5").await
-    })
+    Box::pin(
+        async move { overvoltage(cx, Line::Plug(PlugPin::A5), "verify_b153b.md PLUG-5").await },
+    )
 }

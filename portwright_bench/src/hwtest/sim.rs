@@ -456,8 +456,7 @@ impl Model<'_> {
                 RpLevel::A3_0 => 3,
             };
         }
-        let is_pressed =
-            self.wires.is_button_held && !matches!(self.fault, Some(Fault::NoButton));
+        let is_pressed = self.wires.is_button_held && !matches!(self.fault, Some(Fault::NoButton));
         Felt {
             outside,
             sbu_mv,
@@ -900,9 +899,7 @@ impl Jig for SimRig {
     }
 
     fn pd_contract_volts(&self) -> Later<'_, JigResult<Option<f64>>> {
-        Box::pin(self.measure("pd_contract_volts", |m| {
-            m.contract_v().filter(|_| m.runs())
-        }))
+        Box::pin(self.measure("pd_contract_volts", |m| m.contract_v().filter(|_| m.runs())))
     }
 
     fn trace_start(&self, trace: Trace) -> Later<'_, JigResult<()>> {
@@ -968,8 +965,6 @@ impl Jig for SimRig {
     }
 
     fn relay_ohms(&self, _test: RelayTest) -> Later<'_, JigResult<Option<f64>>> {
-        Box::pin(self.measure("relay_ohms", |m| {
-            (m.runs() && m.s.relay).then_some(0.05)
-        }))
+        Box::pin(self.measure("relay_ohms", |m| (m.runs() && m.s.relay).then_some(0.05)))
     }
 }

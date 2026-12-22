@@ -47,13 +47,7 @@ pub(crate) trait Record {
     }
 
     /// A text that must be `expected`, as `source` says. Whether it is.
-    fn expect(
-        &mut self,
-        name: &str,
-        value: impl Into<String>,
-        expected: &str,
-        source: &str,
-    ) -> bool
+    fn expect(&mut self, name: &str, value: impl Into<String>, expected: &str, source: &str) -> bool
     where
         Self: Sized,
     {

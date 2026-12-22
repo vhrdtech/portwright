@@ -217,12 +217,10 @@ pub static STEPS: &[Step] = &[
         title: "Computer side, voltage",
         what: "the board's reading of the receptacle's VBUS at 5, 9, 15 and 20 V",
         how: How::Run(steps::receptacle_volts),
-        left_out: &[
-            Part {
-                what: "PD contracts of 9, 15 and 20 V; the jig supplies these voltages without a contract",
-                waits_for: "a request for a PD voltage in the firmware API",
-            },
-        ],
+        left_out: &[Part {
+            what: "PD contracts of 9, 15 and 20 V; the jig supplies these voltages without a contract",
+            waits_for: "a request for a PD voltage in the firmware API",
+        }],
         ..BASE
     },
     Step {
