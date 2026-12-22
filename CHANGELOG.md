@@ -67,6 +67,11 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw fw version` says when the latest release cannot be trusted; JSON `latest.refused` has the reason (CLI-61).
 - Book: the signature check of a firmware update, and what an unsigned file means (CLI-61).
 - Tested: not compiled, not run; no release signed yet (CLI-61).
+- Setting `vio_at_boot` brings VIO to 1.2 to 3.3 V at every start; default off; API, `pw settings`, Python (FW-110).
+- VIO stays off after a start when it faults or a lost I/O expander caused the reset (FW-110).
+- `pw-bringup`: the check `restart` expects VIO at the setting `vio_at_boot` (FW-110, CORE-28).
+- `portwright-core`: `Vio::settled` waits until VIO is on or off (FW-110).
+- Mock: a restart follows `vio_at_boot`; `MockSettings` has the new field (FW-110).
 
 ### Changed
 

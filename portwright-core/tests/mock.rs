@@ -2110,6 +2110,71 @@ async fn vio_on_and_off() {
     assert_eq!(vio.level().await.unwrap(), mv(0));
 }
 
+/// `vio_at_boot` (FW-110) changes nothing until a start, which brings VIO to it, also after `vio.level` switched it
+/// off; 0 V and the reset of the settings leave VIO off.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn vio_at_boot() {
+    let state = MockState {
+        vio_settle_reads: 3,
+        ..MockState::default()
+    };
+    let (_mock, dongle) = start_at("vio/at-boot", state).await;
+    let (vio, device) = (dongle.vio(), dongle.device());
+    let settings = device.settings();
+    let restart = async || {
+        device.reboot(ww_dfu::BootTarget::App).await.unwrap();
+        vio.settled().await.unwrap()
+    };
+    assert_eq!(settings.vio_at_boot().await.unwrap(), mv(0));
+    assert_eq!(restart().await, mv(0));
+
+    settings.set_vio_at_boot(mv(1_800)).await.unwrap();
+    assert_eq!(settings.vio_at_boot().await.unwrap(), mv(1_800));
+    assert_eq!(vio.level().await.unwrap(), mv(0), "only at a start");
+    for out_of_range in [1_199, 3_301, -1_800] {
+        let e = settings.set_vio_at_boot(mv(out_of_range)).await;
+        assert_eq!(
+            device_kind(e.unwrap_err()),
+            DeviceErrorKind::InvalidArgument
+        );
+    }
+    assert_eq!(restart().await, mv(1_800));
+    vio.set_level(mv(0)).await.unwrap();
+    assert_eq!(restart().await, mv(1_800));
+
+    device.reboot(ww_dfu::BootTarget::Updater).await.unwrap();
+    assert_eq!(vio.settled().await.unwrap(), mv(0), "off in the ROM");
+
+    settings.set_vio_at_boot(mv(0)).await.unwrap();
+    assert_eq!(restart().await, mv(0));
+    settings.set_vio_at_boot(mv(3_300)).await.unwrap();
+    settings.reset().await.unwrap();
+    assert_eq!(settings.vio_at_boot().await.unwrap(), mv(0));
+    assert_eq!(restart().await, mv(0));
+}
+
+/// A fault at a start leaves VIO off with its usual error, until the next write.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn vio_at_boot_with_a_fault() {
+    let (mock, dongle) = start("vio/at-boot-fault").await;
+    let (vio, device) = (dongle.vio(), dongle.device());
+    device.settings().set_vio_at_boot(mv(3_300)).await.unwrap();
+
+    mock.with(|s| s.vio_fault_on_set = Some(VioFault::Level))
+        .await;
+    device.reboot(ww_dfu::BootTarget::App).await.unwrap();
+    let shorted = vio.level().await.unwrap_err();
+    assert_eq!(device_kind(shorted), DeviceErrorKind::NoPower);
+    mock.with(|s| s.vio_fault_on_set = None).await;
+    vio.set_level(mv(3_300)).await.unwrap();
+
+    mock.with(|s| s.stop_expander()).await;
+    device.reboot(ww_dfu::BootTarget::App).await.unwrap();
+    let lost = vio.level().await.unwrap_err();
+    assert_eq!(device_kind(lost), DeviceErrorKind::Refused);
+    assert_eq!(mock.with(|s| s.vio_mv).await, 0);
+}
+
 /// A level VIO does not get to leaves it off with an error, until the next write.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn vio_short() {

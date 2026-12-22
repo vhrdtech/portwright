@@ -491,9 +491,11 @@ impl MockServer {
         self.mark_changed_header_vbus_sw();
         self.release_sbu();
         if self.state.vio_supply == Supply::Dac {
-            self.state.vio_mv = 0;
-            self.state.vio_fault = None;
-            self.state.vio_busy_reads = 0;
+            // a level this board does not take leaves VIO off, as do the ROM bootloader and the default 0 V
+            let at_boot = Supply::Dac.request(&self.state.settings.vio_at_boot);
+            let level_mv = at_boot.ok().flatten();
+            self.state
+                .set_vio(level_mv.filter(|_| into == ww_dfu::BootTarget::App));
             self.mark_changed_vio_level();
             self.mark_changed_sbu_level();
         }
@@ -759,6 +761,28 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<ww_si::Ampere, wire_weaver::Error<'_, PowerError, Cause>> {
         Value(self.state.settings.plug_vbus_cut_current)
+    }
+
+    async fn set_device_settings_vio_at_boot(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+        value: ww_si::Volt,
+    ) -> SetResult<wire_weaver::Error<'_, VioError, Cause>> {
+        if let Some(code) = self.state.settings_fault {
+            return SetError(CommonError::Fault { code }.into());
+        }
+        if let Err(e) = self.state.vio_supply.request(&value) {
+            return SetError(e.into());
+        }
+        self.state.settings.vio_at_boot = value;
+        Set
+    }
+
+    async fn get_device_settings_vio_at_boot(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> GetResult<ww_si::Volt, wire_weaver::Error<'_, VioError, Cause>> {
+        Value(self.state.settings.vio_at_boot)
     }
 
     async fn device_settings_reset(
@@ -1262,15 +1286,7 @@ impl MockServer {
                 SetError(wire_weaver::Error::Common(expander_refused()))
             }
             Ok(level_mv) => {
-                self.state.vio_mv = level_mv.unwrap_or(0);
-                self.state.vio_fault = None;
-                self.state.vio_busy_reads = 0;
-                if level_mv.is_some() {
-                    self.state.vio_busy_reads = self.state.vio_settle_reads;
-                    if let Some(fault) = self.state.vio_fault_on_set {
-                        self.state.fail_vio(fault);
-                    }
-                }
+                self.state.set_vio(level_mv);
                 self.mark_changed_vio_level();
                 self.mark_changed_sbu_level();
                 Set

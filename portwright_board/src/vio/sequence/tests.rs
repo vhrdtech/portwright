@@ -117,6 +117,36 @@ fn starts_off_and_discharged() {
 }
 
 #[test]
+fn a_start_brings_the_level_up() {
+    let mut b = Board::at(0);
+    b.seq.start(1800, false, b.now_ms);
+    b.step();
+    b.run(100);
+    assert_eq!(b.seq.status(), Status::On(1800));
+}
+
+#[test]
+fn a_start_after_a_lost_expander_leaves_vio_off_until_the_next_set() {
+    let mut b = Board::at(0);
+    b.seq.start(1800, true, b.now_ms);
+    b.step();
+    b.run(1000);
+    b.assert_off(Status::Failed(Fault::Expander));
+    b.set(Some(1800));
+    b.run(100);
+    assert_eq!(b.seq.status(), Status::On(1800));
+}
+
+#[test]
+fn a_start_without_an_expander_fails_at_once() {
+    let mut b = Board::at(0);
+    b.expander = None;
+    b.seq.start(1800, false, b.now_ms);
+    b.step();
+    b.assert_off(Status::Failed(Fault::Expander));
+}
+
+#[test]
 fn both_range_ends_come_up() {
     Board::on(DAC_MIN_MV);
     Board::on(DAC_MAX_MV);

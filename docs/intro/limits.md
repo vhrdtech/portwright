@@ -28,6 +28,9 @@ Pull resistors on the board hold the switches in this state, so it does not depe
 or a firmware update, the device stays without power until you turn the power on again. The one exception is a
 setting that you make yourself: `plug_vbus_at_boot` turns the [[plug]]'s VBUS on at power-up, through the same guard.
 
+[[VIO]], the supply of the signal lines, is off at every start too. The setting `vio_at_boot` brings it to a level that
+you choose. When VIO does not get to the level, it stays off.
+
 ## Voltage limits
 
 A plain USB port supplies 5 V. A PD charger can raise VBUS to 9 V, 15 V, or 20 V after it
@@ -128,7 +131,8 @@ button, the saved settings, and the protection work in this state. There is no c
 
 If you connect a computer later, USB works as usual. The device keeps the role it had, and Portwright refuses to turn
 the plug's VBUS on: `pw power on` reports that the device on the plug supplies VBUS. The setting
-`plug_vbus_at_boot` is skipped at such a start.
+`plug_vbus_at_boot` is skipped at such a start. The setting `vio_at_boot` applies, and VIO then takes its current from
+the device as well, at most 30 mA.
 
 What happens next depends on which side you disconnect:
 

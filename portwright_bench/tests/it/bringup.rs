@@ -541,6 +541,37 @@ async fn a_device_on_the_plug_gets_no_vio_and_no_sbu() {
     assert!(!after.sbu_pull_ups());
 }
 
+/// `vio_at_boot` moves what `restart` expects of VIO; a board that does not follow it fails.
+#[tokio::test]
+async fn a_restart_follows_the_setting_vio_at_boot() {
+    let done = whole_run(Setup::Alone).await;
+    let cases: [(Option<fn(&mut MockState)>, Verdict); 3] = [
+        (None, Verdict::Pass),
+        (Some(|s| s.vio_mv = 0), Verdict::Fail),
+        (
+            Some(|s| s.fail_vio(portwright_core::mock::VioFault::Level)),
+            Verdict::Fail,
+        ),
+    ];
+    for (on_listing, verdict) in cases {
+        let faults = SiteFaults {
+            on_listing,
+            ..SiteFaults::default()
+        };
+        let bench = Bench::new(Setup::Alone, faults);
+        let set = |s: &mut MockState| {
+            s.settings.vio_at_boot = ww_si::Volt::milli(1_800);
+            s.vio_settle_reads = 3;
+        };
+        bench.site.first.with(set).await;
+        leave_only(&bench, &done, "restart").await;
+        let report = bench.run_to_the_end().await;
+        let r = report.result("restart").expect("a result");
+        assert_eq!(r.verdict, verdict, "{r:#?}");
+        assert_eq!(bench.site.first.state().await.vio_mv, 0, "put back");
+    }
+}
+
 #[tokio::test]
 async fn a_board_above_5_v_switches_nothing_through() {
     let bench = Bench::new(Setup::Alone, SiteFaults::default());

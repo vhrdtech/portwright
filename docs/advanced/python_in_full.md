@@ -114,7 +114,7 @@ The remaining parts of the [[dongle]] each have a short set of calls:
 |---|---|
 | USB data to the device | `pw.usb.disconnect()`, `pw.usb.connect()`, and `pw.usb.connected` |
 | UART on the plug or the header | `pw.uart.plug.configure(baud=115200, ...)` returns the settings in use, with the baud rate that the dongle reached |
-| Settings kept in flash | `pw.settings.plug_vbus_at_boot`, `button_action`, `meter_window`, `meter_deadband`, `uart_plug`, `plug_vbus_cut_current`, and `reset()` |
+| Settings kept in flash | `pw.settings.plug_vbus_at_boot`, `button_action`, `meter_window`, `meter_deadband`, `uart_plug`, `plug_vbus_cut_current`, `vio_at_boot`, and `reset()` |
 | LEDs | `pw.leds.identify(5.0)` blinks the LEDs for 5 s, to find a dongle on the bench |
 
 ## Errors
