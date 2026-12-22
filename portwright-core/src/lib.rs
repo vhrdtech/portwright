@@ -21,9 +21,11 @@ pub mod levels;
 pub mod lock;
 pub mod log;
 pub mod meter_calibration;
+pub mod meter_readings;
 pub mod meter_trace;
 #[cfg(feature = "mock")]
 pub mod mock;
+pub mod names;
 pub mod nets;
 pub mod paced;
 pub mod pd;

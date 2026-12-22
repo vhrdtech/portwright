@@ -88,6 +88,12 @@ The Python package `portwright` is not on PyPI yet. Build the wheel in a checkou
 $ uv add --editable path/to/portwright/portwright-py
 ```
 
+The method `meter.record()` returns a pandas data frame and needs the extra `pandas`:
+
+```console
+$ uv add --editable "path/to/portwright/portwright-py[pandas]"
+```
+
 The [Python API](python_api.md) lists what the package offers.
 
 ## License

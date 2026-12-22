@@ -518,6 +518,64 @@ async fn plug_gpio_ways_exclude_each_other() {
     assert!(e.is_vio_off(), "{e}");
 }
 
+/// `drive` keeps an output's kind and makes any other pin a push-pull output; `flip` leaves an input alone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gpio_drive_and_flip() {
+    use portwright_core::ww_gpio::{Level, Mode};
+    let (_mock, dongle) = start("core/gpio_drive").await;
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
+    let gpio = dongle.gpio(Side::Header);
+    assert_eq!(gpio.flip(3).await.unwrap(), Err(Mode::Analog));
+    gpio.drive(3, Level::High).await.unwrap();
+    assert_eq!(gpio.mode(3).await.unwrap(), Mode::PushPullOutput);
+    assert_eq!(gpio.input_level(3).await.unwrap(), Level::High);
+    assert_eq!(gpio.flip(3).await.unwrap(), Ok(()));
+    assert_eq!(gpio.input_level(3).await.unwrap(), Level::Low);
+
+    let high = Some(Level::High);
+    gpio.set_mode(0, Mode::OpenDrainOutput, high).await.unwrap();
+    gpio.drive(0, Level::Low).await.unwrap();
+    assert_eq!(gpio.mode(0).await.unwrap(), Mode::OpenDrainOutput);
+    assert_eq!(gpio.output_level(0).await.unwrap(), Level::Low);
+}
+
+/// The bus gives its pins back after a transfer, a refused one included.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn i2c_as_master_frees_the_pins() {
+    use portwright_core::mock::scene::Scene;
+    let mock = MockDevice::start_scene("core/as_master", Scene::I2cSensor);
+    let dongle = mock.open().await.unwrap();
+    dongle.vio().set_volts(3.3).await.unwrap();
+    let i2c = dongle.i2c(Side::Plug);
+    let found = i2c.as_master(100_000, i2c.scan()).await.unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(dongle.sbu().function().await.unwrap(), SbuFunction::Off);
+    let nobody = portwright_core::ww_i2c::I2cAddress::seven(0x10).unwrap();
+    i2c.as_master(100_000, i2c.read(nobody, &[], 1))
+        .await
+        .unwrap_err();
+    assert_eq!(dongle.sbu().function().await.unwrap(), SbuFunction::Off);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn adc_channels_are_found_by_name_or_index() {
+    use portwright_core::adc::{channels, find};
+    let (_mock, dongle) = start("core/adc_find").await;
+    let all = channels(&dongle).await.unwrap();
+    assert_eq!(find(&all, "VBUS_IN").unwrap().name, "vbus_in");
+    assert_eq!(find(&all, "1").unwrap().index, 1);
+    assert_eq!(find(&all, "vbus"), None);
+    assert_eq!(find(&all, "200"), None);
+}
+
+/// Every holder of a disconnected dongle gets an error, not a hang.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_disconnected_dongle_refuses_calls() {
+    let (_mock, dongle) = start("core/disconnect").await;
+    dongle.disconnect().await.unwrap();
+    dongle.device().uid().await.unwrap_err();
+}
+
 /// What `inputs.events` brings next: an event with its device time in ms, or the units of a gap.
 async fn next_input(
     events: &mut portwright_core::client::observe::Stream<InputEvent>,
@@ -1155,6 +1213,38 @@ async fn meter_reading_samples() {
         .map(|(_, t)| t.as_ref().expect("every sample has its time").to_f64())
         .collect();
     assert!(times.windows(2).all(|w| w[0] < w[1]), "{times:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn meter_record_covers_the_span_on_the_dongles_clock() {
+    let (mock, dongle) = start("core/meter-record").await;
+    mock.with(|s| s.reading.vbus_in = mv(5_200)).await;
+    let record = async |span_ms, every_ms| {
+        dongle
+            .meter()
+            .record(
+                Duration::from_millis(span_ms),
+                Duration::from_millis(every_ms),
+            )
+            .await
+            .expect("record the meter")
+    };
+
+    let rows = record(1_000, 100).await;
+    assert!((9..=11).contains(&rows.len()), "{} rows", rows.len());
+    assert!(
+        rows.iter()
+            .all(|r| (r.reading.vbus_in.to_f64() - 5.2).abs() < 1e-3)
+    );
+    assert_eq!(rows[0].time_s, 0.0);
+    assert!(rows.iter().all(|r| r.time_s < 1.0));
+    assert!(rows.windows(2).all(|w| w[0].time_s < w[1].time_s));
+
+    // every sample: the mock takes one per ms
+    let samples = record(50, 0).await;
+    assert!(samples.len() > 40, "{} samples", samples.len());
+    assert!(record(0, 100).await.is_empty());
+    dongle.close().await.expect("close the mock");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

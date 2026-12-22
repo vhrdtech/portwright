@@ -149,23 +149,9 @@ fn address(a: u8) -> Result<I2cAddress> {
     I2cAddress::seven(a).ok_or_else(|| portwright_core::Error::Link(format!("bad address {a:#x}")))
 }
 
-/// Runs `f` with the bus a master, and gives the pins back whatever happens.
-async fn on_bus<T>(
-    dongle: &Dongle,
-    args: &BusArgs,
-    f: impl AsyncFnOnce(&portwright_core::levels::I2c<'_>) -> Result<T>,
-) -> Result<T> {
-    let i2c = dongle.i2c(args.bus.side());
-    i2c.master(args.speed).await?;
-    let result = f(&i2c).await;
-    let freed = i2c.disable().await;
-    let value = result?;
-    freed?;
-    Ok(value)
-}
-
 async fn scan(dongle: &Dongle, args: &BusArgs) -> Result<Found> {
-    let found = on_bus(dongle, args, async |i2c| i2c.scan().await).await?;
+    let i2c = dongle.i2c(args.bus.side());
+    let found = i2c.as_master(args.speed, i2c.scan()).await?;
     Ok(Found {
         bus: args.bus,
         addresses: found
@@ -180,13 +166,15 @@ async fn scan(dongle: &Dongle, args: &BusArgs) -> Result<Found> {
 
 async fn read(dongle: &Dongle, args: &BusArgs, addr: u8, reg: &[u8], len: u16) -> Result<Bytes> {
     let addr = address(addr)?;
-    let bytes = on_bus(dongle, args, async |i2c| i2c.read(addr, reg, len).await).await?;
+    let i2c = dongle.i2c(args.bus.side());
+    let bytes = i2c.as_master(args.speed, i2c.read(addr, reg, len)).await?;
     Ok(Bytes { bytes })
 }
 
 async fn write(dongle: &Dongle, args: &BusArgs, addr: u8, data: &[u8]) -> Result<()> {
     let addr = address(addr)?;
-    on_bus(dongle, args, async |i2c| i2c.write(addr, data).await).await
+    let i2c = dongle.i2c(args.bus.side());
+    i2c.as_master(args.speed, i2c.write(addr, data)).await
 }
 
 pub fn run(ctx: &Context, cmd: I2c) -> anyhow::Result<ExitCode> {

@@ -1611,10 +1611,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 💡 **CORE-12 Through the local WireWeaver server**: portwright-core (CLI, Python, GUI) connects to a running `ww serve`
   over IPC when there is one, and opens the USB interface itself only when there isn't, so any number of local
   programs use one dongle at once. The server itself is wire_weaver's (not built yet). Lab `many-clients`.
-- 📋 **CORE-13 Python, the rest of the labs' shape** (after CORE-4): `pw.meter.record(seconds)` → pandas DataFrame
-  (optional extra), `pw.inputs.events()` iterator (button, switch), `pw.usb.cycle(wait_for=...)`, `measure()`
-  helpers, the GPIO / I2C / ADC levels as their API items land, an asyncio API beside the blocking one, wheels per
-  platform on PyPI (`uv add portwright`). ^v1.0
+- 🚧 **CORE-13 Python, the rest of the labs' shape** (after CORE-4): `pw.meter.record(seconds)` → pandas DataFrame
+  (extra `portwright[pandas]`), `measure()` / `measuring()`, `pw.usb.cycle(wait_for=...)`, `pw.sbu`, `pw.gpio`, `pw.i2c`,
+  `pw.adc`, `pw.pd`, the `pw.inputs.events()` iterator, and `portwright.aio`, the same calls for asyncio. Each call is
+  written once as a future (`portwright-py/src/calls.rs`); `aio.pyi` is made from the blocking stub
+  (`tests/aio_stub.py`). Left: SWD, the PD log, `gpio` events (no firmware has them yet), wheels per platform on PyPI
+  (`uv add portwright`). Not run on a rev B board. To check there: with a sensor on the plug, `vio.level = 3.3`,
+  `i2c.plug(pullups=True).scan()`; H3 wired to H0, drive `gpio.header.h3.value` and read `adc.read("h0")` at both
+  levels; press the button inside `inputs.events()`; `meter.record(10)` against a lab meter; `pd.source_on(0.5)` with
+  a PD phone reaches `pd.state.state == "contract"`; the same reads with `portwright.aio`. ^v1.0
 - 🧪 **CORE-14 PD decoder** (`portwright-core/src/pd/`): the firmware's raw PD records (FW-58) decoded after the USB PD
   specification R3.2 V1.1: every control, data and extended message, chunks put together, VDM headers and VDOs (ID
   header, cert stat, product, cable, AMA / VPD, DisplayPort, TBT3, USB4), PDOs and RDOs with PPS, AVS and EPR, SOP, SOP'

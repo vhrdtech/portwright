@@ -101,6 +101,12 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `portwright-core`: `pd::Decoder` and `pd::LogReader` decode USB PD messages after specification R3.2 (CORE-14).
 - `Host::clock`: the computer's time of a run of `pw`, fixed on a bench (CLI-55).
 - Tested: PD decoder and log on the mock only; not run on a board (CORE-14).
+- Python: `pw.sbu`, `pw.gpio`, `pw.i2c`, `pw.adc`, `pw.pd` and `pw.inputs` with its `events()` iterator (CORE-13).
+- Python: `portwright.aio` has every call for asyncio; `set_...()` methods stand in for assignments (CORE-13).
+- Python: `meter.record(seconds)` answers a pandas DataFrame, with the extra `portwright[pandas]` (CORE-13).
+- Python mock: `click_button`, `press_button`, `release_button`, `move_switch` and `open_async` (CORE-13).
+- `portwright-core`: `Meter::record` and `MeterReadings`, meter readings one at a time with their device times (CORE-13).
+- Tested: not compiled, not run; no rev B board (CORE-13).
 
 ### Changed
 
