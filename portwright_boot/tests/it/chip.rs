@@ -2,6 +2,7 @@
 //! RM0444 says about them. Anything else is a fault, as a wrong address is on the chip, and is noted in
 //! [`Chip::strays`].
 
+use portwright_boot::watchdog::{IWDG_KR, IWDG_PR, KEY_ACCESS, KEY_START};
 use std::collections::BTreeMap;
 
 pub const FLASH_START: u32 = 0x0800_0000;
@@ -32,6 +33,9 @@ const RTCAPBEN: u32 = 1 << 10;
 pub const PWR_CR1: u32 = 0x4000_7000;
 pub const DBP: u32 = 1 << 8;
 pub const BOOT_WORD: u32 = 0x4000_B110;
+/// `DBGEN` in `RCC_APBENR1`.
+pub const DBGEN: u32 = 1 << 27;
+pub const DBG_APB_FZ1: u32 = 0x4001_5808;
 const CRC_DR: u32 = 0x4002_3000;
 const CRC_CR: u32 = 0x4002_3008;
 const FLASH_ECCR: u32 = 0x4002_2018;
@@ -65,6 +69,10 @@ pub struct Chip {
     pub strobed_at: Option<u64>,
     /// When UCPD1 was reset and its Rd went.
     pub rd_gone_at: Option<u64>,
+    /// The watchdog runs since then; `watchdog_prescaler` is its `IWDG_PR`.
+    pub watchdog_at: Option<u64>,
+    pub watchdog_prescaler: u32,
+    is_watchdog_open: bool,
     pub cycles: u64,
     /// When the CRC unit has taken the last word in.
     crc_free_at: u64,
@@ -86,6 +94,9 @@ impl Chip {
             strays: Vec::new(),
             strobed_at: None,
             rd_gone_at: None,
+            watchdog_at: None,
+            watchdog_prescaler: 0,
+            is_watchdog_open: false,
             cycles: 0,
             crc_free_at: 0,
         }
@@ -173,6 +184,7 @@ impl Chip {
             | NVIC_ISER | VTOR => Ok(self.reg(address)),
             SYSCFG_CFGR1 if self.reg(RCC_APBENR2) & 1 != 0 => Ok(self.reg(address)),
             PWR_CR1 if self.reg(RCC_APBENR1) & PWREN != 0 => Ok(self.reg(address)),
+            DBG_APB_FZ1 if self.reg(RCC_APBENR1) & DBGEN != 0 => Ok(self.reg(address)),
             BOOT_WORD if self.has_backup_clocks() => Ok(self.reg(address)),
             CRC_DR if self.reg(RCC_AHBENR) & CRC_BIT != 0 => {
                 // zlib's order: input and output reversed, as CRC_CR says
@@ -238,6 +250,17 @@ impl Chip {
                 self.set_reg(address, value);
             }
             PWR_CR1 if self.reg(RCC_APBENR1) & PWREN != 0 => self.set_reg(address, value),
+            DBG_APB_FZ1 if self.reg(RCC_APBENR1) & DBGEN != 0 => self.set_reg(address, value),
+            IWDG_KR => match value {
+                KEY_START => self.watchdog_at = self.watchdog_at.or(Some(self.cycles)),
+                KEY_ACCESS => self.is_watchdog_open = true,
+                // any other key closes IWDG_PR again (RM0444 28.4.1)
+                _ => self.is_watchdog_open = false,
+            },
+            IWDG_PR => {
+                assert!(self.is_watchdog_open, "IWDG_PR without its key");
+                self.watchdog_prescaler = value;
+            }
             BOOT_WORD if self.has_backup_clocks() => {
                 if self.reg(PWR_CR1) & DBP != 0 && self.is_backup_working {
                     self.set_reg(address, value);

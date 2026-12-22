@@ -7,12 +7,14 @@
 //! - [`ucpd`]: the receptacle's Rd, which the boot page puts back.
 //! - [`word`]: the boot word, a backup register that survives a reset.
 //! - [`decide`]: where a start goes, as a pure function.
+//! - [`watchdog`]: the watchdog the boot page starts and every firmware behind it feeds.
 #![no_std]
 #![forbid(unsafe_code)]
 
 mod decide;
 pub mod image;
 pub mod ucpd;
+pub mod watchdog;
 pub mod word;
 
 pub use decide::{Decision, Entry, ImageCheck, Next, decide};

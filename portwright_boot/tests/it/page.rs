@@ -1,13 +1,14 @@
 //! The boot page against [`decide`], in every state, and with faults at every instruction.
 
 use crate::chip::{
-    BOOT_WORD, Chip, DBP, FLASH_START, NVIC_ISER, PWR_CR1, RCC_AHBENR, RCC_APBENR1, RCC_APBENR2,
-    RCC_CFGR, ROM_STACK, ROM_START, SYST_CSR, UCPD1_BIT, VTOR,
+    BOOT_WORD, Chip, DBG_APB_FZ1, DBGEN, DBP, FLASH_START, NVIC_ISER, PWR_CR1, RCC_AHBENR,
+    RCC_APBENR1, RCC_APBENR2, RCC_CFGR, ROM_STACK, ROM_START, SYST_CSR, UCPD1_BIT, VTOR,
 };
 use crate::cpu::{Cpu, End, Exception};
 use portwright_boot::image::{
     HEADER_START, Header, IMAGE_MAX_BYTES, IMAGE_START, LAYOUT, PageInfo,
 };
+use portwright_boot::watchdog::PRESCALER;
 use portwright_boot::{BOOT_PAGE, BootWord, Decision, Entry, ImageCheck, Next, decide};
 
 const FIRMWARE_STACK: u32 = 0x2000_4000;
@@ -101,8 +102,12 @@ fn assert_left_clean(cpu: &Cpu, end: End, case: &str) {
     assert!(cpu.active.is_empty(), "{case}: in a handler");
     assert_eq!(chip.reg(RCC_AHBENR), 0x100, "{case}");
     // the firmware gets UCPD1 as the receptacle's sink, the ROM as a reset leaves it
-    let ucpd1 = if end == End::Firmware { UCPD1_BIT } else { 0 };
-    assert_eq!(chip.reg(RCC_APBENR1) & !USBEN, ucpd1, "{case}");
+    let clocks = if end == End::Firmware {
+        UCPD1_BIT | DBGEN
+    } else {
+        0
+    };
+    assert_eq!(chip.reg(RCC_APBENR1) & !USBEN, clocks, "{case}");
     assert_eq!(chip.is_receptacle_sink(), end == End::Firmware, "{case}");
     assert_eq!(chip.reg(RCC_APBENR2), 0, "{case}");
     assert_eq!(chip.reg(PWR_CR1) & DBP, 0, "{case}");
@@ -152,6 +157,27 @@ fn every_state() {
                     assert!(!left.is_verified, "{case}");
                 } else {
                     assert_eq!(left, after, "{case}");
+                }
+            }
+        }
+    }
+}
+
+/// The watchdog runs for the firmware and never for the ROM; a halted core stops it.
+#[test]
+fn only_the_firmware_gets_the_watchdog() {
+    for low in 0..=u8::MAX {
+        let word = 0xB007_0000 | u32::from(!low) << 8 | u32::from(low);
+        for entry in [Entry::Reset, Entry::Jump] {
+            for state in IMAGES {
+                let case = format!("{entry:?} {word:#010x} {state:?}");
+                let mut cpu = Cpu::new(chip(entry, word, 256, state));
+                let end = cpu.run(&[]);
+                let chip = &cpu.chip;
+                assert_eq!(chip.watchdog_at.is_some(), end == End::Firmware, "{case}");
+                if end == End::Firmware {
+                    assert_eq!(chip.watchdog_prescaler, PRESCALER, "{case}");
+                    assert_eq!(chip.reg(DBG_APB_FZ1), 1 << 12, "{case}");
                 }
             }
         }

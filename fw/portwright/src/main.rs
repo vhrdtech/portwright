@@ -200,6 +200,7 @@ async fn boot(spawner: embassy_executor::Spawner, word: portwright_board::boot::
     if cfg!(feature = "crash-loop-test") {
         panic!("crash-loop-test image (FW-45)");
     }
+    spawner.spawn(unwrap!(boot::watchdog_task()));
     spawner.spawn(unwrap!(boot::healthy_task()));
 
     spawner.spawn(unwrap!(led::led_task(b.leds)));

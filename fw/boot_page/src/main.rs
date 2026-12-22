@@ -7,6 +7,7 @@
 //!   power-on lasts until the ROM's own sink.
 //! - Untouched: every pin, UCPD2 and its strobe, the reset cause (`RCC_CSR`), the RAM above the first KiB, the backup
 //!   registers but the boot word.
+//! - The watchdog starts right before the firmware, never before the ROM (`portwright_boot::watchdog`).
 //! - What else it uses it puts back before it goes on, so the firmware and the ROM find the chip as the reset left it.
 //!
 //! `just boot-page` builds it into `portwright_boot/boot_page.bin`, which the firmware image takes in.
@@ -151,7 +152,11 @@ extern "C" fn start() -> ! {
         regs::set_boot_word(decision.word);
     }
     match decision.next {
-        Next::Firmware => leave_to(IMAGE_START),
+        Next::Firmware => {
+            regs::put_back();
+            regs::start_watchdog();
+            regs::start_at(IMAGE_START)
+        }
         Next::Rom | Next::ResetOnce => to_rom(),
     }
 }
@@ -159,13 +164,8 @@ extern "C" fn start() -> ! {
 /// The way of every fault and of a refused image.
 extern "C" fn to_rom() -> ! {
     regs::release_receptacle();
-    leave_to(ROM_BOOTLOADER)
-}
-
-/// Puts everything back and starts the program whose vector table is at `table`.
-fn leave_to(table: u32) -> ! {
     regs::put_back();
-    regs::start_at(table)
+    regs::start_at(ROM_BOOTLOADER)
 }
 
 /// The image in the flash, checked with the chip's CRC unit.

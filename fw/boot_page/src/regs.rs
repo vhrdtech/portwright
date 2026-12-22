@@ -3,6 +3,7 @@
 use core::arch::asm;
 use portwright_boot::image::HEADER_WORDS;
 use portwright_boot::ucpd::{CFGR1, RECEPTACLE_SINK_CR, UCPDEN};
+use portwright_boot::watchdog::{IWDG_KR, IWDG_PR, KEY_ACCESS, KEY_START, PRESCALER};
 use portwright_boot::{BootWord, Entered, TAMP_BKP_BOOT};
 
 const RCC_CFGR: u32 = 0x4002_1008;
@@ -20,6 +21,12 @@ const BACKUP_CLOCKS: u32 = 1 << 28 | 1 << 10;
 const UCPD1_BIT: u32 = 1 << 25;
 /// `SYSCFGEN` in `RCC_APBENR2`.
 const SYSCFGEN: u32 = 1;
+
+/// `DBGEN` in `RCC_APBENR1`.
+const DBGEN: u32 = 1 << 27;
+const DBG_APB_FZ1: u32 = 0x4001_5808;
+/// The watchdog stands still while a debugger halts the core.
+const DBG_IWDG_STOP: u32 = 1 << 12;
 
 const PWR_CR1: u32 = 0x4000_7000;
 const DBP: u32 = 1 << 8;
@@ -160,10 +167,20 @@ pub fn put_back() {
     write(RCC_APBENR1, read(RCC_APBENR1) | BACKUP_CLOCKS);
     read(RCC_APBENR1);
     write(PWR_CR1, read(PWR_CR1) & !DBP);
-    write(RCC_APBENR1, read(RCC_APBENR1) & !BACKUP_CLOCKS);
+    write(RCC_APBENR1, read(RCC_APBENR1) & !(BACKUP_CLOCKS | DBGEN));
     write(SYST_CSR, 0);
     write(NVIC_ICER, u32::MAX);
     write(NVIC_ICPR, u32::MAX);
+}
+
+/// The watchdog, for the firmware only: nothing but a reset stops it.
+pub fn start_watchdog() {
+    write(RCC_APBENR1, read(RCC_APBENR1) | DBGEN);
+    read(RCC_APBENR1);
+    write(DBG_APB_FZ1, read(DBG_APB_FZ1) | DBG_IWDG_STOP);
+    write(IWDG_KR, KEY_START);
+    write(IWDG_KR, KEY_ACCESS);
+    write(IWDG_PR, PRESCALER);
 }
 
 pub fn set_vectors(table: u32) {

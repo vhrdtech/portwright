@@ -22,6 +22,10 @@ async fn main(_spawner: embassy_executor::Spawner) {
         led.toggle();
         info!("led toggle");
         cnt!(led_toggles: u32);
+        // the boot page started the watchdog (FW-104)
+        embassy_stm32::pac::IWDG
+            .kr()
+            .write(|w| w.set_key(embassy_stm32::pac::iwdg::vals::Key::Reset));
         Timer::after_millis(1000).await;
     }
 }
