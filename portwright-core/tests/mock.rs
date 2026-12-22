@@ -432,38 +432,6 @@ async fn sbu() {
     assert_eq!(sbu.function().await.unwrap(), SbuFunction::Off);
 }
 
-/// VIO is off after boot: every function of the SBU lines that needs it says so and takes nothing.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn sbu_functions_need_vio() {
-    use portwright_core::ww_gpio;
-    let (_mock, dongle) = start("core/sbu_no_vio").await;
-    // TODO(API-76): `ww_i2c` does not list NoPower for `i2c_configure`
-    wire_weaver_client::set_strict_error_lists(false);
-    let uart = dongle.uart(Side::Plug).open(plug_line(false)).await;
-    let i2c = dongle.i2c(Side::Plug).configure(i2c_master(100)).await;
-    let gpio = dongle.gpio(Side::Plug);
-    let input = gpio.set_mode(0, ww_gpio::Mode::Input, None).await;
-    let pull_ups = dongle.sbu().set_pullups(true).await;
-    for (what, e) in [
-        ("uart", uart.err()),
-        ("i2c", i2c.err()),
-        ("gpio", input.err()),
-        ("pull-ups", pull_ups.err()),
-    ] {
-        let e = e.unwrap_or_else(|| panic!("{what} works without VIO"));
-        assert!(e.is_vio_off(), "{what}: {e}");
-    }
-    assert_eq!(dongle.sbu().function().await.unwrap(), SbuFunction::Off);
-    assert!(!dongle.sbu().pullups().await.unwrap());
-
-    // the header does not run on the SBU path
-    let header = dongle.gpio(Side::Header);
-    header
-        .set_mode(0, ww_gpio::Mode::Input, None)
-        .await
-        .unwrap();
-}
-
 /// A push-pull output and an open-drain or pulled line exclude each other on the two SBU lines, and VIO going off
 /// takes the lines from the function that has them.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -130,7 +130,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Tested: updates cut at every request on a simulated ROM; not run on a board (FW-100).
 - Firmware: a UDP client that ends its session frees the network link for the next client (FW-105).
 - Tested: core, CLI and bench on the mock, firmware built dev and release; not run on a rev B board (FW-105).
-- The udev rule in the `.deb` and `.rpm` also covers the ROM bootloader, so `pw fw update` works without root (PKG-3).
+- The udev rule in the `.deb` and `.rpm` also covers the ROM bootloader, which `pw fw update` needs without root (PKG-3).
+- Tested: the rule's text in a unit test; packages with it not built or installed, no update run with it (PKG-3).
 - `-q` silences notes and warnings, except lost data; `uart`, `trace`, `power watch`, `pd log`, `config` and `completions` ignored it (CLI-52).
 - Refusals of `config`, `uart expect` and an unknown command are JSON errors under `--format json` (CLI-52).
 - `power watch` fails when its stream ends early; it exited 0 (CLI-52).
