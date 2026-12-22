@@ -78,7 +78,6 @@ impl Step {
     }
 }
 
-const FW_9: &str = "FW-9, the calibration of the power meter";
 const EXPANDER: &str = "a readout of the I/O expander's inputs in the firmware API";
 
 const BASE: Step = Step {
@@ -219,10 +218,6 @@ pub static STEPS: &[Step] = &[
         what: "the board's reading of the receptacle's VBUS at 5, 9, 15 and 20 V",
         how: How::Run(steps::receptacle_volts),
         left_out: &[
-            Part {
-                what: "reading within 1 % of the jig's meter",
-                waits_for: FW_9,
-            },
             Part {
                 what: "PD contracts of 9, 15 and 20 V; the jig supplies these voltages without a contract",
                 waits_for: "a request for a PD voltage in the firmware API",
@@ -422,11 +417,6 @@ pub static STEPS: &[Step] = &[
         title: "Current reading",
         what: "0 and 2.5 A at 5 and 20 V, and 1 A from the plug to the computer side, which reads negative",
         how: How::Run(steps::current),
-        left_out: &[Part {
-            what: "accuracy after calibration",
-            waits_for: FW_9,
-        }],
-        open: &["offset and gain a board may have before calibration"],
         ..BASE
     },
     Step {
@@ -435,10 +425,6 @@ pub static STEPS: &[Step] = &[
         title: "Voltage reading of the plug",
         what: "the board's reading of plug VBUS at 5 and 20 V",
         how: How::Run(steps::plug_volts),
-        left_out: &[Part {
-            what: "reading within 1 % of the jig's meter",
-            waits_for: FW_9,
-        }],
         ..BASE
     },
     Step {
@@ -546,8 +532,13 @@ pub static STEPS: &[Step] = &[
         id: "MCU-4",
         covers: "MCU-4",
         title: "Calibration",
-        what: "serial number and calibration written and read back",
-        how: How::WaitsFor(FW_9),
+        what: "the power meter calibrated at 5 and 20 V with 0 and 2.5 A, the constants read back after a power \
+               cycle; then both VBUS within 1 % (RCPT-2, VB-4) and 1 A within 20 mA of the jig's meter",
+        how: How::Run(steps::calibrate),
+        left_out: &[Part {
+            what: "a serial number written to the board",
+            waits_for: "a place for one in the firmware API: a board goes by the serial number of its chip",
+        }],
         ..BASE
     },
 ];

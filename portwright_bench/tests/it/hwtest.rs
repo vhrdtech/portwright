@@ -66,7 +66,7 @@ async fn assert_all_off(rig: &SimRig) {
     assert_eq!(rail, 0.0, "the board is off");
 }
 
-/// Steps no document gives a limit for: their values are measured.
+/// Steps that only measure: their limits hold after the calibration, in MCU-4.
 const ONLY_MEASURED: [&str; 2] = ["RCPT-2", "VB-4"];
 
 #[tokio::test]
@@ -157,6 +157,7 @@ const VBUS: &[(&[&str], Fault)] = &[
     (&["VB-2"], Fault::InhibitOpen),
     (&["VB-3"], Fault::MeterOneWay),
     (&["VB-6"], Fault::RestartsWhenFed),
+    (&["MCU-4"], Fault::MeterGain(1.2)),
 ];
 
 #[tokio::test]

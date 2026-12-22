@@ -69,6 +69,8 @@ pub enum Fault {
     InhibitOpen,
     /// The board's meter never reads a negative current.
     MeterOneWay,
+    /// The board's meter reads this many times the current.
+    MeterGain(f64),
     RestartsWhenFed,
     RestartsOnOvervoltage,
     RedLedOff,
@@ -156,7 +158,7 @@ impl Model<'_> {
 
     /// Voltage of the connector `at`: its own supply, else what comes through the switch from the other one.
     fn vbus(&self, at: Connector) -> f64 {
-        const SWITCH_OHM: f64 = 0.04;
+        const SWITCH_OHM: f64 = 0.01;
         let (other, rail) = match at {
             Connector::Receptacle => (Connector::Plug, Rail::ReceptacleVbus),
             Connector::Plug => (Connector::Receptacle, Rail::PlugVbus),
@@ -336,10 +338,16 @@ impl Model<'_> {
         if self.supply_v(Connector::Receptacle).is_some() {
             return self.wires.amps(Rail::PlugVbus);
         }
-        let back = self.wires.amps(Rail::ReceptacleVbus);
+        -self.wires.amps(Rail::ReceptacleVbus)
+    }
+
+    /// What the board's meter makes of the current.
+    fn metered_amps(&self) -> f64 {
+        let amps = self.plug_amps();
         match self.fault {
-            Some(Fault::MeterOneWay) => back,
-            _ => -back,
+            Some(Fault::MeterOneWay) => amps.abs(),
+            Some(Fault::MeterGain(gain)) => amps * gain,
+            _ => amps,
         }
     }
 
@@ -455,7 +463,7 @@ impl Model<'_> {
             sbu_mv,
             inputs,
             vbus_in_mv: (self.vbus(Connector::Receptacle) * 1e3).round() as i32,
-            current_ma: (self.plug_amps() * 1e3).round() as i32,
+            current_ma: (self.metered_amps() * 1e3).round() as i32,
             button_mv: match (is_pressed, self.wires.is_switch_on) {
                 (true, _) => 0,
                 (false, false) => 3_300,
@@ -832,6 +840,10 @@ impl Jig for SimRig {
             }
             Ok(())
         })
+    }
+
+    fn plug_amps(&self) -> Later<'_, JigResult<f64>> {
+        Box::pin(self.measure("plug_amps", |m| m.plug_amps()))
     }
 
     fn volts(&self, node: Node) -> Later<'_, JigResult<f64>> {

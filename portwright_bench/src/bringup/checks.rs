@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use portwright_board::vio::{Supply, dac};
 use portwright_core::any_line::AnyLine;
-use portwright_core::api::{DataPath, HubPhase, Orientation, SbuFunction, VbusMode};
+use portwright_core::api::{
+    DataPath, GainCorrection, HubPhase, MeterCalibration, Orientation, SbuFunction, VbusMode,
+};
 use portwright_core::levels::Side;
 use portwright_core::update::FirmwareVersion;
 use portwright_core::ww_gpio::{Level, Mode};
@@ -101,20 +103,22 @@ pub fn boot_record(cx: &mut Cx) -> Step<'_> {
 pub fn calibration(cx: &mut Cx) -> Step<'_> {
     Box::pin(async move {
         let c = cx.first()?.meter().calibration().await?;
-        cx.noted("calibrated", yes_no(c.calibrated));
-        cx.measured("vbus_in_offset", c.vbus_in_offset.to_f64(), "V");
-        cx.measured("vbus_in_gain", f64::from(c.vbus_in_gain.get()) / 1e6, "");
-        cx.measured("current_offset", c.current_offset.to_f64(), "A");
-        cx.measured("current_gain", f64::from(c.current_gain.get()) / 1e6, "");
-        cx.measured("current_offset_20v", c.current_offset_20v.to_f64(), "A");
-        cx.measured("vbus_plug_offset", c.vbus_plug_offset.to_f64(), "V");
-        cx.measured(
-            "vbus_plug_gain",
-            f64::from(c.vbus_plug_gain.get()) / 1e6,
-            "",
-        );
+        note_calibration(cx, &c);
         Ok(())
     })
+}
+
+/// Takes the constants of a calibration down.
+pub(crate) fn note_calibration(cx: &mut impl Record, c: &MeterCalibration) {
+    let gain = |g: GainCorrection| f64::from(g.get()) / 1e6;
+    cx.noted("calibrated", yes_no(c.calibrated));
+    cx.measured("vbus_in_offset", c.vbus_in_offset.to_f64(), "V");
+    cx.measured("vbus_in_gain", gain(c.vbus_in_gain), "");
+    cx.measured("current_offset", c.current_offset.to_f64(), "A");
+    cx.measured("current_gain", gain(c.current_gain), "");
+    cx.measured("current_offset_20v", c.current_offset_20v.to_f64(), "A");
+    cx.measured("vbus_plug_offset", c.vbus_plug_offset.to_f64(), "V");
+    cx.measured("vbus_plug_gain", gain(c.vbus_plug_gain), "");
 }
 
 pub fn sense_inputs(cx: &mut Cx) -> Step<'_> {

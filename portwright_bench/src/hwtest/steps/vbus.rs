@@ -1,18 +1,25 @@
-//! The switch and the meter of plug VBUS: VB.
+//! The switch and the meter of plug VBUS: VB, and the calibration of the meter: MCU-4.
 
 use std::time::Duration;
 
 use portwright_core::api::VbusMode;
+use portwright_core::meter_calibration::{
+    Calibration, CalibrationError, Point, Values, fit, measure_with,
+};
 use portwright_core::vbus::force_on;
 
-use super::{SETTLE, TRACE_EVERY, Work, drop_between, settles_after_ms, through_1k};
+use super::{SETTLE, TRACE_EVERY, Work, drop_between, settles_after_ms, through_1k, yes_no};
+use crate::bringup::checks::note_calibration;
 use crate::bringup::record::Record;
 use crate::bringup::vbus_text;
 use crate::hwtest::jig::{Connector, Drive, Line, Load, Node, Rail, Trace};
-use crate::hwtest::{Cx, Halt, VBUS_V, at_most};
+use crate::hwtest::{Cx, Halt, VBUS_V, around, at_most, percent};
 
 /// Limit of the receptacle's supply while the plug is loaded with up to 2.5 A.
 const LOAD_LIMIT_A: f64 = 3.0;
+
+/// Load for the gain of the current reading.
+const LOAD_A: f64 = 2.5;
 
 /// Time an unloaded VBUS gets to go down.
 const FALL: Duration = Duration::from_millis(500);
@@ -127,7 +134,6 @@ async fn feed_forward(cx: &Cx) -> Result<(), Halt> {
 pub fn current(cx: &mut Cx) -> Work<'_> {
     Box::pin(async move {
         const VB_3: &str = "verify_b153b.md VB-3";
-        const LOAD_A: f64 = 2.5;
         for volts in [VBUS_V, 20.0] {
             supply_load(cx, volts).await?;
             plug_on(cx, volts).await?;
@@ -174,5 +180,120 @@ pub fn reverse_power(cx: &mut Cx) -> Work<'_> {
         // the board feeds itself from the same path: it runs on when VBUS is there
         super::runs_on(cx, boots, "verify_b153b.md VB-6, VBUS is there").await?;
         feed_forward(cx).await
+    })
+}
+
+/// One point of the calibration, with the plug on at `volts`.
+async fn point(cx: &Cx, board: &str, volts: f64, load: Load) -> Result<Point, Halt> {
+    let jig = cx.jig();
+    jig.load(Rail::PlugVbus, load).await?;
+    cx.wait(SETTLE).await;
+    let mut reference = Values {
+        vbus_in_v: jig.volts(Node::ReceptacleVbus).await?,
+        plug_v: jig.volts(Node::PlugVbus).await?,
+        // without a load nothing flows: what the jig reads then is its own offset
+        current_a: 0.0,
+    };
+    if let Load::Amps(asked) = load {
+        reference.current_a = jig.plug_amps().await?;
+        if reference.current_a < asked / 2.0 {
+            let why = format!(
+                "a load of {asked} A takes {:.2} A, with {:.1} V on the plug",
+                reference.current_a, reference.plug_v
+            );
+            // without VBUS there is nothing to load
+            let is_board = reference.plug_v < volts / 2.0;
+            return Err(if is_board {
+                Halt::Board(why)
+            } else {
+                Halt::Bench(why)
+            });
+        }
+    }
+    let meter = cx.board()?.meter();
+    let nominal = measure_with(&meter, |time| cx.wait(time)).await?;
+    Ok(Point {
+        board: board.to_owned(),
+        reference,
+        nominal,
+    })
+}
+
+/// Why the points give no constants. Only a wrong supply voltage is the jig's.
+fn no_fit(e: CalibrationError) -> Halt {
+    let why = format!("no calibration: {e}");
+    match e {
+        CalibrationError::NoZero => Halt::Bench(why),
+        _ => Halt::Board(why),
+    }
+}
+
+/// The board's reading of its receptacle's VBUS, against the jig's.
+async fn receptacle_is_right(cx: &mut Cx, volts: f64) -> Result<(), Halt> {
+    let meter = cx.jig().volts(Node::ReceptacleVbus).await?;
+    let own = cx.board()?.meter().reading().await?.vbus_in.to_f64();
+    let name = format!("j401_reads_{volts:.0}v");
+    let source = "verify_b153b.md RCPT-2, after calibration";
+    cx.within(&name, own, "V", percent(meter, 1.0), source);
+    Ok(())
+}
+
+/// The board's reading of the plug's VBUS, against the jig's.
+async fn plug_is_right(cx: &mut Cx, volts: f64) -> Result<(), Halt> {
+    let meter = cx.jig().volts(Node::PlugVbus).await?;
+    let own = cx.board()?.meter().vbus_plug().await?.to_f64();
+    let name = format!("j501_reads_{volts:.0}v");
+    let source = "verify_b153b.md VB-4, after calibration";
+    cx.within(&name, own, "V", percent(meter, 1.0), source);
+    Ok(())
+}
+
+pub fn calibrate(cx: &mut Cx) -> Work<'_> {
+    Box::pin(async move {
+        let board = cx.board()?.device().uid().await?;
+        let mut points = Vec::new();
+        for volts in [VBUS_V, 20.0] {
+            supply_load(cx, volts).await?;
+            plug_on(cx, volts).await?;
+            for load in [Load::Off, Load::Amps(LOAD_A)] {
+                points.push(point(cx, &board, volts, load).await?);
+            }
+            cx.jig().load(Rail::PlugVbus, Load::Off).await?;
+        }
+        let constants = Calibration::to_api(Some(fit(&points).map_err(no_fit)?.calibration));
+        note_calibration(cx, &constants);
+        // a board that is tested again has a calibration already
+        let replace = true;
+        cx.board()?
+            .meter()
+            .store_calibration(constants.clone(), replace)
+            .await?;
+        supply_load(cx, VBUS_V).await?;
+        cx.power_up().await?;
+        let is_kept = cx.board()?.meter().calibration().await? == constants;
+        let source = "verify_b153b.md MCU-4";
+        cx.expect("reads_back", yes_no(is_kept), "yes", source);
+
+        for volts in [VBUS_V, 9.0, 15.0] {
+            supply_load(cx, volts).await?;
+            receptacle_is_right(cx, volts).await?;
+        }
+        for volts in [20.0, VBUS_V] {
+            supply_load(cx, volts).await?;
+            plug_on(cx, volts).await?;
+            plug_is_right(cx, volts).await?;
+            if volts > VBUS_V {
+                receptacle_is_right(cx, volts).await?;
+            }
+        }
+        // still 5 V with the plug on
+        cx.jig().load(Rail::PlugVbus, Load::Amps(1.0)).await?;
+        cx.wait(SETTLE).await;
+        let meter = cx.jig().plug_amps().await?;
+        let own = own_amps(cx).await?;
+        let source = "FEATURES.md FW-9: within 20 mA at 1 A";
+        cx.within("reads_1a", own, "A", around(meter, 0.02), source);
+        cx.jig().load(Rail::PlugVbus, Load::Off).await?;
+        cx.supply_as_host().await
     })
 }

@@ -265,6 +265,8 @@ pub trait Jig: Send + Sync {
     fn supply(&self, at: Connector, supply: Option<Supply>) -> Later<'_, JigResult<()>>;
     fn supply_reading(&self, at: Connector) -> Later<'_, JigResult<SupplyReading>>;
     fn load(&self, rail: Rail, load: Load) -> Later<'_, JigResult<()>>;
+    /// Current out of the plug's VBUS contacts in A, negative into them.
+    fn plug_amps(&self) -> Later<'_, JigResult<f64>>;
     fn volts(&self, node: Node) -> Later<'_, JigResult<f64>>;
     fn drive(&self, line: Line, drive: Drive) -> Later<'_, JigResult<()>>;
     /// Resistance from a line to ground, `None` above what the jig can tell from open.
@@ -364,9 +366,14 @@ pub static OPERATIONS: &[Operation] = &[
          the header's VBUS",
     ),
     firmware(
+        "plug_amps",
+        "current out of J501 VBUS at the load of 1 and 2.5 A; the board's meter is calibrated to it and must then be \
+         within 20 mA at 1 A",
+    ),
+    firmware(
         "volts",
-        "both VBUS, J701.5, J701.10, J702.1, J702.5, H0 to H3, A5, B5, A6, A7, A8, B8, TP301, TP302, TP701, TP801, \
-         TP802, TP903, TP904",
+        "both VBUS (the board's meter is calibrated to them and must then be within 1 %), J701.5, J701.10, J702.1, \
+         J702.5, H0 to H3, A5, B5, A6, A7, A8, B8, TP301, TP302, TP701, TP801, TP802, TP903, TP904",
     ),
     firmware(
         "drive",

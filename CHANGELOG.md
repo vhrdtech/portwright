@@ -58,6 +58,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw-hwtest` tests boards one after another on the production jig, with a result file per board and batch (CORE-30).
 - `pw-hwtest list` prints the steps, the undecided limits and the operations the jig must have (CORE-30).
 - `pw-hwtest run --simulated` tries the program on simulated boards; a driver for a real jig is missing (CORE-30, CORE-31).
+- `pw-hwtest` calibrates the power meter of each board against the jig and checks its readings after it (CORE-30, FW-9).
+- `portwright-core`: `meter_calibration::measure_with` takes the bench's own clock (CORE-30).
 - Mock: `MockState::outside` is what a jig puts on the contacts; `MockState::reset` resets from outside (CORE-30).
 - Tested: nothing yet; `pw-hwtest` is neither compiled nor run on a jig or board (CORE-30).
 - Firmware: the SWD host runs on the plug's SBU lines of rev B, 10 kHz to 3 MHz, both orientations (FW-89).
