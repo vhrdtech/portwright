@@ -37,13 +37,18 @@ impl Context {
     /// Warns about something that did not stop the command, unless `-q` was given.
     pub fn warn(&self, text: impl Display) {
         if !self.quiet {
-            let text = text.to_string();
-            let line = format!("{} {text}", self.stderr_theme().warn("warning:"));
-            self.say("warning", &text, &line);
+            self.warn_loss(text);
         }
     }
 
-    /// Explains a failure, also with `-q`: a note that belongs to an error.
+    /// Warns that data is lost, also with `-q`: the result on stdout is not whole.
+    pub fn warn_loss(&self, text: impl Display) {
+        let text = text.to_string();
+        let line = format!("{} {text}", self.stderr_theme().warn("warning:"));
+        self.say("warning", &text, &line);
+    }
+
+    /// Explains, also with `-q`: a note that belongs to an error, or to a step that must not be interrupted.
     pub fn explain(&self, text: impl Display) {
         let text = text.to_string();
         self.say("note", &text, &text);
@@ -116,7 +121,8 @@ mod tests {
     fn all_messages(ctx: &Context) -> String {
         ctx.note("wrote a file");
         ctx.next_step("pw info");
-        ctx.warn("3 byte(s) lost");
+        ctx.warn("the ELF is another build's");
+        ctx.warn_loss("3 byte(s) lost");
         ctx.explain("the value was not saved");
         assert_eq!(ctx.fail(ExitCode::Timeout, "timed out"), ExitCode::Timeout);
         let err = anyhow::anyhow!("no such thing");
@@ -132,6 +138,7 @@ mod tests {
             all_messages(&ctx),
             "portwright: wrote a file\n\
              portwright: next: pw info\n\
+             portwright: warning: the ELF is another build's\n\
              portwright: warning: 3 byte(s) lost\n\
              portwright: the value was not saved\n\
              portwright: timed out\n\
@@ -140,11 +147,12 @@ mod tests {
     }
 
     #[test]
-    fn quiet_keeps_what_belongs_to_an_error() {
+    fn quiet_keeps_lost_data_and_what_belongs_to_an_error() {
         let ctx = context(Format::Text, ColorMode::Auto, true);
         assert_eq!(
             all_messages(&ctx),
-            "portwright: the value was not saved\n\
+            "portwright: warning: 3 byte(s) lost\n\
+             portwright: the value was not saved\n\
              portwright: timed out\n\
              portwright: error: no such thing\n"
         );
@@ -160,10 +168,10 @@ mod tests {
                 .collect();
             assert_eq!(lines[0], serde_json::json!({ "note": "wrote a file" }));
             assert_eq!(lines[1], serde_json::json!({ "next": "pw info" }));
-            assert_eq!(lines[2], serde_json::json!({ "warning": "3 byte(s) lost" }));
-            assert_eq!(lines[4]["error"]["exit"], "timeout");
-            assert_eq!(lines[5]["error"]["message"], "no such thing");
-            assert_eq!(lines.len(), 6);
+            assert_eq!(lines[3], serde_json::json!({ "warning": "3 byte(s) lost" }));
+            assert_eq!(lines[5]["error"]["exit"], "timeout");
+            assert_eq!(lines[6]["error"]["message"], "no such thing");
+            assert_eq!(lines.len(), 7);
         }
     }
 

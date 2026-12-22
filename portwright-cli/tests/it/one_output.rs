@@ -4,18 +4,39 @@
 use std::path::{Path, PathBuf};
 
 /// What only the files of [EXCEPTIONS] may hold, outside their tests.
-const FORBIDDEN: [&str; 4] = ["io::stdout()", "io::stderr()", "\\x1b", "\\u{1b}"];
+const FORBIDDEN: [&str; 5] = [
+    "io::stdout()",
+    "io::stderr()",
+    "stderr.writer()",
+    "\\x1b",
+    "\\u{1b}",
+];
 
-/// Files that need the process's own streams, and why.
-const EXCEPTIONS: [(&str, &str); 4] = [
-    ("host.rs", "the one owner of the process's streams"),
-    ("output.rs", "asks whether the spinner has a terminal"),
+/// The forbidden texts a file may hold all the same, and why.
+const EXCEPTIONS: [(&str, &[&str], &str); 5] = [
+    (
+        "host.rs",
+        &["io::stdout()", "io::stderr()"],
+        "the one owner of the process's streams",
+    ),
+    (
+        "messages.rs",
+        &["stderr.writer()"],
+        "the one writer of messages",
+    ),
+    (
+        "output.rs",
+        &["io::stderr()"],
+        "asks whether the spinner has a terminal",
+    ),
     (
         "commands/fw.rs",
+        &["io::stderr()"],
         "asks whether the progress bar has a terminal",
     ),
     (
         "commands/power.rs",
+        &["io::stderr()"],
         "hands stderr to the command it measures",
     ),
 ];
@@ -31,14 +52,27 @@ fn rust_files(dir: &Path, files: &mut Vec<PathBuf>) {
     }
 }
 
-/// The lines of `source` before its tests that hold a forbidden text, comments left out.
-fn past_the_host(source: &str) -> Vec<&str> {
-    source
-        .lines()
-        .take_while(|line| *line != "#[cfg(test)]")
-        .filter(|line| !line.trim_start().starts_with("//"))
-        .filter(|line| FORBIDDEN.iter().any(|text| line.contains(text)))
-        .collect()
+/// The forbidden texts in `source` before its tests, each with its line; comments left out. A call chain over several
+/// lines counts as one line.
+fn past_the_host(source: &str) -> Vec<(&'static str, String)> {
+    let mut lines: Vec<String> = Vec::new();
+    for line in source.lines().take_while(|line| *line != "#[cfg(test)]") {
+        let line = line.trim();
+        match lines.last_mut() {
+            _ if line.starts_with("//") => {}
+            Some(chain) if line.starts_with('.') => chain.push_str(line),
+            _ => lines.push(line.to_owned()),
+        }
+    }
+    let mut found = Vec::new();
+    for line in lines {
+        for text in FORBIDDEN {
+            if line.contains(text) {
+                found.push((text, line.clone()));
+            }
+        }
+    }
+    found
 }
 
 #[test]
@@ -48,26 +82,34 @@ fn no_command_writes_past_the_host() {
     rust_files(&src, &mut files);
     assert!(files.len() > 30, "the sources are found: {files:?}");
     for file in files {
-        let excepted = EXCEPTIONS.iter().any(|(name, _)| file == src.join(name));
+        let allowed = EXCEPTIONS
+            .iter()
+            .find(|(name, ..)| file == src.join(name))
+            .map_or(&[][..], |(_, texts, _)| *texts);
         let source = std::fs::read_to_string(&file).unwrap();
-        let found = past_the_host(&source);
-        if excepted {
+        let (excepted, found): (Vec<_>, Vec<_>) = past_the_host(&source)
+            .into_iter()
+            .partition(|(text, _)| allowed.contains(text));
+        assert!(found.is_empty(), "{}: {found:#?}", file.display());
+        for text in allowed {
             assert!(
-                !found.is_empty(),
-                "{} needs no exception any more",
+                excepted.iter().any(|(held, _)| held == text),
+                "{} needs no exception for `{text}` any more",
                 file.display()
             );
-        } else {
-            assert!(found.is_empty(), "{}: {found:#?}", file.display());
         }
     }
 }
 
 #[test]
 fn the_check_finds_a_way_past_the_host() {
-    let source = "// io::stdout()\nlet a = io::stderr();\nlet b = \"\\x1b[0m\";\n#[cfg(test)]\nio::stdout();\n";
+    let source = "// io::stdout()\nlet a = io::stderr();\nlet b = \"\\x1b[0m\";\nhost\n    .stderr\n    .writer()\n#[cfg(test)]\nio::stdout();\n";
     assert_eq!(
         past_the_host(source),
-        ["let a = io::stderr();", "let b = \"\\x1b[0m\";"]
+        [
+            ("io::stderr()", "let a = io::stderr();".to_owned()),
+            ("\\x1b", "let b = \"\\x1b[0m\";".to_owned()),
+            ("stderr.writer()", "host.stderr.writer()".to_owned()),
+        ]
     );
 }

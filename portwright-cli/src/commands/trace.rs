@@ -233,7 +233,7 @@ fn report(ctx: &Context, s: &Summary, meter: Meter, out: Option<&Path>) {
             Meter::Samples => "; `--every 10ms` sends fewer",
             Meter::Every(_) => "; a longer `--every` sends fewer",
         };
-        ctx.warn(format!(
+        ctx.warn_loss(format!(
             "{} meter reading(s) missed: the link was full{hint}",
             s.missed_readings
         ));

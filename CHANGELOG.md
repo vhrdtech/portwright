@@ -104,7 +104,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `portwright-core`: `ww_usb_id`'s `UsbId`, as `usb::UsbId`, replaces `VidPid` and `BadVidPid` (CLI-26).
 - **No release key exists yet: `pw fw update` and `pw fw first-flash` refuse every release and take only files (CLI-61).**
 - `pw fw update` leaves a dongle newer than the latest release alone, JSON result `newer`; `--force` writes it (CLI-61).
-- `pw fw update FILE` and `pw fw first-flash FILE` say on stderr that the file is not signed (CLI-61).
+- `pw fw update FILE` and `pw fw first-flash FILE` warn on stderr that the file is not signed (CLI-61).
 - A pushed tag makes a draft release without firmware; the maintainer attaches the signed files (CLI-61, PKG-14).
 - Under `--format json` and `jsonl`, notes and warnings on stderr are JSON objects too: `note`, `next`, `warning` (CLI-52).
 - `pw config validate --format json` prints the files it checked, each with `path` and `ok` (CLI-52).
@@ -122,9 +122,13 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Firmware: a UDP client that ends its session frees the network link for the next client (FW-105).
 - Tested: core, CLI and bench on the mock, firmware built dev and release; not run on a rev B board (FW-105).
 - The udev rule in the `.deb` and `.rpm` also covers the ROM bootloader, so `pw fw update` works without root (PKG-3).
-- `-q` silences every note and warning; `uart`, `trace`, `power watch`, `pd log`, `config` and `completions` ignored it (CLI-52).
+- `-q` silences notes and warnings, except lost data; `uart`, `trace`, `power watch`, `pd log`, `config` and `completions` ignored it (CLI-52).
 - Refusals of `config`, `uart expect` and an unknown command are JSON errors under `--format json` (CLI-52).
-- Tested: output changes neither compiled nor run yet (CLI-51, CLI-52).
+- `power watch` fails when its stream ends early; it exited 0 (CLI-52).
+- `pw each` shows the error of a failed run, not the note before it (CLI-36).
+- Lost samples, PD records and another build's ELF are `warning`, no longer `note` (CLI-52).
+- The boot button line of `pw fw` starts with `portwright:` and is JSON under `--format json` (CLI-52).
+- Tested: colour, JSON and `-q` output on the mock, not on a board; the last four fixes not run yet (CLI-51, CLI-52).
 
 ## [0.39.0] - 2026-12-22
 

@@ -407,6 +407,22 @@ fn each_fails_when_one_run_fails() {
     assert!(run.stderr.contains("2 of 2 failed"), "{}", run.stderr);
 }
 
+/// `settings reset` writes a note before it opens the dongle: the line of a failed run shows the error, whatever colour
+/// or format the run has.
+#[test]
+fn each_shows_the_error_of_a_run_not_its_note() {
+    let bench = rack();
+    let _job = bench.hold("ci job 45");
+    for options in ["", " --color always", " --format json"] {
+        let run = bench.run(&format!("pw each 'rack-1' -- settings reset{options}"));
+        assert_eq!(run.code, ExitCode::Failure, "{options}: {run:?}");
+        assert!(run.stdout.contains("ci job 45"), "{options}: {run:?}");
+        assert!(!run.stdout.contains("resetting"), "{options}: {run:?}");
+        assert!(!run.stdout.contains("portwright:"), "{options}: {run:?}");
+        assert!(!run.stdout.contains('\x1b'), "{options}: {run:?}");
+    }
+}
+
 #[test]
 fn each_without_a_match_is_no_device() {
     let bench = rack();
