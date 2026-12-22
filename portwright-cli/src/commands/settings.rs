@@ -586,7 +586,7 @@ fn set_vio_at_boot(ctx: &Context, args: &Set) -> anyhow::Result<ExitCode> {
     let level = parse_vio(value).map_err(anyhow::Error::msg)?;
     let got = super::with_dongle(ctx, async |dongle| {
         let s = dongle.device().settings();
-        checked(s.set_vio_at_boot(level).await)?;
+        checked(ctx, s.set_vio_at_boot(level).await)?;
         s.vio_at_boot().await
     })?;
     print_one(
