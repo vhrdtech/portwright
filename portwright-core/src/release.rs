@@ -113,11 +113,12 @@ pub enum ReleaseError {
         source: SignatureError,
     },
     /// The image says it is another version than the release's, or none: an older build under a new name.
-    #[error("{name} is not firmware {expected}: the image {}", image_says(.says.as_ref()))]
+    #[error("{name} is not firmware {expected}: the image {}", image_says(.says.as_deref()))]
     ImageVersion {
         name: String,
-        expected: semver::Version,
-        says: Option<semver::Version>,
+        // boxed: the two versions would double the size of every core error
+        expected: Box<semver::Version>,
+        says: Option<Box<semver::Version>>,
     },
     /// The image passed the checks but is not a firmware ELF that fits the dongle's flash.
     #[error("{name}")]
@@ -369,8 +370,8 @@ pub fn release_image(
     if image.version() != Some(version) {
         return Err(ReleaseError::ImageVersion {
             name: name.to_owned(),
-            expected: version.clone(),
-            says: image.version().cloned(),
+            expected: Box::new(version.clone()),
+            says: image.version().cloned().map(Box::new),
         });
     }
     Ok(image.signed_for(REVISION))
