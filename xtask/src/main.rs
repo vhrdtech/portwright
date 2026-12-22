@@ -1,6 +1,6 @@
 //! Build-time helpers that are not part of any shipped crate: man pages and shell completions generated straight
 //! from the same [`clap::Command`] the binary parses with, for `cargo deb` / `cargo generate-rpm` to pick up as
-//! package assets (PKG-3), and the firmware assets of a GitHub release (PKG-14).
+//! package assets (PKG-3), the udev rule they install, and the firmware assets of a GitHub release (PKG-14).
 //!
 //! Run via `just package` and `just fw-release`; `xtask` is not installed anywhere.
 
@@ -11,6 +11,7 @@ use anyhow::Context as _;
 use clap::{CommandFactory, Parser, Subcommand};
 use portwright_cli::cli::Cli;
 use portwright_cli::completion;
+use portwright_core::udev;
 
 /// The two names the same executable is installed under.
 const NAMES: [&str; 2] = ["portwright", "pw"];
@@ -33,6 +34,11 @@ enum Command {
         #[arg(default_value = "target/dist/completions")]
         out_dir: PathBuf,
     },
+    /// Write the udev rule the packages install: what `pw udev generate` prints
+    UdevRule {
+        #[arg(default_value = "target/dist/udev")]
+        out_dir: PathBuf,
+    },
     /// Write a release's firmware assets: `portwright-fw-X.Y.Z.elf` and its `.sha256`, X.Y.Z the workspace version
     FwRelease {
         /// The release tag, refused unless it is `vX.Y.Z` of the workspace version
@@ -50,6 +56,7 @@ fn main() -> anyhow::Result<()> {
     match Args::parse().command {
         Command::Man { out_dir } => man(&out_dir),
         Command::Completions { out_dir } => completions(&out_dir),
+        Command::UdevRule { out_dir } => udev_rule(&out_dir),
         Command::FwRelease { tag, elf, out_dir } => fw_release(&tag, &elf, &out_dir),
     }
 }
@@ -87,6 +94,18 @@ fn man(out_dir: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The rule under the file name `pw udev` looks for, so `pw udev status` finds the packaged one current.
+fn udev_rule(out_dir: &Path) -> anyhow::Result<()> {
+    let name = Path::new(udev::DEFAULT_RULES_PATH)
+        .file_name()
+        .context("the udev rules path has no file name")?;
+    let path = out_dir.join(name);
+    std::fs::create_dir_all(out_dir)?;
+    std::fs::write(&path, udev::generate(&udev::Access::Uaccess))?;
+    println!("xtask: wrote {}", path.display());
+    Ok(())
+}
+
 /// Per-shell completion filename convention: bash takes the bare command name, zsh prefixes
 /// it with `_`, fish appends `.fish`.
 fn completion_filename(shell: &str, name: &str) -> anyhow::Result<String> {
@@ -111,4 +130,32 @@ fn completions(out_dir: &Path) -> anyhow::Result<()> {
     }
     println!("xtask: wrote completions to {}", out_dir.display());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Both packages install the file `udev-rule` writes by default, under the name `pw udev status` looks for.
+    #[test]
+    fn packages_install_the_generated_udev_rule() {
+        let Command::UdevRule { out_dir } = Args::parse_from(["xtask", "udev-rule"]).command else {
+            panic!("`udev-rule` is another command");
+        };
+        let name = Path::new(udev::DEFAULT_RULES_PATH).file_name().unwrap();
+        let written = out_dir.join(name);
+        let written = written.to_str().unwrap();
+        let installed = Path::new(udev::VENDOR_RULES_DIRS[0]).join(name);
+        let installed = installed.to_str().unwrap();
+
+        let manifest = include_str!("../../portwright-cli/Cargo.toml");
+        let deb = format!(
+            r#"["../{written}", "{}", "644"]"#,
+            installed.trim_start_matches('/')
+        );
+        let rpm = format!(r#"{{ source = "{written}", dest = "{installed}", mode = "644" }}"#);
+        for asset in [deb, rpm] {
+            assert!(manifest.contains(&asset), "no asset {asset}");
+        }
+    }
 }

@@ -302,6 +302,7 @@ package:
     cargo build --release --locked -p portwright-cli
     cargo run -p xtask -- man
     cargo run -p xtask -- completions
+    cargo run -p xtask -- udev-rule
     # needs `cargo install cargo-deb cargo-generate-rpm` (docs/reference/installation.md); both fail
     # clearly if missing
     cargo deb --no-build -p portwright-cli
