@@ -132,15 +132,14 @@ fn main() -> ! {
     log::init_rtt(); // before the first log line, so RTT has the whole boot log (src/log.rs)
     // the GPIO registers as the reset left them, before anything sets a pin up (`debug.boot_pins`, API-18)
     pins::capture_boot();
-    // a ROM bootloader request or the ROM's leave: before clocks and embassy, from the reset state (FW-12); the
-    // boot-loop count (FW-45)
-    let start = boot::early();
+    // before embassy's init resets the backup domain (FW-104)
+    let word = boot::page_word();
     // embassy's thread-mode executor, run by hand to count the CPU's idle time (FW-43)
-    cpu::run(|spawner| spawner.spawn(unwrap!(boot(spawner, start))))
+    cpu::run(|spawner| spawner.spawn(unwrap!(boot(spawner, word))))
 }
 
 #[embassy_executor::task]
-async fn boot(spawner: embassy_executor::Spawner, start: boot::Start) {
+async fn boot(spawner: embassy_executor::Spawner, word: portwright_board::boot::BootWord) {
     info!("portwright starting...");
     let last_reset = last_reset::boot(); // reset cause and crash record (src/last_reset.rs), logged
     // the hub may have run through anything but a power cycle (FW-46)
@@ -174,10 +173,8 @@ async fn boot(spawner: embassy_executor::Spawner, start: boot::Start) {
     // RTC from LSI, embassy's default, said here: the backup domain (TAMP registers: the boot word, bkp_cnt!)
     // survives a system reset only while this matches what BDCR holds, else embassy resets the domain to change it
     config.rcc.ls = LsConfig::default_lsi();
-    // UCPD1's dead-battery Rd (DBCC1 PA9, DBCC2 PA10) is what keeps the computer's VBUS on, and the board runs
-    // from it. embassy's init would strobe it away with UCPD1 off, so it stays until UCPD1 is a sink below. RM0444
-    // 7.3.16: "first configure the peripheral then load the configuration to the UCPD_CCx GPIOs through the strobe
-    // bits in SYSCFG registers" (notes_b153b.md N7). UCPD2 is strobed by the init: its CC1 / DBCC1 pins
+    // Rd on the receptacle keeps the computer's VBUS on, and the board runs from it. The boot page made UCPD1 a sink
+    // already (FW-103, notes_b153b.md N7): the init leaves it alone. UCPD2 is strobed by the init: its CC1 / DBCC1 pins
     // are the LEDs. The plug's CC so gets no Rd, unless UCPD2 is a sink by now: then the board runs from the plug and
     // the strobe loads that same Rd again (src/plug_sink.rs, FW-102).
     config.enable_ucpd1_dead_battery = true;
@@ -190,6 +187,7 @@ async fn boot(spawner: embassy_executor::Spawner, start: boot::Start) {
         .acr()
         .modify(|w| w.set_prften(false));
     init::init();
+    boot::keep_word(word);
     let r = split_resources!(p);
     let b = board::split_board!(p);
     board::hold(b.fixed);
@@ -198,12 +196,6 @@ async fn boot(spawner: embassy_executor::Spawner, start: boot::Start) {
         error!("UCPD1 sink: {}", e);
     }
 
-    // A boot loop (FW-45): the hub is all the ROM bootloader needs to be seen on USB, and the code that crashes may
-    // come after it. Hub up, then reset into the ROM.
-    if start == boot::Start::Rescue {
-        let _bus = expander::start(b.hub, warm).await;
-        boot::rescue();
-    }
     // The FW-45 test image: crashes at every start before USB is up
     if cfg!(feature = "crash-loop-test") {
         panic!("crash-loop-test image (FW-45)");

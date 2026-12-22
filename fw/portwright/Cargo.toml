@@ -145,6 +145,7 @@ swd-spi = []
 crash-loop-test = []
 
 [build-dependencies]
+portwright_boot = { path = "../../portwright_boot", features = ["page"] }
 ww_firmware_info = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["build"] } # FirmwareInfo facts (build.rs)
 
 [dev-dependencies]

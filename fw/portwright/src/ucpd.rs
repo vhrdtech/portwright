@@ -4,8 +4,9 @@
 //! A role turns the port's clock and UCPD on (CFGR1 as embassy's driver sets it: HSI16 / 2, half-bit / 13, ...) and
 //! holds its CC pins in the claim table (`src/pins.rs`), analog for the CC PHY; `Off` turns the CC PHY and UCPD off
 //! again and gives the pins back. The SYSCFG strobe that hands the CC pins from the dead-battery pull-down to UCPD_CR
-//! is set with the first role and left set. UCPD1's is set at boot already, by the Rd role
-//! `src/main.rs` gives UCPD1 right after the HAL init, which keeps the computer's VBUS on. UCPD2 is a sink from the
+//! is set with the first role and left set. UCPD1's is set at every start already, by
+//! the boot page (FW-103): UCPD1 is a sink before this firmware runs, and the Rd role `src/main.rs` gives it writes
+//! the same values. UCPD2 is a sink from the
 //! reset on when the board runs from the plug (`src/plug_sink.rs`).
 
 use crate::pins;
@@ -15,9 +16,8 @@ use portwright_api::{CcRole, UcpdPort, UcpdState};
 use portwright_board::pins::{Denied, Holder};
 use portwright_board::ucpd::{CR_ROLE_MASK, holder, role_fields};
 
-/// UCPD_CFGR1 without UCPDEN, as embassy's driver sets it: HSI16 / 2 (PSC_USBPDCLK), IFRGAP 17, TRANSWIN 8,
-/// HBITCLKDIV 13. `__pre_init` (`src/plug_sink.rs`) writes the same.
-pub const CFGR1: u32 = (1 << 17) | ((8 - 1) << 11) | ((17 - 1) << 6) | (13 - 1);
+/// UCPD_CFGR1 without UCPDEN. The boot page (UCPD1) and `__pre_init` (UCPD2, `src/plug_sink.rs`) write the same.
+pub const CFGR1: u32 = portwright_board::boot::ucpd::CFGR1;
 
 const fn regs(port: UcpdPort) -> Ucpd {
     match port {

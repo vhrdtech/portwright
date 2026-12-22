@@ -1,8 +1,9 @@
 [target.thumbv6m-none-eabi]
 #runner = "probe-rs run --chip STM32G0B1CE"
 runner = "cnt run --chip STM32G0B1CE"
-# Stack overflow protection: the stack goes below .data/.bss and overflows fault (cargo install flip-link)
-linker = "flip-link"
+# Stack overflow protection: the stack goes below .data/.bss and overflows fault (cargo install flip-link).
+# The script runs it, then stamps the image header the boot page checks (FW-104)
+linker = "scripts/flip-link-stamp.sh"
 
 [build]
 target = "thumbv6m-none-eabi"

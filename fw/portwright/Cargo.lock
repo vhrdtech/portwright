@@ -1258,6 +1258,7 @@ dependencies = [
  "portable-atomic",
  "portwright_api",
  "portwright_board",
+ "portwright_boot",
  "portwright_dap",
  "rtt-target",
  "static_cell",
@@ -1317,11 +1318,16 @@ version = "0.39.0"
 dependencies = [
  "defmt 1.2.0",
  "portwright_api",
+ "portwright_boot",
  "shrink_wrap",
  "usb251xb",
  "ww_gpio",
  "ww_si",
 ]
+
+[[package]]
+name = "portwright_boot"
+version = "0.39.0"
 
 [[package]]
 name = "portwright_dap"

@@ -1,106 +1,27 @@
-//! Firmware update through the STM32 ROM bootloader (FW-12): the early boot that runs first thing in `main`, before
-//! clocks and embassy, and the reboots `device.boot.reboot` asks for (`src/ww/boot.rs`). The decisions are
-//! `portwright_board::boot`'s, host-tested; this module does the register accesses.
+//! The firmware's side of the boot page (`fw/boot_page`, FW-104): the reboots `device.boot.reboot` asks for
+//! (`src/ww/boot.rs`) and the healthy mark. The page starts this firmware, counts its starts and goes to the ROM
+//! bootloader; the two talk through the boot word in TAMP_BKP4R ([`BootWord`]).
 //!
-//! - `reboot(Updater)`: [reboot] writes the ROM request into the boot word (TAMP_BKP4R) and resets. [early] finds it,
-//!   clears it and jumps to the ROM bootloader from the reset state (AN2606 §4.1): USB DFU behind the hub, which
-//!   `ww dfu stm32 flash` writes.
-//! - The ROM's leave jumps to the firmware with its clocks, USB and vector table set up: [early] sees it
-//!   (`Entered::from_reset`) and resets once, so embassy starts from the reset state (as B135 BOOT-10).
-//! - The hub stays up through those resets: a pull-up holds its RESET_N (`src/hub.rs`).
-//! - A boot loop (FW-45): [early] counts every boot in the boot word, [healthy_task] clears the count once USB is
-//!   configured or the firmware has run `HEALTHY_AFTER_S`. After `BOOT_LOOP_LIMIT` boots without that, [early]
-//!   returns [Start::Rescue]: `main` brings the hub up and nothing else, and [rescue] resets into the ROM bootloader
-//!   (the hub must be configured for the ROM's USB to be seen, and after a power cycle nothing has done that yet).
-//!   The next firmware reports it in `device.dfu.node` as `Outcome::Recovery` ([fell_back]).
+//! - `reboot(Updater)`: [reboot_task] writes the ROM request into the boot word and resets (FW-12): USB DFU behind the
+//!   hub, which `pw fw update` writes.
+//! - The hub stays up through those resets: a pull-up holds its RESET_N (`src/hub.rs`). After a power-on it comes up
+//!   without this firmware (notes_b153b.md N8), so the ROM's USB is always seen.
+//! - [healthy_task] clears the count of failed starts once USB is configured or the firmware has run
+//!   `HEALTHY_AFTER_S` (FW-45). After `BOOT_LOOP_LIMIT` starts without that the page goes to the ROM bootloader, and
+//!   the next firmware reports it in `device.dfu.node` as `Outcome::Recovery` ([fell_back]).
 
-use core::mem::MaybeUninit;
 use core::sync::atomic::{AtomicBool, Ordering};
 use cortex_m::peripheral::SCB;
-use defmt::{error, info, unwrap, warn};
+use defmt::{info, unwrap, warn};
 use embassy_futures::select::{Either, select};
 use embassy_stm32::pac;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::Timer;
-pub use portwright_board::boot::Start;
 use portwright_board::boot::{
-    BOOT_LOOP_LIMIT, BootWord, Entered, HEALTHY_AFTER_S, ROM_BOOTLOADER, SERIAL_LEN, TAMP_BKP_BOOT,
-    rom_serial,
+    BOOT_LOOP_LIMIT, BootWord, HEALTHY_AFTER_S, SERIAL_LEN, TAMP_BKP_BOOT, rom_serial,
 };
 use static_cell::StaticCell;
-
-/// What [early] saw before it reset because the firmware was not entered by a reset: kept across that one reset
-/// (`.uninit` RAM, left alone by the startup code), logged by the boot after it.
-#[repr(C)]
-struct Jumped {
-    /// [JUMPED] when `entered` is valid.
-    magic: u32,
-    entered: Entered,
-}
-
-/// "JUMP" in ASCII.
-const JUMPED: u32 = 0x4A55_4D50;
-
-#[unsafe(link_section = ".uninit.portwright_boot")]
-static mut BEFORE_RESET: MaybeUninit<Jumped> = MaybeUninit::uninit();
-
-/// Takes what [BEFORE_RESET] holds, if valid, and invalidates it.
-fn take_before_reset() -> Option<Entered> {
-    // SAFETY: only the early boot touches it, before anything runs concurrently; every bit pattern of the fields is
-    // a valid u32
-    unsafe {
-        let p = (&raw mut BEFORE_RESET).cast::<Jumped>();
-        let magic = (&raw mut (*p).magic).read_volatile();
-        (&raw mut (*p).magic).write_volatile(0);
-        (magic == JUMPED).then(|| (&raw const (*p).entered).read_volatile())
-    }
-}
-
-/// The registers that tell a reset from the ROM's jump, read before anything changes them.
-fn entered() -> Entered {
-    // SAFETY: plain reads of core registers
-    let (vtor, nvic_iser) = unsafe {
-        let p = cortex_m::Peripherals::steal();
-        (p.SCB.vtor.read(), p.NVIC.iser[0].read())
-    };
-    Entered {
-        rcc_cfgr: pac::RCC.cfgr().read().0,
-        rcc_apbenr1: pac::RCC.apbenr1().read().0,
-        vtor,
-        nvic_iser,
-    }
-}
-
-/// Where this image's vector table is (cortex-m-rt's `__vector_table`).
-fn own_vectors() -> u32 {
-    unsafe extern "C" {
-        static __vector_table: u32;
-    }
-    &raw const __vector_table as u32
-}
-
-/// Runs `f` with the TAMP backup registers clocked and writable (PWR and RTC APB clocks, PWR_CR1.DBP), then puts
-/// the three bits back as they were: before embassy's init they are off, as the ROM expects them after a reset.
-fn with_backup_registers<R>(f: impl FnOnce() -> R) -> R {
-    let rcc = pac::RCC;
-    let pwr = pac::PWR;
-    let apbenr1 = rcc.apbenr1().read();
-    rcc.apbenr1().modify(|w| {
-        w.set_pwren(true);
-        w.set_rtcapben(true);
-    });
-    let _ = rcc.apbenr1().read(); // the clocks are on before the first access
-    let dbp = pwr.cr1().read().dbp();
-    pwr.cr1().modify(|w| w.set_dbp(true));
-    let result = f();
-    pwr.cr1().modify(|w| w.set_dbp(dbp));
-    rcc.apbenr1().modify(|w| {
-        w.set_pwren(apbenr1.pwren());
-        w.set_rtcapben(apbenr1.rtcapben());
-    });
-    result
-}
 
 fn boot_register() -> *mut u32 {
     TAMP_BKP_BOOT as *mut u32
@@ -119,7 +40,7 @@ fn update_word(f: impl FnOnce(BootWord) -> BootWord) -> BootWord {
     })
 }
 
-/// The ROM bootloader took over after a boot loop before this firmware ([BootWord::fell_back], read by [early]).
+/// The ROM bootloader took over after a boot loop before this firmware ([BootWord::fell_back], set by [keep_word]).
 static FELL_BACK: AtomicBool = AtomicBool::new(false);
 
 /// The ROM bootloader took over after a boot loop (FW-45) and no update was requested since: `device.dfu.node`'s
@@ -128,64 +49,28 @@ pub fn fell_back() -> bool {
     FELL_BACK.load(Ordering::Relaxed)
 }
 
-/// First thing in `main` after RTT: resets once when the ROM bootloader jumped here, goes to the ROM bootloader when
-/// asked to (never returns then), counts the boot otherwise and says how to start.
-pub fn early() -> Start {
-    let entered = entered();
-    let before_reset = take_before_reset();
-    if !entered.from_reset(own_vectors()) {
-        if before_reset.is_none() {
-            // SAFETY: as in take_before_reset
-            unsafe {
-                (&raw mut BEFORE_RESET).write(MaybeUninit::new(Jumped {
-                    magic: JUMPED,
-                    entered,
-                }))
-            };
-            SCB::sys_reset();
-        }
-        // a second time in a row: going on beats a reset loop
-        cnt::cnt!(boot_jumped_twice: u32, error);
-        error!("not entered by a reset, again after a reset: going on");
+/// The boot word as the boot page left it, for [keep_word]. Before the HAL init, which resets the backup domain at the
+/// first start after a power-on.
+pub fn page_word() -> BootWord {
+    pac::RCC.apbenr1().modify(|w| w.set_rtcapben(true));
+    let _ = pac::RCC.apbenr1().read(); // the clock is on before the access
+    // SAFETY: TAMP_BKP4R, clocked
+    BootWord::from_word(unsafe { boot_register().read_volatile() })
+}
+
+/// Writes the [page_word] back once the backup registers are writable (`init::init`), and logs what it says.
+pub fn keep_word(word: BootWord) {
+    update_word(|_| word);
+    FELL_BACK.store(word.fell_back, Ordering::Relaxed);
+    if word.fell_back {
+        warn!("boot: the ROM bootloader took over after a boot loop before this firmware (FW-45)");
     }
-    if let Some(before) = before_reset {
-        info!("reset once, entered by a jump before: {}", before);
-    }
-    let (word, next, start) = with_backup_registers(|| {
-        // SAFETY: TAMP_BKP4R, clocked and writable here; the word is ours alone (BKPSRAM in memory.x ends below it)
-        let word = BootWord::from_word(unsafe { boot_register().read_volatile() });
-        // one request, one ROM session: the ROM's leave comes back here without it; else this boot counts
-        let (next, start) = if word.rom_request {
-            (word.take_request(), Start::App)
-        } else {
-            word.count_boot()
-        };
-        unsafe { boot_register().write_volatile(next.word()) };
-        (word, next, start)
-    });
-    if word.rom_request {
-        info!("boot: ROM bootloader requested");
-        // SAFETY: straight from reset, the backup register access undone
-        unsafe { jump_to_rom() }
-    }
-    FELL_BACK.store(next.fell_back, Ordering::Relaxed);
-    match start {
-        Start::App if next.fell_back => {
-            warn!(
-                "boot: the ROM bootloader took over after a boot loop before this firmware (FW-45)"
-            )
-        }
-        Start::App if next.unhealthy_boots > 1 => warn!(
+    if word.unhealthy_boots > 1 {
+        warn!(
             "boot: {=u8} in a row without a healthy mark, the ROM bootloader after {=u8} (FW-45)",
-            next.unhealthy_boots, BOOT_LOOP_LIMIT
-        ),
-        Start::App => {}
-        Start::Rescue => error!(
-            "boot loop: {=u8} boots without USB configured or {=u64} s up, the ROM bootloader takes over (FW-45)",
-            BOOT_LOOP_LIMIT, HEALTHY_AFTER_S
-        ),
+            word.unhealthy_boots, BOOT_LOOP_LIMIT
+        );
     }
-    start
 }
 
 /// Set by `src/ww/mod.rs`'s USB handler when the device is configured: a healthy boot.
@@ -206,28 +91,6 @@ pub async fn healthy_task() {
     };
     update_word(BootWord::healthy);
     info!("boot: healthy ({=str})", why);
-}
-
-/// The rescue boot (FW-45), once `main` has brought the hub up: resets into the ROM bootloader.
-pub fn rescue() -> ! {
-    // SAFETY: TAMP_BKP4R, writable since init::init
-    unsafe { boot_register().write_volatile(BootWord::rescue().word()) };
-    warn!("boot: hub up, reset into the ROM bootloader");
-    SCB::sys_reset()
-}
-
-/// Jumps into the ROM bootloader (AN2606 §4.1: from user code with peripheral clocks, PLL and interrupts as after
-/// reset).
-///
-/// # Safety
-///
-/// Only right after reset: clocks, PLL and NVIC as the reset left them.
-unsafe fn jump_to_rom() -> ! {
-    // SAFETY: the ROM's vector table; it sets up the rest
-    unsafe {
-        (*SCB::PTR).vtor.write(ROM_BOOTLOADER);
-        cortex_m::asm::bootload(ROM_BOOTLOADER as *const u32)
-    }
 }
 
 /// Where `device.boot.reboot` goes.

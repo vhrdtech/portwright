@@ -1,0 +1,16 @@
+[package]
+name = "portwright_boot"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "What the boot page, the firmware, the image stamp and pw of a Portwright agree on: flash layout, image header, boot word, the decision at every start; no_std, no dependencies"
+
+[dependencies]
+
+[features]
+# the built boot page (boot_page.bin), for who puts it into an image or compares it
+page = []
+
+[[test]]
+name = "it"
+required-features = ["page"]

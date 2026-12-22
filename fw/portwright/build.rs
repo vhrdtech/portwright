@@ -1,3 +1,4 @@
+use portwright_boot::image::{HEADER_START, IMAGE_START};
 use std::path::PathBuf;
 use std::{env, fs};
 
@@ -5,11 +6,14 @@ fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     // Put memory.x on the linker search path (link.x from cortex-m-rt INCLUDEs it)
     fs::write(out.join("memory.x"), include_bytes!("memory.x")).unwrap();
+    // not into memory.x: lld takes the one in the current directory first
+    fs::write(out.join("boot_page.x"), boot_page_sections()).unwrap();
     println!("cargo:rustc-link-search={}", out.display());
     println!("cargo:rerun-if-changed=memory.x");
 
     println!("cargo:rustc-link-arg=--nmagic");
     println!("cargo:rustc-link-arg=-Tlink.x");
+    println!("cargo:rustc-link-arg=-Tboot_page.x");
     println!("cargo:rustc-link-arg=-Tdefmt.x");
     println!("cargo:rustc-link-arg=-Tcnt.x"); // counters index allocation (cnt crate)
 
@@ -49,6 +53,23 @@ fn main() {
         println!("cargo:rerun-if-changed={dir}/index");
     }
     println!("cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH");
+}
+
+/// The boot page and room for the image header as linker script data, so bins and examples get them alike.
+fn boot_page_sections() -> String {
+    let quads = |bytes: &[u8]| -> String {
+        bytes
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|b| format!("    QUAD({:#018x})\n", u64::from_le_bytes(*b)))
+            .collect()
+    };
+    format!(
+        "SECTIONS\n{{\n  .boot_page :\n  {{\n{}  }} > BOOT_PAGE\n  .image_header :\n  {{\n{}  }} > HEADER\n}} INSERT BEFORE .vector_table;\n",
+        quads(portwright_boot::BOOT_PAGE),
+        quads(&[0xFF; (IMAGE_START - HEADER_START) as usize]),
+    )
 }
 
 /// The repository's version, `[workspace.package] version` of its root Cargo.toml: the firmware and the CLI are

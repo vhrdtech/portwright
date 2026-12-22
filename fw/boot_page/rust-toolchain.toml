@@ -1,0 +1,5 @@
+[toolchain]
+# the firmware's nightly (fw/portwright): the committed page is what this toolchain builds, byte for byte
+channel = "nightly-2026-11-19"
+components = ["rustfmt", "clippy", "rust-src"]
+targets = ["thumbv6m-none-eabi"]

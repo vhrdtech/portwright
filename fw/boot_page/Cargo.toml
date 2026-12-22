@@ -1,0 +1,34 @@
+[package]
+name = "boot_page"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "The boot page of the portwright firmware: page 0 of the flash, starts the firmware or the STM32 ROM bootloader"
+publish = false
+
+# standalone crate: keeps the enclosing Cargo workspace from claiming it
+[workspace]
+
+# nothing but the layout, the boot word and the decision, all of it tested on the host: no HAL, no runtime
+[dependencies]
+portwright_boot = { path = "../../portwright_boot" }
+
+[[bin]]
+name = "boot_page"
+path = "src/main.rs"
+test = false
+doctest = false
+bench = false
+
+[profile.release]
+codegen-units = 1
+debug = 2
+incremental = false
+lto = "fat"
+opt-level = "z"
+overflow-checks = false
+panic = "abort"
+trim-paths = "all"
+
+[profile.dev]
+panic = "abort"

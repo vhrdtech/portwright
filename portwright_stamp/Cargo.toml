@@ -1,0 +1,11 @@
+[package]
+name = "portwright_stamp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Build tool of the portwright firmware: writes the image header into the linked ELF, takes the boot page out of its own"
+publish = false
+
+# std only: the firmware's link step builds and runs it (fw/portwright/scripts/flip-link-stamp.sh)
+[dependencies]
+portwright_boot = { path = "../portwright_boot" }

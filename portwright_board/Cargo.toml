@@ -8,6 +8,7 @@ description = "Board logic of the portwright firmware (B153): early boot, USB hu
 [dependencies]
 defmt = { version = "1.1", optional = true }
 portwright_api = { path = "../portwright_api" }
+portwright_boot = { path = "../portwright_boot" }
 # `gpio`: the plug bank's modes, pulls and speeds
 ww_gpio = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 usb251xb = { version = "0.1.0", default-features = false }

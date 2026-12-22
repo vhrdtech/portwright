@@ -124,7 +124,9 @@ mod tests {
 
     #[test]
     fn ucpd1_stays_a_sink() {
-        assert!(role_fields(UcpdPort::Ucpd1, CcRole::Rd).is_ok());
+        let sink = role_fields(UcpdPort::Ucpd1, CcRole::Rd).unwrap();
+        // what the boot page wrote: the firmware's Rd role leaves no gap
+        assert_eq!(sink.cr(), portwright_boot::ucpd::RECEPTACLE_SINK_CR);
         for role in [CcRole::Off, CcRole::Rp0A9, CcRole::Rp1A5, CcRole::Rp3A0] {
             assert!(matches!(
                 role_fields(UcpdPort::Ucpd1, role),

@@ -5,8 +5,13 @@ MEMORY
   /* FLASH (flash): Full FLASH range, for reference only (dual bank, BANK_2 starts at 0x8040000) */
   /* FLASH : ORIGIN = 0x08000000, LENGTH = 512K */
 
+  /* The boot page (FW-104) and the image header behind it (portwright_boot::image). build.rs puts both into every
+     image; scripts/flip-link-stamp.sh fills the header in */
+  BOOT_PAGE : ORIGIN = 0x08000000, LENGTH = 2K
+  HEADER : ORIGIN = 0x08000800, LENGTH = 256
+
   /* FLASH (flash): Application */
-  FLASH : ORIGIN = 0x08000000, LENGTH = 504K
+  FLASH : ORIGIN = 0x08000900, LENGTH = 0x7D700
 
   /* SETTINGS (flash): the ww_settings store of src/settings.rs (API-19), the last 4 pages (2K each) of bank 2;
      code never links there, and probe-rs only erases the pages the image covers, so settings survive a flash */
@@ -22,9 +27,9 @@ MEMORY
 }
 
 /* Helper symbols: additional RAM banks (see init_ram.rs), flash partitions */
-/* SETTINGS: offsets relative to the start of flash (ORIGIN(FLASH)), as embassy's flash driver expects */
-__settings_start = ORIGIN(SETTINGS) - ORIGIN(FLASH);
-__settings_end = ORIGIN(SETTINGS) + LENGTH(SETTINGS) - ORIGIN(FLASH);
+/* SETTINGS: offsets relative to the start of flash, as embassy's flash driver expects */
+__settings_start = ORIGIN(SETTINGS) - ORIGIN(BOOT_PAGE);
+__settings_end = ORIGIN(SETTINGS) + LENGTH(SETTINGS) - ORIGIN(BOOT_PAGE);
 
 /* GNU build id (--build-id=sha1 in build.rs): the firmware's identity, a host finds the ELF by it. Kept in flash;
    ww_firmware_info::build_id() reads it through the two symbols. */

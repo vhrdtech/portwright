@@ -1,0 +1,10 @@
+[build]
+target = "thumbv6m-none-eabi"
+
+[profile.release]
+rustflags = ["-Zlocation-detail=none"]
+
+[unstable]
+profile-rustflags = true
+build-std = ["core"]
+build-std-features = ["optimize_for_size"]
