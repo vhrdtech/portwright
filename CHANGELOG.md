@@ -134,7 +134,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - The plug UART is also a USB serial port, so a terminal program works without `pw`; not run on hardware (API-20).
 - API 0.13.1 (wire w4.6): `Cause::UartAcm` names an open serial port as the UART's owner; older CLIs still work (API-20).
 - The serial port says in one line why it cannot send, such as VIO being off (API-20).
-- Firmware: cargo feature `acm`: release FLASH 471.5 to 479.4 KiB, RAM 129.5 to 130.6 KiB (API-20).
+- Firmware: cargo feature `acm`: release FLASH 471.5 to 479.4 KiB, RAM 129.5 to 129.6 KiB (API-20).
 - Mock: `MockState::serial_open` and its siblings model a terminal program on the serial port (API-20).
 - `pw-bringup` check `serial-port` opens the board's serial port with VIO off (API-20).
 - Book: using a terminal program on the USB serial port (API-20).
