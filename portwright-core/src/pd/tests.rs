@@ -715,7 +715,7 @@ fn every_length_of_every_header() {
     for first in 0..=u8::MAX {
         for second in (0..16).map(|high| high << 4) {
             for fill in [0x00, 0xA5, 0xFF] {
-                let mut bytes = vec![fill; 32];
+                let mut bytes = [fill; 32];
                 bytes[0] = first;
                 bytes[1] = second;
                 for have in 0..=bytes.len() {
