@@ -315,7 +315,10 @@ pub fn run(ctx: &Context, cmd: Debug) -> anyhow::Result<ExitCode> {
         }
         Debug::Hub(DebugHub::Write { reg, data }) => {
             super::with_dongle(ctx, async |d| d.debug().hub_write(reg, &data).await)?;
-            ctx.note(format!("wrote {} byte(s) at hub register 0x{reg:02X}", data.len()));
+            ctx.note(format!(
+                "wrote {} byte(s) at hub register 0x{reg:02X}",
+                data.len()
+            ));
         }
         Debug::Ucpd { port, role } => {
             let ports: Vec<UcpdPort> = match port {

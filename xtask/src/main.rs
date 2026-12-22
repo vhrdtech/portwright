@@ -12,9 +12,9 @@ use anyhow::Context as _;
 use clap::{CommandFactory, Parser, Subcommand};
 use portwright_cli::cli::Cli;
 use portwright_cli::completion;
-use portwright_core::udev;
 use portwright_core::release;
 use portwright_core::signature::{self, RELEASE_KEYS, ReleaseKey};
+use portwright_core::udev;
 use portwright_core::update::FirmwareImage;
 
 /// The two names the same executable is installed under.

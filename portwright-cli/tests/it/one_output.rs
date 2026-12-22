@@ -10,8 +10,14 @@ const FORBIDDEN: [&str; 4] = ["io::stdout()", "io::stderr()", "\\x1b", "\\u{1b}"
 const EXCEPTIONS: [(&str, &str); 4] = [
     ("host.rs", "the one owner of the process's streams"),
     ("output.rs", "asks whether the spinner has a terminal"),
-    ("commands/fw.rs", "asks whether the progress bar has a terminal"),
-    ("commands/power.rs", "hands stderr to the command it measures"),
+    (
+        "commands/fw.rs",
+        "asks whether the progress bar has a terminal",
+    ),
+    (
+        "commands/power.rs",
+        "hands stderr to the command it measures",
+    ),
 ];
 
 fn rust_files(dir: &Path, files: &mut Vec<PathBuf>) {

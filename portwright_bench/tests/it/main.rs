@@ -630,7 +630,8 @@ fn fw_update_does_not_go_back_to_an_older_release() {
     let kept = bench.run("pw fw update");
     assert_eq!(kept.code, ExitCode::Success, "{kept:?}");
     assert!(
-        kept.stdout.contains("newer than the latest release v0.23.0"),
+        kept.stdout
+            .contains("newer than the latest release v0.23.0"),
         "{kept:?}"
     );
     let json: serde_json::Value =
