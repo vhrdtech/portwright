@@ -64,7 +64,7 @@ def test_errors_are_raised_by_the_await():
         refused = pw.power.cycle()
         with pytest.raises(portwright.DeviceError) as e:
             await refused
-        assert e.value.kind == "specific"
+        assert e.value.kind == "wrong_state"
         # a value that cannot be right is refused before anything starts
         with pytest.raises(ValueError, match="interval"):
             pw.meter.watch(interval=-1.0)

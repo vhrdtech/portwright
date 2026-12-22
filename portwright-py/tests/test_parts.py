@@ -149,10 +149,10 @@ def test_adc(pw):
         "vdda",
         "temperature",
         "button",
+        "h0",
         "sbu1",
         "sbu2",
         "vbus_plug",
-        "h0",
     ]
     assert [c.index for c in channels] == list(range(9))
     sample = pw.adc.read("vbus_in")
