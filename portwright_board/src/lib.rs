@@ -2,6 +2,7 @@
 //! apart so they are unit-tested on the host, as `portwright_dap` does for the CMSIS-DAP framing. The firmware owns the
 //! pins and peripherals and calls through here with what it read.
 //!
+//! - [`expander`]: the I/O expander U202: its outputs typed, the bus it shares with the hub and the hub's reset line.
 //! - [`gpio`]: the GPIO banks, plug and header: their MCU pins, host modes as pin changes and back.
 //! - [`boot`]: the early boot: ROM bootloader request, boot-loop count, start after a jump, the USB serial
 //!   number the ROM reports.
@@ -14,11 +15,13 @@
 //!   the electrical rules of a pin change.
 //! - [`power`]: the VBUS switches, their modes and the guard.
 //! - [`sbu`]: who holds the plug SBU lines, the cable orientation from their idle levels, the pins of `uart[0]`.
+//! - [`soft_i2c`]: the bit-banged I2C master of that bus.
 //! - [`ucpd`]: CC roles of UCPD1 / UCPD2 the `debug` level may set on this board.
 //! - [`vio`]: VIO, the level of the SBU lines and H1..H3: what a board takes, the check of a host's level.
 #![no_std]
 
 pub mod boot;
+pub mod expander;
 pub mod gpio;
 pub mod header;
 pub mod hub;
@@ -28,5 +31,6 @@ pub mod pd;
 pub mod pins;
 pub mod power;
 pub mod sbu;
+pub mod soft_i2c;
 pub mod ucpd;
 pub mod vio;
