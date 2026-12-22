@@ -23,7 +23,7 @@ pub mod path;
 pub mod turn;
 
 use crate::pins::{Claims, Holder};
-use portwright_api::{McuPin, Orientation, SbuFunction};
+use portwright_api::{McuPin, Orientation, SbuFunction, UartOwner};
 
 const fn pin(port: portwright_api::GpioPort, pin: u8) -> McuPin {
     McuPin { port, pin }
@@ -51,14 +51,12 @@ pub const HOLDERS: [Holder; 5] = [
     Holder::SbuUsb,
 ];
 
-/// Who has the SBU lines now (`sbu.function`).
-pub fn function(claims: &Claims) -> SbuFunction {
+/// Who has the SBU lines now (`sbu.function`), with the side that has `uart[0]` while the UART runs.
+pub fn function(claims: &Claims, owner: UartOwner) -> SbuFunction {
     match holder(claims) {
         Some(Holder::Swd) => SbuFunction::Swd,
         Some(Holder::PlugSbu) => SbuFunction::Gpio,
-        Some(Holder::SbuUart) => SbuFunction::Uart {
-            owner: portwright_api::UartOwner::WireWeaver,
-        },
+        Some(Holder::SbuUart) => SbuFunction::Uart { owner },
         Some(Holder::SbuI2c) => SbuFunction::I2c,
         Some(Holder::SbuUsb) => SbuFunction::Usb,
         _ => SbuFunction::Off,
@@ -289,7 +287,7 @@ mod tests {
         (
             Holder::SbuUart,
             SbuFunction::Uart {
-                owner: portwright_api::UartOwner::WireWeaver,
+                owner: UartOwner::WireWeaver,
             },
         ),
         (Holder::SbuI2c, SbuFunction::I2c),
@@ -323,15 +321,28 @@ mod tests {
     fn free_lines_are_off_and_taken_by_any_function() {
         for (holder, f) in FUNCTIONS {
             let mut c = Claims::boot();
-            assert_eq!(function(&c), SbuFunction::Off);
+            assert_eq!(function(&c, UartOwner::WireWeaver), SbuFunction::Off);
             assert_eq!(super::holder(&c), None);
             assert_eq!(take(&mut c, holder), Ok(()));
-            assert_eq!(function(&c), f);
+            assert_eq!(function(&c, UartOwner::WireWeaver), f);
             assert_eq!(super::holder(&c), Some(holder));
             // taking again is fine
             assert_eq!(take(&mut c, holder), Ok(()));
-            assert_eq!(function(&c), f);
+            assert_eq!(function(&c, UartOwner::WireWeaver), f);
         }
+    }
+
+    #[test]
+    fn the_uart_names_its_owner() {
+        let mut c = Claims::boot();
+        assert_eq!(function(&c, UartOwner::Acm), SbuFunction::Off);
+        take(&mut c, Holder::SbuUart).unwrap();
+        assert_eq!(
+            function(&c, UartOwner::Acm),
+            SbuFunction::Uart {
+                owner: UartOwner::Acm
+            }
+        );
     }
 
     #[test]
@@ -346,7 +357,7 @@ mod tests {
                     "{other:?} over {holder:?}"
                 );
                 // nothing moved
-                assert_eq!(function(&c), f);
+                assert_eq!(function(&c, UartOwner::WireWeaver), f);
             }
         }
     }
@@ -370,13 +381,13 @@ mod tests {
                 take(&mut c, h).unwrap();
             }
             release(&mut c);
-            assert_eq!(function(&c), SbuFunction::Off);
+            assert_eq!(function(&c, UartOwner::WireWeaver), SbuFunction::Off);
             assert_eq!(c, Claims::boot(), "only the boot functions keep pins");
             // and every function can start from there
             for (h, f) in FUNCTIONS {
                 let mut next = c;
                 take(&mut next, h).unwrap();
-                assert_eq!(function(&next), f);
+                assert_eq!(function(&next, UartOwner::WireWeaver), f);
             }
         }
     }

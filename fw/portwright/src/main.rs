@@ -1,6 +1,8 @@
 #![no_std]
 #![no_main]
 
+#[cfg(feature = "acm")]
+mod acm;
 mod adc;
 mod board;
 mod boot;

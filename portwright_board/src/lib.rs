@@ -2,6 +2,7 @@
 //! apart so they are unit-tested on the host, as `portwright_dap` does for the CMSIS-DAP framing. The firmware owns the
 //! pins and peripherals and calls through here with what it read.
 //!
+//! - [`acm`]: the serial port function of `uart[0]`: its line setting, when it owns the UART, what its terminal is told.
 //! - [`expander`]: the I/O expander U202: its outputs typed, the bus it shares with the hub and the hub's reset line.
 //! - [`gpio`]: the GPIO banks, plug and header: their MCU pins, host modes as pin changes and back.
 //! - [`boot`]: what the boot page and the firmware agree on, the crate `portwright_boot`.
@@ -27,6 +28,7 @@
 //! - [`vio`]: VIO, the level of the SBU lines and H1..H3: what a board takes, the check of a host's level.
 #![no_std]
 
+pub mod acm;
 pub mod button;
 pub mod calibration;
 pub mod clients;

@@ -85,6 +85,8 @@
 //! and the plug's VBUS (FW-9).
 //! So is the signal level of the target on the plug SBU lines: `vio.detect`, `vio.target` (API-79) and
 //! [`Cause::TargetLevel`], with which `uart[0]` refuses to drive a target whose level is below VIO (FW-109).
+//! So is `uart[0]` as a serial port of the computer (CDC-ACM, API-20): `sbu.function` names its owner, and the other
+//! side's requests answer `InUse` with [`Cause::UartAcm`].
 //! Wire `w4.6`.
 #![cfg_attr(not(feature = "std"), no_std)]
 
@@ -240,7 +242,8 @@ pub trait Settings {
     /// Boot value of `meter.deadband`.
     #[errors(CommonError(Fault), DeadbandInvalid)]
     property!(rw meter_deadband: MeterDeadband, MeterError);
-    /// Default config of `uart[0]`, also used by CDC-ACM until the tty sets its line coding.
+    /// Default config of `uart[0]`. The serial port (CDC-ACM) takes only `prevent_back_feed` from here: its terminal
+    /// always sets the line.
     #[errors(CommonError(InvalidArgument, Fault))]
     property!(rw uart_plug: UartConfig);
     /// Every setting back to its default, the label too. Factory data (calibration) stays.
@@ -1073,6 +1076,9 @@ pub enum Cause {
     /// the target's level is below VIO, see `vio.target`
     #[since = "w4.6"]
     TargetLevel,
+    /// uart[0] serial port (a terminal program)
+    #[since = "w4.6"]
+    UartAcm,
 }
 
 /// The answer of [`Plug::vbus_pulse`]: the state after the pulse and its edges as the timer saw them.
@@ -1179,6 +1185,8 @@ pub enum SbuFunction {
 #[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Copy, Clone, Debug, PartialEq, Eq), ww_repr = nib)]
 pub enum UartOwner {
     WireWeaver,
+    /// The serial port of the computer, from the open of a terminal program until its close. `uart[0].rx` gets a copy
+    /// of what it receives, and `uart[0].monitor` of both directions.
     Acm,
 }
 

@@ -9,6 +9,8 @@
 //! not implemented yet answer `Unimplemented`. See https://github.com/vhrdtech/wire_weaver (`docs/`).
 
 #[cfg(feature = "adc-api")]
+#[cfg(feature = "acm")]
+mod acm;
 mod adc;
 mod boot;
 mod clients;
@@ -162,6 +164,9 @@ pub struct ServerState {
     /// Answer buffers of the `uart` and `gpio` capabilities: VIO now (FW-81).
     uart_levels: [ww_si::Volt; 1],
     gpio_levels: [ww_gpio::IoLevel; 1],
+    /// The serial port's session of `uart[0]` (API-20).
+    #[cfg(feature = "acm")]
+    serial: acm::SerialPort,
 }
 
 impl ServerState {
@@ -173,6 +178,7 @@ impl ServerState {
         (store, user): (&'static mut settings::Store, &'static mut settings::User),
         stream_sessions: u32,
         log: crate::log::Stream,
+        #[cfg(feature = "acm")] serial: bedrock_usb::acm::Port,
     ) -> &'static mut Self {
         meter::init_deadband(&user.get().meter_deadband);
         // without `with_signal`: a signal has one taker, `take_marks` hands the changes to all of them
@@ -228,6 +234,8 @@ impl ServerState {
             i2c: i2c::I2cState::new(),
             uart_levels: [ww_si::Volt::milli(0)],
             gpio_levels: [ww_gpio::IoLevel::new(0)],
+            #[cfg(feature = "acm")]
+            serial: acm::SerialPort::new(serial),
             user,
             store,
             settings_maintain: false,
@@ -405,8 +413,8 @@ const WW_FUNCTION: Function = bedrock_usb::ww_function! {
     ),
     api_id: Str::Runtime,
 };
-/// CMSIS-DAP v2 (`src/cmsis_dap.rs`) and the network interface after it (feature `net`, `src/net/`): a function each
-/// for Windows' WinUSB and network driver.
+/// CMSIS-DAP v2 (`src/cmsis_dap.rs`), the network interface (feature `net`, `src/net/`) and the serial port (feature
+/// `acm`, `src/acm.rs`) after it: a function each for Windows' WinUSB, network and serial drivers.
 const FUNCTIONS: &[Function] = &[
     WW_FUNCTION,
     crate::cmsis_dap::FUNCTION,
@@ -415,6 +423,9 @@ const FUNCTIONS: &[Function] = &[
         data: crate::net::EP_DATA, notify: crate::net::EP_NOTIFY,
         max_packet: MAX_USB_PACKET_LEN as u16, notify_packet: crate::net::NOTIFY_PACKET
     },
+    // the last one, so the interface numbers of the others stay: Windows binds its drivers to them
+    #[cfg(feature = "acm")]
+    crate::acm::FUNCTION,
 ];
 /// WinUSB in the subsets of the WireWeaver and the CMSIS-DAP function only: at device level it would take the network
 /// function too.
@@ -444,9 +455,13 @@ const _: () = assert!(matches!(DEVICE.string(STRING_API_ID), Some(Str::Runtime))
 /// The USB driver, created in `main.rs` and handed to [start].
 pub type UsbDriver = bedrock_usb::v4::Driver<Desc, Mmio>;
 #[cfg(not(feature = "net"))]
-type UsbHandler = UsbControl;
+type NetHandler = UsbControl;
 #[cfg(feature = "net")]
-type UsbHandler = (bedrock_usb::ncm::Control, UsbControl);
+type NetHandler = (bedrock_usb::ncm::Control, UsbControl);
+#[cfg(not(feature = "acm"))]
+type UsbHandler = NetHandler;
+#[cfg(feature = "acm")]
+type UsbHandler = (bedrock_usb::acm::Control, NetHandler);
 type UsbDevice = Usb<Desc, UsbDriver, UsbHandler>;
 type WwTx = FramedTx<'static, bedrock_usb::ww::Sender<BulkIn<Mmio, EP_WW_IN, Double>, Duration>>;
 type WwRx = FramedRx<'static, bedrock_usb::ww::Receiver<BulkOut<Mmio, EP_WW_OUT, Double>>>;
@@ -497,7 +512,17 @@ pub async fn start(
     let stream_sessions = last_reset.view().boot_count << 16 | 1;
     let log = crate::log::stream(stream_sessions).await;
     let uid = embassy_stm32::uid::uid();
-    let state = ServerState::init(uid, last_reset, settings, stream_sessions, log);
+    #[cfg(feature = "acm")]
+    let (acm, serial, serial_endpoints) = crate::acm::split(&driver);
+    let state = ServerState::init(
+        uid,
+        last_reset,
+        settings,
+        stream_sessions,
+        log,
+        #[cfg(feature = "acm")]
+        serial,
+    );
     state.apply_boot_settings().await;
 
     // server_impl::API_ID is reported in a USB string descriptor, `ww list` shows it without opening the device,
@@ -522,6 +547,8 @@ pub async fn start(
         let (ncm, interface) = crate::net::Interface::new(&driver, embassy_stm32::uid::uid());
         ((ncm, control), interface)
     };
+    #[cfg(feature = "acm")]
+    let control = (acm, control);
     driver.connect();
     let usb = USB.init(Usb::new(driver, control));
 
@@ -548,6 +575,8 @@ pub async fn start(
 
     spawner.spawn(unwrap!(usb_task(usb)));
     spawner.spawn(unwrap!(cmsis_dap::dap_task(bridge)));
+    #[cfg(feature = "acm")]
+    spawner.spawn(unwrap!(crate::acm::acm_task(serial_endpoints)));
     // not an argument by value: the task would hold it twice
     static SERVERS: StaticCell<Servers> = StaticCell::new();
     let servers = SERVERS.init(Servers {
@@ -647,6 +676,8 @@ async fn server_task(servers: &'static mut Servers, state: &'static mut ServerSt
             Either5::Fourth(()) => {}
             Either5::Fifth(()) => state.uart_pump(servers).await,
         }
+        #[cfg(feature = "acm")]
+        state.acm_step();
         crate::log::pump(&mut state.log_frames.stream).await;
         // the PD source's records (woken through OBSERVE): sent, or counted as lost while no host is there
         state.pd_pump(servers).await;

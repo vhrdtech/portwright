@@ -1279,6 +1279,7 @@ dependencies = [
  "usb251xb",
  "ww_gpio",
  "ww_si",
+ "ww_uart",
 ]
 
 [[package]]

@@ -8,7 +8,7 @@
 use super::{Context, ServerState};
 use crate::{hub, led, pins, ucpd};
 use cnt::cnt;
-use portwright_api::Cause;
+use portwright_api::{Cause, Holder, UartOwner};
 
 type DebugWords<'a> =
     Result<MaxLen<RefVec<'a, u32>, 32>, wire_weaver::Error<'a, DebugError, Cause>>;
@@ -52,7 +52,10 @@ pub(crate) fn common_error(d: Denied) -> CommonError<'static, Cause> {
             reason: Detail::Typed(reason),
         },
         Denied::InUse(holder) => CommonError::InUse {
-            by: Detail::Typed(Cause::Holder(holder)),
+            by: Detail::Typed(match (holder, crate::sbu_uart::owner()) {
+                (Holder::SbuUart, UartOwner::Acm) => Cause::UartAcm,
+                _ => Cause::Holder(holder),
+            }),
         },
     }
 }

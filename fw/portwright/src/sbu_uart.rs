@@ -34,8 +34,12 @@
 //! **Data.** As the header UART (`src/uart.rs`): the `tx` sink writes into [TX], the task sends from it by DMA and
 //! counts what went out in [take_tx_done]; received bytes go from the DMA ring into the slots of [RX]. A chunk ends on
 //! an idle line (one character time) or when half the ring filled, so chunks are bursts of the line without the
-//! header's gather time. A slot's tag says where its bytes came from ([TAG_RX], [TAG_LINE_A], [TAG_LINE_B]); a line
+//! header's gather time. A slot's tag says where its bytes came from ([TAG_RX_A], [TAG_RX_B], [TAG_LINE_A], [TAG_LINE_B]); a line
 //! error marks the next chunk of that line.
+//!
+//! **Two owners** (API-20). A port session belongs to WireWeaver or to the serial port (`src/acm.rs`), [owner] says
+//! which. What the serial port's session receives goes to its terminal and, as a copy, into [RX]; [TAP] adds copies of
+//! both directions for the monitor. Bytes from the `tx` sink are dropped meanwhile.
 //!
 //! Errata (ES0548 Rev 4): 2.4.1, "DMA disable failure and error flag omission upon simultaneous transfer error and
 //! global flag clear" (all revisions; workaround: clear TEIFx, not only GIFx) concerns embassy's DMA driver; no
@@ -56,7 +60,8 @@ use embassy_sync::pipe::Pipe;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
 use portable_atomic::AtomicU32;
-use portwright_api::{Orientation, VbusState};
+use portwright_api::{Orientation, UartOwner, VbusState};
+use portwright_board::acm::BREAK_MS_MIN;
 use portwright_board::pins::{Holder, MODE_ALTERNATE, MODE_INPUT, PinWrite};
 use portwright_board::sbu;
 use portwright_board::sbu::path::{Direction, Lines, Status};
@@ -89,8 +94,10 @@ const AF_USART3: u8 = 4;
 /// USART6 on PB8 and PB9.
 const AF_USART6: u8 = 8;
 
-/// [RxSlot::tag] of bytes of the port's `rx`.
-pub const TAG_RX: u8 = 0;
+/// [RxSlot::tag] of bytes of the port's `rx` from SBU1.
+pub const TAG_RX_A: u8 = 0;
+/// [RxSlot::tag] of bytes of the port's `rx` from SBU2.
+pub const TAG_RX_B: u8 = 3;
 /// [RxSlot::tag] of the monitor's line A (SBU1).
 pub const TAG_LINE_A: u8 = 1;
 /// [RxSlot::tag] of the monitor's line B (SBU2).
@@ -130,6 +137,11 @@ const RUN_HIGH_Z: u8 = 2;
 const RUN_TEST: u8 = 3;
 const RUN_MONITOR: u8 = 4;
 
+/// The session is the serial port's, not WireWeaver's.
+static SERIAL: AtomicBool = AtomicBool::new(false);
+/// The monitor follows the serial port's session: both directions are copied into [RX].
+static TAP: AtomicBool = AtomicBool::new(false);
+
 static COMMAND: Signal<CriticalSectionRawMutex, Command> = Signal::new();
 /// The task stopped and gave the pins back, for [stop].
 static STOPPED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
@@ -145,6 +157,8 @@ static LOOK_ASKED: AtomicBool = AtomicBool::new(false);
 static LAST_RX_MS: AtomicU32 = AtomicU32::new(0);
 /// A break of so many ms for the port's TX, after the bytes queued before it.
 static BREAK: Signal<CriticalSectionRawMutex, u32> = Signal::new();
+/// Ends the break that [BREAK] started.
+static BREAK_END: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// The test mode's TX is SBU2.
 static TEST_SWAP: AtomicBool = AtomicBool::new(false);
 /// The host set the test mode's RX: that line is driven too.
@@ -181,9 +195,19 @@ pub enum PortError {
     Unsupported,
 }
 
-/// Starts a port session with `port`, after the one running (port or monitor) stopped. The caller holds the SBU pins
-/// for [Holder::SbuUart].
-pub fn open(port: Port) {
+/// The side that has the UART while a session runs.
+pub fn owner() -> UartOwner {
+    if SERIAL.load(Ordering::Relaxed) {
+        UartOwner::Acm
+    } else {
+        UartOwner::WireWeaver
+    }
+}
+
+/// Starts a port session of `owner` with `port`, after the one running (port or monitor) stopped. The caller holds the
+/// SBU pins for [Holder::SbuUart].
+pub fn open(owner: UartOwner, port: Port) {
+    SERIAL.store(owner == UartOwner::Acm, Ordering::Relaxed);
     let run = match port.mode {
         PortMode::Line => RUN_LINE,
         PortMode::HighZ => RUN_HIGH_Z,
@@ -197,7 +221,8 @@ pub fn open(port: Port) {
     COMMAND.signal(Command::Port(port));
 }
 
-/// Starts the monitor with `line`, after the one running stopped. The caller holds the SBU pins.
+/// Starts the monitor with `line`, after the one running stopped. The caller holds the SBU pins. After a session of the
+/// serial port, WireWeaver is the owner once that ended.
 pub fn monitor(line: usart::Config) {
     RUNNING.store(RUN_MONITOR, Ordering::Relaxed);
     COMMAND.signal(Command::Monitor(line));
@@ -223,6 +248,16 @@ pub fn monitoring() -> bool {
     RUNNING.load(Ordering::Relaxed) == RUN_MONITOR
 }
 
+/// Lets the monitor follow the serial port's session, or ends that.
+pub fn set_tap(on: bool) {
+    TAP.store(on, Ordering::Relaxed);
+}
+
+/// The monitor follows the serial port's session.
+pub fn tapped() -> bool {
+    TAP.load(Ordering::Relaxed)
+}
+
 /// A port session in line mode runs: its TX takes bytes.
 pub fn line_open() -> bool {
     RUNNING.load(Ordering::Relaxed) == RUN_LINE
@@ -236,14 +271,19 @@ pub fn port_open() -> bool {
     )
 }
 
-/// Queues `data` for sending, returns how many bytes fit. Without a port in line mode the bytes are dropped and
-/// counted as done at once, so the host gets its credit back.
+/// Queues `data` of the `tx` sink for sending, returns how many bytes fit. Without a port of WireWeaver's in line mode
+/// the bytes are dropped and counted as done at once, so the host gets its credit back.
 pub fn tx_write(data: &[u8]) -> usize {
-    if !line_open() {
+    if !line_open() || owner() == UartOwner::Acm {
         cnt::cnt!(sbu_uart_tx_dropped: u32);
-        done(data.len() as u32);
+        credit(data.len() as u32);
         return data.len();
     }
+    queue(data)
+}
+
+/// Queues `data` of the session's owner, returns how many bytes fit.
+pub fn queue(data: &[u8]) -> usize {
     let mut rest = data;
     let mut written = 0;
     while !rest.is_empty() {
@@ -254,12 +294,37 @@ pub fn tx_write(data: &[u8]) -> usize {
     written
 }
 
+/// The session the server asked for last has begun: bytes queued now are its own.
+#[cfg(feature = "acm")]
+pub fn begun() -> bool {
+    !COMMAND.signaled()
+}
+
+/// The port is parked because the target's level is below VIO.
+#[cfg(feature = "acm")]
+pub fn level_low() -> bool {
+    LEVEL_LOW.load(Ordering::Relaxed)
+}
+
+/// The port is parked because the DUT has no power, as far as plug VBUS tells: a DUT with its own supply unparks it.
+#[cfg(feature = "acm")]
+pub fn no_power() -> bool {
+    PARKED.load(Ordering::Relaxed) && !plug_vbus()
+}
+
 /// Counts a failure of the plug UART itself: SBU taken in between, a setting the USART refused, a TX DMA error.
 fn error() {
     cnt::cnt!(sbu_uart_errors: u32, warn);
 }
 
+/// `n` bytes left [TX], sent or lost. The serial port's are nobody's credit.
 fn done(n: u32) {
+    if owner() == UartOwner::WireWeaver {
+        credit(n);
+    }
+}
+
+fn credit(n: u32) {
     TX_DONE.fetch_add(n, Ordering::Relaxed);
     crate::uart::wake();
 }
@@ -301,8 +366,15 @@ pub fn send_break(ms: u32) -> Result<(), PortError> {
         return Err(PortError::WrongState);
     }
     check_driving()?;
+    BREAK_END.reset();
     BREAK.signal(ms);
     Ok(())
+}
+
+/// Ends the break of the last [send_break] before its time, after [BREAK_MS_MIN] at the earliest.
+#[cfg(feature = "acm")]
+pub fn end_break() {
+    BREAK_END.signal(());
 }
 
 /// Sets a pin of the test mode: TX or RX driven `high` or low.
@@ -346,7 +418,15 @@ pub async fn plug_uart_task(r: crate::PlugUartResources) {
             }
             _ if !held => COMMAND.wait().await,
             Command::Port(p) => port(&mut usarts, p).await,
-            Command::Monitor(line) => run_monitor(&mut usarts, line).await,
+            Command::Monitor(line) => {
+                TAP.store(false, Ordering::Relaxed);
+                if SERIAL.load(Ordering::Relaxed) {
+                    SERIAL.store(false, Ordering::Relaxed);
+                    // the claim stays, its owner changes
+                    crate::ww::OBSERVE.mark_changed_sbu_function();
+                }
+                run_monitor(&mut usarts, line).await
+            }
         };
         usarts.rings = None;
         // what was not sent is lost
@@ -365,15 +445,22 @@ fn claim() -> bool {
         Err(d) => {
             error();
             defmt::warn!("uart[0]: SBU refused, {}", d);
-            RUNNING.store(RUN_NONE, Ordering::Relaxed);
+            forget_session();
             false
         }
     }
 }
 
+/// Nothing runs any more, for no owner.
+fn forget_session() {
+    RUNNING.store(RUN_NONE, Ordering::Relaxed);
+    SERIAL.store(false, Ordering::Relaxed);
+    TAP.store(false, Ordering::Relaxed);
+}
+
 /// After the last session: the path off, the pins given back, `sbu.function` changed.
 fn finish() {
-    RUNNING.store(RUN_NONE, Ordering::Relaxed);
+    forget_session();
     PARKED.store(false, Ordering::Relaxed);
     sbu_path::release(Holder::SbuUart);
     STOPPED.signal(());
@@ -740,7 +827,7 @@ async fn line(
     config: usart::Config,
     resolved: Option<Orientation>,
 ) -> Result<Command, Reorient> {
-    let Some(mut link) = Link::new(r, config, (TAG_RX, TAG_RX)) else {
+    let Some(mut link) = Link::new(r, config, (TAG_RX_A, TAG_RX_B)) else {
         return Ok(COMMAND.wait().await);
     };
     let o = match resolved {
@@ -772,11 +859,16 @@ async fn line(
             o
         }
     };
+    let tx_tag = if o == Orientation::Swapped {
+        TAG_LINE_B
+    } else {
+        TAG_LINE_A
+    };
     let (tx, rx) = link.ends(o);
     let ended = match select4(
         COMMAND.wait(),
         guard(g, Some(Work::Line(o))),
-        send(tx),
+        send(tx, tx_tag),
         rx.forward(),
     )
     .await
@@ -785,6 +877,12 @@ async fn line(
         Either4::Second(r) => Err(r),
         Either4::Third(never) | Either4::Fourth(never) => match never {},
     };
+    // the sender may have been stopped inside a transfer: those bytes are lost
+    let cut = IN_FLIGHT.swap(0, Ordering::Relaxed);
+    if cut > 0 {
+        cnt::cnt!(sbu_uart_tx_cut: u32);
+        done(cut);
+    }
     // before the USARTs let go of the pins
     quiet_route();
     ended
@@ -825,6 +923,8 @@ impl<'a> Receiver<'a> {
     /// Waits for one chunk, or a line error, and moves it into [RX], or counts it as lost. Whether it came without a
     /// line error.
     async fn chunk(&mut self) -> bool {
+        #[cfg(feature = "acm")]
+        crate::acm::wait_room().await;
         let mut head = [0; RX_HEAD];
         let got = self.uart.read(&mut head).await;
         LAST_RX_MS.store(Instant::now().as_millis() as u32, Ordering::Relaxed);
@@ -836,6 +936,7 @@ impl<'a> Receiver<'a> {
             }
         };
         let clean = self.flags == 0;
+        to_terminal(&head[..n]);
         // the slot is this receiver's until `fill`: with bytes in the ring `read` does not wait
         let Some(slot) = RX.free() else {
             self.lose(n);
@@ -843,9 +944,17 @@ impl<'a> Receiver<'a> {
         };
         slot.set(&head[..n], self.tag, core::mem::take(&mut self.flags));
         slot.lost = core::mem::take(&mut self.lost);
-        while !slot.rest().is_empty() && self.uart.read_ready() == Ok(true) {
-            match self.uart.read(slot.rest()).await {
-                Ok(n) => slot.extend(n),
+        while self.uart.read_ready() == Ok(true) {
+            let rest = slot.rest();
+            let len = rest.len().min(terminal_room());
+            if len == 0 {
+                break;
+            }
+            match self.uart.read(&mut rest[..len]).await {
+                Ok(n) => {
+                    to_terminal(slot.rest().get(..n).unwrap_or_default());
+                    slot.extend(n);
+                }
                 Err(e) => {
                     self.flags |= error_flag(e);
                     break;
@@ -863,6 +972,24 @@ impl<'a> Receiver<'a> {
     }
 }
 
+/// How many bytes [to_terminal] takes now.
+fn terminal_room() -> usize {
+    #[cfg(feature = "acm")]
+    return crate::acm::room();
+    #[cfg(not(feature = "acm"))]
+    usize::MAX
+}
+
+/// Received bytes of the serial port's session go to its terminal.
+fn to_terminal(bytes: &[u8]) {
+    #[cfg(feature = "acm")]
+    if owner() == UartOwner::Acm {
+        crate::acm::received(bytes);
+    }
+    #[cfg(not(feature = "acm"))]
+    let _ = bytes;
+}
+
 /// While `Auto` listens: what the host sends is lost, as while parked (its credit comes back), and asks the guard
 /// for a look at the idle levels.
 async fn drop_tx() -> core::convert::Infallible {
@@ -875,29 +1002,63 @@ async fn drop_tx() -> core::convert::Infallible {
     }
 }
 
-/// Sends what the `tx` sink queued, and the breaks asked for after it.
-async fn send(tx: &mut UartTx<'_, Async>) -> core::convert::Infallible {
+/// Sends what was queued, and the breaks asked for after it. `tag` is the TX line's, for the monitor's copy.
+async fn send(tx: &mut UartTx<'_, Async>, tag: u8) -> core::convert::Infallible {
     let mut buf = [0u8; TX_CHUNK];
+    let mut tap = Tap { tag, lost: 0 };
     loop {
         match select(BREAK.wait(), TX.read(&mut buf)).await {
             Either::First(ms) => {
                 // the bytes queued before the break go first
-                while let Ok(n) = TX.try_read(&mut buf) {
-                    write(tx, &buf[..n]).await;
+                let mut before = TX.len();
+                while before > 0
+                    && let Ok(n) = TX.try_read(&mut buf[..before.min(TX_CHUNK)])
+                {
+                    write(tx, &buf[..n], &mut tap).await;
+                    before -= n;
                 }
                 if tx.flush().await.is_err() {
                     error();
                 }
                 sbu_path::hold_low(true);
-                Timer::after_millis(u64::from(ms)).await;
+                select(Timer::after_millis(u64::from(ms)), async {
+                    Timer::after_millis(u64::from(BREAK_MS_MIN)).await;
+                    BREAK_END.wait().await;
+                })
+                .await;
                 sbu_path::hold_low(false);
             }
-            Either::Second(n) => write(tx, &buf[..n]).await,
+            Either::Second(n) => write(tx, &buf[..n], &mut tap).await,
         }
     }
 }
 
-async fn write(tx: &mut UartTx<'_, Async>, bytes: &[u8]) {
+/// The monitor's copy of what the serial port sends.
+struct Tap {
+    tag: u8,
+    /// Bytes that found no free slot since the last one filled.
+    lost: u32,
+}
+
+impl Tap {
+    fn sent(&mut self, bytes: &[u8]) {
+        if !tapped() {
+            return;
+        }
+        // one task fills the slots: the receiver holds none while it waits
+        let Some(slot) = RX.free() else {
+            cnt::cnt!(sbu_uart_tap_lost: u32);
+            self.lost = self.lost.saturating_add(bytes.len() as u32);
+            return;
+        };
+        slot.set(bytes, self.tag, 0);
+        slot.lost = core::mem::take(&mut self.lost);
+        RX.fill();
+        crate::uart::wake();
+    }
+}
+
+async fn write(tx: &mut UartTx<'_, Async>, bytes: &[u8], tap: &mut Tap) {
     let n = bytes.len() as u32;
     IN_FLIGHT.store(n, Ordering::Relaxed);
     while CHECKING.load(Ordering::Relaxed) {
@@ -907,8 +1068,12 @@ async fn write(tx: &mut UartTx<'_, Async>, bytes: &[u8]) {
     if sbu_path::ready().await.is_err() {
         cnt::cnt!(sbu_uart_tx_no_path: u32);
     }
+    let driven = !PARKED.load(Ordering::Relaxed);
     if tx.write(bytes).await.is_err() {
         error();
+    }
+    if driven {
+        tap.sent(bytes);
     }
     IN_FLIGHT.store(0, Ordering::Relaxed);
     done(n);

@@ -260,6 +260,8 @@ impl ServerState {
         }
         if owners.uart_monitor.release(client) {
             CountedState::detach(&mut self.uart_monitor);
+            // nobody is there to take the lines over when the serial port closes
+            crate::sbu_uart::set_tap(false);
         }
         if owners.pd_log.release(client) {
             self.pd_log.detach();

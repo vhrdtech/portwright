@@ -2343,6 +2343,7 @@ dependencies = [
  "ww_gpio",
  "ww_settings",
  "ww_si",
+ "ww_uart",
 ]
 
 [[package]]

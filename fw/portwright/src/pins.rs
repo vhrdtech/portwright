@@ -230,11 +230,12 @@ pub fn release(holder: Holder) {
 fn change<R>(f: impl FnOnce(&mut Claims) -> R) -> R {
     let (r, sbu_changed, header_changed) = CLAIMS.lock(|c| {
         let mut c = c.borrow_mut();
-        let before = (sbu::function(&c), header::function(&c));
+        let owner = crate::sbu_uart::owner();
+        let before = (sbu::function(&c, owner), header::function(&c));
         let r = f(&mut c);
         (
             r,
-            sbu::function(&c) != before.0,
+            sbu::function(&c, owner) != before.0,
             header::function(&c) != before.1,
         )
     });
@@ -294,7 +295,7 @@ pub fn header_function() -> portwright_api::HeaderFunction {
 
 /// Who has the plug SBU lines (`sbu.function`).
 pub fn sbu_function() -> portwright_api::SbuFunction {
-    CLAIMS.lock(|c| sbu::function(&c.borrow()))
+    CLAIMS.lock(|c| sbu::function(&c.borrow(), crate::sbu_uart::owner()))
 }
 
 /// Nobody holds SBU. Every function on it stopped before (`sbu_path::release_all`).

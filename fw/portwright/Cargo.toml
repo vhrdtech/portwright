@@ -100,7 +100,7 @@ ignored = ["ww_date_time"]
 [features]
 # On by default: each fits with room to spare since the release build is at opt-level z (FW-57). Each is still a build
 # choice (`--no-default-features --features debug-button` drops the others, `just fw-size` shows the room).
-default = ["debug-button", "header-uart", "meter-samples", "adc-api", "net"]
+default = ["debug-button", "header-uart", "meter-samples", "adc-api", "net", "acm"]
 # the `debug` level of the API (bring-up and production test, API-18); without it the level answers Unimplemented,
 # the API stays the same (decision D2). Off by default since FW-78: 4.7 KiB of flash (measured on 0.29.0 release).
 debug-api = []
@@ -122,6 +122,8 @@ meter-samples = []
 # next to the USB client. Without it the device has the WireWeaver function only and one client. About 89 KiB of
 # flash and 37 KiB of RAM (release, measured 22 Dec 2026).
 net = ["dep:embassy-net", "bedrock_usb/ncm", "ww_device/ws", "ww_device/udp", "ww_device/embassy-net"]
+# `uart[0]` as a serial port of the computer (CDC-ACM, API-20, src/acm.rs). The first one to drop when flash gets tight.
+acm = ["bedrock_usb/acm"]
 # periodic ADC readings in the debug log
 debug-adc = []
 # switch / button state changes in the debug log

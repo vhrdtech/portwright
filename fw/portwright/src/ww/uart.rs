@@ -5,7 +5,7 @@ use super::{Context, ServerState};
 use crate::sbu_uart::{self, PortError, PortMode};
 use crate::{pins, sbu_path, uart, vio};
 use embassy_time::Instant;
-use portwright_api::Cause;
+use portwright_api::{Cause, UartOwner};
 use portwright_board::pins::Holder;
 #[cfg(feature = "header-uart")]
 use static_cell::StaticCell;
@@ -25,7 +25,7 @@ const PLUG: usize = 0;
 const HEADER: usize = 1;
 
 /// The IO level of both ports: VIO, 0 V while it is off (FW-81).
-fn io_level() -> ww_si::Volt {
+pub(super) fn io_level() -> ww_si::Volt {
     ww_si::Volt::milli(vio::line_mv())
 }
 
@@ -280,12 +280,15 @@ impl ServerState {
             if let Err(e) = take_plug() {
                 return Ready(Err(e));
             }
-            sbu_uart::open(sbu_uart::Port {
-                line,
-                orientation: crate::swd::orientation(),
-                mode,
-                prevent_back_feed: config.prevent_back_feed,
-            });
+            sbu_uart::open(
+                UartOwner::WireWeaver,
+                sbu_uart::Port {
+                    line,
+                    orientation: crate::swd::orientation(),
+                    mode,
+                    prevent_back_feed: config.prevent_back_feed,
+                },
+            );
         } else {
             uart::configure(line);
         }
@@ -312,9 +315,7 @@ impl ServerState {
         if !matches!(pin, ww_uart::Pin::Tx | ww_uart::Pin::Rx) {
             return Ready(Err(wrong_state(Cause::TxRxOnly)));
         }
-        if sbu_uart::port_open()
-            && let Err(e) = sbu_path::check_supplies()
-        {
+        if let Err(e) = check_port() {
             return Ready(Err(e));
         }
         Ready(sbu_uart::set_pin(pin, is_high).map_err(|e| port_error(e, Cause::TestModeOnly)))
@@ -341,9 +342,7 @@ impl ServerState {
                 reason: Detail::Typed(Cause::BreakUpTo5s),
             }));
         };
-        if sbu_uart::port_open()
-            && let Err(e) = sbu_path::check_supplies()
-        {
+        if let Err(e) = check_port() {
             return Ready(Err(e));
         }
         Ready(sbu_uart::send_break(ms).map_err(|e| port_error(e, Cause::PortNotLineMode)))
@@ -387,6 +386,12 @@ impl ServerState {
         let Some((line, rate)) = line_config(&asked, true) else {
             return Ready(Err(CommonError::Unsupported));
         };
+        #[cfg(feature = "acm")]
+        if sbu_uart::port_open() && sbu_uart::owner() == UartOwner::Acm {
+            // the serial port's line stays: the monitor follows it
+            sbu_uart::set_tap(true);
+            return Ready(Ok(self.acm_monitor_config()));
+        }
         if sbu_uart::port_open() {
             return Ready(Err(CommonError::InUse {
                 by: Detail::Typed(Cause::UartPort),
@@ -409,12 +414,12 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 1],
     ) {
-        if index_chain[0].get().0 as usize == PLUG
-            && self.owners.uart_monitor.allows(self.active)
-            && sbu_uart::monitoring()
-        {
-            // the task stops it and gives SBU back; `sbu.function` follows (`crate::pins`)
-            sbu_uart::request_stop();
+        if index_chain[0].get().0 as usize == PLUG && self.owners.uart_monitor.allows(self.active) {
+            sbu_uart::set_tap(false);
+            if sbu_uart::monitoring() {
+                // the task stops it and gives SBU back; `sbu.function` follows (`crate::pins`)
+                sbu_uart::request_stop();
+            }
         }
     }
 
@@ -435,8 +440,29 @@ fn port_index(index_chain: [ww_client_server::ResourceIndex; 1]) -> usize {
     (index_chain[0].get().0 as usize).min(COUNT - 1)
 }
 
-/// Takes SBU for `uart[0]`: `InUse` while another function has it, or while the monitor runs (for a port).
+/// Refuses while the serial port has `uart[0]`.
+fn check_owner() -> Result<(), CommonError<'static, Cause>> {
+    if sbu_uart::owner() == UartOwner::Acm {
+        return Err(CommonError::InUse {
+            by: Detail::Typed(Cause::UartAcm),
+        });
+    }
+    Ok(())
+}
+
+/// Refuses a request to the open port while the serial port has it or its lines have no supply.
+fn check_port() -> Result<(), CommonError<'static, Cause>> {
+    check_owner()?;
+    if sbu_uart::port_open() {
+        sbu_path::check_supplies()?;
+    }
+    Ok(())
+}
+
+/// Takes SBU for `uart[0]`: `InUse` while another function or the serial port has it, or while the monitor runs (for a
+/// port).
 fn take_plug() -> Result<(), CommonError<'static, Cause>> {
+    check_owner()?;
     if sbu_uart::monitoring() {
         return Err(CommonError::InUse {
             by: Detail::Typed(Cause::UartMonitor),
@@ -512,62 +538,97 @@ impl ServerState {
         }
     }
 
-    /// Sends one received chunk of `uart[i]`: on its `rx`, or on `monitor` for a tagged one of the plug.
+    /// Sends one chunk of `uart[i]`: on its `rx`, on `monitor` for one of a monitor line, and on both while the
+    /// monitor follows the serial port.
     async fn send_chunk(&mut self, servers: &mut Servers, i: usize, slot: &uart::RxSlot) {
-        let bytes = slot.bytes();
-        let n = bytes.len() as u64;
-        // no host (or the link is down): the send counts the bytes as lost, the host sees how many it missed
-        let chunk = RxChunk {
-            // the DMA ring is read in turns, not when the last byte arrived: no time of its own
-            end: None,
-            flags: slot.rx_flags(),
-            bytes: MaxLen::new_unchecked(RefVec::new_bytes(bytes)),
+        use sbu_uart::{TAG_LINE_A, TAG_LINE_B, TAG_RX_B};
+        use ww_uart::MonitorLine;
+        // the header's slots carry no tag
+        let (rx, line) = match slot.tag {
+            TAG_LINE_A => (false, MonitorLine::A),
+            TAG_LINE_B => (false, MonitorLine::B),
+            TAG_RX_B => (true, MonitorLine::B),
+            _ => (true, MonitorLine::A),
         };
-        let first = Some(ww_si::Second::micro(Instant::now().as_micros() as u32));
-        let line = match slot.tag {
-            sbu_uart::TAG_LINE_A => Some(ww_uart::MonitorLine::A),
-            sbu_uart::TAG_LINE_B => Some(ww_uart::MonitorLine::B),
-            _ => None,
-        };
-        let owner = if line.is_some() {
-            &self.owners.uart_monitor
-        } else {
-            &self.owners.uart_rx[i]
-        };
-        let mut out = servers.out(owner_or_usb(owner));
-        let r = if let Some(line) = line {
-            if slot.lost > 0 {
-                self.uart_monitor.lost(u64::from(slot.lost));
-            }
-            super::server_impl::stream_data_ser()
-                .uart(i as u32)
-                .monitor_send(
-                    &mut self.uart_monitor,
-                    &ww_uart::MonitorChunk { line, chunk },
-                    n,
-                    first,
-                    &mut out,
-                )
-                .await
-        } else {
-            if slot.lost > 0 {
-                self.uart_rx[i].counted().lost(u64::from(slot.lost));
-            }
-            super::server_impl::stream_data_ser()
-                .uart(i as u32)
-                .rx_send(&mut self.uart_rx[i], &chunk, n, first, &mut out)
-                .await
-        };
+        if rx {
+            self.send_rx(servers, i, slot).await;
+        }
+        if !rx || (i == PLUG && sbu_uart::tapped()) {
+            self.send_monitor(servers, line, slot).await;
+        }
+    }
+
+    async fn send_rx(&mut self, servers: &mut Servers, i: usize, slot: &uart::RxSlot) {
+        if slot.lost > 0 {
+            self.uart_rx[i].counted().lost(u64::from(slot.lost));
+        }
+        let mut out = servers.out(owner_or_usb(&self.owners.uart_rx[i]));
+        let r = super::server_impl::stream_data_ser()
+            .uart(i as u32)
+            .rx_send(
+                &mut self.uart_rx[i],
+                &rx_item(slot),
+                slot.bytes().len() as u64,
+                now(),
+                &mut out,
+            )
+            .await;
+        if r.is_err() {
+            cnt::cnt!(uart_rx_send_errors: u32);
+        }
+    }
+
+    async fn send_monitor(
+        &mut self,
+        servers: &mut Servers,
+        line: ww_uart::MonitorLine,
+        slot: &uart::RxSlot,
+    ) {
+        if slot.lost > 0 {
+            self.uart_monitor.lost(u64::from(slot.lost));
+        }
+        let mut out = servers.out(owner_or_usb(&self.owners.uart_monitor));
+        let r = super::server_impl::stream_data_ser()
+            .uart(PLUG as u32)
+            .monitor_send(
+                &mut self.uart_monitor,
+                &ww_uart::MonitorChunk {
+                    line,
+                    chunk: rx_item(slot),
+                },
+                slot.bytes().len() as u64,
+                now(),
+                &mut out,
+            )
+            .await;
         if r.is_err() {
             cnt::cnt!(uart_rx_send_errors: u32);
         }
     }
 }
 
+/// The bytes and errors of `slot` for the host. Without a host (or with the link down) the send counts the bytes as
+/// lost, and the host sees how many it missed.
+fn rx_item(slot: &uart::RxSlot) -> RxChunk<'_> {
+    RxChunk {
+        // the DMA ring is read in turns, not when the last byte arrived: no time of its own
+        end: None,
+        flags: slot.rx_flags(),
+        bytes: MaxLen::new_unchecked(RefVec::new_bytes(slot.bytes())),
+    }
+}
+
+fn now() -> Option<ww_si::Second> {
+    Some(ww_si::Second::micro(Instant::now().as_micros() as u32))
+}
+
 /// The USART setting for `config` and the rate it runs at, `None` for what the port can't do: a rate outside
 /// `MIN_BAUD..=MAX_BAUD`, 9 data bits (the pipes carry bytes) or fewer than 7, flow control, an IO level other than
 /// VIO's. Only the plug UART (`plug`) has the high-Z and test modes and the back-feed guard.
-fn line_config(config: &ww_uart::UartConfig, plug: bool) -> Option<(uart::LineConfig, u32)> {
+pub(super) fn line_config(
+    config: &ww_uart::UartConfig,
+    plug: bool,
+) -> Option<(uart::LineConfig, u32)> {
     use embassy_stm32::usart;
     use ww_uart::{DataBits, Mode, Parity, StopBits};
     let baud = config.baud_rate.to_in::<u32>(

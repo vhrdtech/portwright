@@ -63,7 +63,7 @@ pub struct UserSettings {
     /// `meter.deadband` at boot.
     #[setting(slot = 5, default = default_deadband())]
     pub meter_deadband: MeterDeadband,
-    /// `uart[0]` default config, also CDC-ACM's until the tty sets a line coding (API-14, API-20).
+    /// `uart[0]` default config (API-14); the serial port takes only its back-feed guard (API-20).
     #[setting(slot = 7, default = default_uart())]
     pub uart_plug: UartConfig,
     /// The current at which the comparator cuts plug VBUS (`src/pwr_cut.rs`, FW-76).
