@@ -1083,9 +1083,8 @@ impl MockServer {
         calibration: portwright_api::MeterCalibration,
         replace: bool,
     ) -> RpcResult<Result<(), wire_weaver::Error<'_, MeterError, Cause>>> {
-        let stored = &self.state.calibration;
-        let stored = Calibration::from_api(stored).filter(|_| stored.calibrated);
-        let new = match calibration::to_store(stored, &calibration, replace) {
+        let has_record = self.state.calibration.calibrated;
+        let new = match calibration::to_store(has_record, &calibration, replace) {
             Ok(new) => new,
             Err(e) => return Ready(Err(e.into())),
         };

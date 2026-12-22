@@ -20,8 +20,9 @@ use crate::theme::Theme;
 pub enum Calibrate {
     /// Measure one point now and add it to FILE, with what the reference meter reads
     ///
-    /// Takes about a second; keep the load steady. Needed: no load at 5 V, and a load of at least 0.5 A. Better, with
-    /// a computer or supply that gives 20 V: both at 20 V as well.
+    /// Takes about a second; keep the load steady. Needed: no load at 5 V, and a load of at least 0.5 A
+    /// there. Better, with a computer or supply that gives 20 V: both at 20 V as well. Only points at both voltages
+    /// calibrate VBUS above 5 V. To drop a point, delete its line in FILE.
     #[command(
         after_help = "Examples:\n  pw power calibrate point b1.jsonl --vbus-in 5.021 --plug 5.020 --current 0\n  pw power calibrate point b1.jsonl --vbus-in 4.973 --plug 4.891 --current 2.004A"
     )]
@@ -42,7 +43,7 @@ pub enum Calibrate {
         /// The board's points, written by `point`
         #[arg(value_name = "FILE")]
         file: PathBuf,
-        /// Write over the calibration the board already has
+        /// Write over the calibration the board already has, also one it can't read
         #[arg(long)]
         replace: bool,
     },
@@ -145,7 +146,7 @@ fn write(ctx: &Context, file: &Path, replace: bool) -> anyhow::Result<ExitCode> 
         ),
         Err(e) => {
             if refused(&e) && !replace {
-                ctx.explain("`--replace` writes over the calibration it has");
+                ctx.explain("`--replace` writes over what it has");
             }
             return Err(e);
         }
@@ -242,9 +243,8 @@ impl Render for Fitted {
                 percent(gain)
             )?;
         }
-        if !self.0.offset_20v_measured {
-            let text = "no point without load at 15 V or more: the current offset at 20 V is taken from 5 V";
-            writeln!(out, "{}", th.warn(text))?;
+        for warning in self.0.warnings() {
+            writeln!(out, "{}", th.warn(warning))?;
         }
         writeln!(out, "{}", th.heading("error left at each point"))?;
         for (n, e) in self.0.errors.iter().enumerate() {
@@ -274,6 +274,10 @@ impl Render for Fitted {
                 "current_gain_ppm": c.current_gain_ppm,
             },
             "offset_20v_measured": self.0.offset_20v_measured,
+            "vbus_offset_measured": self.0.vbus_offset_measured,
+            "alone": self.0.alone,
+            "current_left_out": self.0.current_left_out,
+            "warnings": self.0.warnings(),
             "errors": self.0.errors,
         })
     }

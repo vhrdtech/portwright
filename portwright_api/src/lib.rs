@@ -299,7 +299,7 @@ pub trait PowerMeter {
     property!(ro vbus_plug: Volt);
     /// Stores the board's calibration and uses it from the next reading on. `device.settings.reset` and updates keep
     /// it. The constants have limits, as the guard compares calibrated values; `calibrated` is ignored. A board that
-    /// has a calibration keeps it unless `replace` is set. The constants correct nominal readings, not those a
+    /// has a calibration, or a record of one that it can't use, keeps it unless `replace` is set. The constants correct nominal readings, not those a
     /// calibration already corrects.
     #[since = "w4.5"]
     #[errors(CommonError(Fault), CalibrationRange, AlreadyCalibrated)]
@@ -840,7 +840,7 @@ pub enum MeterError {
     /// A calibration constant outside its limit, more than a working board needs.
     #[since = "w4.5"]
     CalibrationRange,
-    /// The board has a calibration, and `replace` is not set.
+    /// The board has a calibration or a record of one that it can't use, and `replace` is not set.
     #[since = "w4.5"]
     AlreadyCalibrated,
 }

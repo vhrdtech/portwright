@@ -12,12 +12,14 @@
 //! # What a wrong calibration can do
 //!
 //! The guard compares calibrated values with the limits of a VBUS mode, so constants that are wrong but inside the
-//! limits move the point where it trips:
+//! limits move the point where it trips. On a board whose nominal readings are exact:
 //!
 //! | Limit | Farthest trip point |
 //! |---|---|
 //! | `max_voltage` 21 V | 21.75 V |
 //! | `max_current` 3.3 A | 3.78 A |
+//!
+//! The error of the nominal reading adds to that: a board that reads 2 % low trips at 22.19 V instead of 21.75 V.
 //!
 //! Two cuts do not use the calibration: the rating guard at 22 V compares ADC codes
 //! ([`crate::power::divider_code_x16`]), and the comparator cuts over-current in hardware
@@ -223,15 +225,17 @@ impl Calibration {
     }
 }
 
-/// What `meter.store_calibration` stores on a board that has `stored`: the asked constants, or why not. The limits
-/// hold for a replacement too.
+/// What `meter.store_calibration` stores: the asked constants, or why not. `has_record` is true unless the store
+/// says it holds none: a record of another format, outside the limits or not readable now may be a good calibration
+/// to other firmware, so it needs `replace` too. One whose CRC is wrong is no record to the store. The limits hold for
+/// a replacement as well.
 pub fn to_store(
-    stored: Option<Calibration>,
+    has_record: bool,
     asked: &MeterCalibration,
     replace: bool,
 ) -> Result<Calibration, MeterError> {
     let new = Calibration::from_api(asked).ok_or(MeterError::CalibrationRange)?;
-    if stored.is_some() && !replace {
+    if has_record && !replace {
         return Err(MeterError::AlreadyCalibrated);
     }
     Ok(new)
@@ -414,24 +418,21 @@ mod tests {
     #[test]
     fn a_stored_calibration_is_replaced_only_when_asked() {
         let api = Calibration::to_api(Some(example()));
-        assert_eq!(to_store(None, &api, false), Ok(example()));
+        assert_eq!(to_store(false, &api, false), Ok(example()));
         assert_eq!(
-            to_store(Some(Calibration::NOMINAL), &api, false),
+            to_store(true, &api, false),
             Err(MeterError::AlreadyCalibrated)
         );
-        assert_eq!(
-            to_store(Some(Calibration::NOMINAL), &api, true),
-            Ok(example())
-        );
+        assert_eq!(to_store(true, &api, true), Ok(example()));
     }
 
     #[test]
     fn the_limits_hold_for_a_replacement() {
         let mut api = Calibration::to_api(Some(example()));
         api.current_offset = Ampere::milli(CURRENT_OFFSET_MAX_MA + 1);
-        for (stored, replace) in [(None, false), (Some(example()), true)] {
+        for (has_record, replace) in [(false, false), (true, true)] {
             assert_eq!(
-                to_store(stored, &api, replace),
+                to_store(has_record, &api, replace),
                 Err(MeterError::CalibrationRange)
             );
         }

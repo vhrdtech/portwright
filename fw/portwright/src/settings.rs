@@ -164,6 +164,13 @@ async fn load_calibration(store: &mut Store) {
     }
 }
 
+/// Whether the store holds a calibration record, a usable one or not; also when it can't be read, so that nothing is
+/// written over unasked.
+pub async fn has_calibration_record(store: &mut Store) -> bool {
+    let mut record = [0; calibration::RECORD_LEN];
+    !matches!(store.fetch(Key::FACTORY, &mut record).await, Ok(None))
+}
+
 /// Writes `calibration` over the one stored, if any, or the `code` of the `Fault` ([fault_code]). A power cut leaves
 /// the old or the new one.
 pub async fn store_calibration(store: &mut Store, calibration: Calibration) -> Result<(), u32> {
