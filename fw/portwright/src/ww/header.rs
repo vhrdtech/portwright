@@ -1,4 +1,4 @@
-//! `header`: J101 VBUS_SW switch and the relay (`Header`, API-11), who has H1 / H2 (API-16).
+//! `header`: J701 VBUS_SW switch and the relay (`Header`, API-11), who has H1 / H2 (API-16).
 
 use super::ServerState;
 use crate::power::{self, Which};
@@ -23,17 +23,13 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::VbusMode,
     ) -> SetResult<wire_weaver::Error<'_, PowerError, Cause>> {
-        // a mode that could turn VBUS_SW on, with no pin to do it (FW-96)
-        if value != portwright_api::VbusMode::ForceOff && !power::header_switch_driven() {
-            return SetError(wire_weaver::Error::Common(CommonError::Unsupported));
-        }
-        match power::set_mode(Which::Header, value) {
+        match power::set_header_mode(value) {
             Ok(()) => {
                 self.mark_changed_header_vbus_sw_mode();
                 self.mark_changed_header_vbus_sw();
                 Set
             }
-            Err(e) => SetError(PowerError::from(e).into()),
+            Err(e) => SetError(super::plug::power_refused(e)),
         }
     }
 
@@ -49,11 +45,9 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         value: bool,
     ) -> SetResult<CommonError<'_, Cause>> {
-        // closing it with no pin for RELAY_EN (FW-96)
-        if value && !power::relay_driven() {
-            return SetError(CommonError::Unsupported);
+        if let Err(e) = power::set_relay(value) {
+            return SetError(super::plug::expander_down(e));
         }
-        power::set_relay(value);
         self.mark_changed_header_relay();
         Set
     }

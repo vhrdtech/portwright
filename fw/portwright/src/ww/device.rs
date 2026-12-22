@@ -1,7 +1,7 @@
 //! `device`: the device contract (API-9, API-10) and the settings (API-19), and the values of the `const` items.
 
 use super::{ServerState, meter};
-use crate::power::{self, Which};
+use crate::power;
 use crate::settings::UserSettings;
 use crate::{hub, last_reset};
 use cnt::cnt;
@@ -345,7 +345,7 @@ impl ServerState {
         let mode = self.user.get().plug_vbus_at_boot.clone();
         if mode != portwright_api::VbusMode::ForceOff {
             let _ = meter::readings().await;
-            if power::set_mode(Which::Plug, mode).is_err() {
+            if power::set_plug_mode(mode).is_err() {
                 cnt::bkp_cnt!(plug_vbus_at_boot_refused: u32, warn);
             }
         }

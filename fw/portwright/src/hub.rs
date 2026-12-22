@@ -2,9 +2,9 @@
 //! hub port 1, so nothing enumerates on the host until the hub runs.
 //!
 //! The hub boots in its strap mode and attaches by itself (notes_b153b.md N8). Its SMBus is PC14 / PC15, bit-banged
-//! and shared with the TCA6408, which is not built yet (FW-52): [`Hub`] has no bus, so there is nothing to
-//! configure, read back or probe, `debug.hub_read` / `hub_write` answer `Unsupported`, and only `hub.recover` resets
-//! the hub. The code that configures the hub over SMBus (config and attach through the `usb251xb` crate: typed
+//! and shared with the TCA6408 (`src/expander.rs`, which owns the bus and the hub's reset line). The hub is not
+//! configured over it yet (FW-52): [`Hub`] has no bus, so there is nothing to configure, read back or probe,
+//! `debug.hub_read` / `hub_write` answer `Unsupported`, and only `hub.recover` resets the hub. The code that configures the hub over SMBus (config and attach through the `usb251xb` crate: typed
 //! registers, port swap, VID/PID readback, FW-6) runs once [`Hub::i2c`] is a bus.
 //!
 //! The hub and the MCU share `+3V3_DCDC`. A hard turn-on load on the header's switched VBUS (FW-14) can sag that rail
@@ -23,15 +23,11 @@
 
 use core::cell::RefCell;
 
-use crate::board;
 use cnt::cnt;
 use defmt::{debug, info, warn};
 use embassy_futures::select::{Either4, select4};
-use embassy_stm32::Peri;
-use embassy_stm32::gpio::{Level, Output, OutputOpenDrain, Speed};
 use embassy_stm32::i2c::{I2c, Master};
 use embassy_stm32::mode::Blocking;
-use embassy_stm32::peripherals::PC13;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
@@ -93,34 +89,10 @@ pub fn request_recovery() {
     RECOVERY_REQUEST.signal(());
 }
 
-/// The hub's RESET_N on PC13: R303 100K up and R310 1K from PC13 (notes_b153b.md N8), which hold the hub running through
-/// an MCU reset. The GPIO sinks it, open drain.
-struct ResetPin {
-    pin: OutputOpenDrain<'static>,
-}
-
-impl ResetPin {
-    /// Takes the reset line as the last reset left it and says whether the hub kept running through it (FW-46);
-    /// holds it in reset otherwise. `warm`: the last reset was not a power-on or brown-out.
-    fn new(pc13: Peri<'static, PC13>, warm: bool) -> (Self, bool) {
-        // the pull-up kept it high through the reset, a power-on reset started the hub unconfigured
-        let level = if warm { Level::High } else { Level::Low };
-        let pin = OutputOpenDrain::new(pc13, level, Speed::Low);
-        (ResetPin { pin }, warm)
-    }
-
-    /// Low (hub in reset) or high (`run`).
-    fn set(&mut self, run: bool) {
-        self.pin
-            .set_level(if run { Level::High } else { Level::Low });
-    }
-}
-
-/// Owns the hub's reset pin and I2C bus for the life of the firmware, so [`watchdog_task`] can redo the
-/// bring-up. The bus itself stays a plain [`I2c`]: [`dev`](Hub::dev) wraps `&mut` it in a fresh [`Usb251xb`] per call instead of
-/// the driver owning it outright.
+/// Owns the hub's state for the life of the firmware, so [`watchdog_task`] can redo the bring-up. The bus
+/// itself stays a plain [`I2c`]: [`dev`](Hub::dev) wraps `&mut` it in a fresh [`Usb251xb`] per call instead of the
+/// driver owning it outright.
 pub struct Hub {
-    nrst: ResetPin,
     /// `None` until FW-52: the hub runs in its strap mode (module doc).
     i2c: Option<I2c<'static, Blocking, Master>>,
     /// Kept through the reset without a readback yet ([`Keep::Unverified`]).
@@ -214,9 +186,7 @@ impl Hub {
     /// Reset pulse, config, attach.
     async fn reset_and_configure(&mut self) {
         step(HubLife::reset);
-        self.nrst.set(false);
-        Timer::after_millis(1).await;
-        self.nrst.set(true);
+        crate::expander::reset_hub().await;
         Timer::after_millis(HUB_RESET_RELEASE_SETTLE_MS).await;
         self.configure();
     }
@@ -450,30 +420,23 @@ const KEEP_RETRY_MS: u64 = 50;
 /// reset a hub the host is using.
 const UNCONFIGURED_READS: u8 = 2;
 
-/// Keeps the hub when it ran through the last reset with this firmware's config
-/// (FW-46, [`Hub::keep`]); else releases it from reset, writes its config and attaches it upstream. `warm`: the last
-/// reset was not a power-on or brown-out.
-pub async fn bring_up(r: board::HubBoardResources, warm: bool) -> Hub {
-    let (nrst, running) = ResetPin::new(r.nrst, warm);
-    // HUB_I2C_EN supplies the hub bus pull-ups: off for the strap mode (src/board.rs)
-    let i2c_en = Output::new(r.i2c_en, board::HUB_I2C_EN_LEVEL, Speed::Low);
-
+/// Keeps the hub when it ran through the last reset with this firmware's config (FW-46, [`Hub::keep`]); else writes its
+/// config and attaches it upstream. `warm`: the last reset was not a power-on or brown-out; after one of those
+/// `expander::start` has just given the hub its reset pulse.
+pub async fn bring_up(warm: bool) -> Hub {
     let mut hub = Hub {
-        nrst,
         i2c: None,
         unverified: false,
     };
-    match if running {
-        hub.keep().await
-    } else {
-        Keep::Reconfigure
-    } {
+    if !warm {
+        hub.configure();
+        return hub;
+    }
+    match hub.keep().await {
         Keep::Kept => {}
         Keep::Unverified => hub.unverified = true,
         Keep::Reconfigure => hub.reset_and_configure().await,
     }
-    // Kept for the life of the firmware: dropping it would put HUB_I2C_EN back to analog, floating
-    core::mem::forget(i2c_en);
     hub
 }
 

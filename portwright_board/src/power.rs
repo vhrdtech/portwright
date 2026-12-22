@@ -1,9 +1,9 @@
 //! VBUS switch modes and the firmware-side guard of the portwright firmware (`fw/portwright/src/power.rs`, API-11).
 //!
-//! A [`DataSwitch`] is the plug's data switch (U701) with the off time of a USB cycle (CLI-26), [`usb_cycle_start`]
+//! A [`DataSwitch`] is the plug's data switch with the off time of a USB cycle (CLI-26), [`usb_cycle_start`]
 //! starts one on both switches.
 //!
-//! A [`Switch`] is one VBUS switch (plug U601, header Q102): the [`VbusMode`] a host set, the [`VbusState`] the
+//! A [`Switch`] is one VBUS switch (plug U601, header VBUS_SW): the [`VbusMode`] a host set, the [`VbusState`] the
 //! firmware reports, and the guard that cuts it when the receptacle VBUS, the current or the power goes over the
 //! mode's limits, or when the switch reports a fault (U601 FLTB). The firmware drives the enable pin from
 //! [`Switch::enabled`] after every call and feeds it one [`Sample`] per ADC update.
@@ -336,6 +336,17 @@ impl Switch {
         false
     }
 
+    /// Off with a fault at once: the firmware lost its hold on the enable pin. Returns whether the switch was on; a
+    /// tripped or switched-off one keeps its state.
+    pub fn cut_by_fault(&mut self) -> bool {
+        let was_on = self.enabled();
+        if was_on {
+            self.state = VbusState::Fault;
+            self.fault_samples = 0;
+        }
+        was_on
+    }
+
     /// Starts a cycle: off now, back to the mode with [`Switch::cycle_end`] after `off`. Returns the off time in
     /// ms and a token for `cycle_end`.
     pub fn cycle_start(&mut self, off: &Second) -> Result<(u32, u32), CycleError> {
@@ -401,7 +412,7 @@ pub fn cycle_off_ms(off: &Second) -> Result<u32, CycleError> {
         .ok_or(CycleError::Invalid)
 }
 
-/// The plug's data switch (U701): the path a host set, and the off time of a USB cycle. The firmware drives
+/// The plug's data switch: the path a host set, and the off time of a USB cycle. The firmware drives
 /// DATA_CUT from [`DataSwitch::path`] after every call.
 #[derive(Clone, Debug)]
 pub struct DataSwitch {
@@ -950,6 +961,21 @@ mod tests {
         let token = c.vbus.expect("VBUS cycles too");
         assert_eq!(plug.cycle_end(token, s(5000, 0)), Ok(VbusState::On));
         assert_eq!(data.cycle_end(c.data), DataPath::Connected);
+    }
+
+    #[test]
+    fn a_lost_enable_pin_is_a_fault_until_the_next_mode_write() {
+        let mut header = Switch::new(false);
+        assert!(!header.cut_by_fault(), "off stays off");
+        assert_eq!(header.state(), VbusState::Off);
+        header.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        assert!(header.cut_by_fault());
+        assert_eq!(
+            (header.state(), header.enabled()),
+            (VbusState::Fault, false)
+        );
+        header.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        assert!(header.enabled());
     }
 
     #[test]

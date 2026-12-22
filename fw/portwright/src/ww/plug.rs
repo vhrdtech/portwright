@@ -1,7 +1,8 @@
 //! `plug`: plug VBUS, data switch, orientation, CC (`Plug`, API-11), and the PD source `plug.pd` (API-30, `src/pd.rs`).
 
 use super::ServerState;
-use crate::power::{self, CycleMethod, Which};
+use crate::expander::ExpanderDown;
+use crate::power::{self, CycleMethod, PowerRefused, UsbCycleRefused, Which};
 use crate::{pd, swd};
 use defmt::info;
 use portwright_api::Cause;
@@ -27,7 +28,7 @@ impl ServerState {
         if pd::holds_vbus() {
             return SetError(PowerError::PdHoldsVbus.into());
         }
-        let res = power::set_mode(Which::Plug, value);
+        let res = power::set_plug_mode(value);
         // a refused write changes nothing; a write that went through may have re-armed a tripped switch
         if res.is_ok() {
             self.mark_changed_plug_vbus_mode();
@@ -102,10 +103,6 @@ impl ServerState {
         if with_vbus && pd::holds_vbus() {
             return Ready(Err(PowerError::PdHoldsVbus.into()));
         }
-        // no pin for DATA_CUT yet (FW-96)
-        if !power::data_switch_driven() {
-            return Ready(Err(wire_weaver::Error::Common(CommonError::Unsupported)));
-        }
         match power::start_usb_cycle(&off, with_vbus, cx.reply_to()).await {
             Ok(()) => {
                 self.mark_changed_plug_data();
@@ -114,7 +111,8 @@ impl ServerState {
                 }
                 Deferred
             }
-            Err(e) => Ready(Err(cycle_error(e, CYCLE_OFF_RANGE_US).into())),
+            Err(UsbCycleRefused::Cycle(e)) => Ready(Err(cycle_error(e, CYCLE_OFF_RANGE_US).into())),
+            Err(UsbCycleRefused::Expander) => Ready(Err(power_refused(PowerRefused::Expander))),
         }
     }
 
@@ -123,11 +121,9 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         value: DataPath,
     ) -> SetResult<CommonError<'_, Cause>> {
-        // a cut with no pin for DATA_CUT (FW-96)
-        if value != DataPath::Connected && !power::data_switch_driven() {
-            return SetError(CommonError::Unsupported);
+        if let Err(e) = power::set_data(value) {
+            return SetError(expander_down(e));
         }
-        power::set_data(value);
         self.mark_changed_plug_data();
         Set
     }
@@ -214,7 +210,22 @@ pub(super) fn pulse_result(
 
 /// The answer of a deferred `plug.vbus_cycle` or `plug.usb_cycle`.
 pub(super) fn cycle_result(
-    result: Result<portwright_api::VbusState, portwright_board::power::ModeError>,
+    result: Result<portwright_api::VbusState, PowerRefused>,
 ) -> Result<portwright_api::VbusState, wire_weaver::Error<'static, PowerError, Cause>> {
-    result.map_err(|e| PowerError::from(e).into())
+    result.map_err(power_refused)
+}
+
+/// The error of a refused mode or a failed cycle.
+pub(super) fn power_refused(e: PowerRefused) -> wire_weaver::Error<'static, PowerError, Cause> {
+    match e {
+        PowerRefused::Mode(e) => PowerError::from(e).into(),
+        PowerRefused::Expander => wire_weaver::Error::Common(expander_down(ExpanderDown)),
+    }
+}
+
+/// The error of everything on the I/O expander while it does not answer.
+pub(super) fn expander_down(ExpanderDown: ExpanderDown) -> CommonError<'static, Cause> {
+    CommonError::Refused {
+        reason: Detail::Typed(Cause::ExpanderBus),
+    }
 }

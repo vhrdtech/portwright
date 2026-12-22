@@ -1,6 +1,7 @@
-//! Plug VBUS (U601 AOZ1375), header VBUS_SW (Q102), plug data switch (U701) and the relay (U101): API-11, FW-8,
-//! FW-14. The pins are the board's (`src/board.rs`): only PWR_EN (PB13) is driven so far;
-//! the others are on the I2C expander (FW-96), and [`data_switch_driven`] / [`relay_driven`] say so.
+//! Plug VBUS (U601 AOZ1375), header VBUS_SW, the plug's data switch and the relay: API-11, FW-8, FW-14. PWR_EN (PB13) is
+//! driven here. The other three and ~FLT, U601's fault output, are on the I/O expander: [`outputs`] is what they shall
+//! do, and the task of `src/expander.rs` writes it (FW-96). While the expander does not answer nothing on it is
+//! switched on, and [`expander_lost`] switches off what was; plug VBUS and its guard go on without it.
 //!
 //! The modes, states and the guard are `portwright_board::power::Switch`, unit-tested on the host; this module owns the pins,
 //! feeds the guard from every ADC update ([`on_adc`], called by the ADC task, ~15 ms) and runs one cycle at a time:
@@ -17,15 +18,15 @@
 //! a specific mode; here each channel is written once per cycle, with the edges at least
 //! `portwright_board::power::PULSE_OFF_US_MIN` apart.
 //!
-//! Boot state is everything off: both switches `ForceOff`, data connected, relay open (hw_b153a.md §14), the same
-//! as the pull-downs give a halted MCU.
+//! Boot state is everything off: both switches `ForceOff`, data connected, relay open, the same as
+//! the board's pulls give a halted MCU and an expander after a reset.
 
 use core::cell::RefCell;
 
 use cnt::cnt;
 use defmt::{info, warn};
 use embassy_futures::select::{Either3, select3};
-use embassy_stm32::gpio::{Input, Level, Output};
+use embassy_stm32::gpio::{Level, Output, Speed};
 use embassy_stm32::interrupt;
 use embassy_stm32::interrupt::{InterruptExt, Priority};
 use embassy_stm32::pac::timer::TimGp32;
@@ -44,6 +45,7 @@ use portwright_board::power::{
 use wire_weaver::ReplyTo;
 use ww_si::Second;
 
+use crate::expander::{self, ExpanderDown};
 use crate::{PwrResources, adc, board, led, swd};
 
 /// TIM2's count rate: one count per microsecond.
@@ -56,6 +58,54 @@ pub enum Which {
     Header,
 }
 
+/// What the expander's outputs of this module shall do; all `false` is off.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub struct PowerOutputs {
+    pub relay: bool,
+    pub header_vbus: bool,
+    pub data_cut: bool,
+}
+
+/// Why a VBUS mode was refused or a cycle failed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PowerRefused {
+    Mode(ModeError),
+    /// The I/O expander does not answer.
+    Expander,
+}
+
+impl From<ModeError> for PowerRefused {
+    fn from(e: ModeError) -> Self {
+        Self::Mode(e)
+    }
+}
+
+impl From<ExpanderDown> for PowerRefused {
+    fn from(ExpanderDown: ExpanderDown) -> Self {
+        Self::Expander
+    }
+}
+
+/// Why `plug.usb_cycle` did not start.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum UsbCycleRefused {
+    Cycle(CycleError),
+    /// The I/O expander does not answer.
+    Expander,
+}
+
+impl From<CycleError> for UsbCycleRefused {
+    fn from(e: CycleError) -> Self {
+        Self::Cycle(e)
+    }
+}
+
+impl From<ExpanderDown> for UsbCycleRefused {
+    fn from(ExpanderDown: ExpanderDown) -> Self {
+        Self::Expander
+    }
+}
+
 struct Power {
     plug: Switch,
     header: Switch,
@@ -63,14 +113,12 @@ struct Power {
     data: DataSwitch,
     /// PWR_EN, U601 EN (R601 pull-down).
     plug_en: Output<'static>,
-    /// ~PWR_FLT, U601 FLTB; `None` where the firmware has no pin for it (expander P4, FW-96).
-    plug_flt: Option<Input<'static>>,
-    /// The header VBUS_SW enable; `None` where the firmware has no pin for it.
-    header_en: Option<Output<'static>>,
-    /// DATA_CUT, high = DUT data disconnected; `None` where the firmware has no pin for it.
-    data_cut: Option<Output<'static>>,
-    /// RELAY_EN, high = RL1-RL2 closed; `None` where the firmware has no pin for it.
-    relay: Option<Output<'static>>,
+    /// RL1-RL2 closed.
+    relay: bool,
+    /// The I/O expander stopped answering during the running USB cycle; [`finish_usb`] takes it.
+    usb_cycle_lost: bool,
+    /// What [`expander::changed`] was last called for.
+    signalled: PowerOutputs,
     /// What the red LED shows of plug VBUS now ([`plug_led`]).
     red: led::Mode,
     /// TIM2, the clock of the timed cycles' edges.
@@ -129,16 +177,23 @@ impl Power {
     /// Drives the enable pins from the switch states; called after every change.
     fn apply(&mut self) {
         self.apply_plug_en();
-        if let Some(en) = &mut self.header_en {
-            en.set_level(Level::from(self.header.enabled()));
-        }
-        if let Some(cut) = &mut self.data_cut {
-            cut.set_level(Level::from(self.data.path() == DataPath::Cut));
+        let outputs = self.outputs();
+        if outputs != self.signalled {
+            self.signalled = outputs;
+            expander::changed();
         }
         let red = plug_led(self.plug.state());
         if red != self.red {
             led::set(led::Led::Power, red);
             self.red = red;
+        }
+    }
+
+    fn outputs(&self) -> PowerOutputs {
+        PowerOutputs {
+            relay: self.relay,
+            header_vbus: self.header.enabled(),
+            data_cut: self.data.path() == DataPath::Cut,
         }
     }
 
@@ -322,7 +377,7 @@ pub struct CycleDone {
     pub method: CycleMethod,
     /// From `cx.reply_to()`, `None` when the host expects no answer.
     pub reply_to: Option<ReplyTo>,
-    pub result: Result<VbusState, ModeError>,
+    pub result: Result<VbusState, PowerRefused>,
     /// The edges of a timed cycle as TIM2 saw them: how long PWR_EN was low and how late the off edge came, us.
     pub off_us: u32,
     pub late_us: u32,
@@ -346,17 +401,15 @@ pub fn init(r: PwrResources, b: board::PwrBoardResources) {
     regs.egr().write(|w| w.set_ug(true));
     regs.sr().write_value(SrGp16(0));
     timer.start();
-    let pins = board::pwr_pins(b);
     let power = Power {
         plug: Switch::new(true),
         // VBUS_SW comes off the receptacle before the shunt: its current isn't measured
         header: Switch::new(false),
         data: DataSwitch::new(),
-        plug_en: pins.plug_en,
-        plug_flt: pins.plug_flt,
-        header_en: pins.header_en,
-        data_cut: pins.data_cut,
-        relay: pins.relay,
+        plug_en: Output::new(b.plug_en, Level::Low, Speed::Low),
+        relay: false,
+        usb_cycle_lost: false,
+        signalled: PowerOutputs::default(),
         red: led::Mode::Off,
         timer,
         timed: None,
@@ -385,8 +438,21 @@ fn sample() -> Option<Sample> {
     })
 }
 
-/// Sets the mode of a switch, through the guard. The pin follows at once.
-pub fn set_mode(which: Which, mode: VbusMode) -> Result<(), ModeError> {
+/// Sets the mode of the plug's switch, through the guard. PWR_EN follows at once.
+pub fn set_plug_mode(mode: VbusMode) -> Result<(), ModeError> {
+    set_mode(Which::Plug, mode)
+}
+
+/// Sets the mode of the header's VBUS_SW, through the guard. The expander's task switches it; a mode that switches it on
+/// is refused while the expander does not answer.
+pub fn set_header_mode(mode: VbusMode) -> Result<(), PowerRefused> {
+    if mode != VbusMode::ForceOff {
+        expander::check_up()?;
+    }
+    Ok(set_mode(Which::Header, mode)?)
+}
+
+fn set_mode(which: Which, mode: VbusMode) -> Result<(), ModeError> {
     let s = sample();
     let res = with(|p| {
         let res = p.switch(which).set_mode(mode, s);
@@ -401,19 +467,29 @@ pub fn set_mode(which: Which, mode: VbusMode) -> Result<(), ModeError> {
     res
 }
 
-/// Whether the firmware drives the header VBUS_SW switch on this board.
-pub fn header_switch_driven() -> bool {
-    with(|p| p.header_en.is_some())
+/// What the expander's outputs shall do now.
+pub fn outputs() -> PowerOutputs {
+    with(|p| p.outputs())
 }
 
-/// Whether the firmware drives the plug data switch on this board: `plug.data` Cut and `plug.usb_cycle` need it.
-pub fn data_switch_driven() -> bool {
-    with(|p| p.data_cut.is_some())
-}
-
-/// Whether the firmware drives the header relay on this board.
-pub fn relay_driven() -> bool {
-    with(|p| p.relay.is_some())
+/// The I/O expander stopped answering and its outputs are off: header VBUS_SW `Fault`, relay open, data connected. A
+/// running `plug.usb_cycle` answers with the error at its end; plug VBUS comes back then as ever.
+pub fn expander_lost() {
+    let was_on = with(|p| {
+        p.usb_cycle_lost |= p.data.cycling();
+        p.data.set(DataPath::Connected);
+        p.relay = false;
+        let was_on = p.header.cut_by_fault();
+        p.apply();
+        was_on
+    });
+    if was_on {
+        cnt!(header_vbus_faults: u32, warn);
+        log_cut("header VBUS_SW cut", VbusState::Fault, sample());
+    }
+    crate::ww::OBSERVE.mark_changed_header_vbus_sw();
+    crate::ww::OBSERVE.mark_changed_header_relay();
+    crate::ww::OBSERVE.mark_changed_plug_data();
 }
 
 pub fn mode(which: Which) -> VbusMode {
@@ -427,8 +503,8 @@ pub fn state(which: Which) -> VbusState {
 /// One ADC update (from the ADC task): runs the guard and watches U601 FLTB.
 pub fn on_adc() {
     let s = sample();
+    let fault = expander::fault();
     let changed = with(|p| {
-        let fault = p.plug_flt.as_ref().is_some_and(|f| f.is_low());
         let plug = p.plug.on_sample(s, fault);
         let header = p.header.on_sample(s, false);
         if plug || header {
@@ -503,12 +579,15 @@ pub async fn start_usb_cycle(
     off: &Second,
     with_vbus: bool,
     reply_to: Option<ReplyTo>,
-) -> Result<(), CycleError> {
+) -> Result<(), UsbCycleRefused> {
+    expander::check_up()?;
     if with_vbus {
         // checked on copies first: a refused cycle leaves SBU as it is
         with(|p| usb_cycle_start(&mut p.data.clone(), &mut p.plug.clone(), off, true))?;
         // before VBUS goes: nothing on SBU may back-power the DUT while it is off
         swd::release().await;
+        // the expander can stop answering during the release
+        expander::check_up()?;
     }
     let started = with(|p| {
         let res = usb_cycle_start(&mut p.data, &mut p.plug, off, with_vbus);
@@ -588,7 +667,7 @@ fn timed_edge() {
     answer(CycleDone {
         method: done.method,
         reply_to: done.reply_to,
-        result: done.result,
+        result: done.result.map_err(PowerRefused::Mode),
         off_us: done.off_us,
         late_us: done.late_us,
     });
@@ -616,7 +695,10 @@ fn finish_usb(req: CycleRequest) {
         };
         p.data.cycle_end(req.data);
         p.apply();
-        res
+        if core::mem::take(&mut p.usb_cycle_lost) {
+            return Err(PowerRefused::Expander);
+        }
+        Ok(res?)
     });
     // the current just before switching back on shows VBUS really was off (~0 mA)
     info!(
@@ -625,7 +707,7 @@ fn finish_usb(req: CycleRequest) {
         s.map_or(0, |s| s.current_ma),
         match result {
             Ok(st) => state_name(st),
-            Err(e) => error_name(e),
+            Err(e) => refused_name(e),
         }
     );
     crate::ww::OBSERVE.mark_changed_plug_vbus();
@@ -649,7 +731,11 @@ pub fn take_cycle_done() -> Option<CycleDone> {
     CYCLE_DONE.try_receive().ok()
 }
 
-pub fn set_data(path: DataPath) {
+/// Cuts or connects the plug's data; a cut is refused while the expander does not answer.
+pub fn set_data(path: DataPath) -> Result<(), ExpanderDown> {
+    if path == DataPath::Cut {
+        expander::check_up()?;
+    }
     info!(
         "plug data {}",
         if path == DataPath::Cut {
@@ -662,23 +748,28 @@ pub fn set_data(path: DataPath) {
         p.data.set(path);
         p.apply();
     });
+    Ok(())
 }
 
 pub fn data() -> DataPath {
     with(|p| p.data.path())
 }
 
-pub fn set_relay(closed: bool) {
+/// Opens or closes the relay; closing is refused while the expander does not answer.
+pub fn set_relay(closed: bool) -> Result<(), ExpanderDown> {
+    if closed {
+        expander::check_up()?;
+    }
     info!("relay {}", if closed { "closed" } else { "open" });
     with(|p| {
-        if let Some(relay) = &mut p.relay {
-            relay.set_level(Level::from(closed));
-        }
+        p.relay = closed;
+        p.apply();
     });
+    Ok(())
 }
 
 pub fn relay() -> bool {
-    with(|p| p.relay.as_ref().is_some_and(|r| r.is_set_high()))
+    with(|p| p.relay)
 }
 
 // Names for the log, interned by defmt so the text stays out of the image; `Debug2Format` would pull in
@@ -693,6 +784,13 @@ fn state_name(st: VbusState) -> defmt::Str {
         VbusState::Tripped(GuardTrip::OverPower) => defmt::intern!("Tripped(OverPower)"),
         #[allow(unreachable_patterns)] // future variants
         _ => defmt::intern!("?"),
+    }
+}
+
+fn refused_name(e: PowerRefused) -> defmt::Str {
+    match e {
+        PowerRefused::Mode(e) => error_name(e),
+        PowerRefused::Expander => defmt::intern!("the I/O expander does not answer"),
     }
 }
 

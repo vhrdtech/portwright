@@ -149,14 +149,34 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   PA6 `CP_PWM` and PA4 `VIO_SP` down, PA2 / PB14 `SBU_DIR` up (the shifters read the SBU side), PA15 and PB12 gates
   down. `debug` refuses them (`portwright_board::pins::refused`). Functions without rev B pins answer Unsupported
   (`portwright_board::pins::supported`): the SWD host (its CMSIS-DAP interface is not on USB), `uart[0]`, `i2c[0]`,
-  `gpio[0]` (no pins), `sbu.level`, `sbu.pullups`, `sbu.route_usb` (FW-97); the relay, header VBUS, plug data cut
-  and `usb_cycle` (FW-96); `vio` (FW-81). Plug VBUS runs with the ADC guard only: U601's fault output is on the
-  expander (FW-96). The host's net table is `portwright-core/src/nets.rs`. Not run on a rev B board.
-- 📋 **FW-96 TCA6408 expander on rev B**: U202 at 0x20 on the internal bus PC14 / PC15 (bit-banged, shared with the
+  `gpio[0]` (no pins), `sbu.level`, `sbu.pullups`, `sbu.route_usb` (FW-97); `vio` (FW-81). The relay, header
+  VBUS, plug data cut, `usb_cycle` and U601's fault output run through the expander (FW-96). The host's net table is `portwright-core/src/nets.rs`. Not run on a rev B board.
+- 🧪 **FW-96 TCA6408 expander on rev B**: U202 at 0x20 on the internal bus PC14 / PC15 (bit-banged, shared with the
   hub, pull-ups from PF0 `HUB_I2C_EN`, reset by NRST) has P0 `RELAY_EN`, P1 `VBUS_HDR_EN`, P2 `SBU_TO_USB`, P3
-  `DATA_CUT`, P4 `~FLT` (U601), P5 `SBU_OD_EN`, P6 `VIO_DISCH`, P7 `SBU_PU_EN`. Needs a driver in `portwright_board`
-  with unit tests, written from a shadow register, and the bus sequencing with the hub's strap mode (FW-52). Until
-  then the relay, header VBUS, the plug data cut and `usb_cycle` answer Unsupported on rev B.
+  `DATA_CUT`, P4 `~FLT` (U601 and the TPD6S300As), P5 `SBU_OD_EN`, P6 `VIO_DISCH`, P7 `SBU_PU_EN`. The logic is
+  `portwright_board::expander` and `soft_i2c`, unit-tested on a simulated TCA6408A, RESET_N and clock: outputs from a
+  shadow register, output register before direction register, every write read back, `HUB_I2C_EN` low while the hub's
+  RESET_N rises. `fw/portwright/src/expander.rs` is the one task that owns the bus and PC13; requests only change what
+  it shall write. It polls `~FLT` every 10 ms (`FAULT_POLL_US`), a fault of the plug's VBUS. A bus error is tried 3
+  times, counted (`expander_bus_errors`), then every output goes off; a bus that fails with a switch on resets the MCU,
+  whose NRST resets the expander. Meanwhile the relay, header VBUS, plug data cut and `usb_cycle` answer `Refused` with
+  `Cause::ExpanderBus`. Header over-voltage to `VBUS_HDR_EN` low: up to one ADC update (~15 ms) to detect, then
+  0.7 ms of bus time, 1.4 ms during a hub reset, 14 ms when the bus fails. The SBU outputs have typed access
+  (`expander::set_sbu`) and stay in their safe state until FW-97 and FW-81.
+  Not run on a rev B board. To check there (`hw/b153_portwright/test/verify_b153b.md` step in brackets):
+  - Scope PF0 and RESET_N (TP302) at power-on and at `pw` `hub.recover`: PF0 low from before the rise until RESET_N is
+    above 2.0 V; the hub and the dongle enumerate both times (HUB-5).
+  - SCL / SDA: 100 kHz at most, low level below 0.4 V, no transfer while RESET_N is low.
+  - Relay on: RL1 to RL2 below the on-resistance limit at 100 mA; off: above 1 MOhm at 20 V (HDR-4).
+  - Header VBUS on at 5 V: J701.10 within 0.2 V of VBUS at 100 mA; off: below 0.5 V into 10K; again at 20 V with
+    `--allow-voltage` (HDR-5). `+3V3` and the hub stay up when it switches on into a load.
+  - Header VBUS with its limit below a PD voltage step: scope from VBUS crossing the limit to `VBUS_HDR_EN` low, 16 ms
+    at most.
+  - Data cut and `pw usb cycle`: the plug's device leaves the host and comes back (HUB-3).
+  - `~PWR_FLT` pulled low with plug VBUS on: `plug.vbus` reads `Fault` within 60 ms (VB-7).
+  - SDA shorted to GND: with everything off, the four functions are refused and work again after the short; with the
+    relay on, the MCU resets and the relay opens. Counters `expander_lost`, `expander_forced_resets`.
+  - NRST pulse with the relay and header VBUS on: both go off, no glitch on any output at boot (MCU-3).
 - 📋 **FW-97 Rev B SBU path**: SBU1 / SBU2 reach the MCU through LSF0102 (open drain, PB10 / PB11, `SBU_OD_EN`) and
   SN74LXC1T45 (push-pull, PB8 / PB9, direction PA2 / PB14), with switched pull-ups (`SBU_PU_EN`, `MCU_PU_EN` PB12 also
   feeds the header's 1.8K pull-ups). The SWD host, `uart[0]`, `i2c[0]`, `gpio[0]`, `sbu.level`, `sbu.pullups` and
@@ -666,9 +686,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   on rev B; FW-46 keeps a hub in default mode that answers nothing on I2C instead of resetting it after 5 s (the
   firmware's own USB reaching the configured state is the proof it works); FW-18's I2C probe only in SMBus mode, a
   default-mode hub recovers from a brown-out by itself. The mock models rev B's hub in default mode: attached, `debug.hub_read`
-  / `hub_write` answer `Nack` (`hub_in_default_mode_on_rev_b`). A rev B build (FW-92) keeps PF0 low and has no bus
-  to the hub: the hub runs in its strap mode, the watchdog never resets it, `hub_read` / `hub_write` answer
-  Unsupported. Open: the SMBus path on PC14 / PC15 (shared with FW-96) and the early PC13 hold.
+  / `hub_write` answer `Nack` (`hub_in_default_mode_on_rev_b`). The firmware keeps PF0 low while RESET_N
+  rises (FW-96) and does not talk to the hub: the hub runs in its strap mode, the watchdog never resets it by itself, `hub_read` / `hub_write` answer
+  Unsupported. Open: the hub's SMBus transfers on PC14 / PC15, whose owner is `fw/portwright/src/expander.rs`, and the
+  early PC13 hold.
 
 - 🧪 **FW-53 Flash budget: features off by default**: (9 Dec 2026: all five are on by default again at opt-level z, FW-57; FW-78 turns `debug-api` and `api-docs` off again; with 0.28.0 the release is FLASH 375 KiB of 504, RAM 106.5 KiB; the dev build overflows FLASH by ~43 KB, release only has to fit.) built against today's WireWeaver the release image was 500.2 KiB
   of 504 KiB before the PD source (API-30, +68.9 KiB), so five features are cargo features off in the default build,
@@ -727,7 +748,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   on the plug path only). Tested 15 Oct 2026 on B153A at 5.2 V (cut on a later rise above a lowered limit, PD1 seen
   high); not with a PD charger above 5.5 V, so 🧪. The receptacle voltage with the state is the meter's (API-12).
   Rev B: VBUS_SW (soft-start switch) and the relay (photo-MOS, 60 V, 550 mA) are on the I/O expander, which resets
-  with the MCU; the mock opens the relay and switches VBUS_SW off on a reboot (`reboot_opens_the_relay_and_header_vbus`). ^revB
+  with the MCU; the mock opens the relay and switches VBUS_SW off on a reboot (`reboot_opens_the_relay_and_header_vbus`).
+  The firmware switches both through FW-96, which has the board checks. ^revB
 - 💡 **FW-77 Header VBUS_SW off on a PD contract change**: the datasheet promises that the firmware turns VBUS_SW off
   when the receptacle's PD contract changes, so a renegotiation within an `--allow-voltage` limit still cuts it. Not
   built: today only the voltage limit cuts it (FW-14). `docs/basic/header_power.md` doesn't promise it yet.

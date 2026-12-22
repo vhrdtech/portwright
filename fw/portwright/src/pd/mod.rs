@@ -207,7 +207,7 @@ fn vbus(on: Option<&Offer>) {
     });
     let mode = on.map_or(VbusMode::ForceOff, Offer::vbus_mode);
     let was = power::mode(power::Which::Plug) != VbusMode::ForceOff;
-    if power::set_mode(power::Which::Plug, mode).is_err() {
+    if power::set_plug_mode(mode).is_err() {
         // the receptacle VBUS is over vSafe5V's maximum: the guard keeps it off
         cnt!(pd_vbus_refused: u32, warn);
     }

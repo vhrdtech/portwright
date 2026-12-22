@@ -4,14 +4,14 @@
 //!
 //! The LEDs are on PD0 / PD1 (FW-88), PF0 is `HUB_I2C_EN`, PF1 `PLUG_CC2_RD_EN`, the plug's A5 is UCPD2's CC2 (PD2,
 //! DBCC2 PD3 tied to it), PWR_EN is PB13, and the hub's bus is PC14 / PC15, shared with the TCA6408 expander (U202)
-//! that has the relay, header VBUS, SBU_TO_USB, DATA_CUT and ~FLT. The SBU path (LSF and LXC shifters on PB6..PB11,
-//! PB14, PA2, FW-97), the VIO DAC and pump (PA4, PA6, FW-81) and the expander (FW-96) are not driven yet: their pins
+//! that has the relay, header VBUS, SBU_TO_USB, DATA_CUT and ~FLT (`src/expander.rs`, FW-96). The SBU path (LSF and LXC
+//! shifters on PB6..PB11, PB14, PA2, FW-97) and the VIO DAC and pump (PA4, PA6, FW-81) are not driven yet: their pins
 //! stay in their reset state, analog, where the board's pulls hold every output off, and the functions that need
 //! them answer `Unsupported` (`portwright_board::pins::supported`). The ADC reads VIO (PA0), plug VBUS (PA5), SBU1
 //! (PB10) and SBU2 (PB11) in analog mode, their reset state (FW-99).
 
 use embassy_stm32::adc::{AdcChannel, BorrowedAdcChannel};
-use embassy_stm32::gpio::{Input, Level, Output, OutputOpenDrain, Pull, Speed};
+use embassy_stm32::gpio::{Input, Level, OutputOpenDrain, Pull, Speed};
 use embassy_stm32::peripherals::ADC1;
 use embassy_stm32::{Peri, peripherals};
 
@@ -27,27 +27,6 @@ pub struct AdcBoardInputs {
     pub sbu2: BorrowedAdcChannel<'static, ADC1>,
 }
 
-/// The pins of the VBUS switches, the data switch and the relay (`src/power.rs`), each at its off level; `None`
-/// where the firmware has no pin for it yet (FW-96).
-pub struct PwrPins {
-    /// PWR_EN, U601 EN.
-    pub plug_en: Output<'static>,
-    /// ~PWR_FLT, U601 FLTB, low on a fault.
-    pub plug_flt: Option<Input<'static>>,
-    /// The header VBUS_SW enable.
-    pub header_en: Option<Output<'static>>,
-    /// DATA_CUT, high = DUT data disconnected.
-    pub data_cut: Option<Output<'static>>,
-    /// RELAY_EN, high = RL1-RL2 closed.
-    pub relay: Option<Output<'static>>,
-}
-
-/// HUB_I2C_EN's pin.
-pub type HubI2cEn = peripherals::PF0;
-/// HUB_I2C_EN's level from the hub bring-up on: low, the pull-ups off and the hub in its default mode. High would
-/// let the hub latch SMBus mode with no firmware to configure it, and the MCU's USB behind it would not come up.
-pub const HUB_I2C_EN_LEVEL: Level = Level::Low;
-
 /// The board's pins and timers that [`split_board!`] takes, one struct per user.
 pub struct BoardResources {
     pub leds: LedResources,
@@ -57,13 +36,17 @@ pub struct BoardResources {
     pub fixed: FixedPins,
 }
 
-/// The hub's reset and bus pull-up supply (`src/hub.rs`, notes_b153b.md N8, N9).
+/// The hub's reset and the bus it shares with the I/O expander (`src/expander.rs`, notes_b153b.md N8, N9).
 pub struct HubBoardResources {
     /// ~HUB_RESET, PC13: through R310 1K to RESET_N, R303 100K up. Open drain only: PC13 may only sink.
     pub nrst: Peri<'static, peripherals::PC13>,
-    /// HUB_I2C_EN, PF0: the supply of the hub bus pull-ups R301 / R308. Low keeps the bus low, so the hub starts
-    /// in its strap mode: the SMBus path on PC14 / PC15 is FW-52.
-    pub i2c_en: Peri<'static, HubI2cEn>,
+    /// HUB_I2C_EN, PF0: the supply of the bus pull-ups R301 / R308. Low while the hub's reset rises, so the hub starts in
+    /// its strap mode. High would let it latch SMBus mode with no firmware to configure it (FW-52), and the MCU's USB
+    /// behind it would not come up.
+    pub i2c_en: Peri<'static, peripherals::PF0>,
+    /// The bus, open drain only: PC14 and PC15 may only sink.
+    pub scl: Peri<'static, peripherals::PC14>,
+    pub sda: Peri<'static, peripherals::PC15>,
 }
 
 /// The pins held at one level from boot on.
@@ -100,22 +83,10 @@ pub struct LedResources {
     pub green_tim: Peri<'static, peripherals::TIM17>,
 }
 
-/// The VBUS switch's pin. RELAY_EN, VBUS_HDR_EN, DATA_CUT and ~FLT are on the TCA6408 (P0, P1, P3, P4), not
-/// driven yet (FW-96); its reset state, inputs with each line pulled to off, keeps them off.
+/// The plug VBUS switch's pin. RELAY_EN, VBUS_HDR_EN, DATA_CUT and ~FLT are on the TCA6408 (`src/expander.rs`).
 pub struct PwrBoardResources {
     /// PWR_EN, PB13: U601 enable, R601 pull-down.
     pub plug_en: Peri<'static, peripherals::PB13>,
-}
-
-/// Plug VBUS off. U601's fault output is not read: the guard on the measured current still trips.
-pub fn pwr_pins(r: PwrBoardResources) -> PwrPins {
-    PwrPins {
-        plug_en: Output::new(r.plug_en, Level::Low, Speed::Low),
-        plug_flt: None,
-        header_en: None,
-        data_cut: None,
-        relay: None,
-    }
 }
 
 /// The ADC inputs besides those of `AdcResources` in `main.rs` (`src/adc.rs`, notes_b153b.md N12).
@@ -156,6 +127,8 @@ macro_rules! split_board {
             hub: $crate::board::HubBoardResources {
                 nrst: $p.PC13,
                 i2c_en: $p.PF0,
+                scl: $p.PC14,
+                sda: $p.PC15,
             },
             pwr: $crate::board::PwrBoardResources { plug_en: $p.PB13 },
             adc: $crate::board::AdcBoardResources {

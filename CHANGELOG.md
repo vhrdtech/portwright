@@ -12,8 +12,12 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - First flash and `pw fw boot-button` set `nBOOT_SEL` = 0, so the boot button works; `--no-boot-button` skips it (CLI-82).
 - Book: flashing a board without firmware, and the lock-up risk of the option write (CLI-82).
 - Tested: first flash on a simulated ROM only; not run on a chip or board (CLI-82).
+- Firmware: relay, header VBUS, plug data cut and `usb_cycle` work on rev B through the I/O expander (FW-96).
+- Firmware: a fault of the plug's power switch or port protection cuts plug VBUS, read every 10 ms (FW-96).
+- Firmware: an I/O expander that stops answering switches off what it drives, with an MCU reset if needed (FW-96).
 - API 0.12.2, wire w4.4: `Cause::ExpanderBus` refuses relay, header VBUS and data cut; older hosts still connect (FW-96).
 - Mock: `MockState::stop_expander` models an I/O expander that stops answering (FW-96).
+- Tested: expander logic on the host, firmware built dev and release; not run on a rev B board (FW-96).
 
 ## [0.39.0] - 2026-12-22
 

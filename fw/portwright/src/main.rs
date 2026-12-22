@@ -7,6 +7,7 @@ mod boot;
 mod button;
 mod cmsis_dap;
 mod cpu;
+mod expander;
 mod hub;
 mod i2c;
 mod init;
@@ -190,7 +191,7 @@ async fn boot(spawner: embassy_executor::Spawner, start: boot::Start) {
     // A boot loop (FW-45): the hub is all the ROM bootloader needs to be seen on USB, and the code that crashes may
     // come after it. Hub up, then reset into the ROM.
     if start == boot::Start::Rescue {
-        hub::bring_up(b.hub, warm).await;
+        let _bus = expander::start(b.hub, warm).await;
         boot::rescue();
     }
     // The FW-45 test image: crashes at every start before USB is up
@@ -215,7 +216,9 @@ async fn boot(spawner: embassy_executor::Spawner, start: boot::Start) {
     // The MCU's USB is on hub port 1: nothing enumerates until the hub is configured and attached; a hub that ran
     // through the reset with this config stays as it is, with the DUT on its other ports (FW-46). The watchdog
     // (FW-18) redoes this after a brown-out resets the hub without resetting the MCU.
-    let hub = hub::bring_up(b.hub, warm).await;
+    let bus = expander::start(b.hub, warm).await;
+    spawner.spawn(unwrap!(expander::expander_task(bus)));
+    let hub = hub::bring_up(warm).await;
     spawner.spawn(unwrap!(hub::watchdog_task(hub)));
 
     // Composite USB device (FS, HSI48 clock above): WireWeaver on bedrock_usb, see
