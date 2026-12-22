@@ -12,6 +12,7 @@ mod bringup;
 mod calibrate;
 mod lock;
 mod one_output;
+mod pd_log;
 
 use portwright_bench::{Bench, LATEST_RELEASE, MockReleases, Scene, Slot};
 use portwright_cli::exit::ExitCode;

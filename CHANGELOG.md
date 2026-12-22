@@ -93,6 +93,11 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Mock: `meter.store_calibration` under the firmware's limits; readings are not corrected (FW-9).
 - Book: calibrating a board, and what a wrong calibration can do to the guard (FW-9).
 - Tested: calibration and die temperature not compiled, not run, no board (FW-9, FW-106).
+- `pw pd log` decodes every USB PD message of both ports: capabilities, requests, VDMs, cable and mode data (CORE-14).
+- `pw pd log` shows the computer's time (UTC) beside the dongle's, from a sync of both clocks (CLI-55).
+- `portwright-core`: `pd::Decoder` and `pd::LogReader` decode USB PD messages after specification R3.2 (CORE-14).
+- `Host::clock`: the computer's time of a run of `pw`, fixed on a bench (CLI-55).
+- Tested: PD decoder and log on the mock only; not run on a board (CORE-14).
 
 ### Changed
 
@@ -105,6 +110,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Mock: `MockState::button` and `switch` are methods, `button_action` is gone from it (API-13).
 - Release firmware grows 12.7 KiB of flash and 0.5 KiB of RAM with the SWD host (FW-89).
 - `pw settings show` has a wider name column for the longest setting (FW-112).
+- `pw pd log` JSON: the decoded message is under `decoded` with new names, was `message`; events have `host_time_us` (CLI-55).
+- `pw pd log` text has a new layout: both times, SOP, header, raw bytes, then the content on indented lines (CLI-55).
+- `portwright-core`: `pd::LogReader` replaces `pd::log_record`; the private `pd_log` crate is no longer needed (CORE-14).
+- `pw pd log` fails when the dongle or its stream goes away, was success (CLI-55, CLI-52).
 - The firmware starts at `0x08000900`; changing over needs the boot button and `pw fw first-flash` once (FW-104).
 - `pw` refuses an image without a valid header (exit 1) or for another flash layout (exit 4) before the reboot (FW-104).
 - `pw fw first-flash` leaves an identical boot page alone and writes only the firmware (FW-104).
