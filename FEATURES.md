@@ -239,8 +239,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (`ww info`). ^revB
 - ✅ **FW-12 Firmware update without a probe**: through the STM32 ROM bootloader (USB DFU), decided by Roman 21 Oct
   2026 as B135 did (BOOT-9, BOOT-10). `device.boot.reboot(Updater)` (API-58) writes a request into the boot word
-  (TAMP_BKP4R, the fifth backup register; `bkp_cnt!` keeps the four below) and resets; first thing in `main`
-  (`fw/portwright/src/boot.rs`) the next boot clears it and jumps to the ROM at 0x1FFF0000 from the reset state. The
+  (TAMP_BKP4R, the fifth backup register; `bkp_cnt!` keeps the four below) and resets; the boot
+  page (FW-104) clears it and jumps to the ROM at 0x1FFF0000 from the reset state. The
   ROM's leave jumps back with its VTOR and an interrupt enabled: the boot sees it (`Entered::from_reset`: SWS, USB
   clock, NVIC, VTOR; on B153A the ROM left SWS on HSISYS, VTOR 0x1FFF0000 and one IRQ gave it away) and resets
   once. The hub stays up through all of it because a pull-up holds its RESET_N on PC13 (`src/hub.rs` `ResetPin`;
@@ -251,15 +251,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   under 0.5 s -> `ww dfu stm32 flash --wait 10 --follow` 415 KB written and verified in 42.5-42.9 s -> firmware back,
   5 times in a row, no power cycle; `reboot --into app` too. Not covered: a firmware that does not start (FW-45),
   BOOT0 (nBOOT_SEL = 1 from the factory; `pw fw first-flash` sets it to 0, CLI-82). ^v1.0
-- 🧪 **FW-100 An interrupted `pw fw update` is repeated from the PC**: the update erases the first doubleword first and
-  writes it last, as the first flash does (`portwright_core::update::update_with`, `ww_boot_rom::stm32g0::write_image`).
-  Power cut before the erase: the old firmware starts. During the write: the flash counts as empty and the ROM starts at
-  power-on, also with `nBOOT_SEL` = 0 (RM0444 table 8 note 1, 2.5.4; AN2606 pattern 11; needs `BOOT_LOCK` = 0). After
-  the verify: the new firmware starts. Link lost with the power kept: the chip waits in the ROM, no power cycle needed.
+- 🧪 **FW-100 An interrupted `pw fw update` is repeated from the PC**: the update erases the image header first and
+  writes it last (FW-104, `portwright_core::image`). Power cut before the erase: the old firmware starts. During the
+  write: the boot page finds no right header and the ROM starts. After the header: the new firmware starts. Link lost
+  with the power kept: the chip waits in the ROM, no power cycle needed.
   `pw fw update` then finds no dongle, exits 3, lists the boards in the ROM and names `pw fw first-flash`.
-  What is left: a cut inside the erase of page 0 (at most 40 ms) or the write of the first doubleword (85 us typical)
-  can leave it neither blank nor whole, then the boot button is the way out. A reset without power loss on an empty
-  flash crashes until a power cycle, the ROM V9.2 clears the EMPTY flag (AN2606 table 113).
+  What is left, in a first flash that writes page 0 only: a cut inside the erase of page 0 (at most 40 ms) or the write
+  of the first doubleword (85 us typical) can leave it neither blank nor whole, then the boot button is the way out. A
+  reset without power loss on an empty flash crashes until a power cycle, the ROM V9.2 clears the EMPTY flag (AN2606
+  table 113).
   Host tests cut power and link at every request of the simulated ROM (`an_update_cut_at_any_request_*`). **Not run on
   a board**, to do on a rev B with `nBOOT_SEL` = 0: (1) cut the power while `pw fw update` writes; `0483:df11` shows up
   by itself when it returns, `pw fw update` exits 3 and names first-flash, `pw fw first-flash` ends in the firmware.
@@ -336,11 +336,29 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   - A supply on the plug rising over 1 s, and one on the receptacle: the right role each time.
   - Both sides powered, then each removed and connected again in every order; `pw power on` refused and accepted as above.
   - Two boards in a chain, with the first's plug VBUS off and on.
-- 🐛 **FW-103 Receptacle Rd is missing at the start of a warm reset**: a strobed dead-battery Rd stays off through NRST and
-  system resets (T3 in the board's dead-battery test), so UCPD1 shows no Rd from the reset until `main` makes it a
-  sink. The RAM setup alone takes about 12 ms (estimated). A USB-C source may turn VBUS off 0 to 20 ms after Rd goes,
-  and a board that the computer supplies then starts from power-on. Not seen or measured. Fix: `__pre_init` makes UCPD1
-  a sink as it does UCPD2 (FW-102). Check: scope on receptacle CC and VBUS over a reset from the debug probe.
+- 🧪 **FW-103 Receptacle Rd at the start of a warm reset**: a strobed dead-battery Rd stays off through NRST and
+  system resets (T3 in the board's dead-battery test), and a USB-C source may turn VBUS off 0 to 20 ms after Rd goes.
+  The boot page (FW-104) makes UCPD1 a sink and strobes it before it checks the image: Rd within 50 us of the reset
+  vector, on an emulated core at 16 MHz. The firmware takes it over running. **Not run on a board**: scope on
+  receptacle CC and VBUS over a reset from the debug probe.
+- 🧪 **FW-104 Boot page**: page 0 of the flash (`fw/boot_page`, 2 KiB) checks the image, counts failed starts (FW-45)
+  and goes to the firmware or the ROM bootloader; every fault in it ends in the ROM. The image header at `0x08000800`
+  has length, CRC-32, layout and start address (`portwright_boot::image`), stamped at link time
+  (`fw/portwright/scripts/flip-link-stamp.sh`, `portwright_stamp`). An update erases the header first and writes it
+  last, and never writes page 0; `pw fw first-flash` does. The decision is `portwright_boot::decide`, a pure function.
+  The full CRC runs after a power-on, a failed start or a visit to the ROM: 38 ms for the longest image. Any other
+  start takes 58 us (emulated core, 16 MHz). PWR_EN and both VBUS switches stay in their reset state.
+  Watchdog: the page starts the IWDG before the firmware, 8.2 s; `boot::feed_task` feeds it on the main executor. It
+  stands still in a debugger halt and never runs in a planned visit to the ROM. `pw` refuses an image without a valid
+  header or of another layout before the reboot, and `pw fw version` shows the page (`device.boot_page`).
+  Host tests: every state and a fault at every instruction on an emulated core (`portwright_boot/tests/it`), power and
+  link cut at every request of an update and a first flash (`portwright-core`). `just boot-page --check` compares the
+  committed binary with the source. **Not run on a board**, to do on a rev B: (1) `cargo run --release` starts and
+  logs. (2) `pw fw update` of a second image, then `pw fw version`. (3) Cut the power while it writes: `0483:df11`
+  shows up at power-on, `pw fw first-flash` ends in the firmware. (4) The `crash-loop-test` image reaches the ROM after
+  three starts, `device.dfu.node` then says `Recovery`. (5) `loop {}` in a task resets after about 8 s, cause
+  `Watchdog`. (6) A halt of a minute in the debugger does not reset. (7) A `pw settings` write under USB load does not
+  reset. (8) Scope from NRST to the first pin edge of the firmware, power-on and warm.
 - 🧪 **FW-75 Device time in every observed update** (`fw/portwright/src/ww/mod.rs`, `OBSERVE_LIMITS`):
   `ObserveLimits::timestamps` on, so each `PropertyUpdate` carries the µs it was taken at and `pw power watch` stamps
   readings with it (CLI-58). The mock does the same. One varint more per update, +30 B flash; cycles not measured.
@@ -729,10 +747,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   the ROM DFU on its own (as B135 BOOT-5), so a firmware that crashes early can still be updated over USB. Every
   boot counts in the FW-12 boot word (`portwright_board::boot::BootWord`, its doc has the bit layout; host tests);
   healthy is USB configured or 10 s up (`HEALTHY_AFTER_S`), so a dongle that only charges never trips it
-  (`boot::healthy_task`). The rescue boot brings up the hub and nothing else, then resets into the ROM with the
-  request (`main.rs`, `boot::rescue`): after a power cycle no firmware has configured the hub yet. The next firmware
+  (`boot::healthy_task`). Since FW-104 the boot page counts and goes to the ROM, without the hub: on rev B it starts
+  in its strap mode by itself (notes_b153b.md N8). The next firmware
   logs it and reports `device.dfu.node` `last_result` `Recovery` until a requested update or a power cycle. Not
-  caught: a crash after USB is configured or after 10 s, a crash in the hub bring-up itself. Test image: feature
+  caught: a crash after USB is configured or after 10 s. Test image: feature
   `crash-loop-test`. Tested on B153A (a dev PC, 21 Oct 2026), all over USB, no probe: the test image written
   with `ww dfu stm32 flash` -> 0483:df11 behind the hub (same serial) about 1 s after the ROM's jump, stays there ->
   the good image back with `ww dfu stm32 flash --follow`, `ww dfu status` last update `Recovery` -> `just update`

@@ -9,7 +9,7 @@
 //! - [healthy_task] clears the count of failed starts once USB is configured or the firmware has run
 //!   `HEALTHY_AFTER_S` (FW-45). After `BOOT_LOOP_LIMIT` starts without that the page goes to the ROM bootloader, and
 //!   the next firmware reports it in `device.dfu.node` as `Outcome::Recovery` ([fell_back]).
-//! - [watchdog_task] feeds the watchdog the page started: a main executor that hangs is reset.
+//! - [feed_task] feeds the watchdog the page started: a main executor that hangs is reset.
 
 use core::sync::atomic::{AtomicBool, Ordering};
 use cortex_m::peripheral::SCB;
@@ -107,7 +107,7 @@ pub async fn healthy_task() {
 /// blocks or spins for [watchdog::TIMEOUT_MS] ends in a reset, `Cause::Watchdog` at the next boot. The longest block of
 /// a normal load is the settings store's page erases, 40 ms each.
 #[embassy_executor::task]
-pub async fn watchdog_task() {
+pub async fn feed_task() {
     loop {
         pac::IWDG
             .kr()

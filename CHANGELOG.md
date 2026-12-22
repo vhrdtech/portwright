@@ -30,6 +30,11 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Mock: `MockState::boot_from_plug` and `set_plug_supply` model a device that supplies the board (FW-102).
 - Tested: plug sink logic on the host, boot code on an emulated core; not run on a rev B board (FW-102).
 - Header VBUS goes off when the computer's VBUS moves over 2 V from its switch-on level: trip reason `vbus_changed` (FW-77).
+- Firmware: a boot page checks the image and starts the ROM bootloader when it is damaged (FW-104).
+- Firmware: a watchdog resets a hung main executor after 8 s; early hangs count as failed starts (FW-104).
+- API 0.13.0: `device.boot_page`, flash layout and boot page version; `pw fw version` shows them (FW-104).
+- `pw fw update` JSON has `boot_page_version` and `image_boot_page_version`; an update never writes the boot page (FW-104).
+- Tested: boot page on an emulated core, cut updates on a simulated ROM; not run on a board (FW-104).
 - `pw fw update` that finds no dongle lists boards in the ROM bootloader and names `pw fw first-flash` (FW-100).
 - Firmware: `vio.level` drives VIO, 1.2 to 3.3 V; it is off after a start and 0 V switches it off (FW-81).
 - Firmware: VIO out of tolerance, or without its I/O expander, goes off with an error until the next write (FW-81).
@@ -40,6 +45,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Changed
 
+- The firmware starts at `0x08000900`; changing over needs the boot button and `pw fw first-flash` once (FW-104).
+- `pw` refuses an image without a valid header (exit 1) or for another flash layout (exit 4) before the reboot (FW-104).
+- `pw fw first-flash` leaves an identical boot page alone and writes only the firmware (FW-104).
+- `just update` runs `pw fw update`, no longer `ww dfu` (FW-104).
 - Default firmware: 415.0 KiB of flash and 127.6 KiB of RAM, before 320.4 and 105.7 (API-21, FW-96).
 - Header UART compression uses 14 KiB less RAM; recorded logs shrink 2.8 to 4.0 times, before 2.9 to 4.8 (FW-42).
 - The slide switch is read only while the button is released, and is unknown when started with the button held (FW-4).
@@ -53,6 +62,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - The button and the slide switch are decoded with rev B's levels: the switch read invalid when on (FW-4).
 - The mock cuts at a mode's limits once per 15 ms, as the firmware does; only the hardware cut is faster (FW-76).
+- The receptacle's Rd is back within 50 µs of a warm reset; not measured on a board (FW-103).
 - An interrupted `pw fw update` leaves the board in its bootloader, never on half an image; `pw fw first-flash` recovers it (FW-100).
 - Tested: updates cut at every request on a simulated ROM; not run on a board (FW-100).
 

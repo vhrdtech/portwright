@@ -14,7 +14,9 @@ writes anything. It ends with what to do when an update fails, and how to flash 
 
 The `pw fw version` command shows the firmware that runs now. The first line names the firmware, its version, and
 how it was built. The second line is the version of the interface between the firmware and `pw`, the API version.
-The third line compares the firmware with the latest release on GitHub and says whether an update is available:
+The third line is the version of the boot page, a small program at the start of the flash that checks the firmware
+before it starts it. The fourth line compares the firmware with the latest release on GitHub and says whether an
+update is available:
 
 ```console
 --8<-- "docs/generated/basic/firmware_update/version.txt"
@@ -24,7 +26,7 @@ In JSON, the field `git` holds the commit the firmware was built from, and `dirt
 changes that were not committed. A release build from a clean checkout has `dirty` false. The field `git` is null
 here because this firmware was built outside a git checkout. The object `latest` holds the latest release.
 
-Without a network, the third line says that `pw` could not check for a newer release, and why. The [[exit code]]
+Without a network, the last line says that `pw` could not check for a newer release, and why. The [[exit code]]
 stays 0, so a script that reads the version keeps working offline.
 
 ## Updating the firmware
@@ -41,7 +43,9 @@ and the time the update took:
 On a real dongle, the update takes about 45 s. The transcripts on this page come from a simulated dongle with a
 small image, so they show shorter times. A progress bar on standard error shows each step. With `--format json`,
 the command prints one object with the fields `serial`, `result`, `release`, `old`, `new`, `old_api`, `new_api`,
-`bytes`, and `seconds`. The fields `old_api` and `new_api` hold the API version before and after the update.
+`bytes`, and `seconds`, and two fields for the boot page. The fields `old_api` and `new_api` hold the API version
+before and after the update. The field `boot_page_version` holds the version of the boot page on the board, and
+`image_boot_page_version` the one in the image.
 
 A dongle that already runs the latest release is left alone, and the command says that it is up to date. To write
 the same release again, add `--force`. An update needs the network, unless you give it a file:
@@ -90,7 +94,8 @@ every command except the firmware commands.
 
 The `pw fw update` command works with a firmware on any wire line. It uses only the part of the API that every
 firmware keeps: the version, the serial number, and the restart into the ROM bootloader. The other commands say
-which side to update, and `pw fw version` and `pw device list` point at `pw fw update`:
+which side to update. The board in this example has a firmware from before the boot page, so `pw fw update` writes
+nothing and names the button and `pw fw first-flash`:
 
 ```console
 --8<-- "docs/generated/basic/firmware_update/older_line.txt"
@@ -128,8 +133,15 @@ whoever could change the image could change its checksum too. In that respect, t
 the `pw` you installed from the same repository. Signed releases, which `pw` would check against a key built into
 it, are planned.
 
-Every image, also a file you give, must lie entirely inside the microcontroller's flash. An image that does not is
-refused before the dongle restarts.
+Every image, also a file you give, must pass two more checks before the dongle restarts:
+
+- It lies entirely inside the microcontroller's flash.
+- It carries a valid header. The build writes this header in front of the firmware, with the firmware's length and a
+  checksum over all of it. An image without one, or one that changed after the build, is refused.
+
+The header also names the flash layout, which says where the boot page, the header, and the firmware are. A board
+without a boot page, or with one for another layout, cannot start the image. The `pw` tool then writes nothing and
+names the way to change over: hold the button while you connect the board, and run `pw fw first-flash`.
 
 The current firmware is for revision B of the board. The `pw` tool asks the dongle for its board revision before it
 restarts it, and refuses a revision A board, also with `--force` or with a file. The pins of the two revisions differ, so
@@ -152,10 +164,13 @@ plug's VBUS turns off.</figcaption>
 1. The `pw` tool asks the running firmware to restart into the ROM bootloader.
 2. The [[dongle]] leaves USB and comes back as the ROM bootloader, with the same serial number. The `pw` tool finds
    it by that serial number.
-3. The tool erases the flash, writes the new image, and reads it back to verify it. It writes the first eight bytes
-   of the image last.
-4. The ROM bootloader starts the new firmware.
+3. The tool erases the old header, writes the new firmware, and reads it back to verify it. It writes the new header
+   last.
+4. The dongle restarts. The boot page checks the new firmware and starts it.
 5. The tool connects to the new firmware and reads its version.
+
+An update never writes the boot page. When the image carries another version of it, `pw` says so, and the update still
+works. To write the new boot page as well, use `pw fw first-flash`.
 
 During the update, Portwright cannot switch or measure anything. The USB hub inside it stays up, so other devices
 behind the hub stay connected, and so do the USB data of the [[plug]].
@@ -172,17 +187,18 @@ The command exits with an [[exit code]] that says where it stopped:
 
 | Code | What happened |
 |---|---|
-| 1 | The file or the release could not be read, its checksum differs, or writing or verifying the flash failed. |
+| 1 | The file or the release could not be read, its checksum differs, the image has no valid header, or writing or verifying the flash failed. |
 | 3 | No dongle matched, or several did and you did not pick one. |
-| 4 | The firmware refused to restart into the ROM bootloader, or the board is revision A. |
+| 4 | The firmware refused to restart into the ROM bootloader, the board is revision A, or the image does not fit its boot page. |
 | 5 | The ROM bootloader or the new firmware did not show up in time. |
 
 An update can stop halfway, for example because the power fails, the cable comes loose, or the computer shuts down.
 You can repeat it from the computer, without a debug probe and without touching the board.
 
-This works because of the order of the write. The first eight bytes of the image are erased first and written last.
-Without them, the microcontroller counts its flash as empty, and it starts the ROM bootloader when the power comes
-back. Half an image therefore never runs. What you do next depends on the moment the update stopped:
+This works because of the order of the write. The header of the image is erased first and written last. At every
+start, the boot page looks for the header, and it starts the ROM bootloader when the header is missing or damaged.
+After a power-on, it also compares the whole firmware with the checksum in the header. Half an image therefore never
+runs. What you do next depends on the moment the update stopped:
 
 | The update stopped | Portwright after a power failure | Portwright that kept its power | Next command |
 |---|---|---|---|
@@ -197,15 +213,17 @@ says so, lists the board, and names the command that can:
 --8<-- "docs/generated/basic/firmware_update/interrupted.txt"
 ```
 
-Two moments remain in which a power failure can leave those eight bytes damaged instead of empty: the erase of the
-first flash page, which takes at most 40 ms, and the write of the eight bytes, which takes about 0.1 ms. If no
-Portwright and no bootloader shows up afterwards, hold the button while you connect the board, and run
-`pw fw first-flash`. The button works on every board whose [boot button option](#the-boot-button) is set.
+If a complete firmware does not work, Portwright rescues itself. A start counts as healthy once the firmware has a
+working USB connection or has run for 10 s. The boot page counts the starts, and after three in a row that are not
+healthy, it starts the ROM bootloader. A firmware that crashes early therefore cannot lock you out, because the dongle
+stays reachable over USB.
 
-If a complete firmware does not start, Portwright rescues itself. A start counts as healthy once the firmware has a working
-USB connection or has run for 10 s. After three starts in a row that are not healthy, the next start goes to the ROM
-bootloader. A firmware that crashes early therefore
-cannot lock you out, because the dongle stays reachable over USB.
+A firmware that stops responding without a crash is caught as well. The boot page starts a watchdog, a timer in the
+microcontroller that restarts it unless the firmware resets the timer in time. A firmware that hangs for about 8 s is
+restarted, and a hang during the start counts as a start that is not healthy.
+
+If no Portwright and no bootloader shows up, hold the button while you connect the board, and run
+`pw fw first-flash`. The button works on every board whose [boot button option](#the-boot-button) is set.
 
 ## Flashing a board without firmware
 
@@ -218,7 +236,8 @@ board, writes the latest release, and connects to the firmware that starts. It n
 ```
 
 Like `pw fw update`, the command takes a firmware file in place of the release. It also writes a dongle that has a
-firmware but waits in the ROM bootloader.
+firmware but waits in the ROM bootloader. Unlike an update, it writes the boot page too. When the board already has the
+same boot page, the command leaves that page alone and writes only the firmware, as an update does.
 
 Every STM32 microcontroller of this family shows the same USB identity in its bootloader. When several boards wait,
 `pw` lists them and writes none. Pick one with the start of its serial number or with its USB path:
@@ -233,8 +252,13 @@ Every STM32 microcontroller of this family shows the same USB identity in its bo
     `pw fw update` does. Use the command only on a board that you know is revision B.
 
 Before it writes anything, `pw` checks that the chip is the one Portwright uses and that nobody has locked it against
-reading. It writes the first eight bytes of the image last. A board that loses its power during the write therefore
-still counts as empty, and it starts in the bootloader again. Run the command once more.
+reading. When it writes the boot page, it writes the first eight bytes of the flash last. Without them, the
+microcontroller counts its flash as empty. A board that loses its power during the write therefore starts in the
+bootloader again. Run the command once more.
+
+Two moments remain in which a power failure can leave those eight bytes damaged instead of empty: the erase of the
+first flash page, which takes at most 40 ms, and the write of the eight bytes, which takes about 0.1 ms. If no
+bootloader shows up afterwards, use the button, as the next section describes.
 
 ### The boot button
 

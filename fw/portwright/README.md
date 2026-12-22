@@ -38,8 +38,10 @@ See `memory.x`. Summary:
 | region | origin | size | |
 |---|---|---|---|
 | FLASH (ref) | 0x08000000 | 512K | Full FLASH range, for reference only (dual bank, BANK_2 starts at 0x8040000) |
-| FLASH | 0x08000000 | 510K | Application |
-| CONFIG | 0x0807F800 | 2K | Persistent application configuration (one erase sector) |
+| BOOT_PAGE | 0x08000000 | 2K | Boot page, `fw/boot_page`; never written by an update |
+| HEADER | 0x08000800 | 256 | Image header, stamped at link time |
+| FLASH | 0x08000900 | 501.75K | Firmware |
+| SETTINGS | 0x0807E000 | 8K | Settings store |
 | SRAM (ref) | 0x20000000 | 144K | Main RAM (also exported as RAM) |
 | BKPSRAM | 0x4000B100 | 0x14 | TAMP backup registers, retained across resets (not power loss without VBAT); cnt.x places the BKP counters here |
 

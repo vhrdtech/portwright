@@ -92,10 +92,16 @@ $ pw fw update fw/portwright/target/thumbv6m-none-eabi/release/portwright
 
 The `pw` tool restarts the [[dongle]] into the bootloader in its ROM, writes the file, and waits for
 the new firmware. [Updating the firmware](../basic/firmware_update.md) explains each step, and what to do when one
-fails. The recipe `just update SERIAL` builds the release image and writes it the same way, with `ww` in place of `pw`.
+fails. The recipe `just update SERIAL` builds the release image and runs this command for you.
 
-A dongle whose firmware does not start any more goes to the ROM bootloader by itself, after three starts in a row
-that are not healthy. Write the file there with `pw fw first-flash`, as
+The ELF file holds three parts: the boot page from the crate `portwright_boot`, a header, and the firmware. The linker
+script `fw/portwright/scripts/flip-link-stamp.sh` writes the header at the end of every build, with the firmware's
+length and its checksum. An ELF file that you change after the build no longer matches its header, so `pw` refuses it
+and the boot page does not start it. The recipe `just boot-page` builds the boot page itself, which is a program of its
+own in `fw/boot_page`.
+
+The boot page starts the ROM bootloader by itself when the firmware is damaged, or after three starts in a row that are
+not healthy. Write the file there with `pw fw first-flash`, as
 [Flashing a board without firmware](../basic/firmware_update.md#flashing-a-board-without-firmware) shows.
 
 During development, a [[debug probe]] on the dongle's SWD pins is faster. With a probe connected, `cargo run --release`

@@ -44,13 +44,20 @@ most a few microseconds late.
 
 ## How the firmware starts
 
-The firmware's `main` function runs before any task exists. It does three things first:
+A start begins in the boot page, a program of its own in the first 2 KiB of the flash (`fw/boot_page`). It decides
+between the firmware and the ROM bootloader:
 
-- It saves the state of the pins as the reset left them.
 - It checks whether the last start asked for the ROM bootloader.
+- It checks the header in front of the firmware. After a power-on, it also checks the whole firmware against the
+  checksum in the header, which takes up to 40 ms. A later start skips this and takes less than 0.1 ms.
 - It counts the starts that did not reach a healthy state.
+- It starts the watchdog, a timer that resets the microcontroller unless the firmware resets the timer in time.
 
-Then it starts the thread-mode executor with one task, `boot`. This task brings the rest of the firmware up in a
+Every fault in the boot page ends in the ROM bootloader. The decision is a function in the crate `portwright_boot`, and
+the tests run the built program on an emulated processor.
+
+The firmware's `main` function runs next, before any task exists. It saves the state of the pins as the reset left
+them. Then it starts the thread-mode executor with one task, `boot`. This task brings the rest of the firmware up in a
 fixed order:
 
 1. It reads why the last reset happened, and the crash record if there is one.
@@ -63,7 +70,7 @@ fixed order:
 6. It opens the settings in flash, starts the UART and I2C tasks, and sets up the PD source, which stays off.
 7. It starts USB and the WireWeaver server, the task that answers `pw`.
 
-If the firmware fails to reach a healthy start three times in a row, the next start goes to the ROM bootloader
+If the firmware fails to reach a healthy start three times in a row, the boot page starts the ROM bootloader
 instead, as [the firmware update page](../basic/firmware_update.md) describes. A start counts as healthy once the
 computer has configured the USB device, or after 10 s for a [[dongle]] that only charges.
 
@@ -84,6 +91,7 @@ Each module of `fw/portwright/src/` owns one part of the board and runs one task
 | `watchdog_task` | `hub.rs` | Configures the hub again after a brown-out reset it but not the microcontroller. |
 | `led_task`, `button_task` | `led.rs`, `button.rs` | Drive the LEDs and read the button. |
 | `healthy_task`, `reboot_task` | `boot.rs` | Mark a start healthy, and restart into the ROM bootloader on request. |
+| `feed_task` | `boot.rs` | Resets the watchdog's timer every second. A firmware that hangs for about 8 s is restarted. |
 
 The [[power guard]] has no task of its own. The ADC task calls it with each new measurement, so the guard never sees a
 measurement late, and never misses one.

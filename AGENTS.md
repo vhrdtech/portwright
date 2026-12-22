@@ -53,17 +53,17 @@ Our internal tooling reads this file to log progress, so a missing entry means w
     per command group in `src/commands/`, exit codes (`src/exit.rs`), colour theme (`src/theme.rs`).
   - `portwright-core/` — host library: device enumeration and selection, the typed API used by the CLI and future
     GUI / Python bindings, `thiserror` errors.
-  - `portwright_api/` — `#![no_std]` WireWeaver API crate (`PortwrightApi`), shared by firmware and host. Its name and
-    version identify the API on the wire.
-  - `portwright_dap/` — `#![no_std]` CMSIS-DAP request framing used by the firmware (`fw/portwright/src/cmsis_dap.rs`):
-    firmware logic that needs no hardware, here so `just test` runs its unit tests.
+  - `portwright_api/` — `#![no_std]` WireWeaver API crate (`PortwrightApi`); its name and version identify the API.
+  - `portwright_dap/` — `#![no_std]` CMSIS-DAP request framing of the firmware, here so `just test` runs its tests.
   - `portwright_board/` — `#![no_std]` board logic of the firmware, unit-tested the same way: `hub` (U301 variant
     and config), `power` (VBUS modes and the guard).
+  - `portwright_boot/` — `#![no_std]` boot word, image header, start decision (FW-104); `portwright_stamp/` stamps ELFs.
   - `portwright_bench/` — test-only (not published): runs `pw` command lines in-process against one mock bench
     scene, the same transcript on every run; the book's `pw` transcripts are its `book_output*` tests.
 - `fw/portwright/` — firmware (embassy, thumbv6m), a separate Cargo project with its own `Cargo.lock` and toolchain:
   `src/main.rs` (clocks, tasks, fault handlers), `led.rs`, `adc.rs`, `button.rs`, `ww.rs` (API server), `init.rs`.
-- `fw/console_target/` — NUCLEO-G0B1RE bench target for `pw trace`, its own Cargo project like `fw/portwright/`.
+- `fw/boot_page/` — the boot page, built by `just boot-page`; `fw/console_target/` — NUCLEO-G0B1RE bench target for
+  `pw trace`. Each is its own Cargo project like `fw/portwright/`.
 - `docs/` — the book (Zensical with the `vhrd-zensical` kit), published to vhrdtech.github.io/portwright;
   `design/` — design notes, not part of the book. `developer-notes.md` — CLI implementation notes.
 
