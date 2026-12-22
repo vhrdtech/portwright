@@ -16,11 +16,11 @@ itself as the example, and take the pattern home for your own firmware.
 
 #steps(cli: [
   ```sh
-  pw device reset-cause         # last reset: PowerOn · boots 41   (or: Fault, with the crash record)
+  pw device reset-cause         # why it last started, how often, and the record of the last crash
   pw device log                 # the dongle's own defmt log, decoded with its ELF found by build id
   pw device log --follow        # live
-  pw device counters            # cnt counters: hub recoveries, USB resets, guard trips ...
-  pw device reset-cause --clear
+  pw device counters            # counters of rare events
+  pw device reset-cause --clear # print the record, then delete it and the boot count
   ```
 ])
 
@@ -35,4 +35,4 @@ survives the reset.
 
 == What next
 
-- Lab "Write your own WireWeaver method": add something of your own to the firmware.
+- Lab "Add your own method to the firmware": add something of your own to the firmware.

@@ -281,8 +281,9 @@ impl Error {
         })
     }
 
-    /// The device refused because VIO, the supply of the plug's SBU lines, is off: it is off after boot, and
-    /// `vio.level` switches it on. False for an error of `vio` itself, where VIO failed to come up.
+    /// The device refused because VIO, the supply of the plug's SBU lines, is off: it is off after boot unless
+    /// the setting `vio_at_boot` gives a level, and `vio.level` switches it on. False for an error of `vio` itself,
+    /// where VIO failed to come up.
     pub fn is_vio_off(&self) -> bool {
         let Error::Device { item, error } = self else {
             return false;

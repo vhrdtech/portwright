@@ -1,6 +1,6 @@
 //! `portwright settings` - `device.settings` kept in flash (API-19, CLI-47): plug VBUS at boot, the button action,
-//! the meter's window and deadband, and the plug UART's default line settings. A write answers `Ok` only once the
-//! value is actually stored (`CommonError::Fault` otherwise, see [fault_note]); `settings reset` puts every
+//! the meter's window and deadband, the plug UART's default line settings, and VIO at boot. A write answers `Ok` only
+//! once the value is actually stored (`CommonError::Fault` otherwise, see [fault_note]); `settings reset` puts every
 //! setting and the label back to its default, factory data stays. The design doc's `reset --factory` isn't in the
 //! API (FEATURES.md CLI-47) and so isn't here either.
 
@@ -25,7 +25,7 @@ use super::power;
 pub enum SettingKey {
     /// `plug.vbus_mode` at boot: `off`, `on [--max-voltage V]`, `auto --trip A [--max-voltage V]`
     PlugVbusAtBoot,
-    /// Boot value of `inputs.button_action`: `off`, `toggle-vbus`, `cycle-vbus` or `toggle-data`
+    /// Action of the button, stored but without effect so far: `off`, `toggle-vbus`, `cycle-vbus` or `toggle-data`
     ButtonAction,
     /// Boot value of `meter.window`: a duration, 0.8 ms..=14.3 ms (one ADC buffer), e.g. `10ms`
     MeterWindow,
@@ -36,6 +36,8 @@ pub enum SettingKey {
     UartPlug,
     /// Current to the device at which the hardware cuts plug VBUS in any mode: 3.6 A..=6 A, e.g. `5A`
     PlugVbusCutCurrent,
+    /// VIO at every start, the level of the SBU lines and H1..H3: `off`, or 1.2 V..=3.3 V, e.g. `1.8V`
+    VioAtBoot,
 }
 
 /// `--back-feed-guard`: whether the plug UART keeps SBU undriven while the device has no power.
@@ -98,11 +100,11 @@ pub fn run(ctx: &Context, command: Settings) -> anyhow::Result<ExitCode> {
 
 /// Prints the write's device error's [`portwright_core::Error::fault_note`] before letting it propagate, so a flash
 /// failure, a newer firmware's record or a too-big record read as a sentence, not just "Hardware fault 0x1".
-fn checked<T>(result: portwright_core::Result<T>) -> portwright_core::Result<T> {
+fn checked<T>(ctx: &Context, result: portwright_core::Result<T>) -> portwright_core::Result<T> {
     if let Err(e) = &result
         && let Some(note) = e.fault_note()
     {
-        eprintln!("portwright: {note}");
+        ctx.explain(note);
     }
     result
 }
@@ -117,6 +119,7 @@ struct Values {
     meter_deadband: MeterDeadband,
     uart_plug: UartConfig,
     plug_vbus_cut_current: Ampere,
+    vio_at_boot: Volt,
 }
 
 fn show(ctx: &Context) -> anyhow::Result<ExitCode> {
@@ -129,6 +132,7 @@ fn show(ctx: &Context) -> anyhow::Result<ExitCode> {
             meter_deadband: s.meter_deadband().await?,
             uart_plug: s.uart_plug().await?,
             plug_vbus_cut_current: s.plug_vbus_cut_current().await?,
+            vio_at_boot: s.vio_at_boot().await?,
         })
     })?;
     Output::stdout(ctx).emit(&v)?;
@@ -153,6 +157,7 @@ impl Render for Values {
                 "plug_vbus_cut_current",
                 fmt_cut_current(self.plug_vbus_cut_current),
             ),
+            ("vio_at_boot", fmt_vio(self.vio_at_boot)),
         ];
         for (key, value) in rows {
             writeln!(out, "{:<23}{}", th.key(key), th.value(value))?;
@@ -168,6 +173,7 @@ impl Render for Values {
             "meter_deadband": deadband_json(&self.meter_deadband),
             "uart_plug": uart_plug_json(&self.uart_plug),
             "plug_vbus_cut_current": self.plug_vbus_cut_current.to_f64(),
+            "vio_at_boot": self.vio_at_boot.to_f64(),
         })
     }
 }
@@ -208,6 +214,7 @@ fn set(ctx: &Context, args: Set) -> anyhow::Result<ExitCode> {
         SettingKey::MeterDeadband => set_meter_deadband(ctx, &args),
         SettingKey::UartPlug => set_uart_plug(ctx, &args),
         SettingKey::PlugVbusCutCurrent => set_plug_vbus_cut_current(ctx, &args),
+        SettingKey::VioAtBoot => set_vio_at_boot(ctx, &args),
     }
 }
 
@@ -244,7 +251,7 @@ fn set_plug_vbus_at_boot(ctx: &Context, args: &Set) -> anyhow::Result<ExitCode> 
     };
     let got = super::with_dongle(ctx, async |dongle| {
         let s = dongle.device().settings();
-        checked(s.set_plug_vbus_at_boot(mode).await)?;
+        checked(ctx, s.set_plug_vbus_at_boot(mode).await)?;
         s.plug_vbus_at_boot().await
     })?;
     print_one(
@@ -295,7 +302,7 @@ fn set_button_action(ctx: &Context, args: &Set) -> anyhow::Result<ExitCode> {
     let action = parse_button_action(value).map_err(anyhow::Error::msg)?;
     let got = super::with_dongle(ctx, async |dongle| {
         let s = dongle.device().settings();
-        checked(s.set_button_action(action).await)?;
+        checked(ctx, s.set_button_action(action).await)?;
         s.button_action().await
     })?;
     print_one(
@@ -327,7 +334,7 @@ fn set_meter_window(ctx: &Context, args: &Set) -> anyhow::Result<ExitCode> {
     let window = Second::micro(duration.as_micros().min(i32::MAX as u128) as i32);
     let got = super::with_dongle(ctx, async |dongle| {
         let s = dongle.device().settings();
-        checked(s.set_meter_window(window).await)?;
+        checked(ctx, s.set_meter_window(window).await)?;
         s.meter_window().await
     })?;
     print_one(ctx, "meter_window", &fmt_window(got), window_json(got))?;
@@ -407,7 +414,7 @@ fn set_meter_deadband(ctx: &Context, args: &Set) -> anyhow::Result<ExitCode> {
     };
     let got = super::with_dongle(ctx, async |dongle| {
         let s = dongle.device().settings();
-        checked(s.set_meter_deadband(deadband).await)?;
+        checked(ctx, s.set_meter_deadband(deadband).await)?;
         s.meter_deadband().await
     })?;
     print_one(
@@ -521,7 +528,7 @@ fn set_uart_plug(ctx: &Context, args: &Set) -> anyhow::Result<ExitCode> {
         if let Some(g) = guard {
             cfg.prevent_back_feed = g == Guard::On;
         }
-        checked(s.set_uart_plug(cfg).await)?;
+        checked(ctx, s.set_uart_plug(cfg).await)?;
         s.uart_plug().await
     })?;
     print_one(ctx, "uart_plug", &fmt_uart_plug(&got), uart_plug_json(&got))?;
@@ -541,7 +548,7 @@ fn set_plug_vbus_cut_current(ctx: &Context, args: &Set) -> anyhow::Result<ExitCo
     let current = Ampere::milli((amps * 1000.0).round() as i32);
     let got = super::with_dongle(ctx, async |dongle| {
         let s = dongle.device().settings();
-        checked(s.set_plug_vbus_cut_current(current).await)?;
+        checked(ctx, s.set_plug_vbus_cut_current(current).await)?;
         s.plug_vbus_cut_current().await
     })?;
     print_one(
@@ -553,17 +560,51 @@ fn set_plug_vbus_cut_current(ctx: &Context, args: &Set) -> anyhow::Result<ExitCo
     Ok(ExitCode::Success)
 }
 
+fn fmt_vio(level: Volt) -> String {
+    let mv = (level.to_f64() * 1000.0).round();
+    if mv == 0.0 {
+        "off".to_owned()
+    } else {
+        format!("{} V", mv / 1000.0)
+    }
+}
+
+/// `off` as `settings show` prints it, or a level as `pw vio set` takes it.
+fn parse_vio(value: &str) -> Result<Volt, String> {
+    if value == "off" {
+        return Ok(Volt::milli(0));
+    }
+    let volts = parse_small_volt(value)?;
+    Ok(Volt::milli((volts * 1000.0).round() as i32))
+}
+
+fn set_vio_at_boot(ctx: &Context, args: &Set) -> anyhow::Result<ExitCode> {
+    let value = args
+        .value
+        .as_deref()
+        .ok_or_else(|| anyhow::anyhow!("vio_at_boot needs a level, e.g. 1.8V, or off"))?;
+    let level = parse_vio(value).map_err(anyhow::Error::msg)?;
+    let got = super::with_dongle(ctx, async |dongle| {
+        let s = dongle.device().settings();
+        checked(ctx, s.set_vio_at_boot(level).await)?;
+        s.vio_at_boot().await
+    })?;
+    print_one(
+        ctx,
+        "vio_at_boot",
+        &fmt_vio(got),
+        serde_json::json!(got.to_f64()),
+    )?;
+    Ok(ExitCode::Success)
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // reset
 
 fn reset(ctx: &Context) -> anyhow::Result<ExitCode> {
-    if !ctx.quiet {
-        eprintln!(
-            "portwright: resetting every setting and the label to defaults; factory data stays"
-        );
-    }
+    ctx.note("resetting every setting and the label to defaults; factory data stays");
     super::with_dongle(ctx, async |dongle| {
-        checked(dongle.device().settings().reset().await)
+        checked(ctx, dongle.device().settings().reset().await)
     })?;
     Output::stdout(ctx).emit(&Reset)?;
     Ok(ExitCode::Success)
@@ -597,6 +638,22 @@ mod tests {
         assert_eq!(parse_small_ampere("10mA"), Ok(0.01));
         assert!(parse_small_volt("nope").is_err());
         assert!(parse_small_volt("-1mV").is_err());
+    }
+
+    #[test]
+    fn vio_level_round_trips() {
+        for (value, mv, shown) in [
+            ("off", 0, "off"),
+            ("0", 0, "off"),
+            ("1.8", 1_800, "1.8 V"),
+            ("1800mV", 1_800, "1.8 V"),
+            ("3.3V", 3_300, "3.3 V"),
+        ] {
+            let level = parse_vio(value).unwrap();
+            assert_eq!(level, Volt::milli(mv), "{value}");
+            assert_eq!(fmt_vio(level), shown);
+        }
+        assert!(parse_vio("on").is_err());
     }
 
     #[test]
@@ -666,6 +723,7 @@ mod tests {
                 meter_deadband: s.meter_deadband().await.unwrap(),
                 uart_plug: s.uart_plug().await.unwrap(),
                 plug_vbus_cut_current: s.plug_vbus_cut_current().await.unwrap(),
+                vio_at_boot: s.vio_at_boot().await.unwrap(),
             };
             dongle.close().await.unwrap();
             v
@@ -715,7 +773,14 @@ mod tests {
         let e = e.unwrap_err().to_string();
         assert!(e.contains("cut current must be 3.6 A to 6 A"), "{e}");
 
+        s.set_vio_at_boot(Volt::milli(1_800)).await.unwrap();
+        assert_eq!(fmt_vio(s.vio_at_boot().await.unwrap()), "1.8 V");
+        let e = s.set_vio_at_boot(Volt::milli(5_000)).await;
+        let e = e.unwrap_err().to_string();
+        assert!(e.contains("VIO must be 1.2-3.3 V"), "{e}");
+
         s.reset().await.unwrap();
+        assert_eq!(fmt_vio(s.vio_at_boot().await.unwrap()), "off");
         assert_eq!(s.plug_vbus_at_boot().await.unwrap(), VbusMode::ForceOff);
         assert_eq!(s.button_action().await.unwrap(), ButtonAction::Off);
 

@@ -1,5 +1,5 @@
 // Stylesheet of the HTML labs, with the colours taken from the vhrd palette so they never drift from the PDF.
-#import "@local/vhrd:0.9.2": brand, status
+#import "@local/vhrd:0.9.18": brand, status
 
 #let _h(c) = c.to-hex()
 

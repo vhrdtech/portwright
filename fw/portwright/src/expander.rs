@@ -106,6 +106,8 @@ struct Shared {
     held: Option<Outputs>,
     /// When it confirmed SBU_OD_EN, ms since boot.
     sbu_open_ms: Option<u32>,
+    /// The last reset was [`force_reset`]'s.
+    after_forced_reset: bool,
 }
 
 static SHARED: Mutex<CriticalSectionRawMutex, Cell<Shared>> = Mutex::new(Cell::new(Shared {
@@ -117,6 +119,7 @@ static SHARED: Mutex<CriticalSectionRawMutex, Cell<Shared>> = Mutex::new(Cell::n
     sbu_sense: false,
     held: None,
     sbu_open_ms: None,
+    after_forced_reset: false,
 }));
 
 /// The wanted outputs changed.
@@ -142,6 +145,11 @@ pub fn check_up() -> Result<(), ExpanderDown> {
         cnt!(expander_requests_refused: u32);
         Err(ExpanderDown)
     }
+}
+
+/// The last reset switched off an expander that stopped answering ([`force_reset`]).
+pub fn after_forced_reset() -> bool {
+    SHARED.lock(Cell::get).after_forced_reset
 }
 
 /// ~FLT low at the last reading: U601 or a TPD6S300A reports a fault.
@@ -322,8 +330,8 @@ const FORCED: u32 = 0x5202_0FF5;
 #[unsafe(link_section = ".uninit.FORCED_RESET")]
 static mut FORCED_RESET: MaybeUninit<u32> = MaybeUninit::uninit();
 
-/// Resets the MCU: NRST resets the expander too, whose outputs go to their pulls, off. Nothing is on after it, so a bus
-/// that stays broken does not come here again.
+/// Resets the MCU: NRST resets the expander too, whose outputs go to their pulls, off. Nothing is on after it, VIO
+/// neither ([`after_forced_reset`]), so a bus that stays broken does not come here again.
 fn force_reset() -> ! {
     // SAFETY: only this task and `start`, which ran before it, touch the word
     unsafe { (&raw mut FORCED_RESET).write(MaybeUninit::new(FORCED)) };
@@ -331,13 +339,14 @@ fn force_reset() -> ! {
     cortex_m::peripheral::SCB::sys_reset()
 }
 
-/// Counts a [`force_reset`] at the next boot.
+/// Counts a [`force_reset`] at the next boot and notes it for [`after_forced_reset`].
 fn count_forced_reset() {
     // SAFETY: as in `force_reset`; any bit pattern is a u32, and a volatile read of RAM a reset kept is what this wants
     let word = unsafe { (&raw const FORCED_RESET).cast::<u32>().read_volatile() };
     if word == FORCED {
         // SAFETY: as above
         unsafe { (&raw mut FORCED_RESET).write(MaybeUninit::new(0)) };
+        update(|s| s.after_forced_reset = true);
         cnt!(expander_forced_resets: u32, warn);
         warn!("the last reset switched off an I/O expander that stopped answering");
     }

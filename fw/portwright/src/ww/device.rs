@@ -12,6 +12,7 @@ use embassy_time::Instant;
 use portwright_api::BoardVariant;
 use portwright_api::Cause;
 use portwright_board::power::{CUT_CURRENT_DEFAULT_MA, Limits, cut_current_error, cut_current_ma};
+use portwright_board::vio::Supply;
 use wire_weaver::CommonError;
 use wire_weaver::prelude::*;
 use wire_weaver::shrink_wrap::ArrayString;
@@ -222,7 +223,7 @@ impl ServerState {
         Value(self.user.get().plug_vbus_at_boot.clone())
     }
 
-    // stored only: the button does nothing on its own until FW-4 / API-13
+    // stored only: the button has no action of its own (API-13)
     pub(super) async fn set_device_settings_button_action(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
@@ -334,12 +335,34 @@ impl ServerState {
         Value(self.user.get().plug_vbus_cut_current)
     }
 
+    pub(super) async fn set_device_settings_vio_at_boot(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+        value: ww_si::Volt,
+    ) -> SetResult<wire_weaver::Error<'_, portwright_api::VioError, Cause>> {
+        if let Err(e) = Supply::Dac.request(&value) {
+            return SetError(e.into());
+        }
+        self.user.set(now_ms(), |s| s.vio_at_boot = value);
+        match self.persist_settings().await {
+            Ok(()) => Set,
+            Err(e) => SetError(e.into()),
+        }
+    }
+
+    pub(super) async fn get_device_settings_vio_at_boot(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> GetResult<ww_si::Volt, wire_weaver::Error<'_, portwright_api::VioError, Cause>> {
+        Value(self.user.get().vio_at_boot)
+    }
+
     pub(super) async fn device_settings_reset(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
         self.user.reset_to_defaults(now_ms());
-        // the live values a settings write sets go back with them; plug VBUS is only a boot value
+        // the live values a settings write sets go back with them; plug VBUS and VIO are only boot values
         let defaults = UserSettings::default();
         if let Some(us) = meter::window_us_of(&defaults.meter_window) {
             crate::adc::set_window_us(us);
@@ -379,6 +402,7 @@ impl ServerState {
     /// rating, FW-90: VBUS stays off then and `plug_vbus_at_boot_refused` counts it). A stored mode above the
     /// rating (an older firmware took it) is not rewritten: it is refused again at every boot, never applied.
     /// Skipped while the board runs from the plug (FW-102).
+    /// VIO (FW-110) comes up in any case: it adds about 30 mA there, estimated.
     pub(super) async fn apply_boot_settings(&mut self) {
         if let Some(us) = meter::window_us_of(&self.user.get().meter_window) {
             crate::adc::set_window_us(us);
@@ -386,6 +410,15 @@ impl ServerState {
         // before VBUS can go on; a stored value out of range leaves the default threshold
         if let Some(ma) = cut_current_ma(&self.user.get().plug_vbus_cut_current) {
             crate::pwr_cut::set_threshold(ma);
+        }
+        let vio = Supply::Dac.request(&self.user.get().vio_at_boot);
+        match vio {
+            Ok(None) => {}
+            Ok(Some(level_mv)) => crate::vio::start(level_mv).await,
+            // only a firmware with another range could have stored it
+            Err(_) => {
+                cnt::cnt!(vio_at_boot_refused: u32, warn);
+            }
         }
         let mode = self.user.get().plug_vbus_at_boot.clone();
         if mode == portwright_api::VbusMode::ForceOff {

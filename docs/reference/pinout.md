@@ -62,7 +62,8 @@ The [[dongle]] has four connectors. The [[receptacle]] J401 goes to the computer
 | 12 | RL2 | Isolated photo-MOS relay contact. |
 
 [[VIO]] is the signal level of the SBU pins and the header lines H1 to H3. It is off when Portwright starts, and
-`pw vio set` sets it from 1.2 V to 3.3 V. `pw vio detect` sets it to the level of the device on the SBU pins.
+`pw vio set` sets it from 1.2 V to 3.3 V. `pw vio detect` sets it to the level of the device on the SBU pins. The
+setting `vio_at_boot` brings it to a level at every start.
 
 ### Extension socket J702, 2×3, 2.54 mm
 
@@ -108,7 +109,7 @@ Stress beyond these may damage the board.
 |---|---|---|---|---|---|
 | Computer VBUS | 4.5 | 5.0 | 20 | V | Above 5.5 V only on request. |
 | VBUS current through the switch | | | 3 | A | Either direction. The power guard refuses a trip current above 3.3 A. |
-| VIO, SBU and header H1 to H3 level | 1.2 | | 3.3 | V | Set by the DAC with `pw vio set`; off at start-up. |
+| VIO, SBU and header H1 to H3 level | 1.2 | | 3.3 | V | Set by the DAC with `pw vio set`; off at start-up unless `vio_at_boot` is set. |
 | Voltage on J701 H0 to H3 | −20 | | 20 | V | No time limit. |
 | Voltage on CC, SBU | 0 | | 20 | V | Above 5.5 V (CC) or 4.3 V (SBU) the protector opens. |
 | VIO load | −20 | | 30 | mA | |

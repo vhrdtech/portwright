@@ -276,23 +276,23 @@ pub(crate) fn port_name(side: Side) -> &'static str {
     }
 }
 
-/// What the receiver flagged and the dongle lost, as warnings on stderr.
-pub(crate) fn warn_rx(ctx: &Context, lost: u64, errors: &RxErrors) -> io::Result<()> {
-    let mut err = ctx.host.stderr.writer();
+/// What the receiver flagged and the dongle lost, as warnings on stderr. Lost bytes are told also with `-q`.
+pub(crate) fn warn_rx(ctx: &Context, lost: u64, errors: &RxErrors) {
     if lost > 0 {
-        writeln!(
-            err,
-            "portwright: warning: {lost} byte(s) lost: the dongle's buffer was full"
-        )?;
+        ctx.warn_loss(format!("{lost} byte(s) lost: the dongle's buffer was full"));
     }
     if !errors.is_empty() {
-        writeln!(
-            err,
-            "portwright: warning: line errors: {} framing, {} parity, {} overrun, {} break(s)",
+        let text = format!(
+            "line errors: {} framing, {} parity, {} overrun, {} break(s)",
             errors.framing, errors.parity, errors.overrun, errors.breaks
-        )?;
+        );
+        // an overrun is a byte the receiver dropped
+        if errors.overrun > 0 {
+            ctx.warn_loss(text);
+        } else {
+            ctx.warn(text);
+        }
     }
-    Ok(())
 }
 
 /// Runs `session` on `side` of `dongle`, with a warning on stderr when the target's level keeps the plug UART from
@@ -307,11 +307,10 @@ async fn warn_below_vio<T>(
         if side == Side::Plug
             && let Ok(target) = dongle.vio().below_vio().await
         {
-            _ = writeln!(
-                ctx.host.stderr.writer(),
-                "portwright: warning: nothing is sent: {}; `pw sbu release`, then `pw vio detect` sets VIO to it",
+            ctx.warn(format!(
+                "nothing is sent: {}; `pw sbu release`, then `pw vio detect` sets VIO to it",
                 target::describe(&target)
-            );
+            ));
         }
     };
     tokio::pin!(session);
@@ -341,13 +340,12 @@ fn open(ctx: &Context, args: Open) -> anyhow::Result<ExitCode> {
             config.prevent_back_feed = false;
         }
         let (set, mut port) = dongle.uart(side).open(config).await?;
-        if interactive && !ctx.quiet {
-            writeln!(
-                ctx.host.stderr.writer(),
-                "portwright: uart {} at {}, Ctrl-C to quit",
+        if interactive {
+            ctx.note(format!(
+                "uart {} at {}, Ctrl-C to quit",
                 port_name(side),
                 fmt_framing(&set)
-            )?;
+            ));
         }
         let input = console::ChannelInput::new(ctx.host.stdin.pieces());
         let summary = match ctx.format {
@@ -374,7 +372,7 @@ fn open(ctx: &Context, args: Open) -> anyhow::Result<ExitCode> {
         dongle.close().await?;
         anyhow::Ok(summary)
     })?;
-    warn_rx(ctx, summary.lost, &summary.errors)?;
+    warn_rx(ctx, summary.lost, &summary.errors);
     if summary.end == End::Closed {
         anyhow::bail!("the dongle closed the uart {} stream", port_name(side));
     }
@@ -429,8 +427,7 @@ fn expect(ctx: &Context, args: Expect) -> anyhow::Result<ExitCode> {
         anyhow::Ok(summary)
     })?;
     log.flush()?;
-    warn_rx(ctx, summary.lost, &summary.errors)?;
-    let mut err = ctx.host.stderr.writer();
+    warn_rx(ctx, summary.lost, &summary.errors);
     match &summary.outcome {
         ExpectOutcome::Matched { line } => {
             Output::stdout(ctx).emit(&Expected {
@@ -441,20 +438,16 @@ fn expect(ctx: &Context, args: Expect) -> anyhow::Result<ExitCode> {
         }
         ExpectOutcome::FailedOn { index, line } => {
             let source = options.fail_on.get(*index).map_or("", Pattern::source);
-            writeln!(
-                err,
-                "portwright: failed: `{source}` matched the line `{line}`"
-            )?;
-            Ok(ExitCode::Failure)
+            let failed = format!("failed: `{source}` matched the line `{line}`");
+            Ok(ctx.fail(ExitCode::Failure, failed))
         }
         ExpectOutcome::Timeout => {
-            writeln!(
-                err,
-                "portwright: timed out: no line matched `{}` in {}",
+            let timed_out = format!(
+                "timed out: no line matched `{}` in {}",
                 options.pattern.source(),
                 fmt_elapsed(args.timeout)
-            )?;
-            Ok(ExitCode::Timeout)
+            );
+            Ok(ctx.fail(ExitCode::Timeout, timed_out))
         }
         ExpectOutcome::Closed => {
             anyhow::bail!("the dongle closed the uart {} stream", port_name(side))
@@ -544,15 +537,12 @@ fn pty(ctx: &Context, args: Pty) -> anyhow::Result<ExitCode> {
                 .to_string(),
             line: fmt_framing(&set),
         })?;
-        if !ctx.quiet {
-            writeln!(
-                ctx.host.stderr.writer(),
-                "portwright: uart {} at {} on {}, Ctrl-C to quit",
-                port_name(side),
-                fmt_framing(&set),
-                term.path().display()
-            )?;
-        }
+        ctx.note(format!(
+            "uart {} at {} on {}, Ctrl-C to quit",
+            port_name(side),
+            fmt_framing(&set),
+            term.path().display()
+        ));
         let run = console::pty::run(&mut port, &term, stop_on(args.for_));
         let summary = warn_below_vio(ctx, &dongle, side, run).await?;
         drop(port);
@@ -560,13 +550,12 @@ fn pty(ctx: &Context, args: Pty) -> anyhow::Result<ExitCode> {
         dongle.close().await?;
         anyhow::Ok(summary)
     })?;
-    warn_rx(ctx, summary.lost, &summary.errors)?;
+    warn_rx(ctx, summary.lost, &summary.errors);
     if summary.discarded > 0 {
-        writeln!(
-            ctx.host.stderr.writer(),
-            "portwright: warning: {} byte(s) dropped: nothing read the pty",
+        ctx.warn_loss(format!(
+            "{} byte(s) dropped: nothing read the pty",
             summary.discarded
-        )?;
+        ));
     }
     if summary.end == End::Closed {
         anyhow::bail!("the dongle closed the uart {} stream", port_name(side));
@@ -626,7 +615,7 @@ fn monitor(ctx: &Context, args: Monitor) -> anyhow::Result<ExitCode> {
             serde_json::Value::Array(collected)
         )?;
     }
-    warn_rx(ctx, summary.lost, &summary.errors)?;
+    warn_rx(ctx, summary.lost, &summary.errors);
     if summary.end == End::Closed {
         anyhow::bail!("the dongle closed the uart monitor stream");
     }

@@ -24,7 +24,8 @@ What is on the board's [[plug]] decides which checks are possible. You name the 
 
 Run `alone` first, because it finds the faults that make the other setups pointless. In `device`, the program gives the
 phone 5 V on VBUS and nothing else. The voltage of the level shifters (VIO), the pull-up resistors, and the SBU
-drivers stay off.
+drivers stay off. The setting `vio_at_boot` would turn VIO on at a restart. While it is not `off`, the program leaves
+out the checks `restart` and `firmware-update` in this setup and reports them as not run.
 
 ## Copying the program
 

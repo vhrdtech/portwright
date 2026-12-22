@@ -174,7 +174,7 @@ def test_usb_cycle(pw, mock):
     # nothing on the plain mock's plug enumerates
     with pytest.raises(portwright.Timeout):
         pw.usb.cycle(off=0.2, wait_for="1209:0001", timeout=1.0)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="12090001.*VID:PID"):
         pw.usb.cycle(wait_for="12090001")
 
 
@@ -255,7 +255,13 @@ def test_settings(pw):
     assert s.plug_vbus_cut_current == pytest.approx(4.2)
     with pytest.raises(portwright.Error):
         s.plug_vbus_cut_current = 3.3
+    assert s.vio_at_boot == 0
+    s.vio_at_boot = 1.8
+    assert s.vio_at_boot == pytest.approx(1.8)
+    with pytest.raises(portwright.Error):
+        s.vio_at_boot = 5.0
     s.reset()
+    assert s.vio_at_boot == 0
     assert s.plug_vbus_cut_current == 5.0
     assert s.uart_plug.prevent_back_feed
     assert s.plug_vbus_at_boot == portwright.VbusMode.off()

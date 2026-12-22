@@ -4,9 +4,13 @@
 //! that talks to the hardware fails with a permission error. `pw` never runs anything as root: it prints the rules,
 //! and the person writes the file.
 
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use crate::{context::Context, exit::ExitCode};
+use crate::context::Context;
+use crate::exit::ExitCode;
+use crate::output::{Output, Render};
+use crate::theme::Theme;
 use clap::{Args, Subcommand, ValueEnum, builder::ArgPredicate};
 use portwright_core::udev;
 
@@ -142,60 +146,18 @@ impl RuleOptions {
 
 pub fn run(ctx: &Context, command: Udev) -> anyhow::Result<ExitCode> {
     match command {
-        Udev::Generate { rule, output } => generate(&rule, output.as_deref()),
+        Udev::Generate { rule, output } => generate(ctx, &rule, output.as_deref()),
         Udev::Status { path } => status(ctx, &path),
     }
 }
 
-fn generate(rule: &RuleOptions, output: Option<&Path>) -> anyhow::Result<ExitCode> {
+fn generate(ctx: &Context, rule: &RuleOptions, output: Option<&Path>) -> anyhow::Result<ExitCode> {
     let text = udev::generate(&rule.access());
     match output {
         Some(path) => std::fs::write(path, text)?,
-        None => print!("{text}"),
+        None => ctx.host.stdout.writer().write_all(text.as_bytes())?,
     }
     Ok(ExitCode::Success)
-}
-
-fn describe(status: &udev::Status) -> String {
-    use std::fmt::Write;
-    let mut out = String::new();
-    if status.rules.is_empty() {
-        let _ = writeln!(
-            out,
-            "rules: not installed (see `portwright udev generate --help`)"
-        );
-    }
-    for r in &status.rules {
-        let policy = r.access.as_ref().map_or("custom", |a| a.name());
-        let state = if r.current {
-            ""
-        } else {
-            ", differs from this version's rule"
-        };
-        let _ = writeln!(out, "rules: {} ({policy}{state})", r.path.display());
-    }
-    if status.nodes.is_empty() {
-        let _ = writeln!(out, "no dongle connected");
-    }
-    for n in &status.nodes {
-        let mode = n.mode.map_or("?".to_string(), |m| format!("{m:04o}"));
-        let ids = match (n.uid, n.gid) {
-            (Some(u), Some(g)) => format!("uid {u} gid {g}"),
-            _ => "owner unknown".to_string(),
-        };
-        let _ = writeln!(
-            out,
-            "dongle {}: {} mode {mode} {ids}, {}",
-            n.usb_path,
-            n.node.display(),
-            if n.accessible {
-                "accessible"
-            } else {
-                "NOT accessible to this user"
-            }
-        );
-    }
-    out
 }
 
 fn status_json(status: &udev::Status) -> serde_json::Value {
@@ -219,9 +181,50 @@ fn status_json(status: &udev::Status) -> serde_json::Value {
 
 struct StatusView<'a>(&'a udev::Status);
 
-impl crate::output::Render for StatusView<'_> {
-    fn text(&self, out: &mut dyn std::io::Write, _: &crate::theme::Theme) -> std::io::Result<()> {
-        write!(out, "{}", describe(self.0))
+impl Render for StatusView<'_> {
+    fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+        let rules = th.key("rules");
+        if self.0.rules.is_empty() {
+            writeln!(
+                out,
+                "{rules}: {} (see `portwright udev generate --help`)",
+                th.warn("not installed")
+            )?;
+        }
+        for r in &self.0.rules {
+            let policy = r.access.as_ref().map_or("custom", |a| a.name());
+            let path = th.value(r.path.display());
+            if r.current {
+                writeln!(out, "{rules}: {path} ({policy})")?;
+            } else {
+                let differs = th.warn("differs from this version's rule");
+                writeln!(out, "{rules}: {path} ({policy}, {differs})")?;
+            }
+        }
+        if self.0.nodes.is_empty() {
+            writeln!(out, "{}", th.dim("no dongle connected"))?;
+        }
+        for n in &self.0.nodes {
+            let mode = n.mode.map_or("?".to_owned(), |m| format!("{m:04o}"));
+            let ids = match (n.uid, n.gid) {
+                (Some(u), Some(g)) => format!("uid {u} gid {g}"),
+                _ => "owner unknown".to_owned(),
+            };
+            let access = if n.accessible {
+                th.ok("accessible")
+            } else {
+                th.bad("NOT accessible to this user")
+            };
+            writeln!(
+                out,
+                "{} {}: {} mode {} {ids}, {access}",
+                th.key("dongle"),
+                th.value(&n.usb_path),
+                th.value(n.node.display()),
+                th.value(mode)
+            )?;
+        }
+        Ok(())
     }
 
     fn json(&self) -> serde_json::Value {
@@ -231,7 +234,7 @@ impl crate::output::Render for StatusView<'_> {
 
 fn status(ctx: &Context, path: &Path) -> anyhow::Result<ExitCode> {
     let status = udev::status_here(path);
-    crate::output::Output::stdout(ctx).emit(&StatusView(&status))?;
+    Output::stdout(ctx).emit(&StatusView(&status))?;
     Ok(if status.ok() {
         ExitCode::Success
     } else {
@@ -242,6 +245,8 @@ fn status(ctx: &Context, path: &Path) -> anyhow::Result<ExitCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cli::Format;
+    use crate::output::render;
 
     #[test]
     fn status_text_and_json_without_anything() {
@@ -249,7 +254,10 @@ mod tests {
             rules: vec![],
             nodes: vec![],
         };
-        assert!(describe(&none).contains("not installed"));
+        assert_eq!(
+            render(Format::Text, &StatusView(&none)),
+            "rules: not installed (see `portwright udev generate --help`)\nno dongle connected\n"
+        );
         assert_eq!(status_json(&none)["ok"], false);
     }
 }

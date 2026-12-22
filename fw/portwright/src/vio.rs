@@ -5,9 +5,9 @@
 //! No request waits: [`set`] starts a change and [`level`] answers `Busy` until VIO is there. [`vio_task`], every ADC
 //! update and every step of the expander's task move it on ([`poll`]), and the SBU path behind it (`src/sbu_path.rs`).
 //!
-//! VIO is off, with `VIO_SP` low, before the first [`set`], after a fault, and from the first lines of the panic and
-//! HardFault handlers on ([`safe_state`]). In reset and in the ROM both pins are analog and R905 / R901 hold them low;
-//! NRST resets the expander, which discharges VIO.
+//! VIO is off, with `VIO_SP` low, before the first [`set`] or [`start`] (the setting `vio_at_boot`, FW-110), after a
+//! fault, and from the first lines of the panic and HardFault handlers on ([`safe_state`]). In reset and in the ROM
+//! both pins are analog and R905 / R901 hold them low; NRST resets the expander, which discharges VIO.
 //!
 //! A target that feeds VIO (through a pull-up on a line; VIO is on no connector) does not move it while it is on: the
 //! follower sinks 20 mA. More than that raises VIO until the next ADC update switches it off. While it is off the
@@ -38,6 +38,11 @@ use wire_weaver::prelude::*;
 
 use crate::expander::{self, ExpanderDown};
 use crate::{adc, board, sbu_path};
+
+/// How long [`start`] waits for the I/O expander: the end of the hub's reset pulse, 31 ms, and one retry after 100 ms
+/// (`portwright_board::expander`).
+const EXPANDER_WAIT_MS: u32 = 200;
+const EXPANDER_POLL_MS: u32 = 5;
 
 /// The charge pump's clock: io_protection s27 simulated 100 kHz to 1 MHz and names 500 kHz at 50 %.
 const PUMP_KHZ: u32 = 500;
@@ -219,6 +224,20 @@ pub fn set(level_mv: Option<u16>) -> Result<(), ExpanderDown> {
     sbu_path::poll();
     wake();
     Ok(())
+}
+
+/// Starts to bring VIO to the level of the setting `vio_at_boot`, once the I/O expander answered. Without an answer VIO
+/// stays off, and [`level`] says so.
+pub async fn start(level_mv: u16) {
+    for _ in 0..EXPANDER_WAIT_MS / EXPANDER_POLL_MS {
+        if expander::vio_discharge().is_some() {
+            break;
+        }
+        Timer::after_millis(EXPANDER_POLL_MS.into()).await;
+    }
+    let expander_lost = expander::after_forced_reset();
+    run(|sequence, now_ms| sequence.start(level_mv, expander_lost, now_ms));
+    wake();
 }
 
 fn status() -> Status {

@@ -137,6 +137,8 @@ pub struct ServerState {
     uart_monitor: Counted,
     /// `pd_log`: the PD log of both ports (FW-58, `src/pd.rs`).
     pd_log: Counted,
+    /// `inputs.events`: edges of the button and the slide switch (API-13, `src/button.rs`).
+    inputs_events: Counted,
     /// `device.uid.IDS`: the STM32 96-bit UID.
     uid: [UniqueId<'static>; 1],
     /// `device.last_reset`: reset cause and crash record read at boot (`src/last_reset.rs`).
@@ -212,6 +214,7 @@ impl ServerState {
             uart_rx: uart::RxState::new(),
             uart_monitor: Counted::new(),
             pd_log: Counted::new(),
+            inputs_events: Counted::new(),
             uid: [UniqueId {
                 kind: UidKind::ChipUnique,
                 source: UidSource::InternalIc,
@@ -647,6 +650,8 @@ async fn server_task(servers: &'static mut Servers, state: &'static mut ServerSt
         crate::log::pump(&mut state.log_frames.stream).await;
         // the PD source's records (woken through OBSERVE): sent, or counted as lost while no host is there
         state.pd_pump(servers).await;
+        // the edges of the button and the switch, the same way
+        state.inputs_pump(servers).await;
         state.take_marks();
         for &client in Client::ALL {
             if !servers.is_up(client) {

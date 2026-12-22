@@ -1,35 +1,43 @@
 #import "../lib.typ": *
 
 #show: lab.with(
-  title: [Board mod: see the plug-side voltage],
-  time: "1 h",
-  needs: ([Portwright rev A with the firmware of the tag `rev-a-final`], [two 0402 resistors (100 k and 15 k)], [a fine soldering iron, thin wire]),
-  features: ("FW-35", "API-12", "FW-3"),
+  title: [See the plug-side voltage],
+  time: "10 min",
+  needs: ([Portwright rev B], [a device that draws an amp or more, e.g., a phone that charges]),
+  features: ("FW-99", "CLI-22", "API-12", "CORE-4", "FW-35"),
 )
 
 == Goal
 
-Portwright measures VBUS only on the computer's side. Add a divider on the plug side and a few lines of firmware, and
-the meter shows the voltage the device actually gets, and the drop across the switch.
-
-#mod[Two resistors from the plug side of the current shunt (`+V2`) to GND, their middle to a free ADC pin (see
-  the docs page for the pads). Undo by removing them. The warranty doesn't mind; the board might, if the iron slips.]
+The power meter measures VBUS on the computer's side. Read the voltage at the plug as well, and you see what the device
+actually gets, and the drop across Portwright's switch.
 
 == Steps
 
 #steps(cli: [
   ```sh
-  cd fw/portwright && cargo run --release --features plug-vsense    # enables the extra ADC channel
-  pw power meter
-  #  vbus_in 5.12 V · vbus_out 5.01 V (drop 0.11 V) · 1.21 A · 6.06 W
+  pw power on
+  pw adc read vbus_in vbus_plug current     # both voltages and the current
+  pw power off
+  pw adc read vbus_plug                     # what is left on the plug
+  ```
+], python: [
+  ```python
+  import portwright
+  pw = portwright.open()
+  pw.power.on()
+  r, plug = pw.meter.read(), pw.meter.vbus_plug()
+  print(f"{r.voltage:.2f} V in, {plug:.2f} V at the plug, {r.current:.2f} A")
   ```
 ])
 
+#todo[`pw power meter` does not show the plug's voltage next to the input's yet (`FW-35`).]
+
 == What you should see
 
-`vbus_out` follows `vbus_in` minus the switch and shunt drop (about 0.1 V per amp). With the plug off it reads the
-DUT's own voltage: a device that back-feeds VBUS shows up at once.
+`vbus_plug` follows `vbus_in` minus the drop of the switch and the shunt, which grows with the current. With the plug off,
+it reads the device's own voltage: a device that feeds VBUS back shows up at once.
 
 == What next
 
-- Lab "Is it the cable?" now tells the cable's drop from the port's.
+- Lab "Is it the cable?": the drop in front of Portwright, in the port and the cable.

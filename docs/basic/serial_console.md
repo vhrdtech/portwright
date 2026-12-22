@@ -36,7 +36,8 @@ section](#the-header-uart) shows the header UART.
 ## Setting the signal level
 
 Both UARTs run at [[VIO]], the signal level that Portwright sets for the SBU pins and the header pins H1 to H3. VIO is
-off when Portwright starts, and you set it from 1.2 V to 3.3 V. Until then, a command that uses the SBU pins fails with
+off when Portwright starts, unless the setting `vio_at_boot` gives a level, and you set it from 1.2 V to 3.3 V. While it
+is off, a command that uses the SBU pins fails with
 [[exit code]] 4, and its message names `pw vio set`. Set it to the I/O voltage of
 the device. A microcontroller that runs its pins from 1.8 V, for example, needs VIO at 1.8 V and no level adapter.
 
@@ -67,6 +68,10 @@ The plug UART makes the same measurement before it sends. When the device's leve
 exceed the supply of the device's pins. Portwright then sends nothing, and `pw uart` prints a warning that names
 `pw vio detect`. The check has limits: it does not see a level above VIO, and it does not see a device whose pins are
 all low.
+
+To have VIO on at every start, save the level with `pw settings set vio_at_boot 1.8V`. It applies from the next start
+on, also after a crash. `pw settings set vio_at_boot off` goes back to VIO off. Save a level only while the lines go to
+devices that take it: Portwright drives VIO before you can check what is connected.
 
 When VIO does not get to the level, or leaves it later, Portwright switches it off. A short to ground does this, and so
 does a device that feeds more than 20 mA into the lines. The commands `pw vio set` and `pw vio status` then fail until
