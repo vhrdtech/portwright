@@ -148,7 +148,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `just update` runs `pw fw update`, no longer `ww dfu` (FW-104).
 - `gpio[0]`: a push-pull output on one SBU line refuses open drain and pulls on the other (FW-97).
 - Mock: SBU functions need VIO, as on the board: set `vio.level` first; `sbu.route_usb` works on every variant (FW-97).
-- Release firmware: 472.6 KiB of flash and 129.5 KiB of RAM, before 320.4 and 105.7 (FW-57).
+- Release firmware: 469.6 KiB of flash and 129.5 KiB of RAM, before 320.4 and 105.7 (FW-57).
 - Header UART compression uses 14 KiB less RAM; recorded logs shrink 2.8 to 4.0 times, before 2.9 to 4.8 (FW-42).
 - The slide switch is read only while the button is released, and is unknown when started with the button held (FW-4).
 - `meter.window` goes up to 14.3 ms, was 14.9 ms; meter samples come at 1.4 kHz, was 1.6 kHz (FW-98).
@@ -201,6 +201,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw pd log --restart` starts the PD source again on Ctrl-C, and says when the source stays off (CLI-55).
 - Firmware: a debugger halt turns plug VBUS off, latched as `fault` afterwards; not verified on a board (FW-113).
 - Book: a halt leaves header VBUS, the relay and the data cut as they are; it said they go off (FW-113).
+- No more warnings about unlisted errors from the functions on the SBU lines (API-76).
 
 ## [0.39.0] - 2026-12-22
 

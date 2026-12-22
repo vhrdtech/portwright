@@ -1446,12 +1446,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `below_vio` in `portwright-core/src/levels.rs`, the texts in `portwright-core/src/target.rs`; Python
   `pw.vio.detect()` and `pw.vio.target`. A firmware without the items answers `Unimplemented`, `target` is `None` then.
   Mock tests written; not run against a board.
-- 📋 **API-76 error lists of ww_stdlib**: `ww_i2c` `i2c_configure` and `i2c_set_pullups`, `ww_gpio` `Pin::pull` and
-  `ww_uart` `monitor` and `set_pin_level` answer `NoPower`, `InUse` or `Refused` of the SBU path (FW-97) that their
-  `#[errors(..)]` lists do not name, so the host logs a warning; so do I2C transfers and `i2c_wiggle_clock` with
-  `Refused`. The next ww_stdlib release (after 0.18.0) has the longer lists. `portwright-core/tests/error_lists.rs`
-  reaches every error those lists add on the mock, without checking the lists yet; it was not run so far. Left: take
-  that release, turn strict lists on in the test's `start` and run it.
+- ✅ **API-76 error lists of ww_stdlib**: `ww_i2c` `i2c_configure` and `i2c_set_pullups`, `ww_gpio` `Pin::pull` and
+  `ww_uart` `monitor` and `set_pin_level` answer `NoPower`, `InUse` or `Refused` of the SBU path (FW-97) which
+  their `#[errors(..)]` lists did not name, so the host logged a warning; so did I2C transfers and `i2c_wiggle_clock` with
+  `Refused`. ww_stdlib 0.18.1 has the longer lists. `portwright-core/tests/error_lists.rs` reaches every error they
+  add on the mock, with strict lists on.
 - 🧪 **API-73 typed-refusals**: refusals of the power, PD source and meter items are typed variants (`PowerError`,
   `PdSourceError`, `MeterError`, limits as numbers), the English text is `portwright-core`'s `texts`, so scripts keep
   their `kind`. API 0.11.0, wire w4.0 (error types added to existing items). Firmware refuses `max_voltage` above 21 V (`VoltageAbove`), not yet tested on a board. Done: `plug.vbus_mode`,
