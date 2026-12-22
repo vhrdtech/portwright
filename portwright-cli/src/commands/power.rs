@@ -1198,7 +1198,8 @@ mod tests {
         let mut observer = observe_meter(&dongle, source).await.unwrap();
         dongle.close().await.unwrap();
         let mut out = Output::new(Format::Jsonl, Theme::plain(), Vec::new());
-        let watched = print_readings(&quiet_context(), &mut observer, None, &mut out);
+        let ctx = quiet_context();
+        let watched = print_readings(&ctx, &mut observer, None, &mut out);
         let ended = tokio::time::timeout(Duration::from_secs(5), watched)
             .await
             .expect("the closed link ends the stream");
