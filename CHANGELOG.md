@@ -103,6 +103,15 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - Firmware: the die temperature uses both factory points, about ±7 °C at 70 °C, was ±10 °C (FW-106).
 - `pw adc list` says `calibrated` for the meter's channels on a calibrated board (FW-9).
+- `pw vio detect` and Python `pw.vio.detect()` measure the target's level on SBU and set VIO to it (CLI-85, FW-109).
+- API 0.13.1: `vio.detect`, `vio.target` and `Cause::TargetLevel`; older hosts still connect (API-79).
+- Mock: `MockState::target` sets the target's level on the SBU lines (FW-109).
+- Not tested: the target's level measurement was not run on a rev B board (FW-109).
+
+### Changed
+
+- The plug UART sends nothing while the target's level is below VIO; `pw uart` warns (FW-109).
+- `pw vio status` shows the last measurement of the target; its JSON has `target`, null without one (CLI-85).
 - After `pw swd release` or `pw sbu release` a debugger must connect again before its commands reach the target (FW-89).
 - Mock: `MockState::swd_mode` is gone; the bench board's SWD link is clean up to 2 MHz, was 3 MHz (CORE-22).
 - `swd.mode` refuses `Spi`: SWD is always bit-banged (FW-89).
@@ -149,6 +158,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - Labs: steps use commands `pw` has, rev B names, and VIO before SBU; missing features are marked (PKG-5, FW-97).
 - Lab `plug-voltage-mod` reads the plug's voltage on rev B instead of modding a rev A board (FW-99).
+- Book: the plug UART receives at up to 8 MBd by simulation; the lower limits were the header's (FW-97).
 - The button and the slide switch are decoded with rev B's levels: the switch read invalid when on (FW-4).
 - The mock cuts at a mode's limits once per 15 ms, as the firmware does; only the hardware cut is faster (FW-76).
 - The receptacle's Rd is back within 50 µs of a warm reset; not measured on a board (FW-103).

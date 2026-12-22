@@ -168,6 +168,25 @@ fn sbu_commands_say_to_set_vio() {
     assert_eq!(bench.run("pw i2c scan").code, ExitCode::Success);
 }
 
+/// The plug UART does not send to a target below VIO, and `pw` says so on stderr (FW-109).
+#[test]
+fn uart_warns_of_a_target_below_vio() {
+    let bench = Bench::new(Scene::BootingBoard);
+    bench.with_state(|s| s.target.lines_mv = Some([0, 1_800]));
+    assert_eq!(bench.run("pw vio set 3.3").code, ExitCode::Success);
+    assert_eq!(bench.run("pw power on").code, ExitCode::Success);
+    let expect = "pw uart expect 'never printed' --timeout 1500ms";
+    let low = bench.run(expect);
+    assert_eq!(low.code, ExitCode::Timeout, "{low:?}");
+    assert!(low.stderr.contains("level is below VIO"), "{low:?}");
+    assert!(low.stderr.contains("`pw vio detect`"), "{low:?}");
+
+    assert_eq!(bench.run("pw sbu release").code, ExitCode::Success);
+    assert_eq!(bench.run("pw vio detect").code, ExitCode::Success);
+    let fits = bench.run(expect);
+    assert!(!fits.stderr.contains("warning"), "{fits:?}");
+}
+
 /// Every io stream prints one JSON object per line under `--format jsonl` and refuses `--format json` where it
 /// cannot make one value (CLI-20): the records are what a script reads.
 #[test]

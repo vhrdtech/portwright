@@ -62,7 +62,8 @@ The [[dongle]] has four connectors. The [[receptacle]] J401 goes to the computer
 | 12 | RL2 | Isolated photo-MOS relay contact. |
 
 [[VIO]] is the signal level of the SBU pins and the header lines H1 to H3. It is off when Portwright starts, and
-`pw vio set` sets it from 1.2 V to 3.3 V. The setting `vio_at_boot` brings it to a level at every start.
+`pw vio set` sets it from 1.2 V to 3.3 V. `pw vio detect` sets it to the level of the device on the SBU pins. The
+setting `vio_at_boot` brings it to a level at every start.
 
 ### Extension socket J702, 2×3, 2.54 mm
 
@@ -171,9 +172,8 @@ A halt is not a reset. The firmware stops, its power guard included, and only th
 | Parameter | Min | Typ | Max | Unit | Notes |
 |---|---|---|---|---|---|
 | SBU level, VIO | 1.2 | | 3.3 | V | Set with `pw vio set`. |
-| Plug UART, sending | | | 8 | MBd | At VIO 3.3 V; 4 MBd at 1.8 V. Not measured. |
-| Plug UART, receiving | | | 4 | MBd | At VIO 1.8 V and 3.3 V; below 3 MBd at 2.5 V. Not measured. |
-| Plug I2C clock | | | 400 | kHz | At every VIO. Not measured. |
+| Plug UART, sending and receiving | | | 8 | MBd | Simulated at VIO 1.2 V, 1.8 V, and 3.3 V. Not measured. |
+| Plug I2C clock | | | 400 | kHz | Simulated at VIO 1.2 V, 1.8 V, and 3.3 V. Not measured. |
 | SBU pull-ups, device side | | 2.2 | | kΩ | To VIO, switched. |
 | SBU pull-ups, MCU side | | 3.3 | | kΩ | To 3.3 V, switched. |
 | SWD clock | | | 3 | MHz | Bit-banged, at every VIO. Not measured on this board. |

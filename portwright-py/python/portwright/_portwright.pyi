@@ -108,6 +108,13 @@ class VbusPulse:
     off: float
     late: float
 
+class TargetLevel:
+    state: Literal["found", "silent", "changing", "unusual", "differ", "below_vio", "unknown"]
+    level: float | None
+    sbu1: float
+    sbu2: float
+    text: str
+
 class VbusMode:
     @staticmethod
     def off() -> VbusMode: ...
@@ -242,6 +249,9 @@ class Vio:
     level: float
     @property
     def range(self) -> tuple[float, float]: ...
+    def detect(self) -> TargetLevel: ...
+    @property
+    def target(self) -> TargetLevel | None: ...
 
 class UartPort:
     def configure(
@@ -355,6 +365,7 @@ class MockDevice:
     def set_reading(self, voltage: float, current: float) -> None: ...
     def set_totals(self, charge: float, energy: float, peak_current: float, since: float) -> None: ...
     def set_settings_fault(self, code: int | None = None) -> None: ...
+    def set_target_level(self, sbu1: float, sbu2: float) -> None: ...
     @property
     def plug_vbus_mode(self) -> VbusMode: ...
     @property

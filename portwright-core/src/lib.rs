@@ -30,6 +30,7 @@ pub mod pd;
 pub mod release;
 pub mod signature;
 pub mod swd_memtest;
+pub mod target;
 mod texts;
 pub mod trace;
 pub mod udev;

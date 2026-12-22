@@ -197,6 +197,7 @@ impl MockServer {
     /// Moves the clock and the scene on by `step_us` and marks what changed. Answers the clock.
     pub fn tick_by(&mut self, step_us: u64) -> u64 {
         self.clock_us += step_us;
+        self.mark_target();
         if self.state.scene.is_some() {
             let plug_vbus = self.state.plug_vbus;
             let plug_vbus_mode = self.state.plug_vbus_mode.clone();
@@ -318,7 +319,32 @@ impl MockServer {
             owner: UartOwner::WireWeaver,
         })?;
         self.state.plug_uart = uart;
-        self.state.check_sbu_path()
+        if matches!(uart, PlugUart::Port { .. }) {
+            self.state.target.start_uart();
+        }
+        let there = self.state.check_sbu_path();
+        self.mark_target();
+        there
+    }
+
+    /// Marks `vio.target` when a measurement changed it.
+    fn mark_target(&mut self) {
+        if self.state.target.take_changed() {
+            self.mark_changed_vio_target();
+        }
+    }
+
+    /// Why a running `uart[0]` does not drive the lines: the back-feed guard, or the target's level.
+    fn check_plug_drives(&self) -> Result<(), CommonError<'static, Cause>> {
+        if self.state.plug_uart_parked() {
+            Err(no_power())
+        } else if self.state.target.is_low() {
+            Err(CommonError::WrongState {
+                reason: Detail::Typed(Cause::TargetLevel),
+            })
+        } else {
+            Ok(())
+        }
     }
 
     /// `vio.level` once it settled.
@@ -356,6 +382,7 @@ impl MockServer {
         self.mark_changed_sbu_function();
         self.mark_changed_sbu_level();
         self.mark_changed_vio_level();
+        self.mark_changed_vio_target();
         self.mark_changed_inputs_button();
         self.mark_changed_inputs_switch();
         self.mark_changed_hub_state();
@@ -503,6 +530,8 @@ impl MockServer {
             self.mark_changed_vio_level();
             self.mark_changed_sbu_level();
         }
+        self.state.target.reset();
+        self.mark_target();
         Ready(Ok(()))
     }
 
@@ -1328,6 +1357,10 @@ impl MockServer {
             }
             Ok(level_mv) => {
                 self.state.set_vio(level_mv);
+                if self.state.plug_uart != PlugUart::Closed {
+                    self.state.follow_sbu();
+                }
+                self.mark_target();
                 self.mark_changed_vio_level();
                 self.mark_changed_sbu_level();
                 Set
@@ -1355,6 +1388,37 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<VioRange, CommonError<'_, Cause>> {
         Value(self.state.vio_supply.range())
+    }
+
+    async fn vio_detect(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> RpcResult<Result<TargetLevel, wire_weaver::Error<'_, VioError, Cause>>> {
+        if self.state.vio_supply == Supply::Fixed {
+            // a firmware from before FW-81
+            return Unimplemented.into();
+        }
+        let found = self.state.detect_target();
+        self.mark_target();
+        self.mark_changed_vio_level();
+        self.mark_changed_sbu_level();
+        Ready(match found {
+            Ok(target) => Ok(target.report()),
+            Err(e) => Err(wire_weaver::Error::Common(e)),
+        })
+    }
+
+    async fn get_vio_target(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> GetResult<TargetLevel, CommonError<'_, Cause>> {
+        if self.state.vio_supply == Supply::Fixed {
+            return GetResult::Unimplemented;
+        }
+        if self.state.plug_uart != PlugUart::Closed {
+            self.state.follow_sbu();
+        }
+        Value(self.state.target.measured().report())
     }
 
     // ---- portwright_api::Header at header ----
@@ -1671,7 +1735,7 @@ impl MockServer {
                     ..
                 }
             );
-            if !line || !self.state.plug_uart_connected() {
+            if !line || !self.state.plug_uart_connected() || self.check_plug_drives().is_err() {
                 return;
             }
             let back = match &mut self.state.scene {
@@ -1793,8 +1857,8 @@ impl MockServer {
         if let Err(e) = self.state.check_sbu_path() {
             return Ready(Err(e));
         }
-        if self.state.plug_uart_parked() {
-            return Ready(Err(no_power()));
+        if let Err(e) = self.check_plug_drives() {
+            return Ready(Err(e));
         }
         Ready(Ok(()))
     }
@@ -1835,8 +1899,8 @@ impl MockServer {
         if let Err(e) = self.state.check_sbu_path() {
             return Ready(Err(e));
         }
-        if self.state.plug_uart_parked() {
-            return Ready(Err(no_power()));
+        if let Err(e) = self.check_plug_drives() {
+            return Ready(Err(e));
         }
         self.state.plug_breaks.push(ms);
         Ready(Ok(()))

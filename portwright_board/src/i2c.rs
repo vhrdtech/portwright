@@ -71,8 +71,8 @@ impl Bus {
 
 /// Lowest SCL frequency, in Hz.
 pub const FREQ_MIN_HZ: u32 = 10_000;
-/// Highest SCL frequency, in Hz: fast mode, which the LSF0102 on the plug bus passes at every VIO
-/// (notes_b153b.md N14).
+/// Highest SCL frequency, in Hz: fast mode, which the LSF0102 on the plug bus passes at VIO 1.2, 1.8 and 3.3 V in the
+/// io_protection simulation s28 (not measured).
 pub const FREQ_MAX_HZ: u32 = 400_000;
 /// The speeds `capabilities` lists: standard and fast mode.
 pub const SPEEDS_HZ: [u32; 2] = [100_000, 400_000];

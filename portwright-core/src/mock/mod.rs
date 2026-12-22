@@ -39,6 +39,9 @@
 //!   (FW-110), with `expander_down` off with the fault. `sbu.level`, the header bank and the UART and I2C levels follow
 //!   it. After a write `vio_settle_reads` reads answer `Busy`; [`MockState::fail_vio`] and
 //!   `vio_fault_on_set` switch it off. `adc.read` of SBU is `NoPower` (`Cause::Vio`) while it is off.
+//!   `vio.detect` and the measurement before `uart[0]` drives (FW-109, module `target`) read the levels of the scene's
+//!   board, or those a test sets in [`PlugTarget::lines_mv`]. A target below VIO keeps `uart[0]` from driving: sent
+//!   bytes are dropped, `send_break` / `set_pin_level` answer `WrongState` (`Cause::TargetLevel`), it still receives.
 //! - `inputs` (API-13): the firmware's decoder reads a simulated button and slide switch, which a test moves with
 //!   [`MockState::click_button`], [`MockState::press_button`], [`MockState::release_button`] and
 //!   [`MockState::move_switch`]; the edges go out on `events` at once. `button_action` takes only `Off`.
@@ -69,6 +72,7 @@ mod sbu;
 pub mod scene;
 mod server;
 pub mod swd_target;
+mod target;
 
 use portwright_board::boot::image::PageInfo;
 use std::sync::Arc;
@@ -105,6 +109,7 @@ pub use inputs::MockInputs;
 pub use other_line::OtherLine;
 pub use sbu::SbuPath;
 pub use server::MockServer;
+pub use target::PlugTarget;
 
 /// Why the mock's VIO is off ([MockState::vio_fault]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -275,6 +280,8 @@ pub struct MockState {
     pub vio_busy_reads: u32,
     /// How the SBU lines are connected, with the pull-ups ([`MockState::set_sbu_pull_ups`]) and the modes of `gpio[0]`.
     pub sbu_path: SbuPath,
+    /// The target's level on the SBU lines and what was measured of it (FW-109).
+    pub target: PlugTarget,
     /// `uart[0]`: what `configure` or `monitor` started.
     pub plug_uart: PlugUart,
     /// `uart[0].send_break` durations in ms, in call order.
@@ -433,6 +440,7 @@ impl Default for MockState {
             vio_settle_reads: 0,
             vio_busy_reads: 0,
             sbu_path: SbuPath::default(),
+            target: PlugTarget::default(),
             plug_uart: PlugUart::Closed,
             plug_breaks: Vec::new(),
             inputs: MockInputs::new(),
