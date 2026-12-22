@@ -8,6 +8,9 @@
 //! holds the [statement]: file name, version, board and revision. A valid signature of another image, version or board
 //! therefore does not pass for this one.
 //!
+//! Only Ed25519 keys are accepted: the one kind every version of the stock `minisign` can check. minisign 2 makes them
+//! with `minisign -G -E`.
+//!
 //! What each party can do, and what stops it, is in `design/packaging/index.md`, "Firmware releases and trust".
 
 use std::borrow::Cow;
@@ -25,6 +28,9 @@ pub const BOARD: &str = "b153";
 /// The board's revision the firmware is for.
 pub const REVISION: &str = "B";
 
+/// How the base64 text of a minisign Ed25519 public key starts: the algorithm `Ed`.
+const ED25519_KEY_START: &str = "RW";
+
 /// Suffix of a signature file, after the image's whole name.
 pub(crate) const SIGNATURE_SUFFIX: &str = ".minisig";
 
@@ -36,7 +42,7 @@ pub const SIGNATURE_SIZE_MAX_BYTES: u64 = 32 * 1024;
 pub struct ReleaseKey {
     /// What `pw` calls the key, e.g. `2027`.
     pub name: Cow<'static, str>,
-    /// The key as the second line of minisign's `.pub` file, base64.
+    /// The key as the second line of minisign's `.pub` file, base64: an Ed25519 key, which starts with `RW`.
     pub public_key: Cow<'static, str>,
 }
 
@@ -47,6 +53,25 @@ impl ReleaseKey {
             name: Cow::Borrowed(name),
             public_key: Cow::Borrowed(public_key),
         }
+    }
+
+    /// The key to check signatures with.
+    ///
+    /// # Errors
+    ///
+    /// [SignatureError::KeyKind] for another kind of key than Ed25519, [SignatureError::Key] for no key at all.
+    fn ed25519(&self) -> Result<PublicKey, SignatureError> {
+        let public =
+            PublicKey::from_base64(&self.public_key).map_err(|source| SignatureError::Key {
+                key: self.name.clone().into_owned(),
+                source,
+            })?;
+        if !self.public_key.starts_with(ED25519_KEY_START) {
+            return Err(SignatureError::KeyKind {
+                key: self.name.clone().into_owned(),
+            });
+        }
+        Ok(public)
     }
 }
 
@@ -69,9 +94,20 @@ pub enum SignatureError {
         #[source]
         source: minisign_verify::Error,
     },
+    /// An accepted key of this build is of another kind than Ed25519.
+    #[error(
+        "the release key `{key}` of this build is not an Ed25519 key, the only kind pw accepts (`minisign -G -E` makes one)"
+    )]
+    KeyKind { key: String },
     /// The signature file is not in the minisign format.
     #[error("the signature file is not a minisign signature")]
     Format {
+        #[source]
+        source: minisign_verify::Error,
+    },
+    /// The signature is of a kind no release has: SLH-DSA, minisign 2's default, or the old format without prehashing.
+    #[error("the signature is not a prehashed Ed25519 one, the only kind pw accepts")]
+    SignatureKind {
         #[source]
         source: minisign_verify::Error,
     },
@@ -114,18 +150,14 @@ pub fn verify<'k>(
     let signature =
         Signature::decode(signature).map_err(|source| SignatureError::Format { source })?;
     for key in keys {
-        let public =
-            PublicKey::from_base64(&key.public_key).map_err(|source| SignatureError::Key {
-                key: key.name.clone().into_owned(),
-                source,
-            })?;
-        match public.verify(image, &signature, false) {
+        match key.ed25519()?.verify(image, &signature, false) {
             Ok(()) => {}
             // another key's signature, maybe of the next one in the list
-            Err(
-                minisign_verify::Error::UnexpectedKeyId
-                | minisign_verify::Error::UnexpectedAlgorithm,
-            ) => continue,
+            Err(minisign_verify::Error::UnexpectedKeyId) => continue,
+            // every accepted key is Ed25519, so no other one can check this signature
+            Err(source @ minisign_verify::Error::UnexpectedAlgorithm) => {
+                return Err(SignatureError::SignatureKind { source });
+            }
             Err(source) => return Err(SignatureError::Mismatch { source }),
         }
         // read only now: the trusted comment is signed too, and was checked with the image
@@ -180,7 +212,7 @@ mod tests {
     #[test]
     fn release_keys_of_this_build_parse_and_have_names_of_their_own() {
         for (i, key) in RELEASE_KEYS.iter().enumerate() {
-            PublicKey::from_base64(&key.public_key).unwrap();
+            key.ed25519().unwrap();
             assert!(!key.name.is_empty());
             assert!(RELEASE_KEYS[..i].iter().all(|k| k.name != key.name));
         }
@@ -213,6 +245,40 @@ mod tests {
         let signature = sign(&other, b"image", &of("0.25.0"));
         let e = verify(&[accepted], b"image", &signature, &of("0.25.0")).unwrap_err();
         assert!(matches!(e, SignatureError::UnknownKey), "{e}");
+    }
+
+    /// Key and signature of minisign 2's default kind: refused by name, whichever of the two it is.
+    #[test]
+    fn only_ed25519_is_accepted() {
+        let pair = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::SlhDsa).unwrap();
+        let other = ReleaseKey {
+            name: "slh-dsa".into(),
+            public_key: pair.pk.to_base64().into(),
+        };
+        let signature = sign(&pair, b"image", &of("0.25.0"));
+        let e = verify(&[other], b"image", &signature, &of("0.25.0")).unwrap_err();
+        assert!(matches!(e, SignatureError::KeyKind { .. }), "{e}");
+        assert!(e.to_string().contains("not an Ed25519 key"), "{e}");
+        let (_, accepted) = test_key("test");
+        let e = verify(&[accepted], b"image", &signature, &of("0.25.0")).unwrap_err();
+        assert!(matches!(e, SignatureError::SignatureKind { .. }), "{e}");
+    }
+
+    /// `minisign -S -l`: the key is the accepted one, so the text must not call it unknown. The vector is the one of
+    /// `minisign-verify`'s own tests.
+    #[test]
+    fn a_signature_without_prehashing_is_refused_for_its_kind() {
+        let key = ReleaseKey::new(
+            "legacy",
+            "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3",
+        );
+        let signature = "untrusted comment: signature from minisign secret key\n\
+            RWQf6LRCGA9i59SLOFxz6NxvASXDJeRtuZykwQepbDEGt87ig1BNpWaVWuNrm73YiIiJbq71Wi+dP9eKL8OC351vwIasSSbXxwA=\n\
+            trusted comment: timestamp:1555779966\tfile:test\n\
+            QtKMXWyYcwdpZAlPF7tE2ENJkRd1ujvKjlj1m9RtHTBnZPa5WKU5uWRs5GoP5M/VqE81QFuMKI5k/SfNQUaOAA==";
+        let (_, first) = test_key("first");
+        let e = verify(&[first, key], b"test", signature, &of("0.25.0")).unwrap_err();
+        assert!(matches!(e, SignatureError::SignatureKind { .. }), "{e}");
     }
 
     #[test]

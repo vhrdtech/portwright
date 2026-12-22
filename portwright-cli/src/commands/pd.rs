@@ -1,20 +1,22 @@
 //! `portwright pd` - the USB PD source on the plug (`plug.pd`, API-30): start and stop it, show where it stands, log
-//! the messages of both ports (`pd_log`, FW-58) as `pd_log` JSON lines (LOG-1), decoded on screen the same way
-//! `pd-log print` does.
+//! the messages of both ports (`pd_log`, FW-58) decoded (CORE-14), as text or JSON lines.
 
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
 use std::path::PathBuf;
+use std::time::{Duration, UNIX_EPOCH};
 
 use crate::cli::Format;
 use crate::context::Context;
 use crate::exit::ExitCode;
 use crate::output::{Output, Render};
 use crate::theme::Theme;
-use clap::Subcommand;
-use portwright_core::api::{CcPolarity, PdEventOwned, PdRecordOwned, PdSource, PdState};
+use clap::{Args, Subcommand};
+use portwright_core::Dongle;
+use portwright_core::api::{PdSource, PdState};
 use portwright_core::client::observe::StreamEvent;
-use std::time::Duration;
+use portwright_core::names::{cc_polarity as cc, pd_state};
+use portwright_core::pd::{Direction, LogEntry, LogItem, LogReader, Outcome, PortEvent};
 use ww_si::{Ampere, Second};
 
 #[derive(Debug, Subcommand)]
@@ -24,22 +26,31 @@ pub enum Pd {
     /// Start or stop the PD source on the plug
     #[command(subcommand)]
     Source(SourceCmd),
-    /// Log the PD messages of both ports as `pd_log` JSON lines (LOG-1), decoded on screen the same way
-    /// `pd-log print` does; `pd-log merge` lines this up with a rePort sink's log by host time
-    Log {
-        /// Keep logging until interrupted (Ctrl-C), instead of stopping after `--for`
-        #[arg(long)]
-        follow: bool,
-        /// Write `pd_log` JSON lines to this file as they come in, in addition to the screen
-        #[arg(short = 'o', long, value_name = "FILE")]
-        out: Option<PathBuf>,
-        /// Stop the running source and start it again, to see a negotiation from the attach on
-        #[arg(long)]
-        restart: bool,
-        /// Stop after this many seconds
-        #[arg(long = "for", value_name = "SECONDS")]
-        for_s: Option<f64>,
-    },
+    /// Log the PD messages of both ports, decoded
+    ///
+    /// Each message comes with the dongle's time, this computer's time (UTC), the port, the direction, the SOP, the
+    /// name from the USB PD specification, the header, and the raw bytes. The lines below it say what it means. A
+    /// message that cannot be decoded is shown raw with the reason.
+    #[command(
+        after_help = "Examples:\n  pw pd log --follow\n  pw pd log --restart --for 2 --out pd.jsonl\n  pw --format jsonl pd log --for 10"
+    )]
+    Log(LogArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct LogArgs {
+    /// Keep logging until interrupted (Ctrl-C), instead of stopping after `--for`
+    #[arg(long)]
+    follow: bool,
+    /// Write the messages to this file as JSON lines as they come in, in addition to the screen
+    #[arg(short = 'o', long, value_name = "FILE")]
+    out: Option<PathBuf>,
+    /// Stop the running source and start it again, to see a negotiation from the attach on
+    #[arg(long)]
+    restart: bool,
+    /// Stop after this many seconds
+    #[arg(long = "for", value_name = "SECONDS")]
+    for_s: Option<f64>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -55,14 +66,6 @@ pub enum SourceCmd {
     },
     /// Stop the PD source: CC open, plug VBUS off
     Off,
-}
-
-fn cc(c: CcPolarity) -> &'static str {
-    match c {
-        CcPolarity::Cc1 => "CC1",
-        CcPolarity::Cc2 => "CC2",
-        _ => "unknown",
-    }
 }
 
 struct Status {
@@ -92,28 +95,22 @@ impl Status {
     }
 
     fn state_text(&self) -> (&'static str, String) {
-        match &self.state {
-            PdState::Off => ("off", String::new()),
-            PdState::Unattached => ("unattached", "waiting for a sink".into()),
-            PdState::Attached { cc: c } => ("attached", format!("{}, negotiating", cc(*c))),
-            PdState::Contract { cc: c, contract } => (
-                "contract",
-                format!(
-                    "{}, PDO {}, {:.2} V, {:.2} A (max {:.2} A)",
-                    cc(*c),
-                    contract.object_position,
-                    contract.voltage.to_f64(),
-                    amps(&contract.operating_current),
-                    amps(&contract.max_current)
-                ),
+        let detail = match &self.state {
+            PdState::Unattached => "waiting for a sink".to_owned(),
+            PdState::Attached { cc: c } => format!("{}, negotiating", cc(*c)),
+            PdState::Contract { cc: c, contract } => format!(
+                "{}, PDO {}, {:.2} V, {:.2} A (max {:.2} A)",
+                cc(*c),
+                contract.object_position,
+                contract.voltage.to_f64(),
+                amps(&contract.operating_current),
+                amps(&contract.max_current)
             ),
-            PdState::NoPd { cc: c } => ("no-pd", format!("{}, a sink without PD, 5 V", cc(*c))),
-            PdState::Failed { cc: c } => (
-                "failed",
-                format!("{}, VBUS off until the sink detaches", cc(*c)),
-            ),
-            _ => ("unknown", String::new()),
-        }
+            PdState::NoPd { cc: c } => format!("{}, a sink without PD, 5 V", cc(*c)),
+            PdState::Failed { cc: c } => format!("{}, VBUS off until the sink detaches", cc(*c)),
+            _ => String::new(),
+        };
+        (pd_state(&self.state), detail)
     }
 }
 
@@ -176,220 +173,272 @@ impl Render for Status {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
+/// One record of the log on the screen.
+struct Shown<'a>(&'a LogItem);
 
-/// One `pd_log` record of either port, as logged: a [`pd_log::Line`] for an actual PD message (decoded the same way
-/// `pd-log print` does), or the plain event text for attach, detach, VBUS switching and a Cable Reset, which
-/// `pd_log` doesn't model.
-enum LogItem {
-    Message(pd_log::Line),
-    Event {
-        time_s: f64,
-        source: &'static str,
-        label: &'static str,
-        detail: String,
-    },
-}
+/// The last µs of the year 9999, where RFC 3339 ends.
+const UTC_US_MAX: u64 = 253_402_300_799_999_999;
 
-/// `record` as a [`LogItem`]: a [`pd_log::Line`] when it's a PD message (also returned, for `-o FILE`), decoded
-/// with `decoder`; `None` of that for an attach, detach, VBUS or Cable Reset event.
-fn log_item(
-    record: PdRecordOwned,
-    host_time_us: u64,
-    decoder: &mut pd_log::Decoder,
-) -> (LogItem, Option<pd_log::Line>) {
-    if let Some(log_record) = portwright_core::pd::log_record(host_time_us, &record) {
-        let line = pd_log::Line::decode(log_record, decoder);
-        return (LogItem::Message(line.clone()), Some(line));
+/// `host_time_us` as a UTC time in ms, or as the plain number when no calendar has it.
+fn utc(host_time_us: u64) -> String {
+    if host_time_us > UTC_US_MAX {
+        return format!("{host_time_us} us");
     }
-    let time_s = record.time.to_f64();
-    let (label, detail) = match record.event {
-        PdEventOwned::Attached { cc: c } => ("attached", cc(c).to_string()),
-        PdEventOwned::Detached => ("detached", String::new()),
-        PdEventOwned::Vbus { on } => ("vbus", if on { "on" } else { "off" }.to_string()),
-        PdEventOwned::CableResetRx => ("cable_reset", String::new()),
-        _ => ("unknown", String::new()),
-    };
-    (
-        LogItem::Event {
-            time_s,
-            source: portwright_core::pd::log_source(record.port),
-            label,
-            detail,
-        },
-        None,
-    )
+    humantime::format_rfc3339_millis(UNIX_EPOCH + Duration::from_micros(host_time_us)).to_string()
 }
 
-impl Render for LogItem {
+/// The dongle's time as it stands in front of a line.
+fn device_time(t_s: Option<f64>) -> String {
+    t_s.map_or_else(|| "-".into(), |t_s| format!("{t_s:.6}"))
+}
+
+impl Render for Shown<'_> {
     fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
-        match self {
-            LogItem::Event {
-                time_s,
-                source,
-                label,
-                detail,
-            } => writeln!(
-                out,
-                "{:12.6}  {:<15} {:<13} {}",
-                time_s,
-                th.value(source),
-                th.value(label),
-                detail
-            ),
-            LogItem::Message(line) => {
-                let r = &line.record;
-                let dir = match r.direction {
-                    pd_log::Direction::Rx => "rx",
-                    pd_log::Direction::Tx => "tx",
-                };
-                let outcome = format!("{:?}", r.outcome);
-                let outcome = match r.outcome {
-                    pd_log::Outcome::Ok => th.value(outcome),
-                    pd_log::Outcome::Discarded => th.warn(outcome),
-                    pd_log::Outcome::RetryFail | pd_log::Outcome::HardReset => th.bad(outcome),
-                };
-                let what = match &line.message {
-                    Some(m) => format!("{:?}", m.header.message_type()),
-                    None => "undecoded".to_string(),
-                };
-                let device_s = r.device_time_us.map(|us| us as f64 / 1e6).unwrap_or(0.0);
-                write!(
-                    out,
-                    "{device_s:12.6}  {:<15} {dir:<2} {outcome:<12} {what}",
-                    th.value(r.source)
-                )?;
-                match r.raw.as_slice() {
-                    [] => writeln!(out),
-                    bytes => writeln!(out, "  [{}]", hex(bytes)),
-                }
-            }
+        match self.0 {
+            LogItem::Event(event) => event_text(event, out, th),
+            LogItem::Message(entry) => message_text(entry, out, th),
         }
     }
 
     fn json(&self) -> serde_json::Value {
-        match self {
-            LogItem::Event {
-                time_s,
-                source,
-                label,
-                detail,
-            } => {
-                serde_json::json!({ "t_s": time_s, "source": source, "event": label, "detail": detail })
-            }
-            LogItem::Message(line) => serde_json::to_value(line).unwrap_or_default(),
-        }
+        serde_json::to_value(self.0).expect("a record has only text keys")
     }
 }
 
-fn log(
+fn event_text(event: &PortEvent, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+    write!(
+        out,
+        "{:>12}  {}  {:<15}  {}",
+        device_time(event.t_s),
+        th.dim(utc(event.host_time_us)),
+        th.value(event.source),
+        th.key(event.event)
+    )?;
+    if event.detail.is_empty() {
+        writeln!(out)
+    } else {
+        writeln!(out, " {}", event.detail)
+    }
+}
+
+/// One line with the message, then its content indented.
+fn message_text(entry: &LogEntry, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+    let direction = match entry.direction {
+        Direction::Rx => "rx",
+        Direction::Tx => "tx",
+    };
+    write!(
+        out,
+        "{:>12}  {}  {:<15}  {direction}",
+        device_time(entry.device_time_us.map(|us| us as f64 / 1e6)),
+        th.dim(utc(entry.host_time_us)),
+        th.value(entry.source),
+    )?;
+    let Some(message) = &entry.decoded else {
+        // a hard reset and a damaged message have no SOP and no bytes
+        return match entry.outcome {
+            Outcome::HardReset => writeln!(out, "  {}", th.bad("Hard Reset")),
+            Outcome::Discarded => writeln!(out, "  {}", th.warn("damaged message")),
+            Outcome::Ok | Outcome::RetryFail => writeln!(out, "  {}", th.warn("empty message")),
+        };
+    };
+    let name = message.name();
+    let name = match message.undecoded {
+        Some(_) => th.warn(name),
+        None => th.key(name),
+    };
+    write!(out, "  {}  {name}", entry.sop)?;
+    match entry.outcome {
+        Outcome::Ok => {}
+        Outcome::RetryFail => write!(out, " {}", th.bad("(not sent)"))?,
+        Outcome::Discarded => write!(out, " {}", th.warn("(damaged)"))?,
+        Outcome::HardReset => write!(out, " {}", th.bad("(cut short by a hard reset)"))?,
+    }
+    if let Some(header) = &message.header {
+        let header = format!(
+            "id {}, {}, {}",
+            header.message_id, header.sender, header.revision
+        );
+        write!(out, "  {}", th.dim(header))?;
+    }
+    writeln!(out, "  [{}]", entry.raw)?;
+    for line in message.lines() {
+        writeln!(out, "{:14}{line}", "")?;
+    }
+    Ok(())
+}
+
+/// How often the log compares the dongle's clock with the computer's, so that their drift does not add up.
+const CLOCK_SYNC_EVERY: Duration = Duration::from_secs(30);
+/// How many readings of the dongle's clock one comparison takes: the fastest answer counts.
+const CLOCK_READINGS: usize = 8;
+
+/// Tells `reader` what the dongle's clock reads now; nothing for a firmware without `clock.now`.
+async fn sync_clock(
     ctx: &Context,
-    follow: bool,
-    out: Option<PathBuf>,
-    restart: bool,
-    for_s: Option<f64>,
-) -> anyhow::Result<ExitCode> {
+    dongle: &Dongle,
+    reader: &mut LogReader,
+) -> portwright_core::Result<()> {
+    for _ in 0..CLOCK_READINGS {
+        match dongle.device().now().await {
+            Ok(device) => reader.sync(device, ctx.host.clock.now()),
+            Err(e) if e.is_unimplemented() => break,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+/// Where the log goes: the screen, and the file of `--out`.
+struct LogOutput {
+    /// `None` once the screen went away while a file takes the log.
+    screen: Option<Output<Box<dyn Write + Send>>>,
+    file: Option<BufWriter<File>>,
+}
+
+impl LogOutput {
+    fn new(ctx: &Context, args: &LogArgs) -> anyhow::Result<Self> {
+        let file = args
+            .out
+            .as_deref()
+            .map(|path| {
+                File::create(ctx.host.path(path))
+                    .map(BufWriter::new)
+                    .map_err(|e| anyhow::anyhow!("creating {}: {e}", path.display()))
+            })
+            .transpose()?;
+        Ok(LogOutput {
+            screen: Some(Output::stdout(ctx)),
+            file,
+        })
+    }
+
+    /// Writes one record: messages go to the file too.
+    fn record(&mut self, item: &LogItem) -> anyhow::Result<()> {
+        if let (Some(file), LogItem::Message(entry)) = (&mut self.file, item) {
+            entry.write_line(file)?;
+            file.flush()?;
+        }
+        // With a file the capture is what counts: a screen that goes away (`| head`) ends the screen output, not the
+        // capture (FW-56).
+        if let Some(screen) = &mut self.screen
+            && let Err(e) = screen.record(&Shown(item))
+        {
+            if self.file.is_none() || !crate::exit::is_broken_pipe(&e) {
+                return Err(e);
+            }
+            self.screen = None;
+        }
+        Ok(())
+    }
+}
+
+/// Stops the running source and starts it again.
+async fn restart(dongle: &Dongle, source: &PdSource) -> anyhow::Result<()> {
+    if matches!(source, PdSource::Off) {
+        anyhow::bail!("the PD source is off: `portwright pd source on` first");
+    }
+    let plug = dongle.plug();
+    plug.set_pd_source(PdSource::Off).await?;
+    plug.set_pd_source(source.clone()).await?;
+    Ok(())
+}
+
+/// Logs until `span` is over or Ctrl-C; a dongle that goes away is an error.
+async fn capture(
+    ctx: &Context,
+    dongle: &Dongle,
+    args: &LogArgs,
+    span: Option<Duration>,
+    output: &mut LogOutput,
+) -> anyhow::Result<()> {
+    let mut messages = dongle.pd_log().await?;
+    let mut reader = LogReader::new();
+    sync_clock(ctx, dongle, &mut reader).await?;
+    let source = dongle.plug().pd_source().await?;
+    if args.restart {
+        restart(dongle, &source).await?;
+    }
+    if let PdSource::Source {
+        sender_response: Some(t),
+        ..
+    } = &source
+    {
+        ctx.note(format!(
+            "SenderResponseTimer overridden to {:.0} ms (out of spec)",
+            t.to_f64() * 1000.0
+        ));
+    }
+    let start = tokio::time::Instant::now();
+    let end = span.and_then(|span| start.checked_add(span));
+    let mut clock_sync = tokio::time::interval_at(start + CLOCK_SYNC_EVERY, CLOCK_SYNC_EVERY);
+    loop {
+        let event = async {
+            match end {
+                Some(end) => tokio::time::timeout_at(end, messages.recv_event())
+                    .await
+                    .ok(),
+                None => Some(messages.recv_event().await),
+            }
+        };
+        tokio::select! {
+            event = event => match event {
+                None => break,
+                Some(Ok(StreamEvent::Item { value, .. })) => {
+                    output.record(&reader.read(&value, ctx.host.clock.now()))?;
+                }
+                Some(Ok(StreamEvent::Gap { units, .. })) => {
+                    reader.gap();
+                    ctx.warn_loss(format!("{units} record(s) lost"));
+                }
+                Some(Ok(StreamEvent::Disconnected)) => {
+                    anyhow::bail!("the link to the dongle went down");
+                }
+                Some(Ok(StreamEvent::Closed)) => anyhow::bail!("the dongle closed the PD log"),
+                Some(Ok(_)) => {}
+                Some(Err(e)) => anyhow::bail!("PD log stream: {e}"),
+            },
+            _ = clock_sync.tick() => {
+                if let Err(e) = sync_clock(ctx, dongle, &mut reader).await {
+                    ctx.warn(format!("the dongle's clock was not read: {e}"));
+                }
+            }
+            _ = tokio::signal::ctrl_c() => break,
+        }
+    }
+    Ok(())
+}
+
+fn log(ctx: &Context, args: &LogArgs) -> anyhow::Result<ExitCode> {
     if matches!(ctx.format, Format::Json) {
         anyhow::bail!("`pd log` streams data: use `--format text` or `--format jsonl`");
     }
-    if !follow && for_s.is_none() {
+    if !args.follow && args.for_s.is_none() {
         anyhow::bail!("`pd log` needs `--follow` (until Ctrl-C) or `--for SECONDS`");
     }
-    let mut file = out
-        .as_deref()
-        .map(|path| -> anyhow::Result<_> {
-            Ok(BufWriter::new(File::create(path).map_err(|e| {
-                anyhow::anyhow!("creating {}: {e}", path.display())
-            })?))
-        })
-        .transpose()?;
-    let mut text_out = Output::stdout(ctx);
+    let span = args
+        .for_s
+        .map(Duration::try_from_secs_f64)
+        .transpose()
+        .map_err(|e| anyhow::anyhow!("--for: {e}"))?;
+    let mut output = LogOutput::new(ctx, args)?;
     let selector = super::selector(ctx)?;
     super::runtime()?.block_on(async {
         let dongle = super::open(ctx, selector.as_ref()).await?;
-        let plug = dongle.plug();
-        let mut messages = dongle.pd_log().await?;
-        let source = plug.pd_source().await?;
-        if restart {
-            if matches!(source, PdSource::Off) {
-                anyhow::bail!("the PD source is off: `portwright pd source on` first");
-            }
-            plug.set_pd_source(PdSource::Off).await?;
-            plug.set_pd_source(source.clone()).await?;
-        }
-        if let PdSource::Source {
-            sender_response: Some(t),
-            ..
-        } = &source
-        {
-            ctx.note(format!(
-                "SenderResponseTimer overridden to {:.0} ms (out of spec)",
-                t.to_f64() * 1000.0
-            ));
-        }
-        let mut decoder = pd_log::Decoder::new();
-        // With a file the capture is what counts: a screen that goes away (`| head`) ends the screen output, not the
-        // capture (FW-56).
-        let mut screen = true;
-        let end = for_s.map(|s| tokio::time::Instant::now() + Duration::from_secs_f64(s));
-        loop {
-            let event = async {
-                match end {
-                    Some(end) => tokio::time::timeout_at(end, messages.recv_event())
-                        .await
-                        .ok(),
-                    None => Some(messages.recv_event().await),
-                }
-            };
-            tokio::select! {
-                event = event => match event {
-                    None => break,
-                    Some(Ok(StreamEvent::Item { value, .. })) => {
-                        let (item, to_write) = log_item(value, portwright_core::pd::host_time_us(), &mut decoder);
-                        if let (Some(file), Some(line)) = (&mut file, &to_write) {
-                            pd_log::write_line(file, line)?;
-                        }
-                        if screen && let Err(e) = text_out.record(&item) {
-                            if file.is_none() || !crate::exit::is_broken_pipe(&e) {
-                                return Err(e);
-                            }
-                            screen = false;
-                        }
-                    }
-                    Some(Ok(StreamEvent::Gap { units, .. })) => {
-                        ctx.warn_loss(format!("{units} record(s) lost"));
-                    }
-                    Some(Ok(StreamEvent::Closed | StreamEvent::Disconnected)) => break,
-                    Some(Ok(_)) => {}
-                    Some(Err(e)) => anyhow::bail!("PD log stream: {e}"),
-                },
-                _ = tokio::signal::ctrl_c() => break,
-            }
-        }
-        if let Some(mut file) = file {
-            file.flush()?;
-        }
+        capture(ctx, &dongle, args, span, &mut output).await?;
         dongle.close().await?;
         Ok(ExitCode::Success)
     })
 }
 
 pub fn run(ctx: &Context, command: Pd) -> anyhow::Result<ExitCode> {
-    if let Pd::Log {
-        follow,
-        out,
-        restart,
-        for_s,
-    } = command
-    {
-        return log(ctx, follow, out, restart, for_s);
+    if let Pd::Log(args) = &command {
+        return log(ctx, args);
     }
     let status = super::with_dongle(ctx, async |dongle| {
         let plug = dongle.plug();
         match command {
-            Pd::Status | Pd::Log { .. } => {}
+            Pd::Status | Pd::Log(_) => {}
             Pd::Source(SourceCmd::On {
                 current,
                 sender_response_ms,
@@ -412,6 +461,7 @@ pub fn run(ctx: &Context, command: Pd) -> anyhow::Result<ExitCode> {
 mod tests {
     use super::*;
     use portwright_core::mock::MockDevice;
+    use portwright_core::pd::{Decoder, HexBytes, Packet, Sop};
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn source_on_and_off() {
@@ -432,67 +482,116 @@ mod tests {
         dongle.close().await.unwrap();
     }
 
-    fn record(event: PdEventOwned) -> PdRecordOwned {
-        PdRecordOwned {
-            time: Second::micro(1_500_000),
-            port: portwright_core::api::PdPort::Plug,
-            event,
+    fn text(item: &LogItem) -> String {
+        let mut text = Vec::new();
+        Shown(item).text(&mut text, &Theme::plain()).unwrap();
+        String::from_utf8(text).unwrap()
+    }
+
+    fn entry(outcome: Outcome, raw: &[u8]) -> LogItem {
+        let decoded = (!raw.is_empty()).then(|| {
+            Decoder::new().decode(&Packet {
+                direction: Direction::Tx,
+                sop: Sop::Sop,
+                delivered: outcome == Outcome::Ok,
+                bytes: raw,
+            })
+        });
+        LogItem::Message(Box::new(LogEntry {
+            source: "portwright.plug",
+            direction: Direction::Tx,
+            sop: Sop::Sop,
+            device_time_us: Some(1_500_000),
+            host_time_us: 1_798_804_801_500_000,
+            outcome,
+            raw: HexBytes(raw.to_vec()),
+            decoded,
+        }))
+    }
+
+    /// Source_Capabilities with one PDO, 5 V 0.5 A (USB PD R3.2 Tables 6.1 and 6.9).
+    #[test]
+    fn a_message_shows_its_times_header_bytes_and_content() {
+        let item = entry(Outcome::Ok, &[0xA1, 0x11, 0x32, 0x90, 0x01, 0x00]);
+        let text = text(&item);
+        let mut lines = text.lines();
+        assert_eq!(
+            lines.next(),
+            Some(
+                "    1.500000  2027-01-01T12:00:01.500Z  portwright.plug  tx  SOP  Source_Capabilities  \
+                 id 0, source DFP, PD 3.x  [a11132900100]"
+            )
+        );
+        let content = lines.next().unwrap();
+        assert!(content.starts_with("              1: "), "{text}");
+        assert!(content.contains("5 V"), "{text}");
+        assert!(content.contains("0.5 A"), "{text}");
+        assert_eq!(lines.next(), None);
+
+        let json = Shown(&item).json();
+        assert_eq!(json["direction"], "tx");
+        assert_eq!(json["sop"], "sop");
+        assert_eq!(json["outcome"], "ok");
+        assert_eq!(json["raw"], "a11132900100");
+        assert_eq!(json["source"], "portwright.plug");
+        assert_eq!(json["device_time_us"], 1_500_000);
+        assert_eq!(json["host_time_us"], 1_798_804_801_500_000_u64);
+        assert_eq!(json["decoded"]["header"]["type"], "source_capabilities");
+    }
+
+    /// Control message 0x1F is reserved (USB PD R3.2 Table 6.5).
+    #[test]
+    fn what_is_not_decoded_shows_the_bytes_and_the_reason() {
+        let text = text(&entry(Outcome::Ok, &[0xBF, 0x01]));
+        assert!(text.contains("reserved control message 0x1f"), "{text}");
+        assert!(text.contains("[bf01]"), "{text}");
+        assert!(text.contains("not decoded: "), "{text}");
+    }
+
+    #[test]
+    fn messages_that_did_not_get_through_say_so() {
+        let cases: [(Outcome, &[u8], &str); 4] = [
+            (Outcome::RetryFail, &[0xA3, 0x01], "Accept (not sent)"),
+            (
+                Outcome::HardReset,
+                &[0xA3, 0x01],
+                "Accept (cut short by a hard reset)",
+            ),
+            (Outcome::HardReset, &[], "tx  Hard Reset\n"),
+            (Outcome::Discarded, &[], "tx  damaged message\n"),
+        ];
+        for (outcome, raw, shown) in cases {
+            let text = text(&entry(outcome, raw));
+            assert!(text.contains(shown), "{text}");
         }
     }
 
     #[test]
-    fn messages_decode_like_pd_log_print() {
-        let mut decoder = pd_log::Decoder::new();
-        let (item, to_write) = log_item(
-            record(PdEventOwned::Tx {
-                sop: portwright_core::api::PdSop::Sop,
-                outcome: portwright_core::api::PdTxOutcome::Sent,
-                bytes: wire_weaver::prelude::MaxLen::new(vec![0x63, 0x03]).unwrap(),
-            }),
-            42,
-            &mut decoder,
+    fn events_have_a_name_and_a_detail() {
+        let event = |event, detail| {
+            LogItem::Event(PortEvent {
+                t_s: Some(1.5),
+                host_time_us: 1_798_804_801_500_000,
+                source: "portwright.host",
+                event,
+                detail,
+            })
+        };
+        let vbus = event("vbus", "on");
+        assert_eq!(
+            text(&vbus),
+            "    1.500000  2027-01-01T12:00:01.500Z  portwright.host  vbus on\n"
         );
-        let json = item.json();
-        assert_eq!(json["direction"], "tx");
-        assert_eq!(json["sop"], "sop");
-        assert_eq!(json["outcome"], "ok");
-        assert_eq!(json["raw"], "6303");
-        assert_eq!(json["source"], "portwright.plug");
-        assert_eq!(json["device_time_us"], 1_500_000);
-        assert_eq!(json["host_time_us"], 42);
-        // decoded with usbpd's real parser, not a guess: `None` only when the bytes don't parse
-        assert!(!json["message"].is_null());
-        let line = to_write.expect("a PD message writes a pd_log line");
-        assert_eq!(line.record.host_time_us, 42);
-        let mut text = Vec::new();
-        item.text(&mut text, &Theme::plain()).unwrap();
-        let text = String::from_utf8(text).unwrap();
-        assert!(text.contains("tx"), "{text:?}");
-        assert!(text.contains("Accept"), "{text:?}");
-        assert!(text.contains("6303"), "{text:?}");
-    }
-
-    #[test]
-    fn non_protocol_events_are_not_written_to_the_log() {
-        let mut decoder = pd_log::Decoder::new();
-        let (item, to_write) = log_item(record(PdEventOwned::Vbus { on: true }), 42, &mut decoder);
-        assert!(to_write.is_none());
-        let json = item.json();
+        let json = Shown(&vbus).json();
         assert_eq!(json["event"], "vbus");
         assert_eq!(json["detail"], "on");
         assert_eq!(json["t_s"], 1.5);
-        assert_eq!(json["source"], "portwright.plug");
+        assert!(text(&event("cable_reset", "")).ends_with("  cable_reset\n"));
     }
 
     #[test]
-    fn cable_reset_is_an_event() {
-        let mut decoder = pd_log::Decoder::new();
-        let mut r = record(PdEventOwned::CableResetRx);
-        r.port = portwright_core::api::PdPort::Host;
-        let (item, to_write) = log_item(r, 42, &mut decoder);
-        assert!(to_write.is_none());
-        let json = item.json();
-        assert_eq!(json["event"], "cable_reset");
-        assert_eq!(json["source"], "portwright.host");
+    fn a_time_past_the_calendar_is_a_number() {
+        assert_eq!(utc(UTC_US_MAX), "9999-12-31T23:59:59.999Z");
+        assert_eq!(utc(u64::MAX), "18446744073709551615 us");
     }
 }

@@ -249,7 +249,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **FW-98 Rev B sense inputs**: PA5 `VBUS_PLUG_S` (plug VBUS, 10K / 1K62 as PA3) and PA0 `VIO_S` (VIO through
   1K). PA5 is in the ADC's base sequence (`src/adc.rs`): `meter.vbus_plug` serves it averaged (API 0.13.0), `pw power
   status` shows it. Above 22 V for 3 ms on PA3 or PA5 both VBUS switches go off, whatever the mode, latched as
-  `Tripped(VbusAboveRating)` (`portwright_board::power::RatingWatch`, N19). Cost of the 6th conversion: a base sequence
+  `Tripped(VbusAboveRating)` (`portwright_board::power::HoldWatch`, N19). Cost of the 6th conversion: a base sequence
   takes 714 instead of 622 µs, 20 instead of 24 of them fill one ADC update, and the update the guard runs on comes
   every 14.3 instead of 14.9 ms, so the guard is not slower; the largest `meter.window` is 14.3 ms and samples come at
   1.4 kHz. The 22 V cut comes 3 to 18 ms after the rise. VIO gates the SBU reads and is not an `adc` channel. Not run
@@ -316,7 +316,16 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🚧 **FW-8 Power switch and USB data switches** per downstream port, with safe defaults at boot: plug VBUS (U601),
   plug data (U701) and the relay through API-11 (`fw/portwright/src/power.rs`), all off / connected / open at boot.
   Tested 15 Oct 2026 on B153A (API-11). Open: the Plus variant's hub port 3 / 4 (no per-port hub control in v1). ^revB
-- 📋 **FW-9 Power meter calibration**: offsets and gain per board, stored in the config page. ^v1.0
+- 🧪 **FW-9 Power meter calibration**: offset and gain of VBUS_IN, plug VBUS and current per board, with the current
+  offset at 5 V and 20 V (`portwright_board/src/calibration.rs`). A record under the settings store's factory key, so
+  an update and `device.settings.reset` keep it; damaged or outside the limits it is no calibration
+  (`meter_calibration_bad`). `meter.store_calibration` writes it, again only with `replace`; the guard uses calibrated
+  values, the 22 V rating cut and the hardware cut do not. Not run on a rev B board. To check there:
+  1. `pw power calibrate point` without a load and at 2 A to 3 A, at 5 V and at 20 V, then `show` and `write`; compare
+     `pw power meter` with the reference meter at 1 A: within 20 mA.
+  2. `pw settings reset`, `pw fw update --force`, a power cycle: `pw adc list` still says `calibrated`.
+  3. `write` again: refused, exit 4; with `--replace`: stored.
+  4. `pw power on --trip 1A` with a rising load: VBUS goes off at 1 A by the reference meter. ^v1.0
 - 🧪 **FW-10 GPIO and I2C** on the external pins. ^v1.0 GPIO on the plug's SBU1, SBU2 (FW-97) and on
   the header's H0..H3 is served (API-15); I2C on the plug and the header is built (API-16, 🧪). The pin map is
   `portwright_board::gpio::Bank::pins`.
@@ -490,6 +499,44 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   load stepped from 1 A to 6 A turns PB13 low in under 20 µs, `pw power status` shows `over-current, cut in hardware`
   and VBUS stays off until `pw power on`; a load ramp trips at 5 A ±5 %; plugging in 10 µF at 5, 9 and 20 V does
   not trip; PB13 stays low through reset, `pw fw update` (ROM) and `pw debug` panic.
+- 🧪 **FW-112 No power from the plug to the computer** (N19): U601 blocks plug to receptacle only while it is off
+  (AOZ1375DI rev 2.1 p. 12). While plug VBUS (PA5) is above receptacle VBUS (PA3) by more than
+  `device.settings.plug_vbus_reverse_margin`, PWR_EN stays low or drops (`portwright_board::power::Switch::block_reverse`,
+  `src/adc.rs`, `src/power.rs`). A mode write answers `ReversePower` with both voltages; a cut, and a cycle or pulse that
+  ends so, latch `Tripped(ReversePower)` until the next mode write.
+  Margin: default 1 V, 0.8 to 5 V. One ADC measures both sides, so the two dividers' mismatch remains: 3.5 % with 1 %
+  resistors (tolerance assumed), 0.18 V at 5 V and 0.77 V at 22 V; U601 adds under 0.12 V at 6.2 A.
+  Filter: 3 ms, five base sequences of 714 µs in a row. U601 starts to conduct 1.6 ms after EN and rises in up to 0.6 ms
+  (datasheet p. 4), its current limit opens after 1 ms (p. 13); an inrush dip of 0.6 V (simulated) is below the margin.
+  Combinations, each with a host test: the device supplies the board (FW-102) and no measurement answer first, then
+  above 22 V (FW-98), this rule, the mode's voltage limit; the comparator's cut keeps its reason (FW-76); header VBUS
+  ignores the rule and keeps `vbus_changed` (FW-77); a cycle or pulse checks before it switches on (API-11);
+  `plug.pd.source` is refused and its VBUS stays off (API-30).
+  Known limits: closed, U601 ties both sides with about 18 mΩ, so back-feed through it is not seen here; an `Auto`
+  mode limits it by current, U601 at about 6.2 A. An off time below one ADC update (about 18 ms) ends before a new
+  measurement. A plug still charged to 20 V after the computer went to 5 V is refused until it has discharged. A
+  difference below the margin is allowed. The mock follows the same rule (CORE-19).
+  Not run on a rev B board. Check, with a current-limited bench supply on the plug's VBUS and a 5 V receptacle:
+  - 9 V on the plug, `pw power on`: refused with both voltages, PB13 stays low (scope), no current out of the receptacle.
+  - 5.4 V on the plug: `pw power on` works. 5.9 V after `pw settings set plug_vbus_reverse_margin 0.8V`: refused. Never
+    raise the margin to switch on against a higher supply: the computer's port gets that voltage.
+  - VBUS on, `pw power cycle --off 1s`, 9 V on the plug while it is off: VBUS stays off, `pw power status --format json`
+    has `reverse_power`.
+  - `pw power on` 100 times into 10 µF and into a phone, at 5, 9 and 20 V: no `reverse_power`. The same while the
+    computer's VBUS sags from 5 V to 4.5 V under a 3 A load.
+  - `pw power status` with VBUS on and no load: the two VBUS readings differ by less than 3.5 %.
+- 🧪 **FW-113 Plug VBUS off while a debugger halts the core**: a halt stops the guard and leaves every pin as it is, so
+  plug VBUS stayed on, and the book said the opposite. `PwrEn::new` (`fw/portwright/src/pwr_cut.rs`) sets DBG_TIM1_STOP:
+  TIM1 disables its outputs at a halt as if MOE were clear, and with OSSI = 1 and OIS1N = 0 PB13 goes low (RM0444 rev 6
+  p. 575, 596, 1366). Header VBUS, the relay and the data cut are on the I/O expander and keep their state until the core
+  runs again or resets; the boot page stops the watchdog in a halt (FW-104), so it does not reset the board either.
+  Open until measured: the manual does not say that the outputs are disabled while the counter is off (CEN = 0, as
+  here), nor that MOE is cleared, so VBUS may return when the core runs again.
+  Not run on a rev B board. Check, with a scope on PB13 and plug VBUS and a load on the plug:
+  - `pw power on`, then halt with the probe: PB13 low and plug VBUS off. If it stays high, set CR1.CEN and repeat.
+  - Continue: note whether PB13 returns by itself and whether `pw power status` agrees with it.
+  - `pw header vbus on` and `pw header relay on`, then halt: both stay on, as the book says.
+  - `probe-rs attach` while VBUS is on: note how long a brief halt interrupts VBUS.
 - 🧪 **FW-81 Header IO level on rev B**: rev B's SBU lines and H1..H3 run at VIO, 1.2 to 3.3 V from the MCU's DAC
   (PA4, channel 1) through a TLV9061 and BC847 follower, whose supply is a charge pump (PA6, 500 kHz, always on, N15);
   H0 stays 3.3 V. API-74 `vio.level` / `vio.range` set and read it; the header bank `gpio[1]`, the UARTs and I2C report
@@ -944,10 +991,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     stream command yet). Meter samples measured 9 Dec 2026 on B153A: 1575/s at z, 1587/s at opt 3, same. Loopback 9 Dec 2026 on B153A, default z image: 1 KB 258 round trips/s, 652 / 539 kB/s; 64 B 664/s, 299 / 499 kB/s. At opt 3 (`rev_a`, `header-uart`, `meter-samples`): 289/s, 817 / 559 kB/s and 699/s, 414 / 547 kB/s. z costs 20-28 % host to device, 0-9 % device to host. Open: header UART LZ4 at both levels (needs the IO7/IO8 jumper; opt 3 with `debug-api`, `header-uart`, `uart-replay` is 493,844 B text and fits). FW-53 features are back on.
   Against WireWeaver 512f59e (3 Nov 2026): text+data 314,088 B, −2,796 B against c440491 after SRV-55; see CHANGELOG [Unreleased].
 - 🚧 **FW-58 One PD runtime for both UCPDs**: a port-erased PHY so usbpd's engines and the DPMs are compiled once for UCPD1 and UCPD2; the driver splits SOP (to the engine) from SOP' / SOP'' (cable role) and taps every message and event into one two-port log of raw records (decoded on the host, CORE-14); the PD safety rules in `portwright_board` (never request above 20 V, U601 open while both sides may source, offers never above the receptacle's). The API-30 source moves onto it. Done: `portwright_api` 0.10.0 (wire line `w3.0`) has the root `pd_log` stream, each `PdRecord` naming its `PdPort`, the debug SOPs and a received Cable Reset; `plug.pd.messages` is gone. `portwright_board::pd` has the two-port record, the SOP route (`route`) and the rules in `pd::safety` (`check_request`, `u601_may_close`, `check_offer`), host-tested. `pw pd log` labels records `portwright.plug` / `portwright.host`, since `pd_log` has no port field. Firmware: `src/pd/phy.rs` is the UCPD driver of both ports (`PdPort`, the port a value), with its own handler on the shared `USB_UCPD1_2` vector, which it never disables; it receives every SOP* and tells a Cable Reset from a Hard Reset. The API-30 source runs on it: SOP to usbpd, SOP' / SOP'' logged only (no GoodCRC, counter `pd_rx_cable`). `plug.pd.source` is refused while the receptacle cannot carry the offer, and VBUS stays off when it sags (`pd_offer_unsafe`). Release FLASH 379.57 to 383.42 KiB, dev 481.59 to 485.25 KiB of 504. Tested 9 Dec 2026 on B153A (m1-omarchy, release build of c8b6e82 flashed by `pw fw update`, nothing on the plug, then back to 0.29.0): boots with API 0.10.0, `power on` / `off` / `cycle` / `cycle --after` / `pulse` and the meter as before, both UCPDs off at rest; `pd source on --current 0.5` stays `unattached` with plug VBUS off, UCPD2 CR 0x480 (default-USB Rp on CC1, CC2 PHY off), `pd log` streams with no records, `pd source off` turns UCPD2 off again. The PD partner part is 🧪: no sink was attached. Open: the ZY12PDN re-test (owner, later); `u601_may_close` wired once a port can be a sink (API-23).
-- 📋 **FW-106 Die temperature from two factory points**: DS13560 rev 6 table 5 has TS_CAL2 at 130 °C (`0x1FFF75CA`) beside
-  TS_CAL1 at 30 °C, each ±5 °C. The line between them replaces the typical slope and takes the worst case at 70 °C
-  from about ±10 °C to about ±7 °C. The comment in `fw/portwright/src/adc.rs` that only TS_CAL1 exists is wrong.
-  Then adjust the accuracy text of `pw-bringup` (CORE-28).
+- 🧪 **FW-106 Die temperature from two factory points** (`portwright_board/src/die_temperature.rs`): DS13560 rev 6
+  table 5 has TS_CAL2 at 130 °C (`0x1FFF75CA`) beside TS_CAL1 at 30 °C, each ±5 °C. The line between them replaces the
+  typical slope and takes the worst case at 70 °C from about ±10 °C to about ±7 °C; a blank TS_CAL2, or one with a slope
+  the sensor can't have, keeps the typical slope. Not run on a chip. To check: the boot log line `ADC: ... TS_CAL2 N
+  (used: true)`, and `pw adc read temperature` near room temperature after a minute unpowered.
 - 🧪 **FW-110 VIO at start**: the setting `vio_at_boot` (API-19, 0 V = off by default, else 1.2 to 3.3 V) brings VIO to
   a level at every start, also after a crash or a watchdog reset. `ServerState::apply_boot_settings` calls `vio::start`
   (`fw/portwright/src/vio.rs`), which waits up to 200 ms for the I/O expander and then runs the sequence of FW-81: a
@@ -1073,7 +1121,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   5.5 V with a PD charger, observe pushes (read back instead: the Python bindings don't observe yet). With FW-8,
   FW-14. ^revB
 - 🧪 **API-12 power-meter**: `meter.reading` (V / I / P from one ADC window), `temperature`, `totals` +
-  `reset_totals`, `window`, `deadband` (observers marked changed only beyond it), `calibration` (nominal until FW-9);
+  `reset_totals`, `window`, `deadband` (observers marked changed only beyond it), `calibration` (FW-9);
   `adc` as `ww_adc::Adc` with the named channels, raw code and value (`fw/portwright/src/ww/meter.rs`, `ww/adc.rs`,
   integration in `src/adc.rs`). Tested 15 Oct 2026 on B153A (no DUT power: plug VBUS needs API-11): reading 5.217 V / 6 mA
   idle, temperature 33.6 °C, totals grow (1.2 C and 6.2 J in 217 s, matches 5.5 mA at 5.2 V), observe `OnChange`
@@ -1223,7 +1271,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   after the answer (~25 ms). Code: `fw/portwright/src/settings.rs`, handlers in `ww/device.rs`. +2.3 KiB RAM, +38 KiB
   flash (half of it the served properties' serdes, linked now that they answer; FLASH 351 of 504 KiB). The label
   at boot also goes into the WireWeaver interface's USB string descriptor (`ww list` LABEL column, a new label
-  shows after the next boot). Factory key (FW-9 calibration) not used yet. CLI: `pw settings` (CLI-47).
+  shows after the next boot). The factory key has the meter's calibration (FW-9). CLI: `pw settings` (CLI-47).
   Tested 19 Oct 2026 on B153A + B129A (Python bindings, J-Link on a dev PC): a store left by an earlier bench test
   (label "bench-1") loaded as is; every setting and the label written (3-6 ms per write, the record programmed
   before the answer), out-of-range `meter_window` and a 0 V `plug_vbus_at_boot` refused with `InvalidArgument` and
@@ -1322,7 +1370,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   and the offer plus 25 %, off at the detach, during a hard reset and for tSrcRecover before the next attach (rev A
   cannot read plug VBUS, so vSafe0V is waited for, FW-35). `sender_response` stretches usbpd's 30 ms timers
   (SenderResponseTimer and tPSHardReset) as a logged, out-of-spec test knob for a slow sink. Host: `portwright pd source
-  on|off`, `pd status` and `pd log [--follow] [-o FILE] [--restart] [--for S]` as `pd_log` JSON lines, decode and the
+  on|off`, `pd status` and `pd log [--follow] [-o FILE] [--restart] [--for S]`, decoded (CORE-14), the
   sender-response override noted on start (CLI-55); in the mock the phone scene is a PD sink with the Pixel's timings
   below, other scenes have none (CORE-17).
   Tested on B153A (2 Nov 2026, a dev PC, firmware a388fa4) with the ZY12PDN's FUSB302B as the sink, no load on its
@@ -1381,8 +1429,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   Mock tests written; not run against a board.
 - 📋 **API-76 error lists of ww_stdlib**: `ww_i2c` `i2c_configure` and `i2c_set_pullups`, `ww_gpio` `Pin::pull` and
   `ww_uart` `monitor` and `set_pin_level` answer `NoPower`, `InUse` or `Refused` of the SBU path (FW-97) that their
-  `#[errors(..)]` lists do not name, so the host logs a warning. The lists are extended
-  in ww_stdlib after 0.18.0; left: take that release and run `sbu_functions_need_vio` with strict lists.
+  `#[errors(..)]` lists do not name, so the host logs a warning; so do I2C transfers and `i2c_wiggle_clock` with
+  `Refused`. The next ww_stdlib release (after 0.18.0) has the longer lists. `portwright-core/tests/error_lists.rs`
+  reaches every error those lists add on the mock, without checking the lists yet; it was not run so far. Left: take
+  that release, turn strict lists on in the test's `start` and run it.
 - 🧪 **API-73 typed-refusals**: refusals of the power, PD source and meter items are typed variants (`PowerError`,
   `PdSourceError`, `MeterError`, limits as numbers), the English text is `portwright-core`'s `texts`, so scripts keep
   their `kind`. API 0.11.0, wire w4.0 (error types added to existing items). Firmware refuses `max_voltage` above 21 V (`VoltageAbove`), not yet tested on a board. Done: `plug.vbus_mode`,
@@ -1561,14 +1611,26 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 💡 **CORE-12 Through the local WireWeaver server**: portwright-core (CLI, Python, GUI) connects to a running `ww serve`
   over IPC when there is one, and opens the USB interface itself only when there isn't, so any number of local
   programs use one dongle at once. The server itself is wire_weaver's (not built yet). Lab `many-clients`.
-- 📋 **CORE-13 Python, the rest of the labs' shape** (after CORE-4): `pw.meter.record(seconds)` → pandas DataFrame
-  (optional extra), `pw.inputs.events()` iterator (button, switch), `pw.usb.cycle(wait_for=...)`, `measure()`
-  helpers, the GPIO / I2C / ADC levels as their API items land, an asyncio API beside the blocking one, wheels per
-  platform on PyPI (`uv add portwright`). ^v1.0
-- 📋 **CORE-14 PD decoder**: the firmware's raw PD records (FW-58) decoded in portwright-core: every control, data
-  and extended message, VDM headers and VDOs (ID header, cert, product, cable, AMA / VPD, DisplayPort, TBT3, USB4
-  modes), SOP*, resets; `pw pd log` for both ports and every SOP, text and jsonl. Shared with pd_bench `pd_log`
-  where it fits.
+- 🚧 **CORE-13 Python, the rest of the labs' shape** (after CORE-4): `pw.meter.record(seconds)` → pandas DataFrame
+  (extra `portwright[pandas]`), `measure()` / `measuring()`, `pw.usb.cycle(wait_for=...)`, `pw.sbu`, `pw.gpio`, `pw.i2c`,
+  `pw.adc`, `pw.pd`, the `pw.inputs.events()` iterator, and `portwright.aio`, the same calls for asyncio. Each call is
+  written once as a future (`portwright-py/src/calls.rs`); `aio.pyi` is made from the blocking stub
+  (`tests/aio_stub.py`). Left: SWD, the PD log, `gpio` events (no firmware has them yet), wheels per platform on PyPI
+  (`uv add portwright`). Not run on a rev B board. To check there: with a sensor on the plug, `vio.level = 3.3`,
+  `i2c.plug(pullups=True).scan()`; H3 wired to H0, drive `gpio.header.h3.value` and read `adc.read("h0")` at both
+  levels; press the button inside `inputs.events()`; `meter.record(10)` against a lab meter; `pd.source_on(0.5)` with
+  a PD phone reaches `pd.state.state == "contract"`; the same reads with `portwright.aio`. ^v1.0
+- 🧪 **CORE-14 PD decoder** (`portwright-core/src/pd/`): the firmware's raw PD records (FW-58) decoded after the USB PD
+  specification R3.2 V1.1: every control, data and extended message, chunks put together, VDM headers and VDOs (ID
+  header, cert stat, product, cable, AMA / VPD, DisplayPort, TBT3, USB4), PDOs and RDOs with PPS, AVS and EPR, SOP, SOP'
+  and SOP'', resets. `LogReader` reads the records of both ports with the device's and the computer's time; `pw pd log`
+  shows them (CLI-55). A message that cannot be decoded keeps its bytes and gets a reason (`Undecoded`); reserved bits
+  that are set give a note. Tests: byte-exact messages with their table, all header codes, every length, the mock's
+  negotiation. Raw on purpose: the debug SOPs, vendor VDMs, and the extended capability blocks of older revisions that
+  are shorter than R3.2's. Not run on a board. To check on rev B: `pw pd source on`, `pw pd log --restart --for 5 -o
+  pd.jsonl` with a phone or a PD trigger board on the plug; the negotiation shows no `not decoded` line and
+  `host_time_us - device_time_us` stays within 2 ms. Then the same with an e-marked cable: its SOP' answers show the
+  cable VDO.
 
 ## CLI (`CLI`)
 
@@ -1628,8 +1690,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   old -> new; progress bar on stderr, json report. Logic in `portwright_core::update` (typed `FirmwareImage`,
   `AnyLine::update_firmware` on any wire line (CLI-66), `update_with` runs on a `Site`, USB or simulated boards).
   A board whose `device.board` reports revision A is refused before it reboots, also with `--force` or a file, and the
-  message names the tag `rev-a-final` and release v0.38.0 (`refuse_rev_a`, on the mock only; bench test
-  `fw_update_refuses_a_rev_a_board`).
+  message names the tag `rev-a-final` and release v0.38.0 (`check_revision`, on the mock only; bench test
+  `fw_update_refuses_a_rev_a_board`). A release also needs the revision it is signed for (CLI-61).
   A firmware with the 24-hex serial gets the ROM serial from its UID. Tested on B153A (a dev PC, 21 Oct 2026):
   three updates in a row, 44.1-44.7 s each, version read back. Docs: `docs/basic/firmware_update.md`. Not done: a
   firmware that does not start (FW-45), `--wait`/timeouts flags. ^v1.0
@@ -1896,17 +1958,14 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   value a command checks itself (`settings set ... auto` without `--trip`, `power watch -f json`, a bad `uart_plug`
   value, `power plot` outside a terminal) bails with a plain anyhow error and exits 1 (`failure`). A typed usage error mapped to `ExitCode::BadArgs`
   would fix it; it changes those exit codes, so it needs a CHANGELOG entry. `docs/basic/output_and_exit_codes.md` says so for now.
-- ✅ **CLI-55 `pw pd log` as `pd_log` JSON lines (LOG-1, API-30)**: `pd log [--follow] [-o FILE] [--restart]
-  [--for S]` turns the root `pd_log` stream (FW-58) into `pd_log::Record`s (source `portwright.plug` or `portwright.host`, direction, SOP, device time µs,
-  host UTC at the moment the CLI logs it, outcome, raw bytes) and writes them as JSON lines to `-o FILE` when
-  given; attach, detach and VBUS switching aren't PD messages, so they print on screen but don't go to the file.
-  Either `--follow` or `--for` is required, so the command always says when it stops. On screen the same decode as
-  `pd-log print` (`portwright-core::pd::log_record`, `pd_log::Decoder`, path dependency on `pd_bench`'s LOG-1), not the
-  old header-guessing `portwright_core::pd::describe` (dropped). An active `sender_response` override is noted on
-  stderr once at the start. Unit- and mock-tested (`portwright-cli/src/commands/pd.rs`, `portwright-core/src/pd.rs`).
-  Tested on B153A (2 Nov 2026, a dev PC, firmware a388fa4): `pw pd log --for 5 -o portwright.jsonl` against the
-  ZY12PDN decoded `Source_Capabilities` retries live and wrote a file `pd-log print` reads back; `pd-log merge` of
-  that file with a synthetic rePort-style log lines both up by host time. Not yet: `CLI-44`'s scenarios.
+- 🧪 **CLI-55 `pw pd log`, both ports decoded (API-30, CORE-14)**: `pd log [--follow] [-o FILE] [--restart]
+  [--for S]` prints the root `pd_log` stream (FW-58) as text or JSON lines: device time, computer time (UTC, from the
+  clock sync), `portwright.plug` or `portwright.host`, direction, SOP, outcome, name, raw bytes, then the content. `-o
+  FILE` gets the messages as JSON lines; attach, detach, VBUS and Cable Reset only go to the screen. Either `--follow` or
+  `--for` is required, so the command always says when it stops. An active `sender_response` override is noted on stderr
+  once at the start. The clocks are compared at the start and every 30 s. Tested on the mock
+  (`portwright-cli/src/commands/pd.rs`, `portwright_bench/tests/it/pd_log.rs`). The version before the decoder ran on
+  B153A (2 Nov 2026, firmware a388fa4) with the ZY12PDN; this one has not run on a board, the steps are in CORE-14.
 - ✅ **CLI-56 `pw power plot`, live charts in the terminal** (`portwright-cli/src/commands/power_plot.rs`,
   `portwright-core/src/meter_trace.rs`): current and power stacked as braille line charts (ratatui), each
   titled with the last value and the window's min / max / mean; VBUS is a number on the top line until `v` adds its
@@ -2030,14 +2089,22 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `0483:df11`, the slide switch alone does not. `fw boot-button` refuses a rev A board: its
   slide switch puts Q204 near its threshold (`hw_b153a.md`), so the option could start the ROM. `fw first-flash`
   cannot: the ROM does not know the revision.
+- 🧪 **CLI-86 `pw power calibrate point | show | write`** (`portwright-cli/src/commands/power_calibrate.rs`, the fit in
+  `portwright-core/src/meter_calibration.rs`): points of a board against a reference meter in a JSON lines file, the
+  constants that fit them with the error left per point, stored in the board they are from (FW-9). A calibrated board
+  can be measured again: the constants in use are taken out of its readings. Not run on a board: steps at FW-9.
 - 🧪 **CLI-61 Signed firmware releases** (`portwright-core/src/signature.rs`, `release.rs`, `xtask fw-sign`,
   `just fw-sign TAG KEY`; threats, reasons and the maintainer's steps in `design/packaging/index.md`): `fw update` and
   `fw first-flash` write a downloaded image only with a minisign signature of a key in `RELEASE_KEYS`, whose signed
   comment names file, version, board and revision. Several keys are accepted, so a key can be changed. The secret key
   is never on GitHub: the maintainer builds and signs, CI does not. A local ELF is written unsigned, stderr says so. A
-  dongle newer than the latest release is left alone without `--force`. **`RELEASE_KEYS` is empty: this `pw` refuses
+  dongle newer than the latest release is left alone without `--force`. Only Ed25519 keys are accepted. The ELF holds
+  its own version (`portwright_boot::image::version_record`), compared with the release when it is signed and when it
+  is downloaded. A release is refused on a board that reports another revision than the signed one, or none, also with
+  `--force`; today's firmware reports a constant. `pw` warns when the latest release is older than itself. `just
+  fw-check TAG` checks the uploaded files before the release is published. **`RELEASE_KEYS` is empty: this `pw` refuses
   every release until the owner makes a key.** Tests make a key for each run. Not compiled, not run. To do: make the
-  keys (steps in the design note); sign and publish a release, check it with stock `minisign -V`; on a rev B board:
+  keys (steps in the design note); sign and publish a release, check it with stock `minisign -V -H`; on a rev B board:
   `pw fw update` takes it, and refuses it with nothing written after its `.minisig` was replaced by an older release's.
 - 💡 **CLI-71 Commands register themselves**: each command group registers its clap subcommand and its dispatch in its
   own module (inventory, clap's builder API) instead of the central `Command` enum in `cli.rs` and the match in
@@ -2098,13 +2165,16 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `[package.metadata.generate-rpm]` in `portwright-cli/Cargo.toml`; the udev rule is what `pw udev generate`
   prints, written by `xtask udev-rule`; `packaging/` holds the deb maintainer scripts (rpm scriptlets are inline in
   Cargo.toml). CI builds both as `upload-artifact`s
-  (`.github/workflows/ci.yml` `package` job), no publish step. Verified by content: `dpkg-deb -c`/`-I` and
-  `rpm -qlpv`/`--scripts` (via rootless `podman` containers, no `dpkg-deb`/`rpm` on this box) confirm both packages
-  carry the binary at 755, every other asset at 644, the `pw` symlink and udev reload in postinst/postrm (rpm:
+  (`.github/workflows/ci.yml` `package` job), no publish step. Verified by content, with the earlier hand-kept
+  udev rule file: `dpkg-deb -c`/`-I` and `rpm -qlpv`/`--scripts` (via rootless `podman` containers, no
+  `dpkg-deb`/`rpm` on this box) confirm both packages carry the binary at 755, every other asset at 644, the `pw` symlink and udev reload in postinst/postrm (rpm:
   inline scriptlets), and `License: TBD` from the workspace. Not yet done: an actual `apt`/`dnf` install on a real
   machine (needs root, done deliberately only as a content check tonight), `dpkg-shlibdeps`'s `Depends: $auto`
   (neither this box nor the minimal `debian:stable` container used to check it had `dpkg-dev` installed; CI's
-  `package` job installs `dpkg-dev` so it should resolve there — check the next CI run). ^v1.0
+  `package` job installs `dpkg-dev` so it should resolve there — check the next CI run). Packages with the generated
+  rule (`target/dist/udev/60-portwright.rules`) are not built or installed yet. To check: `just package`, then
+  `dpkg-deb -c` and `rpm -qlp` list `/usr/lib/udev/rules.d/60-portwright.rules`, then `pw fw update` on a board as a
+  user who has only the package's rule. ^v1.0
 - 🚧 **PKG-5 Lab book**: 48 labs in six levels (first hour, bench, automation, developer, hacker, insane), one Typst
   file each in `labs/` (goal, setup, steps in CLI / Python / GUI, what you should see, what next), built into one
   PDF (`just labs-book`) and HTML pages with per-lab PDFs (`just build-labs`, Typst 0.15 bundle export,
@@ -2155,7 +2225,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **PKG-14 Firmware in every GitHub release** (`.github/workflows/release.yml`, `just fw-release TAG`, `xtask
   fw-release`): a pushed tag `vX.Y.Z` builds the firmware in release as a check and creates a draft release. The
   maintainer attaches the signed `portwright-fw-X.Y.Z.elf`, its `.sha256` (`sha256sum` format) and its `.minisig`, and
-  publishes the draft (CLI-61). The tag must equal the workspace
+  publishes the draft after `just fw-check TAG` (CLI-61). The tag must equal the workspace
   version, and the ELF must pass the checks `pw fw update` makes. The firmware reports the workspace version
   (`fw/portwright/build.rs`), so firmware and CLI share one version. Run locally for v0.24.0 (`sha256sum -c` OK);
   the workflow has not run on GitHub yet.

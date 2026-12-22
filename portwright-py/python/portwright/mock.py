@@ -11,7 +11,7 @@ A bench scene puts a device under test on the receptacle; its readings follow th
     mock = MockDevice(scene="phone")
     pw = mock.open()
     mock.advance(10.0)
-    print(pw.meter.totals().charge_mah())
+    print(pw.meter.totals().charge_mah)
 """
 
 from ._portwright import MockDevice

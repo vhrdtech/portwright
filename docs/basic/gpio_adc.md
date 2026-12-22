@@ -114,7 +114,8 @@ the pin, and `sbu1` and `sbu2` also while VIO is off. Here a board on the plug h
 ```
 
 The command `pw adc list` shows every channel with its index and unit. The word `nominal` there means that the values
-come from the converter's nominal scale, not from a calibration of your Portwright.
+come from the converter's nominal scale. On a Portwright with a
+[calibration](../nomicon/power_path.md#meter-calibration), the channels of the meter say `calibrated`.
 
 For a measurement over time, use the [meter](measuring_current.md), which samples VBUS and the current much faster and
 without gaps. The command `pw adc` is for a single reading in a script.

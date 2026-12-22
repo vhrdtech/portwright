@@ -14,7 +14,7 @@ use crate::theme::Theme;
 use clap::Subcommand;
 use portwright_core::DeviceErrorKind;
 use portwright_core::Dongle;
-use portwright_core::adc::{Channel, Sample, channels, read};
+use portwright_core::adc::{Channel, Sample, channels, find, read};
 use serde_json::json;
 
 #[derive(Debug, Subcommand)]
@@ -45,9 +45,7 @@ fn select(all: &[Channel], names: &[String]) -> anyhow::Result<Vec<Channel>> {
     names
         .iter()
         .map(|n| {
-            let by_index = n.parse::<usize>().ok().and_then(|i| all.get(i));
-            let found = by_index.or_else(|| all.iter().find(|c| c.name.eq_ignore_ascii_case(n)));
-            found.cloned().ok_or_else(|| {
+            find(all, n).cloned().ok_or_else(|| {
                 let known: Vec<&str> = all.iter().map(|c| c.name.as_str()).collect();
                 anyhow::anyhow!("no channel `{n}`: the channels are {}", known.join(", "))
             })

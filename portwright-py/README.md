@@ -1,6 +1,6 @@
 # portwright
 
-Python bindings of the Portwright USB Type-C dongle: power, meter, USB data, header, UART and settings, as a blocking API with SI values as floats. Built with PyO3 and maturin over `portwright-core`.
+Python bindings of the Portwright USB Type-C dongle: power, meter, USB data, header, UART console, pins, I2C, ADC, USB PD, inputs and settings, with SI values as floats. Calls block, or are awaited with `portwright.aio`. The extra `portwright[pandas]` adds `meter.record()`, which returns a data frame. Built with PyO3 and maturin over `portwright-core`.
 
 ```python
 import portwright

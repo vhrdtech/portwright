@@ -8,6 +8,9 @@ use std::any::Any;
 use std::fmt::Write as _;
 
 use portwright_api::{MeterError, PdSourceError, PowerError, VioError};
+use portwright_board::calibration::{
+    CURRENT_GAIN_MAX_PPM, CURRENT_OFFSET_MAX_MA, VBUS_GAIN_MAX_PPM, VBUS_OFFSET_MAX_MV,
+};
 
 use crate::error::DeviceErrorKind;
 
@@ -72,6 +75,16 @@ fn power(item: &str, e: &PowerError) -> (DeviceErrorKind, String) {
             min.to_f64(),
             max.to_f64()
         )),
+        PowerError::ReversePower { plug, receptacle } => refused(&format!(
+            "the device has plug VBUS at {} V, above the computer's {} V",
+            plug.to_f64(),
+            receptacle.to_f64()
+        )),
+        PowerError::ReverseMarginRange { min, max } => invalid(&format!(
+            "reverse margin must be {} V to {} V",
+            min.to_f64(),
+            max.to_f64()
+        )),
         PowerError::Unknown(n) => refused(&format!("error {n} from a newer firmware")),
     }
 }
@@ -103,6 +116,7 @@ fn pd_source(e: &PdSourceError) -> (DeviceErrorKind, String) {
         PdSourceError::OfferAboveCurrent => refused("offer above the receptacle's current"),
         PdSourceError::UnsafeOffer => refused("unsafe offer"),
         PdSourceError::NoMeasurement => refused("no VBUS measurement yet"),
+        PdSourceError::ReversePower => refused("the device has plug VBUS above the computer's"),
         PdSourceError::Unknown(n) => refused(&format!("error {n} from a newer firmware")),
     }
 }
@@ -132,6 +146,13 @@ fn meter(e: &MeterError) -> (DeviceErrorKind, String) {
         MeterError::DeadbandInvalid => {
             invalid("deadband must be a non-negative integer number of mV / mA")
         }
+        MeterError::CalibrationRange => invalid(&format!(
+            "calibration offsets must be up to {VBUS_OFFSET_MAX_MV} mV and {CURRENT_OFFSET_MAX_MA} mA, gains up to {} % \
+             (voltage) and {} % (current)",
+            VBUS_GAIN_MAX_PPM / 10_000,
+            CURRENT_GAIN_MAX_PPM / 10_000
+        )),
+        MeterError::AlreadyCalibrated => refused("the board already has a calibration"),
         MeterError::Unknown(n) => refused(&format!("error {n} from a newer firmware")),
     }
 }
@@ -190,6 +211,34 @@ mod tests {
             max: Micros::new(1_000_000),
         });
         assert_eq!(text, "meter window must be 1 ms to 1 s");
+        let (kind, text) = meter(&MeterError::CalibrationRange);
+        assert_eq!(kind, DeviceErrorKind::InvalidArgument);
+        assert_eq!(
+            text,
+            "calibration offsets must be up to 100 mV and 300 mA, gains up to 3 % (voltage) and 5 % (current)"
+        );
+    }
+
+    #[test]
+    fn reverse_power_texts_name_the_voltages() {
+        use ww_si::Volt;
+        let reverse = PowerError::ReversePower {
+            plug: Volt::milli(9_000),
+            receptacle: Volt::milli(5_100),
+        };
+        let (kind, text) = power("Plug::vbus_mode", &reverse);
+        assert_eq!(kind, DeviceErrorKind::Refused);
+        assert_eq!(
+            text,
+            "Refused: the device has plug VBUS at 9 V, above the computer's 5.1 V"
+        );
+        let range = PowerError::ReverseMarginRange {
+            min: Volt::milli(800),
+            max: Volt::milli(5_000),
+        };
+        let (kind, text) = power("Settings::plug_vbus_reverse_margin", &range);
+        assert_eq!(kind, DeviceErrorKind::InvalidArgument);
+        assert_eq!(text, "reverse margin must be 0.8 V to 5 V");
     }
 
     #[test]

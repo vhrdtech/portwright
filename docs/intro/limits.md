@@ -13,8 +13,7 @@ supply. The same goes for a charger that offers more than 5 V.
 
 ## What Portwright does at power-up
 
-Every switch that can harm a device starts off. At power-up, after a reset, and while a debugger halts the
-microcontroller, Portwright is in this state:
+Every switch that can harm a device starts off. At power-up and after a reset, Portwright is in this state:
 
 | Part | State |
 |---|---|
@@ -30,6 +29,10 @@ setting that you make yourself: `plug_vbus_at_boot` turns the [[plug]]'s VBUS on
 
 [[VIO]], the supply of the signal lines, is off at every start too. The setting `vio_at_boot` brings it to a level that
 you choose. When VIO does not get to the level, it stays off.
+
+If you debug Portwright's own firmware, a debugger can halt the microcontroller at any time. The plug's VBUS then goes
+off. VBUS_SW, the relay, and the USB data switch stay as they were, and the [[power guard]] does not run. Turn VBUS_SW
+off and open the relay before you halt the microcontroller with a device connected.
 
 ## Voltage limits
 
@@ -114,8 +117,11 @@ handles it in three ways:
   phone or a power bank, starts Portwright and keeps it running without a computer on the [[receptacle]]. The next
   section describes this case.
 - **With the switch on**, a device that drives VBUS can feed current into the computer. The meter shows this current
-  as negative. Only an Auto mode limits it, because the switch has no limit of its own in this direction.
-- **With the switch off**, nothing flows from the device to the computer on VBUS.
+  as negative. An Auto mode limits it to your trip current. In every mode, the switch itself limits it to about 6.2 A
+  and then turns off.
+- **With the switch off**, nothing flows from the device to the computer on VBUS. Portwright refuses to turn the
+  switch on while the device's VBUS is more than 1 V above the computer's, and `pw power on` names both voltages.
+  [The power path](../nomicon/power_path.md) explains this check and its limits.
 
 The signal pins also tolerate a powered device while Portwright has no power. The plug's SBU pins and the header's
 lines H0 to H3 are high impedance then. A device can keep driving them, and no current flows into Portwright.

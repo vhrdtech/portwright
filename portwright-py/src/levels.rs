@@ -1,29 +1,31 @@
 //! The levels of a dongle as Python objects (`pw.power`, `pw.meter`, ...), each a thin layer over the typed facade
 //! of `portwright_core::levels`: arguments in SI floats, results as the classes of [crate::values].
 
-use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use portwright_core::api::{ButtonAction, DataPath, VbusMode};
-use portwright_core::client::observe::{
-    BatchedOwned, ObserveEvent, Observer, PowerMeterObserve, PowerMeterUpdate, on_change, periodic,
-};
+use portwright_core::client::observe::{PowerMeterObserve, on_change, periodic};
 use portwright_core::levels::Side;
+use portwright_core::meter_readings::MeterReadings;
 use portwright_core::usb::{UsbId, UsbWait, WaitResult};
 use portwright_core::vbus;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::types::PyTuple;
 use ww_si::Second;
 
-use crate::errors::LinkError;
+use crate::Shared;
+use crate::calls::{Face, Reply};
+use crate::errors::to_py;
+use crate::feed::{Source, iterator};
+use crate::frame::Frame;
 use crate::values::{
     Deadband, PyVbusMode, Reading, TargetLevel, Totals, UartConfig, VbusPulse, VbusStatus, milli,
 };
-use crate::{Shared, runtime};
 
 /// A duration in s as a [Duration], refused when negative or not finite.
-fn duration(s: f64, what: &str) -> PyResult<Duration> {
+pub(crate) fn duration(s: f64, what: &str) -> PyResult<Duration> {
     Duration::try_from_secs_f64(s)
         .map_err(|_| PyValueError::new_err(format!("{what} must be a duration in s >= 0, not {s}")))
 }
@@ -53,21 +55,23 @@ fn on_mode(max_voltage: f64, trip: Option<f64>) -> PyResult<VbusMode> {
     })
 }
 
+/// A level object of a dongle: a class that holds the [Shared] link and nothing else.
 macro_rules! level {
     ($(#[$doc:meta])* $name:ident, $py:literal) => {
         $(#[$doc])*
         #[pyclass(name = $py, module = "portwright", frozen, skip_from_py_object)]
         pub(crate) struct $name {
-            shared: Arc<Shared>,
+            shared: std::sync::Arc<$crate::Shared>,
         }
 
         impl $name {
-            pub(crate) fn new(shared: &Arc<Shared>) -> Self {
+            pub(crate) fn new(shared: &std::sync::Arc<$crate::Shared>) -> Self {
                 Self { shared: shared.clone() }
             }
         }
     };
 }
+pub(crate) use level;
 
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -82,16 +86,16 @@ level!(
 impl Power {
     /// Switches VBUS on: `ForceOn` up to `max_voltage` (V), or with `trip` (A) `Auto`, cut above that current.
     #[pyo3(signature = (max_voltage=vbus::DEFAULT_MAX_VOLTAGE_V, trip=None))]
-    fn on(&self, py: Python<'_>, max_voltage: f64, trip: Option<f64>) -> PyResult<VbusStatus> {
+    fn on(&self, py: Python<'_>, max_voltage: f64, trip: Option<f64>) -> Reply {
         let mode = on_mode(max_voltage, trip)?;
-        self.shared.run(py, async move |d| {
+        self.shared.run(py, move |d| async move {
             d.plug().set_vbus_mode(mode).await?;
             d.plug().vbus().await.map(VbusStatus::from)
         })
     }
 
-    fn off(&self, py: Python<'_>) -> PyResult<VbusStatus> {
-        self.shared.run(py, async |d| {
+    fn off(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
             d.plug().set_vbus_mode(VbusMode::ForceOff).await?;
             d.plug().vbus().await.map(VbusStatus::from)
         })
@@ -101,16 +105,10 @@ impl Power {
     /// on them back-powers the DUT. With `after` the off edge comes that many s after the call, timed by the
     /// dongle (firmware with wire w2.2). Answers once VBUS is back.
     #[pyo3(signature = (off=0.5, release_sbu=false, after=None))]
-    fn cycle(
-        &self,
-        py: Python<'_>,
-        off: f64,
-        release_sbu: bool,
-        after: Option<f64>,
-    ) -> PyResult<VbusStatus> {
+    fn cycle(&self, py: Python<'_>, off: f64, release_sbu: bool, after: Option<f64>) -> Reply {
         let off = seconds(off, "off")?;
         let after = after.map(|a| micro_seconds(a, "after")).transpose()?;
-        self.shared.run(py, async move |d| {
+        self.shared.run(py, move |d| async move {
             d.plug()
                 .vbus_cycle(off, release_sbu, after)
                 .await
@@ -121,32 +119,40 @@ impl Power {
     /// A VBUS dropout of `off` s, 10e-6 to 1, `after` s from the call, both edges from the dongle's timer. Answers
     /// once VBUS is back, with the edges as the timer counted them.
     #[pyo3(signature = (off=0.001, after=None))]
-    fn pulse(&self, py: Python<'_>, off: f64, after: Option<f64>) -> PyResult<VbusPulse> {
+    fn pulse(&self, py: Python<'_>, off: f64, after: Option<f64>) -> Reply {
         let off = micro_seconds(off, "off")?;
         let after = after.map(|a| micro_seconds(a, "after")).transpose()?;
-        self.shared.run(py, async move |d| {
+        self.shared.run(py, move |d| async move {
             d.plug().vbus_pulse(off, after).await.map(VbusPulse::from)
         })
     }
 
     /// The switch's state now.
     #[getter]
-    fn state(&self, py: Python<'_>) -> PyResult<VbusStatus> {
-        self.shared
-            .run(py, async |d| d.plug().vbus().await.map(VbusStatus::from))
+    fn state(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
+            d.plug().vbus().await.map(VbusStatus::from)
+        })
     }
 
     /// The mode the firmware drives it in.
     #[getter]
-    fn mode(&self, py: Python<'_>) -> PyResult<PyVbusMode> {
-        self.shared
-            .run(py, async |d| d.plug().vbus_mode().await.map(PyVbusMode))
+    fn mode(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
+            d.plug().vbus_mode().await.map(PyVbusMode)
+        })
     }
 
-    #[setter]
-    fn set_mode(&self, py: Python<'_>, mode: PyVbusMode) -> PyResult<()> {
-        self.shared
-            .run(py, async move |d| d.plug().set_vbus_mode(mode.0).await)
+    /// Sets `mode`: what an assignment does, as a call that asyncio can await.
+    fn set_mode(&self, py: Python<'_>, mode: PyVbusMode) -> Reply {
+        self.shared.act(py, move |d| async move {
+            d.plug().set_vbus_mode(mode.0).await
+        })
+    }
+
+    #[setter(mode)]
+    fn assign_mode(&self, py: Python<'_>, mode: PyVbusMode) -> PyResult<()> {
+        self.shared.assign("set_mode", || self.set_mode(py, mode))
     }
 }
 
@@ -161,8 +167,8 @@ level!(
 #[pymethods]
 impl Meter {
     /// One reading, averaged over the meter window.
-    fn read(&self, py: Python<'_>) -> PyResult<Reading> {
-        self.shared.run(py, async |d| {
+    fn read(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
             d.meter().reading().await.map(|r| Reading::new(&r, None))
         })
     }
@@ -179,16 +185,17 @@ impl Meter {
         count: Option<u64>,
         on_change: bool,
         samples: bool,
-    ) -> PyResult<MeterWatch> {
+    ) -> Reply {
         let interval = duration(interval, "interval")?;
         if on_change && samples {
             return Err(PyValueError::new_err(
                 "on_change and samples don't go together",
             ));
         }
-        let observer = self.shared.run(py, async move |d| {
-            if samples {
-                d.meter().observe_samples(interval).await
+        let shared = self.shared.clone();
+        self.shared.run(py, move |d| async move {
+            let observer = if samples {
+                d.meter().observe_samples(interval).await?
             } else {
                 let mode = if on_change {
                     self::on_change(interval)
@@ -197,31 +204,43 @@ impl Meter {
                 };
                 d.meter()
                     .observe(PowerMeterObserve::default().reading(mode))
-                    .await
-            }
-        })?;
-        Ok(MeterWatch {
-            _shared: self.shared.clone(),
-            state: Mutex::new(WatchState {
-                observer: Some(observer),
+                    .await?
+            };
+            let source = WatchSource {
+                readings: MeterReadings::new(observer),
                 remaining: count,
-                pending: VecDeque::new(),
-            }),
+            };
+            Ok(MeterWatch::new(shared, source))
+        })
+    }
+
+    /// Records `seconds` of readings as a `pandas.DataFrame` (needs the extra `portwright[pandas]`): one row per
+    /// `interval` s, each the mean over it, or with `interval=0` every ADC sample (~1.4 kHz). Columns: `time` (s, by
+    /// the dongle's clock, from 0), `voltage` (V), `current` (A), `power` (W). A lost link raises `LinkError`.
+    #[pyo3(signature = (seconds, interval=0.1))]
+    fn record(&self, py: Python<'_>, seconds: f64, interval: f64) -> Reply {
+        let span = duration(seconds, "seconds")?;
+        let every = duration(interval, "interval")?;
+        // before the recording: a missing pandas must not cost its rows
+        let data_frame = crate::frame::constructor(py)?;
+        self.shared.wait(py, move |d| async move {
+            let rows = d.meter().record(span, every).await?;
+            Ok(Frame { data_frame, rows })
         })
     }
 
     /// Charge, energy and peak current since boot or `reset_totals()`.
-    fn totals(&self, py: Python<'_>) -> PyResult<Totals> {
-        self.shared.run(py, async |d| {
+    fn totals(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
             d.meter().totals().await.map(|t| Totals::from(&t))
         })
     }
 
     /// Measures `duration` s of the meter's clock (a multiple of 0.1 s, at least that): zeroes the totals, waits and
     /// returns them. `since` is the measured time.
-    fn measure(&self, py: Python<'_>, duration: f64) -> PyResult<Totals> {
+    fn measure(&self, py: Python<'_>, duration: f64) -> Reply {
         let span = self::duration(duration, "duration")?;
-        self.shared.run(py, async move |d| {
+        self.shared.wait(py, move |d| async move {
             d.meter()
                 .measure_for(span, MEASURE_TICK)
                 .await
@@ -239,15 +258,15 @@ impl Meter {
     }
 
     // --8<-- [start:reset_totals]
-    fn reset_totals(&self, py: Python<'_>) -> PyResult<()> {
+    fn reset_totals(&self, py: Python<'_>) -> Reply {
         self.shared
-            .run(py, async |d| d.meter().reset_totals().await)
+            .act(py, |d| async move { d.meter().reset_totals().await })
     }
     // --8<-- [end:reset_totals]
 
     /// Board temperature in °C.
-    fn temperature(&self, py: Python<'_>) -> PyResult<f64> {
-        self.shared.run(py, async |d| {
+    fn temperature(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
             d.meter()
                 .temperature()
                 .await
@@ -256,52 +275,56 @@ impl Meter {
     }
 
     /// VBUS at the plug, behind the switch, in V: above the receptacle's when the device under test feeds it.
-    fn vbus_plug(&self, py: Python<'_>) -> PyResult<f64> {
-        self.shared.run(py, async |d| {
+    fn vbus_plug(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
             d.meter().vbus_plug().await.map(|v| v.to_f64())
         })
     }
 
     /// Averaging window of a reading, in s (1 ms to 1 s); not kept over a reset, `settings.meter_window` is.
     #[getter]
-    fn window(&self, py: Python<'_>) -> PyResult<f64> {
-        self.shared
-            .run(py, async |d| d.meter().window().await.map(|w| w.to_f64()))
+    fn window(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
+            d.meter().window().await.map(|w| w.to_f64())
+        })
     }
 
-    #[setter]
-    fn set_window(&self, py: Python<'_>, window: f64) -> PyResult<()> {
+    /// Sets `window`: what an assignment does, as a call that asyncio can await.
+    fn set_window(&self, py: Python<'_>, window: f64) -> Reply {
         let window = seconds(window, "window")?;
+        self.shared.act(py, move |d| async move {
+            d.meter().set_window(window).await
+        })
+    }
+
+    #[setter(window)]
+    fn assign_window(&self, py: Python<'_>, window: f64) -> PyResult<()> {
         self.shared
-            .run(py, async move |d| d.meter().set_window(window).await)
+            .assign("set_window", || self.set_window(py, window))
     }
 
     /// What counts as a change for `watch(on_change=True)`.
     #[getter]
-    fn deadband(&self, py: Python<'_>) -> PyResult<Deadband> {
-        self.shared.run(py, async |d| {
+    fn deadband(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
             d.meter().deadband().await.map(|b| Deadband::from(&b))
         })
     }
 
-    #[setter]
-    fn set_deadband(&self, py: Python<'_>, deadband: Deadband) -> PyResult<()> {
+    /// Sets `deadband`: what an assignment does, as a call that asyncio can await.
+    fn set_deadband(&self, py: Python<'_>, deadband: Deadband) -> Reply {
         let deadband = deadband.to_api()?;
+        self.shared.act(py, move |d| async move {
+            d.meter().set_deadband(deadband).await
+        })
+    }
+
+    #[setter(deadband)]
+    fn assign_deadband(&self, py: Python<'_>, deadband: Deadband) -> PyResult<()> {
         self.shared
-            .run(py, async move |d| d.meter().set_deadband(deadband).await)
+            .assign("set_deadband", || self.set_deadband(py, deadband))
     }
 }
-
-struct WatchState {
-    /// `None` once closed or done.
-    observer: Option<Observer<PowerMeterUpdate>>,
-    remaining: Option<u64>,
-    /// Readings of a batch not handed out yet.
-    pending: VecDeque<Reading>,
-}
-
-/// How long one wait for an update blocks before Python gets to handle signals (Ctrl-C).
-const SIGNAL_CHECK: Duration = Duration::from_millis(100);
 
 /// How often a measurement looks at the meter's clock.
 const MEASURE_TICK: Duration = Duration::from_millis(100);
@@ -319,152 +342,92 @@ pub(crate) struct Measuring {
     state: Mutex<MeasuringState>,
 }
 
-#[pymethods]
 impl Measuring {
-    fn __enter__(slf: Py<Self>, py: Python<'_>) -> PyResult<Py<Self>> {
-        let this = slf.get();
-        let open = this.shared.run(py, async |d| {
-            d.meter().begin_measurement(MEASURE_TICK).await
-        })?;
-        this.state.lock().unwrap_or_else(|e| e.into_inner()).open = Some(open);
-        Ok(slf)
+    fn state(&self) -> MutexGuard<'_, MeasuringState> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    #[pyo3(signature = (_exc_type=None, _exc_value=None, _traceback=None))]
-    fn __exit__(
-        &self,
-        py: Python<'_>,
-        _exc_type: Option<Py<PyAny>>,
-        _exc_value: Option<Py<PyAny>>,
-        _traceback: Option<Py<PyAny>>,
-    ) -> PyResult<bool> {
-        let open = self
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .open
-            .take();
-        if let Some(open) = open {
-            let result = self.shared.run(py, async move |d| {
-                open.finish(&d.meter()).await.map(|m| Totals::from(&m))
-            })?;
-            self.state.lock().unwrap_or_else(|e| e.into_inner()).result = Some(result);
-        }
-        Ok(false)
+    /// Zeroes the totals and answers the context manager itself.
+    fn enter(slf: Py<Self>, py: Python<'_>, needed: Face) -> Reply {
+        let shared = slf.get().shared.clone();
+        shared.face().require(needed, "with")?;
+        shared.run(py, |d| async move {
+            let open = d.meter().begin_measurement(MEASURE_TICK).await?;
+            slf.get().state().open = Some(open);
+            Ok(slf)
+        })
+    }
+
+    /// Reads the totals. Answers `False`: an exception of the block goes on.
+    fn exit(slf: Py<Self>, py: Python<'_>) -> Reply {
+        let shared = slf.get().shared.clone();
+        shared.run(py, |d| async move {
+            let this = slf.get();
+            let open = this.state().open.take();
+            if let Some(open) = open {
+                let measured = open.finish(&d.meter()).await?;
+                this.state().result = Some(Totals::from(&measured));
+            }
+            Ok(false)
+        })
+    }
+}
+
+#[pymethods]
+impl Measuring {
+    fn __enter__(slf: Py<Self>, py: Python<'_>) -> Reply {
+        Self::enter(slf, py, Face::Blocking)
+    }
+
+    #[pyo3(signature = (*_args))]
+    fn __exit__(slf: Py<Self>, py: Python<'_>, _args: &Bound<'_, PyTuple>) -> Reply {
+        Self::exit(slf, py)
+    }
+
+    fn __aenter__(slf: Py<Self>, py: Python<'_>) -> Reply {
+        Self::enter(slf, py, Face::Asyncio)
+    }
+
+    #[pyo3(signature = (*_args))]
+    fn __aexit__(slf: Py<Self>, py: Python<'_>, _args: &Bound<'_, PyTuple>) -> Reply {
+        Self::exit(slf, py)
     }
 
     /// The totals of the block, once it has ended; `None` before.
     #[getter]
     fn result(&self) -> Option<Totals> {
-        self.state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .result
-            .clone()
+        self.state().result.clone()
     }
 }
 
-/// The iterator of `meter.watch()`.
-#[pyclass(module = "portwright", frozen, skip_from_py_object)]
-pub(crate) struct MeterWatch {
-    /// Keeps the dongle's link alive while observing.
-    _shared: Arc<Shared>,
-    state: Mutex<WatchState>,
+/// The readings of a [MeterWatch], at most `remaining`.
+pub(crate) struct WatchSource {
+    readings: MeterReadings,
+    /// `None`: until closed.
+    remaining: Option<u64>,
 }
 
-impl WatchState {
-    /// Waits up to [SIGNAL_CHECK] for the next update and queues its readings. `Ok(false)` when the observer ended.
-    fn poll(&mut self, rt: &tokio::runtime::Runtime) -> PyResult<bool> {
-        let Some(observer) = self.observer.as_mut() else {
-            return Ok(false);
-        };
-        // the timer is made inside the runtime: it needs its time driver
-        let event = match rt
-            .block_on(async { tokio::time::timeout(SIGNAL_CHECK, observer.recv_event()).await })
-        {
-            Err(_elapsed) => return Ok(true),
-            Ok(event) => event,
-        };
-        match event {
-            Ok(ObserveEvent::Update(u)) => match u.value.reading {
-                Some(BatchedOwned::One(r)) => {
-                    self.pending
-                        .push_back(Reading::new(&r, u.t.as_ref().map(Second::to_f64)));
-                }
-                Some(series @ BatchedOwned::Samples(_)) => {
-                    let rows = series
-                        .into_samples(u.t, u.sample_times.as_deref())
-                        .map_err(|e| LinkError::new_err(format!("malformed meter samples: {e}")))?;
-                    for (r, t) in rows {
-                        self.pending
-                            .push_back(Reading::new(&r, t.as_ref().map(Second::to_f64)));
-                    }
-                }
-                _ => {}
-            },
-            // the link comes back by itself; missed readings are just not there
-            Ok(_) => {}
-            Err(e) => {
-                self.observer = None;
-                return Err(LinkError::new_err(format!("meter watch: {e}")));
-            }
+impl Source for WatchSource {
+    type Item = Reading;
+
+    async fn next(&mut self) -> PyResult<Option<Reading>> {
+        if self.remaining == Some(0) {
+            return Ok(None);
         }
-        Ok(true)
-    }
-}
-
-#[pymethods]
-impl MeterWatch {
-    fn __iter__(slf: Py<Self>) -> Py<Self> {
-        slf
-    }
-
-    fn __next__(&self, py: Python<'_>) -> PyResult<Option<Reading>> {
-        let rt = runtime()?;
-        loop {
-            let next = py.detach(|| {
-                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-                if state.remaining == Some(0) {
-                    state.observer = None;
-                    return Ok(Some(None));
-                }
-                if let Some(r) = state.pending.pop_front() {
-                    if let Some(n) = state.remaining.as_mut() {
-                        *n -= 1;
-                    }
-                    return Ok(Some(Some(r)));
-                }
-                if state.poll(rt)? {
-                    Ok(None)
-                } else {
-                    Ok(Some(None))
-                }
-            });
-            match next {
-                Ok(Some(reading)) => return Ok(reading),
-                Ok(None) => py.check_signals()?,
-                Err(e) => return Err(e),
-            }
+        let r = self.readings.next().await.map_err(to_py)?;
+        if let Some(n) = self.remaining.as_mut() {
+            *n -= 1;
         }
-    }
-
-    /// Stops observing.
-    fn close(&self) {
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        state.observer = None;
-        state.pending.clear();
-    }
-
-    fn __enter__(slf: Py<Self>) -> Py<Self> {
-        slf
-    }
-
-    #[pyo3(signature = (*_args))]
-    fn __exit__(&self, _args: &Bound<'_, pyo3::types::PyTuple>) -> bool {
-        self.close();
-        false
+        Ok(Some(Reading::new(&r.reading, r.t_s)))
     }
 }
+
+iterator!(
+    /// The iterator of `meter.watch()`.
+    MeterWatch,
+    WatchSource,
+    Reading
+);
 
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -475,8 +438,8 @@ level!(
 );
 
 impl Usb {
-    fn set(&self, py: Python<'_>, data: DataPath) -> PyResult<bool> {
-        self.shared.run(py, async move |d| {
+    fn set(&self, py: Python<'_>, data: DataPath) -> Reply {
+        self.shared.run(py, move |d| async move {
             d.plug().set_data(data).await?;
             Ok(matches!(d.plug().data().await?, DataPath::Connected))
         })
@@ -487,29 +450,36 @@ impl Usb {
 impl Usb {
     /// USB data reaches the DUT.
     #[getter]
-    fn connected(&self, py: Python<'_>) -> PyResult<bool> {
-        self.shared.run(py, async |d| {
+    fn connected(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
             Ok(matches!(d.plug().data().await?, DataPath::Connected))
         })
     }
 
-    #[setter]
-    fn set_connected(&self, py: Python<'_>, connected: bool) -> PyResult<()> {
+    /// Sets `connected`: what an assignment does, as a call that asyncio can await.
+    fn set_connected(&self, py: Python<'_>, connected: bool) -> Reply {
         let data = if connected {
             DataPath::Connected
         } else {
             DataPath::Cut
         };
-        self.set(py, data).map(|_| ())
+        self.shared
+            .act(py, move |d| async move { d.plug().set_data(data).await })
+    }
+
+    #[setter(connected)]
+    fn assign_connected(&self, py: Python<'_>, connected: bool) -> PyResult<()> {
+        self.shared
+            .assign("set_connected", || self.set_connected(py, connected))
     }
 
     /// Connects USB data; answers `connected` as read back.
-    fn connect(&self, py: Python<'_>) -> PyResult<bool> {
+    fn connect(&self, py: Python<'_>) -> Reply {
         self.set(py, DataPath::Connected)
     }
 
     /// Cuts USB data without touching VBUS; answers `connected` as read back.
-    fn disconnect(&self, py: Python<'_>) -> PyResult<bool> {
+    fn disconnect(&self, py: Python<'_>) -> Reply {
         self.set(py, DataPath::Cut)
     }
 
@@ -525,7 +495,7 @@ impl Usb {
         with_power: bool,
         wait_for: Option<&str>,
         timeout: f64,
-    ) -> PyResult<Option<f64>> {
+    ) -> Reply {
         let off = duration(off, "off")?;
         let timeout = duration(timeout, "timeout")?;
         let wait = wait_for
@@ -535,7 +505,7 @@ impl Usb {
                     .map_err(|e| PyValueError::new_err(format!("{w:?}: {e}")))
             })
             .transpose()?;
-        self.shared.run(py, async move |d| {
+        self.shared.run(py, move |d| async move {
             let cycle = d.usb_cycle(off, with_power, wait).await?;
             match cycle.wait {
                 None => Ok(None),
@@ -566,49 +536,64 @@ level!(
 impl Header {
     /// Relay U101 closed.
     #[getter]
-    fn relay(&self, py: Python<'_>) -> PyResult<bool> {
-        self.shared.run(py, async |d| d.header().relay().await)
+    fn relay(&self, py: Python<'_>) -> Reply {
+        self.shared
+            .run(py, |d| async move { d.header().relay().await })
     }
 
-    #[setter]
-    fn set_relay(&self, py: Python<'_>, closed: bool) -> PyResult<()> {
+    /// Sets `relay`: what an assignment does, as a call that asyncio can await.
+    fn set_relay(&self, py: Python<'_>, closed: bool) -> Reply {
+        self.shared.act(py, move |d| async move {
+            d.header().set_relay(closed).await
+        })
+    }
+
+    #[setter(relay)]
+    fn assign_relay(&self, py: Python<'_>, closed: bool) -> PyResult<()> {
         self.shared
-            .run(py, async move |d| d.header().set_relay(closed).await)
+            .assign("set_relay", || self.set_relay(py, closed))
     }
 
     /// VBUS_SW's state now.
     #[getter]
-    fn vbus(&self, py: Python<'_>) -> PyResult<VbusStatus> {
-        self.shared.run(py, async |d| {
+    fn vbus(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
             d.header().vbus_sw().await.map(VbusStatus::from)
         })
     }
 
     #[getter]
-    fn vbus_mode(&self, py: Python<'_>) -> PyResult<PyVbusMode> {
-        self.shared.run(py, async |d| {
+    fn vbus_mode(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
             d.header().vbus_sw_mode().await.map(PyVbusMode)
         })
     }
 
-    #[setter]
-    fn set_vbus_mode(&self, py: Python<'_>, mode: PyVbusMode) -> PyResult<()> {
+    /// Sets `vbus_mode`: what an assignment does, as a call that asyncio can await.
+    fn set_vbus_mode(&self, py: Python<'_>, mode: PyVbusMode) -> Reply {
+        self.shared.act(py, move |d| async move {
+            d.header().set_vbus_sw_mode(mode.0).await
+        })
+    }
+
+    #[setter(vbus_mode)]
+    fn assign_vbus_mode(&self, py: Python<'_>, mode: PyVbusMode) -> PyResult<()> {
         self.shared
-            .run(py, async move |d| d.header().set_vbus_sw_mode(mode.0).await)
+            .assign("set_vbus_mode", || self.set_vbus_mode(py, mode))
     }
 
     /// Switches VBUS_SW on, as `power.on` does the plug's.
     #[pyo3(signature = (max_voltage=vbus::DEFAULT_MAX_VOLTAGE_V, trip=None))]
-    fn vbus_on(&self, py: Python<'_>, max_voltage: f64, trip: Option<f64>) -> PyResult<VbusStatus> {
+    fn vbus_on(&self, py: Python<'_>, max_voltage: f64, trip: Option<f64>) -> Reply {
         let mode = on_mode(max_voltage, trip)?;
-        self.shared.run(py, async move |d| {
+        self.shared.run(py, move |d| async move {
             d.header().set_vbus_sw_mode(mode).await?;
             d.header().vbus_sw().await.map(VbusStatus::from)
         })
     }
 
-    fn vbus_off(&self, py: Python<'_>) -> PyResult<VbusStatus> {
-        self.shared.run(py, async |d| {
+    fn vbus_off(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
             d.header().set_vbus_sw_mode(VbusMode::ForceOff).await?;
             d.header().vbus_sw().await.map(VbusStatus::from)
         })
@@ -629,22 +614,29 @@ impl Vio {
     /// The level in V, 0 while it is off. Setting it returns once VIO is there and applies to every function on SBU and
     /// to H1..H3; 0 switches it off. A level outside `range`, or one VIO does not get to, raises `DeviceError`.
     #[getter]
-    fn level(&self, py: Python<'_>) -> PyResult<f64> {
-        self.shared
-            .run(py, async |d| d.vio().level().await.map(|v| v.to_f64()))
+    fn level(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
+            d.vio().level().await.map(|v| v.to_f64())
+        })
     }
 
-    #[setter]
-    fn set_level(&self, py: Python<'_>, volts: f64) -> PyResult<()> {
+    /// Sets `level`: what an assignment does, as a call that asyncio can await.
+    fn set_level(&self, py: Python<'_>, volts: f64) -> Reply {
         milli(volts, "level")?;
         self.shared
-            .run(py, async move |d| d.vio().set_volts(volts).await)
+            .act(py, move |d| async move { d.vio().set_volts(volts).await })
+    }
+
+    #[setter(level)]
+    fn assign_level(&self, py: Python<'_>, volts: f64) -> PyResult<()> {
+        self.shared
+            .assign("set_level", || self.set_level(py, volts))
     }
 
     /// The lowest and highest level this board takes, in V.
     #[getter]
-    fn range(&self, py: Python<'_>) -> PyResult<(f64, f64)> {
-        self.shared.run(py, async |d| {
+    fn range(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
             d.vio()
                 .range()
                 .await
@@ -655,15 +647,16 @@ impl Vio {
     /// Measures the level the target holds the plug SBU lines at and sets VIO to it. Without a clear level `level` of
     /// the result is `None`, `state` says why, and VIO stays as it was. The target has to be powered. Raises
     /// `DeviceError` while a function uses the SBU lines, or I2C or GPIO the header lines H1..H3.
-    fn detect(&self, py: Python<'_>) -> PyResult<TargetLevel> {
-        self.shared
-            .run(py, async |d| d.vio().detect().await.map(TargetLevel::from))
+    fn detect(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
+            d.vio().detect().await.map(TargetLevel::from)
+        })
     }
 
     /// The last measurement, by `detect()` or by the plug UART before it sends; `None` when there is none.
     #[getter]
-    fn target(&self, py: Python<'_>) -> PyResult<Option<TargetLevel>> {
-        self.shared.run(py, async |d| {
+    fn target(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
             let target = d.vio().target().await?;
             Ok(target.and_then(TargetLevel::measured))
         })
@@ -709,7 +702,10 @@ impl UartPort {
     /// Sets the line up and answers what was set: the baud rate the divider settled on, the idle time, the IO level.
     #[pyo3(signature = (baud=115_200, data_bits=8, parity="none".to_string(), stop_bits=1, flow="none".to_string(),
         prevent_back_feed=false, io_level=None, idle_chars=ww_uart::IDLE_CHARS_DEFAULT))]
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one keyword argument of the Python call each"
+    )]
     fn configure(
         &self,
         py: Python<'_>,
@@ -721,7 +717,7 @@ impl UartPort {
         prevent_back_feed: bool,
         io_level: Option<f64>,
         idle_chars: u8,
-    ) -> PyResult<UartConfig> {
+    ) -> Reply {
         let config = UartConfig::py_new(
             baud,
             data_bits,
@@ -744,15 +740,15 @@ impl UartPort {
         baud: Option<u32>,
         framing: Option<&str>,
         log_max: usize,
-    ) -> PyResult<crate::console::Console> {
+    ) -> Reply {
         crate::console::open(py, &self.shared, self.side, baud, framing, log_max)
     }
 
     /// Like `configure`, with a `UartConfig` (e.g. `settings.uart_plug`).
-    fn apply(&self, py: Python<'_>, config: UartConfig) -> PyResult<UartConfig> {
+    fn apply(&self, py: Python<'_>, config: UartConfig) -> Reply {
         let config = config.to_api()?;
         let side = self.side;
-        self.shared.run(py, async move |d| {
+        self.shared.run(py, move |d| async move {
             d.uart(side)
                 .configure(config)
                 .await
@@ -802,8 +798,8 @@ fn action(name: &str) -> PyResult<ButtonAction> {
 impl Settings {
     /// What plug VBUS does at power-on.
     #[getter]
-    fn plug_vbus_at_boot(&self, py: Python<'_>) -> PyResult<PyVbusMode> {
-        self.shared.run(py, async |d| {
+    fn plug_vbus_at_boot(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
             d.device()
                 .settings()
                 .plug_vbus_at_boot()
@@ -812,33 +808,45 @@ impl Settings {
         })
     }
 
-    #[setter]
-    fn set_plug_vbus_at_boot(&self, py: Python<'_>, mode: PyVbusMode) -> PyResult<()> {
-        self.shared.run(py, async move |d| {
+    /// Sets `plug_vbus_at_boot`: what an assignment does, as a call that asyncio can await.
+    fn set_plug_vbus_at_boot(&self, py: Python<'_>, mode: PyVbusMode) -> Reply {
+        self.shared.act(py, move |d| async move {
             d.device().settings().set_plug_vbus_at_boot(mode.0).await
         })
     }
 
+    #[setter(plug_vbus_at_boot)]
+    fn assign_plug_vbus_at_boot(&self, py: Python<'_>, mode: PyVbusMode) -> PyResult<()> {
+        self.shared
+            .assign("set_plug_vbus_at_boot", || self.set_plug_vbus_at_boot(py, mode))
+    }
+
     /// What the button does: `"off"`, `"toggle_vbus"`, `"cycle_vbus"`, `"toggle_data"`.
     #[getter]
-    fn button_action(&self, py: Python<'_>) -> PyResult<&'static str> {
-        self.shared.run(py, async |d| {
+    fn button_action(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
             d.device().settings().button_action().await.map(action_name)
         })
     }
 
-    #[setter]
-    fn set_button_action(&self, py: Python<'_>, name: &str) -> PyResult<()> {
+    /// Sets `button_action`: what an assignment does, as a call that asyncio can await.
+    fn set_button_action(&self, py: Python<'_>, name: &str) -> Reply {
         let a = action(name)?;
-        self.shared.run(py, async move |d| {
+        self.shared.act(py, move |d| async move {
             d.device().settings().set_button_action(a).await
         })
     }
 
+    #[setter(button_action)]
+    fn assign_button_action(&self, py: Python<'_>, name: &str) -> PyResult<()> {
+        self.shared
+            .assign("set_button_action", || self.set_button_action(py, name))
+    }
+
     /// The meter's averaging window in s.
     #[getter]
-    fn meter_window(&self, py: Python<'_>) -> PyResult<f64> {
-        self.shared.run(py, async |d| {
+    fn meter_window(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
             d.device()
                 .settings()
                 .meter_window()
@@ -847,17 +855,23 @@ impl Settings {
         })
     }
 
-    #[setter]
-    fn set_meter_window(&self, py: Python<'_>, window: f64) -> PyResult<()> {
+    /// Sets `meter_window`: what an assignment does, as a call that asyncio can await.
+    fn set_meter_window(&self, py: Python<'_>, window: f64) -> Reply {
         let window = seconds(window, "meter_window")?;
-        self.shared.run(py, async move |d| {
+        self.shared.act(py, move |d| async move {
             d.device().settings().set_meter_window(window).await
         })
     }
 
+    #[setter(meter_window)]
+    fn assign_meter_window(&self, py: Python<'_>, window: f64) -> PyResult<()> {
+        self.shared
+            .assign("set_meter_window", || self.set_meter_window(py, window))
+    }
+
     #[getter]
-    fn meter_deadband(&self, py: Python<'_>) -> PyResult<Deadband> {
-        self.shared.run(py, async |d| {
+    fn meter_deadband(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
             d.device()
                 .settings()
                 .meter_deadband()
@@ -866,18 +880,24 @@ impl Settings {
         })
     }
 
-    #[setter]
-    fn set_meter_deadband(&self, py: Python<'_>, deadband: Deadband) -> PyResult<()> {
+    /// Sets `meter_deadband`: what an assignment does, as a call that asyncio can await.
+    fn set_meter_deadband(&self, py: Python<'_>, deadband: Deadband) -> Reply {
         let deadband = deadband.to_api()?;
-        self.shared.run(py, async move |d| {
+        self.shared.act(py, move |d| async move {
             d.device().settings().set_meter_deadband(deadband).await
         })
     }
 
+    #[setter(meter_deadband)]
+    fn assign_meter_deadband(&self, py: Python<'_>, deadband: Deadband) -> PyResult<()> {
+        self.shared
+            .assign("set_meter_deadband", || self.set_meter_deadband(py, deadband))
+    }
+
     /// The plug UART's line settings at boot.
     #[getter]
-    fn uart_plug(&self, py: Python<'_>) -> PyResult<UartConfig> {
-        self.shared.run(py, async |d| {
+    fn uart_plug(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
             d.device()
                 .settings()
                 .uart_plug()
@@ -886,18 +906,24 @@ impl Settings {
         })
     }
 
-    #[setter]
-    fn set_uart_plug(&self, py: Python<'_>, config: UartConfig) -> PyResult<()> {
+    /// Sets `uart_plug`: what an assignment does, as a call that asyncio can await.
+    fn set_uart_plug(&self, py: Python<'_>, config: UartConfig) -> Reply {
         let config = config.to_api()?;
-        self.shared.run(py, async move |d| {
+        self.shared.act(py, move |d| async move {
             d.device().settings().set_uart_plug(config).await
         })
     }
 
+    #[setter(uart_plug)]
+    fn assign_uart_plug(&self, py: Python<'_>, config: UartConfig) -> PyResult<()> {
+        self.shared
+            .assign("set_uart_plug", || self.set_uart_plug(py, config))
+    }
+
     /// The current to the device in A at which the hardware cuts plug VBUS, in any mode.
     #[getter]
-    fn plug_vbus_cut_current(&self, py: Python<'_>) -> PyResult<f64> {
-        self.shared.run(py, async |d| {
+    fn plug_vbus_cut_current(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
             d.device()
                 .settings()
                 .plug_vbus_cut_current()
@@ -906,10 +932,10 @@ impl Settings {
         })
     }
 
-    #[setter]
-    fn set_plug_vbus_cut_current(&self, py: Python<'_>, current: f64) -> PyResult<()> {
+    /// Sets `plug_vbus_cut_current`: what an assignment does, as a call that asyncio can await.
+    fn set_plug_vbus_cut_current(&self, py: Python<'_>, current: f64) -> Reply {
         let current = ww_si::Ampere::milli(milli(current, "plug_vbus_cut_current")?);
-        self.shared.run(py, async move |d| {
+        self.shared.act(py, move |d| async move {
             d.device()
                 .settings()
                 .set_plug_vbus_cut_current(current)
@@ -917,10 +943,16 @@ impl Settings {
         })
     }
 
+    #[setter(plug_vbus_cut_current)]
+    fn assign_plug_vbus_cut_current(&self, py: Python<'_>, current: f64) -> PyResult<()> {
+        self.shared
+            .assign("set_plug_vbus_cut_current", || self.set_plug_vbus_cut_current(py, current))
+    }
+
     /// VIO after every start in V, 1.2 to 3.3 V; 0: it stays off. `pw.vio` itself does not change now.
     #[getter]
-    fn vio_at_boot(&self, py: Python<'_>) -> PyResult<f64> {
-        self.shared.run(py, async |d| {
+    fn vio_at_boot(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
             d.device()
                 .settings()
                 .vio_at_boot()
@@ -929,18 +961,54 @@ impl Settings {
         })
     }
 
-    #[setter]
-    fn set_vio_at_boot(&self, py: Python<'_>, level: f64) -> PyResult<()> {
+    /// Sets `vio_at_boot`.
+    fn set_vio_at_boot(&self, py: Python<'_>, level: f64) -> Reply {
         let level = ww_si::Volt::milli(milli(level, "vio_at_boot")?);
-        self.shared.run(py, async move |d| {
+        self.shared.act(py, move |d| async move {
             d.device().settings().set_vio_at_boot(level).await
         })
     }
 
-    /// Every setting and the label back to defaults; factory data stays.
-    fn reset(&self, py: Python<'_>) -> PyResult<()> {
+    #[setter(vio_at_boot)]
+    fn assign_vio_at_boot(&self, py: Python<'_>, level: f64) -> PyResult<()> {
         self.shared
-            .run(py, async |d| d.device().settings().reset().await)
+            .assign("set_vio_at_boot", || self.set_vio_at_boot(py, level))
+    }
+
+    /// How far the device may have plug VBUS above the computer's, in V, before plug VBUS is cut, in any mode.
+    #[getter]
+    fn plug_vbus_reverse_margin(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
+            d.device()
+                .settings()
+                .plug_vbus_reverse_margin()
+                .await
+                .map(|v| v.to_f64())
+        })
+    }
+
+    /// Sets `plug_vbus_reverse_margin`: what an assignment does, as a call that asyncio can await.
+    fn set_plug_vbus_reverse_margin(&self, py: Python<'_>, margin: f64) -> Reply {
+        let margin = ww_si::Volt::milli(milli(margin, "plug_vbus_reverse_margin")?);
+        self.shared.act(py, move |d| async move {
+            d.device()
+                .settings()
+                .set_plug_vbus_reverse_margin(margin)
+                .await
+        })
+    }
+
+    #[setter(plug_vbus_reverse_margin)]
+    fn assign_plug_vbus_reverse_margin(&self, py: Python<'_>, margin: f64) -> PyResult<()> {
+        self.shared.assign("set_plug_vbus_reverse_margin", || {
+            self.set_plug_vbus_reverse_margin(py, margin)
+        })
+    }
+
+    /// Every setting and the label back to defaults; factory data stays.
+    fn reset(&self, py: Python<'_>) -> Reply {
+        self.shared
+            .act(py, |d| async move { d.device().settings().reset().await })
     }
 }
 
@@ -956,10 +1024,11 @@ level!(
 impl Leds {
     /// Blinks the LEDs for `seconds` so the dongle can be found on a bench.
     #[pyo3(signature = (seconds=5.0))]
-    fn identify(&self, py: Python<'_>, seconds: f64) -> PyResult<()> {
+    fn identify(&self, py: Python<'_>, seconds: f64) -> Reply {
         let duration = self::seconds(seconds, "seconds")?;
-        self.shared
-            .run(py, async move |d| d.leds().identify(duration).await)
+        self.shared.act(py, move |d| async move {
+            d.leds().identify(duration).await
+        })
     }
 }
 

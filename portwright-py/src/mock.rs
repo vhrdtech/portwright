@@ -8,11 +8,13 @@ use std::time::Duration;
 use portwright_core::mock::scene::{Scene, UnknownScene};
 use pyo3::exceptions::PyValueError;
 
-use portwright_core::api::{DataPath, MeterReading, MeterTotals};
+use portwright_core::api::{DataPath, MeterReading, MeterTotals, SwitchPosition};
 use portwright_core::mock;
 use pyo3::prelude::*;
 use ww_si::{Ampere, Coulomb, Joule, Prefix, Second, Volt};
 
+use crate::calls::{Face, Reply};
+use crate::errors::to_py;
 use crate::values::{PyVbusMode, milli};
 use crate::{PyDongle, block_on};
 
@@ -35,6 +37,23 @@ impl MockDevice {
         f: impl FnOnce(&mut mock::MockState) -> R + Send + 'static,
     ) -> PyResult<R> {
         block_on(py, async { Ok(self.inner.with(f).await) })
+    }
+
+    fn open_on(slf: Py<Self>, face: Face, py: Python<'_>, lock_wait: Option<f64>) -> Reply {
+        let options = lock_wait
+            .map(|wait| crate::lock::options(py, wait, None))
+            .transpose()?;
+        face.wait(py, async move {
+            let inner = &slf.get().inner;
+            let opened = match &options {
+                None => inner.open().await,
+                Some(options) => {
+                    portwright_core::Dongle::open_entry_with(inner.entry(), options).await
+                }
+            };
+            let dongle = opened.map_err(to_py)?;
+            Ok(PyDongle::new(face, dongle, Some(slf.into_any())))
+        })
     }
 }
 
@@ -88,20 +107,14 @@ impl MockDevice {
     /// A mock is not locked unless `lock_wait` (seconds) is given: then it is opened as `portwright.open` does,
     /// waiting that long for a job holding it (`lock()`) and raising `Locked` after.
     #[pyo3(signature = (lock_wait=None))]
-    fn open(slf: &Bound<'_, Self>, lock_wait: Option<f64>) -> PyResult<PyDongle> {
-        let py = slf.py();
-        let inner = &slf.get().inner;
-        let dongle = match lock_wait {
-            None => block_on(py, inner.open())?,
-            Some(wait) => {
-                let options = crate::lock::options(py, wait, None)?;
-                block_on(
-                    py,
-                    portwright_core::Dongle::open_entry_with(inner.entry(), &options),
-                )?
-            }
-        };
-        Ok(PyDongle::new(dongle, Some(slf.clone().into_any().unbind())))
+    fn open(slf: Py<Self>, py: Python<'_>, lock_wait: Option<f64>) -> Reply {
+        Self::open_on(slf, Face::Blocking, py, lock_wait)
+    }
+
+    /// A `Dongle` for asyncio on this mock, as `portwright.aio.open` gives: `async with await mock.open_async() as pw`.
+    #[pyo3(signature = (lock_wait=None))]
+    fn open_async(slf: Py<Self>, py: Python<'_>, lock_wait: Option<f64>) -> Reply {
+        Self::open_on(slf, Face::Asyncio, py, lock_wait)
     }
 
     /// Holds this mock for a job, as `portwright.lock()` holds a dongle: `with mock.lock(): ...`. Raises `Locked` after
@@ -149,6 +162,37 @@ impl MockDevice {
     #[pyo3(signature = (code=None))]
     fn set_settings_fault(&self, py: Python<'_>, code: Option<u32>) -> PyResult<()> {
         self.with(py, move |s| s.settings_fault = code)
+    }
+
+    /// A finger presses the button for `held` s, 0.06 or longer, and lets go of it.
+    #[pyo3(signature = (held=0.1))]
+    fn click_button(&self, py: Python<'_>, held: f64) -> PyResult<()> {
+        let held_ms = u32::try_from(milli(held, "held")?)
+            .map_err(|_| PyValueError::new_err(format!("held must be >= 0, not {held}")))?;
+        self.with(py, move |s| s.click_button(held_ms))
+    }
+
+    /// A finger presses the button and stays on it, until `release_button()`.
+    fn press_button(&self, py: Python<'_>) -> PyResult<()> {
+        self.with(py, |s| s.press_button())
+    }
+
+    fn release_button(&self, py: Python<'_>) -> PyResult<()> {
+        self.with(py, |s| s.release_button())
+    }
+
+    /// Moves the slide switch to `"A"` or `"B"`.
+    fn move_switch(&self, py: Python<'_>, to: &str) -> PyResult<()> {
+        let to = match to {
+            "A" => SwitchPosition::A,
+            "B" => SwitchPosition::B,
+            _ => {
+                return Err(PyValueError::new_err(format!(
+                    "switch position \"A\" or \"B\", not {to:?}"
+                )));
+            }
+        };
+        self.with(py, move |s| s.move_switch(to))
     }
 
     /// The voltages in V the target holds SBU1 and SBU2 at, over what the scene's board does.

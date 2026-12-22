@@ -8,7 +8,7 @@ use crate::release::{
 };
 use crate::signature::{ReleaseKey, statement};
 use minisign::{KeyAlgorithm, KeyPair};
-use portwright_board::boot::image::{FLASH_START, Header, IMAGE_START};
+use portwright_board::boot::image::{FLASH_START, Header, IMAGE_START, version_record};
 use portwright_boot::BOOT_PAGE;
 
 /// The first bytes of a mock firmware; the version follows as three little-endian `u32`.
@@ -22,7 +22,7 @@ pub(super) const MOCK_HEADER_BYTES: usize = 20;
 const MOCK_IMAGE_FILL_BYTES: usize = 6 * 1024 + 4;
 
 /// A firmware ELF a mock dongle boots as `version`: one load segment at the start of the flash with the boot page, the
-/// image header and the firmware, which starts with the marker and the version.
+/// image header, the version record and the firmware, which starts with the marker and the version.
 pub fn mock_firmware_elf(version: [u32; 3]) -> Vec<u8> {
     elf_of(MOCK_FIRMWARE_MARKER, version)
 }
@@ -41,6 +41,9 @@ fn elf_of(marker: &[u8; 8], version: [u32; 3]) -> Vec<u8> {
     let header = Header::of(&firmware).expect("a mock firmware is a few KiB of whole doublewords");
     let mut payload = BOOT_PAGE.to_vec();
     payload.extend_from_slice(&header.to_bytes());
+    let [major, minor, patch] = version;
+    let record = version_record(&format!("{major}.{minor}.{patch}"));
+    payload.extend_from_slice(&record.expect("three numbers fit the version record"));
     payload.resize((IMAGE_START - FLASH_START) as usize, 0xFF);
     payload.extend_from_slice(&firmware);
     let len = u32::try_from(payload.len()).expect("a mock image is a few KiB");
@@ -206,6 +209,34 @@ impl MockReleases {
         self
     }
 
+    /// The same release with the files of `other` under this release's names: `other`'s image, its checksum and its
+    /// signature by an accepted key. An old signed release offered as a new one.
+    #[must_use]
+    pub fn with_files_of(mut self, other: &MockReleases) -> Self {
+        self.elf.clone_from(&other.elf);
+        self.checksum = checksum_file(&self.release.elf.name, &self.elf).into_bytes();
+        self.with_signature_of(other)
+    }
+
+    /// The same release with the mock firmware `version` in its image, signed as this release's: an old build that was
+    /// signed under a new version.
+    ///
+    /// # Panics
+    ///
+    /// When the system has no random numbers for the key.
+    #[must_use]
+    pub fn with_image_of(mut self, version: [u32; 3]) -> Self {
+        self.elf = mock_firmware_elf(version);
+        let FirmwareRelease {
+            elf, version: of, ..
+        } = &self.release;
+        self.checksum = checksum_file(&elf.name, &self.elf).into_bytes();
+        let (signature, key) = sign_for_tests(&self.elf, &statement(&elf.name, of));
+        self.signature = signature;
+        self.keys = vec![key];
+        self
+    }
+
     fn unreachable(url: &str) -> ReleaseError {
         ReleaseError::Http {
             url: url.to_owned(),
@@ -286,10 +317,10 @@ impl ReleaseSource for MockReleases {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::release::{ReleaseSource, download};
+    use crate::release::{ReleaseSource, download, release_image};
     use crate::signature::SignatureError;
     use crate::update::FirmwareImage;
-    use portwright_board::boot::image::HEADER_BYTES;
+    use portwright_board::boot::image::{HEADER_BYTES, VERSION_BYTES, VERSION_START};
 
     const UPDATE_BYTES: usize = HEADER_BYTES + MOCK_HEADER_BYTES + MOCK_IMAGE_FILL_BYTES;
 
@@ -351,6 +382,38 @@ mod tests {
         let old = MockReleases::new([0, 24, 0]);
         let e = refused(&MockReleases::new([0, 25, 0]).with_signature_of(&old));
         assert!(matches!(e, SignatureError::Mismatch { .. }), "{e}");
+    }
+
+    /// Every byte of the old release is genuine, only the names are new.
+    #[test]
+    fn download_refuses_an_old_release_under_a_new_name() {
+        let old = MockReleases::new([0, 24, 0]);
+        let e = refused(&MockReleases::new([0, 25, 0]).with_files_of(&old));
+        assert!(matches!(e, SignatureError::OtherFirmware { .. }), "{e}");
+        assert!(e.to_string().contains("version=0.24.0"), "{e}");
+    }
+
+    #[test]
+    fn download_refuses_an_old_image_signed_as_the_new_version() {
+        let releases = MockReleases::new([0, 25, 0]).with_image_of([0, 24, 0]);
+        let latest = releases.latest().unwrap();
+        let e = download(&releases, &latest, &mut |_, _| {}).unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "portwright-fw-0.25.0.elf is not firmware 0.25.0: the image says it is version 0.24.0"
+        );
+    }
+
+    #[test]
+    fn a_release_image_without_a_version_is_refused() {
+        let mut elf = mock_firmware_elf([0, 25, 0]);
+        let record = 84 + (VERSION_START - FLASH_START) as usize;
+        elf[record..record + VERSION_BYTES].fill(0xFF);
+        let e = release_image(&elf, "fw.elf", &semver::Version::new(0, 25, 0)).unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "fw.elf is not firmware 0.25.0: the image does not say its version"
+        );
     }
 
     #[test]

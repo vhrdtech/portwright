@@ -19,3 +19,8 @@ clap_mangen = "0.2"
 anyhow.workspace = true
 # signs a release's image on the maintainer's computer (CLI-61)
 minisign.workspace = true
+
+[dev-dependencies]
+# firmware images of any version for the tests of the release steps
+portwright-core = { workspace = true, features = ["mock"] }
+tempfile.workspace = true

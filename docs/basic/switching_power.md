@@ -22,8 +22,8 @@ covers it.
 before the switch and does not pass the meter.</figcaption>
 </figure>
 
-The switch is off at power-up, after a reset, and while a debugger halts Portwright's microcontroller. A device on the
-plug therefore stays without power until you turn it on. Three commands work the switch:
+The switch is off at power-up and after a reset, so a device on the plug stays without power until you turn it on. The
+switch also goes off while a debugger halts Portwright's microcontroller. Three commands work the switch:
 
 | Command | What it does |
 |---|---|

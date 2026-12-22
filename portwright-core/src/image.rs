@@ -12,7 +12,7 @@ use std::path::Path;
 pub use portwright_board::boot::image::PageInfo;
 use portwright_board::boot::image::{
     BOOT_PAGE_BYTES, FLASH_PAGE_BYTES, FLASH_START, HEADER_BYTES, HEADER_START, Header, IMAGE_END,
-    IMAGE_START, LAYOUT,
+    IMAGE_START, LAYOUT, VERSION_START, read_version,
 };
 use ww_boot_rom::stm32g0::{self, DOUBLEWORD_BYTES};
 use ww_boot_rom::ww_stm32_dfu::{self, DfuIo, Dfuse, FlashOptions, Image, Progress};
@@ -30,6 +30,9 @@ pub struct FirmwareImage {
     header: [u8; HEADER_BYTES],
     /// The firmware from [IMAGE_START] on, as long as the header says.
     body: Vec<u8>,
+    version: Option<semver::Version>,
+    /// The board revision a release's image is signed for, `None` for a file nobody vouches for.
+    signed_revision: Option<&'static str>,
 }
 
 impl fmt::Debug for FirmwareImage {
@@ -37,6 +40,7 @@ impl fmt::Debug for FirmwareImage {
         f.debug_struct("FirmwareImage")
             .field("bytes", &self.body.len())
             .field("boot_page", &self.page)
+            .field("version", &self.version)
             .finish_non_exhaustive()
     }
 }
@@ -82,6 +86,8 @@ impl FirmwareImage {
         let header = *head
             .first_chunk::<HEADER_BYTES>()
             .expect("the header area is 256 bytes");
+        let version = read_version(&head[(VERSION_START - HEADER_START) as usize..])
+            .and_then(|v| semver::Version::parse(v).ok());
         let stamp = match Header::from_bytes(&header).and_then(|h| h.check(body).map(|()| h)) {
             Ok(stamp) => stamp,
             Err(why) => {
@@ -99,6 +105,8 @@ impl FirmwareImage {
             page,
             header,
             body: body.to_vec(),
+            version,
+            signed_revision: None,
         })
     }
 
@@ -110,6 +118,22 @@ impl FirmwareImage {
             return Err(refuse(&format!("bigger than {ELF_BYTES_MAX} bytes")));
         }
         Self::from_elf(&std::fs::read(path).map_err(|e| refuse(&e))?)
+    }
+
+    /// The version the image says it is, `None` when it does not say one: built before the version record.
+    pub fn version(&self) -> Option<&semver::Version> {
+        self.version.as_ref()
+    }
+
+    /// The same image as the firmware of a release signed for boards of `revision`.
+    pub(crate) fn signed_for(mut self, revision: &'static str) -> Self {
+        self.signed_revision = Some(revision);
+        self
+    }
+
+    /// The board revision the image is signed for, `None` for one that is not from a release.
+    pub(crate) fn signed_revision(&self) -> Option<&'static str> {
+        self.signed_revision
     }
 
     /// Bytes an update writes: the firmware and its header.
@@ -234,6 +258,15 @@ mod tests {
         let image = FirmwareImage::from_segments(&segments()).unwrap();
         assert_eq!(image.page().layout, LAYOUT);
         assert!(image.update_bytes() > HEADER_BYTES);
+        assert_eq!(image.version(), Some(&semver::Version::new(0, 25, 0)));
+        assert_eq!(image.signed_revision(), None);
+    }
+
+    /// A firmware from before the version record is still a firmware: only a release needs the version.
+    #[test]
+    fn an_image_without_a_version_is_taken() {
+        let image = FirmwareImage::from_segments(&flipped(VERSION_START)).unwrap();
+        assert_eq!(image.version(), None);
     }
 
     #[test]

@@ -116,10 +116,10 @@ Stress beyond these may damage the board.
 | Load on J701 pin 5, 3.3 V out | | | 300 | mA | |
 | Operating temperature | 0 | | 50 | °C | `TBD` |
 
-## State at reset, halted, or unpowered
+## State at reset or unpowered
 
-Every enable line has a pull resistor to its off state. While the microcontroller is in reset, halted by a debugger, or
-without power, the board is in this state:
+Every enable line has a pull resistor to its off state. While the microcontroller is in reset or without power, the
+board is in this state:
 
 | Part | State |
 |---|---|
@@ -128,8 +128,22 @@ without power, the board is in this state:
 | Relay | Open. |
 | Hub | Runs on its own: the computer still sees the hub and the device. |
 | Device USB data | Connected to the hub. |
-| SBU1, SBU2 | Not driven, pull-ups off. A debugger that halts the microcontroller leaves them as they were. |
+| SBU1, SBU2 | Not driven, pull-ups off. |
 | Header H0 to H3 | Microcontroller pins as inputs; with the dongle unpowered, the protection blocks both directions. |
+
+## State while a debugger halts the microcontroller
+
+A halt is not a reset. The firmware stops, its power guard included, and only the plug VBUS switch turns off:
+
+| Part | State |
+|---|---|
+| Plug VBUS | Off. A timer of the microcontroller drives the enable low. It can turn on again when the core continues. |
+| Header VBUS_SW | As it was. |
+| Relay | As it was. |
+| Hub | Runs on its own. |
+| Device USB data | As it was. |
+| SBU1, SBU2 | As they were. |
+| Header H0 to H3 | As they were. |
 
 ## VBUS switch
 

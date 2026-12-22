@@ -263,8 +263,7 @@ mod tests {
     fn a_failure_shows_its_error_after_notes() {
         let text = "portwright: resetting\nportwright: error: not answered\n";
         assert_eq!(failure_line(text), ("not answered".to_owned(), 1));
-        let coloured =
-            "\x1b[2mportwright:\x1b[0m resetting\n\x1b[2mportwright:\x1b[0m \x1b[31merror:\x1b[0m not answered\n";
+        let coloured = "\x1b[2mportwright:\x1b[0m resetting\n\x1b[2mportwright:\x1b[0m \x1b[31merror:\x1b[0m not answered\n";
         assert_eq!(failure_line(coloured), ("not answered".to_owned(), 1));
         let json = "{\"note\":\"resetting\"}\n{\"error\":{\"exit\":\"failure\",\"code\":1,\"message\":\"not answered\"}}\n";
         assert_eq!(failure_line(json), ("not answered".to_owned(), 1));

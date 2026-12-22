@@ -1,4 +1,4 @@
-"""Drive a Portwright USB Type-C dongle: a blocking API with SI values as floats (V, A, W, s, C, J).
+"""Drive a Portwright USB Type-C dongle: blocking calls with SI values as floats (V, A, W, s, C, J).
 
     import portwright
     pw = portwright.open()            # the only dongle, or by label, serial, index or USB path
@@ -7,10 +7,16 @@
         print(r.voltage, r.current)
 
 `pw.uart.plug.open()` opens the device's console: `console.expect("ready")` waits for a line.
+`portwright.aio` is the same API for asyncio: `pw = await portwright.aio.open()`.
 `portwright.mock.MockDevice` runs a dongle in this process for tests without hardware.
 """
 
 from ._portwright import (
+    Adc,
+    AdcChannel,
+    AdcSample,
+    Button,
+    Cc,
     Console,
     Deadband,
     DeviceError,
@@ -18,9 +24,16 @@ from ._portwright import (
     Dongle,
     Error,
     ExpectFailed,
+    Gpio,
     Header,
+    HeaderPins,
+    I2c,
+    I2cBus,
     Incompatible,
     Info,
+    InputEvent,
+    InputEvents,
+    Inputs,
     Leds,
     LinkError,
     Lock,
@@ -29,8 +42,16 @@ from ._portwright import (
     Meter,
     MeterWatch,
     NoDevice,
+    Pd,
+    PdContract,
+    PdOffer,
+    PdState,
+    Pin,
+    PlugPins,
     Power,
     Reading,
+    Sbu,
+    SbuState,
     Settings,
     TargetLevel,
     Timeout,
@@ -51,6 +72,11 @@ from ._portwright import (
 )
 
 __all__ = [
+    "Adc",
+    "AdcChannel",
+    "AdcSample",
+    "Button",
+    "Cc",
     "Console",
     "Deadband",
     "DeviceError",
@@ -58,19 +84,34 @@ __all__ = [
     "Dongle",
     "Error",
     "ExpectFailed",
+    "Gpio",
     "Header",
+    "HeaderPins",
+    "I2c",
+    "I2cBus",
     "Incompatible",
     "Info",
+    "InputEvent",
+    "InputEvents",
+    "Inputs",
     "Leds",
     "LinkError",
     "Lock",
     "Locked",
-    "Meter",
     "Measuring",
+    "Meter",
     "MeterWatch",
     "NoDevice",
+    "Pd",
+    "PdContract",
+    "PdOffer",
+    "PdState",
+    "Pin",
+    "PlugPins",
     "Power",
     "Reading",
+    "Sbu",
+    "SbuState",
     "Settings",
     "TargetLevel",
     "Timeout",

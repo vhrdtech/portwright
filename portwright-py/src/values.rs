@@ -235,8 +235,8 @@ impl Totals {
 pub(crate) struct VbusStatus {
     pub state: &'static str,
     /// `"over_voltage"`, `"over_current"`, `"over_power"`, `"above_rating"` (VBUS above 22 V),
-    /// `"hardware_over_current"` (the comparator's cut), `"vbus_changed"` (header only: the computer's VBUS moved over 2 V)
-    /// when tripped.
+    /// `"hardware_over_current"` (the comparator's cut), `"vbus_changed"` (header only: the computer's VBUS moved over 2 V),
+    /// `"reverse_power"` (plug only: the device had VBUS above the computer's) when tripped.
     pub trip_reason: Option<&'static str>,
 }
 
@@ -342,6 +342,7 @@ fn trip_name(reason: GuardTrip) -> &'static str {
         GuardTrip::VbusAboveRating => "above_rating",
         GuardTrip::HardwareOverCurrent => "hardware_over_current",
         GuardTrip::VbusChanged => "vbus_changed",
+        GuardTrip::ReversePower => "reverse_power",
         _ => "unknown",
     }
 }
@@ -522,7 +523,10 @@ impl UartConfig {
     #[new]
     #[pyo3(signature = (baud=115_200, data_bits=8, parity="none".to_string(), stop_bits=1, flow="none".to_string(),
         prevent_back_feed=false, io_level=None, idle_chars=ww_uart::IDLE_CHARS_DEFAULT))]
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one keyword argument of the Python constructor each"
+    )]
     pub(crate) fn py_new(
         baud: u32,
         data_bits: u8,

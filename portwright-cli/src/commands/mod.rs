@@ -15,6 +15,7 @@ pub mod input;
 pub mod led;
 pub mod pd;
 pub mod power;
+mod power_calibrate;
 mod power_plot;
 pub mod sbu;
 pub mod settings;

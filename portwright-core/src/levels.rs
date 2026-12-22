@@ -13,8 +13,8 @@ use portwright_api::{
     Ampere, BoardVariant, ButtonAction, ButtonState, CcRole, CcState, DataPath, DebugError,
     HubState, Led, LedMode, McuPin, MeterCalibration, MeterDeadband, MeterError, MeterReading,
     MeterTotals, Orientation, PdSourceError, PinDumpOwned, PinMode, PinState, PowerError,
-    SbuFunction, SwdMode, SwdSession, SwitchPosition, TargetLevel, TargetState, UcpdPort, UcpdState,
-    VbusMode, VbusPulse, VbusState, VioError, VioRange,
+    SbuFunction, SwdMode, SwdSession, SwitchPosition, TargetLevel, TargetState, UcpdPort,
+    UcpdState, VbusMode, VbusPulse, VbusState, VioError, VioRange,
 };
 use wire_weaver::prelude::DeserializeShrinkWrapOwned;
 use wire_weaver::shrink_wrap::MaxLen;
@@ -401,6 +401,22 @@ impl Settings<'_> {
         write::<VioError>("Settings::vio_at_boot", p).await
     }
 
+    /// How far plug VBUS may be above the computer's before plug VBUS goes off or stays off (FW-112).
+    pub async fn plug_vbus_reverse_margin(&self) -> Result<Volt> {
+        read(
+            "Settings::plug_vbus_reverse_margin",
+            self.c.device().settings().read_plug_vbus_reverse_margin(),
+        )
+        .await
+    }
+
+    /// Sets [`Self::plug_vbus_reverse_margin`].
+    pub async fn set_plug_vbus_reverse_margin(&self, margin: Volt) -> Result<()> {
+        let device = self.c.device();
+        let p = device.settings().write_plug_vbus_reverse_margin(margin);
+        write::<PowerError>("Settings::plug_vbus_reverse_margin", p).await
+    }
+
     /// Every setting and the label back to defaults; factory data stays.
     pub async fn reset(&self) -> Result<()> {
         call_plain("Settings::reset", self.c.device().settings().reset()).await
@@ -531,6 +547,20 @@ impl Meter<'_> {
 
     pub async fn calibration(&self) -> Result<MeterCalibration> {
         read("PowerMeter::calibration", self.c.meter().read_calibration()).await
+    }
+
+    /// Stores the board's calibration (FW-9). A board that has one refuses unless `replace` is set. The constants
+    /// correct nominal readings: [crate::meter_calibration] computes them.
+    pub async fn store_calibration(
+        &self,
+        calibration: MeterCalibration,
+        replace: bool,
+    ) -> Result<()> {
+        call::<_, MeterError>(
+            "PowerMeter::store_calibration",
+            self.c.meter().store_calibration(calibration, replace),
+        )
+        .await
     }
 
     /// VBUS at the plug, behind the switch (firmware with wire w4.5).
@@ -1279,6 +1309,21 @@ impl<'a> I2c<'a> {
         .map(|_| ())
     }
 
+    /// Runs `transfer` (a call of this bus, made but not awaited yet) with the bus a master at `hz`, and gives the
+    /// pins back whatever it answers.
+    pub async fn as_master<T>(
+        &self,
+        hz: u32,
+        transfer: impl Future<Output = Result<T>>,
+    ) -> Result<T> {
+        self.master(hz).await?;
+        let result = transfer.await;
+        let freed = self.disable().await;
+        let value = result?;
+        freed?;
+        Ok(value)
+    }
+
     /// Writes `data` to `addr` (at least one byte: the firmware has no zero-length write).
     pub async fn write(&self, addr: ww_i2c::I2cAddress, data: &[u8]) -> Result<()> {
         let data = MaxLen::new(data.to_vec())
@@ -1325,6 +1370,14 @@ impl<'a> I2c<'a> {
     pub fn raw(&self) -> generated::ww_i2c_i_2_c::WwI2CI2CClient<'a> {
         self.c.i2c(self.side.index())
     }
+}
+
+/// A pin in `mode` drives its line.
+fn is_output(mode: ww_gpio::Mode) -> bool {
+    matches!(
+        mode,
+        ww_gpio::Mode::PushPullOutput | ww_gpio::Mode::OpenDrainOutput
+    )
 }
 
 /// `gpio[side]`: `ww_gpio::Bank`.
@@ -1384,6 +1437,26 @@ impl<'a> Gpio<'a> {
 
     pub async fn toggle(&self, pin: u32) -> Result<()> {
         call_plain("Pin::toggle", self.raw().pin(pin).toggle()).await
+    }
+
+    /// Drives `pin` to `level`: an output keeps its kind, any other pin becomes a push-pull output that starts at
+    /// `level`.
+    pub async fn drive(&self, pin: u32, level: ww_gpio::Level) -> Result<()> {
+        if is_output(self.mode(pin).await?) {
+            self.set_output_level(pin, level).await
+        } else {
+            self.set_mode(pin, ww_gpio::Mode::PushPullOutput, Some(level))
+                .await
+        }
+    }
+
+    /// Flips an output. `Err(mode)` leaves a pin in another mode alone, its output register included.
+    pub async fn flip(&self, pin: u32) -> Result<std::result::Result<(), ww_gpio::Mode>> {
+        let mode = self.mode(pin).await?;
+        if !is_output(mode) {
+            return Ok(Err(mode));
+        }
+        self.toggle(pin).await.map(Ok)
     }
 
     /// What one pin can do, with its name.
@@ -1560,8 +1633,8 @@ impl crate::Dongle {
         Debug::new(&self.client)
     }
 
-    /// The PD log of both ports (`pd_log`, FW-58): records from now on, [`crate::pd::log_record`] turns them into
-    /// `pd_log::Record`s.
+    /// The PD log of both ports (`pd_log`, FW-58): records from now on, [`crate::pd::LogReader`] reads
+    /// and decodes them.
     pub async fn pd_log(&self) -> Result<Stream<portwright_api::PdRecordOwned>> {
         let stream = self
             .client

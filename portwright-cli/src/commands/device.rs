@@ -15,6 +15,7 @@ use clap_complete::engine::ArgValueCandidates;
 use portwright_core::any_line::Line;
 use portwright_core::device::TreeNode;
 use portwright_core::levels::DeviceSummary;
+use portwright_core::release::UPDATE_COMMAND;
 use portwright_core::{DeviceEntry, Dongle, Selector};
 
 mod counters;
@@ -179,7 +180,7 @@ fn older_line(e: &DeviceEntry) -> bool {
 /// The stderr line after `device list` for a dongle on an older line.
 fn older_line_note(e: &DeviceEntry) -> String {
     format!(
-        "{} runs portwright_api {}, an older wire line than this pw's: `pw fw update` brings it to this line",
+        "{} runs portwright_api {}, an older wire line than this pw's: `{UPDATE_COMMAND}` brings it to this line",
         e.serial,
         e.api_version.as_deref().unwrap_or("?")
     )

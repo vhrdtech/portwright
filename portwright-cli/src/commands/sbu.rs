@@ -5,8 +5,9 @@
 use std::io::{self, Write};
 
 use clap::Subcommand;
-use portwright_core::api::{SbuFunction, UartOwner};
+use portwright_core::api::SbuFunction;
 use portwright_core::levels::SbuStatus;
+use portwright_core::names;
 
 use crate::context::Context;
 use crate::exit::ExitCode;
@@ -119,43 +120,15 @@ impl Render for PullupsState {
     }
 }
 
-/// The SBU owner as `pw` names it.
-pub(crate) fn fmt_function(f: SbuFunction) -> &'static str {
-    match f {
-        SbuFunction::Off => "off",
-        SbuFunction::Swd => "swd",
-        SbuFunction::Uart { .. } => "uart",
-        SbuFunction::I2c => "i2c",
-        SbuFunction::Gpio => "gpio",
-        SbuFunction::Usb => "usb",
-        // a function of a newer firmware
-        SbuFunction::Unknown(_) => "unknown",
-    }
-}
-
-/// Who holds the plug UART: `pw` over WireWeaver or the CDC-ACM tty.
-fn fmt_owner(f: SbuFunction) -> Option<&'static str> {
-    match f {
-        SbuFunction::Uart {
-            owner: UartOwner::WireWeaver,
-        } => Some("wireweaver"),
-        SbuFunction::Uart {
-            owner: UartOwner::Acm,
-        } => Some("acm"),
-        SbuFunction::Uart { .. } => Some("unknown"),
-        _ => None,
-    }
-}
-
 /// `sbu status` and `sbu release`.
 struct Status(SbuStatus);
 
 impl Render for Status {
     fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
         let s = &self.0;
-        let function = match fmt_owner(s.function) {
-            Some(owner) => format!("{} ({owner})", fmt_function(s.function)),
-            None => fmt_function(s.function).to_owned(),
+        let function = match names::uart_owner(s.function) {
+            Some(owner) => format!("{} ({owner})", names::sbu_function(s.function)),
+            None => names::sbu_function(s.function).to_owned(),
         };
         writeln!(out, "{}: {}", th.key("function"), th.value(function))?;
         writeln!(
@@ -175,8 +148,8 @@ impl Render for Status {
     fn json(&self) -> serde_json::Value {
         let s = &self.0;
         serde_json::json!({
-            "function": fmt_function(s.function),
-            "uart_owner": fmt_owner(s.function),
+            "function": names::sbu_function(s.function),
+            "uart_owner": names::uart_owner(s.function),
             "level_v": s.level.to_f64(),
             "pullups": s.pullups,
         })

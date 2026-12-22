@@ -24,7 +24,8 @@ The `.deb` and `.rpm` packages hold the same files:
   tree as `--help`. The command `man pw` points to `portwright(1)`.
 - Shell completions for bash, zsh, and fish, for both names.
 - A [[udev rule]], `/usr/lib/udev/rules.d/60-portwright.rules`, which gives the user logged in at the local seat access
-  to the [[dongle]] and to its microcontroller's bootloader. It is the rule that `pw udev generate` prints.
+  to the [[dongle]] and to its microcontroller's bootloader. It is the rule that `pw udev generate` prints. All STM32
+  bootloaders share the USB ID 0483:df11, so the rule also opens any other STM32 board in DFU mode to that user.
 
 Download the package from the artifacts of a CI run, then install it with your distribution's tool:
 
@@ -85,6 +86,12 @@ The Python package `portwright` is not on PyPI yet. Build the wheel in a checkou
 
 ```console
 $ uv add --editable path/to/portwright/portwright-py
+```
+
+The method `meter.record()` returns a pandas data frame and needs the extra `pandas`:
+
+```console
+$ uv add --editable "path/to/portwright/portwright-py[pandas]"
 ```
 
 The [Python API](python_api.md) lists what the package offers.

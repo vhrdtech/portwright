@@ -577,6 +577,12 @@ impl Dongle {
     /// Closes the link. Returns once the connection's tasks have ended (wire_weaver_client's `disconnect`), so a
     /// runtime dropped right after has nothing left to wind down (CLI-64).
     pub async fn close(self) -> Result<()> {
+        self.disconnect().await
+    }
+
+    /// Closes the link as [Dongle::close] does, for a dongle others still hold: their calls fail from now on. The
+    /// host lock goes when the last holder drops the dongle.
+    pub async fn disconnect(&self) -> Result<()> {
         self.client
             .disconnect()
             .asynch()

@@ -3,11 +3,14 @@
 
 use super::{Context, ServerState};
 use crate::adc::{self, Readings};
+use cnt::cnt;
+use defmt::info;
 use embassy_time::{Duration, Instant, Timer};
 use portable_atomic::{AtomicU32, Ordering};
 use portwright_api::Cause;
 use portwright_api::{DieTemperature, MeterError};
 use portwright_api::{MeterCalibration, MeterDeadband, MeterReading, MeterTotals};
+use portwright_board::calibration::{self, Calibration};
 use wire_weaver::CommonError;
 use wire_weaver::prelude::*;
 use ww_si::ww_numeric::NumericValue;
@@ -227,14 +230,34 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<MeterCalibration, CommonError<'_, Cause>> {
-        // FW-9 brings factory data: nominal values until then
-        Value(MeterCalibration {
-            calibrated: false,
-            vbus_in_offset: Volt::milli(0),
-            vbus_in_gain: Fixed::new(0),
-            current_offset: Ampere::milli(0),
-            current_gain: Fixed::new(0),
-        })
+        Value(Calibration::to_api(adc::calibration()))
+    }
+
+    pub(super) async fn meter_store_calibration(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+        calibration: MeterCalibration,
+        replace: bool,
+    ) -> RpcResult<Result<(), wire_weaver::Error<'_, MeterError, Cause>>> {
+        let stored = adc::calibration();
+        let new = match calibration::to_store(stored, &calibration, replace) {
+            Ok(new) => new,
+            Err(e) => {
+                cnt!(meter_calibration_refused: u32);
+                return Ready(Err(e.into()));
+            }
+        };
+        if let Err(code) = crate::settings::store_calibration(self.store, new).await {
+            return Ready(Err(wire_weaver::Error::Common(CommonError::Fault { code })));
+        }
+        self.settings_maintain = true;
+        if let Some(old) = stored {
+            cnt!(meter_calibration_replaced: u32);
+            info!("meter: calibration replaced, was {}", old);
+        }
+        info!("meter: calibration stored, {}", new);
+        adc::set_calibration(new);
+        Ready(Ok(()))
     }
 
     pub(super) async fn get_meter_vbus_plug(

@@ -27,6 +27,9 @@
 //!   relay and switches the header's VBUS_SW off: the I/O expander resets with the MCU.
 //!   While the device on the plug supplies the board ([`MockState::boot_from_plug`], FW-102) nothing switches plug
 //!   VBUS on: modes and cycles are `Refused` (`Cause::PlugVbus`), the PD source is `InUse`.
+//!   A device whose supply ([`MockState::set_plug_supply`]) is above `vbus_in` by more than
+//!   `device.settings.plug_vbus_reverse_margin` trips plug VBUS (`ReversePower`, FW-112); modes, cycles and the PD
+//!   source are refused until it stops. The header's VBUS_SW is not concerned.
 //!   With `expander_down` header VBUS_SW, the relay, a data cut and `usb_cycle` are `Refused` (`Cause::ExpanderBus`).
 //! - `sbu`: function, release, pull-ups, `route_usb`, on the firmware's own rules of the SBU path (FW-97, module `sbu`).
 //!   `uart[0]`, `i2c[0]`, `gpio[0]` and the pull-ups answer `NoPower` (`Cause::Vio`) while VIO is off, and a push-pull
@@ -87,12 +90,16 @@ use wire_weaver_client::in_process::{self, TokioClock};
 pub use ww_firmware_info::ResetCause;
 use ww_si::{Ampere, Baud, Coulomb, Fixed, Joule, Point, Prefix, Second, Volt};
 
+use portwright_board::calibration::Calibration;
 use portwright_board::gpio::Bank;
 use portwright_board::pins::{
     Change, Claims, Denied, Holder, MODE_ALTERNATE, MODE_ANALOG, MODE_INPUT, MODE_OUTPUT, PORTS,
     PinWrite, Port, Ports, bonded, check_by, port_index, reset_state,
 };
 use portwright_board::plug_sink::{DEBOUNCE_UPDATES, Levels, PlugSink, Role};
+use portwright_board::power::{
+    REVERSE_MARGIN_DEFAULT_MV, plug_above_receptacle, reverse_margin_mv, volt,
+};
 use portwright_board::ucpd::{self, role_fields};
 
 use crate::device::DeviceEntry;
@@ -160,6 +167,7 @@ pub struct MockSettings {
     pub uart_plug: ww_uart::UartConfig,
     pub plug_vbus_cut_current: Ampere,
     pub vio_at_boot: Volt,
+    pub plug_vbus_reverse_margin: Volt,
 }
 
 impl Default for MockSettings {
@@ -184,6 +192,7 @@ impl Default for MockSettings {
                 portwright_board::power::CUT_CURRENT_DEFAULT_MA,
             ),
             vio_at_boot: Volt::new(Prefix::Milli, 0i32),
+            plug_vbus_reverse_margin: volt(REVERSE_MARGIN_DEFAULT_MV),
         }
     }
 }
@@ -232,6 +241,7 @@ pub struct MockState {
     pub totals: MeterTotals,
     pub meter_window: Second,
     pub meter_deadband: MeterDeadband,
+    /// Kept over a settings reset and an update. `reading` stays as it is set: it is not corrected.
     pub calibration: MeterCalibration,
     pub plug_vbus: VbusState,
     pub plug_vbus_mode: VbusMode,
@@ -403,13 +413,7 @@ impl Default for MockState {
             totals: MockState::zero_totals(),
             meter_window: Second::new(Prefix::Milli, 10i32),
             meter_deadband: default_deadband(),
-            calibration: MeterCalibration {
-                calibrated: false,
-                vbus_in_offset: Volt::new(Prefix::Milli, 0i32),
-                vbus_in_gain: Fixed::new(0),
-                current_offset: Ampere::new(Prefix::Milli, 0i32),
-                current_gain: Fixed::new(0),
-            },
+            calibration: Calibration::to_api(None),
             plug_vbus: VbusState::Off,
             plug_vbus_mode: VbusMode::ForceOff,
             vbus_cycles: 0,
@@ -486,6 +490,52 @@ impl MockState {
         }
     }
 
+    /// [`Self::apply`] for the plug's switch, which also refuses to feed the computer (FW-112).
+    fn apply_plug(&self, mode: &VbusMode) -> core::result::Result<VbusState, PowerError> {
+        if *mode != VbusMode::ForceOff {
+            self.check_reverse()?;
+        }
+        self.apply(mode)
+    }
+
+    /// Whether the device supplies more than a receptacle at `receptacle_mv` may see.
+    fn plug_above(&self, receptacle_mv: i32) -> bool {
+        // the firmware keeps its default for a stored margin out of range too
+        let margin_mv = reverse_margin_mv(&self.settings.plug_vbus_reverse_margin)
+            .unwrap_or(REVERSE_MARGIN_DEFAULT_MV);
+        plug_above_receptacle(
+            self.plug_supply_mv.max(0).unsigned_abs(),
+            receptacle_mv.max(0).unsigned_abs(),
+            margin_mv.unsigned_abs(),
+        )
+    }
+
+    fn check_reverse(&self) -> core::result::Result<(), PowerError> {
+        let receptacle_mv = (self.reading.vbus_in.to_f64() * 1e3).round() as i32;
+        if self.plug_above(receptacle_mv) {
+            return Err(PowerError::ReversePower {
+                plug: volt(self.plug_supply_mv),
+                receptacle: volt(receptacle_mv),
+            });
+        }
+        Ok(())
+    }
+
+    /// Whether plug VBUS may come back after a cycle in its mode, as `Switch::cycle_end` of
+    /// `portwright_board::power`: a device above the receptacle leaves it tripped.
+    fn check_cycle(&mut self) -> core::result::Result<(), PowerError> {
+        if let Err(e) = self.check_reverse() {
+            self.plug_vbus = VbusState::Tripped(GuardTrip::ReversePower);
+            return Err(e);
+        }
+        if self.reading.vbus_in.to_f64() > max_voltage(&self.plug_vbus_mode) {
+            return Err(PowerError::OverVoltage {
+                measured: self.reading.vbus_in,
+            });
+        }
+        Ok(())
+    }
+
     /// Starts the board from the plug alone, supplied with `mv` by the device there, then connects the computer the
     /// mock is always reached through: the board stays a sink on the plug until the device stops supplying.
     pub fn boot_from_plug(&mut self, mv: i32) {
@@ -497,9 +547,14 @@ impl MockState {
         self.follow_supply();
     }
 
-    /// The device on the plug supplies `mv` from now on, 0 for no supply.
+    /// The device on the plug supplies `mv` from now on, 0 for no supply. Too far above the computer's VBUS it trips
+    /// a switch that is on.
     pub fn set_plug_supply(&mut self, mv: i32) {
         self.plug_supply_mv = mv;
+        if self.plug_vbus == VbusState::On && self.check_reverse().is_err() {
+            self.plug_vbus = VbusState::Tripped(GuardTrip::ReversePower);
+            self.scene_refresh();
+        }
         self.follow_supply();
     }
 

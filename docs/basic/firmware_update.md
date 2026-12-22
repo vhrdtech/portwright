@@ -25,6 +25,8 @@ update is available:
 In JSON, the field `git` holds the commit the firmware was built from, and `dirty` says whether the source had
 changes that were not committed. A release build from a clean checkout has `dirty` false. The field `git` is null
 here because this firmware was built outside a git checkout. The object `latest` holds the latest release.
+Its field `refused` is null, or says why `pw` would refuse the release: it has no signature, or this `pw` has no key to
+check one with. The signature itself is only checked on the download.
 
 Without a network, the last line says that `pw` could not check for a newer release, and why. The [[exit code]]
 stays 0, so a script that reads the version keeps working offline.
@@ -49,8 +51,13 @@ before and after the update. The field `boot_page_version` holds the version of 
 
 A dongle that already runs the latest release is left alone, and the command says that it is up to date. A dongle with
 a newer firmware than the latest release is left alone too, so nobody can bring back an old firmware by offering it as
-the latest. In JSON, `result` is then `up_to_date` or `newer`. To write the release anyway, add `--force`. An update
-needs the network, unless you give it a file:
+the latest. In JSON, `result` is then `up_to_date` or `newer`. To write the release anyway, add `--force`.
+
+The firmware and `pw` are released together. When the latest release is older than your `pw`, the command warns you on
+standard error and goes on. Then either your `pw` is a development build, or someone offers an old release as the
+latest. After the update, `pw` also warns you when the new firmware reports another version than the release.
+
+An update needs the network, unless you give it a file:
 
 ```console
 --8<-- "docs/generated/basic/firmware_update/offline.txt"
@@ -122,7 +129,7 @@ an image that comes from the Portwright project. It relies on four checks:
    and compares them before anything reaches the dongle.
 4. **The signature.** The maintainer signs each image on their own computer, with a secret key that is never on GitHub.
    The matching public key is built into `pw`. The signature covers the image, its file name, its version, and the board
-   and revision it is for.
+   and revision it is for. The image also holds its version, and `pw` refuses one that differs from the release's.
 
 <figure class="vz-figure" id="fig:update-checks" markdown="0">
 --8<-- "docs/figures/firmware_update_checks.svg"
@@ -164,7 +171,9 @@ without a boot page, or with one for another layout, cannot start the image. The
 names the way to change over: hold the button while you connect the board, and run `pw fw first-flash`.
 
 The current firmware is for revision B of the board. The `pw` tool asks the dongle for its board revision before it
-restarts it, and refuses a revision A board, also with `--force` or with a file. The pins of the two revisions differ, so
+restarts it. The answer is what the running firmware says, not a measurement. A release is signed for one revision, so
+`pw` refuses to write it to a board that reports another revision, or none, also with `--force`. It refuses a revision A
+board even with a file. The pins of the two revisions differ, so
 the new firmware would switch the wrong lines there. The last firmware for revision A is release v0.38.0, at the tag
 `rev-a-final`, and `pw` 0.38.0 writes it.
 
@@ -208,9 +217,9 @@ The command exits with an [[exit code]] that says where it stopped:
 
 | Code | What happened |
 |---|---|
-| 1 | The file or the release could not be read, its checksum differs, its signature is missing or wrong, the image has no valid header, or writing or verifying the flash failed. |
+| 1 | The file or the release could not be read, its checksum differs, its signature is missing or wrong, the image is another version than the release, the image has no valid header, or writing or verifying the flash failed. |
 | 3 | No dongle matched, or several did and you did not pick one. |
-| 4 | The firmware refused to restart into the ROM bootloader, the board is revision A, or the image does not fit its boot page. |
+| 4 | The firmware refused to restart into the ROM bootloader, the board is revision A or not the revision the release is for, or the image does not fit its boot page. |
 | 5 | The ROM bootloader or the new firmware did not show up in time. |
 
 An update can stop halfway, for example because the power fails, the cable comes loose, or the computer shuts down.

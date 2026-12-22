@@ -8,6 +8,7 @@ use portwright_bench::{Bench, LATEST_RELEASE, MockReleases, Scene, Slot};
 use portwright_cli::exit::ExitCode;
 use portwright_core::mock::OtherLine;
 use portwright_core::mock::blank::{Fault, SimBoards};
+use portwright_core::release::FIRST_FLASH_COMMAND;
 
 use super::book::{check_bench, check_transcript};
 
@@ -182,10 +183,7 @@ pub(super) fn interrupted_update() -> (Bench, SimBoards) {
     chip.fail_at(40, Fault::PowerCut);
     let stopped = bench.run("pw fw update --force");
     assert_eq!(stopped.code, ExitCode::Failure, "{stopped:?}");
-    assert!(
-        stopped.stderr.contains("`pw fw first-flash`"),
-        "{stopped:?}"
-    );
+    assert!(stopped.stderr.contains(FIRST_FLASH_COMMAND), "{stopped:?}");
     chip.power_cycle();
     (bench, boards)
 }
