@@ -239,8 +239,9 @@ impl ServerState {
         calibration: MeterCalibration,
         replace: bool,
     ) -> RpcResult<Result<(), wire_weaver::Error<'_, MeterError, Cause>>> {
-        let stored = adc::calibration();
-        let new = match calibration::to_store(stored, &calibration, replace) {
+        // the store, not what the readings use: they are nominal also with a record that is not usable
+        let has_record = crate::settings::has_calibration_record(self.store).await;
+        let new = match calibration::to_store(has_record, &calibration, replace) {
             Ok(new) => new,
             Err(e) => {
                 cnt!(meter_calibration_refused: u32);
@@ -251,9 +252,9 @@ impl ServerState {
             return Ready(Err(wire_weaver::Error::Common(CommonError::Fault { code })));
         }
         self.settings_maintain = true;
-        if let Some(old) = stored {
+        if has_record {
             cnt!(meter_calibration_replaced: u32);
-            info!("meter: calibration replaced, was {}", old);
+            info!("meter: calibration replaced, was {}", adc::calibration());
         }
         info!("meter: calibration stored, {}", new);
         adc::set_calibration(new);

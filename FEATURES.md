@@ -319,7 +319,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **FW-9 Power meter calibration**: offset and gain of VBUS_IN, plug VBUS and current per board, with the current
   offset at 5 V and 20 V (`portwright_board/src/calibration.rs`). A record under the settings store's factory key, so
   an update and `device.settings.reset` keep it; damaged or outside the limits it is no calibration
-  (`meter_calibration_bad`). `meter.store_calibration` writes it, again only with `replace`; the guard uses calibrated
+  (`meter_calibration_bad`). `meter.store_calibration` writes it, over any record only with `replace`; the guard uses calibrated
   values, the 22 V rating cut and the hardware cut do not. Not run on a rev B board. To check there:
   1. `pw power calibrate point` without a load and at 2 A to 3 A, at 5 V and at 20 V, then `show` and `write`; compare
      `pw power meter` with the reference meter at 1 A: within 20 mA.
@@ -2087,7 +2087,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **CLI-86 `pw power calibrate point | show | write`** (`portwright-cli/src/commands/power_calibrate.rs`, the fit in
   `portwright-core/src/meter_calibration.rs`): points of a board against a reference meter in a JSON lines file, the
   constants that fit them with the error left per point, stored in the board they are from (FW-9). A calibrated board
-  can be measured again: the constants in use are taken out of its readings. Not run on a board: steps at FW-9.
+  can be measured again: the constants in use are taken out of its readings. A file is refused when a point is left
+  more than 20 mV or 20 mA off; points at 5 V alone, and values from a single point, give warnings. Not run on a
+  board: steps at FW-9.
 - 🧪 **CLI-61 Signed firmware releases** (`portwright-core/src/signature.rs`, `release.rs`, `xtask fw-sign`,
   `just fw-sign TAG KEY`; threats, reasons and the maintainer's steps in `design/packaging/index.md`): `fw update` and
   `fw first-flash` write a downloaded image only with a minisign signature of a key in `RELEASE_KEYS`, whose signed

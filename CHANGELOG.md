@@ -94,6 +94,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw power calibrate point`, `show` and `write` calibrate a board against a reference meter (CLI-86).
 - `portwright-core`: `meter_calibration` fits the constants, `Meter::store_calibration` stores them (FW-9).
 - Mock: `meter.store_calibration` under the firmware's limits; readings are not corrected (FW-9).
+- `pw power calibrate` names every point more than 20 mV or 20 mA off, and warns what the points leave open (CLI-86).
+- A calibration record that the firmware can't use is overwritten only with `--replace` (FW-9).
 - Book: calibrating a board, and what a wrong calibration can do to the guard (FW-9).
 - Tested: calibration and die temperature not compiled, not run, no board (FW-9, FW-106).
 - `pw pd log` decodes every USB PD message of both ports: capabilities, requests, VDMs, cable and mode data (CORE-14).
