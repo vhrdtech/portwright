@@ -1,65 +1,42 @@
-//! USB hub U301 (USB251xB) bring-up and brown-out recovery (FW-18), from the former `examples/usb_serial.rs` (FW-5). The hub
-//! is strapped for SMBus configuration (hw_b153a.md §6): out of reset it waits for its config over I2C and an
-//! attach command, and the MCU's own USB sits behind it on hub port 1, so nothing enumerates on the host until
-//! this has run. Config and attach go through the `usb251xb` crate (typed registers, port swap, VID/PID
-//! readback, FW-6) instead of the raw bytes written in the FW-5 bring-up.
+//! USB hub U301 (USB2514B on every B153B) bring-up and brown-out recovery (FW-18). The MCU's own USB sits behind it on
+//! hub port 1, so nothing enumerates on the host until the hub runs.
 //!
-//! Two board variants (Main, 2-port USB2512B; Plus, 4-port USB2514B, not decided/built yet) share this
-//! bring-up. Reading which one is fitted from the hub's own power-on-default PID register (HUB-5) does not work
-//! on this hub's SMBus-slave strap — [`Hub::read_power_on_defaults`]'s doc has the detail — so the signal used
-//! instead is a board strap on PA10 (SBU_TO_USB, U901's S): [`read_board_variant_strap`], R902 fitted only on
-//! Plus (hw_b153a.md §9/§11). [`bring_up`] reads it once, before anything else drives PA10, and keeps the
-//! result in `Hub::variant` for every [`configure`](Hub::configure)/[`recover`](Hub::recover) afterward; it is
-//! also kept in [`BOARD_VARIANT`] and exposed read-only over WireWeaver (`device.variant`,
-//! FW-11 hw_info).
+//! The hub boots in its strap mode and attaches by itself (notes_b153b.md N8). Its SMBus is PC14 / PC15, bit-banged
+//! and shared with the TCA6408, which is not built yet (FW-52): [`Hub`] has no bus, so there is nothing to
+//! configure, read back or probe, `debug.hub_read` / `hub_write` answer `Unsupported`, and only `hub.recover` resets
+//! the hub. The code that configures the hub over SMBus (config and attach through the `usb251xb` crate: typed
+//! registers, port swap, VID/PID readback, FW-6) runs once [`Hub::i2c`] is a bus.
 //!
-//! The hub and the MCU share `+3V3_DCDC` (hw_b153a.md §3). A hard turn-on load on the header's switched VBUS
-//! (Q102, FW-14) sags that rail enough to reset the hub but not the MCU: the hub comes back
-//! powered but unconfigured and un-attached, and only redoing this bring-up gets it back. [`watchdog_task`]
-//! notices the loss two ways: `src/ww/mod.rs` calls [`request_recovery`] when the composite USB device (on hub port
-//! 1) drops out of the configured state after having reached it once — the hub's own reset bounces that port
-//!    along with the rest of the chip, so this fires within a USB frame or two of the brown-out — and a periodic
-//!    I2C probe backstops it for a brown-out that, for some reason, does not bounce the MCU's own port.
+//! The hub and the MCU share `+3V3_DCDC`. A hard turn-on load on the header's switched VBUS (FW-14) can sag that rail
+//! enough to reset the hub but not the MCU: a hub configured over SMBus comes back powered but unconfigured and
+//! un-attached, and only redoing this bring-up gets it back. [`watchdog_task`] notices the loss two ways:
+//! `src/ww/mod.rs` calls [`request_recovery`] when the composite USB device (on hub port 1) drops out of the
+//! configured state after having reached it once (the hub's own reset bounces that port along with the rest of the
+//! chip, so this fires within a USB frame or two of the brown-out), and a periodic I2C probe backstops it for a
+//! brown-out that does not bounce the MCU's own port.
 //!
-//! An MCU reset leaves the hub alone where the reset line lets it (FW-46): RTC_OUT1 holds it on rev A, a pull-up on
-//! rev B. [`bring_up`] then reads the hub's config back ([`portwright_board::hub::check`]) and keeps the hub when it
-//! holds what this firmware writes and is attached, so a DUT on a downstream port keeps its USB link through a
-//! firmware update, a crash or a reboot; only the MCU's own device on port 1 re-enumerates. Anything else (another
-//! firmware's config, a hub that lost its config) gets the reset pulse and the config as after a power cycle.
-//!
-//! Rev B: the hub boots in its strap mode, a USB2514B (Plus), with no I2C (notes_b153b.md N8). Its bus is PC14 /
-//! PC15, bit-banged and shared with the TCA6408, which is not built yet (FW-52): [`Hub`] has no bus there, so
-//! there is nothing to configure, read back or probe, `debug.hub_read` / `hub_write` answer `Unsupported`, and only
-//! `hub.recover` resets the hub. PB10 / PB14 and PA10, rev A's bus and strap, are rev B's SBU1_GPIO_OD, SBU1_DIR
-//! and RCPT_CC2: not touched.
+//! An MCU reset leaves the hub alone (FW-46): a pull-up holds its reset line high. [`bring_up`] then reads the hub's
+//! config back ([`portwright_board::hub::check`]) and keeps the hub when it holds what this firmware writes and is
+//! attached, so a DUT on a downstream port keeps its USB link through a firmware update, a crash or a reboot; only
+//! the MCU's own device on port 1 re-enumerates. Anything else (another firmware's config, a hub that lost its
+//! config) gets the reset pulse and the config as after a power cycle.
 
 use core::cell::RefCell;
-use core::sync::atomic::{AtomicU8, Ordering};
 
 use crate::board;
 use cnt::cnt;
 use defmt::{debug, info, warn};
 use embassy_futures::select::{Either4, select4};
 use embassy_stm32::Peri;
-#[cfg(feature = "rev_a")]
-use embassy_stm32::gpio::{Flex, Pull};
-#[cfg(not(feature = "rev_a"))]
-use embassy_stm32::gpio::{Level, OutputOpenDrain};
-use embassy_stm32::gpio::{Output, Speed};
+use embassy_stm32::gpio::{Level, Output, OutputOpenDrain, Speed};
 use embassy_stm32::i2c::{I2c, Master};
 use embassy_stm32::mode::Blocking;
-#[cfg(feature = "rev_a")]
-use embassy_stm32::pac;
-#[cfg(feature = "rev_a")]
-use embassy_stm32::peripherals::PA10;
 use embassy_stm32::peripherals::PC13;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
 use portwright_api::{BoardVariant, HubLoss, HubState};
-#[cfg(feature = "rev_a")]
-use portwright_board::hub::board_variant_from_strap;
 use portwright_board::hub::{Check, HubLife, RecoveryStep, check, hub_config, recovery_step};
 use usb251xb::Usb251xb;
 use usb251xb::register::{DEVICE_ADDR, REG_CONFIG_BYTE_1, REG_VENDOR_ID_LSB};
@@ -70,67 +47,11 @@ use usb251xb::register::{DEVICE_ADDR, REG_CONFIG_BYTE_1, REG_VENDOR_ID_LSB};
 /// config write itself (register block_write) has always landed with no delay at all, pre- and post-HUB-5.
 const HUB_RESET_RELEASE_SETTLE_MS: u64 = 0;
 
-/// How long to wait after enabling PA10's pull-up before sampling the board-variant strap
-/// ([`read_board_variant_strap`]): 1 ms, the first value tried, generous for a plain resistor divider (R902 vs
-/// the MCU's own pull-up) with nothing deliberately filtering it.
-#[cfg(feature = "rev_a")]
-const BOARD_VARIANT_STRAP_SETTLE_MS: u64 = 1;
+/// The board variant, `device.variant` (FW-11 hw_info): U301 is a USB2514B on every B153B (B153B BOM).
+const BOARD_VARIANT: BoardVariant = BoardVariant::Plus;
 
-/// Reads the board-variant strap on PA10 (SBU_TO_USB, U901's S, hw_b153a.md §9/§11): R902, a 10K pull-down to
-/// GND, is fitted only on Plus, so the net reads low there against the MCU's own ~40k pull-up winning on Main,
-/// where nothing else pulls on it. [`board_variant_from_strap`] does that mapping; this function
-/// only does the GPIO/register side of reading it.
-///
-/// PA10 doubles as UCPD1's DBCC2 dead-battery pin, which otherwise holds an internal pull-down on it (active
-/// out of any reset, independent of whether firmware ever touches UCPD1) that would read as Plus on both
-/// variants — `SYSCFG.cfgr1().ucpd1_strobe` has to be set first to release it. Leaves PA10 driven low on
-/// return, its normal state (SBU routed to the MCU) until `sbu.route_usb` changes it (`crate::pins::route_sbu_usb`).
-#[cfg(feature = "rev_a")]
-async fn read_board_variant_strap(pa10: Peri<'static, PA10>) -> BoardVariant {
-    pac::SYSCFG.cfgr1().modify(|w| w.set_ucpd1_strobe(true));
-    let mut pa10 = Flex::new(pa10);
-    pa10.set_as_input(Pull::Up);
-    Timer::after_millis(BOARD_VARIANT_STRAP_SETTLE_MS).await;
-    let high = pa10.is_high();
-    let variant = board_variant_from_strap(high);
-    info!(
-        "board variant strap (PA10): {} -> {}",
-        if high { "high" } else { "low" },
-        if high { "Main" } else { "Plus" }
-    );
-    pa10.set_as_output(Speed::Low);
-    pa10.set_low();
-    // Kept for the life of the firmware: dropping it would put PA10 back to analog.
-    core::mem::forget(pa10);
-    variant
-}
-
-/// Board variant [`bring_up`] reads from the PA10 strap (module doc), shared with `src/ww/device.rs` for the
-/// read-only `device.variant` WireWeaver property (FW-11 hw_info). A plain atomic rather than a
-/// [`Signal`]/[`embassy_sync::mutex::Mutex`]: readers only ever want the latest value, never to wait for a
-/// change. Holds [`VARIANT_UNKNOWN`], [`VARIANT_MAIN`] or [`VARIANT_PLUS`] ([`BoardVariant`] has a field in its
-/// future-version variant, so no `as u8`).
-static BOARD_VARIANT: AtomicU8 = AtomicU8::new(VARIANT_UNKNOWN);
-const VARIANT_UNKNOWN: u8 = 0;
-const VARIANT_MAIN: u8 = 1;
-const VARIANT_PLUS: u8 = 2;
-
-fn set_board_variant(variant: BoardVariant) {
-    let v = match variant {
-        BoardVariant::Main => VARIANT_MAIN,
-        BoardVariant::Plus => VARIANT_PLUS,
-        BoardVariant::Unknown | BoardVariant::Other(_) => VARIANT_UNKNOWN,
-    };
-    BOARD_VARIANT.store(v, Ordering::Relaxed);
-}
-
-/// Board variant [`bring_up`] read from the PA10 strap, [`BoardVariant::Unknown`] before it has run.
 pub fn board_variant() -> BoardVariant {
-    match BOARD_VARIANT.load(Ordering::Relaxed) {
-        VARIANT_MAIN => BoardVariant::Main,
-        VARIANT_PLUS => BoardVariant::Plus,
-        _ => BoardVariant::Unknown,
-    }
+    BOARD_VARIANT
 }
 
 /// How often [`watchdog_task`] probes the hub over I2C when nothing has told it to recover sooner.
@@ -172,16 +93,9 @@ pub fn request_recovery() {
     RECOVERY_REQUEST.signal(());
 }
 
-/// The hub's RESET_N on PC13 (B153A rework, hw_b153a.md §6; rev B's schematic has it there too).
-///
-/// Rev A (feature `rev_a`): R304 pulls it low, so every MCU reset would hold the hub in reset, and the ROM
-/// bootloader (FW-12) would sit on a dead USB path. It is driven from RTC_OUT1 instead of the GPIO: RTC_CR (in the
-/// backup domain) keeps the level through a system reset, the hub stays attached through the reset into the ROM and
-/// the reset after the ROM's leave (`portwright_board::boot::rtc_cr_hub`, values tested on B153A 21 Oct 2026). A power
-/// cycle resets the backup domain: PC13 back to the pull-down, as before. Rev B: R303 100K up and R310 1K from PC13
-/// (notes_b153b.md N8), which hold the hub running through a reset; the GPIO sinks it, open drain.
+/// The hub's RESET_N on PC13: R303 100K up and R310 1K from PC13 (notes_b153b.md N8), which hold the hub running through
+/// an MCU reset. The GPIO sinks it, open drain.
 struct ResetPin {
-    #[cfg(not(feature = "rev_a"))]
     pin: OutputOpenDrain<'static>,
 }
 
@@ -189,56 +103,26 @@ impl ResetPin {
     /// Takes the reset line as the last reset left it and says whether the hub kept running through it (FW-46);
     /// holds it in reset otherwise. `warm`: the last reset was not a power-on or brown-out.
     fn new(pc13: Peri<'static, PC13>, warm: bool) -> (Self, bool) {
-        #[cfg(feature = "rev_a")]
-        {
-            // RTC_OUT1 overrides the GPIO while RTC_CR.OSEL selects it: the pin stays in its reset state
-            let _ = pc13;
-            let mut pin = ResetPin {};
-            let running = warm && portwright_board::boot::rtc_runs_hub(pac::RTC.cr().read().0);
-            if !running {
-                pin.set(false);
-            }
-            (pin, running)
-        }
-        #[cfg(not(feature = "rev_a"))]
-        {
-            // the pull-up kept it high through the reset, a power-on reset started the hub unconfigured
-            let level = if warm { Level::High } else { Level::Low };
-            let pin = OutputOpenDrain::new(pc13, level, Speed::Low);
-            (ResetPin { pin }, warm)
-        }
+        // the pull-up kept it high through the reset, a power-on reset started the hub unconfigured
+        let level = if warm { Level::High } else { Level::Low };
+        let pin = OutputOpenDrain::new(pc13, level, Speed::Low);
+        (ResetPin { pin }, warm)
     }
 
     /// Low (hub in reset) or high (`run`).
     fn set(&mut self, run: bool) {
-        #[cfg(feature = "rev_a")]
-        {
-            // RTC and backup domain clocked and writable since init::init
-            let rtc = pac::RTC;
-            rtc.wpr().write_value(pac::rtc::regs::Wpr(0xCA));
-            rtc.wpr().write_value(pac::rtc::regs::Wpr(0x53));
-            rtc.cr()
-                .modify(|w| w.0 = portwright_board::boot::rtc_cr_hub(w.0, run));
-            // any wrong key locks again
-            rtc.wpr().write_value(pac::rtc::regs::Wpr(0xFF));
-        }
-        #[cfg(not(feature = "rev_a"))]
         self.pin
             .set_level(if run { Level::High } else { Level::Low });
     }
 }
 
 /// Owns the hub's reset pin and I2C bus for the life of the firmware, so [`watchdog_task`] can redo the
-/// bring-up without re-touching PA4 (the SDA pull-up supply, driven high for good by [`bring_up`]). The bus
-/// itself stays a plain [`I2c`]: [`dev`](Hub::dev) wraps `&mut` it in a fresh [`Usb251xb`] per call instead of
+/// bring-up. The bus itself stays a plain [`I2c`]: [`dev`](Hub::dev) wraps `&mut` it in a fresh [`Usb251xb`] per call instead of
 /// the driver owning it outright.
 pub struct Hub {
     nrst: ResetPin,
-    /// `None` on rev B: the hub runs in its strap mode (module doc).
+    /// `None` until FW-52: the hub runs in its strap mode (module doc).
     i2c: Option<I2c<'static, Blocking, Master>>,
-    /// Read once from the PA10 strap in [`bring_up`], reused by every [`configure`](Hub::configure) /
-    /// [`recover`](Hub::recover): the fitted hub does not change at runtime, so there is nothing to re-read.
-    variant: BoardVariant,
     /// Kept through the reset without a readback yet ([`Keep::Unverified`]).
     unverified: bool,
 }
@@ -254,9 +138,7 @@ impl Hub {
     /// [`log_vid_pid_after_config`](Hub::log_vid_pid_after_config)'s readback right after the config write,
     /// which correctly echoes what was just written. So in this hub's SMBus-slave strap (hw_b153a.md §6),
     /// these registers hold whatever was last written over SMBus, not a factory/silicon default — there is no
-    /// PID signal here to read before configuring, matching hw_b153a.md §9's existing caution ("the hub ID
-    /// read over SMBus is not reliable, defaults read 0 on rev A"). Board variant instead comes from
-    /// [`read_board_variant_strap`]; this read stays only as a logged diagnostic (so the all-zero result is
+    /// PID signal here to read before configuring. This read stays only as a logged diagnostic (so the all-zero result is
     /// visible rather than silently assumed), not as a detection signal.
     fn read_power_on_defaults(&mut self) {
         let Some(mut dev) = self.dev() else {
@@ -301,7 +183,7 @@ impl Hub {
         }
     }
 
-    /// Configures the hub for `self.variant` and attaches it upstream. Without a bus the hub attaches by itself.
+    /// Configures the hub for [`BOARD_VARIANT`] and attaches it upstream. Without a bus the hub attaches by itself.
     fn configure(&mut self) {
         step(HubLife::configuring);
         if self.i2c.is_none() {
@@ -310,8 +192,10 @@ impl Hub {
             return;
         }
         self.read_power_on_defaults();
-        let variant = self.variant;
-        if let Some(Err(e)) = self.dev().map(|mut d| d.configure(&hub_config(variant))) {
+        if let Some(Err(e)) = self
+            .dev()
+            .map(|mut d| d.configure(&hub_config(BOARD_VARIANT)))
+        {
             warn!("hub config: {:?}", e);
         }
         self.log_vid_pid_after_config();
@@ -337,8 +221,7 @@ impl Hub {
         self.configure();
     }
 
-    /// The bring-up sequence again: reset pulse, config, attach. The board variant does not need re-reading
-    /// (module doc): `self.variant` carries over from [`bring_up`].
+    /// The bring-up sequence again: reset pulse, config, attach.
     async fn recover(&mut self, why: &str, cause: HubLoss) {
         warn!("hub: lost ({=str}), redoing bring-up", why);
         step(|life| life.lost(cause));
@@ -348,7 +231,7 @@ impl Hub {
     /// Reads back what [`configure`](Hub::configure) writes and the attach bit ([`check`]). A hub without a bus has
     /// nothing to read back: it keeps what its straps gave it.
     fn check(&mut self) -> Check {
-        let config = hub_config(self.variant);
+        let config = hub_config(BOARD_VARIANT);
         let Some(mut dev) = self.dev() else {
             return Check::Kept;
         };
@@ -437,7 +320,7 @@ pub enum SmbusError {
     Timeout,
     /// Arbitration, bus or overrun error.
     Bus,
-    /// The board has no bus to the hub in this firmware (rev B, FW-52).
+    /// This firmware has no bus to the hub yet (FW-52).
     NoBus,
 }
 
@@ -567,29 +450,17 @@ const KEEP_RETRY_MS: u64 = 50;
 /// reset a hub the host is using.
 const UNCONFIGURED_READS: u8 = 2;
 
-/// Reads the board-variant strap and keeps the hub when it ran through the last reset with this firmware's config
+/// Keeps the hub when it ran through the last reset with this firmware's config
 /// (FW-46, [`Hub::keep`]); else releases it from reset, writes its config and attaches it upstream. `warm`: the last
 /// reset was not a power-on or brown-out.
 pub async fn bring_up(r: board::HubBoardResources, warm: bool) -> Hub {
-    #[cfg(feature = "rev_a")]
-    let variant = read_board_variant_strap(r.strap).await;
-    // U301 is a USB2514B on every B153B (B153B BOM)
-    #[cfg(not(feature = "rev_a"))]
-    let variant = BoardVariant::Plus;
-    set_board_variant(variant);
-
     let (nrst, running) = ResetPin::new(r.nrst, warm);
-    // HUB_I2C_EN supplies the hub bus pull-ups: on for rev A's I2C config, off for rev B's strap mode (src/board.rs)
+    // HUB_I2C_EN supplies the hub bus pull-ups: off for the strap mode (src/board.rs)
     let i2c_en = Output::new(r.i2c_en, board::HUB_I2C_EN_LEVEL, Speed::Low);
 
-    #[cfg(feature = "rev_a")]
-    let i2c = Some(I2c::new_blocking(r.i2c2, r.scl, r.sda, Default::default()));
-    #[cfg(not(feature = "rev_a"))]
-    let i2c = None;
     let mut hub = Hub {
         nrst,
-        i2c,
-        variant,
+        i2c: None,
         unverified: false,
     };
     match if running {
@@ -606,12 +477,9 @@ pub async fn bring_up(r: board::HubBoardResources, warm: bool) -> Hub {
     hub
 }
 
-/// Watches for the hub having lost its config (module doc) and redoes [`Hub::recover`] when it has. Runs on
-/// I2C2, a bus of its own that shares no pins with the SWD-host (`src/swd.rs`, `src/cmsis_dap.rs`): this task
-/// cannot contend with the CMSIS-DAP path, and each poll or recovery is a handful of short blocking I2C
-/// transactions, not a busy-loop, so it only ever delays other tasks by that long. Blocking I2C (rather than
-/// embassy's async I2C2, which would need its own DMA channels and interrupt binding) keeps that true: nothing
-/// here contends for a shared executor task while waiting on the bus, so there is nothing async buys.
+/// Watches for the hub having lost its config (module doc) and redoes [`Hub::recover`] when it has. Each poll or
+/// recovery is a handful of short blocking I2C transactions, not a busy-loop, so it only delays other tasks by that
+/// long.
 #[embassy_executor::task]
 pub async fn watchdog_task(mut hub: Hub) {
     let mut last = Probe::Configured;

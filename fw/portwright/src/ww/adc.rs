@@ -1,10 +1,10 @@
 //! `adc`: ADC1 channels by index with names (`ww_adc::Adc`, API-12), from the same sequence as the meter
 //! (`src/adc.rs`). Calibrated values are integers in the channel's prefix (mV, mA, m°C).
 //!
-//! `h0` (the header's H0), `vbus_plug` (rev B's plug VBUS) and `sbu1` / `sbu2` (the plug's SBU lines, FW-99) are not
+//! `h0` (the header's H0), `vbus_plug` (the plug's VBUS) and `sbu1` / `sbu2` (the plug's SBU lines, FW-99) are not
 //! sampled while the base set runs: a read of one switches the ADC task to a larger set (a few ms gap in
-//! `meter.reading`), and it stays there. While a function has the pin, a read answers `InUse` with its name. On rev B
-//! the SBU lines reach the converter through a level shifter on VIO: without VIO a read answers `NoPower`.
+//! `meter.reading`), and it stays there. While a function has the pin, a read answers `InUse` with its name.
+//! The SBU lines reach the converter through a level shifter on VIO: without VIO a read answers `NoPower`.
 
 use super::ServerState;
 use super::meter::readings;
@@ -12,7 +12,7 @@ use crate::adc::{self, ChannelSet, Readings};
 use embassy_time::{Duration, Instant, Timer};
 use portwright_api::Cause;
 use portwright_board::pins::{Denied, Holder};
-use portwright_board::{Revision, sbu};
+use portwright_board::sbu;
 use wire_weaver::CommonError;
 use wire_weaver::prelude::*;
 use ww_adc::{AdcCapabilities, AdcError, ChannelInfo, Reading};
@@ -46,7 +46,7 @@ impl Ch {
     }
 }
 
-/// In API order: `adc.read(n)` is `CHANNELS[n]`. The last one is rev B's only ([`served`]).
+/// In API order: `adc.read(n)` is `CHANNELS[n]`.
 const CHANNELS: [(Ch, &str, Unit); 9] = [
     (Ch::VbusIn, "vbus_in", Unit::Volt),
     (Ch::Current, "current", Unit::Ampere),
@@ -58,14 +58,6 @@ const CHANNELS: [(Ch, &str, Unit); 9] = [
     (Ch::Sbu2, "sbu2", Unit::Volt),
     (Ch::VbusPlug, "vbus_plug", Unit::Volt),
 ];
-
-/// The channels this board has: rev A does not sense the plug's VBUS.
-const fn served() -> usize {
-    match crate::pins::REV {
-        Revision::A => CHANNELS.len() - 1,
-        Revision::B => CHANNELS.len(),
-    }
-}
 
 #[derive(Clone, Copy)]
 enum Unit {
@@ -181,7 +173,7 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         channel: ww_si::Index<ww_si::units::Channel, u8>,
     ) -> RpcResult<Result<Reading, wire_weaver::Error<'_, AdcError, Cause>>> {
-        let Some(&(ch, _, _)) = CHANNELS[..served()].get(channel.get() as usize) else {
+        let Some(&(ch, _, _)) = CHANNELS.get(channel.get() as usize) else {
             return Ready(Err(AdcError::NoSuchChannel.into()));
         };
         if let Err(e) = sense(ch) {
@@ -224,7 +216,7 @@ impl ServerState {
     ) -> RpcResult<AdcCapabilities<'_>> {
         Ready(AdcCapabilities {
             channels: MaxLen::new_unchecked(RefVec::Slice {
-                slice: &CHANNEL_INFO[..served()],
+                slice: &CHANNEL_INFO,
             }),
         })
     }

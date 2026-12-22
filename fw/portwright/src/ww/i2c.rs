@@ -1,4 +1,4 @@
-//! `i2c[]`: 0 = plug SBU (I2C1), 1 = header IO7/IO8 (I2C3) (`ww_i2c::I2c`, API-16). The bus task (`src/i2c.rs`)
+//! `i2c[]`: 0 = plug SBU (I2C1), 1 = header H1 / H2 (I2C3) (`ww_i2c::I2c`, API-16). The bus task (`src/i2c.rs`)
 //! does the transfers; the handlers check the request (`portwright_board::i2c`), take the pins and wait for it.
 
 use super::ServerState;
@@ -550,22 +550,12 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 1],
-        enabled: bool,
+        _enabled: bool,
     ) -> RpcResult<Result<(), Err<'_>>> {
         match bus(index_chain) {
             None => Unimplemented.into(),
-            // no switched pull-ups on the header: the bus has its own
-            Some(Bus::Header) => Ready(Err(CommonError::Unsupported.into())),
-            Some(Bus::Plug) => Ready(crate::pins::set_sbu_pullups(enabled).map_err(|d| {
-                cnt!(i2c_pullups_refused: u32);
-                match d {
-                    Denied::InUse(by) => CommonError::Refused {
-                        reason: Detail::Typed(Cause::Holder(by)),
-                    },
-                    _ => CommonError::Unsupported,
-                }
-                .into()
-            })),
+            // no switched pull-ups on the header: the bus has its own. The plug's are on the expander (FW-96, FW-97)
+            Some(Bus::Header | Bus::Plug) => Ready(Err(CommonError::Unsupported.into())),
         }
     }
 
@@ -576,8 +566,7 @@ impl ServerState {
     ) -> RpcResult<bool> {
         match bus(index_chain) {
             None => Unimplemented.into(),
-            Some(Bus::Header) => Ready(false),
-            Some(Bus::Plug) => Ready(crate::pins::sbu_pullups()),
+            Some(Bus::Header | Bus::Plug) => Ready(false),
         }
     }
 }

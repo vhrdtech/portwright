@@ -1,25 +1,13 @@
 //! SWD host over the plug SBU lines (FW-15), for probe-rs over CMSIS-DAP v2 (`src/cmsis_dap.rs` carries the USB
 //! side) and for the Hi-Z [`release`] used by bench power-cut tests (first use: the power-cut bench).
 //!
-//! Wiring (`hw/b153_portwright/doc/hw_b153a.md` §8, "SWD as host"): R211/R212, the 0 Ω bypass of the TXS0102
-//! level shifter, are not fitted on B153A (checked on the bench 12 Oct 2026: PB8/PB6 don't reach PA1/PA0), so
-//! the driver works on the SBU side of the shifter, the only MCU pins wired straight to the plug:
-//! * SBU1 net (PA1): SWCLK in [`Orientation::Normal`], SWDIO in [`Orientation::Swapped`].
-//! * SBU2 net (PA0): SWDIO in `Normal`, SWCLK in `Swapped`.
-//!
-//! In this default bit-bang mode the `_VT` pins (PB6..PB11) stay inputs, so it also works on a board with the bypass
-//! fitted. The SPI mode (FW-21, [`SwdMode::Spi`], "SPI-driven SWD" below) is the other way round: SPI2 on the `_VT`
-//! side, through the shifter with `SBU_OE` high and PA0/PA1 Hi-Z. ⚠️ Not for a board with R211/R212 fitted: OE
-//! must never be high there while the MCU drives SBU (hw_b153a.md §8).
-//!
-//! V_SBU is set to 3.3 V (rev A: `VSBU_SEL` PD3 high, src/board.rs) since PA0/PA1 drive 3.3 V on the shifter's A side.
-//! `SBU_OE` (PB2, the level shifter's output enable) is low except while the SPI mode is engaged, and goes low first
-//! in every release (hw_b153a.md §8: its 10K pull-ups on both sides are on only while OE is high). `SBU_PU_EN`
-//! (PC15, the switched 3K3 pull-ups) is always driven low; the bit-bang driver supplies its own weak pull during
-//! SWD turnaround and goes fully floating on [`release`].
+//! Not run on B153B yet (FW-97): nothing implements [`SwdLines`] and [`SwdTarget`], the pins of its SBU path, so no
+//! host is built and the CMSIS-DAP interface is not in the USB device. What does not depend on those pins is here
+//! and compiled: the kernels, their calibration, the SWD transactions (bit-bang and SPI2), the `dap_rs` glue and
+//! the session flow. The B153A implementation of the pins is at the tag `rev-a-final`.
 //!
 //! Orientation is a setting (`plug.orientation`). `Normal` and `Swapped` are used as set. `Auto` is resolved at
-//! each `DAP_Connect` once the plug CC is driven (FW-70): PA1/PA0 get their pull-ups for [`SBU_SETTLE`], and the
+//! each `DAP_Connect` once the plug CC is driven (FW-70): the SBU lines get pull-ups for [`SBU_SETTLE`], and the
 //! net the target pulls low carries its SWCLK (`portwright_board::sbu`). Levels that tell nothing (no target, an
 //! unpowered one) count `swd_orientation_unknown` and leave `Normal`. Setting and resolution are globals, not part
 //! of the pin driver's state, so [`set_orientation`] can take effect without reaching into the `dap_rs::Dap` state
@@ -33,17 +21,14 @@
 //! test target (`fw/portwright/Cargo.toml`, like the rest of the firmware): the timing arithmetic is unit-tested in
 //! `portwright_dap::swclk`, the real clock can only be checked with a scope or logic analyzer on hardware.
 //!
-//! **Plug CC drive, stopgap (FW-17)**: a downstream board such as B129A gates its SBU->SWD
-//! mux on CC voltage (comparators on both CC lines, switching a 74LVC1G08 `SWD_SEL`), so without a driven CC it
-//! never routes the plug SBU lines to its own MCU. [`SwdHost::drive_cc`] / [`SwdHost::release`] drive, on rev A,
-//! PD0/PD2 (UCPD2_CC1/CC2, reaching the plug CC directly since B153A has no DPO2036, hw_b153a.md §0) push-pull high
-//! only while a CMSIS-DAP session is connected, Hi-Z together with SWCLK/SWDIO everywhere else: driven CC
-//! back-feeds an unpowered DUT through the comparator inputs otherwise. Hardcoded to the CMSIS-DAP v2 command
-//! bytes in `src/cmsis_dap.rs` rather than a real connect/disconnect callback through `dap_rs`; tracked separately
-//! for the follow-up (UCPD2 driving CC properly, with Rp/Rd and fault handling).
-// without the feature the pins are set up and parked, the SWD-host itself is not used (`ww::start`); rev B has no
-// SWD host yet (FW-97): its pins are rev A's
-#![cfg_attr(not(swd_host), allow(dead_code))]
+//! **Plug CC drive (FW-17)**: a downstream board such as B129A gates its SBU->SWD mux on CC voltage (comparators on
+//! both CC lines, switching a 74LVC1G08 `SWD_SEL`), so without a driven CC it never routes the plug SBU lines to its
+//! own MCU. [`SwdTarget::drive_cc`] drives it only while a CMSIS-DAP session is connected, Hi-Z everywhere else:
+//! driven CC back-feeds an unpowered DUT through the comparator inputs otherwise.
+#![expect(
+    dead_code,
+    reason = "the host runs once FW-97 implements SwdLines and SwdTarget for B153B's SBU path"
+)]
 
 use core::arch::asm;
 use core::ptr::write_volatile;
@@ -55,19 +40,15 @@ use dap_rs::dap::{Dap, DapLeds, HostStatus};
 use dap_rs::swd::{self, APnDP, DPRegister, RnW};
 use dap_rs::swj::{self, Dependencies};
 use dap_rs::{jtag, swo};
-use embassy_stm32::Peri;
-use embassy_stm32::gpio::{Flex, Level, Output, Pull, Speed};
 use embassy_stm32::pac;
 use embassy_stm32::pac::gpio::{Gpio, vals};
 use embassy_stm32::pac::spi::vals as spi_vals;
-use embassy_stm32::peripherals::SPI2;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Delay, Duration, Timer};
 use portwright_api::{Orientation, SwdMode};
 use portwright_dap::swclk::{Halves, KernelCost, spi_prescaler};
 
-use crate::board;
 use crate::pins;
 use portwright_board::pins::Holder;
 
@@ -83,11 +64,6 @@ const DEFAULT_FREQUENCY_HZ: u32 = 400_000;
 /// Idle cycles driven after each SWD register transaction, SWDIO low: more than the one bit the spec requires,
 /// to give the DUT margin without a measured minimum.
 const IDLE_CYCLES: u32 = 8;
-
-/// GPIOA pin of the SBU1 net (PA1).
-const PIN_A: u32 = 1;
-/// GPIOA pin of the SBU2 net (PA0).
-const PIN_B: u32 = 0;
 
 /// The orientation set through `plug.orientation` (API-8): 0 = [`Orientation::Auto`], 1 = [`Orientation::Normal`],
 /// 2 = [`Orientation::Swapped`]. A global rather than part of the pin driver's state: see the module doc.
@@ -147,6 +123,8 @@ pub fn session() -> Option<(Orientation, u32)> {
     Some((orientation, CLOCK_HZ.load(Ordering::Relaxed)))
 }
 
+/// An [`SwdHost`] exists: its task answers [`release`].
+static HOST: AtomicBool = AtomicBool::new(false);
 static RELEASE_REQUEST: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static RELEASE_DONE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
@@ -154,8 +132,8 @@ static RELEASE_DONE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// Waits for `src/cmsis_dap.rs`'s task to have actually done it, so a caller about to cut the DUT's power can
 /// rely on it.
 pub async fn release() {
-    if cfg!(not(swd_host)) {
-        // no SWD-host (and no task to ask): nothing drives the SBU lines
+    if !HOST.load(Ordering::Relaxed) {
+        // no task to ask, and nothing drives the SBU lines
         return;
     }
     RELEASE_REQUEST.signal(());
@@ -175,7 +153,7 @@ pub(crate) fn signal_release_done() {
 
 // ---- Bit-bang kernels (FW-20) ----
 //
-// Two small loops do all the clocking, in inline assembly on GPIOA's BSRR / BRR / IDR: one store per edge, SWCLK
+// Two small loops do all the clocking, in inline assembly on a port's BSRR / BRR / IDR: one store per edge, SWCLK
 // falling and the next SWDIO bit in the same BSRR write. Assembly rather than Rust because the compiler spilled the
 // loop's values to the stack (about 24 cycles per bit at the least, 2.7 MHz) and its cycle count changes with the
 // build profile; the assembly loops are 11-12 cycles plus 3 per spin iteration by the instruction count (about 21
@@ -324,8 +302,8 @@ fn in_bits(bus: Bus, h: Halves, nbits: u32) -> u32 {
 }
 
 /// What the two kernels cost on this chip and build, measured once at boot with SysTick (free: embassy's time
-/// driver runs on TIM4). Done with SWCLK/SWDIO analog: the kernels then only change GPIOA's output data bits
-/// for PA0/PA1, which reach no pin in that mode, so the plug sees nothing. Interrupts are off for the
+/// driver runs on TIM4). Done with SWCLK/SWDIO analog: the kernels then only change the port's output data bits,
+/// which reach no pin in that mode, so the plug sees nothing. Interrupts are off for the
 /// few microseconds it takes. Per kernel, bits are timed in two batch sizes (the difference drops the call and
 /// SysTick read overhead) with two spin counts per half (the difference is the spin cost); the arithmetic is
 /// `portwright_dap::swclk`, unit-tested on the host.
@@ -336,7 +314,8 @@ struct Calibration {
 }
 
 impl Calibration {
-    fn measure() -> Self {
+    /// `bus` is a pair of pins in analog mode.
+    fn measure(bus: Bus) -> Self {
         cortex_m::interrupt::free(|_| {
             let syst = unsafe { &*cortex_m::peripheral::SYST::PTR };
             // SAFETY: SysTick is unused in this firmware; started here from the core clock and stopped again.
@@ -350,12 +329,6 @@ impl Calibration {
                 f();
                 let t1 = syst.cvr.read();
                 t0.wrapping_sub(t1) & 0x00FF_FFFF
-            };
-            let bus = Bus {
-                port: pac::GPIOA,
-                clk: 1 << PIN_A,
-                dio: 1 << PIN_B,
-                dio_pin: PIN_B,
             };
             let cost = |kernel: &dyn Fn(Halves, u32)| {
                 let (fast, slow) = (1, 1 + KernelCost::EXTRA);
@@ -411,19 +384,34 @@ struct Timing {
 }
 
 /// The pins of one transfer, on one GPIO port: resolved once from the orientation and the mode by
-/// [`SwdPins::engage`].
+/// [`SwdLines::engage`].
 #[derive(Clone, Copy)]
-struct Bus {
+pub struct Bus {
     port: Gpio,
     /// SWCLK's mask.
     clk: u32,
     /// SWDIO's mask.
     dio: u32,
+    /// SWCLK's pin number.
+    clk_pin: u32,
     /// SWDIO's pin number.
     dio_pin: u32,
 }
 
 impl Bus {
+    /// SWCLK on pin `clk_pin` and SWDIO on pin `dio_pin` of `port`, both 0..=15.
+    pub fn new(port: Gpio, clk_pin: u8, dio_pin: u8) -> Self {
+        debug_assert!(clk_pin < 16 && dio_pin < 16, "not a pin of a port");
+        let (clk_pin, dio_pin) = (u32::from(clk_pin & 15), u32::from(dio_pin & 15));
+        Self {
+            port,
+            clk: 1 << clk_pin,
+            dio: 1 << dio_pin,
+            clk_pin,
+            dio_pin,
+        }
+    }
+
     fn bsrr(&self) -> *mut u32 {
         self.port.bsrr().as_ptr() as *mut u32
     }
@@ -432,9 +420,14 @@ impl Bus {
         self.port.idr().as_ptr() as *mut u32
     }
 
-    /// SWDIO driven by the host, starting at `level`: output data set before the mode, so no glitch.
+    /// SWDIO driven by the host, starting at `level`.
     fn dio_drive(&self, level: bool) {
-        let d = self.dio_pin as usize;
+        self.drive(self.dio_pin, level);
+    }
+
+    /// Pin `pin` of the port an output at `level`: output data set before the mode, so no glitch.
+    fn drive(&self, pin: u32, level: bool) {
+        let d = pin as usize;
         cortex_m::interrupt::free(|_| {
             self.port.bsrr().write(|w| {
                 if level {
@@ -449,8 +442,7 @@ impl Bus {
         });
     }
 
-    /// SWDIO released to the target, a pull-up holding it high meanwhile: the MCU's own on the direct pins (see
-    /// [`SwdPins::engage`]), the level shifter's 10K ones on the shifter side.
+    /// SWDIO released to the target, a pull-up on the line holding it high meanwhile ([`SwdLines::engage`]).
     fn dio_release(&self) {
         let d = self.dio_pin as usize;
         cortex_m::interrupt::free(|_| {
@@ -459,16 +451,58 @@ impl Bus {
                 .modify(|w| w.set_moder(d, vals::Moder::Input))
         });
     }
+
+    /// The levels of SWCLK and SWDIO.
+    fn levels(&self) -> (bool, bool) {
+        let idr = self.port.idr().read();
+        (
+            idr.idr(self.clk_pin as usize) == vals::Idr::High,
+            idr.idr(self.dio_pin as usize) == vals::Idr::High,
+        )
+    }
+}
+
+/// The board's pins the SWD host clocks. Every method leaves the pins it does not name alone.
+pub trait SwdLines {
+    /// Whether SPI2 reaches the plug in this orientation ([`SwdMode::Spi`]); else the session bit-bangs.
+    fn has_spi(&self, swapped: bool) -> bool;
+
+    /// The pins for this orientation, on SPI2's when `spi`, without touching them.
+    fn bus(&self, swapped: bool, spi: bool) -> Bus;
+
+    /// Puts [`bus`](Self::bus)'s SWCLK out as a GPIO, push-pull and low, and lets the level shifters pass it to the
+    /// plug, only ever with driven levels. SWDIO's direction stays, an input the first time, with a pull-up on the
+    /// line for the turnarounds. With `spi`, SPI2's pins have their alternate functions selected.
+    fn engage(&mut self, swapped: bool, spi: bool) -> Bus;
+
+    /// SPI2 to SCK (`sck`) and MOSI (`mosi`) on their pins, or the GPIO modes: SCK a plain output (driven low: its
+    /// output data stays low, and SPI2 idles SCK low too, so the switch is glitch-free), MOSI an input.
+    fn spi_modes(&mut self, sck: bool, mosi: bool);
+
+    /// Cuts the level shifters off first, then puts every pin of the host in analog mode without a pull. Idempotent.
+    fn hi_z(&mut self);
+}
+
+/// What the SWD host needs from the plug besides its lines, to see a target behind a CC-gated mux.
+pub trait SwdTarget {
+    /// Whether [`drive_cc`](Self::drive_cc) drives the plug CC, so a target behind it can be seen on SBU (FW-70).
+    const DRIVES_CC: bool;
+
+    /// Both plug CC lines high, or Hi-Z.
+    fn drive_cc(&mut self, on: bool);
+
+    /// The SBU lines inputs with pull-ups (`on`), or analog without.
+    fn sense_sbu(&mut self, on: bool);
+
+    /// The levels of the SBU1 and SBU2 nets.
+    fn sbu_levels(&self) -> (bool, bool);
 }
 
 // ---- SPI-driven SWD (FW-21) ----
 //
-// SPI2 through the TXS0102 level shifter, the only way its pins reach the plug on B153A (R211/R212 not fitted,
-// hw_b153a.md §8): SBU_OE (PB2) high, V_SBU at 3.3 V (PD3, set at boot), PA0/PA1 Hi-Z since they sit on the
-// shifter's A side. SWCLK = SPI2_SCK on PB8 (SBU1_VT); SWDIO = SPI2_MOSI on PB11 and SPI2_MISO on PB6, both on
-// SBU2_VT, full duplex: MOSI is switched to input (MODER) while the target drives, so MISO hears the target. Normal
-// orientation only: SBU1_VT has no MISO pin, a swapped cable would need BIDIMODE on PB7 (not done; swapped falls
-// back to the direct bit-bang).
+// SWCLK = SPI2_SCK, SWDIO = SPI2_MOSI and SPI2_MISO on the same net, full duplex: MOSI is switched to input (MODER)
+// while the target drives, so MISO hears the target. The pins, and in which orientation they reach the plug, are the
+// board's ([`SwdLines::has_spi`]); without them the session bit-bangs.
 //
 // Every frame is CPOL 0 / CPHA 0, LSB first: MOSI changes on the falling edge and the target samples on the rising
 // one, as SWD wants; MISO is sampled on the rising edge, which reads the bit the target put out on the previous
@@ -481,8 +515,8 @@ impl Bus {
 // done (after a read's last turnaround) or driving the same level. For a write, the frame after the ack starts with
 // the turnaround bit while the target may still be driving its last ack bit; that bit is 0 for OK, and MOSI then
 // outputs 0 too (the SPI keeps the last bit sent, 0 from the receive frames). A WAIT or FAULT ack is followed by a
-// bit-banged turnaround and idle on the same pins (`out_bits` on GPIOB), released exactly like the direct path.
-// Sequences (line reset, JTAG-to-SWD, any bit count) and clocks under PCLK / 256 bit-bang on the B pins the same way.
+// bit-banged turnaround and idle on the same pins ([`out_bits`]), released exactly like the bit-bang path.
+// Sequences (line reset, JTAG-to-SWD, any bit count) and clocks under PCLK / 256 bit-bang on the same pins.
 
 /// Ceiling on the SPI-driven SWCLK: 4 MHz worked on B153A + B129A (13 Oct 2026), 8 MHz failed there (protocol errors:
 /// weak highs through the shifter against the DUT's network, see FEATURES.md FW-21).
@@ -491,13 +525,6 @@ const SPI_MAX_HZ: u32 = 4_000_000;
 const PCLK_HZ: u32 = SYSCLK_HZ;
 /// Polls of SPI2's status per frame before giving up: a 16-bit frame at 250 kHz takes about 4100 CPU cycles.
 const SPI_POLL_LIMIT: u32 = 20_000;
-/// SBU1_VT (PB8): SPI2_SCK, AF1.
-const PB_SCK: usize = 8;
-/// SBU2_VT (PB11): SPI2_MOSI, AF0.
-const PB_MOSI: usize = 11;
-/// SBU2_VT (PB6): SPI2_MISO, AF4.
-const PB_MISO: usize = 6;
-
 /// `false` = [`SwdMode::BitBang`], `true` = [`SwdMode::Spi`]. Global like the orientation; the `swd-spi` build
 /// feature makes SPI the default.
 static MODE_SPI: AtomicBool = AtomicBool::new(cfg!(feature = "swd-spi"));
@@ -512,6 +539,24 @@ pub fn mode() -> SwdMode {
     } else {
         SwdMode::BitBang
     }
+}
+
+/// SPI2 on as the master, 8-bit frames, with prescaler `br`.
+fn spi_start(br: u8) {
+    embassy_stm32::rcc::enable_and_reset::<embassy_stm32::peripherals::SPI2>();
+    let spi = pac::SPI2;
+    spi.cr1().write(|w| {
+        w.set_mstr(spi_vals::Mstr::Master);
+        w.set_ssm(true);
+        w.set_ssi(true);
+        w.set_lsbfirst(spi_vals::Lsbfirst::LsbFirst);
+        w.set_br(spi_vals::Br::from_bits(br));
+    });
+    spi.cr2().write(|w| {
+        w.set_ds(spi_vals::Ds::Bits8);
+        w.set_frxth(spi_vals::Frxth::Quarter);
+    });
+    spi.cr1().modify(|w| w.set_spe(true));
 }
 
 /// One SPI2 frame of `bits` (4..=16), LSB first, full duplex: sends `tx`, returns what MISO saw at each rising
@@ -554,93 +599,28 @@ fn spi_frame(bits: u32, tx: u32) -> swd::Result<u32> {
     Ok(rx & ((1 << bits) - 1))
 }
 
-/// SPI2 to SCK (`sck`) and MOSI (`mosi`) on their pins, or the GPIO modes: SCK a plain output (driven low: its
-/// output data stays low, and SPI2 idles SCK low too, so the switch is glitch-free), MOSI an input.
-fn shifter_modes(sck: bool, mosi: bool) {
-    cortex_m::interrupt::free(|_| {
-        pac::GPIOB.moder().modify(|w| {
-            w.set_moder(
-                PB_SCK,
-                if sck {
-                    vals::Moder::Alternate
-                } else {
-                    vals::Moder::Output
-                },
-            );
-            w.set_moder(
-                PB_MOSI,
-                if mosi {
-                    vals::Moder::Alternate
-                } else {
-                    vals::Moder::Input
-                },
-            );
-        })
-    });
-}
-
-/// The level-shifter side (FW-21): SPI2 and its pins, and the shifter's output enable.
-pub struct ShifterPins {
-    /// SBU1_VT (PB8), SPI2_SCK.
-    pub sck: Flex<'static>,
-    /// SBU2_VT (PB11), SPI2_MOSI.
-    pub mosi: Flex<'static>,
-    /// SBU2_VT (PB6), SPI2_MISO.
-    pub miso: Flex<'static>,
-    /// SBU_OE (PB2), TXS0102 output enable, R213 pull-down. High only while the shifter side is engaged.
-    pub oe: Output<'static>,
-    /// Held so nothing else can take SPI2: driven through its registers here.
-    pub _spi: Peri<'static, SPI2>,
-}
-
 /// SWD pins: implements `dap_rs`'s `swj::Dependencies`, `swd::Swd` and `jtag::Jtag` all on one type (DEPS = SWD =
 /// JTAG), relying on the standard library's blanket `impl<T> From<T> for T` to satisfy the `From` bounds those
 /// traits ask for.
-pub struct SwdPins {
-    /// SBU1 net (PA1): SWCLK in Normal orientation, SWDIO in Swapped.
-    a: Flex<'static>,
-    /// SBU2 net (PA0): SWDIO in Normal orientation, SWCLK in Swapped.
-    b: Flex<'static>,
-    shifter: ShifterPins,
-    /// The shifter side is engaged: OE high, SPI2 on, PA0/PA1 Hi-Z.
-    shifted: bool,
-    /// SPI2 prescaler for the current clock, `None` under PCLK / 256 (bit-bang on the shifter side then).
+pub struct SwdPins<L> {
+    lines: L,
+    /// The SPI pins are engaged and SPI2 is on.
+    on_spi: bool,
+    /// SPI2 prescaler for the current clock, `None` under PCLK / 256 (bit-bang on SPI2's pins then).
     spi_br: Option<u8>,
     cal: Calibration,
     timing: Timing,
 }
 
-impl SwdPins {
-    fn new(a: Flex<'static>, b: Flex<'static>, shifter: ShifterPins) -> Self {
-        let mut pins = SwdPins {
-            a,
-            b,
-            shifter,
-            shifted: false,
-            spi_br: spi_prescaler(PCLK_HZ, DEFAULT_FREQUENCY_HZ.min(SPI_MAX_HZ)),
-            cal: Calibration {
-                out: KernelCost {
-                    base: 0,
-                    per_spin: 1,
-                },
-                inp: KernelCost {
-                    base: 0,
-                    per_spin: 1,
-                },
-            },
-            timing: Timing {
-                out: Halves { lo: 1, hi: 1 },
-                inp: Halves { lo: 1, hi: 1 },
-                real_hz: 0,
-            },
-        };
+impl<L: SwdLines> SwdPins<L> {
+    fn new(mut lines: L) -> Self {
         // Hi-Z first: the calibration toggles the output data bits, which must not reach the plug.
-        pins.high_impedance_mode();
-        pins.cal = Calibration::measure();
-        pins.timing = pins.cal.timing(DEFAULT_FREQUENCY_HZ);
-        CLOCK_HZ.store(pins.timing.real_hz, Ordering::Relaxed);
-        let top = pins.cal.timing(MAX_FREQUENCY_HZ).real_hz;
-        let Calibration { out, inp } = pins.cal;
+        lines.hi_z();
+        let cal = Calibration::measure(lines.bus(false, false));
+        let timing = cal.timing(DEFAULT_FREQUENCY_HZ);
+        CLOCK_HZ.store(timing.real_hz, Ordering::Relaxed);
+        let top = cal.timing(MAX_FREQUENCY_HZ).real_hz;
+        let Calibration { out, inp } = cal;
         defmt::info!(
             "swd: cycles per bit out {}+{}/spin, in {}+{}/spin, top SWCLK {} Hz",
             out.base,
@@ -649,167 +629,44 @@ impl SwdPins {
             inp.per_spin,
             top
         );
-        pins
-    }
-
-    fn swapped(&self) -> bool {
-        swapped()
-    }
-
-    /// The shifter side carries this transfer: SPI mode asked for, and a cable it works with.
-    fn use_shifter(&self) -> bool {
-        MODE_SPI.load(Ordering::Relaxed) && !self.swapped()
-    }
-
-    fn clk(&mut self) -> &mut Flex<'static> {
-        if self.use_shifter() {
-            &mut self.shifter.sck
-        } else if self.swapped() {
-            &mut self.b
-        } else {
-            &mut self.a
+        SwdPins {
+            lines,
+            on_spi: false,
+            spi_br: spi_prescaler(PCLK_HZ, DEFAULT_FREQUENCY_HZ.min(SPI_MAX_HZ)),
+            cal,
+            timing,
         }
     }
 
-    fn dio(&mut self) -> &mut Flex<'static> {
-        if self.use_shifter() {
-            &mut self.shifter.mosi
-        } else if self.swapped() {
-            &mut self.a
-        } else {
-            &mut self.b
-        }
+    /// SPI2's pins carry this transfer: SPI mode asked for, and a cable it works with.
+    fn use_spi(&self) -> bool {
+        MODE_SPI.load(Ordering::Relaxed) && self.lines.has_spi(swapped())
     }
 
-    /// Resolves the orientation and the mode for one transfer, engages that side (releasing the other) and puts
-    /// SWCLK out as a GPIO, push-pull and low. Every clocking path calls it: after reset or a release the pins are
-    /// inputs, and probe-rs starts with SWJ_Sequence, not SWJ_Pins. SWCLK is always push-pull: whichever net
-    /// carries it, this driver is the only one on the plug SBU lines (hw_b153a.md §8, no other SBU-mode module
-    /// runs at the same time). SWDIO's direction is left as it is.
+    /// Resolves the orientation and the mode for one transfer and engages those pins, releasing the others. Every
+    /// clocking path calls it: after reset or a release the pins are inputs, and probe-rs starts with SWJ_Sequence,
+    /// not SWJ_Pins. SWCLK is always push-pull: whichever net carries it, this driver is the only one on the plug
+    /// SBU lines (the claim table). SWDIO's direction is left as it is.
     fn engage(&mut self) -> Bus {
-        if self.use_shifter() {
-            self.engage_shifter()
-        } else {
-            if self.shifted {
-                self.release_shifter();
-            }
-            self.engage_direct()
+        let spi = self.use_spi();
+        if self.on_spi && !spi {
+            self.release_spi();
         }
+        if spi && !self.on_spi {
+            self.lines.hi_z();
+            spi_start(self.spi_br.unwrap_or(7));
+            self.on_spi = true;
+        }
+        self.lines.engage(swapped(), spi)
     }
 
-    /// PA1/PA0 straight on the SBU lines, shifter off. SWDIO gets the weak pull-up it keeps for the session, so
-    /// the line idles high while released (turnaround), matching the bus convention (the board's own pull-ups
-    /// are switched, off by default, see `SBU_PU_EN` in the module doc).
-    fn engage_direct(&self) -> Bus {
-        let (clk_pin, dio_pin) = if self.swapped() {
-            (PIN_B, PIN_A)
-        } else {
-            (PIN_A, PIN_B)
-        };
-        let (c, d) = (clk_pin as usize, dio_pin as usize);
-        let gpio = pac::GPIOA;
-        cortex_m::interrupt::free(|_| {
-            gpio.bsrr().write(|w| w.set_br(c, true));
-            gpio.otyper().modify(|w| {
-                w.set_ot(c, vals::Ot::PushPull);
-                w.set_ot(d, vals::Ot::PushPull);
-            });
-            gpio.ospeedr().modify(|w| {
-                w.set_ospeedr(c, vals::Ospeedr::MediumSpeed);
-                w.set_ospeedr(d, vals::Ospeedr::MediumSpeed);
-            });
-            gpio.pupdr().modify(|w| {
-                w.set_pupdr(c, vals::Pupdr::Floating);
-                w.set_pupdr(d, vals::Pupdr::PullUp);
-            });
-            // SWDIO an input from the start: its pull-up does nothing while the pin is analog
-            gpio.moder().modify(|w| {
-                w.set_moder(c, vals::Moder::Output);
-                w.set_moder(d, vals::Moder::Input);
-            });
-        });
-        Bus {
-            port: gpio,
-            clk: 1 << clk_pin,
-            dio: 1 << dio_pin,
-            dio_pin,
+    /// Off SPI2's pins: they let go before SPI2 stops, so the plug never sees SWCLK pulled up. Idempotent.
+    fn release_spi(&mut self) {
+        self.lines.hi_z();
+        if self.on_spi {
+            pac::SPI2.cr1().modify(|w| w.set_spe(false));
+            self.on_spi = false;
         }
-    }
-
-    /// The shifter side (FW-21, see "SPI-driven SWD" above). On first use: PA0/PA1 Hi-Z, SPI2 on, the B pins set
-    /// up with SCK and SWDIO driven low, then OE high, so the shifter only ever passes driven levels to the plug.
-    fn engage_shifter(&mut self) -> Bus {
-        let gpio = pac::GPIOB;
-        if !self.shifted {
-            self.a.set_as_analog();
-            self.b.set_as_analog();
-            let spi = pac::SPI2;
-            spi.cr1().write(|w| {
-                w.set_mstr(spi_vals::Mstr::Master);
-                w.set_ssm(true);
-                w.set_ssi(true);
-                w.set_lsbfirst(spi_vals::Lsbfirst::LsbFirst);
-                w.set_br(spi_vals::Br::from_bits(self.spi_br.unwrap_or(7)));
-            });
-            spi.cr2().write(|w| {
-                w.set_ds(spi_vals::Ds::Bits8);
-                w.set_frxth(spi_vals::Frxth::Quarter);
-            });
-            spi.cr1().modify(|w| w.set_spe(true));
-            cortex_m::interrupt::free(|_| {
-                gpio.bsrr().write(|w| {
-                    w.set_br(PB_SCK, true);
-                    w.set_br(PB_MOSI, true);
-                });
-                gpio.otyper().modify(|w| {
-                    w.set_ot(PB_SCK, vals::Ot::PushPull);
-                    w.set_ot(PB_MOSI, vals::Ot::PushPull);
-                });
-                gpio.ospeedr().modify(|w| {
-                    w.set_ospeedr(PB_SCK, vals::Ospeedr::HighSpeed);
-                    w.set_ospeedr(PB_MOSI, vals::Ospeedr::HighSpeed);
-                });
-                // the shifter's own 10K pull-ups hold the lines while OE is high
-                gpio.pupdr().modify(|w| {
-                    w.set_pupdr(PB_SCK, vals::Pupdr::Floating);
-                    w.set_pupdr(PB_MOSI, vals::Pupdr::Floating);
-                    w.set_pupdr(PB_MISO, vals::Pupdr::Floating);
-                });
-                gpio.afr(PB_SCK / 8).modify(|w| w.set_afr(PB_SCK % 8, 1));
-                gpio.afr(PB_MOSI / 8).modify(|w| w.set_afr(PB_MOSI % 8, 0));
-                gpio.afr(PB_MISO / 8).modify(|w| w.set_afr(PB_MISO % 8, 4));
-                gpio.moder().modify(|w| {
-                    w.set_moder(PB_SCK, vals::Moder::Output);
-                    w.set_moder(PB_MOSI, vals::Moder::Output);
-                    w.set_moder(PB_MISO, vals::Moder::Alternate);
-                });
-            });
-            self.shifter.oe.set_high();
-            self.shifted = true;
-        } else {
-            cortex_m::interrupt::free(|_| {
-                gpio.bsrr().write(|w| w.set_br(PB_SCK, true));
-                gpio.moder()
-                    .modify(|w| w.set_moder(PB_SCK, vals::Moder::Output));
-            });
-        }
-        Bus {
-            port: gpio,
-            clk: 1 << PB_SCK,
-            dio: 1 << PB_MOSI,
-            dio_pin: PB_MOSI as u32,
-        }
-    }
-
-    /// Shifter side off. OE first: the shifter cuts both sides (and its pull-ups) before the B pins let go, so
-    /// the plug never sees SWCLK pulled up while SPI2 stops. Idempotent; harmless before SPI2 was ever used.
-    fn release_shifter(&mut self) {
-        self.shifter.oe.set_low();
-        self.shifter.sck.set_as_input(Pull::None);
-        self.shifter.mosi.set_as_input(Pull::None);
-        self.shifter.miso.set_as_input(Pull::None);
-        pac::SPI2.cr1().modify(|w| w.set_spe(false));
-        self.shifted = false;
     }
 
     fn write_bits(&mut self, nbits: usize, data: &[u8]) {
@@ -848,7 +705,7 @@ impl SwdPins {
         write_value: u32,
     ) -> swd::Result<u32> {
         let bus = self.engage();
-        if self.shifted && self.spi_br.is_some() {
+        if self.on_spi && self.spi_br.is_some() {
             return self.spi_transaction(bus, apndp, rnw, a, write_value);
         }
         let Timing { out, inp, .. } = self.timing;
@@ -899,7 +756,7 @@ impl SwdPins {
     }
 
     /// [`Self::transaction`] through SPI2 (FW-21): the frame cut and who drives when are in "SPI-driven SWD" above.
-    /// `bus` is the shifter side, SCK a GPIO output (from [`Self::engage`]).
+    /// `bus` is SPI2's pins, SCK a GPIO output (from [`Self::engage`]).
     fn spi_transaction(
         &mut self,
         bus: Bus,
@@ -908,9 +765,9 @@ impl SwdPins {
         a: DPRegister,
         write_value: u32,
     ) -> swd::Result<u32> {
-        shifter_modes(true, true);
+        self.lines.spi_modes(true, true);
         spi_frame(8, swd::make_request(apndp, rnw, a) as u32)?;
-        shifter_modes(true, false);
+        self.lines.spi_modes(true, false);
         // turnaround (junk: nobody drives yet), then the three ack bits
         let ack = ((spi_frame(4, 0)? >> 1) & 0b111) as u8;
         match (swd::Ack::try_ok(ack), rnw) {
@@ -919,7 +776,7 @@ impl SwdPins {
                 let mid = spi_frame(14, 0)?;
                 // the last two data bits, parity, turnaround (the target lets go)
                 let tail = spi_frame(4, 0)?;
-                shifter_modes(true, true);
+                self.lines.spi_modes(true, true);
                 spi_frame(IDLE_CYCLES, 0)?;
                 let data = low | (mid << 16) | ((tail & 0b11) << 30);
                 let parity = (tail >> 2) & 1 != 0;
@@ -931,7 +788,7 @@ impl SwdPins {
             }
             (Ok(()), RnW::W) => {
                 // MOSI drives 0 from here, the level of the OK ack's last bit the target may still be driving
-                shifter_modes(true, true);
+                self.lines.spi_modes(true, true);
                 let parity = write_value.count_ones() & 1;
                 spi_frame(16, (write_value << 1) & 0xFFFF)?;
                 spi_frame(16, (write_value >> 15) & 0xFFFF)?;
@@ -940,7 +797,7 @@ impl SwdPins {
             }
             (Err(e), _) => {
                 // No data phase. Turnaround and idle bit-banged: released for the turnaround, then driven low.
-                shifter_modes(false, false);
+                self.lines.spi_modes(false, false);
                 out_bits(bus, 0, self.timing.out, 0, 1);
                 bus.dio_drive(false);
                 out_bits(bus, bus.dio, self.timing.out, 0, IDLE_CYCLES);
@@ -950,45 +807,36 @@ impl SwdPins {
     }
 }
 
-impl swj::Dependencies<Self, Self> for SwdPins {
+impl<L: SwdLines> swj::Dependencies<Self, Self> for SwdPins<L> {
     fn high_impedance_mode(&mut self) {
-        self.release_shifter();
         // analog without pulls: the plug GPIO bank's idle state too (`portwright_board::gpio::idle`)
-        critical_section::with(|_| {
-            pac::GPIOA.pupdr().modify(|w| {
-                w.set_pupdr(PIN_A as usize, vals::Pupdr::Floating);
-                w.set_pupdr(PIN_B as usize, vals::Pupdr::Floating);
-            });
-        });
-        self.a.set_as_analog();
-        self.b.set_as_analog();
+        self.release_spi();
     }
 
     fn process_swj_pins(&mut self, output: swj::Pins, mask: swj::Pins, wait_us: u32) -> swj::Pins {
-        // On the shifter side the pins only reach the plug once it is engaged (OE high).
-        if self.use_shifter() {
-            self.engage();
-        }
-        // No NRESET/NTRST/TDI/TDO wires on this SBU-only SWD path (hw_b153a.md §8): only SWCLK/SWDIO are real.
-        // Level first, then the mode: no glitch to the old output data. Not timing-critical, so through `Flex`.
+        // On SPI2's pins the levels only reach the plug once they are engaged.
+        let spi = self.use_spi();
+        let bus = if spi {
+            self.engage()
+        } else {
+            self.lines.bus(swapped(), false)
+        };
+        // Of the pins of `DAP_SWJ_Pins` only SWCLK and SWDIO are on SBU. Not timing-critical.
         if mask.contains(swj::Pins::SWCLK) {
-            self.clk()
-                .set_level(Level::from(output.contains(swj::Pins::SWCLK)));
-            self.clk().set_as_output(Speed::Medium);
+            bus.drive(bus.clk_pin, output.contains(swj::Pins::SWCLK));
         }
         if mask.contains(swj::Pins::SWDIO) {
-            self.dio()
-                .set_level(Level::from(output.contains(swj::Pins::SWDIO)));
-            self.dio().set_as_output(Speed::Medium);
+            bus.dio_drive(output.contains(swj::Pins::SWDIO));
         }
         if wait_us > 0 {
             cycle_delay(wait_us.saturating_mul(SYSCLK_HZ / 1_000_000));
         }
+        let (clk_high, dio_high) = bus.levels();
         let mut result = swj::Pins::NRESET; // not wired: report as never asserted
-        if self.clk().is_high() {
+        if clk_high {
             result |= swj::Pins::SWCLK;
         }
-        if self.dio().is_high() {
+        if dio_high {
             result |= swj::Pins::SWDIO;
         }
         result
@@ -1003,7 +851,7 @@ impl swj::Dependencies<Self, Self> for SwdPins {
         self.spi_br = spi_prescaler(PCLK_HZ, max_frequency.min(SPI_MAX_HZ));
         CLOCK_HZ.store(self.timing.real_hz, Ordering::Relaxed);
         crate::ww::OBSERVE.mark_changed_swd_session();
-        if self.shifted {
+        if self.on_spi {
             // between transfers, SPI2 idle
             if let Some(br) = self.spi_br {
                 pac::SPI2
@@ -1021,7 +869,7 @@ impl swj::Dependencies<Self, Self> for SwdPins {
     }
 }
 
-impl swd::Swd<Self> for SwdPins {
+impl<L: SwdLines> swd::Swd<Self> for SwdPins<L> {
     const AVAILABLE: bool = true;
 
     fn read_inner(&mut self, apndp: APnDP, a: DPRegister) -> swd::Result<u32> {
@@ -1049,7 +897,7 @@ impl swd::Swd<Self> for SwdPins {
 
 /// JTAG is not wired on this SBU path (only SWCLK/SWDIO, see the module doc): `AVAILABLE = false` means
 /// `dap_rs` never calls into these, `DAP_Connect(JTAG)` fails cleanly instead.
-impl jtag::Jtag<Self> for SwdPins {
+impl<L: SwdLines> jtag::Jtag<Self> for SwdPins<L> {
     const AVAILABLE: bool = false;
 
     fn sequences(&mut self, _data: &[u8], _rxbuf: &mut [u8]) -> u32 {
@@ -1115,56 +963,34 @@ impl DapLeds for NoLeds {
     }
 }
 
-pub type DapHandler = Dap<'static, SwdPins, NoLeds, Delay, SwdPins, SwdPins, NoSwo>;
+pub type DapHandler<L> = Dap<'static, SwdPins<L>, NoLeds, Delay, SwdPins<L>, SwdPins<L>, NoSwo>;
 
-/// Builds the `dap_rs` handler and the always-low OE / pull-up-enable outputs, from the resources in
-/// `SwdResources`. Used by `src/cmsis_dap.rs`, which owns the result, drives [`DapHandler::process_command`]
-/// from the CMSIS-DAP v2 USB endpoints, and services [`release`] requests via [`SwdHost::release`].
-pub struct SwdHost {
-    pub dap: DapHandler,
-    pu_en: Output<'static>,
-    /// The plug CC drive, per board revision (src/board.rs).
-    cc: board::SwdCc,
+/// The `dap_rs` handler on the board's pins. Used by `src/cmsis_dap.rs`, which owns it, drives
+/// [`DapHandler::process_command`] from the CMSIS-DAP v2 USB endpoints, and services [`release`] requests via
+/// [`SwdHost::release`].
+pub struct SwdHost<L: SwdLines + 'static, T> {
+    pub dap: DapHandler<L>,
+    target: T,
 }
 
-impl SwdHost {
-    #[cfg(feature = "rev_a")]
-    pub fn new(r: board::SwdBoardResources) -> Self {
-        // V_SBU to 3.3 V first, before PA0 / PA1 ever drive
-        let cc = board::SwdCc::new(r.vsbu_sel, r.cc1, r.cc2);
-        let a = Flex::new(r.pa1);
-        let b = Flex::new(r.pa0);
-        // Off until SPI mode engages the shifter side (FW-21), and off again with every release.
-        let oe = Output::new(r.pb2, Level::Low, Speed::Low);
-        embassy_stm32::rcc::enable_and_reset::<SPI2>();
-        let shifter = ShifterPins {
-            sck: Flex::new(r.pb8),
-            mosi: Flex::new(r.pb11),
-            miso: Flex::new(r.pb6),
-            oe,
-            _spi: r.spi2,
-        };
-        let pins = SwdPins::new(a, b, shifter);
-        // Never enabled: the bit-bang driver supplies its own weak pull during SWD turnaround (see `dio_release`),
-        // the level shifter its 10K ones in SPI mode.
-        let pu_en = Output::new(r.pc15, Level::Low, Speed::Low);
+impl<L: SwdLines, T: SwdTarget> SwdHost<L, T> {
+    /// The host on `lines`, Hi-Z. From here on [`release`] waits for the task that runs it.
+    pub fn new(lines: L, target: T) -> Self {
+        HOST.store(true, Ordering::Relaxed);
         SwdHost {
-            dap: Dap::new(pins, NoLeds, Delay, None, "portwright-swd 0.1"),
-            pu_en,
-            cc,
+            dap: Dap::new(
+                SwdPins::new(lines),
+                NoLeds,
+                Delay,
+                None,
+                "portwright-swd 0.1",
+            ),
+            target,
         }
     }
 
-    /// Drive the plug CC for the session: stopgap, see the module doc. Called from `src/cmsis_dap.rs` on a
-    /// successful `DAP_Connect`. Rev A only: it reaches the plug CC only because B153A has no DPO2036.
-    // TODO(FW-89): rev B's CC drive (A5 through UCPD2's Rp on PD2, B5 through Q202 / PLUG_CC2_RD_EN); the plug CC
-    // stays as it is until then.
-    pub fn drive_cc(&mut self) {
-        self.cc.drive();
-    }
-
     /// A `DAP_Connect` went through: the session holds the SBU pins in the claim table (`src/pins.rs`, API-18), and
-    /// the plug CC lines too unless a UCPD2 role holds them; only then are they driven ([drive_cc](Self::drive_cc))
+    /// the plug CC lines too unless a UCPD2 role holds them; only then are they driven ([SwdTarget::drive_cc])
     /// and, with `Auto`, the orientation read from the SBU levels ([detect_orientation](Self::detect_orientation)).
     pub async fn connected(&mut self) {
         if let Err(d) = pins::claim(Holder::Swd) {
@@ -1174,8 +1000,8 @@ impl SwdHost {
         RESOLVED.store(0, Ordering::Relaxed);
         match pins::claim(Holder::SwdCc) {
             Ok(()) => {
-                self.drive_cc();
-                if orientation() == Orientation::Auto && board::SwdCc::DRIVES {
+                self.target.drive_cc(true);
+                if orientation() == Orientation::Auto && T::DRIVES_CC {
                     self.detect_orientation().await;
                 }
             }
@@ -1187,36 +1013,14 @@ impl SwdHost {
         crate::ww::OBSERVE.mark_changed_swd_session();
     }
 
-    /// Resolves `Auto` from the SBU idle levels with the plug CC driven (FW-70, see the module doc). PA1/PA0 are
-    /// inputs here (released before every connect, and `DAP_Connect` drives nothing); they get their weak
-    /// pull-ups only for the read and float again after it.
+    /// Resolves `Auto` from the SBU idle levels with the plug CC driven (FW-70, see the module doc). The SBU lines
+    /// are Hi-Z here (released before every connect, and `DAP_Connect` drives nothing); they get their pull-ups only
+    /// for the read and float again after it.
     async fn detect_orientation(&mut self) {
-        let gpio = pac::GPIOA;
-        let (a, b) = (PIN_A as usize, PIN_B as usize);
-        // inputs while reading: an analog pin reads low and drops its pull
-        critical_section::with(|_| {
-            gpio.pupdr().modify(|w| {
-                w.set_pupdr(a, vals::Pupdr::PullUp);
-                w.set_pupdr(b, vals::Pupdr::PullUp);
-            });
-            gpio.moder().modify(|w| {
-                w.set_moder(a, vals::Moder::Input);
-                w.set_moder(b, vals::Moder::Input);
-            });
-        });
+        self.target.sense_sbu(true);
         Timer::after(SBU_SETTLE).await;
-        let idr = gpio.idr().read();
-        let (sbu1_high, sbu2_high) = (idr.idr(a) == vals::Idr::High, idr.idr(b) == vals::Idr::High);
-        critical_section::with(|_| {
-            gpio.pupdr().modify(|w| {
-                w.set_pupdr(a, vals::Pupdr::Floating);
-                w.set_pupdr(b, vals::Pupdr::Floating);
-            });
-            gpio.moder().modify(|w| {
-                w.set_moder(a, vals::Moder::Analog);
-                w.set_moder(b, vals::Moder::Analog);
-            });
-        });
+        let (sbu1_high, sbu2_high) = self.target.sbu_levels();
+        self.target.sense_sbu(false);
         match portwright_board::sbu::orientation_from_levels(sbu1_high, sbu2_high) {
             Some(Orientation::Swapped) => {
                 RESOLVED.store(2, Ordering::Relaxed);
@@ -1266,13 +1070,12 @@ impl SwdHost {
     /// API-15): a host's `DAP_Disconnect` after a refused connect must not undo its levels. Idempotent.
     pub fn release(&mut self) {
         if pins::claim(Holder::Swd).is_ok() {
-            // `suspend` ends in `high_impedance_mode`: SBU_OE low first, then all SWD pins Hi-Z
+            // `suspend` ends in `high_impedance_mode`: every SWD pin Hi-Z
             self.dap.suspend();
         }
-        self.pu_en.set_low();
         // the plug CC lines only when this session drove them: else a UCPD2 role holds them
         if pins::holds(Holder::SwdCc) {
-            self.cc.release();
+            self.target.drive_cc(false);
         }
         pins::release(Holder::SwdCc);
         pins::release(Holder::Swd);

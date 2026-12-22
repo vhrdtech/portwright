@@ -8,12 +8,12 @@
 //!
 //! 1. presents the offer's Rp on the plug's A5 and waits for it to read Rd (`Low` in source mode, RM0444 table 237;
 //!    embassy's UCPD test waits for the same) for tCCDebounce. A5 only: B5 is the plug's VCONN contact (hw_b153a.md
-//!    §5), so the other line's PHY stays off and no VCONN is given. A5 is UCPD2's CC1 (PD0) on rev A, its CC2 (PD2)
-//!    on rev B, where PD0 is LED_RED (src/board.rs). The flip is the DUT's to see,
+//!    §5), so the other line's PHY stays off and no VCONN is given. A5 is UCPD2's CC2 (PD2);
+//!    PD0, its CC1, is LED_RED (src/board.rs). The flip is the DUT's to see,
 //!    in its receptacle;
 //! 2. turns plug VBUS on in the guarded mode of the offer (`Offer::vbus_mode`) and runs the policy engine until the
 //!    sink detaches (the attached line leaves Rd for tPDDebounce) or the setting changes;
-//! 3. turns VBUS off and holds it off for tSrcRecover before the next attach, as rev A cannot read plug VBUS to see
+//! 3. turns VBUS off and holds it off for tSrcRecover before the next attach, as plug VBUS is not read to see
 //!    vSafe0V (hw_b153a.md §3, FW-35).
 //!
 //! A hard reset (either way) turns VBUS off for tSrcRecover and on again (`DevicePolicyManager::hard_reset`). A
@@ -65,7 +65,7 @@ use usbpd::timers::TimerType;
 use usbpd::vdm::VdmDevicePolicyManager;
 use usbpd_traits::{Driver, DriverRxError, DriverTxError, RxFrame, Sop};
 
-use crate::{Irqs, PdResources, adc, board, pins, power};
+use crate::{Irqs, PdResources, adc, pins, power};
 
 pub mod phy;
 
@@ -76,7 +76,7 @@ const LOG_LEN: usize = 48;
 /// tPDDebounce (10-20 ms): the attached line must stay off Rd this long for a detach.
 const PD_DEBOUNCE_MS: u64 = 15;
 /// VBUS on until the capabilities go out: U601's soft start (1 nF, a few ms) and the DUT's input capacitance,
-/// well inside tVBUSON (275 ms). Rev A cannot read plug VBUS (FW-35).
+/// well inside tVBUSON (275 ms). Plug VBUS is not read (FW-35).
 const VBUS_SETTLE_MS: u64 = 50;
 
 static LOG: Mutex<CriticalSectionRawMutex, RefCell<Ring<LOG_LEN>>> =
@@ -106,7 +106,7 @@ pub enum SetError {
 fn receptacle() -> Option<Receptacle> {
     adc::latest().map(|r| Receptacle {
         vbus_mv: i32::from(r.input_voltage_mv),
-        // rev A reads no Rp on the receptacle: the offer's own limit applies
+        // the Rp on the receptacle is not read: the offer's own limit applies
         max_ma: None,
     })
 }
@@ -276,28 +276,22 @@ async fn pd_task(r: PdResources) {
 /// One attach: Rp, wait for a sink, VBUS on, the policy engine until the detach.
 async fn run_attach(port: &mut PdPort<'_>, offer: &Offer) {
     let p = port.port();
-    // the CC pins are claimed (`set`), so nothing else drives them; the SWD host keeps them as Flex inputs while
-    // it doesn't drive them, so analog only hands them to the CC PHY
+    // the CC pins are claimed (`set`), so nothing else drives them
     pins::set_analog(portwright_board::pins::holder_pins(
         Holder::PdSource,
         crate::pins::REV,
     ));
     let (ucpd, rx, tx) = port.on();
     // A5 only: B5 is the plug's VCONN contact (a sink's Rd on its other receptacle pin would otherwise read as a
-    // debug accessory). A5 is UCPD2's CC1 on rev A, its CC2 on rev B (src/board.rs).
-    ucpd.source(offer.rp(), board::PLUG_A5_ON_UCPD2_CC2);
+    // debug accessory). A5 is UCPD2's CC2 (src/board.rs).
+    ucpd.source(offer.rp(), true);
     set_phase(Phase::Unattached);
     wait_attached(&ucpd).await;
     // the plug's CC is always its CC1 (A5)
     let cc2 = false;
-    let line = if board::PLUG_A5_ON_UCPD2_CC2 {
-        Phyccsel::Cc2
-    } else {
-        Phyccsel::Cc1
-    };
     log_event(p, Kind::Attached { cc2 });
     set_phase(Phase::Attached { cc2 });
-    let pd_phy = ucpd.pd(rx, tx, line);
+    let pd_phy = ucpd.pd(rx, tx, Phyccsel::Cc2);
     vbus(Some(offer));
     let driver = UcpdDriver {
         phy: pd_phy,
@@ -331,12 +325,8 @@ async fn run_attach(port: &mut PdPort<'_>, offer: &Offer) {
 
 /// A sink's Rd on the plug's A5: `Low` in source mode (RM0444 table 237).
 fn rd(ucpd: &Ucpd<'_>) -> bool {
-    let (cc1, cc2) = ucpd.vstate();
-    (if board::PLUG_A5_ON_UCPD2_CC2 {
-        cc2
-    } else {
-        cc1
-    }) == TypecVstateCc::Low
+    let (_, cc2) = ucpd.vstate();
+    cc2 == TypecVstateCc::Low
 }
 
 /// Rd on A5 for tCCDebounce.
@@ -406,8 +396,8 @@ struct UcpdDriver<'d> {
 
 impl Driver for UcpdDriver<'_> {
     async fn wait_for_vbus(&mut self) {
-        // PE_SRC_Transition_to_default -> PE_SRC_Startup only at vSafe5V (USB PD 3.2 8.3.3.2.9): rev A cannot read
-        // plug VBUS (FW-35), so every switch-on gets the settle time. VBUS came on at the attach (`run_attach`); after
+        // PE_SRC_Transition_to_default -> PE_SRC_Startup only at vSafe5V (USB PD 3.2 8.3.3.2.9): plug VBUS
+        // is not read (FW-35), so every switch-on gets the settle time. VBUS came on at the attach (`run_attach`); after
         // a hard reset `Dpm::hard_reset` left it off, and without the settle the capabilities went out 3 ms after
         // the switch-on, before U601's soft start was through (FW-60).
         let was_off = power::mode(power::Which::Plug) == VbusMode::ForceOff;

@@ -1,4 +1,4 @@
-//! The header UART, `uart[1]` (API-14): USART5 on PB3 (IO7, TX) and PB4 (IO8, RX), 8N1 at [BAUD] from boot until
+//! The header UART, `uart[1]` (API-14): USART5 on PB3 (H1, TX) and PB4 (H2, RX), 8N1 at [BAUD] from boot until
 //! the host sets another line with [configure], for `src/ww/uart.rs`.
 //!
 //! DMA does the moving; two tasks decouple it from the server task. `tx_task` writes what the `tx` sink put into the
@@ -8,7 +8,7 @@
 //! the next slot filled, so the host is told how many bytes it missed at the right place.
 //!
 //! With the feature `uart-replay`, `tx_task` can instead send a text capture from flash in a loop ([replay]), a
-//! source at the full line rate for the receive path with a jumper from IO7 to IO8 (FW-42).
+//! source at the full line rate for the receive path with a jumper from H1 to H2 (FW-42).
 //!
 //! A new line setting ([configure]) waits until `tx_task` has sent what it took out of [TX] (bytes the host sent
 //! before `configure` go out at the old rate); then `rx_task` stops the receiver, sets the USART up and starts it again.
@@ -110,7 +110,7 @@ pub fn init(spawner: Spawner, r: crate::UartResources) {
     spawner.spawn(unwrap!(header_uart_task(r)));
 }
 
-/// Stops the header UART and gives IO7 / IO8 back to the pin table's next holder: both USART halves are dropped, so
+/// Stops the header UART and gives H1 / H2 back to the pin table's next holder: both USART halves are dropped, so
 /// the pins are analog again. Bytes not sent yet are lost (their credit comes back), received ones stay for the
 /// host. At once when the UART does not run (without the feature, or already stopped).
 pub async fn suspend() {
@@ -388,7 +388,7 @@ async fn header_uart_task(mut r: crate::UartResources) {
                 SUSPEND.wait().await;
             }
         }
-        // the halves are dropped: IO7 / IO8 are analog again, and what was not sent is lost
+        // the halves are dropped: H1 / H2 are analog again, and what was not sent is lost
         let left = TX.len() as u32;
         TX.clear();
         TX_DONE.fetch_add(left, Ordering::Relaxed);

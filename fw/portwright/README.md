@@ -20,7 +20,7 @@ cargo run --release
 Both images build for size (opt-level `z`, fat LTO) and stay under 90 % of the 504 KiB FLASH. The dev image keeps
 debug assertions and overflow checks in this firmware and its own crates (`portwright_board`, `portwright_api`,
 `portwright_dap`); dependencies and `core` build without them. With them everywhere it took 91.5 %; as set up it takes
-401 KiB, 79.6 % (rev A, measured 14 Dec 2026, FW-99). `[profile.dev.package.*]` in `Cargo.toml` holds the split.
+401 KiB, 79.6 % (measured 14 Dec 2026, FW-99). `[profile.dev.package.*]` in `Cargo.toml` holds the split.
 
 ## WireWeaver API
 

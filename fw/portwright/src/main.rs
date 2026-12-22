@@ -5,7 +5,6 @@ mod adc;
 mod board;
 mod boot;
 mod button;
-#[cfg(swd_host)]
 mod cmsis_dap;
 mod cpu;
 mod hub;
@@ -40,8 +39,8 @@ use embassy_stm32::{
     usart,
 };
 
-// The pins and timers that differ between board revisions are `board::BoardResources` (src/board.rs): the hub's,
-// the VBUS switches', the SWD host's and the plug UART's among them.
+// The pins and timers of the board's own circuits are `board::BoardResources` (src/board.rs): the hub's, the LEDs'
+// and the VBUS switch's among them.
 assign_resources! {
     adc: AdcResources {
         adc: ADC1,
@@ -64,9 +63,9 @@ assign_resources! {
     }
     uart: UartResources {
         usart5: USART5,
-        /// IO7, header pin 1: USART5_TX (`src/uart.rs`)
+        /// H1, header pin 1: USART5_TX (`src/uart.rs`)
         pb3: PB3,
-        /// IO8, header pin 2: USART5_RX
+        /// H2, header pin 2: USART5_RX
         pb4: PB4,
         tx_dma: DMA1_CH2,
         /// Must match the DMA interrupt bound in Irqs
@@ -75,7 +74,7 @@ assign_resources! {
     i2c: I2cResources {
         /// `i2c[0]` on the plug SBU lines (`src/i2c.rs`, API-16); its pins are the claim table's, as the plug UART's.
         i2c1: I2C1,
-        /// `i2c[1]` on the header's IO7 / IO8.
+        /// `i2c[1]` on the header's H1 / H2.
         i2c3: I2C3,
         /// The async driver needs DMA channels (`new_no_dma` panics in its async calls): DMA2 channels 2 to 5, bound
         /// in Irqs.
@@ -162,19 +161,15 @@ async fn boot(spawner: embassy_executor::Spawner, start: boot::Start) {
     });
     config.rcc.mux.adcsel = Adcsel::Pll1P;
     config.rcc.mux.usbsel = Usbsel::Hsi48;
-    // RTC from LSI, embassy's default, said here: the backup domain (TAMP registers: the boot word, bkp_cnt!; RTC_CR:
-    // the rev A hub hold, FW-12) survives a system reset only while this matches what BDCR holds, else embassy resets
-    // the domain to change it
+    // RTC from LSI, embassy's default, said here: the backup domain (TAMP registers: the boot word, bkp_cnt!)
+    // survives a system reset only while this matches what BDCR holds, else embassy resets the domain to change it
     config.rcc.ls = LsConfig::default_lsi();
-    // Rev B: UCPD1's dead-battery Rd (DBCC1 PA9, DBCC2 PA10) is what keeps the computer's VBUS on, and the board runs
+    // UCPD1's dead-battery Rd (DBCC1 PA9, DBCC2 PA10) is what keeps the computer's VBUS on, and the board runs
     // from it. embassy's init would strobe it away with UCPD1 off, so it stays until UCPD1 is a sink below. RM0444
     // 7.3.16: "first configure the peripheral then load the configuration to the UCPD_CCx GPIOs through the strobe
-    // bits in SYSCFG registers" (notes_b153b.md N7). UCPD2 is strobed by the init as on rev A: its CC1 / DBCC1 pins
+    // bits in SYSCFG registers" (notes_b153b.md N7). UCPD2 is strobed by the init: its CC1 / DBCC1 pins
     // are the LEDs, and the plug's CC gets no Rd, so a DUT is never asked for VBUS.
-    #[cfg(not(feature = "rev_a"))]
-    {
-        config.enable_ucpd1_dead_battery = true;
-    }
+    config.enable_ucpd1_dead_battery = true;
     let p = embassy_stm32::init(config);
     // Flash prefetch off again: embassy-stm32 main turns it on with the 2 wait states 64 MHz needs (embassy#7276), but
     // on the G0B1 a prefetch can fail on a branch or call into the other flash bank (ES0548 2.2.10, every silicon
@@ -187,7 +182,6 @@ async fn boot(spawner: embassy_executor::Spawner, start: boot::Start) {
     let r = split_resources!(p);
     let b = board::split_board!(p);
     board::hold(b.fixed);
-    #[cfg(not(feature = "rev_a"))]
     if let Err(e) = ucpd::set_role(portwright_api::UcpdPort::Ucpd1, portwright_api::CcRole::Rd) {
         cnt!(ucpd1_sink_refused: u32, warn);
         error!("UCPD1 sink: {}", e);
@@ -224,7 +218,7 @@ async fn boot(spawner: embassy_executor::Spawner, start: boot::Start) {
     let hub = hub::bring_up(b.hub, warm).await;
     spawner.spawn(unwrap!(hub::watchdog_task(hub)));
 
-    // Composite USB device (FS, HSI48 clock above): WireWeaver and CMSIS-DAP v2 (FW-15) on bedrock_usb, see
+    // Composite USB device (FS, HSI48 clock above): WireWeaver on bedrock_usb, see
     // src/ww/mod.rs. Off the bus until ww::start has taken the endpoints and connects it.
     let usb_driver = bedrock_usb::v4::embassy::new::<ww::Desc, _, _>(
         r.usb.usb,
@@ -234,28 +228,16 @@ async fn boot(spawner: embassy_executor::Spawner, start: boot::Start) {
         &ww::USB_STATE,
         HCLK_HZ,
     );
-    // rev A's SBU pins to their safe state: V_SBU 3.3 V, shifter and pull-ups off, SBU and CC Hi-Z
-    #[cfg(feature = "rev_a")]
-    let swd_host = swd::SwdHost::new(b.swd);
-    // no CMSIS-DAP task to own it: dropping it would hand the pins back to their reset state
-    #[cfg(all(feature = "rev_a", not(swd_host)))]
-    core::mem::forget(swd_host);
     // device.settings and the label (API-19): their boot values are applied by ww::start
     let settings = settings::open(r.settings.flash).await;
     #[cfg(feature = "header-uart")]
     uart::init(spawner, r.uart);
-    // IO7 / IO8 stay in their reset state (analog)
+    // H1 / H2 stay in their reset state (analog)
     #[cfg(not(feature = "header-uart"))]
     let _ = r.uart;
-    // idle, every SBU pin Hi-Z, until a host configures `uart[0]`; rev B's SBU path is not built yet (FW-97)
-    #[cfg(feature = "rev_a")]
-    sbu_uart::spawn(spawner, b.plug_uart);
     i2c::spawn(spawner, r.i2c);
     // off until a host sets `plug.pd.source`
     pd::start(r.pd);
-    #[cfg(swd_host)]
-    ww::start(spawner, usb_driver, swd_host, last_reset, settings).await;
-    #[cfg(not(swd_host))]
     ww::start(spawner, usb_driver, last_reset, settings).await;
 
     info!("init done");

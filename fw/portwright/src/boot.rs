@@ -7,7 +7,7 @@
 //!   `ww dfu stm32 flash` writes.
 //! - The ROM's leave jumps to the firmware with its clocks, USB and vector table set up: [early] sees it
 //!   (`Entered::from_reset`) and resets once, so embassy starts from the reset state (as B135 BOOT-10).
-//! - On rev A the hub stays up through those resets because RTC_OUT1 holds its RESET_N (`src/hub.rs`).
+//! - The hub stays up through those resets: a pull-up holds its RESET_N (`src/hub.rs`).
 //! - A boot loop (FW-45): [early] counts every boot in the boot word, [healthy_task] clears the count once USB is
 //!   configured or the firmware has run `HEALTHY_AFTER_S`. After `BOOT_LOOP_LIMIT` boots without that, [early]
 //!   returns [Start::Rescue]: `main` brings the hub up and nothing else, and [rescue] resets into the ROM bootloader

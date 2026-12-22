@@ -1,6 +1,6 @@
 //! Plug VBUS (U601 AOZ1375), header VBUS_SW (Q102), plug data switch (U701) and the relay (U101): API-11, FW-8,
-//! FW-14. The pins are the board's (`src/board.rs`): rev A drives all of them, rev B only PWR_EN (PB13) so far;
-//! there the others are on the I2C expander (FW-96), and [`data_switch_driven`] / [`relay_driven`] say so.
+//! FW-14. The pins are the board's (`src/board.rs`): only PWR_EN (PB13) is driven so far;
+//! the others are on the I2C expander (FW-96), and [`data_switch_driven`] / [`relay_driven`] say so.
 //!
 //! The modes, states and the guard are `portwright_board::power::Switch`, unit-tested on the host; this module owns the pins,
 //! feeds the guard from every ADC update ([`on_adc`], called by the ADC task, ~15 ms) and runs one cycle at a time:
@@ -63,7 +63,7 @@ struct Power {
     data: DataSwitch,
     /// PWR_EN, U601 EN (R601 pull-down).
     plug_en: Output<'static>,
-    /// ~PWR_FLT, U601 FLTB; `None` where the firmware has no pin for it (rev B: expander P4).
+    /// ~PWR_FLT, U601 FLTB; `None` where the firmware has no pin for it (expander P4, FW-96).
     plug_flt: Option<Input<'static>>,
     /// The header VBUS_SW enable; `None` where the firmware has no pin for it.
     header_en: Option<Output<'static>>,

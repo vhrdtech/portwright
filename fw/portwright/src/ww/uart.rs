@@ -1,4 +1,4 @@
-//! `uart[]`: 0 = plug SBU (`src/sbu_uart.rs`), 1 = header IO7/IO8 (`src/uart.rs`) (`ww_uart::Uart`, API-14).
+//! `uart[]`: 0 = plug SBU (`src/sbu_uart.rs`), 1 = header H1 / H2 (`src/uart.rs`) (`ww_uart::Uart`, API-14).
 
 use super::ServerState;
 use super::UsbServer;
@@ -25,7 +25,7 @@ const PLUG: usize = 0;
 /// `uart[]` index of the header UART.
 const HEADER: usize = 1;
 
-/// The IO level of both ports: VIO, fixed at 3.3 V until the firmware drives rev B's DAC (FW-81).
+/// The IO level of both ports: VIO, fixed at 3.3 V until the firmware drives the DAC (FW-81).
 const IO_LEVEL: ww_si::Volt = ww_si::Volt::from_parts(
     ww_si::Prefix::Milli,
     ww_si::ww_numeric::NumericValue::U32(vio::FIXED_MV as u32),
@@ -407,7 +407,7 @@ fn take_plug() -> Result<(), CommonError<'static, Cause>> {
             by: Detail::Typed(Cause::UartMonitor),
         });
     }
-    // `Unsupported` on rev B, which has no plug UART yet (FW-97)
+    // `Unsupported` until the plug UART runs on the board's SBU path (FW-97)
     pins::claim(Holder::SbuUart).map_err(super::debug::common_error)
 }
 

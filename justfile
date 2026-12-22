@@ -229,7 +229,7 @@ fw-release TAG:
     cargo run --locked -p xtask -- fw-release --tag {{ TAG }}
 
 # Build firmware in release, print FLASH/RAM usage (limits from memory.x) and top 25 symbols; extra cargo arguments
-# pick the board, rev B: just fw-size --no-default-features --features debug-button,swd-host,header-uart,meter-samples,adc-api
+# pick the features: just fw-size --no-default-features --features debug-button
 [group: 'fw']
 [working-directory('fw/portwright')]
 fw-size *cargo_args:

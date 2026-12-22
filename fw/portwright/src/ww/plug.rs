@@ -102,7 +102,7 @@ impl ServerState {
         if with_vbus && pd::holds_vbus() {
             return Ready(Err(PowerError::PdHoldsVbus.into()));
         }
-        // no pin for DATA_CUT on this board (rev B, FW-96)
+        // no pin for DATA_CUT yet (FW-96)
         if !power::data_switch_driven() {
             return Ready(Err(wire_weaver::Error::Common(CommonError::Unsupported)));
         }
@@ -123,7 +123,7 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         value: DataPath,
     ) -> SetResult<CommonError<'_, Cause>> {
-        // a cut with no pin for DATA_CUT (rev B, FW-96)
+        // a cut with no pin for DATA_CUT (FW-96)
         if value != DataPath::Connected && !power::data_switch_driven() {
             return SetError(CommonError::Unsupported);
         }

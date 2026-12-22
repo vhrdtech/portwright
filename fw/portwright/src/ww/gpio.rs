@@ -1,9 +1,9 @@
-//! `gpio[]`: GPIO banks, 0 = the plug's SBU1, SBU2 (A2, B2 on rev A), 1 = the header's H0..H3 (`ww_gpio::Bank`,
+//! `gpio[]`: GPIO banks, 0 = the plug's SBU1, SBU2, 1 = the header's H0..H3 (`ww_gpio::Bank`,
 //! API-15).
 //!
 //! The banks' pins (`portwright_board::gpio`) change through `src/pins.rs`: a pin out of analog mode is held for its
 //! bank, so an SWD session, `i2c[]` and the bank refuse each other, and every change passes the board's pin rules
-//! (SBU_OE low while PA0 / PA1 drive, V_SBU at 3.3 V for push-pull). H1 / H2 are `uart[1]`'s until a mode change out
+//! (`portwright_board::pins::check`). H1 / H2 are `uart[1]`'s until a mode change out
 //! of analog takes them ([pins::header_take]); once both are analog again `uart[1]` has them back. Pin events
 //! answer `Unimplemented`.
 
@@ -36,8 +36,8 @@ fn bank_at(chain: [ww_client_server::ResourceIndex; 1]) -> Option<Bank> {
     Bank::at(chain[0].get().0)
 }
 
-/// The bank's pins this firmware drives: none where a pin's function is not built for this board (rev B's plug
-/// SBU lines, `portwright_board::pins::supported`), whose table entries are rev A's pins (FW-97).
+/// The bank's pins this firmware drives: none where a pin's function is not built yet (the plug SBU lines,
+/// `portwright_board::pins::supported`, FW-97).
 fn bank_pins(b: Bank) -> &'static [BankPin] {
     let all = b.pins(pins::REV);
     if all.iter().all(|p| supported(p.holder, pins::REV)) {
@@ -53,7 +53,7 @@ fn bank_pin(chain: [ww_client_server::ResourceIndex; 2]) -> Option<&'static Bank
     bank_pins(Bank::at(chain[0].get().0)?).get(index)
 }
 
-/// The bank's one IO level: VIO, fixed at 3.3 V until the firmware drives rev B's DAC (FW-81).
+/// The bank's one IO level: VIO, fixed at 3.3 V until the firmware drives the DAC (FW-81).
 fn io_level(b: Bank) -> ww_gpio::IoLevel {
     ww_gpio::IoLevel::new(b.io_level_mv(vio::FIXED_MV))
 }

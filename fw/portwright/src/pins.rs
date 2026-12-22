@@ -13,6 +13,7 @@ use cnt::cnt;
 
 use embassy_stm32::pac;
 use embassy_stm32::pac::gpio::Gpio;
+#[cfg(feature = "adc-api")]
 use embassy_stm32::pac::gpio::vals;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
@@ -22,13 +23,8 @@ use portwright_board::pins::{
 };
 use portwright_board::{Revision, header, sbu};
 
-/// The board revision this firmware is built for: B153A with the feature `rev_a`, else B153B. Pin tables that differ
-/// between the revisions take it as an argument. TODO(FW-47): from the board record at boot once the revision is known at run time.
-pub const REV: Revision = if cfg!(feature = "rev_a") {
-    Revision::A
-} else {
-    Revision::B
-};
+/// The board the pin tables are for.
+pub const REV: Revision = Revision::B;
 
 /// Who holds which pin now: what runs from boot, and an SWD session or a UCPD role while it runs.
 static CLAIMS: Mutex<CriticalSectionRawMutex, RefCell<Claims>> =
@@ -223,9 +219,8 @@ fn apply(p: McuPin, write: PinWrite) {
     }
 }
 
-/// `holder` takes its pins, or names the function that holds one of them. A function this board does not have in
-/// this firmware (rev B's SBU functions, `portwright_board::pins::supported`) is `Unsupported`: its driver would
-/// drive rev A's pins.
+/// `holder` takes its pins, or names the function that holds one of them. A function this
+/// firmware does not have yet (the SBU functions, `portwright_board::pins::supported`) is `Unsupported`.
 pub fn claim(holder: Holder) -> Result<(), Denied> {
     if !rules::supported(holder, REV) {
         cnt!(pins_unsupported_claims: u32);
@@ -311,74 +306,10 @@ pub fn sbu_function() -> portwright_api::SbuFunction {
     CLAIMS.lock(|c| sbu::function(&c.borrow()))
 }
 
-/// `sbu.release` once every SBU function stopped (`uart[0]`, the SWD host): the level shifter off, PA0 / PA1 analog,
-/// the pull-ups off and SBU back on the MCU (`route_usb` off); then nobody holds SBU.
+/// `sbu.release` once every SBU function stopped (`uart[0]`, the SWD host): nobody holds SBU.
+// TODO(FW-97): the shifters off and SBU back on the MCU, once something here drives them
 pub fn release_sbu() {
-    // rev B's SBU control is on other pins and the expander (FW-97): nothing here drives it
-    if REV != Revision::A {
-        change(sbu::release);
-        return;
-    }
-    critical_section::with(|_| {
-        let oe = sbu::SBU_OE.pin as usize;
-        pac::GPIOB.bsrr().write(|w| w.set_br(oe, true));
-        for p in [sbu::SBU1, sbu::SBU2] {
-            let pin = p.pin as usize;
-            pac::GPIOA
-                .pupdr()
-                .modify(|w| w.set_pupdr(pin, vals::Pupdr::Floating));
-            pac::GPIOA
-                .moder()
-                .modify(|w| w.set_moder(pin, vals::Moder::Analog));
-        }
-        pac::GPIOC
-            .bsrr()
-            .write(|w| w.set_br(sbu::SBU_PU_EN.pin as usize, true));
-        pac::GPIOA.bsrr().write(|w| w.set_br(SBU_TO_USB, true));
-    });
     change(sbu::release);
-}
-
-/// SBU_TO_USB (U901 S, Plus): high puts the plug SBU lines on hub port 4 (hw_b153a.md §9).
-const SBU_TO_USB: usize = 10;
-
-/// `sbu.pullups`: the 3K3 pull-ups to V_SBU (SBU_PU_EN, PC15) on or off; `Err` names the holder of PC15 (an SWD
-/// session keeps them off). Rev B's are on the expander (FW-96, FW-97): `Unsupported`.
-pub fn set_sbu_pullups(on: bool) -> Result<(), Denied> {
-    if REV != Revision::A {
-        return Err(Denied::Unsupported);
-    }
-    CLAIMS.lock(|c| {
-        sbu::pullups_free(&c.borrow()).map_err(Denied::InUse)?;
-        let pin = sbu::SBU_PU_EN.pin as usize;
-        pac::GPIOC.bsrr().write(|w| {
-            if on {
-                w.set_bs(pin, true)
-            } else {
-                w.set_br(pin, true)
-            }
-        });
-        Ok(())
-    })
-}
-
-/// Whether the SBU pull-ups are on (PC15's output level). Rev B's stay off (expander in its reset state).
-pub fn sbu_pullups() -> bool {
-    REV == Revision::A
-        && pac::GPIOC.odr().read().odr(sbu::SBU_PU_EN.pin as usize) == vals::Odr::High
-}
-
-/// `sbu.route_usb` on a Plus board: the plug SBU lines on hub port 4 while nobody else has them, the MCU's SBU pins
-/// Hi-Z (they are, with SBU free); off gives them back to the MCU.
-pub fn route_sbu_usb(enabled: bool) -> Result<(), Holder> {
-    if enabled {
-        change(|c| sbu::take(c, Holder::SbuUsb))?;
-        pac::GPIOA.bsrr().write(|w| w.set_bs(SBU_TO_USB, true));
-    } else if holds(Holder::SbuUsb) {
-        pac::GPIOA.bsrr().write(|w| w.set_br(SBU_TO_USB, true));
-        release(Holder::SbuUsb);
-    }
-    Ok(())
 }
 
 /// Whether `holder` holds its pins now.

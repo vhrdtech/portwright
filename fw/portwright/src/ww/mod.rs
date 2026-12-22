@@ -30,10 +30,6 @@ mod vio;
 
 pub use meter::{MeterMarks, MeterSamples};
 
-#[cfg(swd_host)]
-use crate::cmsis_dap;
-#[cfg(swd_host)]
-use crate::swd as swd_host;
 use crate::{hub as hub_ctl, power, settings};
 use bedrock_usb::Usb;
 use bedrock_usb::buffer::Double;
@@ -68,8 +64,6 @@ const MAX_MESSAGE_LEN: usize = 1024;
 /// table in the design). WireWeaver's bulk endpoints are double-buffered, each takes a whole register.
 const EP_WW_OUT: u8 = 1;
 const EP_WW_IN: u8 = 2;
-#[cfg(swd_host)]
-pub(crate) const EP_CMSIS_DAP: u8 = 3;
 
 /// Biggest `PropertyUpdate` event the link carries; a batch of samples is sealed before it outgrows one.
 const OBSERVE_BUF_LEN: usize = 512;
@@ -473,13 +467,10 @@ const WW_FUNCTION: Function = bedrock_usb::ww_function! {
     ),
     api_id: Str::Runtime,
 };
-#[cfg(swd_host)]
-const FUNCTIONS: &[Function] = &[WW_FUNCTION, cmsis_dap::FUNCTION];
-#[cfg(not(swd_host))]
 const FUNCTIONS: &[Function] = &[WW_FUNCTION];
 
-/// The composite USB device, WireWeaver and CMSIS-DAP v2 (`src/cmsis_dap.rs`): descriptors, endpoint registers
-/// and USB SRAM are fixed at build time (bedrock_usb). One IAD per function, as Windows needs for a composite device.
+/// The composite USB device: descriptors, endpoint registers and USB SRAM are fixed at build time (bedrock_usb).
+/// CMSIS-DAP v2 (`src/cmsis_dap.rs`) joins WireWeaver in [FUNCTIONS] with the SWD host (FW-97). One IAD per function, as Windows needs for a composite device.
 const DEVICE: Device = Device {
     manufacturer: Str::Const("vhrd.tech"),
     product: Str::Const("Portwright"),
@@ -533,16 +524,12 @@ static SERVER_STATE: StaticCell<ServerState> = StaticCell::new();
 /// `server_impl::API_ID` with the user label (API-19), as the WireWeaver interface's string descriptor.
 static API_ID_LABELED: StaticCell<[u8; 256]> = StaticCell::new();
 
-/// Takes the endpoints of the composite USB device (WireWeaver + CMSIS-DAP v2, `src/cmsis_dap.rs`) from `driver`,
-/// connects it and spawns the USB, WireWeaver server and CMSIS-DAP tasks. `swd_host` is handed to the CMSIS-DAP
-/// task, which is the sole owner of the SWD-host pins (FW-15); a build without it (`cfg(swd_host)`, build.rs) has
-/// no CMSIS-DAP interface. `last_reset` is what `last_reset::boot` read, served
-/// as `device.last_reset`. `settings` is the open settings store (`src/settings.rs`): its boot values are applied
-/// here.
+/// Takes the endpoints of the composite USB device from `driver`, connects it and spawns the USB and WireWeaver
+/// server tasks. `last_reset` is what `last_reset::boot` read, served as `device.last_reset`. `settings` is the open
+/// settings store (`src/settings.rs`): its boot values are applied here.
 pub async fn start(
     spawner: Spawner,
     driver: UsbDriver,
-    #[cfg(swd_host)] swd_host: swd_host::SwdHost,
     last_reset: bedrock_crash::Snapshot,
     settings: (&'static mut settings::Store, &'static mut settings::User),
 ) {
@@ -561,8 +548,6 @@ pub async fn start(
 
     let ww_out = driver.bulk_out::<EP_WW_OUT, Double>();
     let ww_in = driver.bulk_in::<EP_WW_IN, Double>();
-    #[cfg(swd_host)]
-    let dap = cmsis_dap::CmsisDap::new(&driver);
     driver.connect();
     let usb = USB.init(Usb::new(
         driver,
@@ -595,8 +580,6 @@ pub async fn start(
 
     spawner.spawn(unwrap!(usb_task(usb)));
     spawner.spawn(unwrap!(server_task(server, state)));
-    #[cfg(swd_host)]
-    spawner.spawn(unwrap!(cmsis_dap::dap_task(dap, swd_host)));
 }
 
 /// The bus and EP0 (bedrock_usb's `Usb::run`); the class endpoints are served by their own tasks.

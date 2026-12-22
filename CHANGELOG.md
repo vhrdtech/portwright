@@ -6,6 +6,14 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Changed
+
+- The default firmware build and `just fw-release` give the rev B image (FW-47).
+
+### Removed
+
+- Rev A firmware: the cargo features `rev_a` and `swd-host`; rev A stays at tag `rev-a-final`, release 0.38.0 (FW-47).
+
 ## [0.38.0] - 2026-12-14
 
 ### Added

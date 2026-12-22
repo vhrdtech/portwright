@@ -6,7 +6,11 @@
 //! and the unit tests; this file only moves the packets.
 //!
 //! [FUNCTION] is the second function of the composite USB device (`src/ww/mod.rs`, bedrock_usb); its endpoints
-//! are taken from the driver by [CmsisDap::new].
+//! are taken from the driver by [CmsisDap::new]. Neither is used until B153B's SWD host runs (FW-97).
+#![expect(
+    dead_code,
+    reason = "runs once FW-97 builds an SwdHost on B153B's SBU path"
+)]
 
 use bedrock_usb::buffer::Single;
 use bedrock_usb::desc::{Endpoint, Function, Interface, Item, MsOsFeature, RegValue, Str};
@@ -17,12 +21,15 @@ use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_time::{Duration, Timer, with_timeout};
 use portwright_dap::{Assembler, DAP_PACKET_SIZE, Dropped, Event, response_needs_zlp};
 
-use crate::swd::{self, SwdHost};
-use crate::ww::{EP_CMSIS_DAP, UsbDriver};
+use crate::swd::{self, SwdHost, SwdLines, SwdTarget};
+use crate::ww::UsbDriver;
 
 /// Not part of the CMSIS-DAP spec as a class/subclass/protocol triplet: probes identify the interface by this
 /// substring in its string descriptor (what dap-rs's own `usb::dap_v2` module uses, and what probe-rs scans for).
 const INTERFACE_STRING: &str = "CMSIS-DAP v2 Interface";
+
+/// Its endpoint register: 1 and 2 are WireWeaver's (`src/ww/mod.rs`).
+const EP_CMSIS_DAP: u8 = 3;
 
 /// Full speed's bulk packet.
 const MAX_PACKET_SIZE: usize = 64;
@@ -130,8 +137,9 @@ async fn expire(after: Option<portwright_dap::Timeout>) {
 /// endpoints. [`EndpointError::Disabled`] from either endpoint covers that case, so a bench harness only has to
 /// detach probe-rs (ending the session one way or another) before cutting the DUT's power, without also having
 /// to remember an explicit `sbu.release` call; `sbu.release` stays for cases that want it mid-session.
-#[embassy_executor::task]
-pub async fn dap_task(mut class: CmsisDap, mut host: SwdHost) {
+///
+/// Generic over the board's pins: an embassy task that names them calls it.
+pub async fn run<L: SwdLines, T: SwdTarget>(mut class: CmsisDap, mut host: SwdHost<L, T>) -> ! {
     let mut request = [0u8; DAP_PACKET_SIZE];
     let mut response = [0u8; DAP_PACKET_SIZE];
     let mut assembler = Assembler::new();
@@ -206,8 +214,7 @@ pub async fn dap_task(mut class: CmsisDap, mut host: SwdHost) {
                 host.dap
                     .process_command(&request[..n], &mut response, DapVersion::V2)
             };
-            // Stopgap plug CC drive (FW-17, see `src/swd.rs` module doc): hardcoded to these two
-            // command bytes rather than a real connect/disconnect callback through `dap_rs`. `response[1]` is
+            // The plug CC drive (FW-17, see `src/swd.rs` module doc) goes by these two command bytes, not a real connect/disconnect callback through `dap_rs`. `response[1]` is
             // `ConnectPortResponse`, 0 = Failed.
             match command {
                 Ok(Command::DAP_Connect) if n_out >= 2 && response[1] != 0 => {

@@ -18,7 +18,7 @@ cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
 cortex-m-rt = "0.7"
 critical-section = "1.2" # RCC and SYSCFG read-modify-writes shared with embassy (src/ucpd.rs)
 portable-atomic = { version = "1.11", features = ["critical-section"] } # atomics for Cortex-M0(+)
-embassy-stm32 = { version = "0.6.0", features = ["defmt", "stm32g0b1ce", "unstable-pac", "exti", "time", "time-driver-tim4"] } # not "any": it would pick TIM15, which drives the PF1 LED
+embassy-stm32 = { version = "0.6.0", features = ["defmt", "stm32g0b1ce", "unstable-pac", "exti", "time", "time-driver-tim4"] } # not "any": the timer is named, so it never takes one the firmware uses (LEDs on TIM16 / TIM17)
 embassy-executor = { version = "0.10.0", features = ["platform-cortex-m", "executor-thread", "executor-interrupt", "defmt"] }
 embassy-time = { version = "0.5.1", features = ["defmt", "defmt-timestamp-uptime"] }
 embassy-sync = { version = "0.8.0", features = ["defmt"] }
@@ -103,31 +103,22 @@ wire = "w1.0"
 ignored = ["ww_date_time"]
 
 [features]
-# The five FW-53 features are on by default again since the release build is at opt-level z (FW-57), and `adc-api`
-# since FW-99: all of them fit with room to spare. Each is still a build choice (`--no-default-features --features
-# rev_a,debug-button` drops them, `just fw-size` shows the room).
-default = ["rev_a", "debug-button", "swd-host", "header-uart", "meter-samples", "adc-api"]
-# B153A, the boards built so far: the workarounds for its known bugs (hw/b153_portwright/doc/hw_b153a.md §0,
-# change/change_b153b.md), FW-47. A release firmware for rev B is built without it; the first boards keep it for
-# testing and jigs. Without it the firmware follows rev B's schematic where it is known, `TODO(ID)` where not.
-rev_a = []
+# On by default: each fits with room to spare since the release build is at opt-level z (FW-57). Each is still a build
+# choice (`--no-default-features --features debug-button` drops the others, `just fw-size` shows the room).
+default = ["debug-button", "header-uart", "meter-samples", "adc-api"]
 # the `debug` level of the API (bring-up and production test, API-18); without it the level answers Unimplemented,
 # the API stays the same (decision D2). Off by default since FW-78: 4.7 KiB of flash (measured on 0.29.0 release).
 debug-api = []
-# SWD-host on the plug SBU lines and its CMSIS-DAP v2 USB interface (FW-15, FW-17, FW-20, FW-21). Without it there
-# is no CMSIS-DAP interface; `swd.mode` and `sbu.release` still answer, the SBU pins keep their safe boot state.
-# 14.2 KiB.
-swd-host = []
-# `uart[1]`, the header UART on IO7 / IO8 with LZ4 for its RX stream (API-14, FW-42). Without it `uart[]` has index 0
-# only and IO7 / IO8 stay in their reset state. 10.8 KiB of flash, 31 KiB of RAM.
+# `uart[1]`, the header UART on H1 / H2 with LZ4 for its RX stream (API-14, FW-42). Without it `uart[]` has index 0
+# only and H1 / H2 stay in their reset state. 10.8 KiB of flash, 31 KiB of RAM.
 header-uart = []
 # The API's doc comments in `ww introspect` (WireWeaver introspection `with_docs`); without them the tree and types
 # are there, the texts not. Off by default since FW-78: 54.8 KiB of flash (measured on 0.29.0 release).
 api-docs = []
-# The generic `adc` group (`ww_adc::Adc`, API-12): channels by index with SIExpr units, H0, the plug SBU lines and,
-# on rev B, the plug's VBUS. Without it the group is omitted from the server (answers Unimplemented, hosts see it
-# missing); the meter's sampling and its fixed units are untouched. On by default again since FW-99: 19.0 KiB (rev A
-# release, measured 14 Dec 2026).
+# The generic `adc` group (`ww_adc::Adc`, API-12): channels by index with SIExpr units, H0, the plug SBU lines and
+# the plug's VBUS. Without it the group is omitted from the server (answers Unimplemented, hosts see it
+# missing); the meter's sampling and its fixed units are untouched. On by default again since FW-99: 19.0 KiB
+# (release, measured 14 Dec 2026).
 adc-api = []
 # `meter.reading` observed in `Samples` mode: every ADC sequence as a row, batched (API-39). Without it hosts observe
 # the readings as before API-39, one value per change.
@@ -139,9 +130,9 @@ debug-button = []
 # `debug.uart_replay`: text captures in flash (`replay/`, 96 KiB) sent out of the header UART in a loop, a full-rate
 # source for `uart[1].rx` (FW-42); without it the method answers Unsupported
 uart-replay = ["header-uart"]
-# SWD-host starts in SPI mode (FW-21, SPI2 through the SBU level shifter) instead of bit-bang; the mode can still be
-# changed at run time with `PortwrightApi::swd_mode`
-swd-spi = ["swd-host"]
+# `swd.mode` starts as SPI (FW-21, SPI2 through the SBU level shifter) instead of bit-bang; it can still be changed at
+# run time with `PortwrightApi::swd_mode`. The SWD host itself waits for FW-97.
+swd-spi = []
 # a test image that panics at every start before USB is up, to check the boot-loop fallback into the ROM bootloader
 # (FW-45); never for a release
 crash-loop-test = []

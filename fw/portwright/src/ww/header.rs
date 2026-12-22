@@ -23,7 +23,7 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::VbusMode,
     ) -> SetResult<wire_weaver::Error<'_, PowerError, Cause>> {
-        // a mode that could turn VBUS_SW on, with no pin to do it (rev B, FW-96)
+        // a mode that could turn VBUS_SW on, with no pin to do it (FW-96)
         if value != portwright_api::VbusMode::ForceOff && !power::header_switch_driven() {
             return SetError(wire_weaver::Error::Common(CommonError::Unsupported));
         }
@@ -49,7 +49,7 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         value: bool,
     ) -> SetResult<CommonError<'_, Cause>> {
-        // closing it with no pin for RELAY_EN (rev B, FW-96)
+        // closing it with no pin for RELAY_EN (FW-96)
         if value && !power::relay_driven() {
             return SetError(CommonError::Unsupported);
         }

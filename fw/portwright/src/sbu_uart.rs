@@ -1,21 +1,24 @@
-//! The plug UART, `uart[0]` on SBU (API-14, FW-7), for `src/ww/uart.rs`: through the B side of the TXS0102 level
-//! shifter, USART3 sends on PB8 (SBU1 net), or on PB9 (SBU2 net) with CR2.SWAP for a swapped cable. Each net has
-//! one receiver in every session: USART3_RX on PB9 for SBU2 and USART1_RX on PB7 for SBU1, so a swapped port
-//! receives on USART1 and the monitor tags them line B and line A. Pins and rules: `portwright_board::sbu`.
+//! The plug UART, `uart[0]` on SBU (API-14, FW-7), for `src/ww/uart.rs`: USART3 sends on PB8 (SBU1 net), or on PB9
+//! (SBU2 net) with CR2.SWAP for a swapped cable. Each net has one receiver in every session: USART3_RX on PB9 for
+//! SBU2 and USART1_RX on PB7 for SBU1, so a swapped port receives on USART1 and the monitor tags them line B and
+//! line A.
 //!
-//! One task, [plug_uart_task], owns both USARTs and runs what the server asks for through [open], [monitor] and
+//! The level shifters between these pins and the plug, and the pins that read the idle levels, are the board's
+//! [SbuPath]. B153B's is not built yet (FW-97): [run_sessions] has no caller and `uart[0]` answers `Unsupported`
+//! before it gets here. The B153A one is at the tag `rev-a-final`.
+//!
+//! One task, [run_sessions], owns both USARTs and runs what the server asks for through [open], [monitor] and
 //! [stop]: a port (`Line`, `HighZ` or `Test` mode) or the monitor, one at a time, each set up from scratch. Every
-//! session starts with the shifter off (SBU_OE low) and reads the idle levels of both SBU nets on PA1 / PA0 with
-//! pull-downs: a powered DUT holds its TX high. That resolves `Auto` (`plug.orientation`, [sbu::resolve]) and tells
+//! session starts with the shifter off and reads the idle levels of both SBU nets with pull-downs: a powered DUT
+//! holds its TX high. That resolves `Auto` (`plug.orientation`, [sbu::resolve]) and tells
 //! whether the DUT has a supply of its own.
 //!
 //! **Back-feed guard** ([sbu::UartGuard]). The shifter turns on only with `prevent_back_feed` off or, with it (always
 //! for the monitor), while the DUT has power: plug VBUS on, or a line idling high while plug VBUS has been off for
-//! [sbu::SUPPLY_DECAY_MS]. Until then the port is parked: SBU_OE low, so nothing on SBU is driven, not even the
-//! shifter's 10K pull-ups; bytes sent meanwhile are lost on the floor (their credit comes back), `send_break` and
+//! [sbu::SUPPLY_DECAY_MS]. Until then the port is parked: the shifter off, so nothing on SBU is driven; bytes sent
+//! meanwhile are lost on the floor (their credit comes back), `send_break` and
 //! `set_pin_level` answer `NoPower`. The guard looks every [POLL_MS], every [PARKED_POLL_MS] while parked: then
-//! PA0 / PA1 keep their pull-downs and are read at each look. While the shifter is on, PA0 / PA1 are floating inputs
-//! (the safe rule of hw_b153a.md §8). Plug VBUS going off parks the port and looks again. A DUT that runs on its own
+//! the pull-downs stay on and the idle levels are read at each look. Plug VBUS going off parks the port and looks again. A DUT that runs on its own
 //! supply and loses it while the port drives is not seen until the next session.
 //!
 //! **`Auto` before a line idles high** (FW-87). A DUT sends its first line right after its TX goes high, faster than a
@@ -38,8 +41,10 @@
 //! noisy receive line" (all revisions; workaround: a noiseless line or a filter): a glitch in the second half of a
 //! stop bit corrupts a byte; the SBU lines run through a cable, so such bytes are possible and show as data errors.
 
-// Rev B has no plug UART yet (FW-97): its task is not built, `uart[0]` answers `Unsupported` before it gets here
-#![cfg_attr(not(feature = "rev_a"), allow(dead_code, unused_imports))]
+#![expect(
+    dead_code,
+    reason = "the sessions run once FW-97 implements SbuPath for B153B"
+)]
 
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use embassy_futures::select::{Either, Either3, Either4, select, select3, select4};
@@ -154,10 +159,31 @@ static RING_USART1: StaticCell<[u8; RX_RING]> = StaticCell::new();
 const PB_SBU1_USART3: usize = sbu::SBU1_VT_USART3.pin as usize;
 const PB_SBU2_USART3: usize = sbu::SBU2_VT_USART3.pin as usize;
 const PB_SBU1_USART1: usize = sbu::SBU1_VT_USART1.pin as usize;
-const PB_OE: usize = sbu::SBU_OE.pin as usize;
-/// GPIOA pins of the SBU nets.
-const PA_SBU1: usize = sbu::SBU1.pin as usize;
-const PA_SBU2: usize = sbu::SBU2.pin as usize;
+
+/// The board's level shifters between the USARTs' pins and the plug's SBU lines.
+pub trait SbuPath {
+    /// The shifter off first, then every pin of the path analog. Called inside a critical section.
+    fn hi_z(&mut self);
+    /// The shifter on (the pins that read the idle levels floating first) or off (then pull-downs on them).
+    fn shifter(&mut self, on: bool);
+    /// The levels of the SBU1 and SBU2 nets now: the idle levels, with the shifter off and the pull-downs settled.
+    fn levels(&mut self) -> (bool, bool);
+}
+
+/// The controllers and pins of the plug UART.
+pub struct PlugUartResources {
+    pub usart3: Peri<'static, peripherals::USART3>,
+    /// The monitor's line A: USART1_RX on PB7.
+    pub usart1: Peri<'static, peripherals::USART1>,
+    /// The SBU1 net: USART1_RX (AF0).
+    pub pb7: Peri<'static, peripherals::PB7>,
+    /// The SBU2 net: USART3_RX (AF4), its TX with CR2.SWAP.
+    pub pb9: Peri<'static, peripherals::PB9>,
+    /// Must match the DMA interrupt bound in Irqs
+    pub tx_dma: Peri<'static, peripherals::DMA1_CH6>,
+    pub rx_dma: Peri<'static, peripherals::DMA1_CH7>,
+    pub monitor_dma: Peri<'static, peripherals::DMA2_CH1>,
+}
 
 /// Why a request to the port is refused.
 #[derive(Copy, Clone, PartialEq, Eq, defmt::Format)]
@@ -168,11 +194,6 @@ pub enum PortError {
     NoPower,
     /// A pin this port doesn't have (RTS, CTS).
     Unsupported,
-}
-
-#[cfg(feature = "rev_a")]
-pub fn spawn(spawner: embassy_executor::Spawner, r: crate::board::PlugUartResources) {
-    spawner.spawn(defmt::unwrap!(plug_uart_task(r)));
 }
 
 /// Starts a port session with `port`, after the one running (port or monitor) stopped. The caller holds the SBU pins
@@ -315,9 +336,8 @@ pub fn set_pin(pin: ww_uart::Pin, high: bool) -> Result<(), PortError> {
     Ok(())
 }
 
-#[cfg(feature = "rev_a")]
-#[embassy_executor::task]
-async fn plug_uart_task(mut r: crate::board::PlugUartResources) {
+/// Runs the sessions the server asks for, one at a time, for the life of the firmware.
+pub async fn run_sessions<P: SbuPath>(mut path: P, mut r: PlugUartResources) -> ! {
     let ring3 = RING_USART3.init([0; RX_RING]);
     let ring1 = RING_USART1.init([0; RX_RING]);
     let mut next = COMMAND.wait().await;
@@ -329,11 +349,11 @@ async fn plug_uart_task(mut r: crate::board::PlugUartResources) {
                 COMMAND.wait().await
             }
             _ if !held => COMMAND.wait().await,
-            Command::Port(p) => port(&mut r, ring3, ring1, p).await,
-            Command::Monitor(line) => run_monitor(&mut r, ring3, ring1, line).await,
+            Command::Port(p) => port(&mut path, &mut r, ring3, ring1, p).await,
+            Command::Monitor(line) => run_monitor(&mut path, &mut r, ring3, ring1, line).await,
         };
         // the USARTs are dropped: their pins go Hi-Z again, and what was not sent is lost
-        hi_z();
+        hi_z(&mut path);
         let left = TX.len() as u32;
         TX.clear();
         if left > 0 {
@@ -363,10 +383,10 @@ fn finish() {
     STOPPED.signal(());
 }
 
-/// The shifter off first (its pull-ups go with it), then every pin of the plug UART analog.
-fn hi_z() {
+/// The path off, then every pin of the plug UART analog.
+fn hi_z(path: &mut impl SbuPath) {
     critical_section::with(|_| {
-        pac::GPIOB.bsrr().write(|w| w.set_br(PB_OE, true));
+        path.hi_z();
         pac::GPIOB.moder().modify(|w| {
             for pb in [PB_SBU1_USART3, PB_SBU2_USART3, PB_SBU1_USART1] {
                 w.set_moder(pb, vals::Moder::Analog);
@@ -377,49 +397,15 @@ fn hi_z() {
                 w.set_pupdr(pb, vals::Pupdr::Floating);
             }
         });
-        direct(vals::Moder::Analog, vals::Pupdr::Floating);
     });
     PARKED.store(false, Ordering::Relaxed);
 }
 
-/// PA1 / PA0, the A side of the shifter, in `mode` with `pull`. Inside a critical section.
-fn direct(mode: vals::Moder, pull: vals::Pupdr) {
-    pac::GPIOA.pupdr().modify(|w| {
-        w.set_pupdr(PA_SBU1, pull);
-        w.set_pupdr(PA_SBU2, pull);
-    });
-    pac::GPIOA.moder().modify(|w| {
-        w.set_moder(PA_SBU1, mode);
-        w.set_moder(PA_SBU2, mode);
-    });
-}
-
-/// The shifter on (PA1 / PA0 floating first) or off (then the pull-downs that read the idle levels).
-fn shifter(on: bool) {
-    critical_section::with(|_| {
-        if on {
-            direct(vals::Moder::Input, vals::Pupdr::Floating);
-            pac::GPIOB.bsrr().write(|w| w.set_bs(PB_OE, true));
-        } else {
-            pac::GPIOB.bsrr().write(|w| w.set_br(PB_OE, true));
-            direct(vals::Moder::Input, vals::Pupdr::PullDown);
-        }
-    });
-}
-
-/// The idle levels of the SBU1 and SBU2 nets with the shifter off: PA1 / PA0 with pull-downs. They keep them.
-async fn idle_levels() -> (bool, bool) {
-    shifter(false);
+/// The idle levels of the SBU1 and SBU2 nets, with the shifter off. The pull-downs stay on.
+async fn idle_levels(path: &mut impl SbuPath) -> (bool, bool) {
+    path.shifter(false);
     Timer::after(SETTLE).await;
-    read_direct()
-}
-
-fn read_direct() -> (bool, bool) {
-    let idr = pac::GPIOA.idr().read();
-    (
-        idr.idr(PA_SBU1) == vals::Idr::High,
-        idr.idr(PA_SBU2) == vals::Idr::High,
-    )
+    path.levels()
 }
 
 fn plug_vbus() -> bool {
@@ -429,7 +415,7 @@ fn plug_vbus() -> bool {
 /// What the level shifter does, as the guard set it ([sbu::Drive]).
 #[derive(Copy, Clone, PartialEq, Eq, defmt::Format)]
 enum Shifter {
-    /// Off, PA0 / PA1 with pull-downs: parked.
+    /// Off, the idle levels read with pull-downs: parked.
     Off,
     /// On with the TX pin an input: `Auto` listens on both lines, nothing of the dongle's drives SBU but the
     /// shifter's pull-ups. Sends and breaks are refused as while parked.
@@ -440,7 +426,7 @@ enum Shifter {
 
 /// Puts the shifter in `to`, with the session's TX pin (GPIOB `tx`, `None` for the test mode and the monitor) an
 /// input while listening and on its USART while on.
-fn set_shifter(now: &mut Shifter, to: Shifter, tx: Option<usize>) {
+fn set_shifter(path: &mut impl SbuPath, now: &mut Shifter, to: Shifter, tx: Option<usize>) {
     if *now == to {
         return;
     }
@@ -450,12 +436,12 @@ fn set_shifter(now: &mut Shifter, to: Shifter, tx: Option<usize>) {
         if to != Shifter::On {
             tx_pin(pb, false);
         }
-        shifter(on);
+        path.shifter(on);
         if to == Shifter::On {
             tx_pin(pb, true);
         }
     } else {
-        shifter(on);
+        path.shifter(on);
     }
     PARKED.store(to != Shifter::On, Ordering::Relaxed);
     defmt::info!("uart[0]: shifter {}", to);
@@ -475,11 +461,11 @@ fn tx_pin(pb: usize, drive: bool) {
 
 /// A look at the idle levels while `Auto` listens: the shifter off for [LOOK_SETTLE] (a byte that starts then is
 /// lost), then on again.
-async fn look() -> (bool, bool) {
-    shifter(false);
+async fn look(path: &mut impl SbuPath) -> (bool, bool) {
+    path.shifter(false);
     Timer::after(LOOK_SETTLE).await;
-    let levels = read_direct();
-    shifter(true);
+    let levels = path.levels();
+    path.shifter(true);
     levels
 }
 
@@ -504,6 +490,7 @@ enum Reorient {
 /// A session that runs with an orientation ends to listen when `relisten`, else parks until a line idles high.
 /// `tx` as for [set_shifter].
 async fn guard(
+    path: &mut impl SbuPath,
     g: &mut sbu::UartGuard,
     state: &mut Shifter,
     in_use: Option<Orientation>,
@@ -513,10 +500,10 @@ async fn guard(
     let mut elapsed_ms = 0;
     loop {
         let levels = match *state {
-            Shifter::Off => Some(read_direct()),
+            Shifter::Off => Some(path.levels()),
             Shifter::Listen if g.look_due(LOOK_ASKED.load(Ordering::Relaxed)) && rx_quiet() => {
                 LOOK_ASKED.store(false, Ordering::Relaxed);
-                Some(look().await)
+                Some(look(path).await)
             }
             _ => None,
         };
@@ -524,7 +511,7 @@ async fn guard(
             sbu::Drive::Park => Shifter::Off,
             sbu::Drive::Listen if in_use.is_none() => Shifter::Listen,
             sbu::Drive::Listen if relisten => {
-                set_shifter(state, Shifter::Off, tx);
+                set_shifter(path, state, Shifter::Off, tx);
                 return Reorient::Listen;
             }
             sbu::Drive::Listen => Shifter::Off,
@@ -537,7 +524,7 @@ async fn guard(
             }
             sbu::Drive::Line(_) => Shifter::On,
         };
-        set_shifter(state, to, tx);
+        set_shifter(path, state, to, tx);
         elapsed_ms = if *state == Shifter::Off {
             PARKED_POLL_MS
         } else {
@@ -548,9 +535,9 @@ async fn guard(
 }
 
 /// Runs a port session until the next command, which it returns.
-#[cfg(feature = "rev_a")]
 async fn port(
-    r: &mut crate::board::PlugUartResources,
+    path: &mut impl SbuPath,
+    r: &mut PlugUartResources,
     ring3: &mut [u8; RX_RING],
     ring1: &mut [u8; RX_RING],
     p: Port,
@@ -559,10 +546,10 @@ async fn port(
     let mut found = None;
     loop {
         let levels = if found.is_some() {
-            shifter(false);
-            read_direct()
+            path.shifter(false);
+            path.levels()
         } else {
-            idle_levels().await
+            idle_levels(path).await
         };
         let resolved = match found {
             Some(Reorient::To(o)) => Some(o),
@@ -583,7 +570,7 @@ async fn port(
         PARKED.store(true, Ordering::Relaxed);
         let reorient = match p.mode {
             PortMode::HighZ => {
-                hi_z();
+                hi_z(path);
                 return COMMAND.wait().await;
             }
             PortMode::Test => {
@@ -594,7 +581,7 @@ async fn port(
                 let mut state = Shifter::Off;
                 match select(
                     COMMAND.wait(),
-                    guard(&mut g, &mut state, Some(o), false, None),
+                    guard(path, &mut g, &mut state, Some(o), false, None),
                 )
                 .await
                 {
@@ -602,13 +589,13 @@ async fn port(
                     Either::Second(r) => r,
                 }
             }
-            PortMode::Line => match line(r, ring3, ring1, &p, resolved).await {
+            PortMode::Line => match line(path, r, ring3, ring1, &p, resolved).await {
                 Ok(c) => return c,
                 Err(r) => r,
             },
         };
         found = Some(reorient);
-        hi_z();
+        hi_z(path);
     }
 }
 
@@ -641,9 +628,9 @@ fn usart3<'a>(
 ) -> Option<Uart<'a, Async>> {
     let mut config = config;
     config.swap_rx_tx = swap;
-    // SAFETY: PB8 is SBU1_VT, the SWD host's SPI2_SCK pin as well (`board::SwdBoardResources`). The claim table hands the SBU
-    // pins to one function at a time: [Holder::SbuUart] holds PB8 for this session, so the SWD host leaves it
-    // alone until the session ends and the pin is analog again.
+    // SAFETY: the SWD host's SPI2 may use PB8 as well. The claim table hands the SBU pins to one function at a time:
+    // [Holder::SbuUart] holds PB8 for this session, so the SWD host leaves it alone until the session ends and the
+    // pin is analog again.
     let pb8 = unsafe { peripherals::PB8::steal() };
     match Uart::new(usart3, pb8, pb9, dma.0, dma.1, Irqs, config) {
         Ok(u) => {
@@ -682,9 +669,9 @@ fn usart1_rx<'a>(
 /// The line session until the next command (`Ok`) or a new orientation (`Err`): `resolved` as for [guard], the
 /// orientation `Auto` resolved to before (`None`: not yet, the session listens first). USART3 sends; USART3 receives
 /// the SBU2 net and USART1 the SBU1 net, so a session that listens keeps the receiver that decoded and loses no byte.
-#[cfg(feature = "rev_a")]
 async fn line(
-    r: &mut crate::board::PlugUartResources,
+    path: &mut impl SbuPath,
+    r: &mut PlugUartResources,
     ring3: &mut [u8; RX_RING],
     ring1: &mut [u8; RX_RING],
     p: &Port,
@@ -721,7 +708,7 @@ async fn line(
             };
             let o = match select4(
                 COMMAND.wait(),
-                guard(&mut g, &mut state, None, false, Some(PB_SBU1_USART3)),
+                guard(path, &mut g, &mut state, None, false, Some(PB_SBU1_USART3)),
                 listen(&mut rx1, &mut rx3),
                 drop_tx(),
             )
@@ -743,12 +730,12 @@ async fn line(
             );
             if o == Orientation::Normal {
                 drop(rx1);
-                return run(&mut g, &mut state, o, &mut tx, &mut rx3).await;
+                return run(path, &mut g, &mut state, o, &mut tx, &mut rx3).await;
             }
             // swapped: USART1 goes on receiving, USART3 sends on PB9
             drop(rx3);
             swap_tx_to_pb9(state == Shifter::On);
-            return run(&mut g, &mut state, o, &mut tx, &mut rx1).await;
+            return run(path, &mut g, &mut state, o, &mut tx, &mut rx1).await;
         }
     };
     if o == Orientation::Normal {
@@ -763,7 +750,7 @@ async fn line(
         };
         let (mut tx, rx) = uart.split();
         let mut rx = rx.into_ring_buffered(&mut ring3[..]);
-        return run(&mut g, &mut state, o, &mut tx, &mut rx).await;
+        return run(path, &mut g, &mut state, o, &mut tx, &mut rx).await;
     }
     let Some(mut rx) = usart1_rx(
         r.usart1.reborrow(),
@@ -784,12 +771,13 @@ async fn line(
         return Ok(COMMAND.wait().await);
     };
     let (mut tx, _) = uart.split();
-    run(&mut g, &mut state, o, &mut tx, &mut rx).await
+    run(path, &mut g, &mut state, o, &mut tx, &mut rx).await
 }
 
 /// The line in orientation `o`: sends with `tx`, receives with `rx`, the shifter as the guard says, until the next
 /// command (`Ok`) or a new orientation (`Err`).
 async fn run(
+    path: &mut impl SbuPath,
     g: &mut sbu::UartGuard,
     state: &mut Shifter,
     o: Orientation,
@@ -803,7 +791,7 @@ async fn run(
     };
     match select4(
         COMMAND.wait(),
-        guard(g, state, Some(o), true, Some(tx_pin)),
+        guard(path, g, state, Some(o), true, Some(tx_pin)),
         send(tx, tx_pin),
         receive(rx, TAG_RX),
     )
@@ -973,14 +961,14 @@ fn error_flag(e: usart::Error) -> u8 {
 
 /// Runs the monitor until the next command: USART1_RX on PB7 (line A, SBU1) and USART3_RX on PB9 (line B, SBU2),
 /// through the shifter while the watched devices have power.
-#[cfg(feature = "rev_a")]
 async fn run_monitor(
-    r: &mut crate::board::PlugUartResources,
+    path: &mut impl SbuPath,
+    r: &mut PlugUartResources,
     ring3: &mut [u8; RX_RING],
     ring1: &mut [u8; RX_RING],
     line: usart::Config,
 ) -> Command {
-    let levels = idle_levels().await;
+    let levels = idle_levels(path).await;
     defmt::info!(
         "uart[0] monitor at {} Bd, SBU1 {} SBU2 {}",
         line.baudrate,
@@ -1020,7 +1008,14 @@ async fn run_monitor(
     let mut state = Shifter::Off;
     match select3(
         COMMAND.wait(),
-        guard(&mut g, &mut state, Some(Orientation::Normal), false, None),
+        guard(
+            path,
+            &mut g,
+            &mut state,
+            Some(Orientation::Normal),
+            false,
+            None,
+        ),
         lines,
     )
     .await

@@ -381,8 +381,7 @@ impl super::server_impl::PortwrightApiConsts for ServerState {
         MaxLen::new_unchecked(RefVec::new_bytes(ww_firmware_info::build_id()))
     }
 
-    // revision: rev A with the feature `rev_a` (its workarounds, FW-47), else rev B; the variant comes from the PA10
-    // strap (FW-22)
+    // the only revision this firmware is for; rev A's last one is at the tag rev-a-final
     fn device_board_board(&self) -> BoardSummary<'_> {
         let variant = match hub::board_variant() {
             BoardVariant::Main => "Main",
@@ -391,10 +390,7 @@ impl super::server_impl::PortwrightApiConsts for ServerState {
         };
         BoardSummary {
             name: MaxLen::new_unchecked("Portwright B153"),
-            revision: MaxLen::new_unchecked(match crate::pins::REV {
-                portwright_board::Revision::A => "A",
-                portwright_board::Revision::B => "B",
-            }),
+            revision: MaxLen::new_unchecked("B"),
             revision_source: RevisionSource::Assumed,
             variant: MaxLen::new_unchecked(variant),
             bom_variant: MaxLen::new_unchecked(""),

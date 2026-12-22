@@ -1,4 +1,4 @@
-//! `i2c[0]` (plug SBU, I2C1) and `i2c[1]` (header IO7 / IO8, I2C3) as masters (API-16). One task owns both
+//! `i2c[0]` (plug SBU, I2C1) and `i2c[1]` (header H1 / H2, I2C3) as masters (API-16). One task owns both
 //! controllers: the handlers (`ww/i2c.rs`) never wait on a bus, they hand a [Request] over and wait for its [Reply].
 //! The claim table decides who has the pins: the handler takes them (`Holder::SbuI2c` / `Holder::HeaderI2c`) before
 //! the first request, [Req::Off] gives them back with the pins analog again.
@@ -44,7 +44,7 @@ pub enum Req {
         stretch_ms: u32,
         o: Orientation,
     },
-    /// Controller off, the pins analog (the shifter off for the plug bus).
+    /// Controller off, the pins analog.
     Off,
     Transfer(Xfer),
     Scan,
@@ -231,22 +231,7 @@ fn open_plug(
     freq_hz: u32,
     stretch_ms: u32,
 ) -> Driver {
-    let p = rules::plug_pins(o);
-    // the shifter on: PA0 / PA1 floating inputs first, then SBU_OE high (like the plug UART's `shifter`)
-    critical_section::with(|_| {
-        for a in [p.scl_direct, p.sda_direct] {
-            let pin = a.pin as usize;
-            pac::GPIOA
-                .pupdr()
-                .modify(|w| w.set_pupdr(pin, vals::Pupdr::Floating));
-            pac::GPIOA
-                .moder()
-                .modify(|w| w.set_moder(pin, vals::Moder::Input));
-        }
-        pac::GPIOB
-            .bsrr()
-            .write(|w| w.set_bs(portwright_board::sbu::SBU_OE.pin as usize, true));
-    });
+    // TODO(FW-97): the shifters on for the plug bus, and off in `off`
     let c = config(freq_hz, stretch_ms);
     // SAFETY: `clone_unchecked` of the controller: the task drops the old driver before it makes a new one. The pins are SBU1_VT / SBU2_VT, shared with the SWD host and the plug UART through the claim table:
     // the handler took `Holder::SbuI2c` before the first `On`, nobody else touches them until `Off` made them
@@ -282,7 +267,7 @@ fn open_header(
     freq_hz: u32,
     stretch_ms: u32,
 ) -> Driver {
-    // SAFETY: `clone_unchecked` as above. IO7 / IO8: `uart[1]` stopped and gave them up (`pins::header_take_i2c`), `Holder::HeaderI2c` holds them.
+    // SAFETY: `clone_unchecked` as above. H1 / H2: `uart[1]` stopped and gave them up (`pins::header_take_i2c`), `Holder::HeaderI2c` holds them.
     unsafe {
         I2c::new(
             i2c3.clone_unchecked(),
@@ -296,13 +281,10 @@ fn open_header(
     }
 }
 
-/// The pins of `bus` analog; the plug bus's shifter off and PA0 / PA1 analog.
+/// The pins of `bus` analog.
 fn off(bus: Bus) {
     critical_section::with(|_| match bus {
         Bus::Plug => {
-            pac::GPIOB
-                .bsrr()
-                .write(|w| w.set_br(portwright_board::sbu::SBU_OE.pin as usize, true));
             for pb in [6usize, 7, 8, 9] {
                 pac::GPIOB
                     .moder()
@@ -310,14 +292,6 @@ fn off(bus: Bus) {
                 pac::GPIOB
                     .pupdr()
                     .modify(|w| w.set_pupdr(pb, vals::Pupdr::Floating));
-            }
-            for pa in [0usize, 1] {
-                pac::GPIOA
-                    .moder()
-                    .modify(|w| w.set_moder(pa, vals::Moder::Analog));
-                pac::GPIOA
-                    .pupdr()
-                    .modify(|w| w.set_pupdr(pa, vals::Pupdr::Floating));
             }
         }
         Bus::Header => {
@@ -530,8 +504,7 @@ async fn scan(bus: Bus, on: &mut On) -> Reply {
 }
 
 /// Takes the pins for `bus` (the plug bus: the SBU lines from every other function; the header: from `uart[1]`,
-/// which stops first). `Err` names the holder, or says the board has no such bus in this firmware (rev B's plug
-/// bus, FW-97).
+/// which stops first). `Err` names the holder, or says this firmware has no such bus yet (the plug bus, FW-97).
 pub async fn take(bus: Bus) -> Result<(), portwright_board::pins::Denied> {
     match bus {
         Bus::Plug => pins::claim(portwright_board::pins::Holder::SbuI2c),
