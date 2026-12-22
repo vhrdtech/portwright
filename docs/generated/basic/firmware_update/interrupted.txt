@@ -1,0 +1,9 @@
+$ pw fw update
+portwright: error: no matching device: no Portwright connected
+in the ROM bootloader, as an interrupted update leaves a board; `pw fw first-flash` writes it:
+  61346B370A51 at 3-2.1
+[exit 3]
+$ pw fw first-flash
+release v0.25.0: portwright-fw-0.25.0.elf, SHA-256 matches
+61346B370A51: portwright 0.25.0 (release), 6164 bytes in 3.6 s
+61346B370A51: boot button already set (FLASH_OPTR 0xfefffeaa)

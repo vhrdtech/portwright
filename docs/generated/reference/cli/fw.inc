@@ -130,6 +130,9 @@ the image, starts it and prints the old and the new version. Takes about 45
 seconds. The USB hub in the dongle stays up, so devices behind it are not
 disturbed until the new firmware starts.
 
+Interrupted, the board waits in the bootloader and `pw fw first-flash` writes it
+from there.
+
 Usage: portwright fw update [OPTIONS] [ELF]
 
 Arguments:

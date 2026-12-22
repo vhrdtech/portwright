@@ -6,6 +6,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use wire_weaver_client::follow::Bus;
 use wire_weaver_client::{DeviceInfo, UsbLocation};
+/// What cuts a request of a board's chip short ([SimG0Board::fail_at]).
+pub use ww_boot_rom::sim::Fault;
 use ww_boot_rom::sim::{Running, SimG0Board};
 use ww_stm32_dfu::proto::{ROM_DFU_PID, ST_VID};
 

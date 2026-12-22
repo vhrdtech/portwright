@@ -544,6 +544,28 @@ fn first_flash_refuses_a_protected_chip() {
     assert_eq!(boards.chip(0).unwrap().option_writes(), 0);
 }
 
+/// An interrupted update leaves the board in its bootloader (FW-100): the update that finds no dongle names the way on,
+/// however the board is asked for.
+#[test]
+fn an_interrupted_update_names_the_first_flash() {
+    let (bench, boards) = book_scripting::interrupted_update();
+    let serial = boards.chip(0).unwrap().rom().serial();
+    for args in [
+        "pw fw update".to_owned(),
+        "pw fw update --all".to_owned(),
+        format!("pw --device {serial} fw update"),
+    ] {
+        let missing = bench.run(&args);
+        assert_eq!(missing.code, ExitCode::NoDevice, "{missing:?}");
+        for named in ["`pw fw first-flash`", serial.as_str()] {
+            assert!(missing.stderr.contains(named), "{named}: {missing:?}");
+        }
+    }
+    let flashed = bench.run("pw fw first-flash");
+    assert_eq!(flashed.code, ExitCode::Success, "{flashed:?}");
+    assert_eq!(boards.chip(0).unwrap().option_writes(), 1);
+}
+
 #[test]
 fn fw_offline_says_it_could_not_check() {
     let bench = Bench::new(Scene::Phone).with_releases(MockReleases::new(LATEST_RELEASE).offline());

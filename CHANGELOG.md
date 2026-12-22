@@ -26,6 +26,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Hardware cuts plug VBUS about 16 µs after the device draws over 5 A: trip reason `hardware_over_current` (FW-76).
 - Setting `plug_vbus_cut_current`, 3.6 A to 6 A: the hardware cut's threshold, in API, `pw settings` and Python (FW-76).
 - Header VBUS goes off when the computer's VBUS moves over 2 V from its switch-on level: trip reason `vbus_changed` (FW-77).
+- `pw fw update` that finds no dongle lists boards in the ROM bootloader and names `pw fw first-flash` (FW-100).
 
 ### Changed
 
@@ -33,11 +34,14 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Header UART compression uses 14 KiB less RAM; recorded logs shrink 2.8 to 4.0 times, before 2.9 to 4.8 (FW-42).
 - The slide switch is read only while the button is released, and is unknown when started with the button held (FW-4).
 - `meter.window` goes up to 14.3 ms, was 14.9 ms; meter samples come at 1.4 kHz, was 1.6 kHz (FW-98).
+- `AnyLine::update_firmware` takes the `Boards` to look on; `update_with` and `UpdateTimeouts` are no longer public (FW-100).
 
 ### Fixed
 
 - The button and the slide switch are decoded with rev B's levels: the switch read invalid when on (FW-4).
 - The mock cuts at a mode's limits once per 15 ms, as the firmware does; only the hardware cut is faster (FW-76).
+- An interrupted `pw fw update` leaves the board in its bootloader, never on half an image; `pw fw first-flash` recovers it (FW-100).
+- Tested: updates cut at every request on a simulated ROM; not run on a board (FW-100).
 
 ## [0.39.0] - 2026-12-22
 

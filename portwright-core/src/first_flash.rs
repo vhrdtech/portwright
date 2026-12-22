@@ -86,8 +86,8 @@ impl fmt::Display for RomBoard {
     }
 }
 
-/// The STM32s in their ROM bootloader, by USB path.
-async fn rom_boards(bus: &mut impl Bus) -> Result<Vec<RomBoard>> {
+/// The STM32s in their ROM bootloader on `bus`, by USB path.
+async fn listed_on(bus: &mut impl Bus) -> Result<Vec<RomBoard>> {
     let listed = bus
         .list()
         .await
@@ -200,18 +200,24 @@ pub enum BootButtonChoice {
     Skip,
 }
 
-/// The board in the ROM bootloader a first flash would write, see [first_flash].
-pub async fn find_rom_board(boards: &Boards, selector: Option<&Selector>) -> Result<RomBoard> {
-    let listed = match boards {
+/// The STM32s in their ROM bootloader, by USB path: boards without firmware, and those an interrupted update left.
+pub async fn rom_boards(boards: &Boards) -> Result<Vec<RomBoard>> {
+    match boards {
         // a run on a mock dongle must not reach the boards of the PC
         #[cfg(feature = "mock")]
-        Boards::Usb if std::env::var_os("PORTWRIGHT_MOCK").is_some_and(|v| !v.is_empty()) => vec![],
-        Boards::None => vec![],
-        Boards::Usb => rom_boards(&mut UsbBus).await?,
+        Boards::Usb if std::env::var_os("PORTWRIGHT_MOCK").is_some_and(|v| !v.is_empty()) => {
+            Ok(vec![])
+        }
+        Boards::None => Ok(vec![]),
+        Boards::Usb => listed_on(&mut UsbBus).await,
         #[cfg(feature = "mock")]
-        Boards::Sim(sim) => rom_boards(&mut sim.clone()).await?,
-    };
-    select(&listed, selector).cloned()
+        Boards::Sim(sim) => listed_on(&mut sim.clone()).await,
+    }
+}
+
+/// The board in the ROM bootloader a first flash would write, see [first_flash].
+pub async fn find_rom_board(boards: &Boards, selector: Option<&Selector>) -> Result<RomBoard> {
+    select(&rom_boards(boards).await?, selector).cloned()
 }
 
 /// Writes `image` to `board`, a board in the ROM bootloader ([find_rom_board]), makes its BOOT0 button work unless
@@ -285,7 +291,7 @@ pub async fn set_boot_button(
     }
 }
 
-fn no_boards() -> Error {
+pub(crate) fn no_boards() -> Error {
     Error::NoDevice("this host looks for no boards in the ROM bootloader".to_owned())
 }
 
@@ -303,21 +309,11 @@ async fn flash_with(
     let options = stm32g0::check_chip(&mut dfu)
         .await
         .map_err(|e| rom_error(serial, e))?;
-    let mut progress = |stage: Stage, done: u64, total: u64| {
-        let step = match stage {
-            Stage::Erase => UpdateStep::Erase,
-            Stage::Write => UpdateStep::Write,
-            Stage::Verify => UpdateStep::Verify,
-        };
-        on_step(step, done, total);
-    };
-    stm32g0::write_image(&mut dfu, &image.image, &mut progress)
-        .await
-        .map_err(|e| {
-            Error::Link(format!(
-                "first flash of {serial}: {e}; unplug the board, plug it in and flash it again"
-            ))
-        })?;
+    write_image(&mut dfu, image, on_step).await.map_err(|e| {
+        Error::Link(format!(
+            "first flash of {serial}: {e}; flash it again, after a power cycle if it is no longer listed"
+        ))
+    })?;
     let (button, (new, new_api)) = if button == BootButtonChoice::Skip {
         let boot_button = if options.boot0_from_pin() {
             BootButton::AlreadySet
@@ -337,6 +333,24 @@ async fn flash_with(
         button,
         seconds: started.elapsed().as_secs_f64(),
     })
+}
+
+/// Erases, writes and verifies `image`, its first doubleword last: until then the chip starts its ROM bootloader at
+/// power-on.
+pub(crate) async fn write_image<I: DfuIo>(
+    dfu: &mut Dfuse<I>,
+    image: &FirmwareImage,
+    on_step: &mut impl FnMut(UpdateStep, u64, u64),
+) -> std::result::Result<(), stm32g0::Error> {
+    let mut progress = |stage: Stage, done: u64, total: u64| {
+        let step = match stage {
+            Stage::Erase => UpdateStep::Erase,
+            Stage::Write => UpdateStep::Write,
+            Stage::Verify => UpdateStep::Verify,
+        };
+        on_step(step, done, total);
+    };
+    stm32g0::write_image(dfu, &image.image, &mut progress).await
 }
 
 async fn set_button_with(
@@ -439,7 +453,7 @@ async fn back_in_rom<S: Site>(
 }
 
 /// Asks the firmware into the ROM bootloader and opens that.
-async fn reboot_to_rom<S: Site>(
+pub(crate) async fn reboot_to_rom<S: Site>(
     site: &mut S,
     dongle: AnyLine,
     serial: &str,
@@ -465,7 +479,7 @@ async fn open_rom<S: Site>(site: &S, serial: &str, timeouts: &Timeouts) -> Resul
 }
 
 /// Leaves the ROM bootloader into the flash and reads the version of the firmware that came up.
-async fn start<S: Site>(
+pub(crate) async fn start<S: Site>(
     site: &mut S,
     mut dfu: Dfuse<S::Io>,
     serial: &str,
@@ -499,7 +513,7 @@ fn rom_error(serial: &str, e: stm32g0::Error) -> Error {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use ww_boot_rom::sim::{FACTORY_OPTR, Fault, Running, SimG0Board};
 
     use super::*;
@@ -508,16 +522,16 @@ mod tests {
     use crate::mock::release::mock_firmware_elf;
 
     /// `FLASH_OPTR` with `nBOOT_SEL` = 0, every other bit as from the factory.
-    const BUTTON_OPTR: u32 = FACTORY_OPTR & !(1 << 24);
+    pub(crate) const BUTTON_OPTR: u32 = FACTORY_OPTR & !(1 << 24);
 
     /// Short waits: a simulated board answers at once or never.
-    const QUICK: Timeouts = Timeouts {
+    pub(crate) const QUICK: Timeouts = Timeouts {
         to_bootsel: Duration::from_millis(100),
         to_app: Duration::from_millis(100),
         open: Duration::ZERO,
     };
 
-    fn blank(names: &[&str]) -> SimBoards {
+    pub(crate) fn blank(names: &[&str]) -> SimBoards {
         let path = |name: &&str| (format!("core/first-flash/{name}"), MockState::default());
         SimBoards::blank(names.iter().map(path))
     }
@@ -526,18 +540,21 @@ mod tests {
         FirmwareImage::from_elf(&mock_firmware_elf([0, 25, 0])).unwrap()
     }
 
-    async fn flash(sim: &SimBoards, button: BootButtonChoice) -> Result<FirstFlashReport> {
+    pub(crate) async fn flash(
+        sim: &SimBoards,
+        button: BootButtonChoice,
+    ) -> Result<FirstFlashReport> {
+        flash_image(sim, &image(), button).await
+    }
+
+    pub(crate) async fn flash_image(
+        sim: &SimBoards,
+        image: &FirmwareImage,
+        button: BootButtonChoice,
+    ) -> Result<FirstFlashReport> {
         let board = find_rom_board(&Boards::Sim(sim.clone()), None).await?;
         let mut site = sim.clone();
-        flash_with(
-            &mut site,
-            &board,
-            &image(),
-            button,
-            &QUICK,
-            &mut |_, _, _| {},
-        )
-        .await
+        flash_with(&mut site, &board, image, button, &QUICK, &mut |_, _, _| {}).await
     }
 
     async fn set_button(sim: &SimBoards) -> Result<BootButtonReport> {
@@ -545,7 +562,7 @@ mod tests {
         set_button_with(&mut sim.clone(), dongle, &QUICK, &mut |_, _, _| {}).await
     }
 
-    fn chip(sim: &SimBoards) -> &SimG0Board {
+    pub(crate) fn chip(sim: &SimBoards) -> &SimG0Board {
         sim.chip(0).unwrap()
     }
 
@@ -684,7 +701,6 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn interruptions_are_recovered_by_running_again() {
         const STRIDE: usize = 12;
-        const THREADS: usize = 4;
         let sim = blank(&["count"]);
         let board = find_rom_board(&Boards::Sim(sim.clone()), None)
             .await
@@ -717,17 +733,26 @@ mod tests {
             .chain((written + 1..requests).step_by(STRIDE))
             .flat_map(|at| [(at, Fault::PowerCut), (at, Fault::LinkLost)])
             .collect();
+        on_threads(&cases, async |cases| {
+            for &(at, fault) in cases {
+                interrupted_at(format!("{fault:?}/{at}"), at, fault).await;
+            }
+        });
+    }
+
+    /// Runs `run` on `cases` in a few parts at once, each on a thread and a runtime of its own.
+    pub(crate) fn on_threads<C: Sync>(cases: &[C], run: impl AsyncFn(&[C]) + Sync) {
+        const THREADS: usize = 4;
         std::thread::scope(|scope| {
-            for cases in cases.chunks(cases.len().div_ceil(THREADS)) {
+            for part in cases.chunks(cases.len().div_ceil(THREADS)) {
+                let run = &run;
                 scope.spawn(move || {
                     let runtime = tokio::runtime::Builder::new_multi_thread()
                         .worker_threads(1)
                         .enable_all()
                         .build()
                         .unwrap();
-                    for (at, fault) in cases {
-                        runtime.block_on(interrupted_at(format!("{fault:?}/{at}"), *at, *fault));
-                    }
+                    runtime.block_on(run(part));
                 });
             }
         });

@@ -12,6 +12,8 @@ use ww_stm32_dfu::sim::SimStm32Dfu;
 use super::MockHandle;
 use super::release::mock_firmware_version;
 use crate::any_line::AnyLine;
+use crate::device::DeviceEntry;
+use crate::first_flash::Site;
 use crate::update::{
     FLASH_START, FirmwareImage, UpdateReport, UpdateStep, rom_serial, update_with,
 };
@@ -46,22 +48,13 @@ pub(crate) async fn update(
     );
     let mut bus = RomBus {
         mock,
-        sim: sim.clone(),
+        sim,
+        entry: entry.clone(),
         serial,
         reboots,
         booted: false,
     };
-    let timeouts = Timeouts::default();
-    let mut report = update_with(
-        dongle,
-        image,
-        &mut bus,
-        async |_: &DeviceInfo| Ok(sim.clone()),
-        async |_: &str| Ok(entry.clone().relisted().await),
-        timeouts,
-        on_step,
-    )
-    .await?;
+    let mut report = update_with(&mut bus, dongle, image, &Timeouts::default(), on_step).await?;
     // a scene's serial number is not one the ROM's own derives from; the host lists the dongle under the scene's
     report.serial.clone_from(&entry.serial);
     report.seconds = rom_seconds(report.bytes);
@@ -89,6 +82,8 @@ pub(super) fn uid_words(uid: [u8; 12]) -> [u32; 3] {
 struct RomBus {
     mock: MockHandle,
     sim: SimStm32Dfu,
+    /// The dongle as it was listed before.
+    entry: DeviceEntry,
     serial: String,
     /// Reboot requests the mock had seen before the update.
     reboots: usize,
@@ -148,6 +143,18 @@ impl Bus for RomBus {
     }
 }
 
+impl Site for RomBus {
+    type Io = SimStm32Dfu;
+
+    async fn open(&self, _serial: &str) -> std::result::Result<SimStm32Dfu, ww_stm32_dfu::Error> {
+        Ok(self.sim.clone())
+    }
+
+    async fn dongle(&self, _serial: &str) -> Result<DeviceEntry> {
+        Ok(self.entry.clone().relisted().await)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -157,6 +164,7 @@ mod tests {
     use crate::Error;
     use crate::any_line::{AnyLine, Line};
     use crate::device::Dongle;
+    use crate::first_flash::Boards;
     use crate::mock::MockDevice;
     use crate::mock::release::mock_firmware_elf;
     use crate::update::came_back;
@@ -170,7 +178,7 @@ mod tests {
         let report = AnyLine::open_entry(mock.entry())
             .await
             .unwrap()
-            .update_firmware(&image, |step, _, _| {
+            .update_firmware(&Boards::None, &image, |step, _, _| {
                 if steps.last() != Some(&step) {
                     steps.push(step);
                 }
@@ -193,7 +201,10 @@ mod tests {
         let again = mock_firmware_elf([0, 26, 0]);
         let image = FirmwareImage::from_elf(&again).unwrap();
         let dongle = AnyLine::open_entry(mock.entry()).await.unwrap();
-        let report = dongle.update_firmware(&image, |_, _, _| {}).await.unwrap();
+        let report = dongle
+            .update_firmware(&Boards::None, &image, |_, _, _| {})
+            .await
+            .unwrap();
         assert_eq!(report.new.version, "0.26.0");
     }
 
@@ -220,7 +231,10 @@ mod tests {
         let dongle = AnyLine::open_entry(listed).await.unwrap();
         assert_eq!(dongle.api().line, Line::Older);
         let image = FirmwareImage::from_elf(&mock_firmware_elf([0, 30, 0])).unwrap();
-        let report = dongle.update_firmware(&image, |_, _, _| {}).await.unwrap();
+        let report = dongle
+            .update_firmware(&Boards::None, &image, |_, _, _| {})
+            .await
+            .unwrap();
         assert_eq!(
             (
                 report.old_api.version.as_str(),
