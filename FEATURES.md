@@ -480,6 +480,25 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 
   Largest frames in release: boot task 4384 B (before 5112), `net::Interface::start` 3160 (2600), I2C task 2848,
   `process_root` 2152 (2128). The deepest direct call path of a request is 8.3 KiB (7.9), of the boot task 8.6 (8.8).
+
+  Stack of the release image with the serial port (API-20): need 13.3 KiB, room 14.4 KiB. Keep the room at least
+  1 KiB above the need. The need, in bytes:
+
+  | Level | Bytes |
+  |---|---|
+  | `main` and the executor | 56 |
+  | Deepest task while serving: `server_task`, a settings write (`persist_settings`) | 8032 |
+  | Exception frame, then the PD executor's interrupt (TIM7, P1) with `pd_task` | 36 + 4048 |
+  | Exception frame, then the deepest P0 interrupt, panicking: TIM2 (440 without the panic) | 36 + 1368 |
+  | Sum | 13576 of 14752 |
+
+  Method: a release build with `-Zemit-stack-sizes`, the call graph from the disassembly, calls through constants
+  resolved, calls through pointers taken as the deepest function whose address fits the call. The P0 interrupts (USB
+  and UCPD, DMA, the timers, ADC, USART, I2C) do not nest in each other. A panic masks interrupts; a HardFault at the
+  same spot needs less. Other tasks need less: I2C 3440, the serial port under 700. The boot task takes 9216, with
+  the PD task still idle. Left out: the decoder of `SIExpr` (2.8 KiB frame), which only runs on units read from the
+  wire, and the firmware's are constants. Paid with 1 KiB of the stored log (API-10). Calculated, not measured.
+
   Not run on a board. Check on rev B:
   - `pw info`, `pw power watch` (meter samples), a compressed UART stream and `ww list` over USB; then
     `ww --websocket ws://10.x.y.1/ww info` beside `pw`.
@@ -1116,7 +1135,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   runs. ^revB
 - ✅ **API-10 defmt log over WireWeaver**: `ww_log::LogDefmt` at `device.log` through `ww_defmt_logger` (WireWeaver
   STD-26), RTT kept as a tee (channel `defmt`, probe-rs / `cnt run` unchanged); the log store a `PersistentRamRing`
-  of 8 KiB in `.uninit` (DropOldest), its session started at boot or continued after a soft reset, so the log from
+  of 7 KiB in `.uninit` (DropOldest; 8 KiB before API-20), its session started at boot or continued after a soft reset, so the log from
   before a host connects and from before a crash arrives when a host resumes it; `device.log.DEFMT` with encoding
   and build id; `debug.log_flood` for the lost-count test (`portwright_api` 0.2.1). Code: `fw/portwright/src/log.rs`,
   server task in `ww/mod.rs`; host test tool `portwright-core/examples/device_log.rs` until CLI-19. Tested 16 Oct 2026
@@ -1346,8 +1365,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   - `uart[0].rx` and `uart[0].monitor` stay readable as copies, with drops counted.
   - Limits: no carrier and no line errors reach the terminal's driver; without DTR the port stays silent; the texts
     are part of the received data. A `pw` older than w4.6 shows the new cause as a generic text.
-  - Size against the same code before it: release FLASH 471.5 to 479.4 KiB, RAM 129.5 to 130.6 KiB, which leaves
-    13.4 KiB for the stack. The stack's use is not measured with it.
+  - Size against the same code before it: release FLASH 471.5 to 479.4 KiB, RAM 129.5 to 129.6 KiB with 1 KiB less of
+    stored log. Stack need and room: FW-105.
 
   Not run, check on rev B:
   - Linux: `lsusb -v` shows the function, `/dev/ttyACM*` appears, `pw-bringup` check `serial-port` passes.

@@ -142,6 +142,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Changed
 
+- Firmware: the log kept across a reset holds 7 KiB, not 8, to leave more stack (API-20, FW-105).
 - Firmware: the dev image has no debug assertions; overflow checks stay (API-20).
 - Firmware: the die temperature uses both factory points, about ±7 °C at 70 °C, was ±10 °C (FW-106).
 - `pw adc list` says `calibrated` for the meter's channels on a calibrated board (FW-9).

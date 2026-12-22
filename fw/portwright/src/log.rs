@@ -20,7 +20,8 @@ const RING_LEN: usize = 4096;
 ww_defmt_logger::global_logger!(LOG, RING_LEN);
 
 /// Bytes of log the store keeps until a host acknowledges them; the oldest go first when full.
-pub const STORE_LEN: usize = 8192;
+/// 7 KiB, not 8: the stack needs the last one (FW-105).
+pub const STORE_LEN: usize = 7 * 1024;
 pub type Store = PersistentRamRing<'static, STORE_LEN>;
 pub type Stream = Reliable<Store>;
 
