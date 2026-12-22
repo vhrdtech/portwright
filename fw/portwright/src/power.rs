@@ -235,7 +235,7 @@ impl Power {
         self.timed = Some(TimedRun { off_at, ..run });
     }
 
-    /// Ends the timed cycle now, without its edges, when a mode write ended it before them.
+    /// Ends the timed cycle now, without its edges, when a mode write or a latched trip ended it before them.
     fn end_timed_early(&mut self) {
         if self.plug.cycling() {
             return;
@@ -435,6 +435,8 @@ fn sample() -> Option<Sample> {
     adc::latest().map(|r| Sample {
         vbus_mv: r.peak_input_voltage_mv as i32,
         current_ma: r.peak_input_current_ma as i32,
+        plug_mv: r.peak_vbus_plug_mv as i32,
+        above_rating: r.above_rating,
     })
 }
 
@@ -509,6 +511,7 @@ pub fn on_adc() {
         let header = p.header.on_sample(s, false);
         if plug || header {
             p.apply();
+            p.end_timed_early();
         }
         (
             plug.then_some(p.plug.state()),
@@ -782,6 +785,9 @@ fn state_name(st: VbusState) -> defmt::Str {
         VbusState::Tripped(GuardTrip::OverVoltage) => defmt::intern!("Tripped(OverVoltage)"),
         VbusState::Tripped(GuardTrip::OverCurrent) => defmt::intern!("Tripped(OverCurrent)"),
         VbusState::Tripped(GuardTrip::OverPower) => defmt::intern!("Tripped(OverPower)"),
+        VbusState::Tripped(GuardTrip::VbusAboveRating) => {
+            defmt::intern!("Tripped(VbusAboveRating)")
+        }
         #[allow(unreachable_patterns)] // future variants
         _ => defmt::intern!("?"),
     }
@@ -809,12 +815,15 @@ fn log_cut(what: &str, st: VbusState, s: Option<Sample>) {
     let s = s.unwrap_or(Sample {
         vbus_mv: 0,
         current_ma: 0,
+        plug_mv: 0,
+        above_rating: false,
     });
     warn!(
-        "{}: {} at {} mV, {} mA",
+        "{}: {} at {} mV (plug {} mV), {} mA",
         what,
         state_name(st),
         s.vbus_mv,
+        s.plug_mv,
         s.current_ma
     );
 }

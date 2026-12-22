@@ -26,7 +26,7 @@ pub const FORMAT: u32 = 1;
 /// Longest line a trace file may have, in bytes: a console line is far shorter.
 pub const LINE_BYTES_MAX: usize = 64 * 1024;
 
-/// Most events one trace holds: an hour of meter samples at 1.6 kHz, with room for the console.
+/// Most events one trace holds: an hour of meter samples at 1.4 kHz, with room for the console.
 pub const EVENTS_MAX: usize = 8_000_000;
 
 /// What a trace recorded, at its start.

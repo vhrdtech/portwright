@@ -52,7 +52,7 @@ pub struct Record {
     /// Write the trace to this file (JSON lines), for `pw trace view`
     #[arg(long, short = 'o', value_name = "FILE")]
     out: Option<PathBuf>,
-    /// One meter reading per interval, the mean of the samples in it, instead of every sample (about 1.6 kHz):
+    /// One meter reading per interval, the mean of the samples in it, instead of every sample (about 1.4 kHz):
     /// smaller files for long runs
     #[arg(long, value_name = "DURATION", value_parser = parse_duration)]
     every: Option<Duration>,

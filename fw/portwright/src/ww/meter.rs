@@ -236,6 +236,16 @@ impl ServerState {
             current_gain: Fixed::new(0),
         })
     }
+
+    pub(super) async fn get_meter_vbus_plug(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> GetResult<Volt, CommonError<'_, Cause>> {
+        let Some(r) = readings().await else {
+            return GetError(CommonError::Timeout);
+        };
+        Value(Volt::milli(r.vbus_plug_mv as i32))
+    }
 }
 
 fn reading_of(r: &Readings) -> MeterReading {

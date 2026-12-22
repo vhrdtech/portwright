@@ -56,8 +56,8 @@ of 5.5 V, and `pw.power.on(trip=1.0)` adds a trip current of 1 A, as `pw power o
 `pw.power.cycle(off=1.0)` turns VBUS off for 1 s and back on, and `pw.power.off()` turns it off.
 
 Each of these calls returns a `VbusStatus`. Its `state` is `"off"`, `"on"`, `"fault"`, or `"tripped"`. After a trip,
-its `trip_reason` says which limit the [[power guard]] saw exceeded: `"over_voltage"`, `"over_current"`, or
-`"over_power"`. A trip is a state, not an exception, so a script checks `status.tripped` or reads `pw.power.state`
+its `trip_reason` says which limit the [[power guard]] saw exceeded: `"over_voltage"`, `"over_current"`,
+`"over_power"`, or `"above_rating"` for a VBUS above 22 V. A trip is a state, not an exception, so a script checks `status.tripped` or reads `pw.power.state`
 again later.
 
 <figure class="vz-figure" id="fig:vbus-states" markdown="0">
@@ -95,10 +95,11 @@ and `power`. The meter has these calls:
 | `pw.meter.read()` | One reading |
 | `pw.meter.watch(interval=0.5)` | A reading every 0.5 s |
 | `pw.meter.watch(on_change=True)` | A reading only when it moves by more than `pw.meter.deadband`, at most one per `interval` |
-| `pw.meter.watch(samples=True)` | Every sample, about 1600 per second, each with the dongle's time `t` in seconds |
+| `pw.meter.watch(samples=True)` | Every sample, about 1400 per second, each with the dongle's time `t` in seconds |
 | `pw.meter.totals()` | The charge, the energy, the peak current, and the time since the last reset |
 | `pw.meter.reset_totals()` | Nothing: it sets the totals to zero |
 | `pw.meter.temperature()` | The board's temperature in °C |
+| `pw.meter.vbus_plug()` | The VBUS of the plug in V, behind the switch |
 
 The method `watch()` returns an iterator. With `count`, it stops after that many readings. Without `count`, it runs
 until a `break`, `close()`, or the end of a `with` block, and Ctrl+C stops it while it waits. The attribute

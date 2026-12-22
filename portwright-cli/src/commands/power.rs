@@ -12,7 +12,7 @@ use crate::exit::ExitCode;
 use crate::output::{Output, Render, Spinner};
 use crate::theme::Theme;
 use portwright_core::api::{
-    DataPath, GuardTrip, MeterReading, MeterTotals, Second, VbusMode, VbusPulse, VbusState,
+    DataPath, GuardTrip, MeterReading, MeterTotals, Second, VbusMode, VbusPulse, VbusState, Volt,
 };
 use portwright_core::client::observe::{
     BatchedOwned, ObserveEvent, Observer, PowerMeterObserve, PowerMeterUpdate,
@@ -132,6 +132,7 @@ pub(crate) fn fmt_trip(reason: GuardTrip) -> &'static str {
         GuardTrip::OverVoltage => "over-voltage",
         GuardTrip::OverCurrent => "over-current",
         GuardTrip::OverPower => "over-power",
+        GuardTrip::VbusAboveRating => "VBUS above 22 V, too much for the board",
         GuardTrip::Unknown(_) => "unknown (newer firmware)",
     }
 }
@@ -141,6 +142,7 @@ fn trip_json(reason: GuardTrip) -> &'static str {
         GuardTrip::OverVoltage => "over_voltage",
         GuardTrip::OverCurrent => "over_current",
         GuardTrip::OverPower => "over_power",
+        GuardTrip::VbusAboveRating => "above_rating",
         GuardTrip::Unknown(_) => "unknown",
     }
 }
@@ -313,7 +315,7 @@ pub enum Power {
         /// Send only when the reading moves beyond the meter's deadband, instead of every interval
         #[arg(long, conflicts_with = "samples")]
         on_change: bool,
-        /// Every ADC sequence (~1.6 kHz, not averaged over the meter window), each with its device time
+        /// Every ADC sequence (~1.4 kHz, not averaged over the meter window), each with its device time
         #[arg(long)]
         samples: bool,
         /// Stop after this many readings (CLI-58)
@@ -346,7 +348,7 @@ pub enum Power {
         /// Plot only when the reading moves beyond the meter's deadband
         #[arg(long, conflicts_with = "samples")]
         on_change: bool,
-        /// Every ADC sequence (~1.6 kHz, not averaged over the meter window), at its device time
+        /// Every ADC sequence (~1.4 kHz, not averaged over the meter window), at its device time
         #[arg(long)]
         samples: bool,
     },
@@ -416,6 +418,8 @@ pub fn run(ctx: &Context, command: Power) -> anyhow::Result<ExitCode> {
 
 struct Status {
     plug_vbus: VbusState,
+    /// `None` from a firmware before wire w4.4.
+    plug_volts: Option<Volt>,
     plug_mode: VbusMode,
     data: DataPath,
     header_vbus: VbusState,
@@ -430,6 +434,7 @@ fn status(ctx: &Context) -> anyhow::Result<ExitCode> {
         let header = dongle.header();
         Ok(Status {
             plug_vbus: plug.vbus().await?,
+            plug_volts: super::optional(dongle.meter().vbus_plug().await)?,
             plug_mode: plug.vbus_mode().await?,
             data: plug.data().await?,
             header_vbus: header.vbus_sw().await?,
@@ -450,6 +455,9 @@ impl Render for Status {
         };
         row(out, "plug", "vbus", &vbus_state_text(th, s.plug_vbus))?;
         row(out, "", "mode", &th.value(fmt_vbus_mode(&s.plug_mode)))?;
+        if let Some(v) = &s.plug_volts {
+            row(out, "", "volts", &th.value(format!("{:.3} V", v.to_f64())))?;
+        }
         let data = match s.data {
             DataPath::Connected => th.ok(fmt_data(s.data)).to_string(),
             DataPath::Cut => fmt_data(s.data).to_string(),
@@ -479,6 +487,7 @@ impl Render for Status {
         serde_json::json!({
             "plug": {
                 "vbus": state_json(s.plug_vbus),
+                "vbus_v": s.plug_volts.as_ref().map(Volt::to_f64),
                 "mode": mode_json(&s.plug_mode),
                 "data": fmt_data(s.data),
             },
@@ -1045,7 +1054,6 @@ impl Render for WatchLine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use portwright_core::api::Volt;
     use portwright_core::mock::MockDevice;
 
     fn mv(v: i32) -> Volt {
@@ -1058,6 +1066,7 @@ mod tests {
         let dongle = mock.open().await.unwrap();
         let s = Status {
             plug_vbus: dongle.plug().vbus().await.unwrap(),
+            plug_volts: Some(dongle.meter().vbus_plug().await.unwrap()),
             plug_mode: dongle.plug().vbus_mode().await.unwrap(),
             data: dongle.plug().data().await.unwrap(),
             header_vbus: dongle.header().vbus_sw().await.unwrap(),

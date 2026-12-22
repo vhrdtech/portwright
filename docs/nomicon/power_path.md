@@ -154,21 +154,23 @@ result on pin `PA3`:
 The firmware corrects the ADC's scale with the microcontroller's internal reference voltage, which the chip maker
 measures in the factory.
 
-So the meter's voltage is the computer's VBUS, before the switch. The board has the same divider on the [[plug]] side,
-which would show a voltage drop over the switch or a device that feeds VBUS. The firmware does not read it yet.
+So the meter's voltage is the computer's VBUS, before the switch. The board has the same divider on the [[plug]] side.
+Its voltage is the line `volts` of `pw power status`. It shows a voltage drop over the switch, or a device that feeds
+VBUS while the switch is off.
 
 ## From samples to readings
 
 The ADC measures its inputs in a fixed sequence:
 
-1. The voltage
-2. The current
+1. The computer's VBUS
+2. The [[plug]]'s VBUS
 3. The input of the button and the slide switch
-4. The chip's temperature
-5. Its internal reference
+4. The current
+5. The chip's temperature
+6. Its internal reference
 
 The ADC converts each input 32 times and averages the results in hardware, and one full sequence takes about
-622 µs. That makes about 1,600 samples per second for each input. The `--samples` option of `pw power watch` shows
+714 µs. That makes about 1,400 samples per second for each input. The `--samples` option of `pw power watch` shows
 each sample with its time on the [[dongle]]:
 
 ```console
@@ -176,7 +178,7 @@ each sample with its time on the [[dongle]]:
 ```
 
 The simulated dongle of this transcript sends one sample per millisecond. A real dongle sends them about every
-622 µs.
+714 µs.
 
 A reading is the average of the samples over a window, 10 ms by default. The window smooths out the noise of single
 samples, as the readings of `pw power watch` without `--samples` show:
@@ -185,8 +187,12 @@ samples, as the readings of `pw power watch` without `--samples` show:
 --8<-- "docs/generated/nomicon/power_path/readings.txt"
 ```
 
-The guard does not wait for a reading. It runs once per batch of 24 sequences, about every 15 ms, and looks at the
+The guard does not wait for a reading. It runs once per batch of 20 sequences, about every 14 ms, and looks at the
 peak values of that batch.
+
+One rule applies in every mode. When the computer's or the plug's VBUS stays above 22 V for 3 ms, the guard turns off
+the VBUS of the plug and of the header, because the switch on the board is made for no more than 23 V. With the
+batches, that takes 3 ms to 18 ms from the rise.
 
 ## Meter calibration
 

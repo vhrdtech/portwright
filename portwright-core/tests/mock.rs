@@ -186,6 +186,10 @@ async fn meter() {
     let (mock, dongle) = start("core/meter").await;
     let meter = dongle.meter();
     assert_eq!(meter.reading().await.unwrap().vbus_in, mv(5_000));
+    // the plug has VBUS only while its switch is on
+    assert_eq!(meter.vbus_plug().await.unwrap().to_f64(), 0.0);
+    mock.with(|s| s.plug_vbus = VbusState::On).await;
+    assert_eq!(meter.vbus_plug().await.unwrap().to_f64(), 5.0);
     mock.with(|s| {
         s.reading.current = Ampere::new(Prefix::Milli, 250);
         s.totals.charge = Coulomb::new(Prefix::Milli, 900);

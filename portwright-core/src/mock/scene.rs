@@ -50,6 +50,13 @@ pub(crate) const U601_LIMIT_TO_COMPUTER_A: f64 = 6.2;
 /// One ADC update of the firmware (`fw/portwright/src/adc.rs`, about 15 ms): the guard of a scene checks the plug's
 /// limits once per update, against the worst voltage and current of the update, as the firmware's does.
 pub(crate) const GUARD_UPDATE_US: u64 = 15_000;
+/// What an update's worst values start from. No scene has a source above the board's rating, so its rule never acts.
+const NO_SAMPLE: Sample = Sample {
+    vbus_mv: 0,
+    current_ma: 0,
+    plug_mv: 0,
+    above_rating: false,
+};
 
 /// Seed of the scene noise.
 const NOISE_SEED: u64 = 0x5EED_B153_0000_0001;
@@ -226,10 +233,7 @@ impl SceneState {
             log_sent: 0,
             console_line: Vec::new(),
             sensor_pointer: 0,
-            update_worst: Sample {
-                vbus_mv: 0,
-                current_ma: 0,
-            },
+            update_worst: NO_SAMPLE,
             source_v: SOURCE_V,
             pd: super::pd_sink::PdPlug::default(),
             back_feed_a: 0.0,
@@ -642,6 +646,7 @@ impl MockState {
         let now = Sample {
             vbus_mv: milli(scene.vbus_in_v(current_a)),
             current_ma: milli(current_a),
+            ..NO_SAMPLE
         };
         let worst = &mut scene.update_worst;
         worst.vbus_mv = worst.vbus_mv.max(now.vbus_mv);
@@ -664,13 +669,7 @@ impl MockState {
         if !scene.now_us.is_multiple_of(GUARD_UPDATE_US) {
             return;
         }
-        let sample = std::mem::replace(
-            &mut scene.update_worst,
-            Sample {
-                vbus_mv: 0,
-                current_ma: 0,
-            },
-        );
+        let sample = std::mem::replace(&mut scene.update_worst, NO_SAMPLE);
         if self.plug_vbus != VbusState::On {
             return;
         }
@@ -699,6 +698,15 @@ impl MockState {
 }
 
 impl MockState {
+    /// VBUS behind the plug switch in mV: the receptacle's while the switch is on.
+    pub(crate) fn vbus_plug_mv(&self) -> i32 {
+        if self.plug_vbus == VbusState::On {
+            milli(self.reading.vbus_in.to_f64())
+        } else {
+            0
+        }
+    }
+
     /// Voltages of the plug's SBU1 and SBU2 lines as the dongle senses them: the device's levels or the dongle's
     /// pull-ups, whichever is higher, up to VIO (the level shifter passes no more).
     pub(crate) fn sbu_levels_v(&self) -> [f64; 2] {

@@ -168,7 +168,7 @@ impl Meter {
     }
 
     /// Readings as an iterator: one every `interval` s, or with `on_change` only when the reading moves beyond the
-    /// deadband (at most one per `interval`), or with `samples` every ADC sample (~1.6 kHz, in batches at most
+    /// deadband (at most one per `interval`), or with `samples` every ADC sample (~1.4 kHz, in batches at most
     /// `interval` old, each with its device time `t`). Stops after `count` readings, or never; `close()` it (or use
     /// `with`) to stop early. Ctrl-C works while it waits.
     #[pyo3(signature = (interval=0.5, count=None, on_change=false, samples=false))]
@@ -252,6 +252,13 @@ impl Meter {
                 .temperature()
                 .await
                 .map(|t| t.raw() as f64 / 1000.0)
+        })
+    }
+
+    /// VBUS at the plug, behind the switch, in V: above the receptacle's when the device under test feeds it.
+    fn vbus_plug(&self, py: Python<'_>) -> PyResult<f64> {
+        self.shared.run(py, async |d| {
+            d.meter().vbus_plug().await.map(|v| v.to_f64())
         })
     }
 

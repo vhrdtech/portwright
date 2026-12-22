@@ -4,7 +4,7 @@
 
 use core::num::NonZeroU32;
 
-/// Most sequences one mean adds up exactly: about 21 s of 622 us sequences. The sums of VBUS_IN (below 32 V)
+/// Most sequences one mean adds up exactly: about 23 s of 714 us sequences. The sums of VBUS_IN (below 32 V)
 /// and of the current (below 32 A) stay within an `i32` up to it.
 pub const MEAN_SEQUENCES_MAX: u32 = 1 << 15;
 

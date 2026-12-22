@@ -85,7 +85,7 @@ class Totals:
 
 class VbusStatus:
     state: Literal["off", "on", "fault", "tripped", "unknown"]
-    trip_reason: Literal["over_voltage", "over_current", "over_power", "unknown"] | None
+    trip_reason: Literal["over_voltage", "over_current", "over_power", "above_rating", "unknown"] | None
     @property
     def on(self) -> bool: ...
     @property
@@ -202,6 +202,7 @@ class Meter:
     def totals(self) -> Totals: ...
     def reset_totals(self) -> None: ...
     def temperature(self) -> float: ...
+    def vbus_plug(self) -> float: ...
     window: float
     deadband: Deadband
 

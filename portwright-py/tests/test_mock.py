@@ -110,6 +110,12 @@ def test_meter_read(pw, mock):
     assert r.power == pytest.approx(5.02 * 0.25, rel=1e-3)
 
 
+def test_meter_vbus_plug(pw):
+    assert pw.meter.vbus_plug() == 0.0
+    pw.power.on()
+    assert pw.meter.vbus_plug() == pytest.approx(5.0)
+
+
 def test_meter_watch(pw, mock):
     mock.set_reading(voltage=5.0, current=0.1)
     readings = list(pw.meter.watch(interval=0.02, count=3))

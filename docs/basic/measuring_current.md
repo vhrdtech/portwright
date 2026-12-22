@@ -51,7 +51,7 @@ Two options change what the stream carries:
 
 - `--on-change` prints a reading only when the voltage or the current moves by more than a set step, 20 mV or 10 mA
   by default. A device that rests produces few lines, and every change still shows.
-- `--samples` prints every measurement of the converter, about 1600 per second, without the averaging window. Each
+- `--samples` prints every measurement of the converter, about 1400 per second, without the averaging window. Each
   line carries the [[dongle]]'s own time stamp.
 
 The `pw power plot` command shows the same readings as live charts in the terminal. It suits a long look at a device

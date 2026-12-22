@@ -191,13 +191,20 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   firmware and wait for the pins: the SWD host behind the traits `SwdLines` and `SwdTarget` (`src/swd.rs`,
   `src/cmsis_dap.rs`), the `uart[0]` sessions behind `SbuPath` (`src/sbu_uart.rs`), the I2C1 master of `i2c[0]`
   (`src/i2c.rs`).
-- 🚧 **FW-98 Rev B sense inputs**: PA5 `VBUS_PLUG_S` (plug VBUS, 10K / 1K62 as PA3) and PA0 `VIO_S` (VIO through
-  1K). Since FW-99 both are sampled in the ADC's larger sets: `adc` reads plug VBUS as `vbus_plug`, and VIO gates the
-  SBU reads. Open: the meter and the VBUS guard don't use plug VBUS, and VIO is not an `adc` channel.
+- 🧪 **FW-98 Rev B sense inputs**: PA5 `VBUS_PLUG_S` (plug VBUS, 10K / 1K62 as PA3) and PA0 `VIO_S` (VIO through
+  1K). PA5 is in the ADC's base sequence (`src/adc.rs`): `meter.vbus_plug` serves it averaged (API 0.13.0), `pw power
+  status` shows it. Above 22 V for 3 ms on PA3 or PA5 both VBUS switches go off, whatever the mode, latched as
+  `Tripped(VbusAboveRating)` (`portwright_board::power::RatingWatch`, N19). Cost of the 6th conversion: a base sequence
+  takes 714 instead of 622 µs, 20 instead of 24 of them fill one ADC update, and the update the guard runs on comes
+  every 14.3 instead of 14.9 ms, so the guard is not slower; the largest `meter.window` is 14.3 ms and samples come at
+  1.4 kHz. The 22 V cut comes 3 to 18 ms after the rise. VIO gates the SBU reads and is not an `adc` channel. Not run
+  on a rev B board. Check: `pw power on --allow-voltage 21V`, a current-limited bench supply on the receptacle's VBUS:
+  20.5 V stays on, a step to 22.5 V turns PB13 and plug VBUS off in under 20 ms (scope), reported as `over-voltage`
+  (the mode's 21 V limit) or `above_rating`, and a mode write is refused until it is lower; `pw power status` against a DMM at 5, 9 and 20 V; a 20 V hot plug does not trip it.
 - ✅ **FW-99 ADC on the pins in the default build**: `adc-api` is a default feature again, and `adc` reads the plug's
   SBU lines (`sbu1` / `sbu2`: PB10 / PB11 behind the LSF0102) and the
-  plug's VBUS (`vbus_plug`, PA5). A read switches the ADC task to a larger set: H0 and plug VBUS, then SBU1,
-  SBU2 and VIO; a sequence takes 622, 714 and 898 µs on rev A, 622, 806 and 1082 µs on rev B (`src/adc.rs`,
+  plug's VBUS (`vbus_plug`, PA5). A read switches the ADC task to a larger set: H0, then SBU1,
+  SBU2 and VIO; a sequence takes 714, 806 and 1082 µs on rev B (plug VBUS is in the base set since FW-98; `src/adc.rs`,
   `ww/adc.rs`). A pin is read only while no function holds it (`InUse` with the holder); the SBU lines need
   VIO above `sbu::SENSE_VIO_MIN_MV`, else `NoPower` with `Cause::Vio` (API 0.12.1, wire w4.3). Counter RAM buffer 96
   to 112 words. The mock serves the same channels with scene levels (the booting board idles SBU2 at 3.29 V and wires
@@ -836,14 +843,14 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (`plug.vbus_mode` ForceOn 5.5 V): 5.217 V, 16 mA (idle offset 6 mA, so ~10 mA as B129A is known), 83 mW, `totals`
   grow 16.4 mC/s and 85 mJ per 1 s step, peak 39 mA at switch-on (window-averaged inrush, plug-power saw 42-55 mA),
   observe quiet under the steady load. Not compared with a DMM: the ~6 mA idle offset is what FW-9 calibration
-  removes. FLASH 259.5 KiB. `adc.sbu1` / `sbu2` and, on rev B, `vbus_plug` are read since FW-99 (0.12.1). Open: `window` is 0.9 .. 14.9 ms (one sequence up to one half DMA buffer of
-  sequences), longer needs averaging across updates; the minimum is 0.7 ms since 0.10.2. A read of `h0` (PA2 on rev
-  A, PB1 on rev B) switches the ADC to the extended set and stays there (meter keeps working, sequence 0.62 -> 0.71
+  removes. FLASH 259.5 KiB. `adc.sbu1` / `sbu2` and, on rev B, `vbus_plug` are read since FW-99 (0.12.1). Open: `window` is 0.8 .. 14.3 ms (one sequence up to one half DMA buffer of
+  sequences), longer needs averaging across updates. A read of `h0` (PA2 on rev
+  A, PB1 on rev B) switches the ADC to the extended set and stays there (meter keeps working, sequence 0.71 -> 0.81
   ms); `h0` answers `InUse` while the GPIO bank holds H0, and the base set leaves the pin alone (rev B's PA2 is
   SBU2_DIR). With FW-3. ^revB
   Samples: feature `meter-samples`, off in the default build since FW-53.
   🧪 Samples (19 Oct 2026, `portwright_api` 0.3.0): `meter.reading` is `ro+observe+batched` (WireWeaver API-39);
-  observed in `Samples` mode it sends every ADC sequence (622 µs, 32x oversampled, not averaged over `window`) with
+  observed in `Samples` mode it sends every ADC sequence (622 µs then, 714 µs since FW-98, 32x oversampled, not averaged over `window`) with
   its own device time, as compressed `Series` batches of 32 rows. The ADC task writes the rows into observe cells
   (a ring of 64 in a static, `MeterSamples` in `ww/meter.rs`), only while a host samples; times are back-dated from
   the DMA half transfer by one sequence each. +3.8 KiB RAM, +44 KiB flash (the `Series` codecs of three quantities
@@ -1563,7 +1570,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - ✅ **CLI-47 `pw settings show / set KEY VALUE / reset`** (`portwright-cli/src/commands/settings.rs`, API-19):
   `show` prints every setting (text/json/jsonl); `set` changes one: `plug_vbus_at_boot off|on [--max-voltage
   V]|auto --trip A [--max-voltage V]` (reuses `portwright_core::vbus`, as `pw power on`), `button_action
-  off|toggle-vbus|cycle-vbus|toggle-data`, `meter_window DURATION` (0.7 ms..=14.9 ms, one ADC DMA half buffer, FW-3; e.g. `10ms`), `meter_deadband
+  off|toggle-vbus|cycle-vbus|toggle-data`, `meter_window DURATION` (0.8 ms..=14.3 ms, one ADC DMA half buffer, FW-3; e.g. `10ms`), `meter_deadband
   VOLT,AMPERE` (e.g. `20mV,10mA`) or `--voltage`/`--current`, `uart_plug "BAUD BITSPARITYSTOP"` (e.g. `"115200
   8N1"`, read-modify-write: only baud/bits/parity/stop change, the rest of `UartConfig` stays); `reset` calls
   `settings.reset` with no confirmation, printing what it resets first (every setting and the label; factory data

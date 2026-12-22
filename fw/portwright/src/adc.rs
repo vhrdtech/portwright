@@ -1,8 +1,8 @@
 //! Continuous ADC1 sampling into a DMA ring buffer, converted to mV / °C and published via [`latest`].
 //!
 //! Inputs, selected by [`ChannelSet`]:
-//! - [`ChannelSet::Base`]: PA3, PA7, PB0, Vtemp, Vrefint
-//! - [`ChannelSet::Extended`]: the above, the header's H0 and the plug's VBUS
+//! - [`ChannelSet::Base`]: PA3, PA5 (the plug's VBUS), PA7, PB0, Vtemp, Vrefint
+//! - [`ChannelSet::Extended`]: the above and the header's H0
 //! - [`ChannelSet::Full`]: the above, the plug's SBU1 and SBU2 and VIO
 //!
 //! The pins of the board's own circuits are in [`AdcBoardInputs`]. The sampling never writes a pin's mode: H0
@@ -37,6 +37,7 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, block_for};
+use portwright_board::power::{RATING_MV, RatingWatch, divider_code_x16};
 use static_cell::StaticCell;
 
 use crate::board::AdcBoardInputs;
@@ -57,14 +58,14 @@ const SAMPLE_TIME_EXTERNAL: SampleTime = SampleTime::Cycles795;
 /// Hardware oversampling: 32 conversions summed and shifted right by 1, so each DMA value is the channel
 /// average in 1/16 LSB (<= 65520, the 16 bit data register limit), the unit the conversions below work in.
 /// Conversion = sample time + 12.5 cycles, so at 32 MHz one oversampled channel takes 173 us (internal) or
-/// 92 us (external): one sequence every 622 us (Base, ~1.6 kHz), and longer with more inputs ([`sequence_us`]).
+/// 92 us (external): one sequence every 714 us (Base, ~1.4 kHz), and longer with more inputs ([`sequence_us`]).
 const OVERSAMPLING: Oversampling = Oversampling::new(OversamplingRatio::X32, 1);
 const INTERNAL_US: u32 = 173;
 const EXTERNAL_US: u32 = 92;
 /// Averaged calibration runs.
 const CAL_ITERATIONS: u32 = 8;
 /// DMA ring buffer length in samples. A set uses the part of it whose halves hold whole sequences ([`half_len`]),
-/// giving one [`Readings`] update per ~15 ms (Base) at 32 MHz.
+/// giving one [`Readings`] update per 14.3 ms (Base) at 32 MHz.
 const DMA_BUF_LEN: usize = 240;
 const HALF_LEN_MAX: usize = DMA_BUF_LEN / 2;
 /// 12 bit.
@@ -90,9 +91,9 @@ const LOG_PERIOD: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, PartialEq, Eq, defmt::Format)]
 pub enum ChannelSet {
-    /// PA3, PA7, PB0, Vtemp, Vrefint
+    /// PA3, PA5, PA7, PB0, Vtemp, Vrefint: what the guard and the meter need, always sampled
     Base,
-    /// The base set, H0 and the plug's VBUS
+    /// The base set and H0
     Extended,
     /// The extended set, SBU1, SBU2 and VIO
     Full,
@@ -116,10 +117,14 @@ pub struct Readings {
     pub peak_input_voltage_mv: u16,
     /// [`Readings::input_current_ma`] of the biggest magnitude in the half buffer, either sign.
     pub peak_input_current_ma: i16,
+    /// Plug VBUS behind U601 (FW-99), measured on PA5.
+    pub vbus_plug_mv: u16,
+    /// Highest [`Readings::vbus_plug_mv`] of all sequences in the half buffer.
+    pub peak_vbus_plug_mv: u16,
+    /// The receptacle's or the plug's VBUS stayed above `portwright_board::power::RATING_MV` (FW-98).
+    pub above_rating: bool,
     /// The header's H0, `None` with [`ChannelSet::Base`]. H1..H3 are not on ADC capable pins.
     pub h0_mv: Option<u16>,
-    /// Plug VBUS behind U601 (FW-99), `None` with [`ChannelSet::Base`].
-    pub vbus_plug_mv: Option<u16>,
     /// The plug's SBU1 and SBU2 nets (FW-99), `None` unless [`ChannelSet::Full`] runs.
     pub sbu1_mv: Option<u16>,
     pub sbu2_mv: Option<u16>,
@@ -279,8 +284,8 @@ fn sample_half_cycles(t: SampleTime) -> u32 {
 const fn order(set: ChannelSet) -> &'static [Input] {
     use Input::*;
     match set {
-        // channels 3, 7, 8, 12, 13
-        ChannelSet::Base => &[Pa3, Pa7, Pb0, Temp, Vrefint],
+        // channels 3, 5, 7, 8, 12, 13
+        ChannelSet::Base => &[Pa3, VbusPlug, Pa7, Pb0, Temp, Vrefint],
         // channels 3, 5, 7, 8, 9, 12, 13
         ChannelSet::Extended => &[Pa3, VbusPlug, Pa7, Pb0, H0, Temp, Vrefint],
         // channels 0, 3, 5, 7, 8, 9, 11, 12, 13, 15
@@ -497,6 +502,7 @@ async fn run(
     let samples = &mut samples[..half_len];
     let sequence_us = sequence_us(order);
     let mut last_update: Option<Instant> = None;
+    let mut rating = RatingWatch::new();
     #[cfg(feature = "debug-adc")]
     let mut next_log = embassy_time::Instant::now();
     loop {
@@ -541,6 +547,7 @@ async fn run(
         };
         let pa3 = unwrap!(pos(Input::Pa3));
         let pb0 = unwrap!(pos(Input::Pb0));
+        let pa5 = unwrap!(pos(Input::VbusPlug));
         let input_voltage_mv = input_mv(avg_x16(pa3));
         // Offset from the VDDA / 2 reference in codes (ratiometric, so exact whatever VDDA is), then
         // mA = mV * 1000 / (gain * shunt_mOhm), from the 1/16 mV voltage to keep resolution
@@ -555,15 +562,23 @@ async fn run(
         };
         let input_current_ma = current_ma(avg_x16(pb0));
 
-        // Worst case of all sequences in the half buffer, for the guard: highest PA3 code, PB0 code furthest from
+        // Worst case of all sequences in the half buffer, for the guard: highest PA3 and PA5 code, PB0 code furthest from
         // the VDDA / 2 reference (codes only here, one conversion each at the end)
-        let mut pa3_max = 0u16;
+        let (mut pa3_max, mut pa5_max) = (0u16, 0u16);
         let (mut pb0_min, mut pb0_max) = (u16::MAX, 0u16);
         for seq in samples.chunks_exact(order.len()) {
             pa3_max = pa3_max.max(seq[pa3]);
+            pa5_max = pa5_max.max(seq[pa5]);
             pb0_min = pb0_min.min(seq[pb0]);
             pb0_max = pb0_max.max(seq[pb0]);
         }
+        let rating_code = divider_code_x16(RATING_MV as u32, vdda_mv, PA3_R_TOP_OHM, PA3_R_BOT_OHM);
+        let above_rating = rating.update(
+            samples
+                .chunks_exact(order.len())
+                .map(|seq| seq[pa3].max(seq[pa5]) as u32 > rating_code),
+            sequence_us,
+        );
         let peak_input_voltage_mv = input_mv(pa3_max as u32);
         let (i_low, i_high) = (current_ma(pb0_min as u32), current_ma(pb0_max as u32));
         let peak_input_current_ma = if i_low.unsigned_abs() >= i_high.unsigned_abs() {
@@ -601,8 +616,10 @@ async fn run(
             input_current_ma,
             peak_input_voltage_mv,
             peak_input_current_ma,
+            vbus_plug_mv: input_mv(avg_x16(pa5)),
+            peak_vbus_plug_mv: input_mv(pa5_max as u32),
+            above_rating,
             h0_mv: mv(Input::H0),
-            vbus_plug_mv: pos(Input::VbusPlug).map(|p| input_mv(avg_x16(p))),
             sbu1_mv: mv(Input::Sbu1),
             sbu2_mv: mv(Input::Sbu2),
             vio_mv: mv(Input::Vio),

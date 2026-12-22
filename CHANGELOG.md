@@ -21,12 +21,15 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Firmware: USB network interface with DHCP, a start page, and the API over WebSocket and UDP; not run on hardware (API-21).
 - Firmware: one USB client and one network client at a time; the last write wins, streams belong to their opener (API-21).
 - Book: the network interface, its addresses, and who can reach the dongle over it (API-21).
+- API 0.13.0 (wire w4.4, old CLIs still work): `meter.vbus_plug`, plug VBUS; `pw power status` and Python show it (FW-98).
+- Both VBUS switches go off when either VBUS stays above 22 V for 3 ms: trip reason `above_rating` (FW-98).
 
 ### Changed
 
 - Default firmware: 415.0 KiB of flash and 127.6 KiB of RAM, before 320.4 and 105.7 (API-21, FW-96).
 - Header UART compression uses 14 KiB less RAM; recorded logs shrink 2.8 to 4.0 times, before 2.9 to 4.8 (FW-42).
 - The slide switch is read only while the button is released, and is unknown when started with the button held (FW-4).
+- `meter.window` goes up to 14.3 ms, was 14.9 ms; meter samples come at 1.4 kHz, was 1.6 kHz (FW-98).
 
 ### Fixed
 

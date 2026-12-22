@@ -69,6 +69,9 @@
 //!
 //! 0.12.2 adds [`Cause::ExpanderBus`]: the I/O expander that switches header VBUS, the relay and the plug's data does
 //! not answer (FW-96). Wire `w4.4`: older hosts and devices keep connecting.
+//!
+//! 0.13.0 adds the trip reason [`GuardTrip::VbusAboveRating`] and `meter.vbus_plug` (FW-98). Wire `w4.4`: older hosts
+//! and devices keep connecting; an older host reads the new reason as `Unknown`.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -223,10 +226,9 @@ pub trait Settings {
 #[ww_trait]
 pub trait PowerMeter {
     /// The latest reading, averaged over `window`. `OnChange` means a move beyond `deadband`. Observed in
-    /// `Samples` mode: every ADC sequence (622 µs, ~1.6 kHz; longer while `adc` samples more inputs: with H0
-    /// 714 µs on rev A, 806 µs on rev B, which adds the plug's VBUS; with the SBU lines too 898 µs and 1082 µs,
-    /// which adds VIO), each 32x oversampled in hardware but not averaged over `window`, with its own time. With an
-    /// `every`, one row per interval: the mean of every sequence since the row before, at the time of its last one.
+    /// `Samples` mode: every ADC sequence (714 µs, ~1.4 kHz; longer while `adc` samples more inputs: with H0
+    /// 806 µs, with the SBU lines and VIO too 1082 µs), each 32x oversampled in hardware but not averaged over
+    /// `window`, with its own time. With an `every`, one row per interval: the mean of every sequence since the row before, at the time of its last one.
     property!(ro+observe+batched reading: MeterReading);
     /// MCU die temperature.
     property!(ro+observe temperature: DieTemperature);
@@ -245,6 +247,10 @@ pub trait PowerMeter {
     property!(rw deadband: MeterDeadband, MeterError);
     /// Calibration in use: offset and gain per channel, defaults until FW-9.
     property!(ro calibration: MeterCalibration);
+    /// VBUS at the plug (PA5), behind the switch, averaged over `window` as `reading` is. Above the receptacle's when
+    /// the device under test feeds it.
+    #[since = "w4.4"]
+    property!(ro vbus_plug: Volt);
 }
 // --8<-- [end:power_meter]
 
@@ -616,6 +622,9 @@ pub enum GuardTrip {
     OverVoltage,
     OverCurrent,
     OverPower,
+    /// The computer's or the plug's VBUS stayed above 22 V, more than the board is made for, whatever the mode allows.
+    #[since = "w4.4"]
+    VbusAboveRating,
 }
 
 /// How the firmware drives a VBUS switch. The limits apply to the receptacle VBUS (`meter.reading`). More modes

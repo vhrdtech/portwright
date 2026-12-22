@@ -37,6 +37,54 @@ pub struct Sample {
     pub vbus_mv: i32,
     /// Current through the shunt, mA, + = computer -> DUT. The guard checks its magnitude.
     pub current_ma: i32,
+    /// Plug VBUS (PA5), mV.
+    pub plug_mv: i32,
+    /// Either VBUS stayed above [`RATING_MV`] for [`RATING_HOLD_US`] ([`RatingWatch`]).
+    pub above_rating: bool,
+}
+
+/// VBUS on either side above this is too much for the board, whatever the mode allows, mV: U601 operates up to 23 V
+/// and its own over-voltage protection acts at 24 V (notes_b153b.md N19).
+pub const RATING_MV: i32 = 22_000;
+
+/// How long VBUS stays above [`RATING_MV`] before the switches go off, us: a slow or misbehaving source does, the
+/// ringing of a hot plug does not (microseconds, for the TVS).
+pub const RATING_HOLD_US: u32 = 3_000;
+
+/// The ADC code, in 1/16 of a 12 bit step, a divider gives for `input_mv` at its top: a compare per sequence is
+/// cheaper than a conversion.
+pub const fn divider_code_x16(input_mv: u32, vdda_mv: u32, top_ohm: u32, bottom_ohm: u32) -> u32 {
+    // input_mv x bottom_ohm stays far below 32 bits for the VBUS dividers (26 V, 2 kOhm)
+    let pin_mv = input_mv * bottom_ohm / (top_ohm + bottom_ohm);
+    let vdda_mv = if vdda_mv == 0 { 1 } else { vdda_mv };
+    pin_mv * 4095 * 16 / vdda_mv
+}
+
+/// Counts how long VBUS has been above [`RATING_MV`], over the sequences of one ADC update and on into the next.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RatingWatch {
+    run_us: u32,
+}
+
+impl RatingWatch {
+    pub const fn new() -> Self {
+        RatingWatch { run_us: 0 }
+    }
+
+    /// The sequences of one ADC update, oldest first: whether a VBUS was above the rating in each, and how long a
+    /// sequence takes. Returns whether one run of them lasted [`RATING_HOLD_US`].
+    pub fn update(&mut self, above: impl Iterator<Item = bool>, sequence_us: u32) -> bool {
+        let mut held = false;
+        for above in above {
+            self.run_us = if above {
+                self.run_us.saturating_add(sequence_us)
+            } else {
+                0
+            };
+            held |= self.run_us >= RATING_HOLD_US;
+        }
+        held
+    }
 }
 
 impl Sample {
@@ -292,6 +340,11 @@ impl Switch {
         }
         if let Some(limits) = limits {
             let s = sample.ok_or(ModeError::NoMeasurement)?;
+            if s.above_rating {
+                return Err(ModeError::OverVoltage {
+                    measured_mv: s.vbus_mv.max(s.plug_mv),
+                });
+            }
             if s.vbus_mv > limits.max_mv {
                 return Err(ModeError::OverVoltage {
                     measured_mv: s.vbus_mv,
@@ -327,6 +380,10 @@ impl Switch {
         } else {
             self.fault_samples = 0;
         }
+        if sample.is_some_and(|s| s.above_rating) {
+            self.latch(GuardTrip::VbusAboveRating);
+            return true;
+        }
         if let (Some(limits), Some(s)) = (self.limits, sample)
             && let Some(trip) = limits.check(s)
         {
@@ -345,6 +402,13 @@ impl Switch {
             self.fault_samples = 0;
         }
         was_on
+    }
+
+    /// Off with `trip` until the next mode write: ends a waiting cycle too, so its end does not switch VBUS on again.
+    fn latch(&mut self, trip: GuardTrip) {
+        self.state = VbusState::Tripped(trip);
+        self.cycling = false;
+        self.generation = self.generation.wrapping_add(1);
     }
 
     /// Starts a cycle: off now, back to the mode with [`Switch::cycle_end`] after `off`. Returns the off time in
@@ -382,7 +446,7 @@ impl Switch {
 
     /// Ends the cycle started with `token`: back to the mode, through the guard as a mode write is. When the mode
     /// was written meanwhile, that write stands and the state is returned as it is. Over voltage leaves the switch
-    /// `Tripped(OverVoltage)`.
+    /// `Tripped(OverVoltage)`, or `Tripped(VbusAboveRating)` above what the board stands.
     pub fn cycle_end(
         &mut self,
         token: u32,
@@ -396,7 +460,12 @@ impl Switch {
             Ok(()) => Ok(self.state),
             Err(e) => {
                 if matches!(e, ModeError::OverVoltage { .. }) {
-                    self.state = VbusState::Tripped(GuardTrip::OverVoltage);
+                    let trip = if sample.is_some_and(|s| s.above_rating) {
+                        GuardTrip::VbusAboveRating
+                    } else {
+                        GuardTrip::OverVoltage
+                    };
+                    self.state = VbusState::Tripped(trip);
                 }
                 Err(e)
             }
@@ -580,7 +649,88 @@ mod tests {
         Some(Sample {
             vbus_mv: mv,
             current_ma: ma,
+            plug_mv: mv,
+            above_rating: false,
         })
+    }
+
+    /// Either VBUS held above the rating.
+    fn above_rating(mv: i32, plug_mv: i32) -> Option<Sample> {
+        Some(Sample {
+            vbus_mv: mv,
+            current_ma: 0,
+            plug_mv,
+            above_rating: true,
+        })
+    }
+
+    #[test]
+    fn rating_in_adc_codes() {
+        // 22 V through 10K / 1K62 is 3.067 V
+        assert_eq!(divider_code_x16(22_000, 3_300, 10_000, 1_620), 60_893);
+        // a lower VDDA: the pin is past full scale, no code is above it
+        assert!(divider_code_x16(22_000, 3_000, 10_000, 1_620) > 65_520);
+        assert!(divider_code_x16(22_000, 0, 10_000, 1_620) > 65_520);
+    }
+
+    #[test]
+    fn rating_watch_needs_a_run() {
+        let mut w = RatingWatch::new();
+        // 4 sequences of 714 us are 2.9 ms, the 5th passes 3 ms
+        assert!(!w.update([true; 4].into_iter(), 714));
+        assert!(
+            w.update([true, false].into_iter(), 714),
+            "on from the last update"
+        );
+        assert!(
+            !w.update([true; 4].into_iter(), 714),
+            "the gap started it over"
+        );
+        assert!(!w.update([false, true, true, false].into_iter(), 714));
+        // a longer sequence needs fewer of them
+        assert!(w.update([true; 3].into_iter(), 1082));
+    }
+
+    #[test]
+    fn above_the_rating_cuts_any_switch() {
+        for measured in [true, false] {
+            let mut sw = Switch::new(measured);
+            sw.set_mode(force_on(21_000), s(20_000, 0)).unwrap();
+            assert!(sw.on_sample(above_rating(20_000, 22_500), false));
+            assert_eq!(sw.state(), VbusState::Tripped(GuardTrip::VbusAboveRating));
+            // latched, and a mode write is refused while it lasts, also with the receptacle under the limit
+            assert!(!sw.on_sample(s(20_000, 0), false));
+            assert_eq!(
+                sw.set_mode(force_on(21_000), above_rating(20_000, 22_500)),
+                Err(ModeError::OverVoltage {
+                    measured_mv: 22_500
+                })
+            );
+            assert!(!sw.enabled());
+            sw.set_mode(force_on(21_000), s(20_000, 0)).unwrap();
+            assert!(sw.enabled());
+        }
+    }
+
+    #[test]
+    fn above_the_rating_ends_a_waiting_cycle() {
+        let mut sw = Switch::new(true);
+        sw.set_mode(force_on(21_000), s(20_000, 0)).unwrap();
+        let token = sw.cycle_arm().unwrap();
+        assert!(sw.on_sample(above_rating(22_500, 22_500), false));
+        assert!(!sw.cycle_off(token));
+        let tripped = VbusState::Tripped(GuardTrip::VbusAboveRating);
+        assert_eq!(sw.cycle_end(token, s(5000, 0)), Ok(tripped));
+        assert!(!sw.enabled(), "nothing switches it on again");
+    }
+
+    #[test]
+    fn above_the_rating_at_the_end_of_a_cycle() {
+        let mut sw = Switch::new(true);
+        sw.set_mode(force_on(21_000), s(20_000, 0)).unwrap();
+        let (_, token) = sw.cycle_start(&us(1000)).unwrap();
+        assert!(sw.cycle_end(token, above_rating(5000, 22_500)).is_err());
+        assert_eq!(sw.state(), VbusState::Tripped(GuardTrip::VbusAboveRating));
     }
 
     #[test]

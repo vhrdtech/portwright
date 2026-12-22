@@ -911,6 +911,13 @@ impl MockServer {
         Value(self.state.calibration.clone())
     }
 
+    async fn get_meter_vbus_plug(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> GetResult<ww_si::Volt, CommonError<'_, Cause>> {
+        Value(ww_si::Volt::milli(self.state.vbus_plug_mv()))
+    }
+
     // ---- portwright_api::Plug at plug ----
 
     async fn get_plug_vbus(
@@ -2365,11 +2372,7 @@ impl MockServer {
             "button" => (if s.button.pressed { 0 } else { 3_300 }, 3_600),
             "sbu1" => ((sbu1_v * 1e3).round() as i32, 3_600),
             "sbu2" => ((sbu2_v * 1e3).round() as i32, 3_600),
-            "vbus_plug" => {
-                let on = s.plug_vbus == VbusState::On;
-                let v = if on { s.reading.vbus_in.to_f64() } else { 0.0 };
-                ((v * 1e3).round() as i32, 25_800)
-            }
+            "vbus_plug" => (s.vbus_plug_mv(), 25_800),
             // H0: what the scene wires to it, near 0 V with nothing on it
             _ => {
                 let v = s.scene.as_ref().map_or(0.0, |scene| scene.h0_v());

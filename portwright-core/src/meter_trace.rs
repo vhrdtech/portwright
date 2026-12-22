@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use crate::api::MeterReading;
 
-/// Most points one trace keeps, whatever the window: 30 s of `--samples` at ~1.6 kHz fit with room to spare.
+/// Most points one trace keeps, whatever the window: 30 s of `--samples` at ~1.4 kHz fit with room to spare.
 pub const POINTS_MAX: usize = 200_000;
 
 /// What a plot shows: VBUS_IN, current to the DUT or power into it.

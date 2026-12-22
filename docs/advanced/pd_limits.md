@@ -21,6 +21,9 @@ of them is exceeded, and it reports which one:
 | Current, in either direction | `--trip` | `over-current` |
 | Power | The voltage limit times the current limit | `over-power` |
 
+Above 22 V on either side of the switch, the guard cuts VBUS in every mode and reports `VBUS above 22 V, too much for
+the board`.
+
 The command `pw power on --trip 1A` gives a power limit of 5.5 W, so the power limit never trips before the voltage or
 the current limit. The current limit applies to both directions, so a device that [[back-feeds]] the computer trips it
 too. The On mode, `pw power on` without `--trip`, has only the voltage limit.

@@ -62,7 +62,7 @@ where
 }
 
 /// Subscribes to an observed level, see [crate::client::observe].
-/// Bytes per second asked for `meter.reading` samples: ~1.6 k samples/s of about 4 bytes each, with room for a busy
+/// Bytes per second asked for `meter.reading` samples: ~1.4 k samples/s of about 4 bytes each, with room for a busy
 /// DUT whose current changes every sample. The firmware grants up to 20 kB/s per level.
 pub const METER_SAMPLES_BUDGET: u32 = 16_000;
 
@@ -497,12 +497,17 @@ impl Meter<'_> {
         read("PowerMeter::calibration", self.c.meter().read_calibration()).await
     }
 
+    /// VBUS at the plug, behind the switch (firmware with wire w4.4).
+    pub async fn vbus_plug(&self) -> Result<Volt> {
+        read("PowerMeter::vbus_plug", self.c.meter().read_vbus_plug()).await
+    }
+
     /// Observes `reading`, `temperature` and `totals` as `cfg` asks.
     pub async fn observe(&self, cfg: PowerMeterObserve) -> Result<Observer<PowerMeterUpdate>> {
         subscribe(self.c, "PowerMeter", self.c.meter().observe(cfg)).await
     }
 
-    /// Observes every `reading` sample (one per ADC sequence, ~1.6 kHz, API-39) in batches at most `max_age` old,
+    /// Observes every `reading` sample (one per ADC sequence, ~1.4 kHz, API-39) in batches at most `max_age` old,
     /// with the budget they need: the device's default level budget (2 kB/s) carries about a third of them. A firmware
     /// built without the feature `meter-samples` takes no samples and says so when connecting: [Error::Unimplemented],
     /// with nothing sent.

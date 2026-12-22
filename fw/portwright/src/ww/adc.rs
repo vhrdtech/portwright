@@ -39,8 +39,13 @@ impl Ch {
     /// The set that samples the channel.
     const fn set(self) -> ChannelSet {
         match self {
-            Ch::VbusIn | Ch::Current | Ch::Vdda | Ch::Temperature | Ch::Button => ChannelSet::Base,
-            Ch::H0 | Ch::VbusPlug => ChannelSet::Extended,
+            Ch::VbusIn
+            | Ch::VbusPlug
+            | Ch::Current
+            | Ch::Vdda
+            | Ch::Temperature
+            | Ch::Button => ChannelSet::Base,
+            Ch::H0 => ChannelSet::Extended,
             Ch::Sbu1 | Ch::Sbu2 => ChannelSet::Full,
         }
     }
@@ -95,7 +100,7 @@ fn value_of(ch: Ch, r: &Readings) -> Option<(i32, u16)> {
         Ch::H0 => (r.h0_mv? as i32, r.raw.h0),
         Ch::Sbu1 => (r.sbu1_mv? as i32, r.raw.sbu1),
         Ch::Sbu2 => (r.sbu2_mv? as i32, r.raw.sbu2),
-        Ch::VbusPlug => (r.vbus_plug_mv? as i32, r.raw.vbus_plug),
+        Ch::VbusPlug => (r.vbus_plug_mv as i32, r.raw.vbus_plug),
     })
 }
 
