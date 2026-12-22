@@ -1572,6 +1572,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   same command lines give the same transcript on any load: `scene_clock_ignores_the_hosts_pauses` in
   `portwright-core/tests/mock.rs` pauses the host between calls. A host that waits without receiving (`pw power
   measure -- CMD`) sees no scene time pass.
+- ✅ **CORE-34 Mock paced from outside** (`MockDevice::play`, `portwright-core/src/mock/pace.rs`): a client that is not
+  this library, such as a generic one that asks by path, observes the mock too. `play` moves the scene clock on by a
+  given time and sends what comes due on the way.
 - ✅ **CORE-22 Mock SWD target and a board that faults** (`portwright-core/src/mock/swd_target.rs`, `scene.rs`):
   the booting-board scene has an STM32G0B1 with 144 KiB of RAM behind the mock's probe, so `pw swd memtest` runs on
   a bench. The CLI takes probes from `Host::probes` (`ProbeSource`): probe-rs for the process, the mock's on a

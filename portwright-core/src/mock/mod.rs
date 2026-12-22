@@ -1150,7 +1150,7 @@ pub struct MockDevice {
     path: String,
     jobs: mpsc::UnboundedSender<Job>,
     /// Keeps the host's asks open while the mock lives; [RUNNING] holds them weak.
-    _asks: mpsc::UnboundedSender<pace::Ask>,
+    asks: mpsc::UnboundedSender<pace::Ask>,
     drop_requests: Arc<AtomicBool>,
     /// The scene clock when the mock last sent a reading or a log line, in µs.
     sent_us: Arc<AtomicU64>,
@@ -1251,7 +1251,7 @@ impl MockDevice {
         MockDevice {
             path: path.to_string(),
             jobs,
-            _asks: asks,
+            asks,
             drop_requests,
             sent_us,
         }
@@ -1288,6 +1288,19 @@ impl MockDevice {
             }
         })
         .await;
+    }
+
+    /// Moves the clock on by `by` and sends a connected host what it observes or has open, as it comes due. For a host
+    /// that does not pace the clock as [Dongle] does, such as a generic client that asks by path: it gets a change only
+    /// from a call of this, with a `by` of zero what is due now. Answers whether anything went out.
+    pub async fn play(&self, by: std::time::Duration) -> bool {
+        let us = u64::try_from(by.as_micros()).unwrap_or(u64::MAX);
+        let (done, asked) = tokio::sync::oneshot::channel();
+        let until = pace::Until::Span { us };
+        if self.asks.send(pace::Ask { until, done }).is_err() {
+            return false;
+        }
+        asked.await == Ok(pace::Asked::Sent)
     }
 
     /// Sets the computer's VBUS at no load to `volts` (nothing without a scene), as a charger on the host port does
@@ -1404,7 +1417,8 @@ async fn serve(
                 }
             }
             Some(ask) = ask_rx.recv() => {
-                let asked = if backend.sent.get() != ask.seen {
+                let is_raced = |seen| backend.sent.get() != seen;
+                let asked = if matches!(ask.until, pace::Until::Event { seen } if is_raced(seen)) {
                     pace::Asked::Raced
                 } else if server.is_up() {
                     let mut sink = server.sink();
@@ -1415,7 +1429,11 @@ async fn serve(
                         sent_us: &backend.sent_us,
                         scene_us: None,
                     };
-                    backend.server.ask(&mut out, &mut observe_buf, &mut observe_scratch).await
+                    let (buf, scratch) = (&mut observe_buf, &mut observe_scratch);
+                    match ask.until {
+                        pace::Until::Event { .. } => backend.server.ask(&mut out, buf, scratch).await,
+                        pace::Until::Span { us } => backend.server.play(us, &mut out, buf, scratch).await,
+                    }
                 } else {
                     pace::Asked::Nothing
                 };

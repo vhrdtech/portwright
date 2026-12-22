@@ -52,6 +52,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw-bringup run` checks a rev B board over SSH and writes one result file; `list` shows the checks (CORE-28).
 - `just bringup-build` builds `pw-bringup` as one static binary for x86_64 Linux (CORE-28).
 - `portwright-core`: `Device::boot_page` reads the flash layout and boot page version (CORE-28).
+- Mock: `MockDevice::play` moves the clock and sends observed values to any client (CORE-34).
 - Mock: `MockState::faults` models boards that fail a check (CORE-28).
 - Book: checking a new board with `pw-bringup` (CORE-28).
 - Tested: every bring-up check on the mock; not run on a board (CORE-28).

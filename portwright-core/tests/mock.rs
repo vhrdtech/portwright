@@ -4,7 +4,9 @@
 use std::time::Duration;
 
 use portwright_core::api::*;
-use portwright_core::client::observe::{BatchedOwned, PlugObserve, PowerMeterObserve, on_change};
+use portwright_core::client::observe::{
+    BatchedOwned, ObserveEvent, PlugObserve, PowerMeterObserve, on_change,
+};
 use portwright_core::levels::{Measurement, Side};
 use portwright_core::mock::{MockDevice, MockState, Supply, VioFault};
 use portwright_core::{DeviceErrorKind, Dongle, Error};
@@ -1248,6 +1250,45 @@ async fn observe_plug_and_meter() {
     })
     .await;
     assert!(got.is_ok(), "no meter.reading update");
+}
+
+/// A client that does not pace the clock, as a generic one: what it observes comes with [MockDevice::play] (CORE-34).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn play_sends_to_a_client_that_does_not_pace() {
+    let (mock, dongle) = start_at(
+        "core/play",
+        portwright_core::mock::scene::Scene::Phone.state(),
+    )
+    .await;
+    let observed = PlugObserve::default().vbus(on_change(Duration::ZERO));
+    let mut plug = dongle
+        .plug()
+        .observe(observed)
+        .await
+        .expect("observe plug.vbus")
+        .into_inner();
+    let mut next = async || {
+        let update = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                if let ObserveEvent::Update(update) = plug.recv_event().await.expect("a plug event")
+                {
+                    return update.value.vbus;
+                }
+            }
+        });
+        update.await.expect("an update after play")
+    };
+    assert!(mock.play(Duration::ZERO).await, "the value now");
+    assert_eq!(next().await, Some(VbusState::On));
+    dongle
+        .plug()
+        .set_vbus_mode(VbusMode::ForceOff)
+        .await
+        .unwrap();
+    let before = mock.scene_clock().await.expect("the scene's clock");
+    assert!(mock.play(Duration::from_millis(5)).await, "the change");
+    assert_eq!(next().await, Some(VbusState::Off));
+    assert_eq!(mock.scene_clock().await, Some(before + 5_000));
 }
 
 /// A firmware without `meter-samples` says so when a host connects: asking for samples fails before sending, by the
