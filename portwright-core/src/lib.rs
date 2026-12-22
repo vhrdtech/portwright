@@ -20,6 +20,7 @@ pub mod image;
 pub mod levels;
 pub mod lock;
 pub mod log;
+pub mod meter_calibration;
 pub mod meter_readings;
 pub mod meter_trace;
 #[cfg(feature = "mock")]
@@ -31,6 +32,7 @@ pub mod pd;
 pub mod release;
 pub mod signature;
 pub mod swd_memtest;
+pub mod target;
 mod texts;
 pub mod trace;
 pub mod udev;

@@ -139,6 +139,7 @@ pw power meter                            # one reading: V, I, P, T, totals
 pw power watch [--interval 100ms|--on-change]
 pw power plot [--window 30s] [--interval 100ms|--on-change|--samples]   # live V / I / P charts (CLI-56)
 pw power totals [--reset]
+pw power calibrate point FILE --vbus-in V --plug V --current A | show FILE | write FILE [--replace]   # CLI-86
 pw power measure (--for 2s | -- CMD...) [--repeat N]   # the span's time, energy, charge, peak, mean (CLI-34)
 pw usb status | connect | disconnect      # plug data switch (U701) (CLI-6)
 pw header vbus on|off|status [--allow-voltage V]   # CLI-16 warning + confirmation above 5.5 V
@@ -146,6 +147,7 @@ pw header relay on|off|status
 pw sbu status | release                   # who owns SBU, V_SBU, pull-ups (CLI-20)
 pw sbu orientation [auto|normal|swapped]
 pw vio status | set <VOLT>                # level of SBU and H1..H3, 1.2..=3.3 V (CLI-77)
+pw vio detect                             # measure the target's level on SBU, set VIO to it (CLI-85)
 pw uart open [--baud 115200 --parity none ..]   # terminal; stdin -> tx, rx -> stdout, works in pipes (CLI-20)
 pw uart monitor                           # both SBU lines, tagged A / B
 pw uart pty                               # a pty for tools that want a tty (picocom, pyserial)
@@ -160,7 +162,7 @@ pw swd status | mode | release(-> sbu release) | memtest   (CLI-17, CLI-18)
 pw pd source on [--current A] [--sender-response-ms N]
 pw pd source off
 pw pd status
-pw pd log [--restart] [--for SECONDS]
+pw pd log [--follow] [--for SECONDS] [--restart] [-o FILE]   # both ports, decoded (CLI-55, CORE-14)
 pw fw version | update                    # CLI-10
 pw fw first-flash [ELF] [--no-boot-button]  # a board in the ROM bootloader, no firmware yet (CLI-82)
 pw fw boot-button                         # nBOOT_SEL = 0 on a running dongle (CLI-82)

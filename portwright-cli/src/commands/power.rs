@@ -135,6 +135,7 @@ pub(crate) fn fmt_trip(reason: GuardTrip) -> &'static str {
         GuardTrip::VbusAboveRating => "VBUS above 22 V, too much for the board",
         GuardTrip::HardwareOverCurrent => "over-current, cut in hardware",
         GuardTrip::VbusChanged => "the computer's VBUS changed its voltage",
+        GuardTrip::ReversePower => "the device has VBUS above the computer's",
         GuardTrip::Unknown(_) => "unknown (newer firmware)",
     }
 }
@@ -147,6 +148,7 @@ fn trip_json(reason: GuardTrip) -> &'static str {
         GuardTrip::VbusAboveRating => "above_rating",
         GuardTrip::HardwareOverCurrent => "hardware_over_current",
         GuardTrip::VbusChanged => "vbus_changed",
+        GuardTrip::ReversePower => "reverse_power",
         GuardTrip::Unknown(_) => "unknown",
     }
 }
@@ -385,6 +387,12 @@ pub enum Power {
         reset: bool,
     },
     // --8<-- [end:totals_args]
+    /// Calibrate the meter against a reference meter: measure points, check the constants, store them
+    ///
+    /// Put a reference meter at the receptacle, at the plug and in the load's path, add a `point` per load and
+    /// voltage, look at `show`, then `write`.
+    #[command(subcommand)]
+    Calibrate(super::power_calibrate::Calibrate),
 }
 
 pub fn run(ctx: &Context, command: Power) -> anyhow::Result<ExitCode> {
@@ -417,6 +425,7 @@ pub fn run(ctx: &Context, command: Power) -> anyhow::Result<ExitCode> {
             command,
         } => measure(ctx, span, repeat, &command),
         Power::Totals { reset } => totals(ctx, reset),
+        Power::Calibrate(command) => super::power_calibrate::run(ctx, command),
     }
 }
 

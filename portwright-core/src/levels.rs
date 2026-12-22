@@ -13,8 +13,8 @@ use portwright_api::{
     Ampere, BoardVariant, ButtonAction, ButtonState, CcRole, CcState, DataPath, DebugError,
     HubState, Led, LedMode, McuPin, MeterCalibration, MeterDeadband, MeterError, MeterReading,
     MeterTotals, Orientation, PdSourceError, PinDumpOwned, PinMode, PinState, PowerError,
-    SbuFunction, SwdMode, SwdSession, SwitchPosition, UcpdPort, UcpdState, VbusMode, VbusPulse,
-    VbusState, VioError, VioRange,
+    SbuFunction, SwdMode, SwdSession, SwitchPosition, TargetLevel, TargetState, UcpdPort,
+    UcpdState, VbusMode, VbusPulse, VbusState, VioError, VioRange,
 };
 use wire_weaver::prelude::DeserializeShrinkWrapOwned;
 use wire_weaver::shrink_wrap::MaxLen;
@@ -401,6 +401,22 @@ impl Settings<'_> {
         write::<VioError>("Settings::vio_at_boot", p).await
     }
 
+    /// How far plug VBUS may be above the computer's before plug VBUS goes off or stays off (FW-112).
+    pub async fn plug_vbus_reverse_margin(&self) -> Result<Volt> {
+        read(
+            "Settings::plug_vbus_reverse_margin",
+            self.c.device().settings().read_plug_vbus_reverse_margin(),
+        )
+        .await
+    }
+
+    /// Sets [`Self::plug_vbus_reverse_margin`].
+    pub async fn set_plug_vbus_reverse_margin(&self, margin: Volt) -> Result<()> {
+        let device = self.c.device();
+        let p = device.settings().write_plug_vbus_reverse_margin(margin);
+        write::<PowerError>("Settings::plug_vbus_reverse_margin", p).await
+    }
+
     /// Every setting and the label back to defaults; factory data stays.
     pub async fn reset(&self) -> Result<()> {
         call_plain("Settings::reset", self.c.device().settings().reset()).await
@@ -531,6 +547,20 @@ impl Meter<'_> {
 
     pub async fn calibration(&self) -> Result<MeterCalibration> {
         read("PowerMeter::calibration", self.c.meter().read_calibration()).await
+    }
+
+    /// Stores the board's calibration (FW-9). A board that has one refuses unless `replace` is set. The constants
+    /// correct nominal readings: [crate::meter_calibration] computes them.
+    pub async fn store_calibration(
+        &self,
+        calibration: MeterCalibration,
+        replace: bool,
+    ) -> Result<()> {
+        call::<_, MeterError>(
+            "PowerMeter::store_calibration",
+            self.c.meter().store_calibration(calibration, replace),
+        )
+        .await
     }
 
     /// VBUS at the plug, behind the switch (firmware with wire w4.5).
@@ -898,12 +928,18 @@ level!(
 /// (`portwright_board::vio::sequence`).
 const VIO_SETTLE: Duration = Duration::from_millis(500);
 const VIO_POLL: Duration = Duration::from_millis(10);
+/// How long [Vio::detect] waits: VIO changes twice at most, 0.25 s each, and both lines are read in between.
+const VIO_DETECT: Duration = Duration::from_secs(3);
+/// How often [Vio::below_vio] looks: the dongle measures as often while the target is below VIO.
+const TARGET_POLL: Duration = Duration::from_millis(500);
 
-/// What `pw vio status` shows: the level VIO is at and the range this board takes.
+/// What `pw vio status` shows: the level VIO is at, the range this board takes, and the last measurement of the target.
 #[derive(Clone, Debug, PartialEq)]
 pub struct VioStatus {
     pub level: Volt,
     pub range: VioRange,
+    /// `None` when nothing was measured, or the firmware does not measure it.
+    pub target: Option<TargetLevel>,
 }
 
 impl Vio<'_> {
@@ -911,6 +947,10 @@ impl Vio<'_> {
         Ok(VioStatus {
             level: self.level().await?,
             range: self.range().await?,
+            target: self
+                .target()
+                .await?
+                .filter(|t| t.state != TargetState::NotMeasured),
         })
     }
 
@@ -952,6 +992,32 @@ impl Vio<'_> {
     /// The lowest and highest level this board takes.
     pub async fn range(&self) -> Result<VioRange> {
         read("Vio::range", self.c.vio().read_range()).await
+    }
+
+    /// Measures the level the target holds the plug's SBU lines at, and sets VIO to it when it is
+    /// [`portwright_api::TargetState::Found`]; else VIO stays where it was (FW-109). `InUse` while a function has the
+    /// lines. The measurement itself runs at VIO 3.3 V.
+    pub async fn detect(&self) -> Result<TargetLevel> {
+        let p = self.c.vio().detect().with_timeout(VIO_DETECT);
+        call::<_, VioError>("Vio::detect", p).await
+    }
+
+    /// The last measurement of the target's level, by [Vio::detect] or by the plug UART before it drives. `None` from
+    /// a firmware that does not measure it.
+    pub async fn target(&self) -> Result<Option<TargetLevel>> {
+        optional(read("Vio::target", self.c.vio().read_target()).await)
+    }
+
+    /// Waits until the target is found below VIO, which keeps the plug UART from driving. It does not end with a
+    /// firmware that does not measure the level.
+    pub async fn below_vio(&self) -> Result<TargetLevel> {
+        loop {
+            match self.target().await? {
+                Some(target) if target.state == TargetState::BelowVio => return Ok(target),
+                Some(_) => tokio::time::sleep(TARGET_POLL).await,
+                None => std::future::pending().await,
+            }
+        }
     }
 
     pub async fn observe(&self, cfg: VioObserve) -> Result<Observer<VioUpdate>> {
@@ -1567,8 +1633,8 @@ impl crate::Dongle {
         Debug::new(&self.client)
     }
 
-    /// The PD log of both ports (`pd_log`, FW-58): records from now on, [`crate::pd::log_record`] turns them into
-    /// `pd_log::Record`s.
+    /// The PD log of both ports (`pd_log`, FW-58): records from now on, [`crate::pd::LogReader`] reads
+    /// and decodes them.
     pub async fn pd_log(&self) -> Result<Stream<portwright_api::PdRecordOwned>> {
         let stream = self
             .client

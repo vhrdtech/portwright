@@ -458,6 +458,7 @@ fn port_error(e: PortError, wrong: Cause) -> CommonError<'static, Cause> {
         PortError::NoPower => CommonError::NoPower {
             rail: Detail::Typed(Cause::PlugVbus),
         },
+        PortError::TargetLevel => wrong_state(Cause::TargetLevel),
         PortError::Unsupported => CommonError::Unsupported,
     }
 }

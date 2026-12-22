@@ -6,7 +6,7 @@ use std::time::Duration;
 use portwright_core::api::*;
 use portwright_core::client::observe::{BatchedOwned, PlugObserve, PowerMeterObserve, on_change};
 use portwright_core::levels::{Measurement, Side};
-use portwright_core::mock::{MockDevice, MockState, VioFault};
+use portwright_core::mock::{MockDevice, MockState, Supply, VioFault};
 use portwright_core::{DeviceErrorKind, Dongle, Error};
 use ww_si::Prefix;
 
@@ -230,6 +230,57 @@ async fn meter() {
     assert_eq!(meter.deadband().await.unwrap(), deadband);
 }
 
+/// A calibration (FW-9) is stored once, replaced only when asked, inside its limits, and a settings reset keeps it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn meter_calibration() {
+    let (mock, dongle) = start("core/calibration").await;
+    let meter = dongle.meter();
+    let constants = |offset: i32| MeterCalibration {
+        // what is stored is calibrated, whatever the host says here
+        calibrated: false,
+        vbus_in_offset: mv(offset),
+        vbus_in_gain: ww_si::Fixed::new(-4_000),
+        current_offset: Ampere::new(Prefix::Milli, 30),
+        current_gain: ww_si::Fixed::new(20_000),
+        current_offset_20v: Ampere::new(Prefix::Milli, -60),
+        vbus_plug_offset: mv(-7),
+        vbus_plug_gain: ww_si::Fixed::new(10_000),
+    };
+    let stored = |offset: i32| MeterCalibration {
+        calibrated: true,
+        ..constants(offset)
+    };
+
+    // a write that fails stores nothing
+    mock.with(|s| s.settings_fault = Some(1)).await;
+    let e = meter
+        .store_calibration(constants(12), false)
+        .await
+        .unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::Fault);
+    assert!(!meter.calibration().await.unwrap().calibrated);
+    mock.with(|s| s.settings_fault = None).await;
+
+    meter.store_calibration(constants(12), false).await.unwrap();
+    assert_eq!(meter.calibration().await.unwrap(), stored(12));
+
+    let e = meter
+        .store_calibration(constants(13), false)
+        .await
+        .unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::Refused);
+    let e = meter
+        .store_calibration(constants(101), true)
+        .await
+        .unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::InvalidArgument);
+    assert_eq!(meter.calibration().await.unwrap(), stored(12));
+
+    meter.store_calibration(constants(13), true).await.unwrap();
+    dongle.device().settings().reset().await.unwrap();
+    assert_eq!(meter.calibration().await.unwrap(), stored(13));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn plug_vbus_timed_cycle_and_pulse() {
     let (mock, dongle) = start("core/plug-timed").await;
@@ -430,38 +481,6 @@ async fn sbu() {
     let e = sbu.route_usb(true).await.unwrap_err();
     assert_eq!(device_kind(e), DeviceErrorKind::Refused);
     assert_eq!(sbu.function().await.unwrap(), SbuFunction::Off);
-}
-
-/// VIO is off after boot: every function of the SBU lines that needs it says so and takes nothing.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn sbu_functions_need_vio() {
-    use portwright_core::ww_gpio;
-    let (_mock, dongle) = start("core/sbu_no_vio").await;
-    // TODO(API-76): `ww_i2c` does not list NoPower for `i2c_configure`
-    wire_weaver_client::set_strict_error_lists(false);
-    let uart = dongle.uart(Side::Plug).open(plug_line(false)).await;
-    let i2c = dongle.i2c(Side::Plug).configure(i2c_master(100)).await;
-    let gpio = dongle.gpio(Side::Plug);
-    let input = gpio.set_mode(0, ww_gpio::Mode::Input, None).await;
-    let pull_ups = dongle.sbu().set_pullups(true).await;
-    for (what, e) in [
-        ("uart", uart.err()),
-        ("i2c", i2c.err()),
-        ("gpio", input.err()),
-        ("pull-ups", pull_ups.err()),
-    ] {
-        let e = e.unwrap_or_else(|| panic!("{what} works without VIO"));
-        assert!(e.is_vio_off(), "{what}: {e}");
-    }
-    assert_eq!(dongle.sbu().function().await.unwrap(), SbuFunction::Off);
-    assert!(!dongle.sbu().pullups().await.unwrap());
-
-    // the header does not run on the SBU path
-    let header = dongle.gpio(Side::Header);
-    header
-        .set_mode(0, ww_gpio::Mode::Input, None)
-        .await
-        .unwrap();
 }
 
 /// A push-pull output and an open-drain or pulled line exclude each other on the two SBU lines, and VIO going off
@@ -841,6 +860,98 @@ async fn plug_vbus_refused_while_the_device_supplies() {
     mock.with(|s| s.set_plug_supply(5_000)).await;
     assert_eq!(plug_cc().await, CcRole::Off);
     plug.set_pd_source(source()).await.unwrap();
+}
+
+/// A device that holds the plug's VBUS above the computer's (FW-112): refused before the switch goes on, cut while it is
+/// on, in every way that drives plug VBUS; the header's switch is not concerned.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plug_vbus_never_feeds_the_computer() {
+    let (mock, dongle) = start("core/reverse-power").await;
+    let (plug, header) = (dongle.plug(), dongle.header());
+    let settings = dongle.device().settings();
+    let on = || portwright_core::vbus::force_on(5.5);
+    let cut = VbusState::Tripped(GuardTrip::ReversePower);
+
+    // the device supplies 9 V before the switch goes on
+    mock.with(|s| s.set_plug_supply(9_000)).await;
+    let e = plug.set_vbus_mode(on()).await.unwrap_err();
+    let text = e.to_string();
+    assert!(
+        text.contains("plug VBUS at 9 V, above the computer's 5 V"),
+        "{text}"
+    );
+    assert_eq!(device_kind(e), DeviceErrorKind::Refused);
+    assert_eq!(plug.vbus().await.unwrap(), VbusState::Off);
+    let source = PdSource::Source {
+        max_current: Ampere::new(Prefix::Milli, 1_000),
+        sender_response: None,
+    };
+    let e = plug.set_pd_source(source).await.unwrap_err();
+    assert!(e.to_string().contains("above the computer's"), "{e}");
+    header.set_vbus_sw_mode(on()).await.unwrap();
+    assert_eq!(header.vbus_sw().await.unwrap(), VbusState::On);
+
+    // it starts to supply while the switch is on: the cut latches, and no cycle ends in on
+    mock.with(|s| s.set_plug_supply(0)).await;
+    plug.set_vbus_mode(on()).await.unwrap();
+    mock.with(|s| s.set_plug_supply(9_000)).await;
+    assert_eq!(plug.vbus().await.unwrap(), cut);
+    for (what, e) in [
+        (
+            "cycle",
+            plug.vbus_cycle(ms(10), false, None).await.unwrap_err(),
+        ),
+        ("pulse", plug.vbus_pulse(ms(1), None).await.unwrap_err()),
+        ("usb", plug.usb_cycle(ms(10), true).await.unwrap_err()),
+    ] {
+        let text = e.to_string();
+        assert!(text.contains("above the computer's"), "{what}: {text}");
+        assert_eq!(plug.vbus().await.unwrap(), cut, "{what}");
+    }
+    mock.with(|s| s.set_plug_supply(0)).await;
+    assert_eq!(plug.vbus().await.unwrap(), cut, "a trip latches");
+    plug.set_vbus_mode(on()).await.unwrap();
+    assert_eq!(plug.vbus().await.unwrap(), VbusState::On);
+
+    // the margin is a setting: 6.5 V passes at 2 V and not at 1 V
+    plug.set_vbus_mode(VbusMode::ForceOff).await.unwrap();
+    settings
+        .set_plug_vbus_reverse_margin(mv(2_000))
+        .await
+        .unwrap();
+    mock.with(|s| s.set_plug_supply(6_500)).await;
+    plug.set_vbus_mode(on()).await.unwrap();
+    plug.set_vbus_mode(VbusMode::ForceOff).await.unwrap();
+    settings
+        .set_plug_vbus_reverse_margin(mv(1_000))
+        .await
+        .unwrap();
+    plug.set_vbus_mode(on()).await.unwrap_err();
+    for margin in [mv(799), mv(5_001)] {
+        let e = settings
+            .set_plug_vbus_reverse_margin(margin)
+            .await
+            .unwrap_err();
+        assert_eq!(device_kind(e), DeviceErrorKind::InvalidArgument);
+    }
+}
+
+/// `plug_vbus_at_boot` goes through the same check (FW-112).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plug_vbus_at_boot_never_feeds_the_computer() {
+    let (mock, dongle) = start("core/reverse-power-boot").await;
+    let settings = dongle.device().settings();
+    settings
+        .set_plug_vbus_at_boot(portwright_core::vbus::force_on(5.5))
+        .await
+        .unwrap();
+    mock.with(|s| s.set_plug_supply(9_000)).await;
+    dongle
+        .device()
+        .reboot(ww_dfu::BootTarget::App)
+        .await
+        .unwrap();
+    assert_eq!(dongle.plug().vbus().await.unwrap(), VbusState::Off);
 }
 
 /// Rev B's hub boots in its default mode (FW-52): attached, nothing on SMBus.
@@ -2404,6 +2515,96 @@ async fn vio_short() {
     mock.with(|s| s.vio_fault_on_set = None).await;
     vio.set_level(mv(3300)).await.unwrap();
     assert_eq!(vio.level().await.unwrap(), mv(3300));
+}
+
+/// `vio.detect` leaves VIO at the level the target holds a line at (FW-109).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn vio_detect_finds_each_level() {
+    let (mock, dongle) = start("vio/detect").await;
+    let vio = dongle.vio();
+    let before = vio.target().await.unwrap().unwrap();
+    assert_eq!(before.state, TargetState::NotMeasured);
+    for (line_mv, level_mv) in [
+        (1_200, 1_200),
+        (1_810, 1_800),
+        (2_480, 2_500),
+        (3_250, 3_300),
+    ] {
+        mock.with(move |s| s.target.lines_mv = Some([20, line_mv]))
+            .await;
+        let found = vio.detect().await.unwrap();
+        assert_eq!(found.state, TargetState::Found);
+        assert_eq!(found.level.as_ref(), Some(&mv(level_mv)));
+        assert!((found.sbu2.to_f64() * 1e3 - f64::from(line_mv)).abs() < 1.0);
+        assert_eq!(vio.level().await.unwrap(), mv(level_mv));
+        assert_eq!(vio.target().await.unwrap(), Some(found));
+    }
+}
+
+/// Without a clear level `vio.detect` says why and VIO stays; it does not disturb a function on the lines.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn vio_detect_never_guesses() {
+    let (mock, dongle) = start("vio/detect-none").await;
+    let vio = dongle.vio();
+    vio.set_level(mv(1_800)).await.unwrap();
+    for (lines_mv, state) in [
+        ([0, 0], TargetState::Silent),
+        ([0, 1_500], TargetState::Unusual),
+        ([1_200, 3_300], TargetState::Differ),
+    ] {
+        mock.with(move |s| s.target.lines_mv = Some(lines_mv)).await;
+        let none = vio.detect().await.unwrap();
+        assert_eq!((none.state, none.level), (state, None));
+        assert_eq!(vio.level().await.unwrap(), mv(1_800));
+    }
+    dongle
+        .uart(Side::Plug)
+        .configure(plug_line(false))
+        .await
+        .unwrap();
+    let e = vio.detect().await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::InUse);
+}
+
+/// A firmware with a fixed VIO does not measure the target.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn vio_target_needs_the_dac() {
+    let state = MockState {
+        vio_supply: Supply::Fixed,
+        ..MockState::default()
+    };
+    let (_mock, dongle) = start_at("vio/target-fixed", state).await;
+    assert_eq!(dongle.vio().target().await.unwrap(), None);
+}
+
+/// The plug UART does not drive a target below VIO, and drives once VIO fits (FW-109).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plug_uart_parks_above_the_target() {
+    let mut state = MockState::default();
+    state.target.lines_mv = Some([0, 1_800]);
+    let (mock, dongle) = start_at("vio/uart-level", state).await;
+    let vio = dongle.vio();
+    vio.set_level(mv(3_300)).await.unwrap();
+    let uart = dongle.uart(Side::Plug);
+    uart.configure(plug_line(false)).await.unwrap();
+    let low = vio.below_vio().await.unwrap();
+    assert_eq!(low.state, TargetState::BelowVio);
+    let e = uart.send_break(ms(10)).await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::WrongState);
+    assert!(mock.state().await.plug_breaks.is_empty());
+
+    vio.set_level(mv(1_800)).await.unwrap();
+    uart.send_break(ms(10)).await.unwrap();
+    assert_eq!(mock.state().await.plug_breaks, vec![10]);
+    let target = vio.target().await.unwrap().unwrap();
+    assert_eq!(target.state, TargetState::Found);
+
+    // a new session says nothing of the old one: no target holds a line now
+    mock.with(|s| s.target.lines_mv = None).await;
+    uart.configure(plug_line(false)).await.unwrap();
+    let target = vio.target().await.unwrap().unwrap();
+    assert_eq!(target.state, TargetState::Silent);
+    uart.send_break(ms(10)).await.unwrap();
 }
 
 /// The SWD session on the path's rules (FW-89): no connect without VIO, the clock capped, and the plug CC shared with

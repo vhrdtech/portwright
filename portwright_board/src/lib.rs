@@ -6,7 +6,9 @@
 //! - [`gpio`]: the GPIO banks, plug and header: their MCU pins, host modes as pin changes and back.
 //! - [`boot`]: what the boot page and the firmware agree on, the crate `portwright_boot`.
 //! - [`button`]: the push button and the slide switch on one ADC input.
+//! - [`calibration`]: the meter's calibration: its constants, their limits, the stored record.
 //! - [`clients`]: which of the clients served side by side has a stream.
+//! - [`die_temperature`]: the die temperature from the sensor's two factory points.
 //! - [`header`]: who has the header's H1 / H2 (`uart[1]`, `i2c[1]` or the GPIO bank) and the handover between them.
 //! - [`hub`]: the USB hub U301: the hub configuration per board variant.
 //! - [`i2c`]: the I2C buses: pins, set-up checks, request shapes and the failures a bus reports.
@@ -26,7 +28,9 @@
 #![no_std]
 
 pub mod button;
+pub mod calibration;
 pub mod clients;
+pub mod die_temperature;
 pub mod expander;
 pub mod gpio;
 pub mod header;

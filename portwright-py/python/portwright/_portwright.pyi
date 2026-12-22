@@ -100,6 +100,7 @@ class VbusStatus:
             "above_rating",
             "hardware_over_current",
             "vbus_changed",
+            "reverse_power",
             "unknown",
         ]
         | None
@@ -113,6 +114,13 @@ class VbusPulse:
     status: VbusStatus
     off: float
     late: float
+
+class TargetLevel:
+    state: Literal["found", "silent", "changing", "unusual", "differ", "below_vio", "unknown"]
+    level: float | None
+    sbu1: float
+    sbu2: float
+    text: str
 
 class VbusMode:
     @staticmethod
@@ -250,6 +258,9 @@ class Vio:
     level: float
     @property
     def range(self) -> tuple[float, float]: ...
+    def detect(self) -> TargetLevel: ...
+    @property
+    def target(self) -> TargetLevel | None: ...
 
 class UartPort:
     def configure(
@@ -308,6 +319,7 @@ class Settings:
     uart_plug: UartConfig
     plug_vbus_cut_current: float
     vio_at_boot: float
+    plug_vbus_reverse_margin: float
     def reset(self) -> None: ...
 
 class Leds:
@@ -513,6 +525,7 @@ class MockDevice:
     def press_button(self) -> None: ...
     def release_button(self) -> None: ...
     def move_switch(self, to: Literal["A", "B"]) -> None: ...
+    def set_target_level(self, sbu1: float, sbu2: float) -> None: ...
     @property
     def plug_vbus_mode(self) -> VbusMode: ...
     @property

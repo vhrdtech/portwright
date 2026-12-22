@@ -13,8 +13,9 @@ use ww_firmware_info::{BuildProfile, FirmwareSummary, Version};
 
 use super::{
     MockSettings, MockState, PlugUart, Supply, VioFault, check_mode, check_window, common_error,
-    denied, max_voltage, sbu_holder,
+    denied, sbu_holder,
 };
+use portwright_board::calibration::{self, Calibration};
 use portwright_board::gpio::Bank;
 use portwright_board::i2c::{self as i2c_rules, Bus as I2cBus, Reject as I2cReject};
 use portwright_board::pins::{Change, Denied, HUB_REG_STATUS_COMMAND, Holder, check_reg_read};
@@ -196,6 +197,7 @@ impl MockServer {
     /// Moves the clock and the scene on by `step_us` and marks what changed. Answers the clock.
     pub fn tick_by(&mut self, step_us: u64) -> u64 {
         self.clock_us += step_us;
+        self.mark_target();
         if self.state.scene.is_some() {
             let plug_vbus = self.state.plug_vbus;
             let plug_vbus_mode = self.state.plug_vbus_mode.clone();
@@ -317,7 +319,32 @@ impl MockServer {
             owner: UartOwner::WireWeaver,
         })?;
         self.state.plug_uart = uart;
-        self.state.check_sbu_path()
+        if matches!(uart, PlugUart::Port { .. }) {
+            self.state.target.start_uart();
+        }
+        let there = self.state.check_sbu_path();
+        self.mark_target();
+        there
+    }
+
+    /// Marks `vio.target` when a measurement changed it.
+    fn mark_target(&mut self) {
+        if self.state.target.take_changed() {
+            self.mark_changed_vio_target();
+        }
+    }
+
+    /// Why a running `uart[0]` does not drive the lines: the back-feed guard, or the target's level.
+    fn check_plug_drives(&self) -> Result<(), CommonError<'static, Cause>> {
+        if self.state.plug_uart_parked() {
+            Err(no_power())
+        } else if self.state.target.is_low() {
+            Err(CommonError::WrongState {
+                reason: Detail::Typed(Cause::TargetLevel),
+            })
+        } else {
+            Ok(())
+        }
     }
 
     /// `vio.level` once it settled.
@@ -355,6 +382,7 @@ impl MockServer {
         self.mark_changed_sbu_function();
         self.mark_changed_sbu_level();
         self.mark_changed_vio_level();
+        self.mark_changed_vio_target();
         self.mark_changed_inputs_button();
         self.mark_changed_inputs_switch();
         self.mark_changed_hub_state();
@@ -470,7 +498,7 @@ impl MockServer {
             self.state.last_reset_cause = ww_firmware_info::ResetCause::Software;
             let at_boot = self.state.settings.plug_vbus_at_boot.clone();
             // refused at boot as at any other time: the switch stays off then
-            self.state.plug_vbus = self.state.apply(&at_boot).unwrap_or(VbusState::Off);
+            self.state.plug_vbus = self.state.apply_plug(&at_boot).unwrap_or(VbusState::Off);
             self.state.plug_vbus_mode = at_boot;
             self.state.scene_refresh();
             self.mark_changed_plug_vbus_mode();
@@ -502,6 +530,8 @@ impl MockServer {
             self.mark_changed_vio_level();
             self.mark_changed_sbu_level();
         }
+        self.state.target.reset();
+        self.mark_target();
         Ready(Ok(()))
     }
 
@@ -787,6 +817,28 @@ impl MockServer {
         Value(self.state.settings.vio_at_boot)
     }
 
+    async fn set_device_settings_plug_vbus_reverse_margin(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+        value: ww_si::Volt,
+    ) -> SetResult<wire_weaver::Error<'_, PowerError, Cause>> {
+        if let Some(code) = self.state.settings_fault {
+            return SetError(CommonError::Fault { code }.into());
+        }
+        if portwright_board::power::reverse_margin_mv(&value).is_none() {
+            return SetError(portwright_board::power::reverse_margin_error().into());
+        }
+        self.state.settings.plug_vbus_reverse_margin = value;
+        Set
+    }
+
+    async fn get_device_settings_plug_vbus_reverse_margin(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> GetResult<ww_si::Volt, wire_weaver::Error<'_, PowerError, Cause>> {
+        Value(self.state.settings.plug_vbus_reverse_margin)
+    }
+
     async fn device_settings_reset(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
@@ -1025,6 +1077,25 @@ impl MockServer {
         Value(self.state.calibration.clone())
     }
 
+    async fn meter_store_calibration(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+        calibration: portwright_api::MeterCalibration,
+        replace: bool,
+    ) -> RpcResult<Result<(), wire_weaver::Error<'_, MeterError, Cause>>> {
+        let stored = &self.state.calibration;
+        let stored = Calibration::from_api(stored).filter(|_| stored.calibrated);
+        let new = match calibration::to_store(stored, &calibration, replace) {
+            Ok(new) => new,
+            Err(e) => return Ready(Err(e.into())),
+        };
+        if let Some(code) = self.state.settings_fault {
+            return Ready(Err(CommonError::Fault { code }.into()));
+        }
+        self.state.calibration = Calibration::to_api(Some(new));
+        Ready(Ok(()))
+    }
+
     async fn get_meter_vbus_plug(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
@@ -1055,7 +1126,7 @@ impl MockServer {
         if value != VbusMode::ForceOff && self.state.plug_is_sink() {
             return SetError(refusal(ModeError::DutSupplies.into()));
         }
-        match self.state.apply(&value) {
+        match self.state.apply_plug(&value) {
             Ok(state) => self.state.plug_vbus = state,
             Err(e) => return SetError(e.into()),
         }
@@ -1157,12 +1228,9 @@ impl MockServer {
                     CYCLE_OFF_RANGE_US,
                 )));
             }
-            let max = max_voltage(&self.state.plug_vbus_mode);
-            if self.state.reading.vbus_in.to_f64() > max {
-                return Ready(Err(PowerError::OverVoltage {
-                    measured: self.state.reading.vbus_in,
-                }
-                .into()));
+            if let Err(e) = self.state.check_cycle() {
+                self.mark_changed_plug_vbus();
+                return Ready(Err(e.into()));
             }
             self.release_sbu();
             self.state.vbus_cycles += 1;
@@ -1289,6 +1357,10 @@ impl MockServer {
             }
             Ok(level_mv) => {
                 self.state.set_vio(level_mv);
+                if self.state.plug_uart != PlugUart::Closed {
+                    self.state.follow_sbu();
+                }
+                self.mark_target();
                 self.mark_changed_vio_level();
                 self.mark_changed_sbu_level();
                 Set
@@ -1316,6 +1388,37 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<VioRange, CommonError<'_, Cause>> {
         Value(self.state.vio_supply.range())
+    }
+
+    async fn vio_detect(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> RpcResult<Result<TargetLevel, wire_weaver::Error<'_, VioError, Cause>>> {
+        if self.state.vio_supply == Supply::Fixed {
+            // a firmware from before FW-81
+            return Unimplemented.into();
+        }
+        let found = self.state.detect_target();
+        self.mark_target();
+        self.mark_changed_vio_level();
+        self.mark_changed_sbu_level();
+        Ready(match found {
+            Ok(target) => Ok(target.report()),
+            Err(e) => Err(wire_weaver::Error::Common(e)),
+        })
+    }
+
+    async fn get_vio_target(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> GetResult<TargetLevel, CommonError<'_, Cause>> {
+        if self.state.vio_supply == Supply::Fixed {
+            return GetResult::Unimplemented;
+        }
+        if self.state.plug_uart != PlugUart::Closed {
+            self.state.follow_sbu();
+        }
+        Value(self.state.target.measured().report())
     }
 
     // ---- portwright_api::Header at header ----
@@ -1632,7 +1735,7 @@ impl MockServer {
                     ..
                 }
             );
-            if !line || !self.state.plug_uart_connected() {
+            if !line || !self.state.plug_uart_connected() || self.check_plug_drives().is_err() {
                 return;
             }
             let back = match &mut self.state.scene {
@@ -1754,8 +1857,8 @@ impl MockServer {
         if let Err(e) = self.state.check_sbu_path() {
             return Ready(Err(e));
         }
-        if self.state.plug_uart_parked() {
-            return Ready(Err(no_power()));
+        if let Err(e) = self.check_plug_drives() {
+            return Ready(Err(e));
         }
         Ready(Ok(()))
     }
@@ -1796,8 +1899,8 @@ impl MockServer {
         if let Err(e) = self.state.check_sbu_path() {
             return Ready(Err(e));
         }
-        if self.state.plug_uart_parked() {
-            return Ready(Err(no_power()));
+        if let Err(e) = self.check_plug_drives() {
+            return Ready(Err(e));
         }
         self.state.plug_breaks.push(ms);
         Ready(Ok(()))
@@ -2544,7 +2647,13 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
     ) -> RpcResult<ww_adc::AdcCapabilities<'_>> {
         Ready(ww_adc::AdcCapabilities {
-            channels: MaxLen::new_unchecked(RefVec::Slice { slice: &ADC_INFO }),
+            channels: MaxLen::new_unchecked(RefVec::Slice {
+                slice: if self.state.calibration.calibrated {
+                    &ADC_INFO_CALIBRATED
+                } else {
+                    &ADC_INFO
+                },
+            }),
         })
     }
 
@@ -3118,7 +3227,7 @@ enum AdcUnit {
     Kelvin,
 }
 
-const fn adc_channel_info(index: usize) -> ww_adc::ChannelInfo<'static> {
+const fn adc_channel_info(index: usize, board_calibrated: bool) -> ww_adc::ChannelInfo<'static> {
     let (name, unit) = ADC_CHANNELS[index];
     use ww_si::{SIExpr, units};
     let (expr, min, max) = match unit {
@@ -3142,26 +3251,32 @@ const fn adc_channel_info(index: usize) -> ww_adc::ChannelInfo<'static> {
         min: ww_adc::NumericValue::I32(min),
         max: ww_adc::NumericValue::I32(max),
         bits: ww_si::Fixed::new(12),
-        calibrated: false,
+        // as the firmware: the channels of the meter
+        calibrated: board_calibrated && matches!(index, 0 | 1 | 8),
         raw_to_value: None,
     }
 }
 
-static ADC_INFO: [ww_adc::ChannelInfo<'static>; ADC_CHANNELS.len()] = [
-    adc_channel_info(0),
-    adc_channel_info(1),
-    adc_channel_info(2),
-    adc_channel_info(3),
-    adc_channel_info(4),
-    adc_channel_info(5),
-    adc_channel_info(6),
-    adc_channel_info(7),
-    adc_channel_info(8),
-];
+const fn adc_info(board_calibrated: bool) -> [ww_adc::ChannelInfo<'static>; ADC_CHANNELS.len()] {
+    [
+        adc_channel_info(0, board_calibrated),
+        adc_channel_info(1, board_calibrated),
+        adc_channel_info(2, board_calibrated),
+        adc_channel_info(3, board_calibrated),
+        adc_channel_info(4, board_calibrated),
+        adc_channel_info(5, board_calibrated),
+        adc_channel_info(6, board_calibrated),
+        adc_channel_info(7, board_calibrated),
+        adc_channel_info(8, board_calibrated),
+    ]
+}
+
+static ADC_INFO: [ww_adc::ChannelInfo<'static>; ADC_CHANNELS.len()] = adc_info(false);
+static ADC_INFO_CALIBRATED: [ww_adc::ChannelInfo<'static>; ADC_CHANNELS.len()] = adc_info(true);
 
 impl MockServer {
-    /// A timed cycle as the firmware runs it (FW-32): refused in ForceOff or above `max_voltage`, else plug VBUS
-    /// off after `t.after_us` and back on `t.off_us` later, both on the scene clock.
+    /// A timed cycle as the firmware runs it (FW-32): refused in ForceOff, above `max_voltage` or toward the computer,
+    /// else plug VBUS off after `t.after_us` and back on `t.off_us` later, both on the scene clock.
     fn timed_cycle(
         &mut self,
         t: portwright_board::power::Timed,
@@ -3176,12 +3291,9 @@ impl MockServer {
         if matches!(self.state.plug_vbus_mode, VbusMode::ForceOff) {
             return Err(PowerError::ForceOff.into());
         }
-        let max = max_voltage(&self.state.plug_vbus_mode);
-        if self.state.reading.vbus_in.to_f64() > max {
-            return Err(PowerError::OverVoltage {
-                measured: self.state.reading.vbus_in,
-            }
-            .into());
+        if let Err(e) = self.state.check_cycle() {
+            self.mark_changed_plug_vbus();
+            return Err(e.into());
         }
         if release_sbu {
             self.release_sbu();

@@ -103,7 +103,9 @@ fn value_of(ch: Ch, r: &Readings) -> Option<(i32, u16)> {
 
 /// 12 bit converter, values in milli units: V (VDDA up to 3.6 V, VBUS through the 10K / 1K62 divider up to 25.8 V),
 /// A (+-7.2 A), m°C.
-const fn info(index: usize) -> ChannelInfo<'static> {
+///
+/// On a board with a calibration (`meter.calibration`) the channels of the meter are `calibrated`.
+const fn info(index: usize, board_calibrated: bool) -> ChannelInfo<'static> {
     let (ch, name, unit) = CHANNELS[index];
     let (min, max) = match unit {
         Unit::Volt if matches!(ch, Ch::VbusIn | Ch::VbusPlug) => (0, 25_800),
@@ -118,24 +120,28 @@ const fn info(index: usize) -> ChannelInfo<'static> {
         min: NumericValue::I32(min),
         max: NumericValue::I32(max),
         bits: ww_si::Fixed::new(12),
-        // nominal until FW-9
-        calibrated: false,
+        calibrated: board_calibrated && matches!(ch, Ch::VbusIn | Ch::Current | Ch::VbusPlug),
         // streams and captures don't exist yet (AdcStream, later)
         raw_to_value: None,
     }
 }
 
-static CHANNEL_INFO: [ChannelInfo<'static>; CHANNELS.len()] = [
-    info(0),
-    info(1),
-    info(2),
-    info(3),
-    info(4),
-    info(5),
-    info(6),
-    info(7),
-    info(8),
-];
+const fn channel_info(board_calibrated: bool) -> [ChannelInfo<'static>; CHANNELS.len()] {
+    [
+        info(0, board_calibrated),
+        info(1, board_calibrated),
+        info(2, board_calibrated),
+        info(3, board_calibrated),
+        info(4, board_calibrated),
+        info(5, board_calibrated),
+        info(6, board_calibrated),
+        info(7, board_calibrated),
+        info(8, board_calibrated),
+    ]
+}
+
+static CHANNEL_INFO: [ChannelInfo<'static>; CHANNELS.len()] = channel_info(false);
+static CHANNEL_INFO_CALIBRATED: [ChannelInfo<'static>; CHANNELS.len()] = channel_info(true);
 
 /// Makes the pin of `ch` analog, or says which function has it. SBU needs VIO, the supply of the LSF0102 between the
 /// plug and the pins, and the LSF0102 open.
@@ -226,10 +232,13 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> RpcResult<AdcCapabilities<'_>> {
+        let slice: &[ChannelInfo<'_>] = if adc::calibration().is_some() {
+            &CHANNEL_INFO_CALIBRATED
+        } else {
+            &CHANNEL_INFO
+        };
         Ready(AdcCapabilities {
-            channels: MaxLen::new_unchecked(RefVec::Slice {
-                slice: &CHANNEL_INFO,
-            }),
+            channels: MaxLen::new_unchecked(RefVec::Slice { slice }),
         })
     }
 }

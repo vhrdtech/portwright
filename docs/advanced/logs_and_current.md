@@ -78,8 +78,8 @@ The trace answers questions that the totals of the meter cannot:
 - The third wake-up needs a second transmission (`radio: no ack, retry 1`). The retry costs another 784 µC, so that
   wake-up spends about twice the charge of the others.
 
-The currents in this trace come from the bench's simulated sensor node. The meter of a real [[dongle]] is not calibrated
-yet and can read a few milliamperes with no current flowing, as
+The currents in this trace come from the bench's simulated sensor node. The meter of a real [[dongle]] without a
+calibration can read a few milliamperes with no current flowing, as
 [Meter calibration](../nomicon/power_path.md#meter-calibration) explains. Read a sleep current below a few milliamperes
 as an estimate.
 

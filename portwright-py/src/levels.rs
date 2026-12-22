@@ -21,7 +21,7 @@ use crate::errors::to_py;
 use crate::feed::{Source, iterator};
 use crate::frame::Frame;
 use crate::values::{
-    Deadband, PyVbusMode, Reading, Totals, UartConfig, VbusPulse, VbusStatus, milli,
+    Deadband, PyVbusMode, Reading, TargetLevel, Totals, UartConfig, VbusPulse, VbusStatus, milli,
 };
 
 /// A duration in s as a [Duration], refused when negative or not finite.
@@ -643,6 +643,24 @@ impl Vio {
                 .map(|r| (r.min.to_f64(), r.max.to_f64()))
         })
     }
+
+    /// Measures the level the target holds the plug SBU lines at and sets VIO to it. Without a clear level `level` of
+    /// the result is `None`, `state` says why, and VIO stays as it was. The target has to be powered. Raises
+    /// `DeviceError` while a function uses the SBU lines, or I2C or GPIO the header lines H1..H3.
+    fn detect(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
+            d.vio().detect().await.map(TargetLevel::from)
+        })
+    }
+
+    /// The last measurement, by `detect()` or by the plug UART before it sends; `None` when there is none.
+    #[getter]
+    fn target(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
+            let target = d.vio().target().await?;
+            Ok(target.and_then(TargetLevel::measured))
+        })
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -955,6 +973,36 @@ impl Settings {
     fn assign_vio_at_boot(&self, py: Python<'_>, level: f64) -> PyResult<()> {
         self.shared
             .assign("set_vio_at_boot", || self.set_vio_at_boot(py, level))
+    }
+
+    /// How far the device may have plug VBUS above the computer's, in V, before plug VBUS is cut, in any mode.
+    #[getter]
+    fn plug_vbus_reverse_margin(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
+            d.device()
+                .settings()
+                .plug_vbus_reverse_margin()
+                .await
+                .map(|v| v.to_f64())
+        })
+    }
+
+    /// Sets `plug_vbus_reverse_margin`: what an assignment does, as a call that asyncio can await.
+    fn set_plug_vbus_reverse_margin(&self, py: Python<'_>, margin: f64) -> Reply {
+        let margin = ww_si::Volt::milli(milli(margin, "plug_vbus_reverse_margin")?);
+        self.shared.act(py, move |d| async move {
+            d.device()
+                .settings()
+                .set_plug_vbus_reverse_margin(margin)
+                .await
+        })
+    }
+
+    #[setter(plug_vbus_reverse_margin)]
+    fn assign_plug_vbus_reverse_margin(&self, py: Python<'_>, margin: f64) -> PyResult<()> {
+        self.shared.assign("set_plug_vbus_reverse_margin", || {
+            self.set_plug_vbus_reverse_margin(py, margin)
+        })
     }
 
     /// Every setting and the label back to defaults; factory data stays.

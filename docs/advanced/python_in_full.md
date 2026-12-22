@@ -57,8 +57,9 @@ of 5.5 V, and `pw.power.on(trip=1.0)` adds a trip current of 1 A, as `pw power o
 Each of these calls returns a `VbusStatus`. Its `state` is `"off"`, `"on"`, `"fault"`, or `"tripped"`. After a trip,
 its `trip_reason` says which limit the [[power guard]] saw exceeded: `"over_voltage"`, `"over_current"`,
 `"over_power"`, or `"above_rating"` for a VBUS above 22 V. The reason `"hardware_over_current"` means that the hardware
-cut a current above 5 A. A trip is a state, not an exception, so a script checks `status.tripped` or reads
-`pw.power.state` again later.
+cut a current above 5 A. The reason `"reverse_power"` means that the device had VBUS above
+the computer's. A trip is a state, not an exception, so a script checks `status.tripped` or reads `pw.power.state`
+again later.
 
 <figure class="vz-figure" id="fig:vbus-states" markdown="0">
 --8<-- "docs/figures/vbus_states.svg"
@@ -122,7 +123,7 @@ The remaining parts of the [[dongle]] each have a short set of calls:
 |---|---|
 | USB data to the device | `pw.usb.disconnect()`, `pw.usb.connect()`, and `pw.usb.connected` |
 | Unplug and replug | `pw.usb.cycle(off=1.0, wait_for="0bda:9210")` returns the time in seconds until the device with this USB ID is back |
-| Signal level of the SBU lines and the header | `pw.vio.level = 3.3`, and 0 switches it off |
+| Signal level of the SBU lines and the header | `pw.vio.level = 3.3`, and 0 switches it off. `pw.vio.detect()` measures the device's level and sets it |
 | Console on the plug or the header | `pw.uart.plug.open()` returns a console with `expect()`, `send()`, `sendline()`, and `log` |
 | UART settings | `pw.uart.plug.configure(baud=115200, ...)` returns the settings in use, with the baud rate that the dongle reached |
 | Pins | `pw.gpio.header.h0` to `h3`, `pw.gpio.plug.sbu1`, and `sbu2`, each with `mode`, `pull`, `value`, and `toggle()` |
@@ -131,7 +132,7 @@ The remaining parts of the [[dongle]] each have a short set of calls:
 | USB PD source on the plug | `pw.pd.source_on(max_current=1.5)`, `pw.pd.source_off()`, `pw.pd.state`, and `pw.pd.cc` |
 | SBU lines of the plug | `pw.sbu.state`, `pw.sbu.pullups`, `pw.sbu.release()`, and `pw.sbu.route_usb()` |
 | Button and slide switch | `pw.inputs.button`, `pw.inputs.switch`, and the iterator `pw.inputs.events()` |
-| Settings kept in flash | `pw.settings.plug_vbus_at_boot`, `button_action`, `meter_window`, `meter_deadband`, `uart_plug`, `plug_vbus_cut_current`, `vio_at_boot`, and `reset()` |
+| Settings kept in flash | `pw.settings.plug_vbus_at_boot`, `button_action`, `meter_window`, `meter_deadband`, `uart_plug`, `plug_vbus_cut_current`, `vio_at_boot`, `plug_vbus_reverse_margin`, and `reset()` |
 | LEDs | `pw.leds.identify(5.0)` blinks the LEDs for 5 s, to find a dongle on the bench |
 
 A pin keeps its mode after the script ends. Set `pin.mode = "off"` to release it. Setting `pin.value` drives the line,

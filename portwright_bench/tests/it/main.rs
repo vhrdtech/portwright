@@ -9,8 +9,10 @@ mod book_debugging;
 mod book_nomicon;
 mod book_scripting;
 mod bringup;
+mod calibrate;
 mod lock;
 mod one_output;
+mod pd_log;
 
 use portwright_bench::{Bench, LATEST_RELEASE, MockReleases, Scene, Slot};
 use portwright_cli::exit::ExitCode;
@@ -164,6 +166,25 @@ fn sbu_commands_say_to_set_vio() {
     }
     assert_eq!(bench.run("pw vio set 3.3").code, ExitCode::Success);
     assert_eq!(bench.run("pw i2c scan").code, ExitCode::Success);
+}
+
+/// The plug UART does not send to a target below VIO, and `pw` says so on stderr (FW-109).
+#[test]
+fn uart_warns_of_a_target_below_vio() {
+    let bench = Bench::new(Scene::BootingBoard);
+    bench.with_state(|s| s.target.lines_mv = Some([0, 1_800]));
+    assert_eq!(bench.run("pw vio set 3.3").code, ExitCode::Success);
+    assert_eq!(bench.run("pw power on").code, ExitCode::Success);
+    let expect = "pw uart expect 'never printed' --timeout 1500ms";
+    let low = bench.run(expect);
+    assert_eq!(low.code, ExitCode::Timeout, "{low:?}");
+    assert!(low.stderr.contains("level is below VIO"), "{low:?}");
+    assert!(low.stderr.contains("`pw vio detect`"), "{low:?}");
+
+    assert_eq!(bench.run("pw sbu release").code, ExitCode::Success);
+    assert_eq!(bench.run("pw vio detect").code, ExitCode::Success);
+    let fits = bench.run(expect);
+    assert!(!fits.stderr.contains("warning"), "{fits:?}");
 }
 
 /// Every io stream prints one JSON object per line under `--format jsonl` and refuses `--format json` where it
@@ -564,6 +585,29 @@ fn power_on_refused_while_the_device_supplies() {
     bench.with_state(|s| s.set_plug_supply(0));
     let on = bench.run("pw power on");
     assert_eq!(on.code, ExitCode::Success, "{on:?}");
+}
+
+/// A device that holds plug VBUS above the computer's trips it, and `power on` names both voltages (FW-112).
+#[test]
+fn power_on_refused_toward_the_computer() {
+    let bench = Bench::new(Scene::BootingBoard);
+    let on = bench.run("pw power on");
+    assert_eq!(on.code, ExitCode::Success, "{on:?}");
+    bench.with_state(|s| s.set_plug_supply(12_000));
+    let show = bench.run("pw power status --format json");
+    assert!(show.stdout.contains("reverse_power"), "{show:?}");
+    let refused = bench.run("pw power on");
+    assert_eq!(refused.code, ExitCode::DeviceError, "{refused:?}");
+    assert!(
+        refused
+            .stderr
+            .contains("the device has plug VBUS at 12 V, above the computer's"),
+        "{refused:?}"
+    );
+    let set = bench.run("pw settings set plug_vbus_reverse_margin 0.5V");
+    assert_eq!(set.code, ExitCode::DeviceError, "{set:?}");
+    let set = bench.run("pw settings set plug_vbus_reverse_margin 1.5V");
+    assert_eq!(set.stdout, "plug_vbus_reverse_margin  1.5 V\n", "{set:?}");
 }
 
 #[test]

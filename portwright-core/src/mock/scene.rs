@@ -57,6 +57,7 @@ const NO_SAMPLE: Sample = Sample {
     current_ma: 0,
     plug_mv: 0,
     above_rating: false,
+    plug_above: false,
 };
 
 /// Seed of the scene noise.
@@ -669,6 +670,10 @@ impl MockState {
         if self.plug_vbus != VbusState::On {
             return;
         }
+        if self.plug_above(now.vbus_mv) {
+            self.plug_vbus = VbusState::Tripped(GuardTrip::ReversePower);
+            return;
+        }
         if let Ok(Some(limits)) = Limits::from_mode(&self.plug_vbus_mode)
             && let Some(trip) = limits.check(sample)
         {
@@ -708,11 +713,19 @@ impl MockState {
     pub(crate) fn sbu_levels_v(&self) -> [f64; 2] {
         let vio = f64::from(self.vio_mv) / 1e3;
         let pulled = if self.sbu_pulled_up() { vio } else { 0.0 };
-        let driven = self
-            .scene
-            .as_ref()
-            .map_or([0.0; 2], SceneState::sbu_driven_v);
-        driven.map(|v| v.max(pulled).min(vio))
+        self.sbu_target_v().map(|v| v.max(pulled))
+    }
+
+    /// What the target alone holds SBU1 and SBU2 at, V, up to VIO: the levels a test set
+    /// ([`super::PlugTarget::lines_mv`]) or the scene's.
+    pub(super) fn sbu_target_v(&self) -> [f64; 2] {
+        let vio = f64::from(self.vio_mv) / 1e3;
+        let driven = match (self.target.lines_mv, &self.scene) {
+            (Some(lines), _) => lines.map(|mv| f64::from(mv) / 1e3),
+            (None, Some(scene)) => scene.sbu_driven_v(),
+            (None, None) => [0.0; 2],
+        };
+        driven.map(|v| v.min(vio))
     }
 
     /// Follows plug data: the device under test attaches at the moment data connects.
@@ -854,6 +867,23 @@ mod tests {
         assert_eq!(state.plug_vbus, VbusState::Tripped(GuardTrip::OverVoltage));
         assert!(state.apply(&crate::vbus::force_on(5.5)).is_err());
         assert_eq!(state.apply(&crate::vbus::force_on(12.0)), Ok(VbusState::On));
+    }
+
+    /// The computer's VBUS goes away under a device that supplies its own 5 V.
+    #[test]
+    fn a_receptacle_below_the_device_trips_the_plug() {
+        let mut state = Scene::Phone.state();
+        state.plug_vbus_mode = crate::vbus::force_on(5.5);
+        state.set_plug_supply(5_000);
+        state.scene_advance(2 * GUARD_UPDATE_US);
+        assert_eq!(state.plug_vbus, VbusState::On, "both have 5 V");
+        state.scene.as_mut().unwrap().source_v = 3.0;
+        state.scene_advance(2 * GUARD_UPDATE_US);
+        let cut = VbusState::Tripped(GuardTrip::ReversePower);
+        assert_eq!(state.plug_vbus, cut);
+        state.scene.as_mut().unwrap().source_v = 5.0;
+        state.scene_advance(1_000_000);
+        assert_eq!(state.plug_vbus, cut, "a trip latches");
     }
 
     /// The comparator cuts in the step the current goes over its threshold, in a mode without a current limit; the
