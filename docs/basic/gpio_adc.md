@@ -93,7 +93,7 @@ channel has a name:
 | `button` | The button's input: near 0 V while it is pressed, in V |
 | `h0` | Pin H0 of the header, in V |
 | `sbu1`, `sbu2` | The plug's SBU pins, in V |
-| `vbus_plug` | The VBUS at the [[plug]], in V. Rev B boards only. |
+| `vbus_plug` | The VBUS at the [[plug]], in V. |
 
 The command `pw adc read` takes the names of the channels to read and prints each value with its unit and the
 converter's raw 12-bit code. Here a phone charges from the plug at about 1.4 A:
@@ -110,9 +110,7 @@ the pin. Here a board on the plug has no power yet:
 ```
 
 The command `pw adc list` shows every channel with its index and unit. The word `nominal` there means that the values
-come from the converter's nominal scale, not from a calibration of your Portwright. A rev A board has no `vbus_plug`
-channel: it cannot measure the plug's VBUS, and `pw adc read vbus_plug` ends with an error that names `vbus_in`
-instead.
+come from the converter's nominal scale, not from a calibration of your Portwright.
 
 For a measurement over time, use the [meter](measuring_current.md), which samples VBUS and the current much faster and
 without gaps. The command `pw adc` is for a single reading in a script.
@@ -133,8 +131,8 @@ and `vbus_plug` shows the VBUS that the board gets:
 
 The ADC reads a pin only while no other function has it. A read of `sbu1` or `sbu2` fails while the console, I2C, SWD,
 or `pw gpio` uses the SBU pins, and a read of `h0` fails while `pw gpio` has H0. Each fails with [[exit code]] 4 and
-names the function that has the pin. On a rev B board, the SBU pins sit behind a level shifter that needs [[VIO]]. A
-read of `sbu1` or `sbu2` there fails while VIO is off.
+names the function that has the pin. The SBU pins sit behind a level shifter that needs [[VIO]], so a read of
+`sbu1` or `sbu2` also fails while VIO is off.
 
 ## Try it: Header GPIO and ADC
 

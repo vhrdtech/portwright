@@ -159,8 +159,8 @@ py-build:
     uv build --wheel --out-dir target/dist portwright-py
     uv build --wheel --out-dir target/dist portwright-py/pytest-portwright
 
-# Firmware format check and clippy (warnings are errors): the default build, every feature, and rev B's (no default
-# features), so a feature-gated path can't rot unnoticed (FW-23)
+# Firmware format check and clippy (warnings are errors): the default build, every feature, and no default
+# features, so a feature-gated path can't rot unnoticed (FW-23)
 [group: 'fw']
 [working-directory('fw/portwright')]
 fw-lint:

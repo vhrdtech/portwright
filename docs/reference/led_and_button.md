@@ -8,8 +8,7 @@ icon: lucide/lightbulb
 The [[dongle]] has two LEDs, a push button, and a slide switch. This page lists what each LED shows, how to change it,
 and what the button does today.
 
-On a rev B board the LEDs sit on other pins of the microcontroller than on the first boards. The rev B firmware drives
-them there, but it has not run on a rev B board yet. The patterns below are the same on both revisions.
+The firmware has not run on revision B of the board yet, so nobody has seen these patterns on its LEDs.
 
 ## What the LEDs show
 

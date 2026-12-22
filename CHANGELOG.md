@@ -11,6 +11,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - The default firmware build and `just fw-release` give the rev B image (FW-47).
 - `pw debug pin` and `pins` know the B153B's nets only and refuse a board of another revision (FW-47).
 - `pw fw update` refuses a rev A board before the reboot (exit 4) and names release v0.38.0, tag `rev-a-final` (FW-47).
+- Book: describes rev B only, and says which functions the firmware does not have yet (FW-47).
 - The mock's UCPD1 is a sink from boot and takes no other role, as on the firmware (FW-47).
 
 ### Removed

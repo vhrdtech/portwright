@@ -145,7 +145,7 @@ pw header vbus on|off|status [--allow-voltage V]   # CLI-16 warning + confirmati
 pw header relay on|off|status
 pw sbu status | release                   # who owns SBU, V_SBU, pull-ups (CLI-20)
 pw sbu orientation [auto|normal|swapped]
-pw vio status | set <VOLT>                # level of SBU and H1..H3, 1.2..=3.3 V on rev B (CLI-77)
+pw vio status | set <VOLT>                # level of SBU and H1..H3, 1.2..=3.3 V (CLI-77)
 pw uart open [--baud 115200 --parity none ..]   # terminal; stdin -> tx, rx -> stdout, works in pipes (CLI-20)
 pw uart monitor                           # both SBU lines, tagged A / B
 pw uart pty                               # a pty for tools that want a tty (picocom, pyserial)
@@ -162,7 +162,7 @@ pw pd source off
 pw pd status
 pw pd log [--restart] [--for SECONDS]
 pw fw version | update                    # CLI-10
-pw debug pin get|set|af NAME              # net names from hw_b153a.md: pw debug pin set RELAY_EN high (CLI-23)
+pw debug pin get|set|af NAME              # B153B net names: pw debug pin get VBUS_PLUG_S (CLI-23)
 pw debug pins [--boot] [--diff]           # dump, diff against the expected reset state
 pw debug hub read|write REG
 pw debug ucpd [1|2] [--role rd|rp1a5|off]

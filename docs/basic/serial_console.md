@@ -50,9 +50,8 @@ The command `pw vio set` also takes millivolts, as in `pw vio set 1800mV`. A lev
 code]] 4 and leaves VIO as it was. The I2C buses and the GPIO pins on the same lines run at the same level, so one
 setting covers all of them. The header pin H0 always works at 3.3 V.
 
-!!! warning "Not on rev B yet"
-    The rev B firmware does not drive VIO yet, so on a rev B board `pw vio` answers that the board does not support
-    it. The first boards, rev A, have VIO fixed at 3.3 V, and `pw vio set` refuses any other level there.
+!!! warning "Not in the firmware yet"
+    The firmware does not drive VIO yet, so `pw vio` answers that the board does not support it.
 
 ## How the transmit and receive lines flip
 

@@ -64,12 +64,10 @@ The result is the ELF file `fw/portwright/target/thumbv6m-none-eabi/release/port
 it builds for size, and only the release image is sure to fit the flash. The recipe `just fw-size` builds the same
 image and prints how much flash and RAM it uses, with the biggest functions.
 
-The firmware builds for rev A boards by default. Cargo features turn parts on and off:
+The firmware is for revision B of the board. Cargo features turn parts on and off:
 
 | Feature | Default | What it adds |
 |---|---|---|
-| `rev_a` | on | The fixes for the known bugs of rev A boards. Build without it for rev B. |
-| `swd-host` | on | The SWD probe on the plug's SBU pins. |
 | `header-uart` | on | The second UART, on the expansion header. |
 | `meter-samples` | on | Every sample of the meter, as `pw power watch --samples` shows them. |
 | `debug-button` | on | The button's state changes in the log. |
@@ -77,16 +75,11 @@ The firmware builds for rev A boards by default. Cargo features turn parts on an
 | `debug-api` | off | The `debug` level of the API, for bring-up and production tests. |
 | `api-docs` | off | The API's documentation texts, as `ww introspect` shows them. |
 
-To build for a rev B board, turn the default features off and name the others again:
+The firmware has not run on a revision B board yet, and some functions are not in it yet: the SWD probe, the plug's UART,
+I2C, and GPIO, the SBU level and pull-ups, VIO, the relay, header VBUS, and the plug data switch. They answer that the
+board does not support them, so the `pw` tool exits with an error instead of switching a wrong line.
 
-```console
-$ cargo build --release --no-default-features --features swd-host,header-uart,meter-samples,debug-button,adc-api
-```
-
-A rev B build drives only the pins that rev B has for each function, and it has not run on a rev B board yet. Some
-functions of rev B are not in the firmware yet: the SWD probe, the plug's UART, I2C, and GPIO, the SBU level and
-pull-ups, VIO, the relay, header VBUS, and the plug data switch. They answer that the board does not support them,
-so the `pw` tool exits with an error instead of switching a wrong line.
+Revision A boards have their last firmware and tools at the tag `rev-a-final`, which is release v0.38.0.
 
 ## Writing the firmware to a dongle
 

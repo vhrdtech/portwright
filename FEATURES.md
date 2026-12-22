@@ -129,12 +129,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `fw/portwright/src/board.rs`. Rev B drives `LED_RED` on PD0 (TIM16_CH1) and `LED_GREEN`
   on PD1 (TIM17_CH1), active high; it holds PF0 `HUB_I2C_EN` low (hub bus pull-ups off, the hub in its default mode,
   FW-52) and PF1 `PLUG_CC2_RD_EN` released, open drain (B5 open, `hw/b153_portwright/doc/notes_b153b.md` N4, N9,
-  N12). PD0 is `LED_RED` on rev B, not a plug CC pin: the SWD-host CC drive (FW-17) is rev A's only, rev B's is FW-89.
+  N12). PD0 is `LED_RED`, not a plug CC pin: the SWD-host CC drive is FW-89.
   UCPD2 on rev B enables CC2 only, the plug's A5 (PD2 / PD3); `debug` refuses PF0 / PF1 there. Built,
   not tested on a rev B board; the rest of rev B's pin map is FW-92. The book says so
   (`docs/reference/led_and_button.md`).
-- 📋 **FW-89 SWD-host plug CC drive on rev B**: rev A drives PD0 / PD2 high during a session (FW-17); on rev B PD0 is
-  `LED_RED` and the plug CC is A5 on UCPD2's CC2 (PD2, DBCC2 PD3) and B5 on resistors: 12K Rp through Q202
+- 📋 **FW-89 SWD-host plug CC drive on rev B**: PD0 is `LED_RED` and the plug CC is A5 on UCPD2's CC2 (PD2, DBCC2 PD3) and B5 on resistors: 12K Rp through Q202
   (`PLUG_RP_DA_EN`, PA15), 4K7 Rd through PF1 (`PLUG_CC2_RD_EN`), PB2 (notes_b153b.md N4). The SWD host
   asks for the drive through `SwdTarget::drive_cc` (`fw/portwright/src/swd.rs`), which has no rev B implementation, so a target that gates SWD on CC (B129A) is not reached and
   `Auto` orientation is not resolved. Needs the level per the debug-accessory table of N4 (UCPD2 Rp 3 A on A5, Q202
@@ -145,7 +144,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   drain (R303 up, R310), PF0 `HUB_I2C_EN` low, PF1 `PLUG_CC2_RD_EN` released; PB2 `PLUG_CC2` is a digital input
   (5.5 V with VCONN), PA1 `PD_EXT_IO` an input with its pull-down. UCPD1 keeps its dead-battery Rd through the HAL
   init and becomes a sink before the strobe (N7, RM0444 7.3.16), and its role stays Rd (`ucpd_role` refuses others).
-  UCPD2 is strobed at init as on rev A: no Rd on the plug. The hub runs in its strap mode as a USB2514B (Plus),
+  UCPD2 is strobed at init: no Rd on the plug. The hub runs in its strap mode as a USB2514B (Plus),
   without I2C (`debug.hub_read` answers Unsupported, FW-52). Every other rev B pin stays analog, held off by its pull:
   PA6 `CP_PWM` and PA4 `VIO_SP` down, PA2 / PB14 `SBU_DIR` up (the shifters read the SBU side), PA15 and PB12 gates
   down. `debug` refuses them (`portwright_board::pins::refused`). Functions without rev B pins answer Unsupported
@@ -171,13 +170,13 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   1K). Since FW-99 both are sampled in the ADC's larger sets: `adc` reads plug VBUS as `vbus_plug`, and VIO gates the
   SBU reads. Open: the meter and the VBUS guard don't use plug VBUS, and VIO is not an `adc` channel.
 - ✅ **FW-99 ADC on the pins in the default build**: `adc-api` is a default feature again, and `adc` reads the plug's
-  SBU lines on both revisions (`sbu1` / `sbu2`: PA1 / PA0 on rev A, PB10 / PB11 behind the LSF0102 on rev B) and the
-  plug's VBUS on rev B (`vbus_plug`, PA5). A read switches the ADC task to a larger set: H0 and plug VBUS, then SBU1,
+  SBU lines (`sbu1` / `sbu2`: PB10 / PB11 behind the LSF0102) and the
+  plug's VBUS (`vbus_plug`, PA5). A read switches the ADC task to a larger set: H0 and plug VBUS, then SBU1,
   SBU2 and VIO; a sequence takes 622, 714 and 898 µs on rev A, 622, 806 and 1082 µs on rev B (`src/adc.rs`,
-  `ww/adc.rs`). A pin is read only while no function holds it (`InUse` with the holder); on rev B the SBU lines need
+  `ww/adc.rs`). A pin is read only while no function holds it (`InUse` with the holder); the SBU lines need
   VIO above `sbu::SENSE_VIO_MIN_MV`, else `NoPower` with `Cause::Vio` (API 0.12.1, wire w4.3). Counter RAM buffer 96
   to 112 words. The mock serves the same channels with scene levels (the booting board idles SBU2 at 3.29 V and wires
-  its 1.2 V core supply to H0); `pw adc read vbus_plug` on rev A names `vbus_in`, and a bare `pw adc read` shows the
+  its 1.2 V core supply to H0); a bare `pw adc read` shows the
   SBU lines. The channels name their unit by identity (`SIExpr::Ref`): the capabilities reply shrinks from 741 to
   351 B. Flash, release, measured 14 Dec 2026 against next a70fd0a: rev A default 325.12 to 344.75 KiB (68.40 %), rev
   B 301.61 to 321.22 KiB (63.73 %); RAM 113.21 KiB (78.62 %). `adc-api` costs 19.0 KiB, 13 KiB of it the SIExpr
@@ -192,12 +191,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   plug data (U701) and the relay through API-11 (`fw/portwright/src/power.rs`), all off / connected / open at boot.
   Tested 15 Oct 2026 on B153A (API-11). Open: the Plus variant's hub port 3 / 4 (no per-port hub control in v1). ^revB
 - 📋 **FW-9 Power meter calibration**: offsets and gain per board, stored in the config page. ^v1.0
-- 🧪 **FW-10 GPIO and I2C** on the external pins. ^v1.0 GPIO on the plug's SBU1, SBU2 (and A2, B2 on rev A) and on
-  the header's H0..H3 is served (API-15); I2C on the plug and the header is built (API-16, 🧪). The pin map is the
-  board revision's (`portwright_board::gpio::Bank::pins`), `pins::REV`.
+- 🧪 **FW-10 GPIO and I2C** on the external pins. ^v1.0 GPIO on the plug's SBU1, SBU2 (not driven yet: FW-97) and on
+  the header's H0..H3 is served (API-15); I2C on the plug and the header is built (API-16, 🧪). The pin map is
+  `portwright_board::gpio::Bank::pins`.
 - ✅ **FW-11 `fw_info` / `hw_info`** (embedded_bedrock device contract): served as `device.firmware`
   (`ww_firmware_info::FirmwareInfo`: name, version, git SHA, build time, profile, GNU build id kept in flash by
-  `memory.x`) and `device.board` (`ww_board_info`: "Portwright B153" rev A assumed, variant from the PA10 strap, UID as
+  `memory.x`) and `device.board` (`ww_board_info`: "Portwright B153" rev B, variant Plus, UID as
   serial), `fw/portwright/src/ww/device.rs` (API-9). Template upgrade to embedded_bedrock `ec04ab4`. Tested 15 Oct 2026 on B153A
   (`ww info`). ^revB
 - ✅ **FW-12 Firmware update without a probe**: through the STM32 ROM bootloader (USB DFU), decided by Roman 21 Oct
@@ -265,13 +264,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   as the middle protection layer; the firmware does not set it up yet, so only the ~15 ms guard and U601's own
   limit cut today. Needs the trip current in comparator threshold steps (DAC channel 2 or VREFINT). The mock models
   it on rev B (CORE-19): over the mode's current or voltage limit cuts within the 1 ms scene step
-  (`rev_b_comparator_cuts_within_a_step`).
+  (`comparator_cuts_within_a_step`).
 - 🚧 **FW-81 Header IO level on rev B**: rev B's SBU lines and H1..H3 run at VIO, 1.2 to 3.3 V from the MCU's DAC
   (PA4) through a TLV9061 and BC847 follower (`hw/b153_portwright/spec/datasheet/b153_datasheet.typ`, "Header J701";
   B153B netlist); H0 stays 3.3 V. API-74 `vio.level` / `vio.range` set and read it; the header bank `gpio[1]`, the
   UARTs and I2C report and accept the current VIO (`portwright_board::vio`, `gpio::BankPin::on_vio`). Firmware
-  (`fw/portwright/src/ww/vio.rs`): VIO fixed at 3.3 V as on rev A, other levels refused with `VioError::Fixed`, no
-  panic; firmware builds, not run on a board. The mock (CORE-3) models rev B: 1.2 to 3.3 V, out of range
+  (`fw/portwright/src/ww/vio.rs`): firmware builds, not run on a board. The mock (CORE-3) models rev B: 1.2 to 3.3 V, out of range
   `VioError::Range`. Open: the DAC drive and `VIO_DISCH` on rev B (`TODO(FW-81)`), a check against the switchable
   1.8 kΩ pull-ups. A rev B build answers Unsupported to every `vio` property until the DAC and the charge pump
   (PA6 `CP_PWM`) run: VIO is not up there, so H1..H3 are cut off and the banks' reported 3.3 V is wrong.
@@ -309,9 +307,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (API-9). The `hard_faults` backup-register counter still counts. Tested 15 Oct 2026 on B153A with a forced fault
   (PC set to 0xFFFFFFF0 through gdb): reset, `Fault` with pc and a symbolized stack in `ww report`. A panic is not
   tested on hardware; `exc_return` reads 0 on the M0+ (bedrock_crash's best effort, the frame is still right).
-- ✅ **FW-15 SWD-host over the plug SBU lines**: CMSIS-DAP v2 (bulk, `src/cmsis_dap.rs`) on a composite USB device
-  B153A only: not on rev B until FW-97, the protocol logic stays compiled.
-  alongside WireWeaver (`src/ww/`), carrying `dap_rs`'s command processor over a GPIO bit-bang SWD driver
+- 🚧 **FW-15 SWD-host over the plug SBU lines**: not served on rev B until its pins are driven (FW-97, FW-89); the
+  protocol logic stays compiled. As built and tested on B153A (tag `rev-a-final`):
+  CMSIS-DAP v2 (bulk, `src/cmsis_dap.rs`) on a composite USB device alongside WireWeaver (`src/ww/`), carrying `dap_rs`'s command processor over a GPIO bit-bang SWD driver
   (`src/swd.rs`: SWCLK/SWDIO on PA1/PA0, the SBU side of the TXS0102 level shifter, orientation-swappable, SWCLK
   clamped 10 kHz..4 MHz since FW-20, default 400 kHz). R211/R212 (the shifter bypass to PB8/PB6) are not fitted on B153A, so
   the driver goes around the shifter: `SBU_OE` (PB2) and `SBU_PU_EN` (PC15) always low, V_SBU at 3.3 V (PD3 high),
@@ -324,14 +322,6 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   Tested 12 Oct 2026 on B153A + B129A (CANnify Micro, STM32G0B1) with probe-rs: reads at 100 kHz, 400 kHz and
   1 MHz (16 KB in about 2 s), both cable orientations (flipped = `Swapped`), pins Hi-Z after disconnect.
   Next: a level-shifter mode for 1.8 V targets; SPI-driven SWD is FW-21.
-- ✅ **FW-17 Plug CC drive for SWD-host**: stopgap, hardcoded (`src/swd.rs`, `src/cmsis_dap.rs`).
-  PD0/PD2 (UCPD2_CC1/CC2; B153A has no DPO2036, hw_b153a.md §0, so these reach the plug CC directly) are driven
-  push-pull high on a successful `DAP_Connect` and released to Hi-Z together with SWCLK/SWDIO on `DAP_Disconnect`,
-  CMSIS-DAP v2 endpoint disable and `sbu.release` — a downstream board such as B129A gates its SBU->SWD mux on CC
-  voltage and would otherwise never route its SBU lines to the MCU, and a driven CC left up after a session would
-  back-feed an unpowered DUT through the gating comparators. Not a real CC/PD role: no Rp/Rd, no UCPD2 involved;
-  the follow-up (proper CC/PD handling) is tracked separately. Tested 12 Oct 2026: B129A's `SWD_SEL` (TP1)
-  goes high during a session, PD0/PD2 are inputs again after disconnect.
 - ✅ **FW-18 Hub brown-out recovery**: the hub (U301) shares `+3V3_DCDC` with the MCU (hw_b153a.md §3); a hard
   turn-on load on the header's switched VBUS (Q102, inrush into a large downstream cap) can sag that rail enough
   to reset the hub without resetting the MCU, which loses the hub's SMBus config and attach state for good
@@ -553,8 +543,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   probe-rs. defmt decoding stays on the host (ELF). Excludes a probe-rs session at the same time. Lab
   `logs-and-current`.
 - 💡 **FW-35 Plug-side VBUS sense**: the voltage after the switch and shunt (`+V2`) on an ADC channel, as
-  `meter.reading.vbus_out`: the DUT's real voltage, the switch drop, back-feed seen with the plug off. Rev A: a board
-  mod (two resistors to a free ADC pin) behind the feature `plug-vsense`; rev B: the divider on the board. Labs
+  `meter.reading.vbus_out`: the DUT's real voltage, the switch drop, back-feed seen with the plug off. The divider is
+  on the board, and `adc` reads it as `vbus_plug` (FW-99). Labs
   `plug-voltage-mod`, `daisy-chain`.
 - 💡 **FW-36 FDCAN on the plug**: FDCAN1 on SBU (PB8 / PB9) and FDCAN2 on A2 / B2 (PB13 / PB5), classic CAN and CAN
   FD, logic level (a transceiver on the DUT side for a real bus); A2/B2 have no over-voltage protection. Lab
@@ -633,9 +623,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   clears it to `Nothing`; 5 `reboot --into app` in a row stay in the firmware. Not tested: the rescue after a power
   cycle (hub not yet held, the rescue's own bring-up), the 10 s mark without a USB host. ^v1.0
 - ✅ **FW-46 Hub kept across MCU resets**: the hub stays attached and configured through a firmware update, crash or
-  reset (the FW-12 RTC_OUT1 hold on rev A, the RESET_N pull-up on rev B), so a DUT's USB link on a downstream port
+  reset (the RESET_N pull-up), so a DUT's USB link on a downstream port
   survives them; only the MCU's own device on port 1 re-enumerates. At boot, after anything but a power-on or
-  brown-out reset and with the reset line still high (rev A: RTC_CR, `portwright_board::boot::rtc_runs_hub`), the
+  brown-out reset and with the reset line still high, the
   firmware reads back every register block it writes plus the attach bit (`portwright_board::hub::check`, host tests)
   and keeps the hub when all match; another firmware's config or a lost one gets the reset pulse and the config as
   after a power cycle. All-zero IDs are asked again for 1 s (HUB-5). A hub that does not answer at all is one the
@@ -651,7 +641,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   over Portwright's own SWD-host): 5 `ww dfu reboot --into app` in a row, its tty open and echoing every 100 ms the
   whole time, 446 of 446 echoes back, the DUT the same host device throughout. Seen once: in the first run, right
   after B129A had been flashed and enumerated, it dropped and re-enumerated 1 s after the first reboot; not again.
-  A ROM update keeps the hub but not the DUT's link: the ROM drives the plug data switch off (FW-50). A bus-powered
+  A ROM update keeps the hub but not the DUT's link: on rev A the ROM drives the plug data switch off (FW-50). A bus-powered
   DUT loses power at every MCU reset (FW-49).
 - 🐛 **FW-48 Panic in `DefaultHandler` during probe-rs attaches**: once in 5 RTC_CR pokes over the J-Link (each a
   separate `probe-rs write`, the core stalled long enough for ADC DMA overruns), 130 ms after a FW-18 recovery an
@@ -664,13 +654,6 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   ADC reads. A bus-powered DUT on the plug therefore loses its link even though the hub keeps it (FW-46). Needs a
   hold that survives the reset (no backup-domain output on PA6; rev B schematic) and a decision on safety: VBUS left
   on into a ROM session nobody supervises (no guard running).
-- 🐛 **FW-50 The ROM bootloader cuts the DUT's USB data (rev A)**: DATA_CUT (PA9, U701 S) is also USART1_TX of
-  the STM32 ROM bootloader, which opens all its interfaces at once: in the ROM DFU (FW-12) PA9 is AF1 and idles high
-  (B153A, 21 Oct 2026, J-Link: GPIOA MODER 0xe82baaaf, AFRH 0x110, IDR bit 9 set), so U701 switches the plug data to
-  the test points and a DUT drops off the hub ~1 s after the ROM starts, for the whole ~43 s update, and enumerates
-  again once the firmware runs (the hub itself stays, FW-46). PA10 (SBU_TO_USB, U901 S) is USART1_RX there, in
-  the same way. Nothing the firmware can do; for rev B: DATA_CUT (and SBU_TO_USB) on pins the ROM leaves alone
-  (AN2606, STM32G0B1 bootloader pins), `hw/b153_portwright/change/change_b153b.md`.
 - 🚧 **FW-52 Hub in its default mode (rev B)**: rev B lets the hub boot by itself (`hw/b153_portwright/change/
   change_b153b.md`, "Hub boots by itself"): straight D+/D- lanes, SCL pull-up switched by PA4 with a pull-down, so the
   hub latches CFG_SEL = 00 (default configuration, same as our SMBus config but the port swap) whenever the MCU does
@@ -678,8 +661,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   PC13 low, decide default mode or SMBus (PA4 high, then release RESET_N and configure as now); FW-6's port swap off
   on rev B; FW-46 keeps a hub in default mode that answers nothing on I2C instead of resetting it after 5 s (the
   firmware's own USB reaching the configured state is the proof it works); FW-18's I2C probe only in SMBus mode, a
-  default-mode hub recovers from a brown-out by itself. Needs the board revision at runtime (FW-22 strap or an ID
-  divider) to pick the rev A or rev B path. The mock models rev B's hub in default mode: attached, `debug.hub_read`
+  default-mode hub recovers from a brown-out by itself. The mock models rev B's hub in default mode: attached, `debug.hub_read`
   / `hub_write` answer `Nack` (`hub_in_default_mode_on_rev_b`). A rev B build (FW-92) keeps PF0 low and has no bus
   to the hub: the hub runs in its strap mode, the watchdog never resets it, `hub_read` / `hub_write` answer
   Unsupported. Open: the SMBus path on PC14 / PC15 (shared with FW-96) and the early PC13 hold.
@@ -1280,8 +1262,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   for H1 / H2 while a bus has them (json `used_by`). `pw adc` names the header channel `h0` (was `io7`, `io9`,
   `io10`); a bare `adc read` leaves `h0` out while the GPIO bank has it. The mock (rev B in scenes) serves the bank
   and moves H1 / H2 between USART5, I2C3 and GPIO as the firmware does; book section "The header pins" in
-  `docs/basic/gpio_adc.md` with `docs/generated/basic/gpio_adc/header.txt`. Rev A dongles answer the same names on
-  their own pins (IO9, IO7, IO8, IO10). Tested 11 Dec 2026 on B153A rev A with 0.32.0, nothing on the header: H3
+  `docs/basic/gpio_adc.md` with `docs/generated/basic/gpio_adc/header.txt`. Tested 11 Dec 2026 on B153A rev A with 0.32.0, nothing on the header: H3
   drives high and reads high, H0 reads high with its pull-up, H1 written low leaves the UART and `gpio mode h1 off`
   gives H1 / H2 back to it. `pw adc read h0` needs a firmware built with `adc-api` (FW-78).
 - 🧪 **CLI-6 `usb status / connect / disconnect`**: the plug's USB data switch (U701) over `plug.data`
@@ -1809,6 +1790,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 
 - **FW-47 Rev A workarounds behind the feature `rev_a`**: dropped, the code is for rev B only. The last firmware and
   tools for B153A are at the tag `rev-a-final` (release 0.38.0).
+- **FW-17 Plug CC drive for SWD-host**: rev A's stopgap (PD0 / PD2 push-pull high during a session, tested on B153A +
+  B129A, 12 Oct 2026), superseded by FW-89 on rev B. Code at the tag `rev-a-final`.
+- **FW-50 The ROM bootloader cuts the DUT's USB data**: rev A only, DATA_CUT was on PA9 (USART1_TX of the ROM). On rev B
+  it is on the expander (FW-96).
 - **FW-67 bedrock_usb by default after a soak**: superseded by FW-66, which switches Portwright to bedrock_usb
   directly with no feature and no soak (Roman, 8 Nov 2026).
 - **API-2 `led_on` / `led_off`** (status LED, the template's example methods): replaced in 0.2.0 by `debug.led_set`

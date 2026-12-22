@@ -17,6 +17,10 @@ SBU pins of its USB-C [[receptacle]] can therefore be debugged through the conne
 the [[target]] is the microcontroller on the [[device under test]] that the probe reaches. The examples use the bench's
 simulated board, an STM32G0B1 with 144 KiB of RAM.
 
+!!! warning "Not in the firmware yet"
+    The firmware does not drive SWD on the SBU pins of the current board yet, so Portwright does not show up as a
+    debug probe on USB. This page describes the probe as it will work.
+
 ## Portwright as a debug probe
 
 Portwright speaks CMSIS-DAP v2, the [[debug probe]] protocol that Arm publishes. The probe is one interface of
@@ -75,12 +79,6 @@ Portwright uses `normal`.
 The detection needs a powered [[target]]. On a target without power, the pull-ups push a small current through the
 protection diodes of its pins into its supply rail, and both lines read low. A board that connects SWD to its SBU pins
 through a switch also needs its supply to turn that switch on.
-
-!!! warning "Not on rev B yet"
-    On a rev B board, the firmware does not run the detection yet. The detection reads the target through its analog
-    switch, and the firmware does not yet drive the CC lines that turn that switch on, as the
-    [SBU convention](../nomicon/sbu_convention.md#opening-the-switch-over-cc) explains. So `auto` always uses
-    `normal`: set `swapped` by hand when the plug is turned over.
 
 The command `pw swd orientation` shows the setting, and on the line `in use` the orientation of the session that runs:
 

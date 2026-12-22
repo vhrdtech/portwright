@@ -32,7 +32,7 @@ run your own firmware on it, then put the official one back.
 Your firmware runs; with `probe-rs` through a second Portwright (next lab) you also get a debugger. The ROM bootloader
 can't be overwritten, so the official firmware always comes back.
 
-#tip[The board's pins, nets and what each is wired to are in the docs (`hw_b153a.md`): keep the VBUS enables off
+#tip[The board's pins, nets and what each is wired to are in the schematic (`hw/b153_portwright/pdf`): keep the VBUS enables off
   unless your firmware checks the voltage first.]
 
 == What next

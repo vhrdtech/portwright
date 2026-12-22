@@ -4,7 +4,7 @@ Guidance for AI agents and contributors. Read this before changing code.
 
 Portwright is a USB Type-C dongle (board B153, STM32G0B1CE) with a USB hub, USART on SBU with automatic TX/RX
 flip, I2C / GPIO / ADC, a power switch and a power meter, plus a scriptable CLI (`portwright` / `pw`) that drives it
-over USB with WireWeaver. Hardware is at rev A bring-up; rev B goes to first testers end of 2026, and v1.0 (dongle,
+over USB with WireWeaver. The code is for hardware rev B only (rev A: tag `rev-a-final`, release 0.38.0); rev B goes to first testers end of 2026, and v1.0 (dongle,
 Rust driver, Python, CLI, minimal GUI) is planned for a CrowdSupply launch. Board files live in the `hw` repo,
 `hw/b153_portwright`. Two people work here: keep to the conventions below so both can follow each other's work.
 
@@ -109,7 +109,7 @@ and hardware changes were tested on a board, or you say clearly that they weren'
   piece of work, or add a FEATURES.md item for it.
 - **Firmware**: no panics on host input; count unexpected events with `cnt!` (and `bkp_cnt!` for ones that must
   survive a reset); watch flash and RAM with `just fw-size` (512K flash, Cortex-M0+: avoid pulling in 64-bit
-  division and float formatting). `time-driver-tim4` is on purpose: TIM15 drives the PF1 LED.
+  division and float formatting). `time-driver-tim4` is on purpose: the LEDs run on TIM16 / TIM17.
 - **Electrical safety**: never switch power or data lines in a way that can damage the host or the device under
   test (OVP, hot-switching). Check the schematic in `hw/b153_portwright` when in doubt and say what you assumed.
 - No `unwrap`/`expect` on data from the device, files or the user in host code.

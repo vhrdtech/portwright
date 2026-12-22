@@ -3,7 +3,7 @@
 #show: lab.with(
   title: [Board mod: see the plug-side voltage],
   time: "1 h",
-  needs: ([Portwright rev A], [two 0402 resistors (100 k and 15 k)], [a fine soldering iron, thin wire]),
+  needs: ([Portwright rev A with the firmware of the tag `rev-a-final`], [two 0402 resistors (100 k and 15 k)], [a fine soldering iron, thin wire]),
   features: ("FW-35", "API-12", "FW-3"),
 )
 

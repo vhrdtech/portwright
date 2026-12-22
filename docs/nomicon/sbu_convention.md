@@ -60,12 +60,11 @@ the circuit. It has a comparator on each CC line, and an AND gate turns the swit
 level. Portwright releases the CC lines when the session ends. A driven CC line would otherwise feed an unpowered board
 through its comparator inputs.
 
-!!! warning "Not on rev B yet"
-    The firmware drives the CC lines on the first boards, rev A, only. On a rev B board it leaves them open until the
-    plug's CC role is built. Until then, a board that follows the convention keeps its switch off, and Portwright
-    cannot find the orientation of an SWD session by itself.
+!!! warning "Not in the firmware yet"
+    The firmware does not run SWD sessions on the current board yet, and it leaves the CC lines of the plug open. Until
+    it drives them, a board that follows the convention keeps its switch off.
 
-Two limits apply to the current firmware:
+Two limits will remain once SWD sessions run:
 
 - Only an SWD session drives the CC lines. The plug UART does not, so a board that opens its UART over CC gets no
   console yet.
