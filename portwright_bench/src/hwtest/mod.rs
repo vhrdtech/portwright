@@ -114,7 +114,7 @@ impl Record for Cx {
 /// A board on USB.
 pub(crate) enum Seen {
     Bootloader(RomBoard),
-    Firmware(DeviceEntry),
+    Firmware(Box<DeviceEntry>),
 }
 
 /// A limit from `min` to `max`.
@@ -234,7 +234,7 @@ impl Cx {
                 return Ok(Some(Seen::Bootloader(rom)));
             }
             if let Some(entry) = self.listed().await? {
-                return Ok(Some(Seen::Firmware(entry)));
+                return Ok(Some(Seen::Firmware(Box::new(entry))));
             }
             if waited >= USB_WAIT {
                 return Ok(None);

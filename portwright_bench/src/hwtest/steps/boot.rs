@@ -41,7 +41,7 @@ pub fn firmware(cx: &mut Cx) -> Work<'_> {
             Some(Seen::Firmware(entry)) => {
                 cx.noted("bootloader_behind_the_hub", "not seen: it has a firmware");
                 cx.serial = Some(entry.serial.clone());
-                let link = AnyLine::open_entry(entry).await?;
+                let link = AnyLine::open_entry(*entry).await?;
                 let r = link.update_firmware(&boards, &image, |_, _, _| {}).await?;
                 cx.measured("flash_seconds", r.seconds, "s");
                 r.new
