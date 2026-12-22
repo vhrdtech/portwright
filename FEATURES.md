@@ -1219,7 +1219,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   and the offer plus 25 %, off at the detach, during a hard reset and for tSrcRecover before the next attach (rev A
   cannot read plug VBUS, so vSafe0V is waited for, FW-35). `sender_response` stretches usbpd's 30 ms timers
   (SenderResponseTimer and tPSHardReset) as a logged, out-of-spec test knob for a slow sink. Host: `portwright pd source
-  on|off`, `pd status` and `pd log [--follow] [-o FILE] [--restart] [--for S]` as `pd_log` JSON lines, decode and the
+  on|off`, `pd status` and `pd log [--follow] [-o FILE] [--restart] [--for S]`, decoded (CORE-14), the
   sender-response override noted on start (CLI-55); in the mock the phone scene is a PD sink with the Pixel's timings
   below, other scenes have none (CORE-17).
   Tested on B153A (2 Nov 2026, a dev PC, firmware a388fa4) with the ZY12PDN's FUSB302B as the sink, no load on its
@@ -1452,10 +1452,17 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (optional extra), `pw.inputs.events()` iterator (button, switch), `pw.usb.cycle(wait_for=...)`, `measure()`
   helpers, the GPIO / I2C / ADC levels as their API items land, an asyncio API beside the blocking one, wheels per
   platform on PyPI (`uv add portwright`). ^v1.0
-- 📋 **CORE-14 PD decoder**: the firmware's raw PD records (FW-58) decoded in portwright-core: every control, data
-  and extended message, VDM headers and VDOs (ID header, cert, product, cable, AMA / VPD, DisplayPort, TBT3, USB4
-  modes), SOP*, resets; `pw pd log` for both ports and every SOP, text and jsonl. Shared with pd_bench `pd_log`
-  where it fits.
+- 🧪 **CORE-14 PD decoder** (`portwright-core/src/pd/`): the firmware's raw PD records (FW-58) decoded after the USB PD
+  specification R3.2 V1.1: every control, data and extended message, chunks put together, VDM headers and VDOs (ID
+  header, cert stat, product, cable, AMA / VPD, DisplayPort, TBT3, USB4), PDOs and RDOs with PPS, AVS and EPR, SOP, SOP'
+  and SOP'', resets. `LogReader` reads the records of both ports with the device's and the computer's time; `pw pd log`
+  shows them (CLI-55). A message that cannot be decoded keeps its bytes and gets a reason (`Undecoded`); reserved bits
+  that are set give a note. Tests: byte-exact messages with their table, all header codes, every length, the mock's
+  negotiation. Raw on purpose: the debug SOPs, vendor VDMs, and the extended capability blocks of older revisions that
+  are shorter than R3.2's. Not run on a board. To check on rev B: `pw pd source on`, `pw pd log --restart --for 5 -o
+  pd.jsonl` with a phone or a PD trigger board on the plug; the negotiation shows no `not decoded` line and
+  `host_time_us - device_time_us` stays within 2 ms. Then the same with an e-marked cable: its SOP' answers show the
+  cable VDO.
 
 ## CLI (`CLI`)
 
@@ -1772,17 +1779,14 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   value a command checks itself (`settings set ... auto` without `--trip`, `power watch -f json`, a bad `uart_plug`
   value, `power plot` outside a terminal) bails with a plain anyhow error and exits 1 (`failure`). A typed usage error mapped to `ExitCode::BadArgs`
   would fix it; it changes those exit codes, so it needs a CHANGELOG entry. `docs/basic/output_and_exit_codes.md` says so for now.
-- ✅ **CLI-55 `pw pd log` as `pd_log` JSON lines (LOG-1, API-30)**: `pd log [--follow] [-o FILE] [--restart]
-  [--for S]` turns the root `pd_log` stream (FW-58) into `pd_log::Record`s (source `portwright.plug` or `portwright.host`, direction, SOP, device time µs,
-  host UTC at the moment the CLI logs it, outcome, raw bytes) and writes them as JSON lines to `-o FILE` when
-  given; attach, detach and VBUS switching aren't PD messages, so they print on screen but don't go to the file.
-  Either `--follow` or `--for` is required, so the command always says when it stops. On screen the same decode as
-  `pd-log print` (`portwright-core::pd::log_record`, `pd_log::Decoder`, path dependency on `pd_bench`'s LOG-1), not the
-  old header-guessing `portwright_core::pd::describe` (dropped). An active `sender_response` override is noted on
-  stderr once at the start. Unit- and mock-tested (`portwright-cli/src/commands/pd.rs`, `portwright-core/src/pd.rs`).
-  Tested on B153A (2 Nov 2026, a dev PC, firmware a388fa4): `pw pd log --for 5 -o portwright.jsonl` against the
-  ZY12PDN decoded `Source_Capabilities` retries live and wrote a file `pd-log print` reads back; `pd-log merge` of
-  that file with a synthetic rePort-style log lines both up by host time. Not yet: `CLI-44`'s scenarios.
+- 🧪 **CLI-55 `pw pd log`, both ports decoded (API-30, CORE-14)**: `pd log [--follow] [-o FILE] [--restart]
+  [--for S]` prints the root `pd_log` stream (FW-58) as text or JSON lines: device time, computer time (UTC, from the
+  clock sync), `portwright.plug` or `portwright.host`, direction, SOP, outcome, name, raw bytes, then the content. `-o
+  FILE` gets the messages as JSON lines; attach, detach, VBUS and Cable Reset only go to the screen. Either `--follow` or
+  `--for` is required, so the command always says when it stops. An active `sender_response` override is noted on stderr
+  once at the start. The clocks are compared at the start and every 30 s. Tested on the mock
+  (`portwright-cli/src/commands/pd.rs`, `portwright_bench/tests/it/pd_log.rs`). The version before the decoder ran on
+  B153A (2 Nov 2026, firmware a388fa4) with the ZY12PDN; this one has not run on a board, the steps are in CORE-14.
 - ✅ **CLI-56 `pw power plot`, live charts in the terminal** (`portwright-cli/src/commands/power_plot.rs`,
   `portwright-core/src/meter_trace.rs`): current and power stacked as braille line charts (ratatui), each
   titled with the last value and the window's min / max / mean; VBUS is a number on the top line until `v` adds its

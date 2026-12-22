@@ -88,22 +88,29 @@ undo each other, so the firmware takes only one of them. The refusal has [[exit 
 
 ## Reading the negotiation
 
-The command `pw pd log` prints every message on CC, in both directions, with the [[dongle]]'s time in seconds. It also
-prints the attach and each change of VBUS between the messages. A negotiation happens once per attach, so `--restart`
-stops the source and starts it again. The option `--for 1` stops the log after 1 s:
+The command `pw pd log` prints every message on the CC lines of the [[plug]] and the [[receptacle]], in both directions,
+and says what it means. It also prints the attach and each change of VBUS between the messages. A negotiation happens
+once per attach, so `--restart` stops the source and starts it again. The option `--for 1` stops the log after 1 s:
 
 ```console
 --8<-- "docs/generated/advanced/pd_source/log.txt"
 ```
 
-Each line has the time, then the event. For a message, the event first says whether Portwright sends it (`tx`) or
-receives it (`rx`). Then it says whether the message arrived intact, and gives its type and its raw bytes. The first
-2 bytes are the message header, and each 4 bytes after them are one data object. The phone's request,
-`82102cc90017`, asks for PDO 1 at 0.5 A.
+Each line starts with the [[dongle]]'s time in seconds, your computer's time in UTC, and the port. For a message, the
+line then says whether Portwright sends it (`tx`) or receives it (`rx`), and who it is for: `SOP` is the device, `SOP'`
+and `SOP''` are the chips in the cable. The name of the message, its header and its raw bytes follow. The first 2 bytes
+are the message header, and each 4 bytes after them are one data object.
+
+The indented lines below a message show its content. The phone's request, `82102cc90017`, asks for PDO 1 at 0.5 A. The
+decoder follows the USB PD specification R3.2. It never guesses: for a message that it cannot decode, it gives the
+reason, and the raw bytes stay on the line above.
 
 The times show where a sink is slow. This phone sends its request 1.9 ms after its receipt for the PDOs. The source
-waits 30 ms for it, the longest time that the USB PD specification allows. With `--out pd.jsonl`, the log also goes to a
-file as JSON Lines, one record per line, for a script to compare runs.
+waits 30 ms for it, the longest time that the USB PD specification allows.
+
+With `--out pd.jsonl`, the messages also go to a file as JSON Lines, one message per line, for a script to compare runs.
+Each has the dongle's time (`device_time_us`) and the computer's time (`host_time_us`), so you can line the log up with
+the log of another tool. Attach and VBUS events are only on the screen.
 
 ## Changing the offer
 

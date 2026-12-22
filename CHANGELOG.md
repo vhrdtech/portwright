@@ -55,9 +55,17 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Mock: `MockState::faults` models boards that fail a check (CORE-28).
 - Book: checking a new board with `pw-bringup` (CORE-28).
 - Tested: every bring-up check on the mock; not run on a board (CORE-28).
+- `pw pd log` decodes every USB PD message of both ports: capabilities, requests, VDMs, cable and mode data (CORE-14).
+- `pw pd log` shows the computer's time (UTC) beside the dongle's, from a sync of both clocks (CLI-55).
+- `portwright-core`: `pd::Decoder` and `pd::LogReader` decode USB PD messages after specification R3.2 (CORE-14).
+- `Host::clock`: the computer's time of a run of `pw`, fixed on a bench (CLI-55).
+- Tested: PD decoder and log on the mock only; not run on a board (CORE-14).
 
 ### Changed
 
+- `pw pd log` JSON: the decoded message is under `decoded` with new names, was `message`; events have `host_time_us` (CLI-55).
+- `pw pd log` text has a new layout: both times, SOP, header, raw bytes, then the content on indented lines (CLI-55).
+- `portwright-core`: `pd::LogReader` replaces `pd::log_record`; the private `pd_log` crate is no longer needed (CORE-14).
 - The firmware starts at `0x08000900`; changing over needs the boot button and `pw fw first-flash` once (FW-104).
 - `pw` refuses an image without a valid header (exit 1) or for another flash layout (exit 4) before the reboot (FW-104).
 - `pw fw first-flash` leaves an identical boot page alone and writes only the firmware (FW-104).

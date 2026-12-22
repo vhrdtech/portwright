@@ -1481,8 +1481,8 @@ impl crate::Dongle {
         Debug::new(&self.client)
     }
 
-    /// The PD log of both ports (`pd_log`, FW-58): records from now on, [`crate::pd::log_record`] turns them into
-    /// `pd_log::Record`s.
+    /// The PD log of both ports (`pd_log`, FW-58): records from now on, [`crate::pd::LogReader`] reads
+    /// and decodes them.
     pub async fn pd_log(&self) -> Result<Stream<portwright_api::PdRecordOwned>> {
         let stream = self
             .client

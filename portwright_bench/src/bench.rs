@@ -15,11 +15,11 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::cast;
 use portwright_cli::exit::ExitCode;
-use portwright_cli::host::{Host, Sink, Tap, TapTerminal};
+use portwright_cli::host::{Clock, Host, Sink, Tap, TapTerminal};
 use portwright_core::first_flash::Boards;
 use portwright_core::mock::blank::SimBoards;
 pub use portwright_core::mock::release::MockReleases;
@@ -39,6 +39,9 @@ pub const TERMINAL: TapTerminal = TapTerminal {
 
 /// The latest firmware release a bench's host finds (CLI-60): one minor after the version a scene's dongle runs.
 pub const LATEST_RELEASE: [u32; 3] = [0, 25, 0];
+
+/// The computer's time at the start of a bench's scene, since the Unix epoch: 1 Jan 2027, 12:00 UTC.
+pub const SCENE_START: Duration = Duration::from_secs(1_798_804_800);
 
 /// One mock dongle with a scene, or several, and the host `pw` runs on.
 pub struct Bench {
@@ -182,6 +185,13 @@ impl Tape {
     }
 }
 
+/// The computer's clock of a bench goes with the scene, so the times that `pw` prints are the same on every run.
+impl Clock for Tape {
+    fn now(&self) -> SystemTime {
+        UNIX_EPOCH + SCENE_START + Duration::from_micros(self.now_us())
+    }
+}
+
 /// One of the tape's streams, as `pw`'s host sees it.
 #[derive(Debug)]
 struct TapeStream {
@@ -313,8 +323,9 @@ impl Bench {
                 stream,
             }))
         };
-        let mut host =
-            Host::isolated(entries).with_releases(Arc::new(MockReleases::new(LATEST_RELEASE)));
+        let mut host = Host::isolated(entries)
+            .with_releases(Arc::new(MockReleases::new(LATEST_RELEASE)))
+            .with_clock(tape.clone());
         if let Some(first) = mocks.first() {
             // the first dongle's probe, attached to the scene's board (CORE-22)
             host = host.with_probes(first.probes());
