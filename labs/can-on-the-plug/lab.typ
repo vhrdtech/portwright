@@ -23,7 +23,7 @@ bus, put a transceiver at the board's side.
 #steps(cli: [
   ```sh
   pw can open --pins a2b2 --bitrate 500k          # FDCAN2 on A2 (TX) / B2 (RX)
-  pw can dump                                      # 123#DEADBEEF ... (candump format)
+  pw can dump                                      # one frame per line, in candump format
   pw can send 321#0102030405060708
   pw can open --pins sbu --bitrate 1M --fd 4M      # FDCAN1 on SBU, CAN FD
   ```

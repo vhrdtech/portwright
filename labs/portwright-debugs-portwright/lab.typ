@@ -4,7 +4,7 @@
   title: [Portwright debugs Portwright],
   time: "20 min",
   needs: ([two Portwright],),
-  features: ("FW-15", "FW-17", "FW-20", "CLI-36"),
+  features: ("FW-15", "FW-89", "FW-20", "CLI-7", "CLI-11", "CLI-77"),
 )
 
 == Goal
@@ -21,12 +21,13 @@ MCU.
 
 == Steps
 
+A's SBU lines work at its VIO level, which is off after a start, so set VIO to 3.3 V, the I/O voltage of B.
+
 #steps(cli: [
   ```sh
-  pw device list --tree
-  #  A  bench-a   (port 3-1)
-  #  └ B  bench-b (port 3-1.2, through A)
   pw -d bench-a power on                 # B runs from A's switched VBUS
+  pw -d bench-a vio set 3.3
+  pw device list --tree                  # bench-b shows up below bench-a
   probe-rs info --probe c0de:cafe:<serial of A> --protocol swd    # B's STM32G0B1
   cd fw/portwright && probe-rs run --probe c0de:cafe:<serial of A> --chip STM32G0B1CETx \
       target/thumbv6m-none-eabi/release/portwright

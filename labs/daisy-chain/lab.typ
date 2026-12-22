@@ -4,7 +4,7 @@
   title: [How long can the chain be?],
   time: "30 min",
   needs: ([three to five Portwright], [a device at the end]),
-  features: ("CLI-36", "API-12", "FW-35", "CLI-34"),
+  features: ("CLI-7", "CLI-36", "CLI-11", "API-12"),
 )
 
 == Goal
@@ -17,18 +17,16 @@ uses up. A playful way to learn why "too many hubs" fails.
 #steps(cli: [
   ```sh
   pw device list --tree                     # one level deeper per dongle
-  pw each --all -- power on
-  pw each --all -f jsonl -- power meter | jq -r '[.label,.vbus_in,.current] | @tsv'
-  #  d1  5.11 V  0.62 A
-  #  d2  5.02 V  0.55 A
-  #  d3  4.94 V  0.49 A
-  #  d4  4.86 V  0.43 A    <- the device at the end gets less than 4.8 V
+  pw each '*' -- power on                   # once per dongle in the chain: each one powers the next
+  pw each '*' -f jsonl -- power meter -f json \
+    | jq -r '[.label, (.stdout | fromjson | .vbus_in_v, .current_ma)] | @tsv'
   ```
 ])
 
 == What you should see
 
-Each dongle adds a hub tier and some 80 mV drop at half an amp, plus its own ~60 mA. USB allows five hubs between
+The last command prints the label, the voltage in volts, and the current in milliamps of each dongle. Each dongle adds a
+hub tier, some voltage drop, and its own current. USB allows five hubs between
 the computer and a device: the device behind the fifth dongle doesn't enumerate, the first four do.
 
 == What next

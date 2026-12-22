@@ -16,24 +16,26 @@ when a new firmware gets hungrier.
 
 #steps(cli: [
   ```sh
+  pw power on
   pw power measure -- ./trigger-ota.sh   # runs the command, meters exactly that span
-  #  23.4 s · 1.02 Wh · 196 mAh · peak 0.81 A · mean 0.16 A   (exit 0)
-  pw power measure --repeat 5 -f json -- ./take-photo.sh | jq .energy_wh
+  pw power measure --repeat 5 -f json -- ./take-photo.sh | jq .mean.energy_j
   ```
 ], python: [
   ```python
   import portwright
   pw = portwright.open()
-  with pw.meter.measure() as m:
-      take_photo()
-  print(f"{m.energy_wh*1000:.1f} mWh, peak {m.peak_current:.2f} A")
-  assert m.energy_wh < 0.002, "a photo should cost under 2 mWh"
+  pw.power.on()
+  with pw.meter.measuring() as m:
+      take_photo()                       # your own function
+  print(f"{m.result.energy_wh * 1000:.1f} mWh, peak {m.result.peak_current:.2f} A")
+  assert m.result.energy_wh < 0.002, "a photo should cost under 2 mWh"
   ```
 ])
 
 == What you should see
 
-The same operation costs nearly the same each time; the spread across `--repeat` tells you how much margin to give
+`pw power measure` prints the time, the energy, the charge, and the peak and mean current, and exits with the command's
+exit code. The same operation costs nearly the same each time; the spread across `--repeat` tells you how much margin to give
 a test limit. Put the assert in CI and a regression shows up the day it lands.
 
 == What next

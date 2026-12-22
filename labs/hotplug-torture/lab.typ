@@ -16,14 +16,18 @@ back slowly. Firmware USB stacks and host drivers fail here in ways a person nev
 
 #steps(cli: [
   ```sh
-  pw usb cycle --repeat 1000 --off 500ms --wait c0de:cafe --timeout 5s -f jsonl > hotplug.jsonl
-  #  [=====>     ] 412/1000 · ok 411 · slow 1 (> 2 s) · failed 0 · median 0.71 s
-  pw usb cycle --repeat 1000 --with-power --wait c0de:cafe   # the same, with VBUS too
+  pw power on
+  for i in $(seq 1000); do
+    pw usb cycle --off 500ms --wait c0de:cafe --timeout 5s || echo "round $i failed"
+  done | tee hotplug.log
+  grep -c failed hotplug.log             # how many rounds failed
+  pw usb cycle --off 500ms --with-power --wait c0de:cafe     # one round with VBUS too
   ```
 ], python: [
   ```python
   import portwright, statistics
   pw = portwright.open()
+  pw.power.on()
   times, failed = [], 0
   for i in range(1000):
       try:
@@ -38,7 +42,7 @@ back slowly. Firmware USB stacks and host drivers fail here in ways a person nev
 == What you should see
 
 A healthy device comes back every time in a steady 0.3-1.5 s. A slow tail or a few failures point at the device's
-USB stack (it misses a reset) or the host driver. The jsonl file has every attempt for a histogram.
+USB stack (it misses a reset) or the host driver. The log file has the time of every attempt for a histogram.
 
 == What next
 

@@ -4,7 +4,7 @@
   title: [Kill switch],
   time: "10 min",
   needs: ([Portwright], [a USB-powered gadget: lamp, fan or a dev board]),
-  features: ("CLI-11", "API-11", "CORE-4", "GUI-1"),
+  features: ("CLI-11", "API-11", "CORE-4"),
 )
 
 == Goal
@@ -33,15 +33,12 @@ cable.
       pw.power.off(); time.sleep(0.5)
       pw.power.on();  time.sleep(0.5)
   ```
-], gui: [
-  `pw ui` opens the Portwright app: the Power tab has one big switch per output (plug VBUS, header VBUS, relay) and a
-  "Cycle" button with the off time next to it.
 ])
 
 == What you should see
 
 The lamp follows each command within a few milliseconds. `pw power cycle` returns when power is back, so a script
-can go on right away. `pw power status` shows `ForceOn (≤ 5.5 V)` and the lamp's current.
+can go on right away. `pw power status` shows the mode `on, max 5.50 V` and the lamp's current.
 
 #tip[`on`, `off` and `cycle` exit non-zero when VBUS doesn't end up where asked (a trip, a fault): in a script,
   `pw power on || echo "it tripped"`.]

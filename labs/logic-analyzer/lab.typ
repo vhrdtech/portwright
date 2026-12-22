@@ -9,16 +9,15 @@
 
 == Goal
 
-Use the header's four IO pins as a small logic analyzer: sample them at up to a few MHz, stream to the computer and
-look at the result in PulseView, with protocol decoders.
+Use the header's four IO pins, H0 to H3, as a small logic analyzer: sample them at up to a few MHz, stream to the
+computer and look at the result in PulseView, with protocol decoders.
 
 == Steps
 
 #steps(cli: [
   ```sh
-  pw la capture io7,io8,io9,io10 --rate 2M --for 50ms -o capture.sr
-  #  4 ch · 2 MS/s · 100 000 samples · trigger io8 falling at 12.4 ms
-  pw la capture io7,io8 --rate 1M --trigger io8:falling --pre 10%
+  pw la capture h0,h1,h2,h3 --rate 2M --for 50ms -o capture.sr
+  pw la capture h0,h1 --rate 1M --trigger h1:falling --pre 10%
   pulseview capture.sr
   ```
 ])

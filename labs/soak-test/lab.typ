@@ -4,7 +4,7 @@
   title: [A week-long soak test],
   time: "1 h to set up, a week to run",
   needs: ([Portwright], [your device under test], [a computer that stays on]),
-  features: ("CLI-43", "CLI-26", "FW-32", "CLI-35", "FW-29", "FW-31"),
+  features: ("CLI-43", "CLI-26", "FW-32", "CLI-35", "FW-29", "FW-31", "FW-97", "CLI-77"),
 )
 
 == Goal
@@ -13,6 +13,9 @@ Find the rare bugs: let your device live through days of random but realistic ev
 dropouts, reconnects), check after each that it recovers, and log everything for the morning.
 
 == Steps
+
+The check reads the console over Portwright's SBU lines, which work at the VIO level. VIO is off after a start, so set it to
+the I/O voltage of the device before the test.
 
 #steps(cli: [
   ```toml
@@ -41,6 +44,8 @@ dropouts, reconnects), check after each that it recovers, and log everything for
   weight = 5
   ```
   ```sh
+  pw power on
+  pw vio set 3.3
   pw soak soak.toml --for 7d --seed 42 -o soak.jsonl
   pw soak report soak.jsonl         # events, failures with the console before each, recovery times
   pw soak replay soak.jsonl --from 1834   # rerun the events that led to failure #3, same seed
