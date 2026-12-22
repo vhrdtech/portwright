@@ -496,6 +496,40 @@ async fn reboot_opens_the_relay_and_header_vbus() {
     assert_eq!((relay, vbus), (false, VbusState::Off));
 }
 
+/// An I/O expander that stops answering (FW-96) leaves its switches off and refuses to switch them on, with the reason.
+/// Off is always accepted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn expander_that_stops_switches_off_and_refuses() {
+    let (mock, dongle) = start("core/expander-down").await;
+    let (header, plug) = (dongle.header(), dongle.plug());
+    let on = || portwright_core::vbus::force_on(5.5);
+    header.set_vbus_sw_mode(on()).await.unwrap();
+    header.set_relay(true).await.unwrap();
+    plug.set_data(DataPath::Cut).await.unwrap();
+    mock.with(|s| s.stop_expander()).await;
+    assert_eq!(header.vbus_sw().await.unwrap(), VbusState::Fault);
+    assert!(!header.relay().await.unwrap());
+    assert_eq!(plug.data().await.unwrap(), DataPath::Connected);
+
+    let off = Second::new(Prefix::Milli, 10);
+    for (what, e) in [
+        ("relay", header.set_relay(true).await.unwrap_err()),
+        ("VBUS_SW", header.set_vbus_sw_mode(on()).await.unwrap_err()),
+        ("data", plug.set_data(DataPath::Cut).await.unwrap_err()),
+        ("cycle", plug.usb_cycle(off, false).await.unwrap_err()),
+    ] {
+        let text = e.to_string();
+        assert!(
+            text.contains("the I/O expander does not answer"),
+            "{what}: {text}"
+        );
+        assert_eq!(device_kind(e), DeviceErrorKind::Refused, "{what}");
+    }
+    header.set_relay(false).await.unwrap();
+    header.set_vbus_sw_mode(VbusMode::ForceOff).await.unwrap();
+    plug.set_data(DataPath::Connected).await.unwrap();
+}
+
 /// Rev B's hub boots in its default mode (FW-52): attached, nothing on SMBus.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn hub_in_default_mode_on_rev_b() {

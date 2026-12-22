@@ -66,6 +66,9 @@
 //! 0.12.1 adds [`Cause::Vio`], the refusal of an SBU reading on rev B while VIO is off (FW-99). The default
 //! firmware serves `adc` again, with the plug SBU lines and, on rev B, the plug's VBUS. Wire `w4.3`: older hosts and
 //! devices keep connecting.
+//!
+//! 0.12.2 adds [`Cause::ExpanderBus`]: the I/O expander that switches header VBUS, the relay and the plug's data does
+//! not answer (FW-96). Wire `w4.4`: older hosts and devices keep connecting.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -293,7 +296,7 @@ pub struct MeterCalibration {
 // ---------------------------------------------------------------------------------------------------------------
 // plug, header
 
-/// DUT side of the dongle: plug VBUS (U601), data switch (U701), orientation of everything on SBU, CC.
+/// DUT side of the dongle: plug VBUS (U601), data switch, orientation of everything on SBU, CC.
 #[ww_trait]
 pub trait Plug {
     /// Plug VBUS switch state, with the trip reason when the firmware cut it.
@@ -334,7 +337,8 @@ pub trait Plug {
         release_sbu: bool,
         after: Option<Second>,
     ) -> Result<VbusState, PowerError>;
-    /// USB data to the DUT (U701, DATA_CUT PA9). A write ends the data part of a running `usb_cycle`.
+    /// USB data to the DUT (DATA_CUT). A write ends the data part of a running `usb_cycle`. A cut is `Refused` while
+    /// the I/O expander does not answer, and data is connected again when it stops answering.
     #[errors(CommonError(Refused))]
     #[effect(actuate)]
     property!(rw+observe data: DataPath);
@@ -350,8 +354,9 @@ pub trait Plug {
     ww_impl!(pd: PlugPd);
     /// An unplug without touching the cable (CLI-26): data cut for `off`, then connected. With `with_vbus` SBU goes
     /// to Hi-Z and plug VBUS goes off for the same time, then back to `vbus_mode` before data connects. Answered when
-    /// data is connected again, with the plug VBUS state then. `Refused` while a cycle runs, `WrongState` with
-    /// `with_vbus` in `ForceOff`.
+    /// data is connected again, with the plug VBUS state then. `Refused` while a cycle runs and
+    /// while the I/O expander does not answer, also when it stops during the cycle; `WrongState` with `with_vbus` in
+    /// `ForceOff`.
     #[errors(
         OverVoltage,
         PdHoldsVbus,
@@ -363,7 +368,8 @@ pub trait Plug {
         CycleRunning,
         ForceOff,
         OffRange,
-        AfterRange
+        AfterRange,
+        CommonError(Refused)
     )]
     #[since = "w2.1"]
     #[effect(actuate)]
@@ -545,12 +551,14 @@ pub enum PdTxOutcome {
     HardReset,
 }
 
-/// Header J101: the VBUS_SW output and the photo-MOS relay.
+/// Header J701: the VBUS_SW output and the photo-MOS relay.
 #[ww_trait]
 pub trait Header {
-    /// VBUS_SW switch (J101 pin 10, Q102, PD1) state, with the trip reason.
+    /// VBUS_SW switch (J701 pin 10) state, with the trip reason. `Fault`: the I/O expander that switches it stopped
+    /// answering, and the firmware switched it off.
     property!(ro+observe vbus_sw: VbusState);
-    /// How the firmware drives VBUS_SW, as [`Plug::vbus_mode`].
+    /// How the firmware drives VBUS_SW, as [`Plug::vbus_mode`]. `Refused` for a mode that switches it on while the I/O
+    /// expander does not answer.
     #[errors(
         OverVoltage,
         PdHoldsVbus,
@@ -558,11 +566,14 @@ pub trait Header {
         InvalidMode,
         VoltageAbove,
         CurrentNotMeasured,
-        CurrentAbove
+        CurrentAbove,
+        CommonError(Refused)
     )]
     #[effect(actuate)]
     property!(rw+observe vbus_sw_mode: VbusMode, PowerError);
-    /// Relay U101 closed (PA5).
+    /// Relay closed. Closing it is `Refused` while the I/O expander does not answer, and it opens when the expander
+    /// stops answering.
+    #[errors(CommonError(Refused))]
     #[effect(actuate)]
     property!(rw+observe relay: bool);
     /// Who has H1 / H2 (PB3 / PB4, IO7 / IO8 on rev A) now: `uart[1]` from boot, `i2c[1]` while it is a master, the
@@ -940,6 +951,9 @@ pub enum Cause {
     /// VIO
     #[since = "w4.3"]
     Vio,
+    /// the I/O expander does not answer
+    #[since = "w4.4"]
+    ExpanderBus,
 }
 
 /// The answer of [`Plug::vbus_pulse`]: the state after the pulse and its edges as the timer saw them.

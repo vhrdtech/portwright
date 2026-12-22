@@ -12,6 +12,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - First flash and `pw fw boot-button` set `nBOOT_SEL` = 0, so the boot button works; `--no-boot-button` skips it (CLI-82).
 - Book: flashing a board without firmware, and the lock-up risk of the option write (CLI-82).
 - Tested: first flash on a simulated ROM only; not run on a chip or board (CLI-82).
+- API 0.12.2, wire w4.4: `Cause::ExpanderBus` refuses relay, header VBUS and data cut; older hosts still connect (FW-96).
+- Mock: `MockState::stop_expander` models an I/O expander that stops answering (FW-96).
 
 ## [0.39.0] - 2026-12-22
 

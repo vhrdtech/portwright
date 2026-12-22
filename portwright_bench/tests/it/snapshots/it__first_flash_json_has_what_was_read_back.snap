@@ -15,8 +15,8 @@ expression: "serde_json::to_string_pretty(&json).unwrap()"
   },
   "new_api": {
     "line": "this_host",
-    "version": "0.12.1",
-    "wire": "w4.3"
+    "version": "0.12.2",
+    "wire": "w4.4"
   },
   "release": "v0.25.0",
   "result": "flashed",

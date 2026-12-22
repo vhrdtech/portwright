@@ -1017,6 +1017,9 @@ impl MockServer {
                 CYCLE_OFF_RANGE_US,
             )));
         };
+        if self.state.expander_down {
+            return Ready(Err(wire_weaver::Error::Common(expander_refused())));
+        }
         if with_vbus {
             if matches!(self.state.plug_vbus_mode, VbusMode::ForceOff) {
                 return Ready(Err(cycle_refused(
@@ -1058,6 +1061,9 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::DataPath,
     ) -> SetResult<wire_weaver::CommonError<'_, Cause>> {
+        if self.state.expander_down && value != portwright_api::DataPath::Connected {
+            return SetError(expander_refused());
+        }
         self.state.plug_data = value;
         self.mark_changed_plug_data();
         Set
@@ -1188,6 +1194,9 @@ impl MockServer {
         if let Err(e) = check_mode(&value) {
             return SetError(e.into());
         }
+        if self.state.expander_down && value != VbusMode::ForceOff {
+            return SetError(wire_weaver::Error::Common(expander_refused()));
+        }
         // VBUS_SW bypasses the shunt: the firmware refuses `Auto` there (`ModeError::CurrentNotMeasured`)
         if matches!(value, portwright_api::VbusMode::Auto { .. }) {
             return SetError(PowerError::CurrentNotMeasured.into());
@@ -1239,6 +1248,9 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         value: bool,
     ) -> SetResult<CommonError<'_, Cause>> {
+        if self.state.expander_down && value {
+            return SetError(expander_refused());
+        }
         self.state.relay = value;
         self.mark_changed_header_relay();
         Set
@@ -3026,6 +3038,13 @@ impl MockServer {
         self.mark_changed_plug_vbus();
         self.mark_changed_meter_reading();
         Ok(())
+    }
+}
+
+/// The refusal of the functions on the I/O expander while it does not answer.
+fn expander_refused() -> CommonError<'static, Cause> {
+    CommonError::Refused {
+        reason: Detail::Typed(Cause::ExpanderBus),
     }
 }
 

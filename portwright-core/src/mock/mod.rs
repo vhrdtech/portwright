@@ -25,6 +25,7 @@
 //!   (`WrongState` in `ForceOff`, `OverVoltage` above the limit), data, `usb_cycle` (the same rules with
 //!   `with_vbus`; in a [scene::Scene] the device under test attaches anew), orientation, relay. A reboot opens the
 //!   relay and switches the header's VBUS_SW off: the I/O expander resets with the MCU.
+//!   With `expander_down` header VBUS_SW, the relay, a data cut and `usb_cycle` are `Refused` (`Cause::ExpanderBus`).
 //! - `sbu`: function, release, pull-ups (`InUse` while SWD holds SBU), `route_usb` (`Unsupported` on Main).
 //! - `vio` (FW-81): the level of SBU and H1..H3, 1.2 to 3.3 V, or 3.3 V only as from a firmware that does
 //!   not drive the DAC yet (`vio_supply`, `VioError::Fixed`);
@@ -190,6 +191,8 @@ pub struct MockState {
     pub header_vbus: VbusState,
     pub header_vbus_mode: VbusMode,
     pub relay: bool,
+    /// The I/O expander does not answer: what it switches refuses to switch on, [`MockState::stop_expander`].
+    pub expander_down: bool,
     pub sbu_function: SbuFunction,
     /// How VIO is made: the DAC, or fixed at 3.3 V as from a firmware that does not drive it yet (FW-81).
     pub vio_supply: Supply,
@@ -249,6 +252,17 @@ impl MockState {
             } => prevent_back_feed && self.plug_vbus != VbusState::On,
             PlugUart::Monitor => self.plug_vbus != VbusState::On,
             PlugUart::Closed => false,
+        }
+    }
+
+    /// The I/O expander stops answering, as the firmware handles it: the relay opens, the header's VBUS_SW goes off
+    /// with `Fault`, data connects.
+    pub fn stop_expander(&mut self) {
+        self.expander_down = true;
+        self.relay = false;
+        self.plug_data = DataPath::Connected;
+        if self.header_vbus == VbusState::On {
+            self.header_vbus = VbusState::Fault;
         }
     }
 }
@@ -312,6 +326,7 @@ impl Default for MockState {
             header_vbus: VbusState::Off,
             header_vbus_mode: VbusMode::ForceOff,
             relay: false,
+            expander_down: false,
             sbu_function: SbuFunction::Off,
             vio_supply: Supply::Dac,
             vio_mv: portwright_board::vio::FIXED_MV,
