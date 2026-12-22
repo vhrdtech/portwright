@@ -1,12 +1,15 @@
 name: CI
 
-# The workflow only provides the environment (toolchain, caching) and passes settings in.
-# Every actual task is a `just` target, so what runs here should also run locally.
+# The standard workflow, the same in every repository: `lint` runs `just lint`, `test` runs `just test`, so a PC and
+# CI run the same recipe. The toolchain is rust-toolchain.toml's; tools are prebuilt binaries at the versions named
+# here. A run by hand picks the system (Linux, macOS, Windows) and the toolchain of these two. Jobs beyond them have
+# their own names below: the .deb and .rpm packages (PKG-3, artifacts only, never published from here) and the
+# commit hooks.
+
 on:
-  pull_request:
   push:
-    branches:
-      - main
+    branches: [main, next]
+  pull_request:
   workflow_dispatch:
     inputs:
       rust-version:
@@ -14,146 +17,94 @@ on:
         type: string
         default: ""
       os:
-        description: "Runner to execute on."
+        description: "Runner of the lint and test jobs."
         type: choice
         default: ubuntu-latest
         options:
           - ubuntu-latest
           - macos-latest
           - windows-latest
-      run-tests:
-        description: "Also run the test suite."
-        type: boolean
-        default: true
-
-# Only keep the newest run per branch/PR; cancel superseded ones.
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_name != github.event.repository.default_branch }}
+
 env:
   CARGO_TERM_COLOR: always
-  RUST_BACKTRACE: short
 
 jobs:
-  verify:
-    name: verify (${{ inputs.rust-version || 'pinned' }})
+  lint:
+    name: just lint
     runs-on: ${{ inputs.os || 'ubuntu-latest' }}
-
-    # `RUSTUP_TOOLCHAIN` takes precedence over rust-toolchain.toml, so an
-    # empty value means "use the version pinned in the repository".
-    env:
-      RUSTUP_TOOLCHAIN: ${{ inputs.rust-version }}
-
+    timeout-minutes: 30
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          # over rust-toolchain.toml when set, that file's toolchain when empty; the firmware keeps its own
+          toolchain: ${{ inputs.rust-version }}
+          components: clippy, rustfmt
+      # the firmware's pinned nightly, its target and components (fw/portwright/rust-toolchain.toml)
+      - run: rustup toolchain install
+        working-directory: fw/portwright
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: just@1.59.0
+      - run: just lint
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.2.0
+  test:
+    name: just test
+    runs-on: ${{ inputs.os || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          # over rust-toolchain.toml when set, that file's toolchain when empty; the firmware keeps its own
+          toolchain: ${{ inputs.rust-version }}
+          components: clippy, rustfmt
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: just@1.59.0
+      # the Python packages' tests and the book's checks run through uv
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - run: just test
 
-      - name: Install just
-        run: uv tool install rust-just
-
-      # Runners ship with rustup, so only the toolchain itself is needed.
-      # With no argument, `rustup toolchain install` reads the channel and
-      # components straight from rust-toolchain.toml. Passing a version
-      # explicitly needs the components spelled out, since the file's
-      # `components` key does not apply to a different toolchain.
-      - name: Install Rust toolchain
-        shell: bash
-        run: |
-          if [ -n "${RUSTUP_TOOLCHAIN}" ]; then
-            rustup toolchain install "${RUSTUP_TOOLCHAIN}" \
-              --profile minimal --component rustfmt,clippy
-          else
-            rustup toolchain install
-          fi
-          rustup show active-toolchain
-          rustc --version
-          cargo --version
-
-      # From here on, every step is a task that also exists locally.
-      - name: just format-check
-        run: just format-check
-
-      - name: just check
-        run: just check
-
-      - name: just clippy
-        run: just clippy
-
-      # On pull_request/push there are no inputs, so `inputs.run-tests` is
-      # an empty string. GitHub coerces both '' and false to 0, so a plain
-      # `inputs.run-tests != false` would be false there and skip the
-      # tests on every PR. Hence the explicit event check first.
-      - name: just test
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.run-tests }}
-        run: just test
-
-  # Builds the .deb and .rpm (PKG-3) as artifacts; never published from here.
   package:
-    name: package
+    name: just package
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.2.0
-
-      - name: Install just
-        run: uv tool install rust-just
-
-      - name: Install Rust toolchain
-        run: rustup toolchain install
-
-      # dpkg-dev provides dpkg-shlibdeps, which resolves portwright-cli's
-      # `[package.metadata.deb]` Depends = "$auto"; cargo-deb builds without
-      # it too, just with an empty dependency list.
-      - name: Install packaging tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y dpkg-dev
-          cargo install --locked cargo-deb cargo-generate-rpm
-
-      - name: just package
-        run: just package
-
-      - name: Upload .deb
-        uses: actions/upload-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # dpkg-shlibdeps, which resolves the Depends = "$auto" of [package.metadata.deb]
+      - run: sudo apt-get update && sudo apt-get install -y dpkg-dev
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: just@1.59.0,cargo-deb@3.8.0,cargo-generate-rpm@0.21.1
+      - run: just package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: portwright-deb
           path: target/debian/*.deb
-
-      - name: Upload .rpm
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: portwright-rpm
           path: target/generate-rpm/*.rpm
 
-  # Runs the same git hooks that fire locally on commit, which covers the
-  # non-Rust checks (trailing whitespace, YAML/TOML syntax, ...). The Rust
-  # hooks are skipped because the `verify` job already covers them.
+  # The git hooks of a commit: the checks that are not Rust; `lint` and `test` cover the Rust ones
   hooks:
-    name: commit hooks
+    name: just hooks
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.2.0
-
-      - name: Install just and prek
-        run: |
-          uv tool install rust-just
-          uv tool install prek
-
-      - name: just hooks
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: just@1.59.0,prek@0.6.1
+      - run: just hooks
         env:
           SKIP: fmt,check,clippy,test
-        run: just hooks
