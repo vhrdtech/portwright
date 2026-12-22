@@ -305,6 +305,8 @@ pub fn route(sop: Sop) -> Route {
 /// What a [`Record`] records: [`PdEvent`] without the borrow.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+// a tag of its own: packed into a spare value of `Sop` or `TxOutcome`, `Empty` would not be 0
+#[repr(u8)]
 pub enum Kind {
     /// An unset ring slot: [`Record::EMPTY`]'s tag, so the all-zero record lands in `.bss`, not `.data`. Never
     /// pushed, never read back: [`Ring::pop`] only returns slots a [`Ring::push`] has written.

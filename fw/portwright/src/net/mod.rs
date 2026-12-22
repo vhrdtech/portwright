@@ -61,16 +61,14 @@ const UDP_RX_COUNT: usize = 4;
 /// too. The same limit as on USB.
 const SEND_TIMEOUT: Duration = Duration::from_millis(250);
 
+/// All zeros, so it takes RAM only. One byte that is not would put its 13 KiB into flash as initial values (FW-64):
+/// the packets' metadata is apart in [Metadata].
 struct Buffers {
     tcp_rx: [[u8; TCP_RX]; HTTP_SOCKETS],
     tcp_tx: [[u8; TCP_TX]; HTTP_SOCKETS],
-    udp_rx_meta: [PacketMetadata; UDP_RX_COUNT],
     udp_rx: [u8; UDP_LEN],
-    udp_tx_meta: [PacketMetadata; 2],
     udp_tx: [u8; UDP_LEN],
-    dhcp_rx_meta: [PacketMetadata; 2],
     dhcp_rx: [u8; dhcp::REQUEST_MAX],
-    dhcp_tx_meta: [PacketMetadata; 1],
     dhcp_tx: [u8; dhcp::ANSWER_LEN],
     /// Replies and link messages
     scratch: [u8; MAX_MESSAGE_LEN],
@@ -81,16 +79,26 @@ struct Buffers {
 static BUFFERS: ConstStaticCell<Buffers> = ConstStaticCell::new(Buffers {
     tcp_rx: [[0; TCP_RX]; HTTP_SOCKETS],
     tcp_tx: [[0; TCP_TX]; HTTP_SOCKETS],
-    udp_rx_meta: [PacketMetadata::EMPTY; UDP_RX_COUNT],
     udp_rx: [0; UDP_LEN],
-    udp_tx_meta: [PacketMetadata::EMPTY; 2],
     udp_tx: [0; UDP_LEN],
-    dhcp_rx_meta: [PacketMetadata::EMPTY; 2],
     dhcp_rx: [0; dhcp::REQUEST_MAX],
-    dhcp_tx_meta: [PacketMetadata::EMPTY; 1],
     dhcp_tx: [0; dhcp::ANSWER_LEN],
     scratch: [0; MAX_MESSAGE_LEN],
     event_scratch: [0; MAX_MESSAGE_LEN],
+});
+
+struct Metadata {
+    udp_rx: [PacketMetadata; UDP_RX_COUNT],
+    udp_tx: [PacketMetadata; 2],
+    dhcp_rx: [PacketMetadata; 2],
+    dhcp_tx: [PacketMetadata; 1],
+}
+
+static METADATA: ConstStaticCell<Metadata> = ConstStaticCell::new(Metadata {
+    udp_rx: [PacketMetadata::EMPTY; UDP_RX_COUNT],
+    udp_tx: [PacketMetadata::EMPTY; 2],
+    dhcp_rx: [PacketMetadata::EMPTY; 2],
+    dhcp_tx: [PacketMetadata::EMPTY; 1],
 });
 
 /// The interface before the USB device is connected: [Interface::start] brings it to life.
@@ -145,20 +153,21 @@ impl Interface {
         info!("net: {}", self.addresses);
 
         let b = BUFFERS.take();
+        let meta = METADATA.take();
         let mut dhcp_socket = UdpSocket::new(
             stack,
-            &mut b.dhcp_rx_meta,
+            &mut meta.dhcp_rx,
             &mut b.dhcp_rx,
-            &mut b.dhcp_tx_meta,
+            &mut meta.dhcp_tx,
             &mut b.dhcp_tx,
         );
         // fails for port 0 or a socket bound before
         unwrap!(dhcp_socket.bind(dhcp::SERVER_PORT));
         let mut udp_socket = UdpSocket::new(
             stack,
-            &mut b.udp_rx_meta,
+            &mut meta.udp_rx,
             &mut b.udp_rx,
-            &mut b.udp_tx_meta,
+            &mut meta.udp_tx,
             &mut b.udp_tx,
         );
         unwrap!(udp_socket.bind(IpListenEndpoint {
