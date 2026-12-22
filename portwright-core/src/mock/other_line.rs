@@ -6,6 +6,7 @@ use portwright_board::boot::image::PageInfo;
 use wire_weaver::WireWeaverAsyncApiBackend;
 use wire_weaver::prelude::*;
 use wire_weaver::ww_version::{FullVersion, Version, WireVersion};
+use ww_board_info::BoardSummary;
 use ww_firmware_info::FirmwareSummary;
 
 use super::server::MockServer;
@@ -112,6 +113,10 @@ macro_rules! line_server {
                 const DEVICE_FIRMWARE_BUILD_RECORD: MaxLen<RefVec<'static, u8>, 512> =
                     <MockServer as ThisLineConsts>::DEVICE_FIRMWARE_BUILD_RECORD;
 
+                fn device_board_board(&self) -> BoardSummary<'_> {
+                    self.inner.device_board_board()
+                }
+
                 fn device_uid_ids(&self) -> MaxLen<RefVec<'_, ww_uid::UniqueId<'_>>, 4> {
                     self.inner.device_uid_ids()
                 }
@@ -123,7 +128,8 @@ macro_rules! line_server {
                     server = true, no_alloc = true, use_async = true,
                     method_model = "_=immediate",
                     property_model = "_=get_set",
-                    const_model = "IDS|FIRMWARE=fn",
+                    const_model = "BOARD|IDS|FIRMWARE=fn",
+                    omit = ["device.board.REWORKS", "device.board.set_reworks"],
                     introspect = "with_docs",
                 );
             }

@@ -1,4 +1,4 @@
-use portwright_boot::image::{HEADER_START, IMAGE_START};
+use portwright_boot::image::{HEADER_START, IMAGE_START, VERSION_START, version_record};
 use std::path::PathBuf;
 use std::{env, fs};
 
@@ -6,8 +6,6 @@ fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     // Put memory.x on the linker search path (link.x from cortex-m-rt INCLUDEs it)
     fs::write(out.join("memory.x"), include_bytes!("memory.x")).unwrap();
-    // not into memory.x: lld takes the one in the current directory first
-    fs::write(out.join("boot_page.x"), boot_page_sections()).unwrap();
     println!("cargo:rustc-link-search={}", out.display());
     println!("cargo:rerun-if-changed=memory.x");
 
@@ -25,6 +23,8 @@ fn main() {
     let version = repo_version();
     // DAP_Info names it to a debugger
     println!("cargo:rustc-env=REPO_VERSION={version}");
+    // not into memory.x: lld takes the one in the current directory first
+    fs::write(out.join("boot_page.x"), boot_page_sections(&version)).unwrap();
     let (core, pre) = version.split_once('-').unwrap_or((&version, ""));
     let mut parts = core.split('.');
     let mut part = || {
@@ -57,8 +57,13 @@ fn main() {
     println!("cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH");
 }
 
-/// The boot page and room for the image header as linker script data, so bins and examples get them alike.
-fn boot_page_sections() -> String {
+/// The boot page, room for the image header and the version record behind it (a release is checked with it, CLI-61) as
+/// linker script data, so bins and examples get them alike.
+fn boot_page_sections(version: &str) -> String {
+    let mut header_area = [0xFF; (IMAGE_START - HEADER_START) as usize];
+    let record = version_record(version)
+        .unwrap_or_else(|| panic!("version {version} does not fit the version record"));
+    header_area[(VERSION_START - HEADER_START) as usize..][..record.len()].copy_from_slice(&record);
     let quads = |bytes: &[u8]| -> String {
         bytes
             .as_chunks::<8>()
@@ -70,7 +75,7 @@ fn boot_page_sections() -> String {
     format!(
         "SECTIONS\n{{\n  .boot_page :\n  {{\n{}  }} > BOOT_PAGE\n  .image_header :\n  {{\n{}  }} > HEADER\n}} INSERT BEFORE .vector_table;\n",
         quads(portwright_boot::BOOT_PAGE),
-        quads(&[0xFF; (IMAGE_START - HEADER_START) as usize]),
+        quads(&header_area),
     )
 }
 
