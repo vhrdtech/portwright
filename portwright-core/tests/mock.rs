@@ -800,6 +800,66 @@ async fn reboot_opens_the_relay_and_header_vbus() {
     assert_eq!((relay, vbus), (false, VbusState::Off));
 }
 
+/// A reset from outside (CORE-30) does what a reboot does: the count goes up and every output is off.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reset_from_outside_switches_the_outputs_off() {
+    let (mock, dongle) = start("core/reset-outside").await;
+    let boots = dongle.device().boot_count().await.unwrap();
+    let header = dongle.header();
+    header.set_relay(true).await.unwrap();
+    header
+        .set_vbus_sw_mode(portwright_core::vbus::force_on(5.5))
+        .await
+        .unwrap();
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
+    mock.with(|s| s.reset(ww_firmware_info::ResetCause::Pin))
+        .await;
+    assert!(!header.relay().await.unwrap());
+    assert_eq!(header.vbus_sw().await.unwrap(), VbusState::Off);
+    assert_eq!(mock.with(|s| s.vio_mv).await, 0);
+    assert_eq!(dongle.device().boot_count().await.unwrap(), boots + 1);
+    let reset = dongle.device().last_reset().await.unwrap();
+    assert_eq!(reset.cause, ww_firmware_info::ResetCause::Pin);
+}
+
+/// A jig's I2C target answers with its byte, and only a dongle set to its way round of the plug finds it (CORE-30).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jig_target_answers_one_way_round() {
+    let (mock, dongle) = start("core/outside-i2c").await;
+    let target = portwright_core::mock::OutsideTarget {
+        address: 0x50,
+        byte: 0xA5,
+        is_swapped: true,
+    };
+    mock.with(move |s| s.outside.i2c = Some(target)).await;
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
+    let address = ww_i2c::I2cAddress::seven(0x50).unwrap();
+    let i2c = dongle.i2c(Side::Plug);
+    for (way, found) in [
+        (Orientation::Normal, vec![]),
+        (Orientation::Swapped, vec![address]),
+    ] {
+        dongle.sbu().release().await.unwrap();
+        dongle.sbu().set_pullups(true).await.unwrap();
+        dongle.plug().set_orientation(way).await.unwrap();
+        i2c.master(400_000).await.unwrap();
+        assert_eq!(i2c.scan().await.unwrap(), found, "{way:?}");
+    }
+    assert_eq!(i2c.read(address, &[0], 2).await.unwrap(), vec![0xA5; 2]);
+}
+
+/// What a jig puts on the receptacle's CC shows in UCPD1 alone (CORE-30).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jig_levels_on_cc_show_in_ucpd1() {
+    let (mock, dongle) = start("core/outside-cc").await;
+    mock.with(|s| s.outside.ucpd1 = [2, 1]).await;
+    let debug = dongle.debug();
+    let receptacle = debug.ucpd(UcpdPort::Ucpd1).await.unwrap();
+    assert_eq!((receptacle.cc1, receptacle.cc2), (2, 1));
+    let plug = debug.ucpd(UcpdPort::Ucpd2).await.unwrap();
+    assert_eq!((plug.cc1, plug.cc2), (0, 0));
+}
+
 /// An I/O expander that stops answering (FW-96) leaves its switches off and refuses to switch them on, with the reason.
 /// Off is always accepted.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -712,7 +712,7 @@ impl MockState {
         }
     }
 
-    /// Voltages of the plug's SBU1 and SBU2 lines as the dongle senses them: the device's levels or the dongle's
+    /// Voltages of the plug's SBU1 and SBU2 lines as the dongle senses them: the target's levels or the dongle's
     /// pull-ups, whichever is higher, up to VIO (the level shifter passes no more).
     pub(crate) fn sbu_levels_v(&self) -> [f64; 2] {
         let vio = f64::from(self.vio_mv) / 1e3;

@@ -10,6 +10,7 @@ mod book_nomicon;
 mod book_scripting;
 mod bringup;
 mod calibrate;
+mod hwtest;
 mod lock;
 mod one_output;
 mod pd_log;

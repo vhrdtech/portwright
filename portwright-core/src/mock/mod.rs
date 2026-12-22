@@ -159,6 +159,27 @@ pub struct BoardFaults {
     pub sbu_shorted: bool,
 }
 
+/// What a test jig has on the contacts of a bare dongle, for a simulated one (CORE-30). The default is nothing; a
+/// [scene::Scene] brings its own levels. The levels on SBU are [PlugTarget::lines_mv].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Outside {
+    /// H0 in mV, as its ADC channel reads it.
+    pub h0_mv: i32,
+    /// What UCPD1 sees on the receptacle's CC1 and CC2: `TYPEC_VSTATE`.
+    pub ucpd1: [u8; 2],
+    /// An I2C target on SBU.
+    pub i2c: Option<OutsideTarget>,
+}
+
+/// The I2C target of an [Outside]: every read gives the same byte.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OutsideTarget {
+    pub address: u8,
+    pub byte: u8,
+    /// It sits on a plug the other way round: only a dongle set to `Orientation::Swapped` finds it.
+    pub is_swapped: bool,
+}
+
 /// Settings of `device.settings`, kept in RAM by the mock.
 #[derive(Clone, Debug)]
 pub struct MockSettings {
@@ -308,6 +329,7 @@ pub struct MockState {
     /// a newer firmware's record (2) or a record too big (3).
     pub settings_fault: Option<u32>,
     pub faults: BoardFaults,
+    pub outside: Outside,
     /// The bench scene on the receptacle, `None` for a bare dongle whose meter reads what the test puts in.
     pub scene: Option<scene::SceneState>,
 }
@@ -459,6 +481,7 @@ impl Default for MockState {
             leds: [LedMode::Off, LedMode::Off],
             settings_fault: None,
             faults: BoardFaults::default(),
+            outside: Outside::default(),
             scene: None,
         };
         state.header_bus_follows(None);
@@ -489,6 +512,51 @@ impl MockState {
             }
             _ if self.faults.vbus_trips => Ok(VbusState::Tripped(GuardTrip::HardwareOverCurrent)),
             _ => Ok(VbusState::On),
+        }
+    }
+
+    /// The microcontroller resets and starts the firmware again, as the reset line or a power cut does it from outside
+    /// (CORE-30). The link of a host that has the dongle open stays.
+    pub fn reset(&mut self, cause: ResetCause) {
+        self.start_again(cause);
+        self.drop_outputs();
+        self.release_sbu();
+        self.start_vio();
+        self.target.reset();
+    }
+
+    /// What the firmware does at its start: it counts the boot and applies the plug's mode at boot.
+    fn start_again(&mut self, cause: ResetCause) {
+        self.boot_count += 1;
+        self.last_reset_cause = cause;
+        let at_boot = self.settings.plug_vbus_at_boot.clone();
+        // refused at boot as at any other time: the switch stays off then
+        self.plug_vbus = self.apply_plug(&at_boot).unwrap_or(VbusState::Off);
+        self.plug_vbus_mode = at_boot;
+    }
+
+    /// The I/O expander resets with the MCU and the enables have pull-downs: the relay opens, the header's VBUS_SW and
+    /// VIO go off whatever the firmware held. The inputs are decoded anew.
+    fn drop_outputs(&mut self) {
+        self.relay = false;
+        self.header_vbus = VbusState::Off;
+        self.header_vbus_mode = VbusMode::ForceOff;
+        // the reset finds the computer's VBUS on the receptacle: no Rd on the plug, whoever supplied before
+        if self.plug_is_sink() && self.set_plug_role(Role::Released) {
+            self.plug_sink = PlugSink::new(Role::Released);
+        }
+        self.inputs.restart();
+        if self.vio_supply == Supply::Dac {
+            self.set_vio(None);
+        }
+    }
+
+    /// The firmware's start sets VIO to its level at boot. A level this board does not take leaves it off, as does the
+    /// default 0 V.
+    fn start_vio(&mut self) {
+        if self.vio_supply == Supply::Dac {
+            let at_boot = Supply::Dac.request(&self.settings.vio_at_boot);
+            self.set_vio(at_boot.ok().flatten());
         }
     }
 
@@ -811,11 +879,15 @@ impl MockState {
         let role = self.ucpd_role[port as usize];
         // the UCPD_CR bits the firmware writes
         let cr = role_fields(port, role).map_or(0, |f| f.cr());
+        let [cc1, cc2] = match port {
+            UcpdPort::Ucpd1 => self.outside.ucpd1,
+            UcpdPort::Ucpd2 => [0; 2],
+        };
         UcpdState {
             cr,
             sr: 0,
-            cc1: 0,
-            cc2: 0,
+            cc1,
+            cc2,
         }
     }
 

@@ -7,15 +7,18 @@ use std::time::Duration;
 
 use portwright_board::vio::{Supply, dac};
 use portwright_core::any_line::AnyLine;
-use portwright_core::api::{DataPath, HubPhase, Orientation, SbuFunction, VbusMode};
+use portwright_core::api::{
+    DataPath, GainCorrection, HubPhase, MeterCalibration, Orientation, SbuFunction, VbusMode,
+};
 use portwright_core::levels::Side;
 use portwright_core::update::FirmwareVersion;
 use portwright_core::ww_gpio::{Level, Mode};
 use portwright_core::{Dongle, Error, adc, vbus};
 use ww_si::{Prefix, Second};
 
-use super::site::{HttpAsk, Mbps};
-use super::{Cx, Halt, Setup, VBUS_MAX_V, Which, vbus_text};
+use super::record::Record;
+use super::site::HttpAsk;
+use super::{Cx, Halt, Setup, VBUS_MAX_V, Which, speed_at, vbus_text};
 
 /// The future of one check.
 pub type Step<'c> = Pin<Box<dyn Future<Output = Result<(), Halt>> + 'c>>;
@@ -30,7 +33,7 @@ fn yes_no(b: bool) -> &'static str {
 }
 
 /// One channel of the board's ADC by name.
-async fn channel(d: &Dongle, name: &str) -> portwright_core::Result<f64> {
+pub(crate) async fn channel(d: &Dongle, name: &str) -> portwright_core::Result<f64> {
     let channels = adc::channels(d).await?;
     let c = channels
         .iter()
@@ -100,20 +103,22 @@ pub fn boot_record(cx: &mut Cx) -> Step<'_> {
 pub fn calibration(cx: &mut Cx) -> Step<'_> {
     Box::pin(async move {
         let c = cx.first()?.meter().calibration().await?;
-        cx.noted("calibrated", yes_no(c.calibrated));
-        cx.measured("vbus_in_offset", c.vbus_in_offset.to_f64(), "V");
-        cx.measured("vbus_in_gain", f64::from(c.vbus_in_gain.get()) / 1e6, "");
-        cx.measured("current_offset", c.current_offset.to_f64(), "A");
-        cx.measured("current_gain", f64::from(c.current_gain.get()) / 1e6, "");
-        cx.measured("current_offset_20v", c.current_offset_20v.to_f64(), "A");
-        cx.measured("vbus_plug_offset", c.vbus_plug_offset.to_f64(), "V");
-        cx.measured(
-            "vbus_plug_gain",
-            f64::from(c.vbus_plug_gain.get()) / 1e6,
-            "",
-        );
+        note_calibration(cx, &c);
         Ok(())
     })
+}
+
+/// Takes the constants of a calibration down.
+pub(crate) fn note_calibration(cx: &mut impl Record, c: &MeterCalibration) {
+    let gain = |g: GainCorrection| f64::from(g.get()) / 1e6;
+    cx.noted("calibrated", yes_no(c.calibrated));
+    cx.measured("vbus_in_offset", c.vbus_in_offset.to_f64(), "V");
+    cx.measured("vbus_in_gain", gain(c.vbus_in_gain), "");
+    cx.measured("current_offset", c.current_offset.to_f64(), "A");
+    cx.measured("current_gain", gain(c.current_gain), "");
+    cx.measured("current_offset_20v", c.current_offset_20v.to_f64(), "A");
+    cx.measured("vbus_plug_offset", c.vbus_plug_offset.to_f64(), "V");
+    cx.measured("vbus_plug_gain", gain(c.vbus_plug_gain), "");
 }
 
 pub fn sense_inputs(cx: &mut Cx) -> Step<'_> {
@@ -146,21 +151,9 @@ pub fn hub_configured(cx: &mut Cx) -> Step<'_> {
         let state = cx.first()?.hub().state().await?;
         cx.expect("phase", format!("{:?}", state.phase), "Attached", HUB_1);
         cx.measured("recoveries", f64::from(state.recoveries), "");
-        let hub = cx.hub_path()?;
-        let listed = cx.site.usb().await?;
-        let speed = listed.iter().find(|d| d.path == hub).and_then(|d| d.speed);
-        match speed {
-            Some(Mbps(s)) => {
-                let want = Some(480.0);
-                cx.within("hub_speed", f64::from(s), "Mbit/s", (want, want), HUB_1);
-            }
-            None => {
-                return Err(Error::Link(
-                    "the computer does not list the board's hub with a speed".to_owned(),
-                )
-                .into());
-            }
-        }
+        let speed = speed_at(&cx.site.usb().await?, &cx.hub_path()?)?;
+        let want = Some(480.0);
+        cx.within("hub_speed", speed, "Mbit/s", (want, want), HUB_1);
         Ok(())
     })
 }

@@ -3,12 +3,12 @@ name = "portwright_bench"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Bring-up runner for rev B boards (pw-bringup), and the test harness that runs pw command lines on mock bench scenes"
+description = "Bring-up runner for rev B boards (pw-bringup), production test runner (pw-hwtest), and the test harness that runs pw command lines on mock bench scenes"
 publish = false
 
 [features]
 default = ["mock"]
-# the test harness: `Bench`, `cast`, `script` and the bench_pw binary; the pw-bringup binary for a bench is built without
+# the test harness: `Bench`, `cast`, `script` and the bench_pw binary; pw-bringup and pw-hwtest for a bench are built without
 mock = ["portwright-core/mock", "dep:shlex", "dep:tempfile"]
 
 # the stand-in `pw` of [script]
@@ -20,6 +20,10 @@ required-features = ["mock"]
 [[bin]]
 name = "pw-bringup"
 path = "src/bin/pw_bringup.rs"
+
+[[bin]]
+name = "pw-hwtest"
+path = "src/bin/pw_hwtest.rs"
 
 [dependencies]
 portwright-core.workspace = true

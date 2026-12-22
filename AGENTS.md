@@ -60,7 +60,7 @@ Our internal tooling reads this file to log progress, so a missing entry means w
   - `portwright_boot/` — `#![no_std]` boot word, image header, start decision (FW-104); `portwright_stamp/` stamps ELFs.
   - `portwright_bench/` — not published: runs `pw` command lines in-process against one mock bench
     scene, the same transcript on every run; the book's `pw` transcripts are its `book_output*` tests. Its
-    `pw-bringup` (`src/bringup/`, CORE-28) checks real boards.
+    `pw-bringup` (`src/bringup/`, CORE-28) checks real boards, `pw-hwtest` (`src/hwtest/`, CORE-30) on the test jig.
 - `fw/portwright/` — firmware (embassy, thumbv6m), a separate Cargo project with its own `Cargo.lock` and toolchain:
   `src/main.rs` (clocks, tasks, fault handlers), `led.rs`, `adc.rs`, `button.rs`, `ww.rs` (API server), `init.rs`.
 - `fw/boot_page/` — the boot page, built by `just boot-page`; `fw/console_target/` — NUCLEO-G0B1RE bench target for

@@ -258,6 +258,14 @@ fn over_limits(c: &Constants) -> String {
 
 /// The dongle's readings now, averaged over about a second, without the calibration in use.
 pub async fn measure(meter: &Meter<'_>) -> crate::Result<Values> {
+    measure_with(meter, tokio::time::sleep).await
+}
+
+/// As [measure], for a bench whose time passes in `wait`.
+pub async fn measure_with<F: Future<Output = ()>>(
+    meter: &Meter<'_>,
+    wait: impl Fn(Duration) -> F,
+) -> crate::Result<Values> {
     let calibration = meter.calibration().await?;
     let mut sum = Values {
         vbus_in_v: 0.0,
@@ -269,7 +277,7 @@ pub async fn measure(meter: &Meter<'_>) -> crate::Result<Values> {
         sum.vbus_in_v += reading.vbus_in.to_f64();
         sum.current_a += reading.current.to_f64();
         sum.plug_v += meter.vbus_plug().await?.to_f64();
-        tokio::time::sleep(READING_INTERVAL).await;
+        wait(READING_INTERVAL).await;
     }
     let n = f64::from(READINGS);
     let mean = Values {

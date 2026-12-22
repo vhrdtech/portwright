@@ -20,7 +20,6 @@ use portwright_board::calibration::{self, Calibration};
 use portwright_board::gpio::Bank;
 use portwright_board::i2c::{self as i2c_rules, Bus as I2cBus, Reject as I2cReject};
 use portwright_board::pins::{Change, Denied, HUB_REG_STATUS_COMMAND, Holder, check_reg_read};
-use portwright_board::plug_sink::{PlugSink, Role};
 use portwright_board::power::{
     CYCLE_OFF_RANGE_US, CycleError, ModeError, PULSE_OFF_RANGE_US, Refusal,
 };
@@ -498,39 +497,23 @@ impl MockServer {
     ) -> RpcResult<Result<(), wire_weaver::Error<'_, ww_dfu::Error, Cause>>> {
         self.state.reboots.push(into);
         if into == ww_dfu::BootTarget::App {
-            self.state.boot_count += 1;
-            self.state.last_reset_cause = ww_firmware_info::ResetCause::Software;
-            let at_boot = self.state.settings.plug_vbus_at_boot.clone();
-            // refused at boot as at any other time: the switch stays off then
-            self.state.plug_vbus = self.state.apply_plug(&at_boot).unwrap_or(VbusState::Off);
-            self.state.plug_vbus_mode = at_boot;
+            self.state.start_again(ww_firmware_info::ResetCause::Software);
             self.state.scene_refresh();
             self.mark_changed_plug_vbus_mode();
             self.mark_changed_plug_vbus();
             self.mark_changed_meter_reading();
         }
-        // the I/O expander resets with the MCU and the enables have pull-downs: the relay opens and the
-        // header's VBUS_SW goes off whatever the firmware held
-        self.state.relay = false;
-        self.state.header_vbus = VbusState::Off;
-        self.state.header_vbus_mode = VbusMode::ForceOff;
-        // the reset finds the computer's VBUS on the receptacle: no Rd on the plug, whoever supplied before
-        if self.state.plug_is_sink() && self.state.set_plug_role(Role::Released) {
-            self.state.plug_sink = PlugSink::new(Role::Released);
-        }
-        self.state.inputs.restart();
+        self.state.drop_outputs();
         self.mark_changed_inputs_button();
         self.mark_changed_inputs_switch();
         self.mark_changed_header_relay();
         self.mark_changed_header_vbus_sw_mode();
         self.mark_changed_header_vbus_sw();
         self.release_sbu();
+        if into == ww_dfu::BootTarget::App {
+            self.state.start_vio();
+        }
         if self.state.vio_supply == Supply::Dac {
-            // a level this board does not take leaves VIO off, as do the ROM bootloader and the default 0 V
-            let at_boot = Supply::Dac.request(&self.state.settings.vio_at_boot);
-            let level_mv = at_boot.ok().flatten();
-            self.state
-                .set_vio(level_mv.filter(|_| into == ww_dfu::BootTarget::App));
             self.mark_changed_vio_level();
             self.mark_changed_sbu_level();
         }
@@ -2204,7 +2187,7 @@ impl MockServer {
             return Ready(Err(e));
         }
         self.i2c_found = (i2c_rules::SCAN_RANGE.0..=i2c_rules::SCAN_RANGE.1)
-            .filter(|a| self.i2c_device(bus, *a))
+            .filter(|a| self.i2c_outside(bus, *a).is_some() || self.i2c_device(bus, *a))
             .filter_map(ww_i2c::I2cAddress::seven)
             .collect();
         Ready(Ok(MaxLen::new_unchecked(RefVec::Slice {
@@ -2643,9 +2626,10 @@ impl MockServer {
             "sbu1" => ((sbu1_v * 1e3).round() as i32, 3_600),
             "sbu2" => ((sbu2_v * 1e3).round() as i32, 3_600),
             "vbus_plug" => (s.vbus_plug_mv(), 25_800),
-            // H0: what the scene wires to it, near 0 V with nothing on it
+            // H0: what the scene or the jig wires to it, near 0 V with nothing on it
             _ => {
-                let v = s.scene.as_ref().map_or(0.0, |scene| scene.h0_v());
+                let outside = f64::from(s.outside.h0_mv) / 1e3;
+                let v = s.scene.as_ref().map_or(outside, |scene| scene.h0_v());
                 ((v * 1e3).round() as i32, 3_600)
             }
         };
@@ -3008,9 +2992,18 @@ impl MockServer {
                 .is_some_and(|scene| scene.sensor_present())
     }
 
-    /// Runs `steps` against the device at `addr`: the scene's sensor, or nobody (`Nack` on the address, as the
-    /// firmware reports it: operation 0, the byte not known). Answers the transfer's time on the mock's clock and
-    /// the bytes read.
+    /// The jig's I2C target at `addr`, which only a dongle set to its way round of the plug reaches.
+    fn i2c_outside(&self, bus: I2cBus, addr: u8) -> Option<super::OutsideTarget> {
+        let swapped = self.state.orientation == Orientation::Swapped;
+        self.state
+            .outside
+            .i2c
+            .filter(|t| bus == I2cBus::Plug && t.address == addr && t.is_swapped == swapped)
+    }
+
+    /// Runs `steps` against the device at `addr`: the jig's target, the scene's sensor, or nobody (`Nack` on
+    /// the address, as the firmware reports it: operation 0, the byte not known). Answers the transfer's time on the
+    /// mock's clock and the bytes read.
     fn i2c_run(
         &mut self,
         bus: I2cBus,
@@ -3026,7 +3019,8 @@ impl MockServer {
         let ww_i2c::I2cAddress::Seven(a) = addr else {
             return Err(wire_weaver::Error::Common(CommonError::Unsupported));
         };
-        if !self.i2c_device(bus, a.value()) {
+        let outside = self.i2c_outside(bus, a.value());
+        if outside.is_none() && !self.i2c_device(bus, a.value()) {
             return Err(ww_i2c::I2cError::Nack {
                 op: ww_si::Index::new(0),
                 at: None,
@@ -3036,16 +3030,20 @@ impl MockServer {
         let mut read = vec![];
         let mut bits = 0u64;
         for step in steps {
-            let Some(scene) = self.state.scene.as_mut() else {
-                return Err(not_configured());
-            };
             match step {
                 I2cStep::Write(data) => {
-                    scene.sensor_write(data);
+                    if let Some(scene) = self.state.scene.as_mut() {
+                        scene.sensor_write(data);
+                    }
                     bits += 9 * (1 + data.len() as u64);
                 }
                 I2cStep::Read(len) => {
-                    read.extend(scene.sensor_read(usize::from(*len)));
+                    let n = usize::from(*len);
+                    match (outside, self.state.scene.as_mut()) {
+                        (Some(target), _) => read.extend(std::iter::repeat_n(target.byte, n)),
+                        (None, Some(scene)) => read.extend(scene.sensor_read(n)),
+                        (None, None) => return Err(not_configured()),
+                    }
                     bits += 9 * (1 + u64::from(*len));
                 }
             }
