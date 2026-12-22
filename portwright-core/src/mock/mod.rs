@@ -78,6 +78,7 @@ use wire_weaver_client::in_process::{self, TokioClock};
 pub use ww_firmware_info::ResetCause;
 use ww_si::{Ampere, Baud, Coulomb, Fixed, Joule, Point, Prefix, Second, Volt};
 
+use portwright_board::calibration::Calibration;
 use portwright_board::gpio::Bank;
 use portwright_board::pins::{
     Change, Claims, Denied, Holder, MODE_ALTERNATE, MODE_ANALOG, MODE_INPUT, MODE_OUTPUT, PORTS,
@@ -218,6 +219,7 @@ pub struct MockState {
     pub totals: MeterTotals,
     pub meter_window: Second,
     pub meter_deadband: MeterDeadband,
+    /// Kept over a settings reset and an update. `reading` stays as it is set: it is not corrected.
     pub calibration: MeterCalibration,
     pub plug_vbus: VbusState,
     pub plug_vbus_mode: VbusMode,
@@ -372,13 +374,7 @@ impl Default for MockState {
             totals: MockState::zero_totals(),
             meter_window: Second::new(Prefix::Milli, 10i32),
             meter_deadband: default_deadband(),
-            calibration: MeterCalibration {
-                calibrated: false,
-                vbus_in_offset: Volt::new(Prefix::Milli, 0i32),
-                vbus_in_gain: Fixed::new(0),
-                current_offset: Ampere::new(Prefix::Milli, 0i32),
-                current_gain: Fixed::new(0),
-            },
+            calibration: Calibration::to_api(None),
             plug_vbus: VbusState::Off,
             plug_vbus_mode: VbusMode::ForceOff,
             vbus_cycles: 0,

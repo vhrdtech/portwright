@@ -62,9 +62,18 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - API 0.13.1: texts of `swd.mode` and `swd.session` for rev B (FW-89).
 - Book: SWD on revision B, the CC lines, and recovering a second Portwright over its receptacle (FW-89).
 - Tested: CMSIS-DAP and SWDIO turn-round on the host, firmware built dev and release; not run on a rev B board (FW-89).
+- Firmware: the meter and the guard use a calibration per board, kept over updates and settings resets (FW-9).
+- API 0.13.1: `meter.store_calibration`; `MeterCalibration` has the plug's VBUS and the current offset at 20 V (FW-9).
+- `pw power calibrate point`, `show` and `write` calibrate a board against a reference meter (CLI-86).
+- `portwright-core`: `meter_calibration` fits the constants, `Meter::store_calibration` stores them (FW-9).
+- Mock: `meter.store_calibration` under the firmware's limits; readings are not corrected (FW-9).
+- Book: calibrating a board, and what a wrong calibration can do to the guard (FW-9).
+- Tested: calibration and die temperature not compiled, not run, no board (FW-9, FW-106).
 
 ### Changed
 
+- Firmware: the die temperature uses both factory points, about ±7 °C at 70 °C, was ±10 °C (FW-106).
+- `pw adc list` says `calibrated` for the meter's channels on a calibrated board (FW-9).
 - After `pw swd release` or `pw sbu release` a debugger must connect again before its commands reach the target (FW-89).
 - Mock: `MockState::swd_mode` is gone; the bench board's SWD link is clean up to 2 MHz, was 3 MHz (CORE-22).
 - `swd.mode` refuses `Spi`: SWD is always bit-banged (FW-89).

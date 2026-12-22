@@ -15,6 +15,7 @@ use super::{
     MockSettings, MockState, PlugUart, Supply, VioFault, check_mode, check_window, common_error,
     denied, max_voltage, sbu_holder,
 };
+use portwright_board::calibration::{self, Calibration};
 use portwright_board::gpio::Bank;
 use portwright_board::i2c::{self as i2c_rules, Bus as I2cBus, Reject as I2cReject};
 use portwright_board::pins::{Change, Denied, HUB_REG_STATUS_COMMAND, Holder, check_reg_read};
@@ -997,6 +998,25 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<portwright_api::MeterCalibration, CommonError<'_, Cause>> {
         Value(self.state.calibration.clone())
+    }
+
+    async fn meter_store_calibration(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+        calibration: portwright_api::MeterCalibration,
+        replace: bool,
+    ) -> RpcResult<Result<(), wire_weaver::Error<'_, MeterError, Cause>>> {
+        let stored = &self.state.calibration;
+        let stored = Calibration::from_api(stored).filter(|_| stored.calibrated);
+        let new = match calibration::to_store(stored, &calibration, replace) {
+            Ok(new) => new,
+            Err(e) => return Ready(Err(e.into())),
+        };
+        if let Some(code) = self.state.settings_fault {
+            return Ready(Err(CommonError::Fault { code }.into()));
+        }
+        self.state.calibration = Calibration::to_api(Some(new));
+        Ready(Ok(()))
     }
 
     async fn get_meter_vbus_plug(
@@ -2515,7 +2535,13 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
     ) -> RpcResult<ww_adc::AdcCapabilities<'_>> {
         Ready(ww_adc::AdcCapabilities {
-            channels: MaxLen::new_unchecked(RefVec::Slice { slice: &ADC_INFO }),
+            channels: MaxLen::new_unchecked(RefVec::Slice {
+                slice: if self.state.calibration.calibrated {
+                    &ADC_INFO_CALIBRATED
+                } else {
+                    &ADC_INFO
+                },
+            }),
         })
     }
 
@@ -3089,7 +3115,7 @@ enum AdcUnit {
     Kelvin,
 }
 
-const fn adc_channel_info(index: usize) -> ww_adc::ChannelInfo<'static> {
+const fn adc_channel_info(index: usize, board_calibrated: bool) -> ww_adc::ChannelInfo<'static> {
     let (name, unit) = ADC_CHANNELS[index];
     use ww_si::{SIExpr, units};
     let (expr, min, max) = match unit {
@@ -3113,22 +3139,28 @@ const fn adc_channel_info(index: usize) -> ww_adc::ChannelInfo<'static> {
         min: ww_adc::NumericValue::I32(min),
         max: ww_adc::NumericValue::I32(max),
         bits: ww_si::Fixed::new(12),
-        calibrated: false,
+        // as the firmware: the channels of the meter
+        calibrated: board_calibrated && matches!(index, 0 | 1 | 8),
         raw_to_value: None,
     }
 }
 
-static ADC_INFO: [ww_adc::ChannelInfo<'static>; ADC_CHANNELS.len()] = [
-    adc_channel_info(0),
-    adc_channel_info(1),
-    adc_channel_info(2),
-    adc_channel_info(3),
-    adc_channel_info(4),
-    adc_channel_info(5),
-    adc_channel_info(6),
-    adc_channel_info(7),
-    adc_channel_info(8),
-];
+const fn adc_info(board_calibrated: bool) -> [ww_adc::ChannelInfo<'static>; ADC_CHANNELS.len()] {
+    [
+        adc_channel_info(0, board_calibrated),
+        adc_channel_info(1, board_calibrated),
+        adc_channel_info(2, board_calibrated),
+        adc_channel_info(3, board_calibrated),
+        adc_channel_info(4, board_calibrated),
+        adc_channel_info(5, board_calibrated),
+        adc_channel_info(6, board_calibrated),
+        adc_channel_info(7, board_calibrated),
+        adc_channel_info(8, board_calibrated),
+    ]
+}
+
+static ADC_INFO: [ww_adc::ChannelInfo<'static>; ADC_CHANNELS.len()] = adc_info(false);
+static ADC_INFO_CALIBRATED: [ww_adc::ChannelInfo<'static>; ADC_CHANNELS.len()] = adc_info(true);
 
 impl MockServer {
     /// A timed cycle as the firmware runs it (FW-32): refused in ForceOff or above `max_voltage`, else plug VBUS

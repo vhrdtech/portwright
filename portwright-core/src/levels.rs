@@ -517,6 +517,20 @@ impl Meter<'_> {
         read("PowerMeter::calibration", self.c.meter().read_calibration()).await
     }
 
+    /// Stores the board's calibration (FW-9). A board that has one refuses unless `replace` is set. The constants
+    /// correct nominal readings: [crate::meter_calibration] computes them.
+    pub async fn store_calibration(
+        &self,
+        calibration: MeterCalibration,
+        replace: bool,
+    ) -> Result<()> {
+        call::<_, MeterError>(
+            "PowerMeter::store_calibration",
+            self.c.meter().store_calibration(calibration, replace),
+        )
+        .await
+    }
+
     /// VBUS at the plug, behind the switch (firmware with wire w4.5).
     pub async fn vbus_plug(&self) -> Result<Volt> {
         read("PowerMeter::vbus_plug", self.c.meter().read_vbus_plug()).await

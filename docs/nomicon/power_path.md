@@ -212,15 +212,41 @@ Every board has small errors in its meter. They come from these parts:
 Without correction, a meter can read a few milliamperes with no current flowing.
 
 A calibration corrects two numbers per input. The offset is the reading at zero, and the gain is the factor between
-the true value and the reading. For the current, the plan has three steps:
+the true value and the reading. The offset of the current changes with VBUS. The firmware knows it at 5 V and at 20 V,
+and it interpolates between the two by the measured VBUS.
 
-1. Measure the offset at 0 A with VBUS at 5 V and at 20 V.
-2. Interpolate between the two offsets by the measured VBUS.
-3. Measure one point at 2 A to 3 A to set the gain.
+A board without a calibration uses the nominal values from the schematic, and it says so: the property `calibration`
+of the meter reports `calibrated` as false. In the Rust library, `meter().calibration()` returns it with the offsets
+and gains in use. The command `pw adc list` shows the same as `nominal` or `calibrated`.
 
-That should leave an error of about ±20 mA.
+### Calibrating a board
 
-Calibration is planned, not built. The firmware uses the nominal values from the schematic, and it says so: the
-property `calibration` of the meter reports `calibrated` as false. In the Rust library, `meter().calibration()`
-returns it with the offsets and gains in use. Once calibration exists, a board stores its values in its own flash,
-and a reset of the settings keeps them.
+You need a reference meter that is better than the dongle's, a load, and a supply that can give 5 V and 20 V. The
+reference meter reads VBUS at the receptacle, VBUS at the plug, and the current to the load.
+
+1. Switch plug VBUS on without a load, at 5 V.
+2. Read the reference meter and add a point to a file:
+   `pw power calibrate point board.jsonl --vbus-in 5.021 --plug 5.020 --current 0`.
+3. Connect a load of 2 A to 3 A and add a second point with the new readings.
+4. Do the same at 20 V, without the load and with it. Without these points, the calibration uses the current offset
+   from 5 V at every voltage.
+5. Run `pw power calibrate show board.jsonl`. It prints the offsets, the gains, and the error that is left at each
+   point. A point that does not fit is refused by its number: it was probably read wrong.
+6. Run `pw power calibrate write board.jsonl` to store the constants in the board.
+
+The file contains the board's identifier, so its constants cannot go into another board. The aim is an error of about
+±20 mA. Nobody has measured it on a board yet.
+
+A board keeps its calibration in its own flash. An update of the firmware and a reset of the settings leave it alone.
+The command refuses a board that has one already. To calibrate again, measure new points and add `--replace`.
+
+### What a wrong calibration can do
+
+The guard compares calibrated values with your limits. A calibration that is wrong therefore moves the point where the
+guard cuts VBUS. Four things limit this:
+
+- The firmware refuses an offset above 100 mV or 300 mA, and a gain correction above 3 % for a voltage or 5 % for the
+  current. Inside these limits, a guard set to 21 V cuts at 21.75 V at the latest, and one set to 3.3 A at 3.78 A.
+- The cut at 22 V, which protects the switch, works on the converter's own numbers and ignores the calibration.
+- The cut of an over-current in hardware ignores it too.
+- The stored values carry a checksum. When they are damaged, the board uses the nominal values.

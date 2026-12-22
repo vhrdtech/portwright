@@ -139,6 +139,7 @@ pw power meter                            # one reading: V, I, P, T, totals
 pw power watch [--interval 100ms|--on-change]
 pw power plot [--window 30s] [--interval 100ms|--on-change|--samples]   # live V / I / P charts (CLI-56)
 pw power totals [--reset]
+pw power calibrate point FILE --vbus-in V --plug V --current A | show FILE | write FILE [--replace]   # CLI-86
 pw power measure (--for 2s | -- CMD...) [--repeat N]   # the span's time, energy, charge, peak, mean (CLI-34)
 pw usb status | connect | disconnect      # plug data switch (U701) (CLI-6)
 pw header vbus on|off|status [--allow-voltage V]   # CLI-16 warning + confirmation above 5.5 V
