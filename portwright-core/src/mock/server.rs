@@ -13,7 +13,7 @@ use ww_firmware_info::{BuildProfile, FirmwareSummary, Version};
 
 use super::{
     MockSettings, MockState, PlugUart, Supply, VioFault, check_mode, check_window, common_error,
-    denied, max_voltage, sbu_holder,
+    denied, sbu_holder,
 };
 use portwright_board::gpio::Bank;
 use portwright_board::i2c::{self as i2c_rules, Bus as I2cBus, Reject as I2cReject};
@@ -470,7 +470,7 @@ impl MockServer {
             self.state.last_reset_cause = ww_firmware_info::ResetCause::Software;
             let at_boot = self.state.settings.plug_vbus_at_boot.clone();
             // refused at boot as at any other time: the switch stays off then
-            self.state.plug_vbus = self.state.apply(&at_boot).unwrap_or(VbusState::Off);
+            self.state.plug_vbus = self.state.apply_plug(&at_boot).unwrap_or(VbusState::Off);
             self.state.plug_vbus_mode = at_boot;
             self.state.scene_refresh();
             self.mark_changed_plug_vbus_mode();
@@ -787,6 +787,28 @@ impl MockServer {
         Value(self.state.settings.vio_at_boot)
     }
 
+    async fn set_device_settings_plug_vbus_reverse_margin(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+        value: ww_si::Volt,
+    ) -> SetResult<wire_weaver::Error<'_, PowerError, Cause>> {
+        if let Some(code) = self.state.settings_fault {
+            return SetError(CommonError::Fault { code }.into());
+        }
+        if portwright_board::power::reverse_margin_mv(&value).is_none() {
+            return SetError(portwright_board::power::reverse_margin_error().into());
+        }
+        self.state.settings.plug_vbus_reverse_margin = value;
+        Set
+    }
+
+    async fn get_device_settings_plug_vbus_reverse_margin(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> GetResult<ww_si::Volt, wire_weaver::Error<'_, PowerError, Cause>> {
+        Value(self.state.settings.plug_vbus_reverse_margin)
+    }
+
     async fn device_settings_reset(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
@@ -1055,7 +1077,7 @@ impl MockServer {
         if value != VbusMode::ForceOff && self.state.plug_is_sink() {
             return SetError(refusal(ModeError::DutSupplies.into()));
         }
-        match self.state.apply(&value) {
+        match self.state.apply_plug(&value) {
             Ok(state) => self.state.plug_vbus = state,
             Err(e) => return SetError(e.into()),
         }
@@ -1157,12 +1179,9 @@ impl MockServer {
                     CYCLE_OFF_RANGE_US,
                 )));
             }
-            let max = max_voltage(&self.state.plug_vbus_mode);
-            if self.state.reading.vbus_in.to_f64() > max {
-                return Ready(Err(PowerError::OverVoltage {
-                    measured: self.state.reading.vbus_in,
-                }
-                .into()));
+            if let Err(e) = self.state.check_cycle() {
+                self.mark_changed_plug_vbus();
+                return Ready(Err(e.into()));
             }
             self.release_sbu();
             self.state.vbus_cycles += 1;
@@ -3160,8 +3179,8 @@ static ADC_INFO: [ww_adc::ChannelInfo<'static>; ADC_CHANNELS.len()] = [
 ];
 
 impl MockServer {
-    /// A timed cycle as the firmware runs it (FW-32): refused in ForceOff or above `max_voltage`, else plug VBUS
-    /// off after `t.after_us` and back on `t.off_us` later, both on the scene clock.
+    /// A timed cycle as the firmware runs it (FW-32): refused in ForceOff, above `max_voltage` or toward the computer,
+    /// else plug VBUS off after `t.after_us` and back on `t.off_us` later, both on the scene clock.
     fn timed_cycle(
         &mut self,
         t: portwright_board::power::Timed,
@@ -3176,12 +3195,9 @@ impl MockServer {
         if matches!(self.state.plug_vbus_mode, VbusMode::ForceOff) {
             return Err(PowerError::ForceOff.into());
         }
-        let max = max_voltage(&self.state.plug_vbus_mode);
-        if self.state.reading.vbus_in.to_f64() > max {
-            return Err(PowerError::OverVoltage {
-                measured: self.state.reading.vbus_in,
-            }
-            .into());
+        if let Err(e) = self.state.check_cycle() {
+            self.mark_changed_plug_vbus();
+            return Err(e.into());
         }
         if release_sbu {
             self.release_sbu();

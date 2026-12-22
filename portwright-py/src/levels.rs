@@ -920,6 +920,29 @@ impl Settings {
         })
     }
 
+    /// How far the device may have plug VBUS above the computer's, in V, before plug VBUS is cut, in any mode.
+    #[getter]
+    fn plug_vbus_reverse_margin(&self, py: Python<'_>) -> PyResult<f64> {
+        self.shared.run(py, async |d| {
+            d.device()
+                .settings()
+                .plug_vbus_reverse_margin()
+                .await
+                .map(|v| v.to_f64())
+        })
+    }
+
+    #[setter]
+    fn set_plug_vbus_reverse_margin(&self, py: Python<'_>, margin: f64) -> PyResult<()> {
+        let margin = ww_si::Volt::milli(milli(margin, "plug_vbus_reverse_margin")?);
+        self.shared.run(py, async move |d| {
+            d.device()
+                .settings()
+                .set_plug_vbus_reverse_margin(margin)
+                .await
+        })
+    }
+
     /// Every setting and the label back to defaults; factory data stays.
     fn reset(&self, py: Python<'_>) -> PyResult<()> {
         self.shared

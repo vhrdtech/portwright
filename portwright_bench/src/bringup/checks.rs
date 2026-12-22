@@ -742,7 +742,7 @@ async fn settings_text(d: &Dongle) -> portwright_core::Result<String> {
     let s = d.device().settings();
     Ok(format!(
         "plug_vbus_at_boot {:?}, button_action {:?}, meter_window {:?}, meter_deadband {:?}, uart_plug {:?}, \
-         plug_vbus_cut_current {:?}, vio_at_boot {:?}",
+         plug_vbus_cut_current {:?}, vio_at_boot {:?}, plug_vbus_reverse_margin {:?}",
         s.plug_vbus_at_boot().await?,
         s.button_action().await?,
         s.meter_window().await?,
@@ -750,6 +750,7 @@ async fn settings_text(d: &Dongle) -> portwright_core::Result<String> {
         s.uart_plug().await?,
         s.plug_vbus_cut_current().await?,
         s.vio_at_boot().await?,
+        s.plug_vbus_reverse_margin().await?,
     ))
 }
 

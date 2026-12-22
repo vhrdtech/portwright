@@ -448,6 +448,7 @@ impl From<safety::Unsafe> for portwright_api::PdSourceError {
             safety::Unsafe::ReceptacleBelow { .. } => Self::ReceptacleBelowOffer,
             safety::Unsafe::ReceptacleAbove { .. } => Self::ReceptacleAboveOffer,
             safety::Unsafe::Current { .. } => Self::OfferAboveCurrent,
+            safety::Unsafe::PlugAbove => Self::ReversePower,
             safety::Unsafe::RequestVoltage { .. } | safety::Unsafe::BothSource => Self::UnsafeOffer,
         }
     }
@@ -544,6 +545,14 @@ mod tests {
             Err(safety::Unsafe::Current { max_ma: 1500 })
         );
         assert!(o.check(r(9000, None)).is_err());
+    }
+
+    #[test]
+    fn a_feeding_device_gets_no_offer() {
+        use portwright_api::PdSourceError;
+        assert_eq!(safety::check_plug(false), Ok(()));
+        let e = safety::check_plug(true).unwrap_err();
+        assert_eq!(PdSourceError::from(e), PdSourceError::ReversePower);
     }
 
     #[test]

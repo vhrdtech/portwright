@@ -93,6 +93,7 @@ class VbusStatus:
             "above_rating",
             "hardware_over_current",
             "vbus_changed",
+            "reverse_power",
             "unknown",
         ]
         | None
@@ -299,6 +300,7 @@ class Settings:
     uart_plug: UartConfig
     plug_vbus_cut_current: float
     vio_at_boot: float
+    plug_vbus_reverse_margin: float
     def reset(self) -> None: ...
 
 class Leds:

@@ -37,7 +37,9 @@ use embassy_stm32::{Peri, pac, rcc};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::{Duration, Instant, block_for};
-use portwright_board::power::{RATING_MV, RatingWatch, divider_code_x16};
+use portwright_board::power::{
+    HoldWatch, RATING_MV, REVERSE_MARGIN_DEFAULT_MV, divider_code_x16, plug_above_receptacle,
+};
 use static_cell::StaticCell;
 
 use crate::board::AdcBoardInputs;
@@ -123,6 +125,8 @@ pub struct Readings {
     pub peak_vbus_plug_mv: u16,
     /// The receptacle's or the plug's VBUS stayed above `portwright_board::power::RATING_MV` (FW-98).
     pub above_rating: bool,
+    /// Plug VBUS stayed above the receptacle's by more than [`set_reverse_margin_mv`] (FW-112).
+    pub plug_above: bool,
     /// The header's H0, `None` with [`ChannelSet::Base`]. H1..H3 are not on ADC capable pins.
     pub h0_mv: Option<u16>,
     /// The plug's SBU1 and SBU2 nets (FW-99), `None` unless [`ChannelSet::Full`] runs.
@@ -226,6 +230,13 @@ pub fn set_window_us(us: u32) {
 
 pub fn window_us() -> u32 {
     WINDOW_US.load(Ordering::Relaxed)
+}
+
+static REVERSE_MARGIN_MV: AtomicU32 = AtomicU32::new(REVERSE_MARGIN_DEFAULT_MV as u32);
+
+/// The margin of [`Readings::plug_above`], in mV; the ADC task takes it at the next update.
+pub fn set_reverse_margin_mv(mv: i32) {
+    REVERSE_MARGIN_MV.store(mv.unsigned_abs(), Ordering::Relaxed);
 }
 
 static LATEST: Mutex<CriticalSectionRawMutex, Cell<Option<Readings>>> = Mutex::new(Cell::new(None));
@@ -544,7 +555,8 @@ async fn run(
     let samples = &mut samples[..half_len];
     let sequence_us = sequence_us(order);
     let mut last_update: Option<Instant> = None;
-    let mut rating = RatingWatch::new();
+    let mut rating = HoldWatch::new();
+    let mut reverse = HoldWatch::new();
     #[cfg(feature = "debug-adc")]
     let mut next_log = embassy_time::Instant::now();
     loop {
@@ -609,11 +621,19 @@ async fn run(
             pb0_min = pb0_min.min(seq[pb0]);
             pb0_max = pb0_max.max(seq[pb0]);
         }
-        let rating_code = divider_code_x16(RATING_MV as u32, vdda_mv, PA3_R_TOP_OHM, PA3_R_BOT_OHM);
+        let vbus_code = |mv| divider_code_x16(mv, vdda_mv, PA3_R_TOP_OHM, PA3_R_BOT_OHM);
+        let rating_code = vbus_code(RATING_MV as u32);
         let above_rating = rating.update(
             samples
                 .chunks_exact(order.len())
                 .map(|seq| seq[pa3].max(seq[pa5]) as u32 > rating_code),
+            sequence_us,
+        );
+        let margin_code = vbus_code(REVERSE_MARGIN_MV.load(Ordering::Relaxed));
+        let plug_above = reverse.update(
+            samples
+                .chunks_exact(order.len())
+                .map(|seq| plug_above_receptacle(seq[pa5] as u32, seq[pa3] as u32, margin_code)),
             sequence_us,
         );
         let peak_input_voltage_mv = input_mv(pa3_max as u32);
@@ -656,6 +676,7 @@ async fn run(
             vbus_plug_mv: input_mv(avg_x16(pa5)),
             peak_vbus_plug_mv: input_mv(pa5_max as u32),
             above_rating,
+            plug_above,
             h0_mv: mv(Input::H0),
             sbu1_mv: mv(Input::Sbu1),
             sbu2_mv: mv(Input::Sbu2),

@@ -79,6 +79,8 @@
 //! 0.13.1 is the same API in the model of WireWeaver 0.17. Its protocol is `w3.0`: a host built with WireWeaver 0.7 or
 //! older does not connect to it, and a host built with this version does not connect to a firmware older than 0.40.
 //! New is `device.settings.vio_at_boot`, VIO after a start (FW-110).
+//! So is the plug's guard against power from the device into the computer (FW-112): [`GuardTrip::ReversePower`],
+//! [`PowerError::ReversePower`], [`PdSourceError::ReversePower`] and `device.settings.plug_vbus_reverse_margin`.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -216,8 +218,8 @@ pub enum BoardVariant {
 }
 
 /// Settings kept in flash across power cycles (API-19). A write applies the value right away where it has a live
-/// counterpart (`inputs.button_action`, `meter.window`, `meter.deadband`, the hardware cut) and persists it;
-/// writing a live property does not persist it. The label is `device.label`, persisted the same way.
+/// counterpart (`inputs.button_action`, `meter.window`, `meter.deadband`, the hardware cut, the reverse margin) and
+/// persists it; writing a live property does not persist it. The label is `device.label`, persisted the same way.
 #[ww_trait]
 #[effect(persist)]
 pub trait Settings {
@@ -251,6 +253,11 @@ pub trait Settings {
     #[since = "w4.5"]
     #[errors(CommonError(Fault), Range, Fixed)]
     property!(rw vio_at_boot: Volt, VioError);
+    /// How far plug VBUS may be above the computer's before plug VBUS goes off, or stays off, in any mode: default
+    /// 1 V, 0.8 V to 5 V. Applied at once. The lowest value is above what the two voltage dividers may differ.
+    #[since = "w4.5"]
+    #[errors(CommonError(Fault), ReverseMarginRange)]
+    property!(rw plug_vbus_reverse_margin: Volt, PowerError);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -346,6 +353,7 @@ pub trait Plug {
     /// milliseconds, it is no fuse. A mode from a newer host is refused.
     #[errors(
         OverVoltage,
+        ReversePower,
         PdHoldsVbus,
         NoMeasurement,
         InvalidMode,
@@ -361,6 +369,7 @@ pub trait Plug {
     /// come from the timer. Answered when VBUS is back on. `Refused` while a cycle runs, `WrongState` in `ForceOff`.
     #[errors(
         OverVoltage,
+        ReversePower,
         PdHoldsVbus,
         NoMeasurement,
         InvalidMode,
@@ -400,6 +409,7 @@ pub trait Plug {
     /// `ForceOff`.
     #[errors(
         OverVoltage,
+        ReversePower,
         PdHoldsVbus,
         NoMeasurement,
         InvalidMode,
@@ -422,6 +432,7 @@ pub trait Plug {
     /// `WrongState` in `ForceOff`.
     #[errors(
         OverVoltage,
+        ReversePower,
         PdHoldsVbus,
         NoMeasurement,
         InvalidMode,
@@ -457,7 +468,8 @@ pub trait PlugPd {
         ReceptacleAboveOffer,
         OfferAboveCurrent,
         UnsafeOffer,
-        NoMeasurement
+        NoMeasurement,
+        ReversePower
     )]
     #[effect(actuate)]
     property!(rw+observe source: PdSource, PdSourceError);
@@ -668,6 +680,10 @@ pub enum GuardTrip {
     /// makes it, though still under `max_voltage`.
     #[since = "w4.5"]
     VbusChanged,
+    /// Plug VBUS only: the device had plug VBUS above the computer's by more than
+    /// `device.settings.plug_vbus_reverse_margin`, in any mode. The switch would pass it to the computer.
+    #[since = "w4.5"]
+    ReversePower,
 }
 
 /// How the firmware drives a VBUS switch. The limits apply to the receptacle VBUS (`meter.reading`). More modes
@@ -735,6 +751,12 @@ pub enum PowerError {
     /// `device.settings.plug_vbus_cut_current` is outside `min..=max`.
     #[since = "w4.5"]
     CutCurrentRange { min: Ampere, max: Ampere },
+    /// The device has plug VBUS above the computer's by more than `device.settings.plug_vbus_reverse_margin`.
+    #[since = "w4.5"]
+    ReversePower { plug: Volt, receptacle: Volt },
+    /// `device.settings.plug_vbus_reverse_margin` is outside `min..=max`.
+    #[since = "w4.5"]
+    ReverseMarginRange { min: Volt, max: Volt },
 }
 
 ww_api::api_error!(PowerError);
@@ -769,6 +791,9 @@ pub enum PdSourceError {
     UnsafeOffer,
     /// VBUS_IN has not been measured yet.
     NoMeasurement,
+    /// The device has plug VBUS above the computer's by more than `device.settings.plug_vbus_reverse_margin`.
+    #[since = "w4.5"]
+    ReversePower,
 }
 
 ww_api::api_error!(PdSourceError);

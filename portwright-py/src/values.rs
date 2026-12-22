@@ -235,8 +235,8 @@ impl Totals {
 pub(crate) struct VbusStatus {
     pub state: &'static str,
     /// `"over_voltage"`, `"over_current"`, `"over_power"`, `"above_rating"` (VBUS above 22 V),
-    /// `"hardware_over_current"` (the comparator's cut), `"vbus_changed"` (header only: the computer's VBUS moved over 2 V)
-    /// when tripped.
+    /// `"hardware_over_current"` (the comparator's cut), `"vbus_changed"` (header only: the computer's VBUS moved over 2 V),
+    /// `"reverse_power"` (plug only: the device had VBUS above the computer's) when tripped.
     pub trip_reason: Option<&'static str>,
 }
 
@@ -292,6 +292,7 @@ fn trip_name(reason: GuardTrip) -> &'static str {
         GuardTrip::VbusAboveRating => "above_rating",
         GuardTrip::HardwareOverCurrent => "hardware_over_current",
         GuardTrip::VbusChanged => "vbus_changed",
+        GuardTrip::ReversePower => "reverse_power",
         _ => "unknown",
     }
 }

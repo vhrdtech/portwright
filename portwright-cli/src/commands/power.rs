@@ -135,6 +135,7 @@ pub(crate) fn fmt_trip(reason: GuardTrip) -> &'static str {
         GuardTrip::VbusAboveRating => "VBUS above 22 V, too much for the board",
         GuardTrip::HardwareOverCurrent => "over-current, cut in hardware",
         GuardTrip::VbusChanged => "the computer's VBUS changed its voltage",
+        GuardTrip::ReversePower => "the device has VBUS above the computer's",
         GuardTrip::Unknown(_) => "unknown (newer firmware)",
     }
 }
@@ -147,6 +148,7 @@ fn trip_json(reason: GuardTrip) -> &'static str {
         GuardTrip::VbusAboveRating => "above_rating",
         GuardTrip::HardwareOverCurrent => "hardware_over_current",
         GuardTrip::VbusChanged => "vbus_changed",
+        GuardTrip::ReversePower => "reverse_power",
         GuardTrip::Unknown(_) => "unknown",
     }
 }

@@ -566,6 +566,29 @@ fn power_on_refused_while_the_device_supplies() {
     assert_eq!(on.code, ExitCode::Success, "{on:?}");
 }
 
+/// A device that holds plug VBUS above the computer's trips it, and `power on` names both voltages (FW-112).
+#[test]
+fn power_on_refused_toward_the_computer() {
+    let bench = Bench::new(Scene::BootingBoard);
+    let on = bench.run("pw power on");
+    assert_eq!(on.code, ExitCode::Success, "{on:?}");
+    bench.with_state(|s| s.set_plug_supply(12_000));
+    let show = bench.run("pw power status --format json");
+    assert!(show.stdout.contains("reverse_power"), "{show:?}");
+    let refused = bench.run("pw power on");
+    assert_eq!(refused.code, ExitCode::DeviceError, "{refused:?}");
+    assert!(
+        refused
+            .stderr
+            .contains("the device has plug VBUS at 12 V, above the computer's"),
+        "{refused:?}"
+    );
+    let set = bench.run("pw settings set plug_vbus_reverse_margin 0.5V");
+    assert_eq!(set.code, ExitCode::DeviceError, "{set:?}");
+    let set = bench.run("pw settings set plug_vbus_reverse_margin 1.5V");
+    assert_eq!(set.stdout, "plug_vbus_reverse_margin  1.5 V\n", "{set:?}");
+}
+
 #[test]
 fn fw_update_all_goes_through_every_dongle() {
     let bench = Bench::with_dongles(&book_scripting::TWO_DONGLES);

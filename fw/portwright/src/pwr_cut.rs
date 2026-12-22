@@ -7,6 +7,10 @@
 //! (OSSI = 1, CC1NP = OIS1N = 0; RM0444 rev 6 table 120). In reset, in the ROM and before [`PwrEn::new`] the pin is
 //! analog or pulled down and R601 keeps U601 off (notes_b153b.md N1). A panic or a HardFault calls [`force_off`].
 //!
+//! A debugger that halts the core stops the guard, so [`PwrEn::new`] sets DBG_TIM1_STOP: at a halt TIM1 disables its
+//! outputs as if MOE were clear, which with OSSI = 1 drives the pin low (RM0444 rev 6 21.3.29 p. 575, bit 11 of
+//! DBG_APB_FZ2 p. 1366; FW-113). The manual does not say that MOE is cleared, so the output may come back when the core runs.
+//!
 //! The break filter passes a comparator output that stays active for 14 to 16 us. A device with 10 uF plugged into
 //! live VBUS draws more than the threshold for up to 13 us at 20 V (simulated with
 //! hw/b153_portwright/sim/hotplug_b153a_u601.cir), and that plug-in must not cut VBUS.
@@ -68,6 +72,7 @@ impl PwrEn {
         });
         // both stay in use for good
         let _ = (p.comp3, p.dac1);
+        stop_at_halt();
 
         // ES0548 2.7.1: a data register is written before MODE
         set_threshold(CUT_CURRENT_DEFAULT_MA);
@@ -148,6 +153,16 @@ impl PwrEn {
         }
         cut
     }
+}
+
+/// Makes a halted core disable TIM1's outputs. Only a power-on reset clears the bit (RM0444 rev 6 p. 1365).
+fn stop_at_halt() {
+    critical_section::with(|_| {
+        pac::RCC.apbenr1().modify(|w| w.set_dbgen(true));
+        // the clock runs before the first access
+        let _ = pac::RCC.apbenr1().read();
+        pac::DBGMCU.apb2fzr().modify(|w| w.set_tim1(true));
+    });
 }
 
 /// Clears the break flag and no other: SR's flags are cleared by writing 0.

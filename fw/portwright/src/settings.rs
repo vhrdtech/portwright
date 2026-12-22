@@ -15,7 +15,7 @@ use defmt::{info, warn};
 use embassy_stm32::flash::{Blocking, FLASH_BASE, Flash};
 use embassy_stm32::{Peri, peripherals};
 use portwright_api::{ButtonAction, MeterDeadband, VbusMode};
-use portwright_board::power::CUT_CURRENT_DEFAULT_MA;
+use portwright_board::power::{CUT_CURRENT_DEFAULT_MA, REVERSE_MARGIN_DEFAULT_MV};
 use static_cell::StaticCell;
 use wire_weaver::shrink_wrap::ArrayString;
 use ww_ecc_flash::EccSafeFlash;
@@ -68,6 +68,9 @@ pub struct UserSettings {
     /// `vio.level` at boot, 0 V: VIO stays off (FW-110).
     #[setting(slot = 9, default = Volt::milli(0i32))]
     pub vio_at_boot: Volt,
+    /// How far plug VBUS may be above the receptacle's (`src/adc.rs`, FW-112).
+    #[setting(slot = 12, default = Volt::milli(REVERSE_MARGIN_DEFAULT_MV))]
+    pub plug_vbus_reverse_margin: Volt,
 }
 
 /// 20 mV and 10 mA, what `meter.deadband` starts with.

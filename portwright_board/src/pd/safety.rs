@@ -6,6 +6,7 @@
 //! - [`u601_may_close`]: U601 stays open while the partners on both sides may source, so two supplies never meet.
 //! - [`check_offer`]: Portwright makes no voltage of its own, so an offer on the plug never exceeds what the
 //!   receptacle has: its voltage must be the receptacle's, its current within what the receptacle gives.
+//! - [`check_plug`]: a device that already feeds the plug above the receptacle gets no offer (FW-112).
 
 use super::VSAFE5V_MAX_MV;
 
@@ -32,6 +33,8 @@ pub enum Unsafe {
     Current { max_ma: i32 },
     /// The partners on both sides may source: U601 stays open.
     BothSource,
+    /// Plug VBUS is above the receptacle's: U601 would feed the computer.
+    PlugAbove,
 }
 
 /// Whether the partner on one side may put a voltage on its VBUS.
@@ -94,6 +97,15 @@ pub fn check_offer(pdo_mv: i32, pdo_ma: i32, receptacle: Receptacle) -> Result<(
     match receptacle.max_ma {
         Some(max_ma) if pdo_ma > max_ma => Err(Unsafe::Current { max_ma }),
         _ => Ok(()),
+    }
+}
+
+/// The source may put VBUS on the plug. `plug_above`: what the guard measured, [`crate::power::Sample::plug_above`].
+pub fn check_plug(plug_above: bool) -> Result<(), Unsafe> {
+    if plug_above {
+        Err(Unsafe::PlugAbove)
+    } else {
+        Ok(())
     }
 }
 
