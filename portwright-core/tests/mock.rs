@@ -534,6 +534,61 @@ async fn expander_that_stops_switches_off_and_refuses() {
     plug.set_data(DataPath::Connected).await.unwrap();
 }
 
+/// A board that runs from the plug (FW-102) refuses to switch plug VBUS on, with the reason, until the device there
+/// stops supplying; the computer that came later has everything else.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plug_vbus_refused_while_the_device_supplies() {
+    let state = || {
+        let mut s = MockState::default();
+        s.boot_from_plug(5_000);
+        s
+    };
+    let (mock, dongle) = start_at("core/plug-sink", state()).await;
+    let (plug, debug) = (dongle.plug(), dongle.debug());
+    let on = || portwright_core::vbus::force_on(5.5);
+    let source = || PdSource::Source {
+        max_current: Ampere::new(Prefix::Milli, 1_000),
+        sender_response: None,
+    };
+    let plug_cc = async || mock.with(|s| s.ucpd_role[1]).await;
+    assert_eq!(plug_cc().await, CcRole::Rd);
+    assert_eq!(dongle.meter().vbus_plug().await.unwrap(), mv(5_000));
+    for (what, e) in [
+        ("on", plug.set_vbus_mode(on()).await.unwrap_err()),
+        ("pulse", plug.vbus_pulse(ms(1), None).await.unwrap_err()),
+        ("usb", plug.usb_cycle(ms(10), true).await.unwrap_err()),
+    ] {
+        let text = e.to_string();
+        assert!(
+            text.contains("the device on the plug supplies VBUS"),
+            "{what}: {text}"
+        );
+        assert_eq!(device_kind(e), DeviceErrorKind::Refused, "{what}");
+    }
+    let e = plug.set_pd_source(source()).await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::InUse);
+    let e = debug
+        .ucpd_role(UcpdPort::Ucpd2, CcRole::Off)
+        .await
+        .unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::Refused);
+    // off is always accepted, and a cycle of the data lines alone needs no VBUS
+    plug.set_vbus_mode(VbusMode::ForceOff).await.unwrap();
+    plug.usb_cycle(ms(10), false).await.unwrap();
+    assert_eq!(plug.vbus().await.unwrap(), VbusState::Off);
+
+    mock.with(|s| s.set_plug_supply(0)).await;
+    assert_eq!(plug_cc().await, CcRole::Off);
+    plug.set_vbus_mode(on()).await.unwrap();
+    assert_eq!(plug.vbus().await.unwrap(), VbusState::On);
+
+    // a device that supplies a board with a computer already there changes nothing
+    plug.set_vbus_mode(VbusMode::ForceOff).await.unwrap();
+    mock.with(|s| s.set_plug_supply(5_000)).await;
+    assert_eq!(plug_cc().await, CcRole::Off);
+    plug.set_pd_source(source()).await.unwrap();
+}
+
 /// Rev B's hub boots in its default mode (FW-52): attached, nothing on SMBus.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn hub_in_default_mode_on_rev_b() {

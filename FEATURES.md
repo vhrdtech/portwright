@@ -149,7 +149,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   drain (R303 up, R310), PF0 `HUB_I2C_EN` low, PF1 `PLUG_CC2_RD_EN` released; PB2 `PLUG_CC2` is a digital input
   (5.5 V with VCONN), PA1 `PD_EXT_IO` an input with its pull-down. UCPD1 keeps its dead-battery Rd through the HAL
   init and becomes a sink before the strobe (N7, RM0444 7.3.16), and its role stays Rd (`ucpd_role` refuses others).
-  UCPD2 is strobed at init: no Rd on the plug. The hub runs in its strap mode as a USB2514B (Plus),
+  UCPD2 is strobed at init: no Rd on the plug, unless the board runs from it (FW-102). The hub runs in its strap mode as a USB2514B (Plus),
   without I2C (`debug.hub_read` answers Unsupported, FW-52). Every other rev B pin stays analog, held off by its pull:
   PA6 `CP_PWM` and PA4 `VIO_SP` down, PA2 / PB14 `SBU_DIR` up (the shifters read the SBU side), PA15 and PB12 gates
   down. `debug` refuses them (`portwright_board::pins::refused`), and PC6 and PC7 too: on the B153B's _N variant pad 30
@@ -304,6 +304,31 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🐛 **FW-74 Plug presents no Rp while plug VBUS is on**: with plug VBUS on and no UCPD2 role, a USB-C device
   on the plug did not work: nothing on its CC showed a source (B153A, 2 Dec 2026). Setting UCPD2 to Rp by hand
   (`pw debug ucpd 2 --role rp0a9`) made it work. A source's Rp should come with VBUS (API-24 `Auto`, API-30).
+- 🧪 **FW-102 Run from the plug alone, as a 5 V sink**: without receptacle VBUS the board shows Rd on the plug, so a
+  USB-C source there keeps VBUS on; with it, nothing changes: no Rd, a DUT is never asked for VBUS. Decided at every
+  reset in `__pre_init` (`fw/portwright/src/plug_sink.rs`), before the RAM setup and the UCPD2 strobe, from one ADC
+  conversion of PA3: from 3.0 V up at VDDA 3.3 V the receptacle has VBUS. The code is a ratio to VDDA, and VDDA comes
+  from VBUS, so it holds on a slowly rising supply. An ADC that does not answer counts as receptacle VBUS. After that
+  `portwright_board::plug_sink::PlugSink` follows both supplies from the ADC updates (on from 3.6 V, off below 3.0 V, 3
+  updates, about 45 ms): only one side on takes that side's role, both on or both off keep it. As a sink, plug VBUS modes
+  and cycles answer `Refused` (`Cause::PlugVbus`), the PD source `InUse` (`Holder::Ucpd2`), `debug.ucpd_role` on UCPD2
+  `Refused` (`CcHeld`), and `plug_vbus_at_boot` is skipped. No API change. Mock: `MockState::boot_from_plug` and
+  `set_plug_supply`. Tested on the host: every order of the four events from every start; `__pre_init` of the release
+  image on an emulated Cortex-M0+ with a register model of the ADC.
+  Connected cases:
+  - One board at a computer: as before.
+  - Two boards in a chain: the second has its receptacle on the first's plug and so shows no Rd on its own plug; the
+    first runs from the computer and shows none either. A receptacle never sources, so VBUS has one supplier. The second
+    starts when the first's plug VBUS goes on.
+  - Phone or tablet as source: the board runs from it at 5 V, without a PD answer. Sink only: it cannot start the
+    board. A role swap to sink by the device ends its supply: the board turns off, or goes on from the computer.
+  Not run on a rev B board. Checks:
+  - Plug-only start from a phone, a power bank and a charger: one start (`boot_count` up by one), plug VBUS steady.
+  - Scope on plug CC and VBUS: Rd missing under 1 ms (0.25 ms estimated) over a software reset, a panic and the
+    expander's forced reset; VBUS stays on. The same into the ROM bootloader and back. An NRST pulse: how long it may be.
+  - A supply on the plug rising over 1 s, and one on the receptacle: the right role each time.
+  - Both sides powered, then each removed and connected again in every order; `pw power on` refused and accepted as above.
+  - Two boards in a chain, with the first's plug VBUS off and on.
 - 🧪 **FW-75 Device time in every observed update** (`fw/portwright/src/ww/mod.rs`, `OBSERVE_LIMITS`):
   `ObserveLimits::timestamps` on, so each `PropertyUpdate` carries the µs it was taken at and `pw power watch` stamps
   readings with it (CLI-58). The mock does the same. One varint more per update, +30 B flash; cycles not measured.

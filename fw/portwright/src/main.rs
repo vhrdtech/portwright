@@ -18,6 +18,7 @@ mod log;
 mod net;
 mod pd;
 mod pins;
+mod plug_sink;
 mod power;
 mod pwr_cut;
 mod sbu_uart;
@@ -176,7 +177,8 @@ async fn boot(spawner: embassy_executor::Spawner, start: boot::Start) {
     // from it. embassy's init would strobe it away with UCPD1 off, so it stays until UCPD1 is a sink below. RM0444
     // 7.3.16: "first configure the peripheral then load the configuration to the UCPD_CCx GPIOs through the strobe
     // bits in SYSCFG registers" (notes_b153b.md N7). UCPD2 is strobed by the init: its CC1 / DBCC1 pins
-    // are the LEDs, and the plug's CC gets no Rd, so a DUT is never asked for VBUS.
+    // are the LEDs. The plug's CC so gets no Rd, unless UCPD2 is a sink by now: then the board runs from the plug and
+    // the strobe loads that same Rd again (src/plug_sink.rs, FW-102).
     config.enable_ucpd1_dead_battery = true;
     let p = embassy_stm32::init(config);
     // Flash prefetch off again: embassy-stm32 main turns it on with the 2 wait states 64 MHz needs (embassy#7276), but

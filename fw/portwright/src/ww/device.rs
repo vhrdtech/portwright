@@ -189,7 +189,7 @@ impl ServerState {
     ) -> SetResult<wire_weaver::Error<'_, portwright_api::PowerError, Cause>> {
         // what plug.vbus_mode would refuse whatever VBUS is; the voltage is checked at boot
         if let Err(e) = Limits::from_mode(&value) {
-            return SetError(portwright_api::PowerError::from(e).into());
+            return SetError(super::plug::refusal(e.into()));
         }
         self.user.set(now_ms(), |s| s.plug_vbus_at_boot = value);
         match self.persist_settings().await {
@@ -364,6 +364,7 @@ impl ServerState {
     /// reading (a guarded mode is refused without one, above its `max_voltage`, or with a `max_current` above the
     /// rating, FW-90: VBUS stays off then and `plug_vbus_at_boot_refused` counts it). A stored mode above the
     /// rating (an older firmware took it) is not rewritten: it is refused again at every boot, never applied.
+    /// Skipped while the board runs from the plug (FW-102).
     pub(super) async fn apply_boot_settings(&mut self) {
         if let Some(us) = meter::window_us_of(&self.user.get().meter_window) {
             crate::adc::set_window_us(us);
@@ -373,7 +374,12 @@ impl ServerState {
             crate::pwr_cut::set_threshold(ma);
         }
         let mode = self.user.get().plug_vbus_at_boot.clone();
-        if mode != portwright_api::VbusMode::ForceOff {
+        if mode == portwright_api::VbusMode::ForceOff {
+            return;
+        }
+        if power::plug_is_sink() {
+            info!("plug_vbus_at_boot skipped: the board runs from the plug");
+        } else {
             let _ = meter::readings().await;
             if power::set_plug_mode(mode).is_err() {
                 cnt::bkp_cnt!(plug_vbus_at_boot_refused: u32, warn);

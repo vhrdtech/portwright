@@ -34,6 +34,14 @@ impl RoleFields {
     }
 }
 
+/// UCPD_CR of the plug as a sink ([`crate::plug_sink`]): Rd on CC2, as [role_fields] gives it.
+pub const PLUG_SINK_CR: u32 = RoleFields {
+    sink: true,
+    rp: 0,
+    ccenable: cc_lines(UcpdPort::Ucpd2),
+}
+.cr();
+
 /// The CC lines of `port` that reach a connector, as CCENABLE bits. UCPD2's CC1 is PD0, the red LED: the plug's A5 is
 /// on CC2 (notes_b153b.md N4).
 pub const fn cc_lines(port: UcpdPort) -> u8 {
@@ -106,6 +114,13 @@ pub fn role_of(cr: u32) -> Option<CcRole> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_boot_sink_is_the_rd_role() {
+        let rd = role_fields(UcpdPort::Ucpd2, CcRole::Rd).unwrap();
+        assert_eq!(PLUG_SINK_CR, rd.cr());
+        assert_eq!(PLUG_SINK_CR, 0xA00);
+    }
 
     #[test]
     fn ucpd1_stays_a_sink() {

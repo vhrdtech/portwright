@@ -25,6 +25,8 @@
 //!   (`WrongState` in `ForceOff`, `OverVoltage` above the limit), data, `usb_cycle` (the same rules with
 //!   `with_vbus`; in a [scene::Scene] the device under test attaches anew), orientation, relay. A reboot opens the
 //!   relay and switches the header's VBUS_SW off: the I/O expander resets with the MCU.
+//!   While the device on the plug supplies the board ([`MockState::boot_from_plug`], FW-102) nothing switches plug
+//!   VBUS on: modes and cycles are `Refused` (`Cause::PlugVbus`), the PD source is `InUse`.
 //!   With `expander_down` header VBUS_SW, the relay, a data cut and `usb_cycle` are `Refused` (`Cause::ExpanderBus`).
 //! - `sbu`: function, release, pull-ups (`InUse` while SWD holds SBU), `route_usb` (`Unsupported` on Main).
 //! - `vio` (FW-81): the level of SBU and H1..H3, 1.2 to 3.3 V, or 3.3 V only as from a firmware that does
@@ -76,6 +78,7 @@ use portwright_board::pins::{
     Change, Claims, Denied, Holder, MODE_ALTERNATE, MODE_ANALOG, MODE_INPUT, MODE_OUTPUT, PORTS,
     Port, Ports, bonded, check_by, port_index, reset_state,
 };
+use portwright_board::plug_sink::{DEBOUNCE_UPDATES, Levels, PlugSink, Role};
 use portwright_board::ucpd::{self, role_fields};
 
 use crate::device::DeviceEntry;
@@ -188,6 +191,10 @@ pub struct MockState {
     pub vbus_pulses: u32,
     /// `plug.usb_cycle` calls that cut data (CLI-26).
     pub usb_cycles: u32,
+    /// VBUS the device on the plug supplies, mV, 0 for none: [`MockState::set_plug_supply`].
+    pub plug_supply_mv: i32,
+    /// Whether the board is a sink on the plug, decided as the firmware does.
+    pub plug_sink: PlugSink,
     pub plug_data: DataPath,
     pub orientation: Orientation,
     pub cc: CcState,
@@ -321,6 +328,8 @@ impl Default for MockState {
             vbus_cycles: 0,
             vbus_pulses: 0,
             usb_cycles: 0,
+            plug_supply_mv: 0,
+            plug_sink: PlugSink::new(Role::Released),
             plug_data: DataPath::Connected,
             orientation: Orientation::Auto,
             cc: CcState {
@@ -387,6 +396,53 @@ impl MockState {
             }
             _ => Ok(VbusState::On),
         }
+    }
+
+    /// Starts the board from the plug alone, supplied with `mv` by the device there, then connects the computer the
+    /// mock is always reached through: the board stays a sink on the plug until the device stops supplying.
+    pub fn boot_from_plug(&mut self, mv: i32) {
+        self.plug_vbus = VbusState::Off;
+        self.plug_vbus_mode = VbusMode::ForceOff;
+        self.plug_supply_mv = mv;
+        self.set_plug_role(Role::Sink);
+        self.plug_sink = PlugSink::new(Role::Sink);
+        self.follow_supply();
+    }
+
+    /// The device on the plug supplies `mv` from now on, 0 for no supply.
+    pub fn set_plug_supply(&mut self, mv: i32) {
+        self.plug_supply_mv = mv;
+        self.follow_supply();
+    }
+
+    /// The board runs from the plug: nothing switches plug VBUS on.
+    pub(crate) fn plug_is_sink(&self) -> bool {
+        self.plug_sink.role() == Role::Sink
+    }
+
+    /// The firmware's ADC updates after a change of a supply, until its debounce is over.
+    pub(crate) fn follow_supply(&mut self) {
+        for _ in 0..DEBOUNCE_UPDATES {
+            let wanted = self.plug_sink.update(Levels {
+                receptacle_mv: (self.reading.vbus_in.to_f64() * 1e3).round() as i32,
+                plug_mv: self.vbus_plug_mv(),
+                plug_switch_on: self.plug_vbus == VbusState::On,
+            });
+            if let Some(role) = wanted
+                && self.set_plug_role(role)
+            {
+                self.plug_sink.set_role(role);
+            }
+        }
+    }
+
+    /// The plug's CC as `role` has it; `false` when another function holds the pins.
+    pub(crate) fn set_plug_role(&mut self, role: Role) -> bool {
+        let cc = match role {
+            Role::Sink => CcRole::Rd,
+            Role::Released => CcRole::Off,
+        };
+        !self.pd_holds_vbus() && self.ucpd_role(UcpdPort::Ucpd2, cc).is_ok()
     }
 
     fn pin(&self, pin: McuPin) -> PinState {
@@ -1036,6 +1092,7 @@ impl MockDevice {
             if let Some(scene) = &mut s.scene {
                 scene.source_v = volts;
                 s.scene_advance(scene::GUARD_UPDATE_US);
+                s.follow_supply();
             }
         })
         .await;

@@ -42,6 +42,7 @@ use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
 use portwright_api::{DataPath, GuardTrip, VbusMode, VbusState};
+use portwright_board::plug_sink::{Levels, PlugSink, Role};
 use portwright_board::power::{
     CycleError, DataSwitch, ModeError, Sample, Switch, Timed, usb_cycle_start,
 };
@@ -49,7 +50,7 @@ use ww_si::Second;
 
 use crate::expander::{self, ExpanderDown};
 use crate::pwr_cut::{CutPeripherals, PwrEn};
-use crate::{PwrResources, adc, board, led, swd};
+use crate::{PwrResources, adc, board, led, plug_sink, swd};
 
 /// TIM2's count rate: one count per microsecond.
 const TIMER_HZ: u32 = 1_000_000;
@@ -111,6 +112,8 @@ impl From<ExpanderDown> for UsbCycleRefused {
 
 struct Power {
     plug: Switch,
+    /// Whether the board runs from the plug: `plug` stays off then.
+    sink: PlugSink,
     header: Switch,
     /// The plug data switch: what DATA_CUT follows.
     data: DataSwitch,
@@ -425,8 +428,16 @@ pub fn init(r: PwrResources, b: board::PwrBoardResources) {
     regs.egr().write(|w| w.set_ug(true));
     regs.sr().write_value(SrGp16(0));
     timer.start();
+    let role = plug_sink::boot_role();
+    let mut plug = Switch::new(true);
+    if role == Role::Sink {
+        // the pins only: Rd is there since the reset
+        plug_sink::set_cc(role);
+        plug.set_dut_supplies(true);
+    }
     let power = Power {
-        plug: Switch::new(true),
+        plug,
+        sink: PlugSink::new(role),
         // VBUS_SW comes off the receptacle before the shunt: its current isn't measured
         header: Switch::new(false).cut_on_new_level(),
         data: DataSwitch::new(),
@@ -534,8 +545,41 @@ pub fn state(which: Which) -> VbusState {
     with(|p| p.switch(which).state())
 }
 
-/// One ADC update (from the ADC task): runs the guard and watches U601 FLTB.
+/// The board runs from the plug (`src/plug_sink.rs`): nothing switches plug VBUS on, nothing else gets the plug's CC.
+pub fn plug_is_sink() -> bool {
+    with(|p| p.sink.role() == Role::Sink)
+}
+
+/// Follows who supplies the board: takes Rd to the plug or off it, and with it the plug switch.
+fn follow_supply() {
+    let Some(r) = adc::latest() else {
+        return;
+    };
+    let wanted = with(|p| {
+        p.sink.update(Levels {
+            receptacle_mv: i32::from(r.input_voltage_mv),
+            plug_mv: i32::from(r.vbus_plug_mv),
+            plug_switch_on: p.plug.enabled(),
+        })
+    });
+    let Some(role) = wanted else {
+        return;
+    };
+    // before Rd changes: a cycle that ends in between must not switch the plug on
+    with(|p| p.plug.set_dut_supplies(true));
+    // refused while the PD source or an SWD session has the CC pins: asked again with the next update
+    let done = plug_sink::set_cc(role);
+    with(|p| {
+        if done {
+            p.sink.set_role(role);
+        }
+        p.plug.set_dut_supplies(p.sink.role() == Role::Sink);
+    });
+}
+
+/// One ADC update (from the ADC task): follows the supply, runs the guard and watches U601 FLTB.
 pub fn on_adc() {
+    follow_supply();
     let s = sample();
     let fault = expander::fault();
     let changed = with(|p| {
@@ -849,6 +893,7 @@ fn error_name(e: ModeError) -> defmt::Str {
         ModeError::OverVoltage { .. } => defmt::intern!("VBUS over max_voltage"),
         ModeError::NoMeasurement => defmt::intern!("no measurement yet"),
         ModeError::CurrentNotMeasured => defmt::intern!("Auto without a current measurement"),
+        ModeError::DutSupplies => defmt::intern!("the device on the plug supplies VBUS"),
     }
 }
 

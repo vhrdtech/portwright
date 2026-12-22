@@ -10,7 +10,7 @@
 //!
 //! No embassy and no GPIO in here, so the rules are unit-tested on the host, as [`crate::hub`] and `portwright_dap` do.
 
-use portwright_api::{DataPath, GuardTrip, VbusMode, VbusState};
+use portwright_api::{Cause, DataPath, GuardTrip, PowerError, VbusMode, VbusState};
 use ww_si::ww_numeric::NumericValue;
 use ww_si::{Prefix, Second, Volt};
 
@@ -226,6 +226,8 @@ pub enum ModeError {
     NoMeasurement,
     /// `Auto` on a switch whose current isn't measured (the header's VBUS_SW bypasses the shunt).
     CurrentNotMeasured,
+    /// The board runs from the plug as a sink ([`Switch::set_dut_supplies`]).
+    DutSupplies,
 }
 
 /// Why a cycle didn't start.
@@ -239,24 +241,36 @@ pub enum CycleError {
     Invalid,
     /// `after` is out of its range, 0 to [`AFTER_US_MAX`].
     InvalidAfter,
+    /// As [`ModeError::DutSupplies`].
+    DutSupplies,
 }
 
-impl From<ModeError> for portwright_api::PowerError {
+/// How the API answers a refused mode or cycle.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Refusal {
+    /// The item's own error.
+    Power(PowerError),
+    /// `CommonError::Refused` with this cause.
+    Refused(Cause),
+}
+
+impl From<ModeError> for Refusal {
     fn from(e: ModeError) -> Self {
-        match e {
-            ModeError::Invalid => Self::InvalidMode,
-            ModeError::VoltageAbove => Self::VoltageAbove {
+        Self::Power(match e {
+            ModeError::Invalid => PowerError::InvalidMode,
+            ModeError::VoltageAbove => PowerError::VoltageAbove {
                 max: volt(MAX_LIMIT_MV),
             },
-            ModeError::CurrentAbove => Self::CurrentAbove {
+            ModeError::CurrentAbove => PowerError::CurrentAbove {
                 max: ww_si::Ampere::new(Prefix::Milli, NumericValue::I32(MAX_CURRENT_MA)),
             },
-            ModeError::OverVoltage { measured_mv } => Self::OverVoltage {
+            ModeError::OverVoltage { measured_mv } => PowerError::OverVoltage {
                 measured: volt(measured_mv),
             },
-            ModeError::NoMeasurement => Self::NoMeasurement,
-            ModeError::CurrentNotMeasured => Self::CurrentNotMeasured,
-        }
+            ModeError::NoMeasurement => PowerError::NoMeasurement,
+            ModeError::CurrentNotMeasured => PowerError::CurrentNotMeasured,
+            ModeError::DutSupplies => return Self::Refused(Cause::PlugVbus),
+        })
     }
 }
 
@@ -267,9 +281,8 @@ pub const PULSE_OFF_RANGE_US: (u32, u32) = (PULSE_OFF_US_MIN, PULSE_OFF_US_MAX);
 
 /// A cycle that didn't start as the method's error; `off_range_us` is the off times the method takes
 /// ([`CYCLE_OFF_RANGE_US`] or [`PULSE_OFF_RANGE_US`]).
-pub fn cycle_error(e: CycleError, off_range_us: (u32, u32)) -> portwright_api::PowerError {
-    use portwright_api::PowerError;
-    match e {
+pub fn cycle_error(e: CycleError, off_range_us: (u32, u32)) -> Refusal {
+    Refusal::Power(match e {
         CycleError::WrongState => PowerError::ForceOff,
         CycleError::Busy => PowerError::CycleRunning,
         CycleError::Invalid => PowerError::OffRange {
@@ -279,7 +292,8 @@ pub fn cycle_error(e: CycleError, off_range_us: (u32, u32)) -> portwright_api::P
         CycleError::InvalidAfter => PowerError::AfterRange {
             max: ww_si::Micros::new(AFTER_US_MAX),
         },
-    }
+        CycleError::DutSupplies => return Refusal::Refused(Cause::PlugVbus),
+    })
 }
 
 /// When the edges of a timed cycle (`vbus_cycle`, `vbus_pulse`) come: off `after_us` from the call, on again
@@ -339,6 +353,8 @@ pub struct Switch {
     watch_level: bool,
     /// Receptacle VBUS when the mode switched on, mV.
     on_level_mv: i32,
+    /// The device on the plug supplies the board ([`Switch::set_dut_supplies`]).
+    dut_supplies: bool,
 }
 
 /// Receptacle VBUS this far from its level at switch-on is another PD contract, mV: fixed PDOs are at least 3 V apart
@@ -359,6 +375,7 @@ impl Switch {
             current_measured,
             watch_level: false,
             on_level_mv: 0,
+            dut_supplies: false,
         }
     }
 
@@ -386,6 +403,12 @@ impl Switch {
         self.cycling
     }
 
+    /// Whether the board is a sink on this switch's connector ([`crate::plug_sink::Role::Sink`]). While it is, nothing
+    /// switches on: not a mode write, a cycle or the end of one. `ForceOff` is still taken.
+    pub fn set_dut_supplies(&mut self, dut_supplies: bool) {
+        self.dut_supplies = dut_supplies;
+    }
+
     /// Sets `mode`. A guarded mode switches on when `sample` is under its `max_voltage`, else nothing changes.
     /// Any write re-arms a tripped or faulted switch (the enable pin went low when it tripped, so U601 sees the
     /// EN toggle it needs to leave its latch) and ends a running cycle.
@@ -395,6 +418,9 @@ impl Switch {
             return Err(ModeError::CurrentNotMeasured);
         }
         if let Some(limits) = limits {
+            if self.dut_supplies {
+                return Err(ModeError::DutSupplies);
+            }
             let s = sample.ok_or(ModeError::NoMeasurement)?;
             if s.above_rating {
                 return Err(ModeError::OverVoltage {
@@ -496,6 +522,9 @@ impl Switch {
     /// Arms a timed cycle: the switch counts as cycling from now on (another cycle is `Busy`, a mode write ends it)
     /// and stays as it is until [`Switch::cycle_off`]. Returns the token for `cycle_off` and `cycle_end`.
     pub fn cycle_arm(&mut self) -> Result<u32, CycleError> {
+        if self.dut_supplies {
+            return Err(CycleError::DutSupplies);
+        }
         if self.cycling {
             return Err(CycleError::Busy);
         }
@@ -950,11 +979,58 @@ mod tests {
         assert_eq!(sw.set_mode(force_on(5500), s(5000, 0)), Ok(()));
         // the answer names the limit
         assert_eq!(
-            portwright_api::PowerError::from(ModeError::CurrentAbove),
-            portwright_api::PowerError::CurrentAbove {
+            Refusal::from(ModeError::CurrentAbove),
+            Refusal::Power(PowerError::CurrentAbove {
                 max: ww_si::Ampere::new(Prefix::Milli, NumericValue::I32(3300))
-            }
+            })
         );
+    }
+
+    #[test]
+    fn nothing_switches_on_while_the_dut_supplies() {
+        let mut sw = Switch::new(true);
+        let mut data = DataSwitch::new();
+        sw.set_dut_supplies(true);
+        // also without a measurement: the reason is the DUT
+        assert_eq!(
+            sw.set_mode(force_on(5500), None),
+            Err(ModeError::DutSupplies)
+        );
+        assert_eq!(
+            sw.set_mode(auto(5500, 1000, 5000), s(5000, 0)),
+            Err(ModeError::DutSupplies)
+        );
+        assert_eq!(sw.cycle_arm(), Err(CycleError::DutSupplies));
+        assert_eq!(sw.cycle_start(&ms(100)), Err(CycleError::DutSupplies));
+        assert_eq!(
+            usb_cycle_start(&mut data, &mut sw, &ms(100), true),
+            Err(CycleError::DutSupplies)
+        );
+        assert_eq!(data.path(), DataPath::Connected);
+        assert!(!sw.enabled());
+        assert_eq!(sw.set_mode(VbusMode::ForceOff, None), Ok(()));
+        // the answers name plug VBUS
+        assert_eq!(
+            Refusal::from(ModeError::DutSupplies),
+            Refusal::Refused(Cause::PlugVbus)
+        );
+        assert_eq!(
+            cycle_error(CycleError::DutSupplies, (0, 1)),
+            Refusal::Refused(Cause::PlugVbus)
+        );
+        sw.set_dut_supplies(false);
+        assert_eq!(sw.set_mode(force_on(5500), s(5000, 0)), Ok(()));
+        assert!(sw.enabled());
+    }
+
+    #[test]
+    fn a_cycle_does_not_end_on_into_a_supplying_dut() {
+        let mut sw = Switch::new(true);
+        sw.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        let (_, token) = sw.cycle_start(&ms(100)).unwrap();
+        sw.set_dut_supplies(true);
+        assert_eq!(sw.cycle_end(token, s(5000, 0)), Err(ModeError::DutSupplies));
+        assert!(!sw.enabled());
     }
 
     #[test]

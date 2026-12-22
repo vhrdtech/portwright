@@ -7,7 +7,7 @@ use std::any::Any;
 use std::fmt;
 
 use crate::texts;
-use wire_weaver::ww_api::ww_error::{CommonErrorOwned, RawCommonErrorOwned};
+use wire_weaver::ww_api::ww_error::{CommonErrorOwned, DetailOwned, RawCommonErrorOwned};
 use wire_weaver::ww_version::WireVersion;
 use wire_weaver_client::CallError;
 use wire_weaver_client::CommonReply;
@@ -351,6 +351,10 @@ impl Error {
     /// whatever the client knew of the type, one this host can't read stays as its bytes.
     pub(crate) fn common_raw(item: &str, common: RawCommonErrorOwned) -> Self {
         let message = match common.typed::<portwright_api::Cause>() {
+            // the cause names the net; what the user can act on is who drives it (FW-102)
+            Ok(CommonErrorOwned::Refused {
+                reason: DetailOwned::Typed(portwright_api::Cause::PlugVbus),
+            }) => "Refused: the device on the plug supplies VBUS".to_owned(),
             Ok(typed) => common_text(&typed),
             Err(_) => common_text(&common),
         };

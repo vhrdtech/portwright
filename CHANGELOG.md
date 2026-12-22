@@ -25,6 +25,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Both VBUS switches go off when either VBUS stays above 22 V for 3 ms: trip reason `above_rating` (FW-98).
 - Hardware cuts plug VBUS about 16 µs after the device draws over 5 A: trip reason `hardware_over_current` (FW-76).
 - Setting `plug_vbus_cut_current`, 3.6 A to 6 A: the hardware cut's threshold, in API, `pw settings` and Python (FW-76).
+- Firmware: the board runs from its plug alone as a 5 V sink, also across resets (FW-102).
+- Plug VBUS, its cycles and the PD source are refused while the device on the plug supplies the board (FW-102).
+- Mock: `MockState::boot_from_plug` and `set_plug_supply` model a device that supplies the board (FW-102).
+- Tested: plug sink logic on the host, boot code on an emulated core; not run on a rev B board (FW-102).
 - Header VBUS goes off when the computer's VBUS moves over 2 V from its switch-on level: trip reason `vbus_changed` (FW-77).
 - `pw fw update` that finds no dongle lists boards in the ROM bootloader and names `pw fw first-flash` (FW-100).
 

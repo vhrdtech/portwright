@@ -107,14 +107,43 @@ Power does not only flow from the computer to the device. A power bank, a phone 
 board with its own supply can drive VBUS from the device side. This is called [[back-feeding]]. Portwright
 handles it in three ways:
 
-- **Portwright itself** runs from whichever side has VBUS. A self-powered device on the [[plug]] keeps Portwright
-  running, even without a computer on the [[receptacle]].
+- **Portwright itself** runs from whichever side has VBUS. A device on the [[plug]] that can supply 5 V, such as a
+  phone or a power bank, starts Portwright and keeps it running without a computer on the [[receptacle]]. The next
+  section describes this case.
 - **With the switch on**, a device that drives VBUS can feed current into the computer. The meter shows this current
   as negative. Only an Auto mode limits it, because the switch has no limit of its own in this direction.
 - **With the switch off**, nothing flows from the device to the computer on VBUS.
 
 The signal pins also tolerate a powered device while Portwright has no power. The plug's SBU pins and the header's
 lines H0 to H3 are high impedance then. A device can keep driving them, and no current flows into Portwright.
+
+## Running from the plug alone
+
+USB-C has a rule for who supplies power. A device that wants power connects a pull-down resistor, called Rd, to the
+configuration channel (CC) line. A supply turns VBUS on only while it sees Rd.
+
+Portwright decides this at every start. With VBUS on the [[receptacle]], it shows no Rd on the [[plug]], so it never
+asks your device for power. Without it, Portwright shows Rd on the plug and runs from the device at 5 V. The LEDs, the
+button, the saved settings, and the protection work in this state. There is no computer, so `pw` cannot reach it.
+
+If you connect a computer later, USB works as usual. The device keeps the role it had, and Portwright refuses to turn
+the plug's VBUS on: `pw power on` reports that the device on the plug supplies VBUS. The setting
+`plug_vbus_at_boot` is skipped at such a start.
+
+What happens next depends on which side you disconnect:
+
+| Change | Result |
+|---|---|
+| The device stops supplying, the computer stays | Portwright runs from the computer. It removes Rd, and you can turn the plug's VBUS on. |
+| The computer is disconnected, the device still supplies | Portwright runs from the device. |
+| The device starts to supply while a computer is connected | Nothing changes: Portwright shows no Rd. |
+| The computer is disconnected while Portwright supplies the device | Portwright turns off. If the device then offers power, Portwright starts from it. |
+| Both are disconnected | Portwright turns off. |
+
+A device that only takes power cannot run Portwright. In a chain of two Portwrights, the second one gets its power on
+its receptacle, from the plug of the first. Turn the first one's plug VBUS on to start the second.
+
+This behaviour has not been tested on a board yet.
 
 ## Limits of the header
 

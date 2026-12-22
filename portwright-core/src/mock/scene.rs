@@ -693,12 +693,12 @@ impl MockState {
 }
 
 impl MockState {
-    /// VBUS behind the plug switch in mV: the receptacle's while the switch is on.
+    /// VBUS behind the plug switch in mV: the receptacle's while the switch is on, else what the device supplies.
     pub(crate) fn vbus_plug_mv(&self) -> i32 {
         if self.plug_vbus == VbusState::On {
             milli(self.reading.vbus_in.to_f64())
         } else {
-            0
+            self.plug_supply_mv
         }
     }
 

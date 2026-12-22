@@ -207,6 +207,11 @@ impl MockState {
     /// new attach, after tSrcRecover when an offer replaces a running one.
     pub(crate) fn pd_set(&mut self, value: PdSource) -> Result<(), PdSourceError> {
         let offer = Offer::from_setting(&value).map_err(PdSourceError::from)?;
+        if offer.is_some() && self.plug_is_sink() {
+            return Err(PdSourceError::InUse {
+                by: portwright_api::Holder::Ucpd2,
+            });
+        }
         let was_running = !matches!(self.pd_source, PdSource::Off);
         let vbus_was_on = !matches!(self.plug_vbus_mode, VbusMode::ForceOff);
         self.plug_vbus_mode = VbusMode::ForceOff;

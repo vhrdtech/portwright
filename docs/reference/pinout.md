@@ -25,7 +25,7 @@ The [[dongle]] has four connectors. The [[receptacle]] J401 goes to the computer
 |---|---|
 | VBUS | Switched and metered, current in both directions. |
 | D+, D− (A6, A7) | Hub port 2, through the data switch. |
-| CC (A5) | Power Delivery controller UCPD2; pull-up or pull-down. |
+| CC (A5) | Power Delivery controller UCPD2; pull-up or pull-down. Pull-down while Portwright runs from the plug alone. |
 | VCONN (B5) | Analog input; 12 kΩ pull-up, 4.7 kΩ pull-down, or the 1 kΩ cable-emulation resistor with jumper JP201 closed. |
 | SBU1, SBU2 (A8, B8) | UART, I2C, SWD, GPIO, analog input, or FDCAN; or hub port 4. |
 | SuperSpeed pins (B6, B7) | Test pads only. |

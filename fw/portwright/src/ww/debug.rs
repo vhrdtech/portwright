@@ -238,6 +238,10 @@ impl ServerState {
             return RpcResult::Unimplemented;
         }
         cnt!(debug_ucpd_role_calls: u32);
+        // the board runs from the plug: any other role there ends its supply
+        if port == portwright_api::UcpdPort::Ucpd2 && crate::power::plug_is_sink() {
+            return Ready(Err(denied(Denied::Refused(Cause::CcHeld))));
+        }
         Ready(ucpd::set_role(port, role).map_err(|d| match d {
             // the CC pins of a running function: an SWD session's stopgap CC drive (FW-17)
             Denied::InUse(holder) => denied(Denied::Refused(match holder {

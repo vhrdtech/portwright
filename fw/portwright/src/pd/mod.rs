@@ -121,6 +121,10 @@ fn check(offer: &Offer) -> Result<(), SetError> {
 pub fn set(source: &PdSource) -> Result<(), SetError> {
     let offer = Offer::from_setting(source).map_err(SetError::Invalid)?;
     if let Some(o) = &offer {
+        // before the receptacle, which has nothing to offer then
+        if power::plug_is_sink() {
+            return Err(SetError::InUse(Holder::Ucpd2));
+        }
         check(o)?;
     }
     if offer.is_some() && !pins::holds(Holder::PdSource) {

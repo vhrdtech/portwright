@@ -16,6 +16,7 @@
 //! - [`pd`]: the PD source on the plug CC: the offer, the answer to a Request, the message log ring.
 //! - [`pins`]: the MCU pins of the `debug` level: refused pins, the pin claim table (MCU pin -> holding function),
 //!   the electrical rules of a pin change.
+//! - [`plug_sink`]: whether the plug shows Rd: the board as a sink when it runs from the plug alone.
 //! - [`power`]: the VBUS switches, their modes and the guard.
 //! - [`sbu`]: who holds the plug SBU lines, the cable orientation from their idle levels, the pins of `uart[0]`.
 //! - [`soft_i2c`]: the bit-banged I2C master of that bus.
@@ -35,6 +36,7 @@ pub mod meter;
 pub mod net;
 pub mod pd;
 pub mod pins;
+pub mod plug_sink;
 pub mod power;
 pub mod sbu;
 pub mod soft_i2c;

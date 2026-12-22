@@ -464,6 +464,24 @@ fn fw_update_refuses_a_rev_a_board() {
     }
 }
 
+/// A board that runs from the device on its plug refuses `power on` and says why (FW-102), until the device stops.
+#[test]
+fn power_on_refused_while_the_device_supplies() {
+    let bench = Bench::new(Scene::Phone);
+    bench.with_state(|s| s.boot_from_plug(5_000));
+    let refused = bench.run("pw power on");
+    assert_eq!(refused.code, ExitCode::DeviceError, "{refused:?}");
+    assert!(
+        refused
+            .stderr
+            .contains("the device on the plug supplies VBUS"),
+        "{refused:?}"
+    );
+    bench.with_state(|s| s.set_plug_supply(0));
+    let on = bench.run("pw power on");
+    assert_eq!(on.code, ExitCode::Success, "{on:?}");
+}
+
 #[test]
 fn fw_update_all_goes_through_every_dongle() {
     let bench = Bench::with_dongles(&book_scripting::TWO_DONGLES);

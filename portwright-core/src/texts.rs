@@ -78,6 +78,14 @@ fn power(item: &str, e: &PowerError) -> (DeviceErrorKind, String) {
 
 fn pd_source(e: &PdSourceError) -> (DeviceErrorKind, String) {
     match e {
+        // also a `debug.ucpd_role`, which holds the same pins
+        PdSourceError::InUse {
+            by: portwright_api::Holder::Ucpd2,
+        } => (
+            DeviceErrorKind::InUse,
+            "In use: Rd on the plug, the device there supplies VBUS (or a debug ucpd_role)"
+                .to_owned(),
+        ),
         PdSourceError::InUse { by } => (DeviceErrorKind::InUse, format!("In use by {}", by)),
         PdSourceError::CurrentRange { min_ma, max_ma } => invalid(&format!(
             "PD source current must be {} to {}",

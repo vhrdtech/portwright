@@ -18,7 +18,10 @@ use super::{
 use portwright_board::gpio::Bank;
 use portwright_board::i2c::{self as i2c_rules, Bus as I2cBus, Reject as I2cReject};
 use portwright_board::pins::{Change, Denied, HUB_REG_STATUS_COMMAND, Holder, check_reg_read};
-use portwright_board::power::{CYCLE_OFF_RANGE_US, PULSE_OFF_RANGE_US};
+use portwright_board::plug_sink::{PlugSink, Role};
+use portwright_board::power::{
+    CYCLE_OFF_RANGE_US, CycleError, ModeError, PULSE_OFF_RANGE_US, Refusal,
+};
 
 /// Bytes the mock's `uart[1].tx` accepts ahead, as the firmware's
 const UART_TX_BUF: u32 = 2048;
@@ -430,6 +433,10 @@ impl MockServer {
         self.state.relay = false;
         self.state.header_vbus = VbusState::Off;
         self.state.header_vbus_mode = VbusMode::ForceOff;
+        // the reset finds the computer's VBUS on the receptacle: no Rd on the plug, whoever supplied before
+        if self.state.plug_is_sink() && self.state.set_plug_role(Role::Released) {
+            self.state.plug_sink = PlugSink::new(Role::Released);
+        }
         self.mark_changed_header_relay();
         self.mark_changed_header_vbus_sw_mode();
         self.mark_changed_header_vbus_sw();
@@ -960,6 +967,9 @@ impl MockServer {
         if let Err(e) = check_mode(&value) {
             return SetError(e.into());
         }
+        if value != VbusMode::ForceOff && self.state.plug_is_sink() {
+            return SetError(refusal(ModeError::DutSupplies.into()));
+        }
         match self.state.apply(&value) {
             Ok(state) => self.state.plug_vbus = state,
             Err(e) => return SetError(e.into()),
@@ -1050,6 +1060,12 @@ impl MockServer {
             return Ready(Err(wire_weaver::Error::Common(expander_refused())));
         }
         if with_vbus {
+            if self.state.plug_is_sink() {
+                return Ready(Err(cycle_refused(
+                    CycleError::DutSupplies,
+                    CYCLE_OFF_RANGE_US,
+                )));
+            }
             if matches!(self.state.plug_vbus_mode, VbusMode::ForceOff) {
                 return Ready(Err(cycle_refused(
                     portwright_board::power::CycleError::WrongState,
@@ -2552,6 +2568,9 @@ impl MockServer {
             wire_weaver::Error<'_, portwright_api::DebugError, Cause>,
         >,
     > {
+        if port == UcpdPort::Ucpd2 && self.state.plug_is_sink() {
+            return Ready(Err(denied(Denied::Refused(Cause::CcHeld))));
+        }
         Ready(self.state.ucpd_role(port, role).map_err(|d| match d {
             Denied::InUse(Holder::SwdCc) => denied(Denied::Refused(Cause::CcHeldBySwd)),
             Denied::InUse(_) => denied(Denied::Refused(Cause::CcHeld)),
@@ -3041,6 +3060,9 @@ impl MockServer {
         if self.state.pd_holds_vbus() {
             return Err(PowerError::PdHoldsVbus.into());
         }
+        if self.state.plug_is_sink() {
+            return Err(cycle_refused(CycleError::DutSupplies, CYCLE_OFF_RANGE_US));
+        }
         if matches!(self.state.plug_vbus_mode, VbusMode::ForceOff) {
             return Err(PowerError::ForceOff.into());
         }
@@ -3078,5 +3100,15 @@ fn cycle_refused(
     e: portwright_board::power::CycleError,
     off_range_us: (u32, u32),
 ) -> wire_weaver::Error<'static, portwright_api::PowerError, Cause> {
-    portwright_board::power::cycle_error(e, off_range_us).into()
+    refusal(portwright_board::power::cycle_error(e, off_range_us))
+}
+
+/// What the board logic refused, as the firmware answers it (`fw/portwright/src/ww/plug.rs`).
+fn refusal(e: Refusal) -> wire_weaver::Error<'static, PowerError, Cause> {
+    match e {
+        Refusal::Power(e) => e.into(),
+        Refusal::Refused(cause) => wire_weaver::Error::Common(CommonError::Refused {
+            reason: Detail::Typed(cause),
+        }),
+    }
 }

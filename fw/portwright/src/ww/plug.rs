@@ -7,7 +7,9 @@ use crate::{pd, swd};
 use defmt::info;
 use portwright_api::Cause;
 use portwright_api::{DataPath, PdSourceError, PowerError};
-use portwright_board::power::{CYCLE_OFF_RANGE_US, PULSE_OFF_RANGE_US, Timed, cycle_error};
+use portwright_board::power::{
+    CYCLE_OFF_RANGE_US, PULSE_OFF_RANGE_US, Refusal, Timed, cycle_error,
+};
 use wire_weaver::prelude::*;
 
 impl ServerState {
@@ -36,7 +38,7 @@ impl ServerState {
         }
         match res {
             Ok(()) => Set,
-            Err(e) => SetError(PowerError::from(e).into()),
+            Err(e) => SetError(refusal(e.into())),
         }
     }
 
@@ -67,7 +69,7 @@ impl ServerState {
         };
         match started {
             Ok(()) => Deferred,
-            Err(e) => Ready(Err(cycle_error(e, CYCLE_OFF_RANGE_US).into())),
+            Err(e) => Ready(Err(refusal(cycle_error(e, CYCLE_OFF_RANGE_US)))),
         }
     }
 
@@ -88,7 +90,7 @@ impl ServerState {
         };
         match started {
             Ok(()) => Deferred,
-            Err(e) => Ready(Err(cycle_error(e, PULSE_OFF_RANGE_US).into())),
+            Err(e) => Ready(Err(refusal(cycle_error(e, PULSE_OFF_RANGE_US)))),
         }
     }
 
@@ -111,7 +113,9 @@ impl ServerState {
                 }
                 Deferred
             }
-            Err(UsbCycleRefused::Cycle(e)) => Ready(Err(cycle_error(e, CYCLE_OFF_RANGE_US).into())),
+            Err(UsbCycleRefused::Cycle(e)) => {
+                Ready(Err(refusal(cycle_error(e, CYCLE_OFF_RANGE_US))))
+            }
             Err(UsbCycleRefused::Expander) => Ready(Err(power_refused(PowerRefused::Expander))),
         }
     }
@@ -218,8 +222,18 @@ pub(super) fn cycle_result(
 /// The error of a refused mode or a failed cycle.
 pub(super) fn power_refused(e: PowerRefused) -> wire_weaver::Error<'static, PowerError, Cause> {
     match e {
-        PowerRefused::Mode(e) => PowerError::from(e).into(),
+        PowerRefused::Mode(e) => refusal(e.into()),
         PowerRefused::Expander => wire_weaver::Error::Common(expander_down(ExpanderDown)),
+    }
+}
+
+/// The API's error for what the board logic refused.
+pub(super) fn refusal(e: Refusal) -> wire_weaver::Error<'static, PowerError, Cause> {
+    match e {
+        Refusal::Power(e) => e.into(),
+        Refusal::Refused(cause) => wire_weaver::Error::Common(CommonError::Refused {
+            reason: Detail::Typed(cause),
+        }),
     }
 }
 
