@@ -1789,11 +1789,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   dim; `Painted` pads the visible text): every text renderer takes the theme, coloured per `--color`, `NO_COLOR`,
   `TERM=dumb` and whether stdout is a terminal, 24-bit or 16 colours per the terminal; json / jsonl stay plain.
   `swd memtest`'s private `Paint` is gone. Checked in the snapshot tests (plain) and by the unit test of `Painted`;
-  the colours themselves on a terminal not looked at yet.
+  the colours themselves on a terminal not looked at yet. Every command's text and stderr messages have roles, and no
+  command writes escape codes of its own: `portwright_bench/tests/it/one_output.rs` checks that colour only adds codes
+  to the plain text, `portwright-cli/tests/it/one_output.rs` that nothing writes past the host.
 - ✅ **CLI-52 Errors under `--format json`** (`portwright-cli/src/output.rs`, `report_error` / `error_json`): text keeps
   `portwright: error: ...`; json and jsonl write `{"error":{"exit","code","message","kind?"}}` as one line on stderr
   (stdout stays data), `exit` the exit code's name (CLI-13), `kind` the dongle's error kind. Documented in
   `docs/basic/output_and_exit_codes.md` and `design/cli/index.md` ("Errors under json"). Unit-tested; no hardware involved.
+  Notes and warnings go the same way (`portwright-cli/src/messages.rs`): `portwright: ...` in text,
+  `{"note"|"next"|"warning": ...}` in json, silenced by `-q`. `print!` and `eprintln!` in the library are lint errors.
 - 🧪 **CLI-53 Progress for the other slow commands** (`output::Spinner`, on stderr, hidden with `-q` or when stderr
   is not a terminal; `Output::with_spinner` clears it around each record and counts them): `power cycle --off` of
   1 s or more counts down ("plug VBUS off, back on in 3.2 s"), `device log --follow` ("following the device log, 12

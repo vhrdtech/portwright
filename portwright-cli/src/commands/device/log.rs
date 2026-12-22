@@ -49,15 +49,13 @@ pub fn run(ctx: &Context, args: Log) -> anyhow::Result<ExitCode> {
                     |line| {
                         let _ = out.record(&Line(line));
                     },
-                    |warning| spinner.suspend(|| eprintln!("portwright: {warning}")),
+                    |warning| spinner.suspend(|| ctx.note(warning)),
                 )
                 .await?;
         } else {
             let report = device.log_dump(args.elf.as_deref(), args.force).await?;
-            if let Some(w) = &report.warning
-                && !ctx.quiet
-            {
-                eprintln!("portwright: {w}");
+            if let Some(w) = &report.warning {
+                ctx.note(w);
             }
             Output::stdout(ctx).emit(&report)?;
         }

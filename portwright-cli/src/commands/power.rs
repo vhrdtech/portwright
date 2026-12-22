@@ -916,7 +916,7 @@ fn watch(ctx: &Context, source: Source, count: Option<u64>) -> anyhow::Result<Ex
                 event = observer.recv_event() => match event {
                     Ok(ObserveEvent::Update(u)) => {
                         if u.missed > 0 {
-                            eprintln!("portwright: {} sample(s) missed", u.missed);
+                            ctx.note(format!("{} sample(s) missed", u.missed));
                         }
                         match u.value.reading {
                             Some(BatchedOwned::Samples(series)) => {
@@ -929,7 +929,7 @@ fn watch(ctx: &Context, source: Source, count: Option<u64>) -> anyhow::Result<Ex
                                             left -= 1;
                                         }
                                     }
-                                    Err(e) => eprintln!("portwright: malformed samples: {e}"),
+                                    Err(e) => ctx.note(format!("malformed samples: {e}")),
                                 }
                             }
                             Some(BatchedOwned::One(r)) => {
@@ -939,17 +939,17 @@ fn watch(ctx: &Context, source: Source, count: Option<u64>) -> anyhow::Result<Ex
                             None => {}
                         }
                     }
-                    Ok(ObserveEvent::Disconnected) => eprintln!("portwright: link down, waiting..."),
-                    Ok(ObserveEvent::Resumed) => eprintln!("portwright: link back"),
+                    Ok(ObserveEvent::Disconnected) => ctx.note("link down, waiting..."),
+                    Ok(ObserveEvent::Resumed) => ctx.note("link back"),
                     Ok(ObserveEvent::Dropped { events }) => {
-                        eprintln!("portwright: {events} update(s) dropped, the queue was full");
+                        ctx.note(format!("{events} update(s) dropped, the queue was full"));
                     }
                     Ok(ObserveEvent::Ended) => {
-                        eprintln!("portwright: the device ended the observation");
+                        ctx.explain("the device ended the observation");
                         break;
                     }
                     Err(e) => {
-                        eprintln!("portwright: {e}");
+                        ctx.explain(e);
                         break;
                     }
                 },

@@ -101,6 +101,9 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw fw update` leaves a dongle newer than the latest release alone, JSON result `newer`; `--force` writes it (CLI-61).
 - `pw fw update FILE` and `pw fw first-flash FILE` say on stderr that the file is not signed (CLI-61).
 - A pushed tag makes a draft release without firmware; the maintainer attaches the signed files (CLI-61, PKG-14).
+- Under `--format json` and `jsonl`, notes and warnings on stderr are JSON objects too: `note`, `next`, `warning` (CLI-52).
+- `pw config validate --format json` prints the files it checked, each with `path` and `ok` (CLI-52).
+- `pw` colours the text of every command on a terminal, and its messages on stderr (CLI-51).
 
 ### Fixed
 
@@ -112,6 +115,9 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Firmware: a UDP client that ends its session frees the network link for the next client (FW-105).
 - Tested: core, CLI and bench on the mock, firmware built dev and release; not run on a rev B board (FW-105).
 - The udev rule in the `.deb` and `.rpm` also covers the ROM bootloader, so `pw fw update` works without root (PKG-3).
+- `-q` silences every note and warning; `uart`, `trace`, `power watch`, `pd log`, `config` and `completions` ignored it (CLI-52).
+- Refusals of `config`, `uart expect` and an unknown command are JSON errors under `--format json` (CLI-52).
+- Tested: output changes neither compiled nor run yet (CLI-51, CLI-52).
 
 ## [0.39.0] - 2026-12-22
 

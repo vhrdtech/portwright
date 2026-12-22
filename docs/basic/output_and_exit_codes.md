@@ -62,10 +62,13 @@ code.</figcaption>
 
 
 - Standard output gets only the result: the reading, the list, or the table.
-- Standard error gets errors, warnings, and the progress bar of a long command.
+- Standard error gets errors, warnings, notes, and the progress bar of a long command.
 
 A redirect such as `> readings.jsonl` or a pipe such as `| jq` therefore gets clean data, and you still see the
 messages in your terminal. The `-q` option silences the messages that are not errors, and `-v` adds detail to them.
+
+With `--format json` or `jsonl`, each message on standard error is a JSON object on a line of its own. Its key says what
+it is: `note`, `next` for the command to run next, `warning`, or `error`.
 
 The text format uses colour only when it prints to a terminal. Output into a file or a pipe has no colour codes,
 and JSON never has them. The `--color always` option forces colour, and `--color never` turns it off.

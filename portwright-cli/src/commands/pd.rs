@@ -324,12 +324,10 @@ fn log(
             ..
         } = &source
         {
-            // `writeln!`, not `eprintln!`: a closed stderr is no reason to stop the capture
-            let _ = writeln!(
-                io::stderr(),
-                "portwright: SenderResponseTimer overridden to {:.0} ms (out of spec)",
+            ctx.note(format!(
+                "SenderResponseTimer overridden to {:.0} ms (out of spec)",
                 t.to_f64() * 1000.0
-            );
+            ));
         }
         let mut decoder = pd_log::Decoder::new();
         // With a file the capture is what counts: a screen that goes away (`| head`) ends the screen output, not the
@@ -361,7 +359,7 @@ fn log(
                         }
                     }
                     Some(Ok(StreamEvent::Gap { units, .. })) => {
-                        let _ = writeln!(io::stderr(), "portwright: {units} record(s) lost");
+                        ctx.note(format!("{units} record(s) lost"));
                     }
                     Some(Ok(StreamEvent::Closed | StreamEvent::Disconnected)) => break,
                     Some(Ok(_)) => {}

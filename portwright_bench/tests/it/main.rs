@@ -10,6 +10,7 @@ mod book_nomicon;
 mod book_scripting;
 mod bringup;
 mod lock;
+mod one_output;
 
 use portwright_bench::{Bench, LATEST_RELEASE, MockReleases, Scene, Slot};
 use portwright_cli::exit::ExitCode;

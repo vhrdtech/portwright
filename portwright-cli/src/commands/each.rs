@@ -91,12 +91,9 @@ pub fn run(ctx: &Context, args: Each) -> anyhow::Result<ExitCode> {
         full: args.full,
     })?;
     if failed > 0 {
-        if !ctx.quiet && ctx.format == Format::Text {
-            writeln!(
-                ctx.host.stderr.writer(),
-                "portwright: {failed} of {} failed",
-                outcomes.len()
-            )?;
+        // the JSON has the result of each run
+        if ctx.format == Format::Text {
+            ctx.note(format!("{failed} of {} failed", outcomes.len()));
         }
         return Ok(ExitCode::Failure);
     }
