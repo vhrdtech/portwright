@@ -1,0 +1,116 @@
+$ ./pw-bringup list --setup alone
+read only:
+  temperature [API-12] 1 s; alone, chain, device
+      die temperature at the start; every power step is stopped at 70 °C or 25 °C above it
+  vdda [API-12] 1 s; alone, chain, device
+      VDDA as the MCU reads it; out of range stops every power step
+  identity [FW-105] 1 s; alone, chain, device
+      board revision and firmware answer as `pw info` shows them
+  boot-record [FW-104] 1 s; alone, chain, device
+      boot page, cause of the last reset, number of boots
+  calibration [FW-9] 1 s; alone, chain, device
+      whether the meter has a calibration, and its constants
+  sense-inputs [FW-98] 1 s; alone, chain, device
+      VBUS_IN, plug VBUS and current as the board reads them
+  button-level [FW-4] 1 s; alone, chain, device
+      PA7 reads a released button (the other levels need a hand: UI-2)
+  HUB-1 [HUB-1] 1 s; alone, chain, device
+      the hub is configured, and the computer lists it at 480 Mbit/s
+  network [API-21] 5 s; alone, chain, device
+      start page, refusal of a foreign web page, no default route through the dongle
+the microcontroller's own functions:
+  setting-write [FW-104] 1 s; alone, chain, device
+      a setting is written to flash while the meter is read: it reads back, and the board does not reset
+      switches: setting meter_window, put back
+  data-switch [FW-96] 1 s; alone
+      the plug's USB data switch takes both positions through the I/O expander
+      switches: plug USB data
+switches power:
+  vio-levels [FW-81] 2 s; alone, chain
+      VIO reaches 1.2, 1.8 and 3.3 V and 0 V by the board's own supervision
+      switches: VIO
+  relay [FW-96] 1 s; alone, chain
+      the relay closes and opens, as the firmware reports it
+      switches: relay
+      someone at the board: check for heat: relay U701
+  header-vbus [FW-96] 2 s; alone, chain
+      header VBUS goes on and off, as the firmware reports it
+      switches: header VBUS at 5 V
+      someone at the board: check for heat: header switch Q702, connector J701
+  plug-vbus [FW-98] 2 s; alone, chain, device
+      plug VBUS goes on and off, as the firmware reports it, with both voltages
+      switches: plug VBUS at 5 V
+      someone at the board: check for heat: power switch U601, connectors J401 and J501
+  plug-vbus-cycle [FW-32] 2 s; alone
+      a VBUS cycle timed by the board ends with VBUS on
+      switches: plug VBUS at 5 V
+      someone at the board: check for heat: power switch U601, connectors J401 and J501
+  sbu-push-pull [FW-97] 2 s; alone
+      both SBU lines driven high and low at VIO 1.2, 1.8 and 3.3 V, read back by the microcontroller
+      switches: VIO, SBU lines driven
+  sbu-open-drain [FW-97] 2 s; alone
+      pull-ups lift both SBU lines, one pulled low leaves the other high: seen through both level shifters
+      switches: VIO, SBU pull-ups, SBU lines driven low
+  sbu-adc [FW-97] 2 s; alone
+      voltage of both SBU lines at VIO 1.8 and 3.3 V, pull-ups on and off
+      switches: VIO, SBU pull-ups
+  sbu-i2c-scan [FW-97] 4 s; alone
+      an I2C scan at 400 kHz ends, native and flipped, at VIO 1.8 and 3.3 V
+      switches: VIO, SBU pull-ups, I2C on the SBU lines
+resets, updates or cuts off a board:
+  restart [FW-105] 15 s; alone, chain, device
+      a restart: the board is back, one boot more, every output off as SYS-1 lists them (in a chain the second board)
+      switches: restarts a board
+      only with --hands-on in alone, device: a failure needs a hand at the board
+  hub-recover [API-17] 15 s; alone, chain, device
+      a reset of the hub: the link comes back, one recovery more (in a chain the second board)
+      switches: resets a board's USB hub
+      only with --hands-on in alone, device: a failure needs a hand at the board
+  firmware-update [FW-105] 60 s; alone, chain, device
+      an update to the image given with --image: settings and boot page stay (in a chain the second board)
+      switches: writes a board's firmware
+      only with --hands-on in alone, device: a failure needs a hand at the board
+Die temperatures are approximate: about ±10 °C at 70 °C, about ±4 °C for a rise of 25 °C. The sensor is in the STM32G0. It does not protect the power switches, the relay or the connectors.
+not possible with this runner:
+  PWR-1 needs a bench supply: input current at the first power-up
+  PWR-2 needs a meter: 3.80 V and 3.30 V rails at 5 and 20 V
+  PWR-3 needs a bench supply and a meter: input diodes
+  MCU-1 needs a board without firmware: blank microcontroller in its ROM bootloader
+  MCU-2 needs a board without firmware: option bytes of the boot button
+  MCU-3 needs a fixture on TP203: NRST resets the microcontroller and the expander
+  MCU-4 needs the calibration of a fixture: calibration page
+  UI-1 needs eyes on the board: LED colours
+  UI-2 needs a hand on the button: all four levels of button and switch
+  HUB-2 needs fixture devices on the ports: all four hub ports at high speed
+  HUB-3 needs a fixture device on TP522 / TP523: data switch between plug and test points
+  HUB-4 needs a meter: VBUS_DET on TP301
+  HUB-5 needs a scope: hub reset time on TP302
+  RCPT-1 needs a fixture: receptacle CC in both orientations
+  RCPT-2 needs a PD source and a meter: PD contracts and the receptacle's voltage reading
+  RCPT-4..6 needs a fixture: over-voltage protection of the receptacle
+  PLUG-1..9 needs a fixture: plug CC, PD, over-voltage, release state and solder joints
+  VB-1 needs a load and a meter: drop to plug VBUS at 1 A, and the level when off
+  VB-2 needs a fixture on J702: PWR_EN_INHIBIT
+  VB-3 needs a load: current calibration
+  VB-4 needs a meter: plug voltage reading at 5 and 20 V
+  VB-5 needs a load: hardware cut of plug VBUS (FW-76)
+  VB-6 needs a supply and a load: reverse power
+  VB-7..8 needs a bench: limits of the VBUS switch and the 22 V guard
+  VB-9 needs a supply on the plug: reverse blocking
+  SBU-1 needs a meter: charge pump on TP904
+  SBU-2 needs a meter: VIO on TP903, loaded and discharged
+  SBU-3 needs a fixture: push-pull levels at the plug, received levels
+  SBU-4 needs an I2C target on the plug: I2C read at 400 kHz
+  SBU-5 needs a fixture: 2.2K of the pull-ups, none when off
+  SBU-6 needs a fixture: ADC on SBU at 0.5 and 1.5 V
+  HDR-1..7 needs a fixture: header lines, limiter, relay contact and header VBUS under load
+  SYS-1 needs a fixture on TP203: reset state with NRST held
+  SYS-2..3 needs a bench: 24 h soak and ESD
+  FW-77 needs a PD source: header VBUS goes off when VBUS changes by a PD contract
+  FW-100 needs someone who can replug the board: an interrupted update
+  FW-103 needs a scope: receptacle Rd at a warm reset
+  FW-104 crash needs test images of the firmware: crash loop, watchdog and debugger halt
+  CLI-82 needs a board without firmware, and a hand: first flash and boot button
+  API-21 clients needs a desktop: the API over WebSocket and UDP, browsers, Windows and macOS
+
+`run --setup alone` takes about 34 s, with --hands-on 124 s

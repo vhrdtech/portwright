@@ -64,6 +64,10 @@ nav = [
                     "advanced/energy_per_operation.md"
                 ]
             },
+            { "New boards" = [
+                    "advanced/bring_up.md"
+                ]
+            },
             { "Debugging a target" = [
                     "advanced/swd.md",
                     "advanced/swd_memtest.md",

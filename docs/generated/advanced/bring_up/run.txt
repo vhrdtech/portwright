@@ -1,0 +1,250 @@
+$ ./pw-bringup run --setup alone --out board1.json
+temperature ... measured
+vdda ... pass
+identity ... pass
+boot-record ... pass
+calibration ... measured
+sense-inputs ... measured
+button-level ... pass
+HUB-1 ... pass
+network ... pass
+setting-write ... pass
+data-switch ... pass
+vio-levels ... pass
+relay ... pass
+  someone at the board: check for heat: relay U701
+header-vbus ... pass
+  someone at the board: check for heat: header switch Q702, connector J701
+plug-vbus ... pass
+  someone at the board: check for heat: power switch U601, connectors J401 and J501
+plug-vbus-cycle ... pass
+  someone at the board: check for heat: power switch U601, connectors J401 and J501
+sbu-push-pull ... pass
+sbu-open-drain ... pass
+sbu-adc ... measured
+sbu-i2c-scan ... measured
+
+Board 0049002A3133510B37363436 rev B, portwright-mock 0.2.0 (debug)
+Setup alone, pw 0.40.0 (1a2b3c4), started 2026-12-22T12:00:00Z
+
+measured    temperature [API-12]
+            die_temperature about 30 °C
+pass        vdda [API-12]
+            vdda_as_the_mcu_reads_it 3.300 V (3.135 to 3.465 V)
+pass        identity [FW-105]
+            revision B
+            firmware portwright-mock 0.2.0 (debug)
+            variant Main
+pass        boot-record [FW-104]
+            boot_page_layout 1
+            boot_page_version 1
+            last_reset PowerOn
+            boot_count 1
+measured    calibration [FW-9]
+            calibrated no
+            vbus_in_offset 0 V
+            vbus_in_gain 0
+            current_offset 0 A
+            current_gain 0
+measured    sense-inputs [FW-98]
+            vbus_in 5 V
+            current 0 A
+            vbus_plug 0 V
+            plug_vbus_as_found off
+pass        button-level [FW-4]
+            pa7 3.300 V (at least 2.400 V)
+pass        HUB-1 [HUB-1]
+            phase Attached
+            recoveries 0
+            hub_speed 480 Mbit/s
+pass        network [API-21]
+            default_route_through_the_dongle no
+            page_status 200
+            page_bytes 1234
+            foreign_web_page_status 403
+pass        setting-write [FW-104]
+            meter_window 20 ms
+            boot_count 1
+pass        data-switch [FW-96]
+            cut Cut
+            connected Connected
+pass        vio-levels [FW-81]
+            die_temperature_before about 30 °C
+            vio_1v2 1.200 V (1.144 to 1.256 V)
+            vio_1v8 1.800 V (1.726 to 1.874 V)
+            vio_3v3 3.300 V (3.181 to 3.419 V)
+            vio_off 0 V
+            die_temperature_after about 30 °C
+pass        relay [FW-96]
+            die_temperature_before about 30 °C
+            set_closed closed
+            set_open open
+            die_temperature_after about 30 °C
+            someone at the board: check for heat: relay U701
+pass        header-vbus [FW-96]
+            die_temperature_before about 30 °C
+            header_vbus_on on
+            header_vbus_stays_on on
+            header_vbus_off off
+            die_temperature_after about 30 °C
+            someone at the board: check for heat: header switch Q702, connector J701
+pass        plug-vbus [FW-98]
+            die_temperature_before about 30 °C
+            plug_vbus_on on
+            vbus_in_on 5 V
+            vbus_plug_on 5 V
+            difference_on 0 V
+            plug_vbus_stays_on on
+            plug_vbus_off off
+            vbus_in_off 5 V
+            vbus_plug_off 0 V
+            difference_off 5 V
+            die_temperature_after about 30 °C
+            someone at the board: check for heat: power switch U601, connectors J401 and J501
+pass        plug-vbus-cycle [FW-32]
+            die_temperature_before about 30 °C
+            plug_vbus_on on
+            plug_vbus_after_cycle on
+            die_temperature_after about 30 °C
+            someone at the board: check for heat: power switch U601, connectors J401 and J501
+pass        sbu-push-pull [FW-97]
+            die_temperature_before about 30 °C
+            sbu1_high_1v2 high
+            sbu1_low_1v2 low
+            sbu2_high_1v2 high
+            sbu2_low_1v2 low
+            sbu1_high_1v8 high
+            sbu1_low_1v8 low
+            sbu2_high_1v8 high
+            sbu2_low_1v8 low
+            sbu1_high_3v3 high
+            sbu1_low_3v3 low
+            sbu2_high_3v3 high
+            sbu2_low_3v3 low
+            die_temperature_after about 30 °C
+pass        sbu-open-drain [FW-97]
+            die_temperature_before about 30 °C
+            sbu1_released_1v8 high
+            sbu2_released_1v8 high
+            sbu1_low_1v8 low
+            sbu2_while_sbu1_low_1v8 high
+            sbu2_low_1v8 low
+            sbu1_while_sbu2_low_1v8 high
+            sbu1_released_3v3 high
+            sbu2_released_3v3 high
+            sbu1_low_3v3 low
+            sbu2_while_sbu1_low_3v3 high
+            sbu2_low_3v3 low
+            sbu1_while_sbu2_low_3v3 high
+            die_temperature_after about 30 °C
+measured    sbu-adc [FW-97]
+            die_temperature_before about 30 °C
+            vio_1v8 1.800 V
+            sbu1_pulled_up_1v8 1.800 V
+            sbu2_pulled_up_1v8 1.800 V
+            sbu1_open_1v8 0 V
+            sbu2_open_1v8 0 V
+            vio_3v3 3.300 V
+            sbu1_pulled_up_3v3 3.300 V
+            sbu2_pulled_up_3v3 3.300 V
+            sbu1_open_3v3 0 V
+            sbu2_open_3v3 0 V
+            die_temperature_after about 30 °C
+measured    sbu-i2c-scan [FW-97]
+            die_temperature_before about 30 °C
+            addresses_native_1v8 0
+            addresses_flipped_1v8 0
+            addresses_native_3v3 0
+            addresses_flipped_3v3 0
+            die_temperature_after about 30 °C
+not run     restart [FW-105]
+            a failure needs someone to replug the board: --hands-on runs it
+not run     hub-recover [API-17]
+            a failure needs someone to replug the board: --hands-on runs it
+not run     firmware-update [FW-105]
+            a failure needs someone to replug the board: --hands-on runs it
+not run     PWR-1 [PWR-1]
+            needs a bench supply
+not run     PWR-2 [PWR-2]
+            needs a meter
+not run     PWR-3 [PWR-3]
+            needs a bench supply and a meter
+not run     MCU-1 [MCU-1]
+            needs a board without firmware
+not run     MCU-2 [MCU-2]
+            needs a board without firmware
+not run     MCU-3 [MCU-3]
+            needs a fixture on TP203
+not run     MCU-4 [MCU-4]
+            needs the calibration of a fixture
+not run     UI-1 [UI-1]
+            needs eyes on the board
+not run     UI-2 [UI-2]
+            needs a hand on the button
+not run     HUB-2 [HUB-2]
+            needs fixture devices on the ports
+not run     HUB-3 [HUB-3]
+            needs a fixture device on TP522 / TP523
+not run     HUB-4 [HUB-4]
+            needs a meter
+not run     HUB-5 [HUB-5]
+            needs a scope
+not run     RCPT-1 [RCPT-1]
+            needs a fixture
+not run     RCPT-2 [RCPT-2]
+            needs a PD source and a meter
+not run     RCPT-4..6 [RCPT-4..6]
+            needs a fixture
+not run     PLUG-1..9 [PLUG-1..9]
+            needs a fixture
+not run     VB-1 [VB-1]
+            needs a load and a meter
+not run     VB-2 [VB-2]
+            needs a fixture on J702
+not run     VB-3 [VB-3]
+            needs a load
+not run     VB-4 [VB-4]
+            needs a meter
+not run     VB-5 [VB-5]
+            needs a load
+not run     VB-6 [VB-6]
+            needs a supply and a load
+not run     VB-7..8 [VB-7..8]
+            needs a bench
+not run     VB-9 [VB-9]
+            needs a supply on the plug
+not run     SBU-1 [SBU-1]
+            needs a meter
+not run     SBU-2 [SBU-2]
+            needs a meter
+not run     SBU-3 [SBU-3]
+            needs a fixture
+not run     SBU-4 [SBU-4]
+            needs an I2C target on the plug
+not run     SBU-5 [SBU-5]
+            needs a fixture
+not run     SBU-6 [SBU-6]
+            needs a fixture
+not run     HDR-1..7 [HDR-1..7]
+            needs a fixture
+not run     SYS-1 [SYS-1]
+            needs a fixture on TP203
+not run     SYS-2..3 [SYS-2..3]
+            needs a bench
+not run     FW-77 [FW-77]
+            needs a PD source
+not run     FW-100 [FW-100]
+            needs someone who can replug the board
+not run     FW-103 [FW-103]
+            needs a scope
+not run     FW-104 crash [FW-104 crash]
+            needs test images of the firmware
+not run     CLI-82 [CLI-82]
+            needs a board without firmware, and a hand
+not run     API-21 clients [API-21 clients]
+            needs a desktop
+
+Die temperatures are approximate: about ±10 °C at 70 °C, about ±4 °C for a rise of 25 °C. The sensor is in the STM32G0. It does not protect the power switches, the relay or the connectors.
+15 pass, 0 fail, 0 error, 5 measured, 43 not run
+Result file: board1.json
+Summary: board1.txt

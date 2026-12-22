@@ -14,6 +14,7 @@ The part assumes the [Basic part](../basic/index.md) and some experience with Py
 | Group | What it teaches |
 |---|---|
 | [Automation](ci_runner.md) | Test devices in continuous integration, with power cuts and energy measurements. |
+| [New boards](bring_up.md) | Check a new Portwright board over SSH and send the result. |
 | [Debugging a target](swd.md) | Debug a microcontroller and collect its logs and crash reports. |
 | [USB Power Delivery](pd_source.md) | Offer power to a device over USB PD and set trip limits. |
 | [Libraries](python_in_full.md) | Use the Python and Rust libraries in full. |
