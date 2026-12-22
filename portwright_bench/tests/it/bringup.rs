@@ -30,6 +30,9 @@ use portwright_core::{DeviceEntry, Result};
 const HUB: &str = "3-2";
 const PLUG: &str = "3-2.2";
 
+/// A change to the state of a mock board.
+type Change = fn(&mut MockState);
+
 /// What the computer around the boards does wrong.
 #[derive(Clone, Copy, Default)]
 struct SiteFaults {
@@ -38,7 +41,7 @@ struct SiteFaults {
     /// What is on the plug does not come back once data was cut.
     plug_stays_away: bool,
     /// Runs on the board a check restarts, resets or updates before it is listed again.
-    on_listing: Option<fn(&mut MockState)>,
+    on_listing: Option<Change>,
 }
 
 /// A bench of mock boards in one of the setups. Time passes only in [Site::wait].
@@ -137,7 +140,7 @@ impl Site for Mocks {
 #[derive(Clone, Copy, Default)]
 struct Bad {
     /// On the board the check works on.
-    board: Option<fn(&mut MockState)>,
+    board: Option<Change>,
     site: SiteFaults,
 }
 
@@ -279,12 +282,12 @@ async fn passes(setup: Setup) {
 
 /// How each check that has a limit gets a value out of it.
 fn bad(id: &str) -> Option<Bad> {
-    let board = |f: fn(&mut MockState)| Bad {
+    let board = |f: Change| Bad {
         board: Some(f),
         ..Bad::default()
     };
     let site = |site| Bad { site, board: None };
-    let on_listing = |f: fn(&mut MockState)| {
+    let on_listing = |f: Change| {
         site(SiteFaults {
             on_listing: Some(f),
             ..SiteFaults::default()
@@ -481,8 +484,8 @@ fn assert_power_stopped(report: &Report, setup: Setup) {
 }
 
 async fn stops_power(setup: Setup) {
-    let hot: fn(&mut MockState) = |s| s.temperature.coord.value = 70_000;
-    let rail: fn(&mut MockState) = |s| s.faults.vdda_mv = Some(3_500);
+    let hot: Change = |s| s.temperature.coord.value = 70_000;
+    let rail: Change = |s| s.faults.vdda_mv = Some(3_500);
     for fault in [hot, rail] {
         let bench = Bench::new(setup, SiteFaults::default());
         bench.site.first.with(fault).await;
@@ -539,6 +542,55 @@ async fn a_device_on_the_plug_gets_no_vio_and_no_sbu() {
     assert_eq!(after.vio_fault, None);
     assert_eq!(after.plug_breaks, before.plug_breaks);
     assert!(!after.sbu_pull_ups());
+}
+
+/// `vio_at_boot` moves what `restart` expects of VIO; a board that does not follow it fails.
+#[tokio::test]
+async fn a_restart_follows_the_setting_vio_at_boot() {
+    let done = whole_run(Setup::Alone).await;
+    let cases: [(Option<Change>, Verdict); 3] = [
+        (None, Verdict::Pass),
+        (Some(|s| s.vio_mv = 0), Verdict::Fail),
+        (
+            Some(|s| s.fail_vio(portwright_core::mock::VioFault::Level)),
+            Verdict::Fail,
+        ),
+    ];
+    for (on_listing, verdict) in cases {
+        let faults = SiteFaults {
+            on_listing,
+            ..SiteFaults::default()
+        };
+        let bench = Bench::new(Setup::Alone, faults);
+        let set = |s: &mut MockState| {
+            s.settings.vio_at_boot = ww_si::Volt::milli(1_800);
+            s.vio_settle_reads = 3;
+        };
+        bench.site.first.with(set).await;
+        leave_only(&bench, &done, "restart").await;
+        let report = bench.run_to_the_end().await;
+        let r = report.result("restart").expect("a result");
+        assert_eq!(r.verdict, verdict, "{r:#?}");
+        assert_eq!(bench.site.first.state().await.vio_mv, 0, "put back");
+    }
+}
+
+/// With `vio_at_boot` saved no check restarts a board that has a device on its plug: VIO would come up there.
+#[tokio::test]
+async fn a_saved_vio_level_leaves_restarts_out_with_a_device_on_the_plug() {
+    let bench = Bench::new(Setup::Device, SiteFaults::default());
+    let set = |s: &mut MockState| s.settings.vio_at_boot = ww_si::Volt::milli(1_800);
+    bench.site.first.with(set).await;
+    let report = bench.run_to_the_end().await;
+    for id in ["restart", "firmware-update"] {
+        let r = report.result(id).expect("a result");
+        assert_eq!(r.verdict, Verdict::NotRun, "{r:#?}");
+        let reason = r.reason.as_deref().unwrap_or_default();
+        assert!(reason.contains("vio_at_boot"), "{id}: {reason}");
+    }
+    let state = bench.site.first.state().await;
+    assert!(state.reboots.is_empty(), "{:?}", state.reboots);
+    assert_eq!(state.vio_mv, 0);
 }
 
 #[tokio::test]

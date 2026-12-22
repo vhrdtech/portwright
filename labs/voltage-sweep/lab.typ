@@ -4,7 +4,7 @@
   title: [Down to the last volt],
   time: "30 min",
   needs: ([Portwright], [a USB-C charger with PPS (programmable supply)], [a device that runs from VBUS]),
-  features: ("API-23", "FW-28", "FW-33", "FW-29", "CLI-37"),
+  features: ("API-23", "FW-28", "FW-33", "FW-29", "CLI-37", "CLI-29"),
 )
 
 == Goal

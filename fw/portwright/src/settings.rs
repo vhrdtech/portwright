@@ -65,6 +65,9 @@ pub struct UserSettings {
     /// The current at which the comparator cuts plug VBUS (`src/pwr_cut.rs`, FW-76).
     #[setting(slot = 8, default = Ampere::milli(CUT_CURRENT_DEFAULT_MA))]
     pub plug_vbus_cut_current: Ampere,
+    /// `vio.level` at boot, 0 V: VIO stays off (FW-110).
+    #[setting(slot = 9, default = Volt::milli(0i32))]
+    pub vio_at_boot: Volt,
     /// How far plug VBUS may be above the receptacle's (`src/adc.rs`, FW-112).
     #[setting(slot = 12, default = Volt::milli(REVERSE_MARGIN_DEFAULT_MV))]
     pub plug_vbus_reverse_margin: Volt,

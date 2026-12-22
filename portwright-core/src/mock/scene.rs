@@ -29,6 +29,7 @@ use std::str::FromStr;
 
 use portwright_api::{GuardTrip, MeterReading, MeterTotals, VbusMode, VbusState};
 use portwright_board::power::{Limits, Sample};
+use wire_weaver_client::UsbId;
 use ww_si::{Ampere, Coulomb, Joule, Prefix, Second, Volt};
 
 use super::MockState;
@@ -74,7 +75,7 @@ const DUT_CORE_V: f64 = 1.203;
 pub const SENSOR_ADDRESS: u8 = 0x48;
 
 /// The USB device the board of [Scene::BootingBoard] enumerates as: a pid.codes test VID:PID.
-pub const BOARD_USB: (u16, u16) = (0x1209, 0x0001);
+pub const BOARD_USB: UsbId = UsbId::new(0x1209, 0x0001);
 
 /// When the board's app starts its USB device after power-on (the `app:` line of its boot log).
 const BOARD_USB_START_US: u64 = 124_000;
@@ -103,8 +104,8 @@ impl Scene {
         Scene::SensorNode,
     ];
 
-    /// The USB device (VID, PID) the device under test enumerates as on the host, `None` for one without USB data.
-    pub fn usb_device(self) -> Option<(u16, u16)> {
+    /// The USB device the device under test enumerates as on the host, `None` for one without USB data.
+    pub fn usb_device(self) -> Option<UsbId> {
         match self {
             Scene::BootingBoard => Some(BOARD_USB),
             Scene::Phone | Scene::I2cSensor | Scene::SensorNode => None,
@@ -627,9 +628,9 @@ impl MockState {
         self.scene_refresh();
     }
 
-    /// Waits on the scene clock until the host lists `device` (VID, PID), at most `timeout_us`: the µs it took,
+    /// Waits on the scene clock until the host lists `device`, at most `timeout_us`: the µs it took,
     /// `None` when it isn't listed by then. The clock moves on by what was waited.
-    pub(crate) fn scene_wait_listed(&mut self, device: (u16, u16), timeout_us: u64) -> Option<u64> {
+    pub(crate) fn scene_wait_listed(&mut self, device: UsbId, timeout_us: u64) -> Option<u64> {
         let scene = self.scene.as_ref()?;
         let listed_in = scene
             .usb_listed_at_us()
@@ -947,7 +948,8 @@ mod tests {
         assert!((434_000..=524_000).contains(&boot), "{boot} µs");
         // only its own VID:PID
         state.scene_data_cycled();
-        assert_eq!(state.scene_wait_listed((0x1209, 0x0002), 1_000_000), None);
+        let other = UsbId::new(0x1209, 0x0002);
+        assert_eq!(state.scene_wait_listed(other, 1_000_000), None);
         // powered and running: only the host's enumeration
         state.scene_data_cycled();
         let again = state

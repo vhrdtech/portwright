@@ -11,7 +11,7 @@ use crate::output::{Output, Render};
 use crate::theme::Theme;
 use clap::Subcommand;
 use portwright_core::api::{DataPath, VbusState};
-use portwright_core::usb::{OFF_MAX, UsbCycle, UsbWait, VidPid, WaitResult};
+use portwright_core::usb::{OFF_MAX, UsbCycle, UsbId, UsbWait, WaitResult};
 
 /// Default off time of `usb cycle`.
 const DEFAULT_CYCLE_OFF: &str = "500ms";
@@ -41,7 +41,7 @@ pub enum Usb {
         with_power: bool,
         /// Wait until the OS lists this USB device (as lsusb writes it) again
         #[arg(long, value_name = "VID:PID")]
-        wait: Option<VidPid>,
+        wait: Option<UsbId>,
         /// How long `--wait` waits, from when data is connected again
         #[arg(long, value_name = "DURATION", default_value = DEFAULT_WAIT_TIMEOUT, requires = "wait",
               value_parser = parse_timeout)]
@@ -251,10 +251,7 @@ mod tests {
         UsbCycle {
             vbus,
             wait: Some(WaitResult {
-                device: VidPid {
-                    vid: 0x1209,
-                    pid: 0x0001,
-                },
+                device: UsbId::new(0x1209, 0x0001),
                 timeout: Duration::from_secs(5),
                 listed_after,
             }),

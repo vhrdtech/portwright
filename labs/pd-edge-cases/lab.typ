@@ -10,30 +10,29 @@
 == Goal
 
 Before a certification lab sees your device, check how its PD sink handles the unusual offers real chargers make:
-Portwright acts as a PD source and plays a list of valid-but-awkward scenarios against it, recording how it answers.
+Portwright acts as a PD source with a small offer, 5 V at 0.5 A, and prints every message of the negotiation.
 
 == Steps
 
 #steps(cli: [
   ```sh
-  pw pd scenarios list
-  #  many-pdos       seven fixed supplies, 5 to 20 V
-  #  pps-only        5 V plus a PPS range, no fixed 9 V
-  #  low-current     every supply limited to 0.5 A
-  #  new-caps        offer changes while charging (a charger whose other port got busy)
-  #  hard-reset      the source resets the contract mid-charge
-  pw pd scenarios run --all -o pd-report.html
-  #  many-pdos ok (asked 9 V 3 A) · pps-only ok · low-current ok · new-caps FAIL: no Request within 30 ms
+  pw pd source on --current 0.5      # a source that offers only 5 V at 0.5 A
+  pw pd log --restart --for 5        # restart the source and print the messages of the next 5 s
+  pw pd status                       # the state and the contract
+  pw pd source off
   ```
 ])
 
+#todo[Portwright offers 5 V only (`API-30`). The scenarios of this lab are not built (`CLI-44`): many supplies at once, a PPS
+  range without a fixed 9 V, an offer that changes while the device charges, and a reset of the contract.]
+
 == What you should see
 
-Each scenario says what the device asked for and how long it took to answer. A sink that ignores new capabilities,
-or takes too long, shows up before a customer's charger finds it.
+The log shows each offer, what the device asked for, and when it answered. A sink that ignores the offer, or takes too
+long, shows up before a customer's charger finds it.
 
-#tip[These are spec-conformant scenarios for testing your own design, not a compliance test: certification still
-  needs a USB-IF test lab and their tools.]
+#tip[This is a check of your own design, not a compliance test: certification still needs a USB-IF test lab and their
+  tools.]
 
 == What next
 

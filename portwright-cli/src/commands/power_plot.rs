@@ -165,14 +165,21 @@ async fn record(
     colour: bool,
 ) -> anyhow::Result<()> {
     use ratatui::backend::CrosstermBackend;
+    use ratatui::crossterm::cursor::Show;
+    use ratatui::crossterm::queue;
     use ratatui::crossterm::style::Colored;
+    use ratatui::crossterm::terminal::{
+        Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen,
+    };
     use ratatui::{Terminal, TerminalOptions, Viewport};
 
     // crossterm drops colours when this process has NO_COLOR: the recording follows the theme alone
     Colored::set_ansi_color_disabled(!colour);
 
     // the alternate screen, cleared, as `ratatui::init` asks for
-    ctx.host.stdout.writer().write_all(b"\x1b[?1049h\x1b[2J")?;
+    let mut enter = Vec::new();
+    queue!(enter, EnterAlternateScreen, Clear(ClearType::All))?;
+    ctx.host.stdout.writer().write_all(&enter)?;
     let area = Rect::new(0, 0, screen.columns, screen.rows);
     let mut terminal = Terminal::with_options(
         CrosstermBackend::new(ctx.host.stdout.writer()),
@@ -207,10 +214,9 @@ async fn record(
         .stdout
         .last_screen(&screen_text(plot, screen.columns, screen.rows));
     // the cursor and the main screen back, as `ratatui::restore` does
-    ctx.host
-        .stdout
-        .writer()
-        .write_all(b"\x1b[?25h\x1b[?1049l")?;
+    let mut leave = Vec::new();
+    queue!(leave, Show, LeaveAlternateScreen)?;
+    ctx.host.stdout.writer().write_all(&leave)?;
     Ok(())
 }
 

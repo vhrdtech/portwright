@@ -4,7 +4,7 @@
   title: [USB-PD on both sides],
   time: "30 min",
   needs: ([Portwright], [a PD charger], [a phone or laptop that charges over PD]),
-  features: ("API-23", "API-30", "CLI-25", "FW-28", "GUI-1"),
+  features: ("API-23", "API-30", "CLI-25", "FW-28"),
 )
 
 == Goal
@@ -27,9 +27,7 @@ receptacle, so this runs standalone and the record is read afterwards.
   ```sh
   pw settings set standalone pd-bridge --max-voltage 9V    # offer the phone at most 9 V
   # charger -> Portwright -> phone, let it charge a minute, then Portwright back to the computer:
-  pw pd last --both
-  #  charger: 5 V 3 A · 9 V 3 A · 15 V 3 A · 20 V 3.25 A        contract 9 V 2.22 A
-  #  phone:   offered 5 V 3 A · 9 V 2.22 A   requested 9 V 2.0 A (object 2), accepted 38 ms later
+  pw pd last --both                 # the offers, the request, and the contract of each side
   pw pd last --both --messages      # every message both ways, decoded, with timestamps
   ```
 ])
@@ -39,9 +37,12 @@ receptacle, so this runs standalone and the record is read afterwards.
 The phone asks for the highest offer it supports, usually within 100-300 ms of plugging in. Messages like
 `Source_Capabilities`, `Request`, `Accept`, `PS_RDY` appear on each side in order.
 
+#tip[One side works today: with Portwright in the computer, `pw pd source on` offers your phone 5 V, and `pw pd log`
+  prints the messages.]
+
 #safety[Portwright never offers the phone more than `--max-voltage`, and the guard opens the plug if the charger side
   goes above it.]
 
 == What next
 
-- Lab "PD edge cases": check how your own device copes with unusual but valid offers.
+- Lab "PD edge cases for your own device": check how your own device copes with unusual but valid offers.

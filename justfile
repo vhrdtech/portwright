@@ -63,7 +63,7 @@ book-review:
     if command -v glossator >/dev/null; then mkdir -p target/vz && glossator book export > target/vz/review.json; fi
 
 # Typst flags of the lab book: the vhrd package's fonts and the build stamp on every page
-labs-fonts := env("HOME") / ".local/share/typst/packages/local/vhrd/0.9.2/fonts"
+labs-fonts := env("HOME") / ".local/share/typst/packages/local/vhrd/0.9.18/fonts"
 labs-flags := "--root . --font-path " + labs-fonts + " --input git=" + `git describe --always --dirty --exclude '*'` + " --input 'built=" + `date +'%-d %b %Y %H:%M'` + "'"
 
 # Lab book for the website: HTML pages, the book and every lab as PDF, into site/labs
@@ -231,6 +231,12 @@ fw-release TAG:
     cd fw/portwright && cargo build --release --locked
     cargo run --locked -p xtask -- fw-release --tag {{ TAG }}
 
+# Sign the firmware of the release TAG (CLI-61), on the maintainer's computer only: build it here, then write its
+# `.minisig` next to it. KEY is the minisign secret key file; its password is asked. Steps: design/packaging/index.md
+[group: 'fw']
+fw-sign TAG KEY: (fw-release TAG)
+    cargo run --locked -p xtask -- fw-sign --tag {{ TAG }} --key {{ quote(KEY) }}
+
 # Build firmware in release, print FLASH/RAM usage (limits from memory.x) and top 25 symbols; extra cargo arguments
 # pick the features: just fw-size --no-default-features --features debug-button
 [group: 'fw']
@@ -302,6 +308,7 @@ package:
     cargo build --release --locked -p portwright-cli
     cargo run -p xtask -- man
     cargo run -p xtask -- completions
+    cargo run -p xtask -- udev-rule
     # needs `cargo install cargo-deb cargo-generate-rpm` (docs/reference/installation.md); both fail
     # clearly if missing
     cargo deb --no-build -p portwright-cli

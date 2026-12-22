@@ -27,6 +27,9 @@ Pull resistors on the board hold the switches in this state, so it does not depe
 or a firmware update, the device stays without power until you turn the power on again. The one exception is a
 setting that you make yourself: `plug_vbus_at_boot` turns the [[plug]]'s VBUS on at power-up, through the same guard.
 
+[[VIO]], the supply of the signal lines, is off at every start too. The setting `vio_at_boot` brings it to a level that
+you choose. When VIO does not get to the level, it stays off.
+
 If you debug Portwright's own firmware, a debugger can halt the microcontroller at any time. The plug's VBUS then goes
 off. VBUS_SW, the relay, and the USB data switch stay as they were, and the [[power guard]] does not run. Turn VBUS_SW
 off and open the relay before you halt the microcontroller with a device connected.
@@ -134,7 +137,12 @@ button, the saved settings, and the protection work in this state. There is no c
 
 If you connect a computer later, USB works as usual. The device keeps the role it had, and Portwright refuses to turn
 the plug's VBUS on: `pw power on` reports that the device on the plug supplies VBUS. The setting
-`plug_vbus_at_boot` is skipped at such a start.
+`plug_vbus_at_boot` is skipped at such a start. The setting `vio_at_boot` applies, and VIO then takes its current from
+the device as well, about 30 mA more. This is an estimate, not a measurement.
+
+A weak supply could give way when VIO comes up. Portwright would then lose its power, start again, and repeat this
+without end. This follows from the design, and nobody has seen it on a board. To get out of it, disconnect the device,
+connect Portwright to a computer, and run `pw settings set vio_at_boot off`.
 
 What happens next depends on which side you disconnect:
 

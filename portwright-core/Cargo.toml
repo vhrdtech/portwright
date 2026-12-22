@@ -63,6 +63,10 @@ defmt-decoder = "1.1"
 # the latest firmware release (CLI-60): listing, download, SHA-256 check, version compare
 ureq.workspace = true
 sha2.workspace = true
+# the release's signature (CLI-61)
+minisign-verify.workspace = true
+# a mock release signs its image with a key of its own (`mock`)
+minisign = { workspace = true, optional = true }
 semver.workspace = true
 serde_json.workspace = true
 # the simulated STM32 ROM bootloader a mock dongle updates through (`mock`)
@@ -85,6 +89,7 @@ probe-rs = ["dep:probe-rs"]
 # A PortwrightApi server in the same process (`mock`): the test double for the CLI, GUI and Python (CORE-3)
 mock = [
   "wire_weaver_client/in_process",
+  "dep:minisign",
   "dep:portwright_api_update",
   "dep:portwright_boot",
   "dep:ww_device",

@@ -30,4 +30,4 @@ time.
 
 == What next
 
-- Lab "A rack console": boards with a debug USB make good rack citizens.
+- Lab "A rack console from dongles": boards with a debug USB make good rack citizens.

@@ -27,7 +27,7 @@ the command line and Python, and keep the official `pw` working next to it.
   cd fw/portwright && cargo build --release --features ext
   pw fw update target/thumbv6m-none-eabi/release/portwright
   pw call ext.morse "SOS"        # any method, found through the firmware's introspection
-  pw info                        # shows "custom firmware: ext.morse"
+  pw info                        # names the methods that the official firmware does not have
   ```
 ], python: [
   ```python
@@ -36,6 +36,9 @@ the command line and Python, and keep the official `pw` working next to it.
   pw.call("ext.morse", text="SOS")
   ```
 ])
+
+#todo[The `ext` level, `pw call`, and Python's `call()` are not built (`API-29`, `CORE-11`, `CLI-39`). Today, you add a
+  method to an existing level, as the page "Your own API method" of the documentation shows.]
 
 == What you should see
 
