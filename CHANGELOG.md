@@ -64,7 +64,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Tested: CMSIS-DAP and SWDIO turn-round on the host, firmware built dev and release; not run on a rev B board (FW-89).
 - `pw` writes a downloaded firmware only when a release key built into it signed that image and version (CLI-61).
 - `just fw-sign TAG KEY` signs a release's firmware on the maintainer's computer, in the minisign format (CLI-61).
-- `pw fw version` says when the latest release cannot be trusted; JSON `latest.refused` has the reason (CLI-61).
+- `pw fw version` says when the latest release has no signature, or this `pw` no key; JSON `latest.refused` (CLI-61).
+- Firmware ELFs hold their version; `pw` refuses a release whose image says another one, or none (CLI-61).
+- `just fw-check TAG` checks the uploaded firmware files of a release before it is published (CLI-61).
+- `pw` warns when the latest release is older than itself, or another version came up after an update (CLI-61).
 - Book: the signature check of a firmware update, and what an unsigned file means (CLI-61).
 - Tested: not compiled, not run; no release signed yet (CLI-61).
 - Setting `vio_at_boot` brings VIO to 1.2 to 3.3 V at every start; default off; API, `pw settings`, Python (FW-110).
@@ -113,6 +116,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `portwright-core`: `ww_usb_id`'s `UsbId`, as `usb::UsbId`, replaces `VidPid` and `BadVidPid` (CLI-26).
 - **No release key exists yet: `pw fw update` and `pw fw first-flash` refuse every release and take only files (CLI-61).**
 - `pw fw update` leaves a dongle newer than the latest release alone, JSON result `newer`; `--force` writes it (CLI-61).
+- `pw fw update` refuses a release on a board that reports another revision or none, also with `--force` (CLI-61).
+- Hints name `pw fw update FILE` and `pw fw first-flash FILE` while `pw` has no release key (CLI-61).
 - `pw fw update FILE` and `pw fw first-flash FILE` warn on stderr that the file is not signed (CLI-61).
 - A pushed tag makes a draft release without firmware; the maintainer attaches the signed files (CLI-61, PKG-14).
 - Under `--format json` and `jsonl`, notes and warnings on stderr are JSON objects too: `note`, `next`, `warning` (CLI-52).

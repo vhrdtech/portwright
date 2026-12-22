@@ -14,7 +14,9 @@ use portwright_core::first_flash::{
     self, BootButton, BootButtonChoice, BootButtonReport, FirstFlashReport,
 };
 use portwright_core::image::PageInfo;
-use portwright_core::release::{self, Downloaded, FirmwareRelease, Freshness, ReleaseError};
+use portwright_core::release::{
+    self, Downloaded, FIRST_FLASH_COMMAND, FirmwareRelease, Freshness, ReleaseError,
+};
 use portwright_core::signature::SignatureError;
 use portwright_core::update::{FirmwareImage, FirmwareVersion, UpdateReport, UpdateStep};
 
@@ -36,7 +38,8 @@ pub enum Fw {
     ///
     /// Without ELF, takes the latest release from GitHub and checks its SHA-256 and its signature, made with a key
     /// built into pw, before anything is written: on a mismatch, or without a signature, nothing is. A dongle that
-    /// already runs the latest release, or a newer version, is left alone unless --force.
+    /// already runs the latest release, or a newer version, is left alone unless --force. One whose firmware reports
+    /// another board revision than the release is signed for, or none, is refused, also with --force.
     ///
     /// An ELF given as a file is written without a signature check, and a line on stderr says so: only give one you
     /// trust.
@@ -122,6 +125,7 @@ fn first_flash(ctx: &Context, args: &FirstFlash) -> anyhow::Result<ExitCode> {
         Some(path) => (local_image(ctx, path)?, None),
         None => {
             let latest = latest(ctx)?;
+            warn_of_an_old_release(ctx, &latest);
             let downloaded = download(ctx, &latest)?;
             if ctx.format == Format::Text {
                 out.record(&Checked {
@@ -129,7 +133,7 @@ fn first_flash(ctx: &Context, args: &FirstFlash) -> anyhow::Result<ExitCode> {
                     signed_by: &downloaded.signed_by,
                 })?;
             }
-            (downloaded.image, Some(latest.tag))
+            (downloaded.image, Some(latest))
         }
     };
     let choice = if args.no_boot_button {
@@ -149,9 +153,13 @@ fn first_flash(ctx: &Context, args: &FirstFlash) -> anyhow::Result<ExitCode> {
         },
     ));
     bar.finish();
+    let report = report?;
+    if let Some(release) = &release {
+        warn_of_another_version(ctx, release, &report.serial, &report.new);
+    }
     out.emit(&FirstFlashed {
-        report: report?,
-        release,
+        report,
+        release: release.map(|r| r.tag),
     })?;
     Ok(ExitCode::Success)
 }
@@ -276,6 +284,33 @@ fn latest(ctx: &Context) -> Result<FirmwareRelease, ReleaseError> {
         .latest()
 }
 
+/// The latest release may be older than this `pw`: its signature is still valid, and only this tells.
+fn warn_of_an_old_release(ctx: &Context, latest: &FirmwareRelease) {
+    let pw = &ctx.host.pw_version;
+    if latest.is_older_than(pw) {
+        ctx.warn(format!(
+            "the latest release {} is older than this pw ({pw}): this pw is a development build, or an old release is \
+             offered as the latest",
+            latest.tag
+        ));
+    }
+}
+
+/// After `release` was written to the dongle `serial`: `new`, the firmware that came up, says another version.
+fn warn_of_another_version(
+    ctx: &Context,
+    release: &FirmwareRelease,
+    serial: &str,
+    new: &FirmwareVersion,
+) {
+    if !release.is_version_of(new) {
+        ctx.warn(format!(
+            "{serial}: release {} was written, but the firmware that came up says it is {}",
+            release.tag, new.version
+        ));
+    }
+}
+
 /// Through the dynamic client: a firmware on another wire line tells its version too, with what to do about it.
 fn version(ctx: &Context) -> anyhow::Result<ExitCode> {
     let selector = super::selector(ctx)?;
@@ -320,7 +355,8 @@ struct Version<'a> {
     fw: &'a FirmwareVersion,
     boot_page: Option<PageInfo>,
     latest: &'a Result<FirmwareRelease, ReleaseError>,
-    /// Why `fw update` would not take the latest release: its signature can't be checked.
+    /// Why `fw update` would not take the latest release: it has no signature, or this `pw` has no key. The signature
+    /// itself is checked on the download.
     refused: Option<&'a SignatureError>,
 }
 
@@ -339,7 +375,7 @@ impl Render for Version<'_> {
             Some(p) => writeln!(out, "{page} {}", th.value(p.version))?,
             None => writeln!(
                 out,
-                "{page} {}, hold the boot button while plugging the board in, then `pw fw first-flash`",
+                "{page} {}, hold the boot button while plugging the board in, then `{FIRST_FLASH_COMMAND}`",
                 th.warn("none")
             )?,
         }
@@ -433,7 +469,11 @@ enum Source {
 fn update(ctx: &Context, args: &Update) -> anyhow::Result<ExitCode> {
     let source = match &args.elf {
         Some(path) => Source::File(local_image(ctx, path)?),
-        None => Source::Release(latest(ctx)?),
+        None => {
+            let latest = latest(ctx)?;
+            warn_of_an_old_release(ctx, &latest);
+            Source::Release(latest)
+        }
     };
     let runtime = super::runtime()?;
     let entries = runtime.block_on(targets(ctx, args.all))?;
@@ -451,7 +491,7 @@ fn update(ctx: &Context, args: &Update) -> anyhow::Result<ExitCode> {
                     signed_by: &downloaded.signed_by,
                 })?;
             }
-            (Some(&downloaded.image), Some(r.tag.as_str()))
+            (Some(&downloaded.image), Some(r))
         }
         Source::Release(_) => (None, None),
     };
@@ -513,7 +553,7 @@ async fn or_in_bootloader(
     }
     let list: String = boards.iter().map(|b| format!("\n  {b}")).collect();
     portwright_core::Error::NoDevice(format!(
-        "{why}\nin the ROM bootloader, as an interrupted update leaves a board; `pw fw first-flash` writes it:{list}"
+        "{why}\nin the ROM bootloader, as an interrupted update leaves a board; `{FIRST_FLASH_COMMAND}` writes it:{list}"
     ))
 }
 
@@ -560,7 +600,7 @@ fn write(
     runtime: &tokio::runtime::Runtime,
     entry: &DeviceEntry,
     image: &FirmwareImage,
-    release: Option<&str>,
+    release: Option<&FirmwareRelease>,
 ) -> Outcome {
     let bar = Bar::new(ctx);
     let report = runtime.block_on(async {
@@ -572,10 +612,13 @@ fn write(
             .await
     });
     bar.finish();
+    if let (Some(release), Ok(report)) = (release, &report) {
+        warn_of_another_version(ctx, release, &report.serial, &report.new);
+    }
     Outcome {
         serial: entry.serial.clone(),
         result: report.map_err(|e| Skip::Failed(e.into())),
-        release: release.map(str::to_owned),
+        release: release.map(|r| r.tag.clone()),
     }
 }
 
@@ -802,7 +845,7 @@ impl Render for Report<'_> {
         if r.boot_page_version != r.image_boot_page_version {
             writeln!(
                 out,
-                "{}: {} {} stays, the image has {}: `pw fw first-flash` writes it, an update does not",
+                "{}: {} {} stays, the image has {}: `{FIRST_FLASH_COMMAND}` writes it, an update does not",
                 th.key(&r.serial),
                 th.key("boot page"),
                 th.value(r.boot_page_version),
@@ -984,9 +1027,9 @@ mod tests {
         };
         let text = render(Format::Text, &v);
         assert!(
-            text.contains(
-                "\nboot page none, hold the boot button while plugging the board in, then `pw fw first-flash`\n"
-            ),
+            text.contains(&format!(
+                "\nboot page none, hold the boot button while plugging the board in, then `{FIRST_FLASH_COMMAND}`\n"
+            )),
             "{text}"
         );
         assert!(
@@ -1077,7 +1120,7 @@ mod tests {
         };
         let text = render(Format::Text, &Report(&older_page));
         assert!(
-            text.ends_with("\n204B319B5431: boot page 0 stays, the image has 1: `pw fw first-flash` writes it, an update does not\n"),
+            text.ends_with(&format!("\n204B319B5431: boot page 0 stays, the image has 1: `{FIRST_FLASH_COMMAND}` writes it, an update does not\n")),
             "{text}"
         );
 

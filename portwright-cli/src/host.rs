@@ -214,6 +214,9 @@ pub struct Host {
     pub devices: Option<Vec<DeviceEntry>>,
     /// Config files and `PORTWRIGHT_*` variables count; an isolated host sees only the flags typed.
     pub reads_config: bool,
+    /// The version of this `pw`: a latest release older than it is warned about (CLI-61). 0.0.0 for an isolated host, so
+    /// that no release is older.
+    pub pw_version: String,
     /// Where firmware releases come from (CLI-60): GitHub for the process, none or the mock's for a test.
     pub releases: Option<Arc<dyn ReleaseSource>>,
     /// Where debug probes come from (`swd memtest`): USB through probe-rs for the process, none or a mock's for a
@@ -239,6 +242,7 @@ impl Host {
             stdin: Source::Stdin,
             devices: None,
             reads_config: true,
+            pw_version: env!("CARGO_PKG_VERSION").to_owned(),
             releases: Some(Arc::new(GithubReleases::new(concat!(
                 "portwright/",
                 env!("CARGO_PKG_VERSION")
@@ -267,6 +271,7 @@ impl Host {
             stdin: Source::empty(),
             devices: Some(devices),
             reads_config: false,
+            pw_version: "0.0.0".to_owned(),
             releases: None,
             probes: None,
             rom_boards: Boards::None,
@@ -283,6 +288,7 @@ impl Host {
             stdin: Source::empty(),
             devices: Some(devices),
             reads_config: false,
+            pw_version: self.pw_version.clone(),
             releases: self.releases.clone(),
             probes: self.probes.clone(),
             rom_boards: self.rom_boards.clone(),

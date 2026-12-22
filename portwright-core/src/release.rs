@@ -3,7 +3,8 @@
 //! Every release on GitHub (`vhrdtech/portwright`) carries the firmware ELF as `portwright-fw-X.Y.Z.elf`, its SHA-256
 //! as `portwright-fw-X.Y.Z.elf.sha256`, in `sha256sum` format (PKG-14), and its signature as
 //! `portwright-fw-X.Y.Z.elf.minisig` (CLI-61). [download] fetches all three, compares the SHA-256, checks the signature
-//! and only then parses the image. After any failure nothing reaches the dongle.
+//! and only then parses the image, which must say the release's version itself. After any failure nothing reaches the
+//! dongle.
 //!
 //! What is trusted: the keys in [crate::signature::RELEASE_KEYS]. The checksum tells a corrupted or cut download from a
 //! forged one. TLS to GitHub (rustls with the Mozilla roots of `webpki-roots`, HTTPS only, redirects too) and the
@@ -19,7 +20,8 @@ use sha2::{Digest, Sha256};
 
 use crate::image::FirmwareImage;
 use crate::signature::{
-    self, RELEASE_KEYS, ReleaseKey, SIGNATURE_SIZE_MAX_BYTES, SIGNATURE_SUFFIX, SignatureError,
+    self, RELEASE_KEYS, REVISION, ReleaseKey, SIGNATURE_SIZE_MAX_BYTES, SIGNATURE_SUFFIX,
+    SignatureError,
 };
 use crate::update::FirmwareVersion;
 
@@ -42,6 +44,22 @@ pub const READ_TIMEOUT: Duration = Duration::from_secs(30);
 const ELF_PREFIX: &str = "portwright-fw-";
 const ELF_SUFFIX: &str = ".elf";
 const CHECKSUM_SUFFIX: &str = ".sha256";
+
+/// The command that updates a dongle, for texts that name it: with a file while this build accepts no release key and
+/// refuses every download.
+pub const UPDATE_COMMAND: &str =
+    command_of_a_build_with(RELEASE_KEYS, "pw fw update", "pw fw update FILE");
+/// The command that writes a board in its bootloader, as [UPDATE_COMMAND].
+pub const FIRST_FLASH_COMMAND: &str =
+    command_of_a_build_with(RELEASE_KEYS, "pw fw first-flash", "pw fw first-flash FILE");
+
+const fn command_of_a_build_with(
+    keys: &[ReleaseKey],
+    download: &'static str,
+    file: &'static str,
+) -> &'static str {
+    if keys.is_empty() { file } else { download }
+}
 
 /// Why the latest firmware could not be found, fetched or trusted.
 #[derive(Debug, thiserror::Error)]
@@ -94,6 +112,13 @@ pub enum ReleaseError {
         #[source]
         source: SignatureError,
     },
+    /// The image says it is another version than the release's, or none: an older build under a new name.
+    #[error("{name} is not firmware {expected}: the image {}", image_says(.says.as_ref()))]
+    ImageVersion {
+        name: String,
+        expected: semver::Version,
+        says: Option<semver::Version>,
+    },
     /// The image passed the checks but is not a firmware ELF that fits the dongle's flash.
     #[error("{name}")]
     Image {
@@ -101,6 +126,13 @@ pub enum ReleaseError {
         #[source]
         source: Box<crate::Error>,
     },
+}
+
+fn image_says(version: Option<&semver::Version>) -> String {
+    match version {
+        Some(version) => format!("says it is version {version}"),
+        None => "does not say its version".to_owned(),
+    }
 }
 
 /// One file of a release.
@@ -122,6 +154,21 @@ pub struct FirmwareRelease {
     pub checksum: Asset,
     /// The image's signature, `None` for a release that is not signed.
     pub signature: Option<Asset>,
+}
+
+impl FirmwareRelease {
+    /// The release is older than `pw_version`, the version of the asking `pw`. The two are released together, so either
+    /// this `pw` is a development build or an old release is offered as the latest. `false` for a version that is not
+    /// `X.Y.Z`.
+    pub fn is_older_than(&self, pw_version: &str) -> bool {
+        semver::Version::parse(pw_version).is_ok_and(|pw| self.version < pw)
+    }
+
+    /// `installed` says it is this release's version, compared as `X.Y.Z`: a firmware does not tell a pre-release.
+    pub fn is_version_of(&self, installed: &FirmwareVersion) -> bool {
+        let v = &self.version;
+        installed.version == format!("{}.{}.{}", v.major, v.minor, v.patch)
+    }
 }
 
 /// A downloaded firmware that passed every check.
@@ -229,28 +276,25 @@ pub fn signature_asset<'r>(
 }
 
 /// The latest release's firmware: the checksum file and the signature, then the image, which is parsed only after both
-/// matched. `on_progress(done, total)` follows the image's bytes.
+/// matched, and must say the release's version. `on_progress(done, total)` follows the image's bytes.
 ///
 /// # Errors
 ///
 /// [ReleaseError::Signature] when the image is not signed by an accepted key as this version's firmware; without a key
 /// or a signature file nothing is fetched. [ReleaseError::ChecksumMismatch] when the image's SHA-256 differs from the
-/// checksum file, the other [ReleaseError]s when a file can't be fetched or read.
+/// checksum file, [ReleaseError::ImageVersion] when the image says another version, the other [ReleaseError]s when a
+/// file can't be fetched or read.
 pub fn download(
     source: &dyn ReleaseSource,
     release: &FirmwareRelease,
     on_progress: &mut dyn FnMut(u64, u64),
 ) -> Result<Downloaded, ReleaseError> {
-    let untrusted = |source| ReleaseError::Signature {
+    let signature = signature_asset(source, release).map_err(|source| ReleaseError::Signature {
         name: release.elf.name.clone(),
         source,
-    };
-    let signature = signature_asset(source, release).map_err(untrusted)?;
-    let sums = source.fetch(&release.checksum, CHECKSUM_SIZE_MAX_BYTES, &mut |_, _| {})?;
-    let expected = parse_checksum(&sums, &release.checksum.name, &release.elf.name)?;
+    })?;
+    let checksum = source.fetch(&release.checksum, CHECKSUM_SIZE_MAX_BYTES, &mut |_, _| {})?;
     let signature = source.fetch(signature, SIGNATURE_SIZE_MAX_BYTES, &mut |_, _| {})?;
-    // bytes that are not UTF-8 fail the check below as replacement characters
-    let signature = String::from_utf8_lossy(&signature);
     if release.elf.size_bytes > ELF_SIZE_MAX_BYTES {
         return Err(ReleaseError::TooBig {
             url: release.elf.url.clone(),
@@ -258,25 +302,78 @@ pub fn download(
         });
     }
     let elf = source.fetch(&release.elf, ELF_SIZE_MAX_BYTES, on_progress)?;
-    let actual = hex(&Sha256::digest(&elf));
+    check_files(
+        source.accepted_keys(),
+        &release.version,
+        &elf,
+        &checksum,
+        &signature,
+    )
+}
+
+/// The firmware in the three files of release `version`, when they pass every check: `elf` against `checksum`, then
+/// `signature` by one of `keys`, then the version the image says. [download] ends here, and so does the check of a
+/// release before it is published.
+///
+/// # Errors
+///
+/// As [download], without those of fetching.
+pub fn check_files(
+    keys: &[ReleaseKey],
+    version: &semver::Version,
+    elf: &[u8],
+    checksum: &[u8],
+    signature: &[u8],
+) -> Result<Downloaded, ReleaseError> {
+    let (name, checksum_name) = asset_names(version);
+    let expected = parse_checksum(checksum, &checksum_name, &name)?;
+    let actual = hex(&Sha256::digest(elf));
     if actual != expected {
         return Err(ReleaseError::ChecksumMismatch {
-            name: release.elf.name.clone(),
+            name,
             expected,
             actual,
         });
     }
-    let statement = signature::statement(&release.elf.name, &release.version);
-    let key = signature::verify(source.accepted_keys(), &elf, &signature, &statement)
-        .map_err(untrusted)?;
-    let image = FirmwareImage::from_elf(&elf).map_err(|e| ReleaseError::Image {
-        name: release.elf.name.clone(),
-        source: Box::new(e),
+    // bytes that are not UTF-8 fail the check as replacement characters
+    let signature = String::from_utf8_lossy(signature);
+    let statement = signature::statement(&name, version);
+    let key = signature::verify(keys, elf, &signature, &statement).map_err(|source| {
+        ReleaseError::Signature {
+            name: name.clone(),
+            source,
+        }
     })?;
     Ok(Downloaded {
-        image,
+        image: release_image(elf, &name, version)?,
         signed_by: key.name.clone().into_owned(),
     })
+}
+
+/// The image `elf` named `name` as the firmware of release `version`, for boards of [REVISION]. Signatures are not
+/// checked here: [check_files] does.
+///
+/// # Errors
+///
+/// [ReleaseError::Image] when `elf` is not a firmware, [ReleaseError::ImageVersion] when it says another version than
+/// `version`, or none.
+pub fn release_image(
+    elf: &[u8],
+    name: &str,
+    version: &semver::Version,
+) -> Result<FirmwareImage, ReleaseError> {
+    let image = FirmwareImage::from_elf(elf).map_err(|e| ReleaseError::Image {
+        name: name.to_owned(),
+        source: Box::new(e),
+    })?;
+    if image.version() != Some(version) {
+        return Err(ReleaseError::ImageVersion {
+            name: name.to_owned(),
+            expected: version.clone(),
+            says: image.version().cloned(),
+        });
+    }
+    Ok(image.signed_for(REVISION))
 }
 
 /// The names of a release's firmware assets for `version`: the image and its checksum file.
@@ -612,6 +709,28 @@ mod tests {
             let e = parse_checksum(bad.as_bytes(), "s", "fw.elf").unwrap_err();
             assert!(matches!(e, ReleaseError::ChecksumFile { .. }), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn a_release_is_compared_with_pw_and_with_what_came_up() {
+        let latest = parse_listing(&listing(ELF_URL), GITHUB_REPO).unwrap();
+        assert!(latest.is_older_than("0.25.1"));
+        for not_newer in ["0.25.0", "0.24.9", "x"] {
+            assert!(!latest.is_older_than(not_newer), "{not_newer}");
+        }
+        assert!(latest.is_version_of(&fw("0.25.0", "release", false)));
+        assert!(!latest.is_version_of(&fw("0.24.0", "release", false)));
+    }
+
+    /// Texts name a command that works in the build that prints them.
+    #[test]
+    fn a_build_without_keys_names_the_commands_with_a_file() {
+        let key = ReleaseKey::new("test", "not read here");
+        let named = |keys: &[ReleaseKey]| {
+            command_of_a_build_with(keys, "pw fw update", "pw fw update FILE")
+        };
+        assert_eq!(named(&[key]), "pw fw update");
+        assert_eq!(named(&[]), "pw fw update FILE");
     }
 
     fn fw(version: &str, profile: &str, dirty: bool) -> FirmwareVersion {

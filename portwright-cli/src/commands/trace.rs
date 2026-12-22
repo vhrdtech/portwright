@@ -11,6 +11,7 @@ use clap::{Args, Subcommand};
 use portwright_core::client::observe::{PowerMeterObserve, periodic};
 use portwright_core::levels::Side;
 use portwright_core::meter_trace::format_value;
+use portwright_core::release::UPDATE_COMMAND;
 use portwright_core::trace::record::{self, End, RecordOptions, Summary};
 use portwright_core::trace::spans::{self, Current, Span};
 use portwright_core::trace::{self as core_trace, Event, FORMAT, Header, Line, Trace};
@@ -224,7 +225,7 @@ fn report(ctx: &Context, s: &Summary, meter: Meter, out: Option<&Path>) {
     if s.untimed > 0 {
         ctx.warn(format!(
             "{} event(s) came without the dongle's time and took the latest one: update the firmware \
-             (`pw fw update`)",
+             (`{UPDATE_COMMAND}`)",
             s.untimed
         ));
     }

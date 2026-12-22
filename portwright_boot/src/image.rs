@@ -3,12 +3,16 @@
 //! | address       | bytes            | what                                       |
 //! |---------------|------------------|--------------------------------------------|
 //! | `0x0800_0000` | 2048, page 0     | the boot page, [`PageInfo`] at its end     |
-//! | `0x0800_0800` | 256, page 1 on   | the image's [`Header`], the rest blank     |
+//! | `0x0800_0800` | 32, page 1 on    | the image's [`Header`]                     |
+//! | `0x0800_0820` | 224              | in the ELF [`version_record`], else blank  |
 //! | `0x0800_0900` | [`IMAGE_MAX_BYTES`] | the firmware, its vector table first    |
 //! | `0x0807_E000` | 8192             | the firmware's settings                    |
 //!
 //! An update erases page 1 first and writes the header last, its last doubleword after the other three. The header's
 //! own CRC is in that doubleword, so a header that is not whole is refused.
+//!
+//! The version record is for hosts that read the ELF: `pw` does not write it to a board, and the boot page does not
+//! look at it.
 
 use core::fmt;
 
@@ -35,6 +39,13 @@ pub const HEADER_WORDS: usize = 8;
 pub const HEADER_BYTES: usize = 4 * HEADER_WORDS;
 /// Words of the header its own CRC covers: all but that CRC.
 pub const HEADER_CRC_WORDS: usize = HEADER_WORDS - 1;
+
+/// Start of the [`version_record`], right behind the header.
+pub const VERSION_START: u32 = HEADER_START + HEADER_BYTES as u32;
+/// Bytes of the version record.
+pub const VERSION_BYTES: usize = 64;
+/// The first bytes of the version record.
+const VERSION_MAGIC: &[u8; 4] = b"PWFV";
 
 /// `PWIM` in memory.
 const HEADER_MAGIC: u32 = u32::from_le_bytes(*b"PWIM");
@@ -177,6 +188,35 @@ fn check_length(bytes: u32) -> Result<(), Refused> {
     Ok(())
 }
 
+/// The record that tells a host the version of the firmware in an ELF, blank behind the text. `None` for a version that
+/// is empty, longer than the record, or not printable ASCII.
+pub fn version_record(version: &str) -> Option<[u8; VERSION_BYTES]> {
+    let mut record = [0xFF; VERSION_BYTES];
+    let (magic, text) = record.split_at_mut(VERSION_MAGIC.len());
+    magic.copy_from_slice(VERSION_MAGIC);
+    let printable = !version.is_empty() && version.bytes().all(|b| b.is_ascii_graphic());
+    if !printable {
+        return None;
+    }
+    text.get_mut(..version.len())?
+        .copy_from_slice(version.as_bytes());
+    Some(record)
+}
+
+/// The version in `record`, the bytes from [`VERSION_START`] on. `None` when there is no whole [`version_record`].
+pub fn read_version(record: &[u8]) -> Option<&str> {
+    let text = record.get(..VERSION_BYTES)?.strip_prefix(VERSION_MAGIC)?;
+    let len = text.iter().position(|b| *b == 0xFF).unwrap_or(text.len());
+    let (version, blank) = text.split_at(len);
+    let whole = !version.is_empty()
+        && version.iter().all(u8::is_ascii_graphic)
+        && blank.iter().all(|b| *b == 0xFF);
+    if !whole {
+        return None;
+    }
+    core::str::from_utf8(version).ok()
+}
+
 /// CRC-32 (IEEE 802.3), as `crc32` of zlib. The chip's CRC unit computes the same with the input reversed by word,
 /// the output reversed and a final inversion.
 pub fn crc32(bytes: &[u8]) -> u32 {
@@ -301,6 +341,35 @@ mod tests {
         for bytes in [0, 4, 12, IMAGE_MAX_BYTES + 8, u32::MAX, 0xFFFF_FFF8] {
             assert_eq!(with(3, bytes), Refused::Length(bytes));
         }
+    }
+
+    #[test]
+    fn version_record_round_trip() {
+        let digits = [b'9'; VERSION_BYTES];
+        let digits = |len: usize| core::str::from_utf8(&digits[..len]).unwrap();
+        for version in ["0.39.0", "1.0.0-rc.1", digits(VERSION_BYTES - 4)] {
+            let record = version_record(version).unwrap();
+            assert_eq!(read_version(&record), Some(version));
+            // the area behind the header is longer than the record
+            let mut area = [0xFF; (IMAGE_START - VERSION_START) as usize];
+            area[..VERSION_BYTES].copy_from_slice(&record);
+            assert_eq!(read_version(&area), Some(version));
+        }
+        let too_long = digits(VERSION_BYTES - 3);
+        for version in ["", "0.39 0", "0.39.0\n", "é", too_long] {
+            assert_eq!(version_record(version), None, "{version:?}");
+        }
+    }
+
+    #[test]
+    fn a_blank_or_torn_version_record_is_none() {
+        assert_eq!(read_version(&[0xFF; VERSION_BYTES]), None);
+        assert_eq!(read_version(&[0; VERSION_BYTES]), None);
+        let record = version_record("0.39.0").unwrap();
+        assert_eq!(read_version(&record[..VERSION_BYTES - 1]), None);
+        let mut torn = record;
+        torn[6] = 0xFF;
+        assert_eq!(read_version(&torn), None);
     }
 
     #[test]

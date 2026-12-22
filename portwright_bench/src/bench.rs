@@ -340,6 +340,13 @@ impl Bench {
         self
     }
 
+    /// The same bench with a `pw` that says it is `version`, as after an update of `pw` alone.
+    #[must_use]
+    pub fn with_pw_version(mut self, version: &str) -> Self {
+        self.host.pw_version = version.to_owned();
+        self
+    }
+
     /// The same bench with `pause` between command lines.
     #[must_use]
     pub fn with_pause(mut self, pause: Duration) -> Self {

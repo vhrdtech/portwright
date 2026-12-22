@@ -25,6 +25,7 @@ use ww_boot_rom::{Timeouts, back_in_stm32_dfu, is_stm32_dfu, open_retrying};
 use crate::any_line::{AnyLine, ApiLine};
 use crate::device::{DeviceEntry, Selector, usb_path};
 use crate::image::{FirmwareImage, read_page};
+use crate::release::UPDATE_COMMAND;
 use crate::update::{FirmwareVersion, UpdateStep, answered, came_back};
 use crate::{Error, Result};
 
@@ -119,10 +120,9 @@ fn select<'b>(boards: &'b [RomBoard], selector: Option<&Selector>) -> Result<&'b
         Err(Error::NoDevice(format!("{what}{list}")))
     };
     if boards.is_empty() {
-        return refuse(
-            "no board is in the ROM bootloader (0483:df11); a dongle that runs a firmware takes `pw fw update`"
-                .to_owned(),
-        );
+        return refuse(format!(
+            "no board is in the ROM bootloader (0483:df11); a dongle that runs a firmware takes `{UPDATE_COMMAND}`"
+        ));
     }
     let Some(selector) = selector else {
         return match boards {
@@ -231,7 +231,7 @@ pub async fn find_rom_board(boards: &Boards, selector: Option<&Selector>) -> Res
 /// `button` says to skip that, starts the firmware and connects to it.
 ///
 /// Interrupted before the option bytes, the board can be flashed again after a power cycle. The ROM does not know the
-/// board's revision, so nothing here refuses a rev A board, as the update does: the image is for rev B.
+/// board's revision, so nothing here refuses a board of another revision, as the update does: the image is for rev B.
 pub async fn first_flash(
     boards: &Boards,
     board: &RomBoard,
@@ -378,7 +378,7 @@ async fn set_button_with(
     on_step: &mut impl FnMut(UpdateStep, u64, u64),
 ) -> Result<BootButtonReport> {
     // rev A's slide switch puts BOOT0 near its threshold: with the option set it could start the ROM
-    crate::update::refuse_rev_a(&dongle).await?;
+    crate::update::check_revision(&dongle, None).await?;
     let uid = dongle.uid().await.ok();
     let serial = crate::update::rom_serial(dongle.entry(), uid.as_deref());
     let dfu = reboot_to_rom(site, dongle, &serial, timeouts, on_step).await?;

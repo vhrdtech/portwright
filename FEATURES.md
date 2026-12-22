@@ -1582,8 +1582,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   old -> new; progress bar on stderr, json report. Logic in `portwright_core::update` (typed `FirmwareImage`,
   `AnyLine::update_firmware` on any wire line (CLI-66), `update_with` runs on a `Site`, USB or simulated boards).
   A board whose `device.board` reports revision A is refused before it reboots, also with `--force` or a file, and the
-  message names the tag `rev-a-final` and release v0.38.0 (`refuse_rev_a`, on the mock only; bench test
-  `fw_update_refuses_a_rev_a_board`).
+  message names the tag `rev-a-final` and release v0.38.0 (`check_revision`, on the mock only; bench test
+  `fw_update_refuses_a_rev_a_board`). A release also needs the revision it is signed for (CLI-61).
   A firmware with the 24-hex serial gets the ROM serial from its UID. Tested on B153A (a dev PC, 21 Oct 2026):
   three updates in a row, 44.1-44.7 s each, version read back. Docs: `docs/basic/firmware_update.md`. Not done: a
   firmware that does not start (FW-45), `--wait`/timeouts flags. ^v1.0
@@ -1984,9 +1984,13 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `fw first-flash` write a downloaded image only with a minisign signature of a key in `RELEASE_KEYS`, whose signed
   comment names file, version, board and revision. Several keys are accepted, so a key can be changed. The secret key
   is never on GitHub: the maintainer builds and signs, CI does not. A local ELF is written unsigned, stderr says so. A
-  dongle newer than the latest release is left alone without `--force`. **`RELEASE_KEYS` is empty: this `pw` refuses
+  dongle newer than the latest release is left alone without `--force`. Only Ed25519 keys are accepted. The ELF holds
+  its own version (`portwright_boot::image::version_record`), compared with the release when it is signed and when it
+  is downloaded. A release is refused on a board that reports another revision than the signed one, or none, also with
+  `--force`; today's firmware reports a constant. `pw` warns when the latest release is older than itself. `just
+  fw-check TAG` checks the uploaded files before the release is published. **`RELEASE_KEYS` is empty: this `pw` refuses
   every release until the owner makes a key.** Tests make a key for each run. Not compiled, not run. To do: make the
-  keys (steps in the design note); sign and publish a release, check it with stock `minisign -V`; on a rev B board:
+  keys (steps in the design note); sign and publish a release, check it with stock `minisign -V -H`; on a rev B board:
   `pw fw update` takes it, and refuses it with nothing written after its `.minisig` was replaced by an older release's.
 - 💡 **CLI-71 Commands register themselves**: each command group registers its clap subcommand and its dispatch in its
   own module (inventory, clap's builder API) instead of the central `Command` enum in `cli.rs` and the match in
@@ -2104,7 +2108,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **PKG-14 Firmware in every GitHub release** (`.github/workflows/release.yml`, `just fw-release TAG`, `xtask
   fw-release`): a pushed tag `vX.Y.Z` builds the firmware in release as a check and creates a draft release. The
   maintainer attaches the signed `portwright-fw-X.Y.Z.elf`, its `.sha256` (`sha256sum` format) and its `.minisig`, and
-  publishes the draft (CLI-61). The tag must equal the workspace
+  publishes the draft after `just fw-check TAG` (CLI-61). The tag must equal the workspace
   version, and the ELF must pass the checks `pw fw update` makes. The firmware reports the workspace version
   (`fw/portwright/build.rs`), so firmware and CLI share one version. Run locally for v0.24.0 (`sha256sum -c` OK);
   the workflow has not run on GitHub yet.

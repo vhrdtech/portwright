@@ -3,7 +3,7 @@ name: Release
 # A pushed tag vX.Y.Z gets a draft of a GitHub release, once its firmware builds here and its tag is the workspace
 # version (PKG-14). Nothing built here is attached: the maintainer builds the image, signs it with a key that is never
 # on GitHub (`just fw-sign`), uploads the files and publishes the draft (CLI-61, steps in design/packaging/index.md).
-# `pw fw update` sees a release only once it is published, so never one without its signature.
+# `pw fw update` sees a release only once it is published: `just fw-check` before that finds a missing or wrong file.
 on:
   push:
     tags:
