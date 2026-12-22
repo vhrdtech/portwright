@@ -1,14 +1,16 @@
 name: Release
 
-# A pushed tag vX.Y.Z gets a GitHub release carrying the firmware image and its SHA-256 (PKG-14), the files
-# `pw fw update` downloads (CLI-60). The build is a `just` target, so it also runs locally.
+# A pushed tag vX.Y.Z gets a draft of a GitHub release, once its firmware builds here and its tag is the workspace
+# version (PKG-14). Nothing built here is attached: the maintainer builds the image, signs it with a key that is never
+# on GitHub (`just fw-sign`), uploads the files and publishes the draft (CLI-61, steps in design/packaging/index.md).
+# `pw fw update` sees a release only once it is published, so never one without its signature.
 on:
   push:
     tags:
       - "v*"
 
 permissions:
-  # create the release and upload its assets
+  # create the draft release
   contents: write
 
 env:
@@ -16,7 +18,7 @@ env:
 
 jobs:
   firmware:
-    name: firmware assets
+    name: firmware build and draft release
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -39,10 +41,9 @@ jobs:
       - name: just fw-release
         run: just fw-release "${GITHUB_REF_NAME}"
 
-      - name: Upload to the release
+      - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 \
-            || gh release create "${GITHUB_REF_NAME}" --verify-tag --title "${GITHUB_REF_NAME}" --notes "See CHANGELOG.md."
-          gh release upload "${GITHUB_REF_NAME}" target/dist/fw/* --clobber
+            || gh release create "${GITHUB_REF_NAME}" --draft --verify-tag --title "${GITHUB_REF_NAME}" --notes "See CHANGELOG.md."

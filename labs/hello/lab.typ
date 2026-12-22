@@ -4,7 +4,7 @@
   title: [Hello Portwright],
   time: "5 min",
   needs: ([Portwright], [a computer with a USB-C port and `pw` installed]),
-  features: ("CLI-7", "CLI-19", "CLI-21", "CORE-4", "GUI-1"),
+  features: ("CLI-7", "CLI-19", "CLI-21", "CORE-4"),
 )
 
 == Goal
@@ -35,11 +35,9 @@ dongles on the desk) know which one is which.
   print(pw.info())
   pw.leds.identify(5.0)
   ```
-], gui: [
-  `pw ui` lists every dongle on the left with its label; clicking the blink icon makes that one identify itself.
 ])
 
-#tip[With more than one dongle, pick one with `--device` (serial number, index or USB path), or
+#tip[With more than one dongle, pick one with `--device` (serial number, index, USB path, or label), or
   `pw device select SERIAL` to make it the default for this folder.]
 
 == What you should see

@@ -4,7 +4,7 @@
   title: [If the plug breaks],
   time: "1 h",
   needs: ([Portwright rev B], [a pigtail, a USB-C cable to cut, or wires], [a soldering iron]),
-  features: ("FW-15", "API-11", "PKG-9"),
+  features: ("FW-15", "FW-89", "API-11", "CLI-11", "PKG-9"),
 )
 
 == Goal
@@ -26,9 +26,9 @@ board, or a pigtail made for Portwright with both CC lines, keep everything.
 == Steps
 
 1. Check each wire with a multimeter against the pad labels before powering.
-2. `pw power on --trip 200mA` with nothing connected: no current should flow.
-3. Connect the board: it enumerates and the meter reads its current. With only one CC line, set
-   `pw sbu orientation normal` by hand.
+2. `pw power on --trip 0.2` with nothing connected: `pw power meter` should show no current.
+3. Connect the board: it enumerates and `pw power meter` reads its current. If the console stays silent, set the
+   orientation by hand with `pw sbu orientation normal` or `pw sbu orientation swapped`.
 
 == What you should see
 

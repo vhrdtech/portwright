@@ -124,4 +124,4 @@ command-line tool hands it to the local WireWeaver server, so both programs can 
 ## Try it: Many clients at once
 
 The lab [Many clients at once](https://github.com/vhrdtech/portwright/tree/main/labs/many-clients) uses one Portwright
-from `pw`, Python, and the app at the same time through the local WireWeaver server.
+from two `pw` commands, Python, and a network client at the same time.

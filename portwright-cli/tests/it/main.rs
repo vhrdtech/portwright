@@ -1,6 +1,7 @@
 //! The `portwright` binary as a person runs it, for what needs no dongle.
 
 mod mock_scene;
+mod one_output;
 mod power_plot;
 
 use std::process::{Command, Output};

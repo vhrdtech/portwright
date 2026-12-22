@@ -40,7 +40,7 @@ pub fn run(ctx: &Context, args: Completions) -> anyhow::Result<ExitCode> {
             None => vec![Shell::Bash, Shell::Zsh, Shell::Fish],
         };
         for shell in shells {
-            install(shell)?;
+            install(ctx, shell)?;
         }
     } else if let Some(shell) = args.shell {
         completion::registration(&shell.to_string(), &args.bin, &mut ctx.host.stdout.writer())?;
@@ -72,7 +72,7 @@ fn target(shell: Shell, name: &str) -> anyhow::Result<PathBuf> {
     })
 }
 
-fn install(shell: Shell) -> anyhow::Result<()> {
+fn install(ctx: &Context, shell: Shell) -> anyhow::Result<()> {
     for name in NAMES {
         let path = target(shell, name)?;
         let mut script = Vec::new();
@@ -83,12 +83,10 @@ fn install(shell: Shell) -> anyhow::Result<()> {
         std::fs::File::create(&path)
             .and_then(|mut f| f.write_all(&script))
             .with_context(|| format!("writing {}", path.display()))?;
-        eprintln!("portwright: wrote {}", path.display());
+        ctx.note(format!("wrote {}", path.display()));
     }
     if shell == Shell::Zsh {
-        eprintln!(
-            "portwright: zsh needs ~/.local/share/zsh/site-functions in $fpath before compinit"
-        );
+        ctx.note("zsh needs ~/.local/share/zsh/site-functions in $fpath before compinit");
     }
     Ok(())
 }

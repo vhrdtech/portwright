@@ -19,7 +19,7 @@ is one Typst file; the same source becomes a page of the PDF book and a page on 
 ## Build
 
 Needs Typst 0.15 (HTML and bundle export are still experimental there, behind `--features html,bundle`) and the
-vhrd package (`@local/vhrd:0.9.2`, `just install` in the `vhrd_brand` repo).
+vhrd package (`@local/vhrd:0.9.18`, `just install` in the `vhrd_brand` repo).
 
 ```sh
 just lab phone-charging   # one lab as PDF, rebuilt on every save: target/labs/phone-charging.pdf

@@ -8,7 +8,7 @@ use portwright_core::api::{ButtonAction, DataPath, VbusMode};
 use portwright_core::client::observe::{PowerMeterObserve, on_change, periodic};
 use portwright_core::levels::Side;
 use portwright_core::meter_readings::MeterReadings;
-use portwright_core::usb::{UsbWait, VidPid, WaitResult};
+use portwright_core::usb::{UsbId, UsbWait, WaitResult};
 use portwright_core::vbus;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -500,9 +500,9 @@ impl Usb {
         let timeout = duration(timeout, "timeout")?;
         let wait = wait_for
             .map(|w| {
-                w.parse::<VidPid>()
+                w.parse::<UsbId>()
                     .map(|device| UsbWait { device, timeout })
-                    .map_err(|e| PyValueError::new_err(e.to_string()))
+                    .map_err(|e| PyValueError::new_err(format!("{w:?}: {e}")))
             })
             .transpose()?;
         self.shared.run(py, move |d| async move {
@@ -604,7 +604,7 @@ impl Header {
 
 level!(
     /// VIO, the signal level of the plug SBU lines and header H1..H3 (H0 stays 3.3 V), as `pw vio` sets it: 1.2 to
-    /// 3.3 V, or 0 for off, as after a start.
+    /// 3.3 V, or 0 for off, as after a start unless the setting `vio_at_boot` gives a level.
     Vio,
     "Vio"
 );
@@ -929,6 +929,32 @@ impl Settings {
     fn assign_plug_vbus_cut_current(&self, py: Python<'_>, current: f64) -> PyResult<()> {
         self.shared
             .assign("set_plug_vbus_cut_current", || self.set_plug_vbus_cut_current(py, current))
+    }
+
+    /// VIO after every start in V, 1.2 to 3.3 V; 0: it stays off. `pw.vio` itself does not change now.
+    #[getter]
+    fn vio_at_boot(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
+            d.device()
+                .settings()
+                .vio_at_boot()
+                .await
+                .map(|v| v.to_f64())
+        })
+    }
+
+    /// Sets `vio_at_boot`.
+    fn set_vio_at_boot(&self, py: Python<'_>, level: f64) -> Reply {
+        let level = ww_si::Volt::milli(milli(level, "vio_at_boot")?);
+        self.shared.act(py, move |d| async move {
+            d.device().settings().set_vio_at_boot(level).await
+        })
+    }
+
+    #[setter(vio_at_boot)]
+    fn assign_vio_at_boot(&self, py: Python<'_>, level: f64) -> PyResult<()> {
+        self.shared
+            .assign("set_vio_at_boot", || self.set_vio_at_boot(py, level))
     }
 
     /// Every setting and the label back to defaults; factory data stays.
