@@ -2056,7 +2056,7 @@ impl MockServer {
             return Ready(Err(e));
         }
         self.i2c_found = (i2c_rules::SCAN_RANGE.0..=i2c_rules::SCAN_RANGE.1)
-            .filter(|a| self.i2c_device(bus, *a))
+            .filter(|a| self.i2c_outside(bus, *a).is_some() || self.i2c_device(bus, *a))
             .filter_map(ww_i2c::I2cAddress::seven)
             .collect();
         Ready(Ok(MaxLen::new_unchecked(RefVec::Slice {
@@ -2495,9 +2495,10 @@ impl MockServer {
             "sbu1" => ((sbu1_v * 1e3).round() as i32, 3_600),
             "sbu2" => ((sbu2_v * 1e3).round() as i32, 3_600),
             "vbus_plug" => (s.vbus_plug_mv(), 25_800),
-            // H0: what the scene wires to it, near 0 V with nothing on it
+            // H0: what the scene or the jig wires to it, near 0 V with nothing on it
             _ => {
-                let v = s.scene.as_ref().map_or(0.0, |scene| scene.h0_v());
+                let outside = f64::from(s.outside.h0_mv) / 1e3;
+                let v = s.scene.as_ref().map_or(outside, |scene| scene.h0_v());
                 ((v * 1e3).round() as i32, 3_600)
             }
         };
@@ -2854,7 +2855,16 @@ impl MockServer {
                 .is_some_and(|scene| scene.sensor_present())
     }
 
-    /// Runs `steps` against the device at `addr`: the scene's sensor, or nobody (`Nack` on the address, as the
+    /// The jig's I2C target at `addr`, which only a dongle set to its way round of the plug reaches.
+    fn i2c_outside(&self, bus: I2cBus, addr: u8) -> Option<super::OutsideTarget> {
+        let swapped = self.state.orientation == Orientation::Swapped;
+        self.state
+            .outside
+            .i2c
+            .filter(|t| bus == I2cBus::Plug && t.address == addr && t.is_swapped == swapped)
+    }
+
+    /// Runs `steps` against the device at `addr`: the jig's target, the scene's sensor, or nobody (`Nack` on the address, as the
     /// firmware reports it: operation 0, the byte not known). Answers the transfer's time on the mock's clock and
     /// the bytes read.
     fn i2c_run(
@@ -2872,7 +2882,8 @@ impl MockServer {
         let ww_i2c::I2cAddress::Seven(a) = addr else {
             return Err(wire_weaver::Error::Common(CommonError::Unsupported));
         };
-        if !self.i2c_device(bus, a.value()) {
+        let outside = self.i2c_outside(bus, a.value());
+        if outside.is_none() && !self.i2c_device(bus, a.value()) {
             return Err(ww_i2c::I2cError::Nack {
                 op: ww_si::Index::new(0),
                 at: None,
@@ -2882,16 +2893,20 @@ impl MockServer {
         let mut read = vec![];
         let mut bits = 0u64;
         for step in steps {
-            let Some(scene) = self.state.scene.as_mut() else {
-                return Err(not_configured());
-            };
             match step {
                 I2cStep::Write(data) => {
-                    scene.sensor_write(data);
+                    if let Some(scene) = self.state.scene.as_mut() {
+                        scene.sensor_write(data);
+                    }
                     bits += 9 * (1 + data.len() as u64);
                 }
                 I2cStep::Read(len) => {
-                    read.extend(scene.sensor_read(usize::from(*len)));
+                    let n = usize::from(*len);
+                    match (outside, self.state.scene.as_mut()) {
+                        (Some(target), _) => read.extend(std::iter::repeat_n(target.byte, n)),
+                        (None, Some(scene)) => read.extend(scene.sensor_read(n)),
+                        (None, None) => return Err(not_configured()),
+                    }
                     bits += 9 * (1 + u64::from(*len));
                 }
             }

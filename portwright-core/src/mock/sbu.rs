@@ -227,6 +227,16 @@ impl MockState {
         self.sbu_path.path.pull_ups()
     }
 
+    /// What `gpio[0]` drives on SBU1 and SBU2, `None` for a line it only listens on.
+    pub fn sbu_driven(&self) -> [Option<bool>; 2] {
+        let bank = self.sbu_path.bank;
+        [0, 1].map(|line| match bank.mode(line) {
+            PinMode::PushPull => Some(bank.output(line)),
+            PinMode::OpenDrain | PinMode::OpenDrainPullUp if !bank.output(line) => Some(false),
+            _ => None,
+        })
+    }
+
     /// The pull-ups are on the lines now.
     pub(super) fn sbu_pulled_up(&self) -> bool {
         self.sbu_path.expander.pull_ups

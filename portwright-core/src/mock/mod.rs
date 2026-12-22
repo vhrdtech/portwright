@@ -138,6 +138,29 @@ pub struct BoardFaults {
     pub sbu_shorted: bool,
 }
 
+/// What a test jig has on the contacts of a bare dongle, for a simulated one (CORE-30). The default is nothing; a
+/// [scene::Scene] brings its own levels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Outside {
+    /// SBU1 and SBU2 in mV.
+    pub sbu_mv: [i32; 2],
+    /// H0 in mV, as its ADC channel reads it.
+    pub h0_mv: i32,
+    /// What UCPD1 sees on the receptacle's CC1 and CC2: `TYPEC_VSTATE`.
+    pub ucpd1: [u8; 2],
+    /// An I2C target on SBU.
+    pub i2c: Option<OutsideTarget>,
+}
+
+/// The I2C target of an [Outside]: every read gives the same byte.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OutsideTarget {
+    pub address: u8,
+    pub byte: u8,
+    /// It sits on a plug the other way round: only a dongle set to `Orientation::Swapped` finds it.
+    pub is_swapped: bool,
+}
+
 /// Settings of `device.settings`, kept in RAM by the mock.
 #[derive(Clone, Debug)]
 pub struct MockSettings {
@@ -281,6 +304,7 @@ pub struct MockState {
     /// a newer firmware's record (2) or a record too big (3).
     pub settings_fault: Option<u32>,
     pub faults: BoardFaults,
+    pub outside: Outside,
     /// The bench scene on the receptacle, `None` for a bare dongle whose meter reads what the test puts in.
     pub scene: Option<scene::SceneState>,
 }
@@ -427,6 +451,7 @@ impl Default for MockState {
             leds: [LedMode::Off, LedMode::Off],
             settings_fault: None,
             faults: BoardFaults::default(),
+            outside: Outside::default(),
             scene: None,
         };
         state.header_bus_follows(None);
@@ -729,11 +754,15 @@ impl MockState {
         let role = self.ucpd_role[port as usize];
         // the UCPD_CR bits the firmware writes
         let cr = role_fields(port, role).map_or(0, |f| f.cr());
+        let [cc1, cc2] = match port {
+            UcpdPort::Ucpd1 => self.outside.ucpd1,
+            UcpdPort::Ucpd2 => [0; 2],
+        };
         UcpdState {
             cr,
             sr: 0,
-            cc1: 0,
-            cc2: 0,
+            cc1,
+            cc2,
         }
     }
 

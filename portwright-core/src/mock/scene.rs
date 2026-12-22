@@ -702,15 +702,16 @@ impl MockState {
         }
     }
 
-    /// Voltages of the plug's SBU1 and SBU2 lines as the dongle senses them: the device's levels or the dongle's
-    /// pull-ups, whichever is higher, up to VIO (the level shifter passes no more).
+    /// Voltages of the plug's SBU1 and SBU2 lines as the dongle senses them: the device's or the jig's levels or the
+    /// dongle's pull-ups, whichever is higher, up to VIO (the level shifter passes no more).
     pub(crate) fn sbu_levels_v(&self) -> [f64; 2] {
         let vio = f64::from(self.vio_mv) / 1e3;
         let pulled = if self.sbu_pulled_up() { vio } else { 0.0 };
+        let outside = self.outside.sbu_mv.map(|mv| f64::from(mv) / 1e3);
         let driven = self
             .scene
             .as_ref()
-            .map_or([0.0; 2], SceneState::sbu_driven_v);
+            .map_or(outside, SceneState::sbu_driven_v);
         driven.map(|v| v.max(pulled).min(vio))
     }
 
