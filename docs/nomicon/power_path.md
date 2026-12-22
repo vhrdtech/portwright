@@ -50,7 +50,13 @@ a reset, as [the page on limits](../intro/limits.md) promises.
 
 A debugger that halts the microcontroller is a different case, because the pins keep their levels then. `PWR_EN` is the
 output of a timer, and the firmware sets this timer to disable its outputs while the core is halted. The timer then
-drives `PWR_EN` low, and the device's VBUS goes off. It can come back when the core runs again.
+drives `PWR_EN` low, and the device's VBUS goes off. This is not verified on a board, so turn the device's VBUS off
+before you halt the microcontroller.
+
+When the core runs again, the timer can drive `PWR_EN` high. The firmware therefore compares this timer with a second
+one that runs on during a halt. When the two disagree, the firmware turns VBUS off within about 14 ms, and
+`pw power status` shows a fault until you turn VBUS on again. The firmware misses a halt when the debugger stops the
+second timer too, or when the halt lasts within 20 µs of a multiple of 65.536 ms.
 
 A transistor, Q601, also pulls `EN` low when the `INHIBIT` pin of the extension socket is high, so an add-on board can
 force VBUS off.
@@ -207,9 +213,13 @@ the VBUS of the plug and of the header, because the switch on the board is made 
 batches, that takes 3 ms to 18 ms from the rise.
 
 A second rule protects the computer. U601 blocks current from the device only while it is off, so the guard keeps it
-off while the plug's VBUS is more than 1 V above the computer's. The guard refuses to turn VBUS on in that state, and
-a power cycle that finds it stays off. While VBUS is on, the guard turns it off when the difference lasts for 3 ms.
-`pw power status` then shows `tripped (the device has VBUS above the computer's)`.
+off while the plug's VBUS is more than 1 V above the computer's. The difference counts when it lasts for 3 ms. The
+guard then refuses to turn VBUS on, and a power cycle leaves VBUS off. `pw power status` then shows
+`tripped (the device has VBUS above the computer's)`.
+
+A power cycle uses only a batch that was measured completely with the switch off. It waits for that batch, so an off
+time below about 28 ms becomes longer. `pw power pulse` keeps its exact time and uses the last batch, so a short pulse
+does not find a device that began to supply VBUS shortly before.
 
 The margin of 1 V covers the error of the comparison. Both voltages go through the same ADC, so the difference comes
 from the resistors of the two dividers. With resistors of 1 %, the two readings can differ by up to 0.18 V at 5 V and by

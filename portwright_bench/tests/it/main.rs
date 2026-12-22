@@ -633,13 +633,17 @@ fn power_on_refused_while_the_device_supplies() {
     assert_eq!(on.code, ExitCode::Success, "{on:?}");
 }
 
-/// A device that holds plug VBUS above the computer's trips it, and `power on` names both voltages (FW-112).
+/// A device that holds plug VBUS above the computer's: a power cycle ends off, and `power on` names both voltages
+/// (FW-112).
 #[test]
 fn power_on_refused_toward_the_computer() {
     let bench = Bench::new(Scene::BootingBoard);
     let on = bench.run("pw power on");
     assert_eq!(on.code, ExitCode::Success, "{on:?}");
     bench.with_state(|s| s.set_plug_supply(12_000));
+    let cycle = bench.run("pw power cycle");
+    assert_eq!(cycle.code, ExitCode::DeviceError, "{cycle:?}");
+    assert!(cycle.stderr.contains("above the computer's"), "{cycle:?}");
     let show = bench.run("pw power status --format json");
     assert!(show.stdout.contains("reverse_power"), "{show:?}");
     let refused = bench.run("pw power on");

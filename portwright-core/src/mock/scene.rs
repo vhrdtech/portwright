@@ -57,7 +57,7 @@ const NO_SAMPLE: Sample = Sample {
     current_ma: 0,
     plug_mv: 0,
     above_rating: false,
-    plug_above: false,
+    plug_above: None,
 };
 
 /// Seed of the scene noise.
@@ -66,6 +66,8 @@ const NOISE_SEED: u64 = 0x5EED_B153_0000_0001;
 /// Host port voltage at no load and the drop per ampere (source and cable resistance).
 const SOURCE_V: f64 = 5.08;
 const SOURCE_OHM: f64 = 0.085;
+/// Resistance between a device's own supply ([super::MockState::set_plug_supply]) and the plug, cable included.
+const DEVICE_SUPPLY_OHM: f64 = 0.2;
 
 /// The I/O supply of the boards and the booting board's core supply, V.
 const DUT_IO_V: f64 = 3.291;
@@ -248,14 +250,17 @@ impl SceneState {
             .map(|since| (self.now_us - since) as f64 / 1e6)
     }
 
-    /// Current into the device under test now, noise included: no more than a PD contract lets it draw.
-    fn current_a(&self) -> f64 {
+    /// Current into the device under test now, noise included: no more than a PD contract lets it draw, less what
+    /// its own supply of `supply_mv` feeds back while it is above the computer's.
+    fn current_a(&self, supply_mv: i32) -> f64 {
         match self.powered_s() {
             Some(t) => {
                 let noise = noise(self.now_us / STEP_US, 0) * noise_amplitude_a(self.scene);
                 let drawn = (dut_current_a(self.scene, t) + noise).max(0.0);
+                let above_v = (f64::from(supply_mv) / 1e3 - self.source_v).max(0.0);
                 MockState::pd_current_max_a(self).map_or(drawn, |max| drawn.min(max))
                     - self.back_feed_a
+                    - above_v / (SOURCE_OHM + DEVICE_SUPPLY_OHM)
             }
             None => 0.0,
         }
@@ -568,7 +573,7 @@ impl MockState {
             self.sync_power(&mut scene);
             self.sync_data(&mut scene);
             let step = STEP_US.min(end - scene.now_us);
-            let current = scene.current_a();
+            let current = scene.current_a(self.plug_supply_mv);
             let dt = step as f64 / 1e6;
             scene.charge_c += current * dt;
             scene.energy_j += scene.vbus_in_v(current) * current * dt;
@@ -576,6 +581,8 @@ impl MockState {
             scene.now_us += step;
             self.guard(&mut scene, current);
         }
+        // a record due now goes out after this: the source has switched VBUS by then, or not
+        self.pd_switch_vbus(&mut scene);
         self.scene = Some(scene);
         self.scene_refresh();
     }
@@ -587,7 +594,7 @@ impl MockState {
         };
         self.sync_power(&mut scene);
         self.sync_data(&mut scene);
-        let current = scene.current_a();
+        let current = scene.current_a(self.plug_supply_mv);
         self.reading = MeterReading {
             vbus_in: Volt::micro(micro(scene.vbus_in_v(current))),
             current: Ampere::micro(micro(current)),
@@ -643,7 +650,8 @@ impl MockState {
 
     /// The plug's guard, as `portwright_board::power::Switch::on_sample` runs it: the worst values of each update
     /// against the mode's limits, a trip latched in the state until the next mode write. Before it, U601's own limit
-    /// toward the computer and the comparator's toward the device (FW-76), both on the value of this step.
+    /// toward the computer and the comparator's toward the device (FW-76), both on the value of this step. A device
+    /// that supplies VBUS shows only in the current: closed, the switch ties both sides together (FW-112).
     fn guard(&mut self, scene: &mut SceneState, current_a: f64) {
         let now = Sample {
             vbus_mv: milli(scene.vbus_in_v(current_a)),
@@ -668,10 +676,6 @@ impl MockState {
         }
         let sample = std::mem::replace(&mut scene.update_worst, NO_SAMPLE);
         if self.plug_vbus != VbusState::On {
-            return;
-        }
-        if self.plug_above(now.vbus_mv) {
-            self.plug_vbus = VbusState::Tripped(GuardTrip::ReversePower);
             return;
         }
         if let Ok(Some(limits)) = Limits::from_mode(&self.plug_vbus_mode)
@@ -869,21 +873,31 @@ mod tests {
         assert_eq!(state.apply(&crate::vbus::force_on(12.0)), Ok(VbusState::On));
     }
 
-    /// The computer's VBUS goes away under a device that supplies its own 5 V.
+    /// The computer's VBUS sinks under a device that supplies its own 5 V: the closed switch ties both sides, so
+    /// current flows back until U601's own limit.
     #[test]
-    fn a_receptacle_below_the_device_trips_the_plug() {
+    fn a_receptacle_below_the_device_feeds_back() {
         let mut state = Scene::Phone.state();
         state.plug_vbus_mode = crate::vbus::force_on(5.5);
         state.set_plug_supply(5_000);
         state.scene_advance(2 * GUARD_UPDATE_US);
         assert_eq!(state.plug_vbus, VbusState::On, "both have 5 V");
-        state.scene.as_mut().unwrap().source_v = 3.0;
+        assert!(
+            state.reading.current.to_f64() > 0.0,
+            "the computer supplies"
+        );
+        // 0.8 V over 0.285 ohm
+        state.scene.as_mut().unwrap().source_v = 4.2;
         state.scene_advance(2 * GUARD_UPDATE_US);
-        let cut = VbusState::Tripped(GuardTrip::ReversePower);
-        assert_eq!(state.plug_vbus, cut);
-        state.scene.as_mut().unwrap().source_v = 5.0;
-        state.scene_advance(1_000_000);
-        assert_eq!(state.plug_vbus, cut, "a trip latches");
+        assert_eq!(state.plug_vbus, VbusState::On, "not seen by the guard");
+        assert!(state.reading.current.to_f64() < 0.0, "current flows back");
+        // 4 V over it is far above 6.2 A
+        state.scene.as_mut().unwrap().source_v = 1.0;
+        state.scene_advance(STEP_US);
+        assert_eq!(state.plug_vbus, VbusState::Fault, "U601's limit");
+        state.scene_advance(2 * GUARD_UPDATE_US);
+        let mode = state.plug_vbus_mode.clone();
+        assert!(state.apply_plug(&mode).is_err(), "seen with the switch off");
     }
 
     /// The comparator cuts in the step the current goes over its threshold, in a mode without a current limit; the

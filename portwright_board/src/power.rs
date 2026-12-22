@@ -42,8 +42,17 @@ pub struct Sample {
     /// Either VBUS stayed above [`RATING_MV`] for [`VBUS_HOLD_US`] ([`HoldWatch`]).
     pub above_rating: bool,
     /// Plug VBUS stayed above the receptacle's by more than the margin for [`VBUS_HOLD_US`]
-    /// ([`plug_above_receptacle`]).
-    pub plug_above: bool,
+    /// ([`plug_above_receptacle`]): both voltages at that time.
+    pub plug_above: Option<PlugAbove>,
+}
+
+/// Both sides of the plug's switch in one ADC sequence, while plug VBUS was above the receptacle's. The peaks of a
+/// [`Sample`] can come from different times and need not differ by the margin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct PlugAbove {
+    pub plug_mv: i32,
+    pub vbus_mv: i32,
 }
 
 /// VBUS on either side above this is too much for the board, whatever the mode allows, mV: U601 operates up to 23 V
@@ -81,18 +90,54 @@ impl HoldWatch {
     }
 
     /// The sequences of one ADC update, oldest first: whether VBUS was above its limit in each, and how long a
-    /// sequence takes. Returns whether one run of them lasted [`VBUS_HOLD_US`].
-    pub fn update(&mut self, above: impl Iterator<Item = bool>, sequence_us: u32) -> bool {
-        let mut held = false;
-        for above in above {
+    /// sequence takes. Returns the newest sequence, counted from 0, at which a run of them had lasted
+    /// [`VBUS_HOLD_US`].
+    pub fn update(
+        &mut self,
+        above: impl Iterator<Item = bool>,
+        sequence_us: u32,
+    ) -> Option<usize> {
+        let mut held = None;
+        for (i, above) in above.enumerate() {
             self.run_us = if above {
                 self.run_us.saturating_add(sequence_us)
             } else {
                 0
             };
-            held |= self.run_us >= VBUS_HOLD_US;
+            if self.run_us >= VBUS_HOLD_US {
+                held = Some(i);
+            }
         }
         held
+    }
+}
+
+/// How far the two counters of [`HaltWatch`] may drift apart before that is a halt, us: they run from one clock, so
+/// only their prescalers' phases and the time between the two reads count.
+pub const HALT_US: u16 = 20;
+
+/// Sees afterwards that a debugger halted the core (FW-113): of two microsecond counters one stops in a halt and one
+/// runs on. A halt within [`HALT_US`] of a multiple of 65.536 ms is missed, and so is every halt while the debugger
+/// stops both counters.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HaltWatch {
+    /// The running counter minus the stopping one at the last look; `None` before the first.
+    offset: Option<u16>,
+}
+
+impl HaltWatch {
+    pub const fn new() -> Self {
+        HaltWatch { offset: None }
+    }
+
+    /// Both counters, read one right after the other: whether the core was halted since the last call.
+    pub fn update(&mut self, running: u16, stopping: u16) -> bool {
+        let offset = running.wrapping_sub(stopping);
+        let Some(last) = self.offset.replace(offset) else {
+            return false;
+        };
+        let moved = offset.wrapping_sub(last);
+        moved.min(moved.wrapping_neg()) > HALT_US
     }
 }
 
@@ -385,6 +430,11 @@ fn after_us(after: Option<&Second>) -> Result<u32, CycleError> {
     }
 }
 
+/// ADC updates after the off edge of a cycle before its end may switch on: the first can hold sequences from before
+/// the edge, the second is measured with the switch off from its first sequence on. An update is longer than
+/// [`VBUS_HOLD_US`], so a device that supplies VBUS shows in it.
+const CYCLE_UPDATES: u8 = 2;
+
 /// One VBUS switch: mode, state, guard.
 #[derive(Clone, Debug)]
 pub struct Switch {
@@ -393,6 +443,8 @@ pub struct Switch {
     state: VbusState,
     fault_samples: u8,
     cycling: bool,
+    /// ADC updates since the off edge of the last cycle ([`Switch::cycle_ready`]).
+    off_updates: u8,
     /// Bumped by every mode write: a cycle that ends after one doesn't override it.
     generation: u32,
     /// Whether [`Sample::current_ma`] is this switch's current; `Auto` is refused when it isn't.
@@ -421,6 +473,7 @@ impl Switch {
             state: VbusState::Off,
             fault_samples: 0,
             cycling: false,
+            off_updates: 0,
             generation: 0,
             current_measured,
             watch_level: false,
@@ -485,11 +538,10 @@ impl Switch {
                     measured_mv: s.vbus_mv.max(s.plug_mv),
                 });
             }
-            if self.watch_reverse && s.plug_above {
-                return Err(ModeError::ReversePower {
-                    plug_mv: s.plug_mv,
-                    vbus_mv: s.vbus_mv,
-                });
+            if self.watch_reverse
+                && let Some(PlugAbove { plug_mv, vbus_mv }) = s.plug_above
+            {
+                return Err(ModeError::ReversePower { plug_mv, vbus_mv });
             }
             if s.vbus_mv > limits.max_mv {
                 return Err(ModeError::OverVoltage {
@@ -516,6 +568,9 @@ impl Switch {
     pub fn on_sample(&mut self, sample: Option<Sample>, fault: bool) -> bool {
         if self.state != VbusState::On {
             self.fault_samples = 0;
+            if sample.is_some() {
+                self.off_updates = self.off_updates.saturating_add(1);
+            }
             return false;
         }
         if fault {
@@ -528,11 +583,11 @@ impl Switch {
             self.fault_samples = 0;
         }
         if sample.is_some_and(|s| s.above_rating) {
-            self.latch(GuardTrip::VbusAboveRating);
+            self.latch(VbusState::Tripped(GuardTrip::VbusAboveRating));
             return true;
         }
-        if self.watch_reverse && sample.is_some_and(|s| s.plug_above) {
-            self.latch(GuardTrip::ReversePower);
+        if self.watch_reverse && sample.is_some_and(|s| s.plug_above.is_some()) {
+            self.latch(VbusState::Tripped(GuardTrip::ReversePower));
             return true;
         }
         if let (Some(limits), Some(s)) = (self.limits, sample)
@@ -544,19 +599,19 @@ impl Switch {
         if self.watch_level
             && sample.is_some_and(|s| (s.vbus_mv - self.on_level_mv).abs() > NEW_LEVEL_MV)
         {
-            self.latch(GuardTrip::VbusChanged);
+            self.latch(VbusState::Tripped(GuardTrip::VbusChanged));
             return true;
         }
         false
     }
 
-    /// Off with a fault at once: the firmware lost its hold on the enable pin. Returns whether the switch was on; a
-    /// tripped or switched-off one keeps its state.
+    /// Off with a fault at once, until the next mode write: the firmware lost its hold on the enable pin, or a
+    /// debugger halted the core. Ends a waiting cycle too. Returns whether the switch was on; a tripped or
+    /// switched-off one keeps its state.
     pub fn cut_by_fault(&mut self) -> bool {
         let was_on = self.enabled();
         if was_on {
-            self.state = VbusState::Fault;
-            self.fault_samples = 0;
+            self.latch(VbusState::Fault);
         }
         was_on
     }
@@ -567,13 +622,14 @@ impl Switch {
         if self.state != VbusState::On {
             return false;
         }
-        self.latch(GuardTrip::HardwareOverCurrent);
+        self.latch(VbusState::Tripped(GuardTrip::HardwareOverCurrent));
         true
     }
 
-    /// Off with `trip` until the next mode write: ends a waiting cycle too, so its end does not switch VBUS on again.
-    fn latch(&mut self, trip: GuardTrip) {
-        self.state = VbusState::Tripped(trip);
+    /// Off as `state` until the next mode write: ends a waiting cycle too, so its end does not switch VBUS on again.
+    fn latch(&mut self, state: VbusState) {
+        self.state = state;
+        self.fault_samples = 0;
         self.cycling = false;
         self.generation = self.generation.wrapping_add(1);
     }
@@ -611,7 +667,15 @@ impl Switch {
         }
         self.state = VbusState::Off;
         self.fault_samples = 0;
+        self.off_updates = 0;
         true
+    }
+
+    /// Whether the guard has seen the switch off long enough to end the cycle started with `token`: a device that
+    /// began to supply VBUS in the off time shows only in an update measured after the off edge. Also `true` when a
+    /// mode write ended the cycle: there is nothing to wait for.
+    pub fn cycle_ready(&self, token: u32) -> bool {
+        token != self.generation || !self.cycling || self.off_updates >= CYCLE_UPDATES
     }
 
     /// Ends the cycle started with `token`: back to the mode, through the guard as a mode write is. When the mode
@@ -825,7 +889,7 @@ mod tests {
             current_ma: ma,
             plug_mv: mv,
             above_rating: false,
-            plug_above: false,
+            plug_above: None,
         })
     }
 
@@ -836,7 +900,10 @@ mod tests {
             current_ma: 0,
             plug_mv,
             above_rating: false,
-            plug_above: true,
+            plug_above: Some(PlugAbove {
+                plug_mv,
+                vbus_mv: mv,
+            }),
         })
     }
 
@@ -847,7 +914,7 @@ mod tests {
             current_ma: 0,
             plug_mv,
             above_rating: true,
-            plug_above: false,
+            plug_above: None,
         })
     }
 
@@ -864,18 +931,45 @@ mod tests {
     fn hold_watch_needs_a_run() {
         let mut w = HoldWatch::new();
         // 4 sequences of 714 us are 2.9 ms, the 5th passes 3 ms
-        assert!(!w.update([true; 4].into_iter(), 714));
-        assert!(
+        assert_eq!(w.update([true; 4].into_iter(), 714), None, "2.9 ms");
+        assert_eq!(
             w.update([true, false].into_iter(), 714),
+            Some(0),
             "on from the last update"
         );
-        assert!(
-            !w.update([true; 4].into_iter(), 714),
+        assert_eq!(
+            w.update([true; 4].into_iter(), 714),
+            None,
             "the gap started it over"
         );
-        assert!(!w.update([false, true, true, false].into_iter(), 714));
-        // a longer sequence needs fewer of them
-        assert!(w.update([true; 3].into_iter(), 1082));
+        assert_eq!(
+            w.update([false, true, true, false].into_iter(), 714),
+            None,
+            "a short run"
+        );
+        // a longer sequence needs fewer of them, and the newest one of the run counts
+        assert_eq!(
+            w.update([true, true, true, true, false].into_iter(), 1082),
+            Some(3),
+            "the last one above"
+        );
+    }
+
+    #[test]
+    fn halt_watch_sees_the_stopped_counter() {
+        let mut w = HaltWatch::new();
+        assert!(!w.update(40_000, 100), "the first look has no reference");
+        assert!(!w.update(54_000, 14_100), "both ran 14 ms");
+        assert!(!w.update(2_465, 28_100), "the wrap, 1 us of phase");
+        assert!(!w.update(2_465, 28_101), "and back");
+        assert!(w.update(17_465, 42_100), "1 ms more on the running one");
+        assert!(!w.update(31_465, 56_100), "told once");
+        // a halt of 65 ms: the counters are 536 us apart the other way round
+        assert!(w.update(30_929, 56_100), "a long halt");
+        assert!(
+            !w.update(30_929, 56_100),
+            "a multiple of 65.536 ms does not show"
+        );
     }
 
     #[test]
@@ -957,7 +1051,73 @@ mod tests {
         // 2 ms of U601's turn-on with the receptacle dipping under a charged plug: three base sequences
         let mut w = HoldWatch::new();
         let dip = [false, true, true, true, false, false];
-        assert!(!w.update(dip.into_iter(), 714));
+        assert_eq!(w.update(dip.into_iter(), 714), None, "under 3 ms");
+    }
+
+    #[test]
+    fn reverse_power_names_the_voltages_of_the_run() {
+        let mut sw = Switch::new(true).block_reverse();
+        // the plug's peak came after the receptacle's: 3.2 V apart in the run, 4 V between the peaks
+        let sample = Sample {
+            vbus_mv: 5_800,
+            current_ma: 0,
+            plug_mv: 9_000,
+            above_rating: false,
+            plug_above: Some(PlugAbove {
+                plug_mv: 8_200,
+                vbus_mv: 5_000,
+            }),
+        };
+        assert_eq!(
+            sw.set_mode(force_on(21_000), Some(sample)),
+            Err(ModeError::ReversePower {
+                plug_mv: 8_200,
+                vbus_mv: 5_000,
+            }),
+            "not the peaks"
+        );
+    }
+
+    #[test]
+    fn a_cycle_ends_on_updates_after_its_off_edge() {
+        let mut sw = Switch::new(true).block_reverse();
+        sw.set_mode(force_on(5_500), s(5_000, 0)).unwrap();
+        let token = sw.cycle_arm().unwrap();
+        sw.on_sample(s(5_000, 0), false);
+        sw.on_sample(s(5_000, 0), false);
+        assert!(!sw.cycle_ready(token), "those were before the off edge");
+        assert!(sw.cycle_off(token), "the off edge");
+        sw.on_sample(s(5_000, 0), false);
+        assert!(!sw.cycle_ready(token), "this one spans the edge");
+        sw.on_sample(None, false);
+        assert!(!sw.cycle_ready(token), "the ADC restarted: no update");
+        sw.on_sample(reverse(5_000, 9_000), false);
+        assert!(sw.cycle_ready(token), "a whole update with the switch off");
+        assert!(
+            sw.cycle_end(token, reverse(5_000, 9_000)).is_err(),
+            "the supply that came in the off time"
+        );
+        // the next cycle counts anew, and one that a mode write ended waits for nothing
+        let token = sw.cycle_arm().unwrap();
+        assert!(sw.cycle_off(token), "from the trip");
+        assert!(!sw.cycle_ready(token), "counts from 0");
+        sw.set_mode(VbusMode::ForceOff, None).unwrap();
+        assert!(sw.cycle_ready(token), "over");
+    }
+
+    #[test]
+    fn a_fault_cut_ends_a_waiting_cycle() {
+        let mut sw = Switch::new(true);
+        assert!(!sw.cut_by_fault(), "off already");
+        assert_eq!(sw.state(), VbusState::Off);
+        sw.set_mode(force_on(5_500), s(5_000, 0)).unwrap();
+        let token = sw.cycle_arm().unwrap();
+        assert!(sw.cut_by_fault(), "was on");
+        assert_eq!(sw.state(), VbusState::Fault);
+        assert!(!sw.cycle_off(token), "the waiting cycle is over");
+        assert_eq!(sw.cycle_end(token, s(5_000, 0)), Ok(VbusState::Fault));
+        sw.set_mode(force_on(5_500), s(5_000, 0)).unwrap();
+        assert!(sw.enabled(), "a mode write re-arms it");
     }
 
     #[test]

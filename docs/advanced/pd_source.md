@@ -67,10 +67,10 @@ The source moves through these states:
 |---|---|
 | `off` | The source is off, CC is open, and VBUS on the plug is off. |
 | `unattached` | Rp is on CC, and the source waits for a sink's Rd. |
-| `attached` | The source sees Rd, VBUS is on, and the PDOs go out. |
+| `attached` | The source sees Rd. It turns VBUS on, and the PDOs go out. While the computer's VBUS does not fit the offer, or the device supplies VBUS itself, the source waits here with VBUS off. |
 | `contract` | The sink asked for a PDO, and the source accepted it and sent PS_RDY. |
 | `no-pd` | The sink never answered the PDOs: it has Rd but no PD controller. VBUS stays at 5 V. |
-| `failed` | The sink stopped answering after the source reset the link. VBUS stays off until the sink is unplugged and plugged in again. |
+| `failed` | The sink stopped answering after the source reset the link, or the power guard turned VBUS off. VBUS stays off until the sink is unplugged and plugged in again. |
 
 ## What the source does to VBUS
 
