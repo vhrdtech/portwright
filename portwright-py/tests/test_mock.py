@@ -180,13 +180,15 @@ def test_usb_cycle(pw, mock):
 
 def test_vio(pw):
     assert pw.vio.range == (1.2, 3.3)
-    assert pw.vio.level == 3.3
+    assert pw.vio.level == 0.0
     pw.vio.level = 1.8
     assert pw.vio.level == 1.8
     with pytest.raises(portwright.DeviceError, match="VIO must be 1.2-3.3 V"):
         pw.vio.level = 5.0
     with pytest.raises(ValueError):
         pw.vio.level = float("nan")
+    pw.vio.level = 0
+    assert pw.vio.level == 0.0
 
 
 def test_header(pw, mock):

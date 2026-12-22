@@ -66,10 +66,6 @@ pub fn holder(claims: &Claims) -> Option<Holder> {
 /// The pins that sense the plug's SBU1 and SBU2 nets as analog inputs.
 pub const SENSE_PINS: [McuPin; 2] = [SBU1, SBU2];
 
-/// Lowest VIO, in mV, at which the SBU levels are read: below it the LSF0102 isolates the lines, and the
-/// converter would read 0 V whatever the plug carries. The VIO range starts at 1.2 V.
-pub const SENSE_VIO_MIN_MV: u16 = 1_000;
-
 /// Gives the SBU lines to `holder` while they are free (or its own already). Else they stay as they are and the
 /// error is the function that has them, for `InUse`.
 pub fn take(claims: &mut Claims, holder: Holder) -> Result<(), Holder> {

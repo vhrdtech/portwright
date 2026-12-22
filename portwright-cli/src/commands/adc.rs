@@ -22,7 +22,7 @@ pub enum Adc {
     /// Read analog channels: value with unit and the converter's raw code
     ///
     /// Without a channel, every channel that can be read now: h0, sbu1 and sbu2 are left out while another function
-    /// has the pin. A channel is a name (`vbus_in`, `current`, `vdda`, `temperature`, `button`, `h0`, `sbu1`, `sbu2`,
+    /// has the pin, sbu1 and sbu2 also while VIO is off (`pw vio set`). A channel is a name (`vbus_in`, `current`, `vdda`, `temperature`, `button`, `h0`, `sbu1`, `sbu2`,
     /// `vbus_plug`) or its index; `adc list` shows them.
     #[command(
         after_help = "Examples:\n  pw adc read\n  pw adc read vbus_in current\n  pw adc read sbu1 sbu2\n  pw adc read h0 --format json"
@@ -151,7 +151,7 @@ async fn read_channels(
     for c in &wanted {
         match read(dongle, c).await {
             Ok(sample) => samples.push(sample),
-            // a bare read leaves out a pin another function has, and the SBU lines of a board without VIO
+            // a bare read leaves out a pin another function has, and the SBU lines while VIO is off
             Err(e)
                 if names.is_empty()
                     && matches!(
@@ -198,7 +198,14 @@ mod tests {
         );
         assert_eq!(samples[0].text(), "5.000 V");
         assert_eq!(samples[1].text(), "30.0 °C");
-        // no channel: every one
+        // no channel: every one but the SBU lines, which need VIO
+        let all = read_channels(&dongle, &[]).await.unwrap().unwrap();
+        assert_eq!(all.len(), 7);
+        let err = read_channels(&dongle, &["sbu1".to_owned()])
+            .await
+            .unwrap_err();
+        assert_eq!(err.device_kind(), Some(DeviceErrorKind::NoPower), "{err}");
+        dongle.vio().set_volts(3.3).await.unwrap();
         let all = read_channels(&dongle, &[]).await.unwrap().unwrap();
         assert_eq!(all.len(), 9);
         assert_eq!(all[8].channel.name, "vbus_plug");

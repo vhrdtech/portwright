@@ -154,6 +154,9 @@ pub struct ServerState {
     debug: debug::DebugState,
     /// `i2c[]`: answer buffers (API-16).
     i2c: i2c::I2cState,
+    /// Answer buffers of the `uart` and `gpio` capabilities: VIO now (FW-81).
+    uart_levels: [ww_si::Volt; 1],
+    gpio_levels: [ww_gpio::IoLevel; 1],
 }
 
 impl ServerState {
@@ -217,6 +220,8 @@ impl ServerState {
             clock: clock::ClockState::new(),
             debug: debug::DebugState::new(),
             i2c: i2c::I2cState::new(),
+            uart_levels: [ww_si::Volt::milli(0)],
+            gpio_levels: [ww_gpio::IoLevel::new(0)],
             user,
             store,
             settings_maintain: false,

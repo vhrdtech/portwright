@@ -196,6 +196,7 @@ mod tests {
                 owner: UartOwner::WireWeaver,
             };
             s.sbu_pullups = true;
+            s.vio_mv = 3300;
         })
         .await;
         let dongle = mock.open().await.unwrap();

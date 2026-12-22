@@ -3,11 +3,11 @@
 use super::clients::{Servers, in_use_by_other, open_answer, owner_or_usb};
 use super::{Context, ServerState};
 use crate::sbu_uart::{self, PortError, PortMode};
+use crate::vio;
 use crate::{pins, uart};
 use embassy_time::Instant;
 use portwright_api::Cause;
 use portwright_board::pins::Holder;
-use portwright_board::vio;
 #[cfg(feature = "header-uart")]
 use static_cell::StaticCell;
 use wire_weaver::prelude::*;
@@ -25,11 +25,10 @@ const PLUG: usize = 0;
 /// `uart[]` index of the header UART.
 const HEADER: usize = 1;
 
-/// The IO level of both ports: VIO, fixed at 3.3 V until the firmware drives the DAC (FW-81).
-const IO_LEVEL: ww_si::Volt = ww_si::Volt::from_parts(
-    ww_si::Prefix::Milli,
-    ww_si::ww_numeric::NumericValue::U32(vio::FIXED_MV as u32),
-);
+/// The IO level of both ports: VIO, 0 V while it is off (FW-81).
+fn io_level() -> ww_si::Volt {
+    ww_si::Volt::milli(vio::line_mv())
+}
 
 /// Received bytes sent per turn of the server task: with the line faster than USB the receive slots never run empty,
 /// and requests and the other tasks (`rx_task` first) still get their turn (FW-42).
@@ -242,12 +241,13 @@ impl ServerState {
         } else {
             (uart::RX_BUF, uart::TX_BUF)
         };
+        self.uart_levels = [io_level()];
         Ready(ww_uart::Capabilities {
             // USART3 runs on PCLK as USART5 does
             min_baud_rate: ww_uart::Baud::base(uart::MIN_BAUD),
             max_baud_rate: ww_uart::Baud::base(uart::MAX_BAUD),
             io_levels: MaxLen::new_unchecked(RefVec::Slice {
-                slice: &const { [IO_LEVEL] },
+                slice: &self.uart_levels,
             }),
             io_level_min: None,
             io_level_max: None,
@@ -292,7 +292,7 @@ impl ServerState {
         }
         Ready(Ok(ww_uart::UartConfig {
             baud_rate: ww_uart::Baud::base(rate),
-            io_level: Some(IO_LEVEL),
+            io_level: Some(io_level()),
             // the receiver's IDLE flag: one character time
             idle_chars: ww_si::Fixed::new(1),
             ..config
@@ -389,7 +389,7 @@ impl ServerState {
         sbu_uart::monitor(line);
         Ready(Ok(ww_uart::MonitorConfig {
             baud_rate: ww_uart::Baud::base(rate),
-            io_level: Some(IO_LEVEL),
+            io_level: Some(io_level()),
             idle_chars: ww_si::Fixed::new(1),
             ..config
         }))
@@ -579,7 +579,7 @@ fn line_config(config: &ww_uart::UartConfig, plug: bool) -> Option<(uart::LineCo
             ww_si::Prefix::Milli,
             ww_si::Rounding::Truncate,
             ww_si::Overflow::Checked,
-        ) != Some(u32::from(vio::FIXED_MV))
+        ) != Some(u32::from(vio::line_mv()))
     {
         return None;
     }

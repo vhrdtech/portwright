@@ -10,12 +10,12 @@
 use super::debug::common_error;
 use super::{Context, ServerState};
 use crate::pins;
+use crate::vio;
 use cnt::cnt;
 use portwright_api::Cause;
 use portwright_api::PinMode;
 use portwright_board::gpio::{self as bank, Bank, BankPin};
 use portwright_board::pins::{Change, Denied, Holder, Port, supported};
-use portwright_board::vio;
 use wire_weaver::prelude::*;
 use ww_gpio::{GpioError, Level, Mode, Pull, Speed};
 
@@ -53,9 +53,9 @@ fn bank_pin(chain: [ww_client_server::ResourceIndex; 2]) -> Option<&'static Bank
     bank_pins(Bank::at(chain[0].get().0)?).get(index)
 }
 
-/// The bank's one IO level: VIO, fixed at 3.3 V until the firmware drives the DAC (FW-81).
+/// The bank's one IO level: VIO, 0 V while it is off (FW-81).
 fn io_level(b: Bank) -> ww_gpio::IoLevel {
-    ww_gpio::IoLevel::new(b.io_level_mv(vio::FIXED_MV))
+    ww_gpio::IoLevel::new(b.io_level_mv(vio::line_mv()))
 }
 
 /// The pin's port registers and its number.
@@ -117,20 +117,10 @@ impl ServerState {
         let Some(b) = bank_at(index_chain) else {
             return Unimplemented.into();
         };
+        self.gpio_levels = [io_level(b)];
         Ready(ww_gpio::BankCapabilities {
             io_levels: MaxLen::new_unchecked(RefVec::Slice {
-                slice: match b {
-                    Bank::Plug => {
-                        &const { [ww_gpio::IoLevel::new(Bank::Plug.io_level_mv(vio::FIXED_MV))] }
-                    }
-                    Bank::Header => {
-                        &const {
-                            [ww_gpio::IoLevel::new(
-                                Bank::Header.io_level_mv(vio::FIXED_MV),
-                            )]
-                        }
-                    }
-                },
+                slice: &self.gpio_levels,
             }),
             io_level_min: None,
             io_level_max: None,

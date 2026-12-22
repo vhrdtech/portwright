@@ -29,9 +29,10 @@
 //!   VBUS on: modes and cycles are `Refused` (`Cause::PlugVbus`), the PD source is `InUse`.
 //!   With `expander_down` header VBUS_SW, the relay, a data cut and `usb_cycle` are `Refused` (`Cause::ExpanderBus`).
 //! - `sbu`: function, release, pull-ups (`InUse` while SWD holds SBU), `route_usb` (`Unsupported` on Main).
-//! - `vio` (FW-81): the level of SBU and H1..H3, 1.2 to 3.3 V, or 3.3 V only as from a firmware that does
-//!   not drive the DAC yet (`vio_supply`, `VioError::Fixed`);
-//!   `sbu.level`, the header bank and the UART and I2C levels follow it, H0 stays 3.3 V.
+//! - `vio` (FW-81): the level of SBU and H1..H3, off (0 V) after a start, 1.2 to 3.3 V, or 3.3 V only as from a firmware
+//!   that does not drive the DAC (`vio_supply`, `VioError::Fixed`). `sbu.level`, the header bank and the UART and I2C
+//!   levels follow it. After a write `vio_settle_reads` reads answer `Busy`; [`MockState::fail_vio`] and
+//!   `vio_fault_on_set` switch it off. `adc.read` of SBU is `NoPower` (`Cause::Vio`) while it is off.
 //! - `inputs`, `hub`, `swd`: state, button action, recover, mode. The hub runs in its default mode (FW-52): it
 //!   attaches by itself and its SMBus registers answer `Nack` unless a test fills `hub_regs`.
 //! - `debug`: a register model of the pins under the firmware's own rules (`portwright_board::pins`: refused pins,
@@ -62,6 +63,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use portwright_api::*;
+/// Why the mock's VIO is off ([MockState::vio_fault]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VioFault {
+    /// The I/O expander, which has the discharge switch, stopped answering: `Refused`.
+    Expander,
+    /// VIO did not reach its level or left it: `NoPower`.
+    Level,
+}
+
 /// How the mock makes VIO ([MockState::vio_supply]).
 pub use portwright_board::vio::Supply;
 use tokio::sync::{mpsc, oneshot};
@@ -208,8 +218,16 @@ pub struct MockState {
     pub sbu_function: SbuFunction,
     /// How VIO is made: the DAC, or fixed at 3.3 V as from a firmware that does not drive it yet (FW-81).
     pub vio_supply: Supply,
-    /// VIO in mV: `vio.level`, `sbu.level` and the IO level of `uart[]`, `i2c[]` and `gpio[]`.
+    /// VIO in mV, 0 while it is off: `vio.level`, `sbu.level` and the IO level of `uart[]`, `i2c[]` and `gpio[]`.
     pub vio_mv: u16,
+    /// Why VIO went off by itself, until the next write of `vio.level` ([`MockState::fail_vio`]).
+    pub vio_fault: Option<VioFault>,
+    /// The next write of a level fails with this, as a short on VIO does.
+    pub vio_fault_on_set: Option<VioFault>,
+    /// How many reads of `vio.level` answer `Busy` after a write of a level: the time VIO takes to settle.
+    pub vio_settle_reads: u32,
+    /// Those left of the last write.
+    pub vio_busy_reads: u32,
     pub sbu_pullups: bool,
     /// `uart[0]`: what `configure` or `monitor` started.
     pub plug_uart: PlugUart,
@@ -268,7 +286,7 @@ impl MockState {
     }
 
     /// The I/O expander stops answering, as the firmware handles it: the relay opens, the header's VBUS_SW goes off
-    /// with `Fault`, data connects.
+    /// with `Fault`, data connects, VIO goes off.
     pub fn stop_expander(&mut self) {
         self.expander_down = true;
         self.relay = false;
@@ -276,11 +294,21 @@ impl MockState {
         if self.header_vbus == VbusState::On {
             self.header_vbus = VbusState::Fault;
         }
+        if self.vio_mv != 0 && self.vio_supply == Supply::Dac {
+            self.fail_vio(VioFault::Expander);
+        }
+    }
+
+    /// VIO goes off by itself, as the firmware switches it off.
+    pub fn fail_vio(&mut self, fault: VioFault) {
+        self.vio_mv = 0;
+        self.vio_busy_reads = 0;
+        self.vio_fault = Some(fault);
     }
 }
 
 impl Default for MockState {
-    /// A B153B Main at boot: everything off, data connected, SBU Hi-Z, VIO 3.3 V, 5 V on the receptacle, nothing
+    /// A B153B Main at boot: everything off, data connected, SBU Hi-Z, VIO off, 5 V on the receptacle, nothing
     /// drawn.
     fn default() -> Self {
         let uid = [
@@ -343,7 +371,11 @@ impl Default for MockState {
             expander_down: false,
             sbu_function: SbuFunction::Off,
             vio_supply: Supply::Dac,
-            vio_mv: portwright_board::vio::FIXED_MV,
+            vio_mv: 0,
+            vio_fault: None,
+            vio_fault_on_set: None,
+            vio_settle_reads: 0,
+            vio_busy_reads: 0,
             sbu_pullups: false,
             plug_uart: PlugUart::Closed,
             plug_breaks: Vec::new(),

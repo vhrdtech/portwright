@@ -1,6 +1,6 @@
 // portwright_api 0.13.0 traits and types, saved by `ww api save`.
 // Do not edit, bump the crate version and save a new snapshot instead.
-// shrink_wrap sha256: e56af3cbeb733964205c02360032448295e08be83dc96a75ef201519ea198680
+// shrink_wrap sha256: 30a571df63f53a1c856484ba6eeacc0318136fa5a1bf4151e0989d9f94d71f81
 (magic: 2837124336, ww_self_version: (major: 0, minor: 11, patch: 0), root: (docs: [
     "WireWeaver API of the portwright firmware (`portwright_api/` in the repo root), served by `fw/portwright/src/ww/`.",
     "",
@@ -2241,6 +2241,11 @@
         ]), batched: None), multiplicity: Flat, since: None, ident: "level", docs: [
             "The level VIO is set to, rounded to the DAC\'s step. A new level applies at once to every function on SBU and",
             "to H1..H3: set it to the target\'s level before a function drives the lines.",
+            "",
+            "VIO is off after boot, which reads as 0 V; writing 0 V switches it off. A write starts the change, and a read",
+            "answers `Busy` until VIO is there. When VIO does not get to its level or leaves it, the board switches it off,",
+            "and a read answers `NoPower` or `Refused` until the next write. Observers get no update for such an error, only a",
+            "`missed` count.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None)), identity: None),
         (id: 1, kind: Property(ty: OutOfLine(type_idx: 52), access: ReadOnly(observe: false), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "range", docs: [
             "The lowest and highest level `level` takes on this board.",

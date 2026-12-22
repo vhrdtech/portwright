@@ -1,24 +1,28 @@
 //! VIO (FW-81): the signal level of the plug SBU lines and the header lines H1..H3, the levels a board takes and the
 //! check of a level a host asks for (`vio.level`).
 //!
-//! The board makes VIO with the MCU's DAC (PA4) and an op-amp follower, 1.2 to 3.3 V (notes_b153b.md N13).
+//! The board makes VIO with the MCU's DAC (PA4) and an op-amp follower, 1.2 to 3.3 V (notes_b153b.md N13): [`dac`] has
+//! the conversion and the limits, [`sequence`] the order of switching and the supervision.
+
+pub mod dac;
+pub mod sequence;
 
 use crate::power::{milli, volt};
 use portwright_api::{VioError, VioRange};
 use ww_si::Volt;
 
-/// The level of a fixed supply, and the level VIO starts at.
+/// The level of a fixed supply.
 pub const FIXED_MV: u16 = 3300;
 /// The lowest level of the DAC supply.
 pub const DAC_MIN_MV: u16 = 1200;
-/// The highest level of the DAC supply; the firmware clamps the DAC code here, below its 3.57 V full scale.
+/// The highest level of the DAC supply; the DAC code is clamped a little above, at [`dac::CLAMP_MV`].
 pub const DAC_MAX_MV: u16 = 3300;
 
 /// How a board makes VIO.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum Supply {
-    /// One level, [`FIXED_MV`]: a firmware that does not drive the DAC yet (FW-81).
+    /// One level, [`FIXED_MV`]: a firmware that does not drive the DAC.
     Fixed,
     /// The DAC and its follower, [`DAC_MIN_MV`] to [`DAC_MAX_MV`].
     Dac,
@@ -54,6 +58,14 @@ impl Supply {
             }),
             (Supply::Dac, Some(mv)) if (min..=max).contains(&mv) => Ok(mv),
             (Supply::Dac, _) => Err(Self::Dac.range_error()),
+        }
+    }
+
+    /// What `level` asks of a supply that can be off: `None` for 0 V, which switches it off, else as [`Self::check`].
+    pub fn request(self, level: &Volt) -> Result<Option<u16>, VioError> {
+        match (self, milli(level.prefix, &level.value)) {
+            (Supply::Dac, Some(0)) => Ok(None),
+            _ => self.check(level).map(Some),
         }
     }
 
@@ -97,6 +109,14 @@ mod tests {
                 max: volt(3300)
             }
         );
+    }
+
+    #[test]
+    fn zero_switches_only_the_dac_supply_off() {
+        assert_eq!(Supply::Dac.request(&volt(0)), Ok(None));
+        assert_eq!(Supply::Dac.request(&volt(1200)), Ok(Some(1200)));
+        assert!(Supply::Dac.request(&volt(1)).is_err());
+        assert!(Supply::Fixed.request(&volt(0)).is_err());
     }
 
     #[test]

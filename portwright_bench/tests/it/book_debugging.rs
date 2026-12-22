@@ -19,6 +19,7 @@ const CHIP: &str = "STM32G0B1CETx";
 fn book_output_swd() {
     let session = || {
         let bench = Bench::new(Scene::BootingBoard);
+        bench.run("pw vio set 3.3");
         let idle = bench.transcript(&["pw power on", "pw swd orientation"]);
         // a probe-rs session, as `probe-rs run` holds it while it runs
         let attached = bench

@@ -1,3 +1,6 @@
+$ pw vio set 3.3
+level: 3.30 V
+range: 1.2..=3.3 V
 $ pw adc read sbu1 sbu2 h0 vbus_plug
 sbu1       0.000 V  raw 0
 sbu2       0.000 V  raw 0
@@ -7,6 +10,6 @@ $ pw power on
 plug vbus: on
 $ pw adc read sbu1 sbu2 h0 vbus_plug
 sbu1       0.000 V  raw 0
-sbu2       3.290 V  raw 3742
+sbu2       3.289 V  raw 3741
 h0         1.203 V  raw 1368
 vbus_plug  5.075 V  raw 805

@@ -5,6 +5,8 @@
 //! - [`ChannelSet::Extended`]: the above and the header's H0
 //! - [`ChannelSet::Full`]: the above, the plug's SBU1 and SBU2 and VIO
 //!
+//! While VIO is on it is in every set, for its supervision ([`sample_vio`], `src/vio.rs`).
+//!
 //! The pins of the board's own circuits are in [`AdcBoardInputs`]. The sampling never writes a pin's mode: H0
 //! and the SBU pins belong to other functions too, so `adc.read` puts them in analog mode under the claim table's
 //! lock (`crate::pins::sense_sbu`, `sense_h0`). When a function takes the SBU pins, the task leaves
@@ -26,7 +28,6 @@ use core::cell::Cell;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use defmt::{info, unwrap, warn};
-use embassy_futures::select::{Either, select};
 use embassy_stm32::adc::{
     Adc, AdcChannel, BorrowedAdcChannel, Clock, Config as AdcConfig, Oversampling,
     OversamplingRatio, Prescaler, SampleTime, VREF_CALIB_MV,
@@ -35,7 +36,6 @@ use embassy_stm32::peripherals::{ADC1, DMA1_CH1};
 use embassy_stm32::{Peri, pac, rcc};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, block_for};
 use portwright_board::power::{RATING_MV, RatingWatch, divider_code_x16};
 use static_cell::StaticCell;
@@ -128,7 +128,7 @@ pub struct Readings {
     /// The plug's SBU1 and SBU2 nets (FW-99), `None` unless [`ChannelSet::Full`] runs.
     pub sbu1_mv: Option<u16>,
     pub sbu2_mv: Option<u16>,
-    /// VIO, `None` unless [`ChannelSet::Full`] runs.
+    /// VIO, `None` unless it is on ([`sample_vio`]) or [`ChannelSet::Full`] runs.
     pub vio_mv: Option<u16>,
     /// The converter codes the values above come from (12 bit, averaged), for `adc.read`'s `raw`.
     pub raw: Raw,
@@ -212,10 +212,12 @@ pub fn reset_totals() {
 
 static WINDOW_US: AtomicU32 = AtomicU32::new(DEFAULT_WINDOW_US);
 
+const BASE: &[Input] = order(ChannelSet::Base, false);
+
 /// Longest averaging window: one DMA half buffer of the quickest set.
-pub const WINDOW_MAX_US: u32 = sequences(ChannelSet::Base) * sequence_us(order(ChannelSet::Base));
+pub const WINDOW_MAX_US: u32 = sequences(BASE) * sequence_us(BASE);
 /// Shortest: one sequence of the base set and one more input. A set with a longer sequence averages one.
-pub const WINDOW_MIN_US: u32 = sequence_us(order(ChannelSet::Base)) + EXTERNAL_US;
+pub const WINDOW_MIN_US: u32 = sequence_us(BASE) + EXTERNAL_US;
 
 /// Averaging window of [`Readings`], in us; the ADC task takes it at the next update.
 pub fn set_window_us(us: u32) {
@@ -281,15 +283,19 @@ fn sample_half_cycles(t: SampleTime) -> u32 {
 
 // With CHSELRMOD = 0 the G0 always scans enabled channels in ascending channel number order (SCANDIR = 0),
 // whatever the order passed to embassy, so the lists below are in that order (checked at startup).
-const fn order(set: ChannelSet) -> &'static [Input] {
+const fn order(set: ChannelSet, vio: bool) -> &'static [Input] {
     use Input::*;
-    match set {
+    match (set, vio) {
         // channels 3, 5, 7, 8, 12, 13
-        ChannelSet::Base => &[Pa3, VbusPlug, Pa7, Pb0, Temp, Vrefint],
+        (ChannelSet::Base, false) => &[Pa3, VbusPlug, Pa7, Pb0, Temp, Vrefint],
+        // and channel 0
+        (ChannelSet::Base, true) => &[Vio, Pa3, VbusPlug, Pa7, Pb0, Temp, Vrefint],
         // channels 3, 5, 7, 8, 9, 12, 13
-        ChannelSet::Extended => &[Pa3, VbusPlug, Pa7, Pb0, H0, Temp, Vrefint],
+        (ChannelSet::Extended, false) => &[Pa3, VbusPlug, Pa7, Pb0, H0, Temp, Vrefint],
+        // and channel 0
+        (ChannelSet::Extended, true) => &[Vio, Pa3, VbusPlug, Pa7, Pb0, H0, Temp, Vrefint],
         // channels 0, 3, 5, 7, 8, 9, 11, 12, 13, 15
-        ChannelSet::Full => &[Vio, Pa3, VbusPlug, Pa7, Pb0, H0, Sbu1, Temp, Vrefint, Sbu2],
+        (ChannelSet::Full, _) => &[Vio, Pa3, VbusPlug, Pa7, Pb0, H0, Sbu1, Temp, Vrefint, Sbu2],
     }
 }
 
@@ -308,14 +314,20 @@ const fn sequence_us(order: &[Input]) -> u32 {
     us
 }
 
-/// Sequences of `set` in a DMA half buffer.
-const fn sequences(set: ChannelSet) -> u32 {
-    (HALF_LEN_MAX / order(set).len()) as u32
+/// Sequences of `order` in a DMA half buffer.
+const fn sequences(order: &[Input]) -> u32 {
+    (HALF_LEN_MAX / order.len()) as u32
 }
 
-/// Samples in a DMA half buffer of `set`: whole sequences only.
-const fn half_len(set: ChannelSet) -> usize {
-    sequences(set) as usize * order(set).len()
+// the guard gets its updates no later with VIO sampled: 13.7 ms apart instead of 14.3 ms
+const _: () = {
+    const VIO: &[Input] = order(ChannelSet::Base, true);
+    assert!(sequences(VIO) * sequence_us(VIO) <= WINDOW_MAX_US);
+};
+
+/// Samples in a DMA half buffer of `order`: whole sequences only.
+const fn half_len(order: &[Input]) -> usize {
+    sequences(order) as usize * order.len()
 }
 
 /// The external inputs, made once at boot: making a channel sets its pin analog, which must not happen to a pin that
@@ -357,16 +369,46 @@ fn disable() {
     }
 }
 
-static SWITCH: Signal<CriticalSectionRawMutex, ChannelSet> = Signal::new();
+/// What to sample: the set of `adc.read`, and VIO with it.
+#[derive(Clone, Copy)]
+struct Wanted {
+    set: ChannelSet,
+    vio: bool,
+}
+
+impl Wanted {
+    const fn order(self) -> &'static [Input] {
+        order(self.set, self.vio)
+    }
+}
+
+static WANTED: Mutex<CriticalSectionRawMutex, Cell<Wanted>> = Mutex::new(Cell::new(Wanted {
+    set: ChannelSet::Base,
+    vio: false,
+}));
+
+fn want(f: impl FnOnce(&mut Wanted)) {
+    WANTED.lock(|w| {
+        let mut wanted = w.get();
+        f(&mut wanted);
+        w.set(wanted);
+    });
+}
+
+/// Samples VIO in every set while it is on. Adding or dropping it costs the gap of [`set_channels`], except with
+/// [`ChannelSet::Full`].
+pub fn sample_vio(on: bool) {
+    want(|w| w.vio = on);
+}
 
 /// Switch the sampled channel set. The ADC is reinitialized and recalibrated, so [`latest`] returns `None`
-/// for one DMA half buffer (~15 ms) after the switch. No effect if `set` is already active.
+/// for one DMA half buffer (~15 ms) after the switch, which follows the next update. No effect if `set` is already active.
 #[cfg_attr(
     not(feature = "adc-api"),
     expect(dead_code, reason = "adc.read is the only user")
 )]
 pub fn set_channels(set: ChannelSet) {
-    SWITCH.signal(set);
+    want(|w| w.set = set);
 }
 
 #[embassy_executor::task]
@@ -391,18 +433,17 @@ pub async fn adc_task(r: AdcResources, board: AdcBoardInputs) {
         board.sbu1,
         board.sbu2,
     ]);
-    let mut set = ChannelSet::Base;
     // meter.reading samples for hosts observing it in Samples mode (API-39); the task is spawned once
     let mut meter_samples = crate::ww::MeterSamples::take();
     // what observers of meter.reading / temperature / totals were last told (deadband, SRV-25)
     let mut meter_marks = crate::ww::MeterMarks::new();
     loop {
-        set = run(
+        run(
             adc.reborrow(),
             dma.reborrow(),
             &mut inputs,
             dma_buf,
-            set,
+            WANTED.lock(Cell::get),
             meter_samples.as_mut(),
             &mut meter_marks,
         )
@@ -412,17 +453,17 @@ pub async fn adc_task(r: AdcResources, board: AdcBoardInputs) {
     }
 }
 
-/// Sample `set` until a different set is requested with [`set_channels`], or a function takes the SBU pins that
-/// `set` samples, then return the set to go on with.
+/// Samples `wanted` until other inputs are wanted ([`WANTED`]), which an update can want too: a function has the SBU
+/// pins. Every call gives one update at least.
 async fn run(
     adc: Peri<'_, ADC1>,
     dma: Peri<'_, DMA1_CH1>,
     inputs: &mut AdcInputs,
     dma_buf: &mut [u16; DMA_BUF_LEN],
-    set: ChannelSet,
+    wanted: Wanted,
     mut meter_samples: Option<&mut crate::ww::MeterSamples>,
     meter_marks: &mut crate::ww::MeterMarks,
-) -> ChannelSet {
+) {
     let adc_hz = rcc::frequency::<ADC1>().0 / PRESC.divisor();
     let internal_ns = sample_half_cycles(SAMPLE_TIME_INTERNAL) * 500_000 / (adc_hz / 1000);
     defmt::assert!(
@@ -452,16 +493,17 @@ async fn run(
     let ts_cal1 = unsafe { TS_CAL1_ADDR.read_volatile() } as u32;
     let calfact = calibrate();
     info!(
-        "ADC: {}, {} kHz, CALFACT {}, VREFINT_CAL {}, TS_CAL1 {}",
-        set,
+        "ADC: {}, VIO {}, {} kHz, CALFACT {}, VREFINT_CAL {}, TS_CAL1 {}",
+        wanted.set,
+        wanted.vio,
         adc_hz / 1000,
         calfact,
         vrefint_cal,
         ts_cal1
     );
 
-    let order = order(set);
-    let half_len = half_len(set);
+    let order = wanted.order();
+    let half_len = half_len(order);
     // copies of the channels made at boot: no pin changes its mode here
     let mut channels: [Option<BorrowedAdcChannel<'_, ADC1>>; INPUTS] = [const { None }; INPUTS];
     for (slot, ch) in channels.iter_mut().zip(&mut inputs.0) {
@@ -506,12 +548,7 @@ async fn run(
     #[cfg(feature = "debug-adc")]
     let mut next_log = embassy_time::Instant::now();
     loop {
-        let res = match select(ring.read(samples), SWITCH.wait()).await {
-            Either::First(res) => res,
-            Either::Second(new) if new != set => return new,
-            // reads restart on a sequence boundary, so dropping the interrupted one is harmless
-            Either::Second(_) => continue,
-        };
+        let res = ring.read(samples).await;
         if res.is_err() {
             // consumer fell behind: drop the stale data, reads stay aligned to whole sequences
             cnt::cnt!(adc_overruns: u32, warn);
@@ -522,7 +559,7 @@ async fn run(
 
         // The newest `n` sequences of the half buffer (the meter window, at least one), averaged on top of the
         // hardware oversampling: in 1/16 LSB (<= 65520)
-        let n = (window_us() / sequence_us).clamp(1, sequences(set));
+        let n = (window_us() / sequence_us).clamp(1, sequences(order));
         let newest = &samples[half_len - n as usize * order.len()..];
         let avg_x16 = |p: usize| {
             let sum: u32 = newest
@@ -626,6 +663,7 @@ async fn run(
         };
         LATEST.lock(|l| l.set(Some(readings)));
         crate::power::on_adc();
+        crate::vio::poll();
         meter_marks.update(&readings, now);
 
         // meter.reading samples (API-39): every sequence of the half buffer, not averaged over `window` (rows of a
@@ -635,7 +673,7 @@ async fn run(
             && m.is_sampling()
         {
             let now_us = now.as_micros() as u32;
-            let count = sequences(set);
+            let count = sequences(order);
             for (k, seq) in samples.chunks_exact(order.len()).enumerate() {
                 let t_us = now_us.wrapping_sub((count - 1 - k as u32) * sequence_us);
                 m.push(
@@ -659,14 +697,20 @@ async fn run(
             });
         }
 
-        if set == ChannelSet::Full && crate::pins::sbu_holder().is_some() {
-            return ChannelSet::Extended;
+        if wanted.set == ChannelSet::Full && crate::pins::sbu_holder().is_some() {
+            crate::expander::sense_sbu(false);
+            want(|w| w.set = ChannelSet::Extended);
         }
 
         #[cfg(feature = "debug-adc")]
         if embassy_time::Instant::now() >= next_log {
             next_log += LOG_PERIOD;
             defmt::debug!("ADC: {}", readings);
+        }
+
+        // only here, so every start gives the guard an update, however often VIO is switched
+        if WANTED.lock(Cell::get).order() != order {
+            return;
         }
     }
 }

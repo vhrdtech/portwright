@@ -752,6 +752,7 @@ mod tests {
     async fn configure_answers_the_rate_set() {
         let mock = portwright_core::mock::MockDevice::start("cli/uart");
         let dongle = mock.open().await.unwrap();
+        dongle.vio().set_volts(3.3).await.unwrap();
         let (baud, data_bits, parity, stop_bits) = parse_uart_value("6000000 8N1").unwrap();
         let asked = UartConfig {
             baud_rate: Baud::new(Prefix::Unit, baud),

@@ -149,14 +149,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   drain (R303 up, R310), PF0 `HUB_I2C_EN` low, PF1 `PLUG_CC2_RD_EN` released; PB2 `PLUG_CC2` is a digital input
   (5.5 V with VCONN), PA1 `PD_EXT_IO` an input with its pull-down. UCPD1 keeps its dead-battery Rd through the HAL
   init and becomes a sink before the strobe (N7, RM0444 7.3.16), and its role stays Rd (`ucpd_role` refuses others).
-  UCPD2 is strobed at init: no Rd on the plug, unless the board runs from it (FW-102). The hub runs in its strap mode as a USB2514B (Plus),
-  without I2C (`debug.hub_read` answers Unsupported, FW-52). Every other rev B pin stays analog, held off by its pull:
-  PA6 `CP_PWM` and PA4 `VIO_SP` down, PA2 / PB14 `SBU_DIR` up (the shifters read the SBU side), PA15 and PB12 gates
+  UCPD2 is strobed at init: no Rd on the plug, unless the board runs from it (FW-102). The hub runs in its strap mode
+  as a USB2514B (Plus), without I2C (`debug.hub_read` answers Unsupported, FW-52). VIO runs from PA4 `VIO_SP` and PA6
+  `CP_PWM` (FW-81). Every other rev B pin stays analog, held off by its pull: PA2 / PB14 `SBU_DIR` up (the shifters
+  read the SBU side), PA15 and PB12 gates
   down. `debug` refuses them (`portwright_board::pins::refused`), and PC6 and PC7 too: on the B153B's _N variant pad 30
   is `PC6/VSS(N)`, tied to GND, and pad 31 `PC7/VDDIO2(N)`, tied to `+3V3_LDO`. Both stay analog, never driven, so
   N17's "PC6 low, PC7 high" does not apply. Functions without rev B pins answer Unsupported
   (`portwright_board::pins::supported`): the SWD host (its CMSIS-DAP interface is not on USB), `uart[0]`, `i2c[0]`,
-  `gpio[0]` (no pins), `sbu.level`, `sbu.pullups`, `sbu.route_usb` (FW-97); `vio` (FW-81). The relay, header
+  `gpio[0]` (no pins), `sbu.level`, `sbu.pullups`, `sbu.route_usb` (FW-97). The relay, header
   VBUS, plug data cut, `usb_cycle` and U601's fault output run through the expander (FW-96); PWR_EN is a timer output
   that the comparator cut opens (FW-76). The host's net table is `portwright-core/src/nets.rs`. Not run on a rev B
   board.
@@ -171,7 +172,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   whose NRST resets the expander. Meanwhile the relay, header VBUS, plug data cut and `usb_cycle` answer `Refused` with
   `Cause::ExpanderBus`. Header over-voltage to `VBUS_HDR_EN` low: up to one ADC update (~15 ms) to detect, then
   0.7 ms of bus time, 1.4 ms during a hub reset, 14 ms when the bus fails. The SBU outputs have typed access
-  (`expander::set_sbu`) and stay in their safe state until FW-97 and FW-81.
+  (`expander::set_sbu`) and stay in their safe state until FW-97; `VIO_DISCH` is VIO's (FW-81).
   Not run on a rev B board. To check there (`hw/b153_portwright/test/verify_b153b.md` step in brackets):
   - Scope PF0 and RESET_N (TP302) at power-on and at `pw` `hub.recover`: PF0 low from before the rise until RESET_N is
     above 2.0 V; the hub and the dongle enumerate both times (HUB-5).
@@ -210,7 +211,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   plug's VBUS (`vbus_plug`, PA5). A read switches the ADC task to a larger set: H0, then SBU1,
   SBU2 and VIO; a sequence takes 714, 806 and 1082 µs on rev B (plug VBUS is in the base set since FW-98; `src/adc.rs`,
   `ww/adc.rs`). A pin is read only while no function holds it (`InUse` with the holder); the SBU lines need
-  VIO above `sbu::SENSE_VIO_MIN_MV`, else `NoPower` with `Cause::Vio` (API 0.12.1, wire w4.3). Counter RAM buffer 96
+  VIO on (FW-81), else `NoPower` with `Cause::Vio` (API 0.12.1, wire w4.3), and a read opens the LSF0102 while the
+  SBU path does not use it. Counter RAM buffer 96
   to 112 words. The mock serves the same channels with scene levels (the booting board idles SBU2 at 3.29 V and wires
   its 1.2 V core supply to H0); a bare `pw adc read` shows the
   SBU lines. The channels name their unit by identity (`SIExpr::Ref`): the capabilities reply shrinks from 741 to
@@ -358,14 +360,33 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   load stepped from 1 A to 6 A turns PB13 low in under 20 µs, `pw power status` shows `over-current, cut in hardware`
   and VBUS stays off until `pw power on`; a load ramp trips at 5 A ±5 %; plugging in 10 µF at 5, 9 and 20 V does
   not trip; PB13 stays low through reset, `pw fw update` (ROM) and `pw debug` panic.
-- 🚧 **FW-81 Header IO level on rev B**: rev B's SBU lines and H1..H3 run at VIO, 1.2 to 3.3 V from the MCU's DAC
-  (PA4) through a TLV9061 and BC847 follower (`hw/b153_portwright/spec/datasheet/b153_datasheet.typ`, "Header J701";
-  B153B netlist); H0 stays 3.3 V. API-74 `vio.level` / `vio.range` set and read it; the header bank `gpio[1]`, the
-  UARTs and I2C report and accept the current VIO (`portwright_board::vio`, `gpio::BankPin::on_vio`). Firmware
-  (`fw/portwright/src/ww/vio.rs`): firmware builds, not run on a board. The mock (CORE-3) models rev B: 1.2 to 3.3 V, out of range
-  `VioError::Range`. Open: the DAC drive and `VIO_DISCH` on rev B (`TODO(FW-81)`), a check against the switchable
-  1.8 kΩ pull-ups. A rev B build answers Unsupported to every `vio` property until the DAC and the charge pump
-  (PA6 `CP_PWM`) run: VIO is not up there, so H1..H3 are cut off and the banks' reported 3.3 V is wrong.
+- 🧪 **FW-81 Header IO level on rev B**: rev B's SBU lines and H1..H3 run at VIO, 1.2 to 3.3 V from the MCU's DAC
+  (PA4, channel 1) through a TLV9061 and BC847 follower, whose supply is a charge pump (PA6, 500 kHz, always on, N15);
+  H0 stays 3.3 V. API-74 `vio.level` / `vio.range` set and read it; the header bank `gpio[1]`, the UARTs and I2C report
+  and accept the current VIO, 0 V while it is off (`gpio::BankPin::on_vio`). The order and the supervision are
+  `portwright_board::vio::sequence`, the conversion and the 3.4 V clamp `vio::dac`, unit-tested at the range ends over
+  VDDA and resistor tolerance; `fw/portwright/src/vio.rs` drives the pins. VIO is off after a start; no setting changes
+  that. On: `VIO_DISCH` released and confirmed by the expander, then the DAC. Off: the DAC, then the discharge. A write
+  returns at once, a read is `Busy` until VIO is there (portwright-core waits), 0 V switches it off. Every ADC update
+  checks it to 3 % and 20 mV (PA0): out of tolerance, not settled after 26 ms, no reading or a silent expander switch it
+  off with `NoPower` (`Cause::Vio`) or `Refused` (`Cause::ExpanderBus`) until the next write. A fault marks
+  `vio.level` changed, but observe cannot carry an error: observers see only a higher `missed` with the next update, and
+  keep the old level until they read it. A panic and a HardFault switch it off first; in reset and in the ROM pull-downs do.
+  A target that feeds VIO: up to 20 mA the follower sinks and VIO keeps its level; more raises it and it goes off.
+  While it is off Q902..Q904 block.
+  Off relies on `VIO_DISCH`: the pump keeps running, and only the discharge holds VIO at 40 to 85 mV (N13, N15). The mock (CORE-3) has the same states (`vio_fault`, `vio_settle_reads`).
+  The readings of VIO share the ADC: the meter samples at 1.24 instead of 1.4 kHz while VIO is on, and the guard's
+  update stays below its 14.3 ms (13.7 ms, a `const` check in `src/adc.rs`).
+  Not run on a rev B board. To check there (`hw/b153_portwright/test/verify_b153b.md` step in brackets):
+  - TP904: 5.4 to 6.0 V once the firmware runs (SBU-1).
+  - `pw vio set 1.2`, `1.8`, `3.3`: TP903 within 2 %, and `VIO_S` within 20 mV of it; scope on TP903: there in 26 ms, no
+    overshoot above 3.5 V (SBU-2).
+  - `pw vio set 0`, and before the first `set`, with the pump running: VIO below 0.1 V (SBU-2, SYS-1).
+  - 20 mA into and out of VIO at 1.8 V: it moves by less than 50 mV. 1 kOhm from 3.3 V to VIO at 1.8 V: it stays.
+  - TP903 shorted to GND at 3.3 V: off in under 30 ms, `pw vio status` fails, `pw vio set 3.3` works after the short.
+  - `VIO_SP` and TP903 low through NRST, `pw fw update` (ROM) and a panic; SDA to GND with VIO on: VIO goes off.
+  - VIO on and off with plug VBUS on: the over-current cut (FW-76) still trips at 5 A, DAC channel 2 is untouched.
+  - `pw adc read sbu1 sbu2` with 0.5 and 1.5 V on the lines: within 20 mV (SBU-6).
 - 🧪 **FW-90 Guard limit of 3.3 A in the firmware**: Portwright is a 3 A device. `portwright_board::power::Limits::from_mode`
   refuses an `Auto` mode whose `max_current` is above `MAX_CURRENT_MA` (3.3 A, 3 A with a margin) with
   `ModeError::CurrentAbove`, answered as `PowerError::CurrentAbove` (API-74), for `plug.vbus_mode`, `header.vbus_mode`
@@ -1230,7 +1251,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   host stack (link setup, version check, timeouts, observe). Models the Portwright levels with the firmware's rules
   (VBUS guard, SBU ownership, refused debug pins); IO arrays and streams answer `Unimplemented`.
   `portwright-core/tests/mock.rs` covers every level, device errors, `Unimplemented`, observe and a stuck device.
-  A plain `MockDevice::start` is a B153B Main (`MockState::default`, VIO 3.3 V at boot).
+  A plain `MockDevice::start` is a B153B Main (`MockState::default`, VIO off at boot).
 - 🧪 **CORE-4 Python bindings** (`portwright-py/`, PyO3 + maturin, package `portwright`, abi3 wheel for CPython ≥ 3.10):
   blocking API with SI floats, enums as strings, one exception class per error category (`portwright.Error`,
   `NoDevice`, `DeviceError` with `.kind`/`.item`, `Unimplemented`, `Timeout`, `Incompatible`, `LinkError`).
@@ -1609,7 +1630,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (`portwright-core/src/trace/record.rs`). Unit test `either_stream_first_gives_the_same_trace`; 60 of 60 book
   runs pass under load, where 10 of 48 failed before. Mock only, not tested on a board.
 - 🧪 **CLI-77 `pw vio status | set`**: VIO, the level of the plug SBU lines and H1..H3 (FW-81, API-74): `status`
-  prints the level and the range the board takes, `set 1.8` / `1800mV` sets it (`portwright-cli/src/commands/vio.rs`,
+  prints the level and the range the board takes, `set 1.8` / `1800mV` sets it and waits for it, `set 0` switches it
+  off (`portwright-cli/src/commands/vio.rs`,
   `--format json` with `level_v`, `min_v`, `max_v`). Outside the range, or any level but 3.3 V while the firmware does not
   set VIO, exits 4. Snapshot tests on the mock; not run against a board.
 - 💡 **CLI-39 `pw call PATH ARGS`**: dynamic call of any firmware item (CORE-11), json in and out. Lab

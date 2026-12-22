@@ -77,7 +77,7 @@ The firmware is for revision B of the board. Cargo features turn parts on and of
 | `api-docs` | off | The API's documentation texts, as `ww introspect` shows them. |
 
 The firmware has not run on a revision B board yet, and some functions are not in it yet: the SWD probe, the plug's UART,
-I2C, and GPIO, the SBU level and pull-ups, and VIO. They answer that the board does not support them, so the `pw` tool
+I2C, and GPIO, and the SBU level and pull-ups. They answer that the board does not support them, so the `pw` tool
 exits with an error instead of switching a wrong line.
 
 Revision A boards have their last firmware and tools at the tag `rev-a-final`, which is release v0.38.0.

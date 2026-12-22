@@ -2,6 +2,9 @@
 source: portwright_bench/tests/it/main.rs
 expression: transcript
 ---
+$ pw vio set 3.3
+level: 3.30 V
+range: 1.2..=3.3 V
 $ pw sbu status
 function: off
 level: 3.3 V

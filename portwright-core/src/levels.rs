@@ -24,7 +24,7 @@ use ww_si::{Second, Volt};
 use crate::client::PortwrightClient;
 use crate::client::generated::portwright_api_portwright_api as generated;
 use crate::client::observe::*;
-use crate::{Error, Result};
+use crate::{DeviceErrorKind, Error, Result};
 
 pub(crate) async fn read<T: DeserializeShrinkWrapOwned + fmt::Debug>(
     item: &str,
@@ -873,6 +873,11 @@ level!(
     Vio
 );
 
+/// How long [Vio::set_level] waits for VIO. The firmware is done or gives up in about 0.25 s
+/// (`portwright_board::vio::sequence`).
+const VIO_SETTLE: Duration = Duration::from_millis(500);
+const VIO_POLL: Duration = Duration::from_millis(10);
+
 /// What `pw vio status` shows: the level VIO is at and the range this board takes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct VioStatus {
@@ -888,15 +893,29 @@ impl Vio<'_> {
         })
     }
 
-    /// The level VIO is at.
+    /// The level VIO is at, 0 V while it is off. `Busy` while it changes; after a fault, `NoPower` or, for the I/O
+    /// expander, `Refused` until the next [Vio::set_level].
     pub async fn level(&self) -> Result<Volt> {
         read("Vio::level", self.c.vio().read_level()).await
     }
 
-    /// Sets VIO; it applies at once to every function on SBU and to H1..H3. `VioError::Range` outside
-    /// [Vio::range], `VioError::Fixed` from a firmware that does not set VIO yet (FW-81).
+    /// Sets VIO and waits until it is there; 0 V switches it off. It applies to every function on SBU and to H1..H3.
+    /// `VioError::Range` outside [Vio::range], `VioError::Fixed` from a firmware that does not set VIO, and the errors of
+    /// [Vio::level] when VIO does not get to the level: it is off then.
     pub async fn set_level(&self, level: Volt) -> Result<()> {
-        write::<VioError>("Vio::level", self.c.vio().write_level(level)).await
+        write::<VioError>("Vio::level", self.c.vio().write_level(level)).await?;
+        let deadline = tokio::time::Instant::now() + VIO_SETTLE;
+        loop {
+            match self.level().await {
+                Err(e)
+                    if e.device_kind() == Some(DeviceErrorKind::Busy)
+                        && tokio::time::Instant::now() < deadline =>
+                {
+                    tokio::time::sleep(VIO_POLL).await;
+                }
+                read => return read.map(|_| ()),
+            }
+        }
     }
 
     /// [Vio::set_level] in volts, rounded to mV.

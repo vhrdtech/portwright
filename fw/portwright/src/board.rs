@@ -4,8 +4,9 @@
 //!
 //! The LEDs are on PD0 / PD1 (FW-88), PF0 is `HUB_I2C_EN`, PF1 `PLUG_CC2_RD_EN`, the plug's A5 is UCPD2's CC2 (PD2,
 //! DBCC2 PD3 tied to it), PWR_EN is PB13, and the hub's bus is PC14 / PC15, shared with the TCA6408 expander (U202)
-//! that has the relay, header VBUS, SBU_TO_USB, DATA_CUT and ~FLT (`src/expander.rs`, FW-96). The SBU path (LSF and LXC
-//! shifters on PB6..PB11, PB14, PA2, FW-97) and the VIO DAC and pump (PA4, PA6, FW-81) are not driven yet: their pins
+//! that has the relay, header VBUS, SBU_TO_USB, DATA_CUT and ~FLT (`src/expander.rs`, FW-96). VIO comes from the DAC on
+//! PA4 and a pump on PA6 (`src/vio.rs`, FW-81). The SBU path (LSF and LXC
+//! shifters on PB6..PB11, PB14, PA2, FW-97) is not driven yet: its pins
 //! stay in their reset state, analog, where the board's pulls hold every output off, and the functions that need
 //! them answer `Unsupported` (`portwright_board::pins::supported`). The ADC reads VIO (PA0), plug VBUS (PA5), SBU1
 //! (PB10) and SBU2 (PB11) in analog mode, their reset state (FW-99).
@@ -33,6 +34,7 @@ pub struct BoardResources {
     pub hub: HubBoardResources,
     pub pwr: PwrBoardResources,
     pub adc: AdcBoardResources,
+    pub vio: VioResources,
     pub fixed: FixedPins,
 }
 
@@ -89,6 +91,15 @@ pub struct PwrBoardResources {
     pub plug_en: Peri<'static, peripherals::PB13>,
 }
 
+/// VIO's set point and the charge pump of its op-amp (`src/vio.rs`, notes_b153b.md N13, N15).
+pub struct VioResources {
+    /// VIO_SP, PA4: DAC1 channel 1, R905 100K down.
+    pub sp: Peri<'static, peripherals::PA4>,
+    /// CP_PWM, PA6: TIM3_CH1, R901 10K down.
+    pub pump: Peri<'static, peripherals::PA6>,
+    pub pump_tim: Peri<'static, peripherals::TIM3>,
+}
+
 /// The ADC inputs besides those of `AdcResources` in `main.rs` (`src/adc.rs`, notes_b153b.md N12).
 pub struct AdcBoardResources {
     /// H0, ADC channel 9.
@@ -137,6 +148,11 @@ macro_rules! split_board {
                 vio: $p.PA0,
                 sbu1: $p.PB10,
                 sbu2: $p.PB11,
+            },
+            vio: $crate::board::VioResources {
+                sp: $p.PA4,
+                pump: $p.PA6,
+                pump_tim: $p.TIM3,
             },
             fixed: $crate::board::FixedPins {
                 plug_cc2_rd_en: $p.PF1,

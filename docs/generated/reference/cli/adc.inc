@@ -61,9 +61,10 @@ Options:
 Read analog channels: value with unit and the converter's raw code
 
 Without a channel, every channel that can be read now: h0, sbu1 and sbu2 are
-left out while another function has the pin. A channel is a name (`vbus_in`,
-`current`, `vdda`, `temperature`, `button`, `h0`, `sbu1`, `sbu2`, `vbus_plug`)
-or its index; `adc list` shows them.
+left out while another function has the pin, sbu1 and sbu2 also while VIO is off
+(`pw vio set`). A channel is a name (`vbus_in`, `current`, `vdda`,
+`temperature`, `button`, `h0`, `sbu1`, `sbu2`, `vbus_plug`) or its index; `adc
+list` shows them.
 
 Usage: portwright adc read [OPTIONS] [CHANNEL]...
 

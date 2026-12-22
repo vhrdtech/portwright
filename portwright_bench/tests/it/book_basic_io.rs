@@ -12,7 +12,7 @@ use super::book::{check_session, check_transcript};
 fn book_output_serial_console() {
     check_session(
         Scene::BootingBoard,
-        &[],
+        &["pw vio set 3.3"],
         &[
             (
                 "basic/serial_console/sbu.txt",
@@ -158,6 +158,7 @@ fn book_output_gpio_adc_pins() {
             (
                 "basic/gpio_adc/pins.txt",
                 &[
+                    "pw vio set 3.3",
                     "pw adc read sbu1 sbu2 h0 vbus_plug",
                     "pw power on",
                     "pw adc read sbu1 sbu2 h0 vbus_plug",
@@ -197,7 +198,7 @@ fn sbu_pullups_switch_and_release() {
     );
 }
 
-/// The signal level on the serial console page: VIO at its start-up 3.3 V, set to 1.8 V for a device with 1.8 V I/O,
+/// The signal level on the serial console page: VIO off after the start, set to 1.8 V for a device with 1.8 V I/O,
 /// and the SBU pins at the new level.
 #[test]
 fn book_output_vio() {

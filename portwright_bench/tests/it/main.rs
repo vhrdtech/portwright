@@ -85,6 +85,7 @@ fn booting_board_console() {
     let transcript = stable_transcript(
         Scene::BootingBoard,
         &[
+            "pw vio set 3.3",
             "pw sbu status",
             "pw sbu orientation",
             "pw power on",

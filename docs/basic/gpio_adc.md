@@ -103,7 +103,7 @@ converter's raw 12-bit code. Here a phone charges from the plug at about 1.4 A:
 ```
 
 Without a name, `pw adc read` reads every channel. It leaves out `h0`, `sbu1`, and `sbu2` while another function uses
-the pin. Here a board on the plug has no power yet:
+the pin, and `sbu1` and `sbu2` also while VIO is off. Here a board on the plug has no power yet:
 
 ```console
 --8<-- "docs/generated/basic/gpio_adc/all.txt"
@@ -122,7 +122,8 @@ high, which means that the device runs and that its I/O has power. H0 measures a
 the device, for example one of its supply rails.
 
 Below, a development board is on the plug. Its UART sends on SBU2, and a wire goes from its 1.2 V core supply to H0.
-Before `pw power on`, every pin reads 0 V. After it, SBU2 sits at the board's 3.3 V I/O level, H0 at its core supply,
+The SBU pins need [[VIO]], so `pw vio set` comes first. Before
+`pw power on`, every pin reads 0 V. After it, SBU2 sits at the board's 3.3 V I/O level, H0 at its core supply,
 and `vbus_plug` shows the VBUS that the board gets:
 
 ```console

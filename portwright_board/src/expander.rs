@@ -66,7 +66,8 @@ pub enum SbuOpenDrain {
     Enabled,
 }
 
-/// The expander's outputs of the SBU path and VIO.
+/// The expander's outputs of the SBU path. `VIO_DISCH` is VIO's own, [`Outputs::vio_discharge`]: neither writes the
+/// other's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct SbuOutputs {
@@ -74,18 +75,15 @@ pub struct SbuOutputs {
     pub to_usb: bool,
     /// P5 `SBU_OD_EN`.
     pub open_drain: SbuOpenDrain,
-    /// P6 `VIO_DISCH`: VIO pulled to GND through 330 ohm.
-    pub vio_discharge: bool,
     /// P7 `SBU_PU_EN`: the target-side 2.2K pull-ups to VIO.
     pub pull_ups: bool,
 }
 
 impl SbuOutputs {
-    /// Everything off the SBU lines, VIO discharged.
+    /// Everything off the SBU lines.
     pub const SAFE: Self = Self {
         to_usb: false,
         open_drain: SbuOpenDrain::Isolated,
-        vio_discharge: true,
         pull_ups: false,
     };
 }
@@ -100,6 +98,8 @@ pub struct Outputs {
     pub header_vbus: bool,
     /// P3 `DATA_CUT`: the plug's USB data disconnected.
     pub data_cut: bool,
+    /// P6 `VIO_DISCH`: VIO pulled to GND through 330 ohm.
+    pub vio_discharge: bool,
     pub sbu: SbuOutputs,
 }
 
@@ -109,6 +109,7 @@ impl Outputs {
         relay: false,
         header_vbus: false,
         data_cut: false,
+        vio_discharge: true,
         sbu: SbuOutputs::SAFE,
     };
 
@@ -123,7 +124,7 @@ impl Outputs {
                 | level(self.header_vbus, P1_VBUS_HDR_EN)
                 | level(self.sbu.to_usb, P2_SBU_TO_USB)
                 | level(self.data_cut, P3_DATA_CUT)
-                | level(self.sbu.vio_discharge, P6_VIO_DISCH)
+                | level(self.vio_discharge, P6_VIO_DISCH)
                 | level(self.sbu.pull_ups, P7_SBU_PU_EN),
             config: P4_FLT_N
                 | level(
@@ -273,6 +274,11 @@ impl<B: Board> Expander<B> {
     /// Whether the expander answers and its outputs are known.
     pub fn is_up(&self) -> bool {
         self.held.is_some()
+    }
+
+    /// The outputs as the expander confirmed them, `None` while they are not known.
+    pub fn held(&self) -> Option<Outputs> {
+        self.held
     }
 
     /// `~FLT` low at the last reading: U601 or one of the TPD6S300A reports a fault. `false` while the expander does not

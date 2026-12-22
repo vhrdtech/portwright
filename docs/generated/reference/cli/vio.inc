@@ -113,9 +113,10 @@ Options:
 ```help
 Set the level of the SBU lines and H1..H3, e.g. to a 1.8 V target's
 
-It applies at once to whatever drives the lines (UART, I2C, GPIO, SWD): set it
-before you start one. A level outside the board's range exits 4, as does any
-level but 3.3 V while the firmware does not set VIO yet.
+It is off, 0 V, after the dongle starts; `0` switches it off again. It applies
+to whatever drives the lines (UART, I2C, GPIO, SWD): set it before you start
+one. The command returns once the level is there. A level outside the board's
+range exits 4. A short on the lines switches it off and exits with the error.
 
 Examples: `pw vio set 1.8`, `pw vio set 1800mV`, `pw vio set 3.3V --format
 json`.

@@ -26,10 +26,12 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Instant, Timer};
-use portwright_board::expander::{Board, Expander, ExpanderError, Outcome, Outputs, SbuOutputs};
+use portwright_board::expander::{
+    Board, Expander, ExpanderError, Outcome, Outputs, SbuOpenDrain, SbuOutputs,
+};
 use portwright_board::soft_i2c::Lines;
 
-use crate::{board, power};
+use crate::{board, power, vio};
 
 /// HCLK cycles of half a bit clock: 5 us at 64 MHz, 100 kHz. The pin accesses make it slower, never faster.
 const HALF_PERIOD_CYCLES: u32 = crate::HCLK_HZ / 200_000;
@@ -92,14 +94,26 @@ struct Shared {
     up: bool,
     /// ~FLT low at the last reading.
     fault: bool,
-    /// What the SBU path and VIO shall do.
+    /// What the SBU path shall do ([`set_sbu`]).
     sbu: SbuOutputs,
+    /// What VIO's discharge switch shall do ([`set_vio_discharge`]).
+    vio_discharge: bool,
+    /// `adc.read` wants the SBU lines on its inputs ([`sense_sbu`]).
+    sbu_sense: bool,
+    /// The outputs the expander confirmed, `None` while it does not answer.
+    held: Option<Outputs>,
+    /// When it confirmed SBU_OD_EN, ms since boot.
+    sbu_open_ms: Option<u32>,
 }
 
 static SHARED: Mutex<CriticalSectionRawMutex, Cell<Shared>> = Mutex::new(Cell::new(Shared {
     up: false,
     fault: false,
     sbu: SbuOutputs::SAFE,
+    vio_discharge: Outputs::SAFE.vio_discharge,
+    sbu_sense: false,
+    held: None,
+    sbu_open_ms: None,
 }));
 
 /// The wanted outputs changed.
@@ -137,11 +151,11 @@ pub fn changed() {
     CHANGED.signal(());
 }
 
-/// Sets SBU_TO_USB, SBU_OD_EN, VIO_DISCH and SBU_PU_EN. They go back to [`SbuOutputs::SAFE`] when the expander stops
+/// Sets SBU_TO_USB, SBU_OD_EN and SBU_PU_EN, the SBU path's own. They go back to [`SbuOutputs::SAFE`] when the expander stops
 /// answering.
 #[expect(
     dead_code,
-    reason = "the access of the SBU path (FW-97) and VIO (FW-81), whose lines stay in their safe state until then"
+    reason = "the access of the SBU path (FW-97), whose lines stay in their safe state until then"
 )]
 pub fn set_sbu(sbu: SbuOutputs) -> Result<(), ExpanderDown> {
     if sbu != SbuOutputs::SAFE {
@@ -152,13 +166,50 @@ pub fn set_sbu(sbu: SbuOutputs) -> Result<(), ExpanderDown> {
     Ok(())
 }
 
+/// Sets VIO_DISCH, VIO's own. It goes back on when the expander stops answering.
+pub fn set_vio_discharge(on: bool) {
+    let changed_it = SHARED.lock(|s| {
+        let mut shared = s.get();
+        let differs = shared.vio_discharge != on;
+        shared.vio_discharge = on;
+        s.set(shared);
+        differs
+    });
+    if changed_it {
+        changed();
+    }
+}
+
+/// VIO_DISCH as the expander confirmed it, `None` while it does not answer.
+pub fn vio_discharge() -> Option<bool> {
+    SHARED.lock(Cell::get).held.map(|held| held.vio_discharge)
+}
+
+/// Opens the LSF0102 between the SBU lines and the ADC's pins, or gives it back. The SBU path comes first: while it
+/// wants anything ([`set_sbu`]), only its outputs count.
+pub fn sense_sbu(on: bool) {
+    update(|s| s.sbu_sense = on);
+    changed();
+}
+
+/// Since when the LSF0102 is open, ms since boot.
+#[cfg(feature = "adc-api")]
+pub fn sbu_open_ms() -> Option<u32> {
+    SHARED.lock(Cell::get).sbu_open_ms
+}
+
 fn wanted() -> Outputs {
-    let sbu = SHARED.lock(Cell::get).sbu;
+    let shared = SHARED.lock(Cell::get);
+    let mut sbu = shared.sbu;
+    if shared.sbu_sense && sbu == SbuOutputs::SAFE {
+        sbu.open_drain = SbuOpenDrain::Enabled;
+    }
     let power = power::outputs();
     Outputs {
         relay: power.relay,
         header_vbus: power.header_vbus,
         data_cut: power.data_cut,
+        vio_discharge: shared.vio_discharge,
         sbu,
     }
 }
@@ -216,11 +267,20 @@ pub async fn expander_task(bus: Bus) {
         if held && !bus.holds_hub() {
             HUB_RELEASED.signal(());
         }
-        let (up, fault) = (bus.is_up(), bus.fault());
+        let (up, fault, held) = (bus.is_up(), bus.fault(), bus.held());
         update(|s| {
             s.up = up;
             s.fault = fault;
+            s.held = held;
+            let open = held.is_some_and(|h| h.sbu.open_drain == SbuOpenDrain::Enabled);
+            s.sbu_open_ms = match s.sbu_open_ms {
+                _ if !open => None,
+                Some(since) => Some(since),
+                None => Some(Instant::now().as_millis() as u32),
+            };
         });
+        // VIO goes off with the expander, and up once its discharge is released
+        vio::poll();
         match step.outcome {
             Outcome::Waiting | Outcome::Settled => {}
             Outcome::Found => {
@@ -250,7 +310,10 @@ pub async fn expander_task(bus: Bus) {
 fn lost(e: ExpanderError) {
     cnt!(expander_lost: u32, warn);
     warn!("I/O expander: {}, every output off", e);
-    update(|s| s.sbu = SbuOutputs::SAFE);
+    update(|s| {
+        s.sbu = SbuOutputs::SAFE;
+        s.sbu_sense = false;
+    });
     power::expander_lost();
 }
 

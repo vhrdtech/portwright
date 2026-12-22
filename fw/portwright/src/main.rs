@@ -27,6 +27,7 @@ mod swd;
 mod sync;
 mod uart;
 mod ucpd;
+mod vio;
 mod ww;
 
 use cnt::cnt; // cnt::bkp_cnt! for counters in backup registers
@@ -218,6 +219,10 @@ async fn boot(spawner: embassy_executor::Spawner, start: boot::Start) {
     power::init(r.pwr, b.pwr);
     spawner.spawn(unwrap!(power::power_task()));
 
+    // VIO off and its pump running, before the ADC and expander tasks, which move it on (FW-81)
+    vio::init(b.vio);
+    spawner.spawn(unwrap!(vio::vio_task()));
+
     spawner.spawn(unwrap!(adc::adc_task(r.adc, board::adc_inputs(b.adc))));
     spawner.spawn(unwrap!(button::button_task()));
     spawner.spawn(unwrap!(boot::reboot_task()));
@@ -266,6 +271,7 @@ unsafe fn DefaultHandler(irqn: i16) {
 unsafe fn HardFault(ef: &cortex_m_rt::ExceptionFrame) -> ! {
     let exc_return = bedrock_crash::exc_return!(); // first: lr still holds EXC_RETURN here
     pwr_cut::force_off();
+    vio::safe_state();
     // Saved for the next boot (src/last_reset.rs, served as device.last_reset), then reset instead of looping
     // (FW-13). With `probe-rs run` the debugger stops at the fault before this handler runs.
     unsafe { bedrock_crash::capture_fault(ef, exc_return, last_reset::uptime_ms()) };

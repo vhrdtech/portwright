@@ -619,15 +619,15 @@ impl Header {
 
 level!(
     /// VIO, the signal level of the plug SBU lines and header H1..H3 (H0 stays 3.3 V), as `pw vio` sets it: 1.2 to
-    /// 3.3 V.
+    /// 3.3 V, or 0 for off, as after a start.
     Vio,
     "Vio"
 );
 
 #[pymethods]
 impl Vio {
-    /// The level in V. Setting it applies at once to every function on SBU and to H1..H3; a level outside `range`,
-    /// or any but 3.3 V while the firmware does not set VIO yet, raises `DeviceError`.
+    /// The level in V, 0 while it is off. Setting it returns once VIO is there and applies to every function on SBU and
+    /// to H1..H3; 0 switches it off. A level outside `range`, or one VIO does not get to, raises `DeviceError`.
     #[getter]
     fn level(&self, py: Python<'_>) -> PyResult<f64> {
         self.shared

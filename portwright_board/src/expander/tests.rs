@@ -344,10 +344,11 @@ fn each_function_has_its_pin() {
     };
     assert_eq!(cut.registers().output ^ safe.output, 1 << 3);
     assert_eq!(sbu(|s| s.to_usb = true).output ^ safe.output, 1 << 2);
-    assert_eq!(
-        sbu(|s| s.vio_discharge = false).output ^ safe.output,
-        1 << 6
-    );
+    let charged = Outputs {
+        vio_discharge: false,
+        ..Outputs::SAFE
+    };
+    assert_eq!(charged.registers().output ^ safe.output, 1 << 6);
     assert_eq!(sbu(|s| s.pull_ups = true).output ^ safe.output, 1 << 7);
 }
 

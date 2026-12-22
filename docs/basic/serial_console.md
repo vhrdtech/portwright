@@ -36,10 +36,11 @@ section](#the-header-uart) shows the header UART.
 ## Setting the signal level
 
 Both UARTs run at [[VIO]], the signal level that Portwright sets for the SBU pins and the header pins H1 to H3. VIO is
-3.3 V when Portwright starts, and you can set it from 1.2 V to 3.3 V. Set it to the I/O voltage of the device. A
-microcontroller that runs its pins from 1.8 V, for example, needs VIO at 1.8 V and no level adapter.
+off when Portwright starts, and the lines do nothing until you set it, from 1.2 V to 3.3 V. Set it to the I/O voltage of
+the device. A microcontroller that runs its pins from 1.8 V, for example, needs VIO at 1.8 V and no level adapter.
 
 The command `pw vio status` shows the level and the range that the board takes, and `pw vio set` changes the level.
+The command returns once VIO is at the new level, and `pw vio set 0` switches it off.
 The command `pw sbu status` then shows the new level of the SBU pins:
 
 ```console
@@ -50,8 +51,9 @@ The command `pw vio set` also takes millivolts, as in `pw vio set 1800mV`. A lev
 code]] 4 and leaves VIO as it was. The I2C buses and the GPIO pins on the same lines run at the same level, so one
 setting covers all of them. The header pin H0 always works at 3.3 V.
 
-!!! warning "Not in the firmware yet"
-    The firmware does not drive VIO yet, so `pw vio` answers that the board does not support it.
+When VIO does not get to the level, or leaves it later, Portwright switches it off. A short to ground does this, and so
+does a device that feeds more than 20 mA into the lines. The commands `pw vio set` and `pw vio status` then fail until
+you set VIO again.
 
 ## How the transmit and receive lines flip
 

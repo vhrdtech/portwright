@@ -31,6 +31,12 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Tested: plug sink logic on the host, boot code on an emulated core; not run on a rev B board (FW-102).
 - Header VBUS goes off when the computer's VBUS moves over 2 V from its switch-on level: trip reason `vbus_changed` (FW-77).
 - `pw fw update` that finds no dongle lists boards in the ROM bootloader and names `pw fw first-flash` (FW-100).
+- Firmware: `vio.level` drives VIO, 1.2 to 3.3 V; it is off after a start and 0 V switches it off (FW-81).
+- Firmware: VIO out of tolerance, or without its I/O expander, goes off with an error until the next write (FW-81).
+- API: the text of `vio.level` says that VIO is off after boot and that 0 V switches it off (FW-81).
+- Firmware: `adc.read` of `sbu1` and `sbu2` works on rev B while VIO is on (FW-81, FW-99).
+- Mock: VIO faults and settling, `MockState::fail_vio`, `vio_fault_on_set` and `vio_settle_reads` (FW-81).
+- Tested: VIO logic on the host, firmware built dev and release; not run on a rev B board (FW-81).
 
 ### Changed
 
@@ -39,6 +45,9 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - The slide switch is read only while the button is released, and is unknown when started with the button held (FW-4).
 - `meter.window` goes up to 14.3 ms, was 14.9 ms; meter samples come at 1.4 kHz, was 1.6 kHz (FW-98).
 - `AnyLine::update_firmware` takes the `Boards` to look on; `update_with` and `UpdateTimeouts` are no longer public (FW-100).
+- Meter samples come at 1.24 kHz while VIO is on, 1.4 kHz while it is off (FW-81).
+- `pw vio set` and `Vio.level` in Python return once VIO is at the level, or fail with the reason (FW-81).
+- The mock starts with VIO off, was 3.3 V; the UART, I2C and GPIO levels read 0 V until it is set (FW-81).
 
 ### Fixed
 

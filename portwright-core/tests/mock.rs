@@ -6,7 +6,7 @@ use std::time::Duration;
 use portwright_core::api::*;
 use portwright_core::client::observe::{BatchedOwned, PlugObserve, PowerMeterObserve, on_change};
 use portwright_core::levels::{Measurement, Side};
-use portwright_core::mock::{MockDevice, MockState};
+use portwright_core::mock::{MockDevice, MockState, VioFault};
 use portwright_core::{DeviceErrorKind, Dongle, Error};
 use ww_si::Prefix;
 
@@ -401,6 +401,8 @@ async fn sbu() {
     let (mock, dongle) = start("core/sbu").await;
     let sbu = dongle.sbu();
     assert_eq!(sbu.function().await.unwrap(), SbuFunction::Off);
+    assert_eq!(sbu.level().await.unwrap(), mv(0));
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
     assert_eq!(sbu.level().await.unwrap(), mv(3_300));
     sbu.set_pullups(true).await.unwrap();
     assert!(sbu.pullups().await.unwrap());
@@ -1995,4 +1997,59 @@ async fn trace_after_an_earlier_observation_starts_at_its_own_start() {
     );
     assert!(summary.lines > 0, "{summary:?}");
     assert!(summary.span_s > 0.9, "{summary:?}");
+}
+
+/// VIO is off after a start, waits for its level, goes off with 0 V, with the expander and at a reboot; `adc.read` of
+/// SBU needs it (FW-81).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn vio_on_and_off() {
+    let state = MockState {
+        vio_settle_reads: 3,
+        ..MockState::default()
+    };
+    let (mock, dongle) = start_at("vio/on-off", state).await;
+    let vio = dongle.vio();
+    let channels = portwright_core::adc::channels(&dongle).await.unwrap();
+    let sbu1 = channels.iter().find(|c| c.name == "sbu1").unwrap();
+    let sbu1 = async || portwright_core::adc::read(&dongle, sbu1).await;
+    assert_eq!(vio.level().await.unwrap(), mv(0));
+    assert_eq!(
+        device_kind(sbu1().await.unwrap_err()),
+        DeviceErrorKind::NoPower
+    );
+
+    vio.set_level(mv(1800)).await.unwrap();
+    assert_eq!(vio.level().await.unwrap(), mv(1800));
+    sbu1().await.unwrap();
+
+    vio.set_level(mv(0)).await.unwrap();
+    assert_eq!(vio.level().await.unwrap(), mv(0));
+
+    vio.set_level(mv(3300)).await.unwrap();
+    mock.with(|s| s.stop_expander()).await;
+    let lost = vio.level().await.unwrap_err();
+    assert_eq!(device_kind(lost), DeviceErrorKind::Refused);
+    let refused = vio.set_level(mv(3300)).await.unwrap_err();
+    assert_eq!(device_kind(refused), DeviceErrorKind::Refused);
+    // off always works
+    vio.set_level(mv(0)).await.unwrap();
+    assert_eq!(vio.level().await.unwrap(), mv(0));
+}
+
+/// A level VIO does not get to leaves it off with an error, until the next write.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn vio_short() {
+    let state = MockState {
+        vio_fault_on_set: Some(VioFault::Level),
+        ..MockState::default()
+    };
+    let (mock, dongle) = start_at("vio/short", state).await;
+    let vio = dongle.vio();
+    let shorted = vio.set_level(mv(3300)).await.unwrap_err();
+    assert_eq!(device_kind(shorted), DeviceErrorKind::NoPower);
+    assert!(vio.level().await.is_err());
+
+    mock.with(|s| s.vio_fault_on_set = None).await;
+    vio.set_level(mv(3300)).await.unwrap();
+    assert_eq!(vio.level().await.unwrap(), mv(3300));
 }

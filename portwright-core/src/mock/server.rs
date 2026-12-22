@@ -12,8 +12,8 @@ use ww_board_info::{BoardSummary, RevisionSource};
 use ww_firmware_info::{BuildProfile, FirmwareSummary, Version};
 
 use super::{
-    MockSettings, MockState, PlugUart, check_mode, check_window, common_error, denied, max_voltage,
-    sbu_holder,
+    MockSettings, MockState, PlugUart, Supply, VioFault, check_mode, check_window, common_error,
+    denied, max_voltage, sbu_holder,
 };
 use portwright_board::gpio::Bank;
 use portwright_board::i2c::{self as i2c_rules, Bus as I2cBus, Reject as I2cReject};
@@ -127,8 +127,8 @@ impl MockServer {
             clock_us: 0,
             sent_us: Arc::default(),
             i2c: [None; 2],
-            vio_levels: [ww_si::Volt::milli(portwright_board::vio::FIXED_MV)],
-            gpio_levels: [ww_gpio::IoLevel::new(portwright_board::vio::FIXED_MV)],
+            vio_levels: [ww_si::Volt::milli(0)],
+            gpio_levels: [ww_gpio::IoLevel::new(0)],
             i2c_speeds: i2c_rules::SPEEDS_HZ.map(ww_si::Hertz::base),
             relink: None,
             next_link: None,
@@ -440,6 +440,13 @@ impl MockServer {
         self.mark_changed_header_relay();
         self.mark_changed_header_vbus_sw_mode();
         self.mark_changed_header_vbus_sw();
+        if self.state.vio_supply == Supply::Dac {
+            self.state.vio_mv = 0;
+            self.state.vio_fault = None;
+            self.state.vio_busy_reads = 0;
+            self.mark_changed_vio_level();
+            self.mark_changed_sbu_level();
+        }
         Ready(Ok(()))
     }
 
@@ -1197,9 +1204,20 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         value: ww_si::Volt,
     ) -> SetResult<wire_weaver::Error<'_, VioError, Cause>> {
-        match self.state.vio_supply.check(&value) {
-            Ok(mv) => {
-                self.state.vio_mv = mv;
+        match self.state.vio_supply.request(&value) {
+            Ok(Some(_)) if self.state.expander_down => {
+                SetError(wire_weaver::Error::Common(expander_refused()))
+            }
+            Ok(level_mv) => {
+                self.state.vio_mv = level_mv.unwrap_or(0);
+                self.state.vio_fault = None;
+                self.state.vio_busy_reads = 0;
+                if level_mv.is_some() {
+                    self.state.vio_busy_reads = self.state.vio_settle_reads;
+                    if let Some(fault) = self.state.vio_fault_on_set {
+                        self.state.fail_vio(fault);
+                    }
+                }
                 self.mark_changed_vio_level();
                 self.mark_changed_sbu_level();
                 Set
@@ -1212,7 +1230,15 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<ww_si::Volt, wire_weaver::Error<'_, VioError, Cause>> {
-        Value(portwright_board::power::volt(self.state.vio_mv.into()))
+        if let Some(left) = self.state.vio_busy_reads.checked_sub(1) {
+            self.state.vio_busy_reads = left;
+            return GetError(wire_weaver::Error::Common(CommonError::Busy));
+        }
+        match self.state.vio_fault {
+            None => Value(portwright_board::power::volt(self.state.vio_mv.into())),
+            Some(VioFault::Expander) => GetError(wire_weaver::Error::Common(expander_refused())),
+            Some(VioFault::Level) => GetError(wire_weaver::Error::Common(no_vio())),
+        }
     }
 
     async fn get_vio_range(
@@ -2399,6 +2425,9 @@ impl MockServer {
                 Denied::InUse(by),
             ))));
         }
+        if matches!(name, "sbu1" | "sbu2") && self.state.vio_mv == 0 {
+            return Ready(Err(wire_weaver::Error::Common(no_vio())));
+        }
         let s = &self.state;
         let [sbu1_v, sbu2_v] = s.sbu_levels_v();
         let (milli, max): (i32, i32) = match name {
@@ -3085,6 +3114,13 @@ impl MockServer {
         self.mark_changed_plug_vbus();
         self.mark_changed_meter_reading();
         Ok(())
+    }
+}
+
+/// VIO is off: the SBU lines have no supply.
+fn no_vio() -> CommonError<'static, Cause> {
+    CommonError::NoPower {
+        rail: Detail::Typed(Cause::Vio),
     }
 }
 

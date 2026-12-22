@@ -12,7 +12,7 @@ use crate::adc::{self, ChannelSet, Readings};
 use embassy_time::{Duration, Instant, Timer};
 use portwright_api::Cause;
 use portwright_board::pins::{Denied, Holder};
-use portwright_board::sbu;
+use portwright_board::vio::sequence::READING_MS;
 use wire_weaver::CommonError;
 use wire_weaver::prelude::*;
 use ww_adc::{AdcCapabilities, AdcError, ChannelInfo, Reading};
@@ -137,8 +137,14 @@ static CHANNEL_INFO: [ChannelInfo<'static>; CHANNELS.len()] = [
     info(8),
 ];
 
-/// Makes the pin of `ch` analog, or says which function has it.
+/// Makes the pin of `ch` analog, or says which function has it. SBU needs VIO, the supply of the LSF0102 between the
+/// plug and the pins, and the LSF0102 open.
 fn sense(ch: Ch) -> Result<(), CommonError<'static, Cause>> {
+    if matches!(ch, Ch::Sbu1 | Ch::Sbu2) {
+        crate::vio::check_on().inspect_err(|_| {
+            cnt::cnt!(adc_sbu_no_vio: u32);
+        })?;
+    }
     let sensed = match ch {
         Ch::H0 => crate::pins::sense_h0(),
         Ch::Sbu1 | Ch::Sbu2 => crate::pins::sense_sbu(),
@@ -147,7 +153,19 @@ fn sense(ch: Ch) -> Result<(), CommonError<'static, Cause>> {
     sensed.map_err(|by: Holder| {
         cnt::cnt!(adc_pin_in_use: u32);
         super::debug::common_error(Denied::InUse(by))
-    })
+    })?;
+    if matches!(ch, Ch::Sbu1 | Ch::Sbu2) {
+        crate::expander::sense_sbu(true);
+    }
+    Ok(())
+}
+
+/// Whether `r` has `ch`. SBU counts once the whole average is from after the LSF0102 opened.
+fn has(ch: Ch, r: &Readings) -> bool {
+    let connected = !matches!(ch, Ch::Sbu1 | Ch::Sbu2)
+        || crate::expander::sbu_open_ms()
+            .is_some_and(|open| r.t_ms.wrapping_sub(open) as i32 >= READING_MS as i32);
+    connected && value_of(ch, r).is_some()
 }
 
 /// Waits until the ADC task samples `ch`; `None` after [`SWITCH_WAIT`].
@@ -156,7 +174,7 @@ async fn sampled(ch: Ch) -> Option<Readings> {
     let deadline = Instant::now() + SWITCH_WAIT;
     loop {
         if let Some(r) = adc::latest()
-            && value_of(ch, &r).is_some()
+            && has(ch, &r)
         {
             return Some(r);
         }
@@ -182,7 +200,7 @@ impl ServerState {
             return Ready(Err(wire_weaver::Error::Common(e)));
         }
         let mut r = readings().await;
-        if r.is_none_or(|r| value_of(ch, &r).is_none()) {
+        if r.is_none_or(|r| !has(ch, &r)) {
             r = sampled(ch).await;
             // a debug probe's session can take SBU while this read waits: the level is its bus then
             if let Err(e) = sense(ch) {
@@ -193,14 +211,6 @@ impl ServerState {
             cnt::cnt!(adc_read_timeout: u32);
             return Ready(Err(wire_weaver::Error::Common(CommonError::Timeout)));
         };
-        if matches!(ch, Ch::Sbu1 | Ch::Sbu2)
-            && r.vio_mv.is_some_and(|vio| vio < sbu::SENSE_VIO_MIN_MV)
-        {
-            cnt::cnt!(adc_sbu_no_vio: u32);
-            return Ready(Err(wire_weaver::Error::Common(CommonError::NoPower {
-                rail: Detail::Typed(Cause::Vio),
-            })));
-        }
         let Some((value, raw)) = value_of(ch, &r) else {
             return Ready(Err(wire_weaver::Error::Common(CommonError::Timeout)));
         };

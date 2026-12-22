@@ -1,37 +1,50 @@
 //! `vio`: the signal level of the plug SBU lines and the header lines H1..H3 (`Vio`, FW-81).
 //!
-//! The DAC drive (PA4, the op-amp follower, the charge pump on PA6 and `VIO_DISCH`) is not in this firmware yet
-//! (FW-81): VIO_SP and CP_PWM stay at their pull-downs, so VIO is not up, and every `vio` property answers
-//! `Unsupported`.
+//! `src/vio.rs` drives it. VIO is off after a start, which reads 0 V; writing 0 V switches it off again. A write returns
+//! at once. Until VIO is at the new level a read answers `Busy`; when it does not get there or leaves it, VIO goes off and
+//! a read answers `NoPower` (or `Refused` for the I/O expander) until the next write.
 
+use super::plug::expander_down;
 use super::{Context, ServerState};
+use crate::vio;
 use portwright_api::Cause;
 use portwright_api::{VioError, VioRange};
+use portwright_board::power::volt;
+use portwright_board::vio::Supply;
 use wire_weaver::prelude::*;
 
-// TODO(FW-81): `portwright_board::vio::Supply::Dac` once the firmware drives the DAC.
 impl ServerState {
     // portwright_api::Vio at vio
 
     pub(super) fn set_vio_level(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _value: ww_si::Volt,
+        value: ww_si::Volt,
     ) -> SetResult<wire_weaver::Error<'_, VioError, Cause>> {
-        SetError(wire_weaver::Error::Common(CommonError::Unsupported))
+        let level_mv = match Supply::Dac.request(&value) {
+            Ok(level_mv) => level_mv,
+            Err(e) => return SetError(e.into()),
+        };
+        match vio::set(level_mv) {
+            Ok(()) => Set,
+            Err(down) => SetError(wire_weaver::Error::Common(expander_down(down))),
+        }
     }
 
     pub(super) fn get_vio_level(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<ww_si::Volt, wire_weaver::Error<'_, VioError, Cause>> {
-        GetError(wire_weaver::Error::Common(CommonError::Unsupported))
+        match vio::level() {
+            Ok(mv) => Value(volt(mv.into())),
+            Err(e) => GetError(wire_weaver::Error::Common(e)),
+        }
     }
 
     pub(super) fn get_vio_range(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<VioRange, CommonError<'_, Cause>> {
-        GetError(CommonError::Unsupported)
+        Value(Supply::Dac.range())
     }
 }
