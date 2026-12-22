@@ -326,19 +326,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dap-rs"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e3b08f5c3c5bbebdba362433caae98068323198d8a072de8774790826fe96bd2"
-dependencies = [
- "bitflags 1.3.2",
- "embedded-hal 1.0.0",
- "num_enum",
- "replace_with",
- "usb-device",
-]
-
-[[package]]
 name = "darling"
 version = "0.20.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -492,7 +479,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2e8d05b815a091dc636cc1d62374cf1b96b763117291242882f9741dd4e251ed"
 dependencies = [
  "base64",
- "heapless 0.9.3",
+ "heapless",
  "httparse",
  "sha1_smol",
 ]
@@ -607,7 +594,7 @@ dependencies = [
  "embassy-time",
  "embedded-io-async 0.7.0",
  "embedded-nal-async",
- "heapless 0.9.3",
+ "heapless",
  "managed",
  "smoltcp",
 ]
@@ -666,7 +653,7 @@ dependencies = [
  "embedded-storage",
  "embedded-storage-async",
  "futures-util",
- "heapless 0.9.3",
+ "heapless",
  "nb 1.1.0",
  "once_cell",
  "proc-macro2",
@@ -696,7 +683,7 @@ dependencies = [
  "embedded-io-async 0.7.0",
  "futures-core",
  "futures-sink",
- "heapless 0.9.3",
+ "heapless",
 ]
 
 [[package]]
@@ -729,7 +716,7 @@ version = "0.3.2"
 source = "git+https://github.com/romixlab/embassy#9cdf640d9da9fdffd2bd4bbd1879e8de170e1a6e"
 dependencies = [
  "embassy-executor-timer-queue",
- "heapless 0.9.3",
+ "heapless",
 ]
 
 [[package]]
@@ -955,16 +942,6 @@ checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
 
 [[package]]
 name = "heapless"
-version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0bfb9eb618601c89945a70e254898da93b13be0388091d42117462b265bb3fad"
-dependencies = [
- "hash32",
- "stable_deref_trait",
-]
-
-[[package]]
-name = "heapless"
 version = "0.9.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "25ba4bd83f9415b58b4ed8dc5714c76e626a105be4646c02630ad730ad3b5aa4"
@@ -1161,26 +1138,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "num_enum"
-version = "0.5.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1f646caf906c20226733ed5b1374287eb97e3c2a5c227ce668c1f2ce20ae57c9"
-dependencies = [
- "num_enum_derive",
-]
-
-[[package]]
-name = "num_enum_derive"
-version = "0.5.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dcbff9bc912032c62bf65ef1d5aea88983b420f4f839db1e9b0c281a25c9c799"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 1.0.109",
-]
-
-[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1244,7 +1201,6 @@ dependencies = [
  "cortex-m",
  "cortex-m-rt",
  "critical-section",
- "dap-rs",
  "defmt 1.2.0",
  "defmt-rtt",
  "embassy-executor",
@@ -1427,12 +1383,6 @@ name = "regex-syntax"
 version = "0.8.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
-
-[[package]]
-name = "replace_with"
-version = "0.1.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "51743d3e274e2b18df81c4dc6caf8a5b8e15dbe799e0dca05c7617380094e884"
 
 [[package]]
 name = "ron"
@@ -1652,7 +1602,7 @@ dependencies = [
  "byteorder",
  "cfg-if",
  "defmt 0.3.101",
- "heapless 0.9.3",
+ "heapless",
  "managed",
 ]
 
@@ -1957,16 +1907,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "usb-device"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "98816b1accafbb09085168b90f27e93d790b4bfa19d883466b5e53315b5f06a6"
-dependencies = [
- "heapless 0.8.0",
- "portable-atomic",
-]
-
-[[package]]
 name = "usb251xb"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1987,7 +1927,7 @@ dependencies = [
  "byteorder",
  "defmt 1.2.0",
  "embassy-futures",
- "heapless 0.9.3",
+ "heapless",
  "proc-bitfield",
  "thiserror",
  "uom-ng",

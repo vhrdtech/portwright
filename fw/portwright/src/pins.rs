@@ -9,8 +9,6 @@
 use core::cell::{Cell, RefCell};
 use portwright_api::Cause;
 
-use cnt::cnt;
-
 use embassy_stm32::pac;
 use embassy_stm32::pac::gpio::Gpio;
 #[cfg(feature = "adc-api")]
@@ -132,10 +130,6 @@ pub fn set(p: McuPin, change: Change) -> Result<PinState, Denied> {
 /// again). Same rules as [set], but the pins `holder` holds are its own. H1 / H2 are taken from `uart[1]` by
 /// [header_take] first: here `uart[1]` holding them refuses the change.
 pub fn set_held(p: McuPin, change: Change, holder: Holder) -> Result<PinState, Denied> {
-    if !rules::supported(holder) {
-        cnt!(pins_unsupported_claims: u32);
-        return Err(Denied::Unsupported);
-    }
     let (result, uart_back) = self::change(|claims| {
         let held_before = holder_holds(claims, holder);
         claims.claim(holder).map_err(Denied::InUse)?;
@@ -221,13 +215,8 @@ fn apply(p: McuPin, write: PinWrite) {
     }
 }
 
-/// `holder` takes its pins, or names the function that holds one of them. A function this
-/// firmware does not have yet (`portwright_board::pins::supported`) is `Unsupported`.
+/// `holder` takes its pins, or names the function that holds one of them.
 pub fn claim(holder: Holder) -> Result<(), Denied> {
-    if !rules::supported(holder) {
-        cnt!(pins_unsupported_claims: u32);
-        return Err(Denied::Unsupported);
-    }
     change(|c| c.claim(holder)).map_err(Denied::InUse)
 }
 
@@ -316,6 +305,11 @@ pub fn release_sbu() {
 /// Whether `holder` holds its pins now.
 pub fn holds(holder: Holder) -> bool {
     CLAIMS.lock(|c| holder_holds(&c.borrow(), holder))
+}
+
+/// The function that drives UCPD2 by itself (`portwright_board::ucpd::ucpd2_driver`).
+pub fn ucpd2_driver() -> Option<Holder> {
+    CLAIMS.lock(|c| portwright_board::ucpd::ucpd2_driver(&c.borrow()))
 }
 
 /// The function that has the plug SBU lines.

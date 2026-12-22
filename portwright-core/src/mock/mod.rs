@@ -774,7 +774,6 @@ pub(super) fn common_error(d: Denied) -> CommonError<'static, Cause> {
         Denied::InUse(holder) => CommonError::InUse {
             by: Detail::Typed(Cause::Holder(holder)),
         },
-        Denied::Unsupported => CommonError::Unsupported,
     }
 }
 

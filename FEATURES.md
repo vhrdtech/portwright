@@ -134,15 +134,46 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `fw/portwright/src/board.rs`. Rev B drives `LED_RED` on PD0 (TIM16_CH1) and `LED_GREEN`
   on PD1 (TIM17_CH1), active high; it holds PF0 `HUB_I2C_EN` low (hub bus pull-ups off, the hub in its default mode,
   FW-52) and PF1 `PLUG_CC2_RD_EN` released, open drain (B5 open, `hw/b153_portwright/doc/notes_b153b.md` N4, N9,
-  N12). PD0 is `LED_RED`, not a plug CC pin: the SWD-host CC drive is FW-89.
+  N12). PD0 is `LED_RED`, not a plug CC pin.
   UCPD2 on rev B enables CC2 only, the plug's A5 (PD2 / PD3); `debug` refuses PF0 / PF1 there. Built,
   not tested on a rev B board; the rest of rev B's pin map is FW-92. The book says so
   (`docs/reference/led_and_button.md`).
-- 📋 **FW-89 SWD-host plug CC drive on rev B**: PD0 is `LED_RED` and the plug CC is A5 on UCPD2's CC2 (PD2, DBCC2 PD3) and B5 on resistors: 12K Rp through Q202
-  (`PLUG_RP_DA_EN`, PA15), 4K7 Rd through PF1 (`PLUG_CC2_RD_EN`), PB2 (notes_b153b.md N4). The SWD host
-  asks for the drive through `SwdTarget::drive_cc` (`fw/portwright/src/swd.rs`), which has no rev B implementation, so a target that gates SWD on CC (B129A) is not reached and
-  `Auto` orientation is not resolved. Needs the level per the debug-accessory table of N4 (UCPD2 Rp 3 A on A5, Q202
-  on B5). With JP201 bridged, `LED_RED` also switches Ra on B5 (N16): the LED animation must then stay off.
+- 🧪 **FW-89 SWD host on rev B**: bit-banged SWD on the plug's SBU lines in both orientations, as CMSIS-DAP v2
+  (`src/cmsis_dap.rs`, `src/swd.rs`), on the push-pull way of the SBU path (FW-97) under `Holder::Swd`. The commands run
+  in `portwright_dap::dap`, host-tested against a simulated target; `dap-rs` and the SPI mode are gone.
+  - **Turn-round**: `sbu_path::swdio()` turns SWDIO inside each access while the path is ready. To the target: the MCU
+    pin becomes an input, then the translator turns. Back: the translator turns, 125 ns pass (33 ns worst disable time),
+    then the MCU drives. `portwright_board::sbu::turn`, tested on a simulated net for contention.
+  - **SWCLK**: 10 kHz to 3 MHz. The bit loop is the limit (about 21 cycles a bit, measured on rev A). The translators
+    would allow 4.1 MHz at VIO 1.2 V, 5.1 at 1.5 V and 5.3 or more from 1.8 V up. `swd.session` reports the rate in use.
+  - **Plug CC**: a session makes the plug the source of a debug accessory: Rp 3 A on A5 (UCPD2), 12K to 3.3 V on B5
+    (Q202, PA15). It ends with the session, a panic, a HardFault and any reset. No VCONN, no VBUS of its own.
+  - **Who has the CC lines**: plug VBUS on or off changes nothing. While the PD source, a `debug.ucpd_role` or the plug
+    sink's Rd (FW-102) has them, the session runs without the drive (`swd_cc_held`). While a session has them, the PD
+    source and `debug.ucpd_role` on UCPD2, `off` too, are refused with `CcHeldBySwd`; the plug sink asks again.
+  - **Orientation**: `Auto` reads the levels at each connect while both lines receive: the target pulls SWCLK low and
+    SWDIO high. Levels that tell nothing leave `Normal` (`swd_orientation_unknown`).
+  - **Power**: without VIO or the I/O expander the connect fails (`swd_no_supply`); the path lets go when VIO goes.
+  - **Not there**: SWO, JTAG and the target's reset have no pins. Their commands get the CMSIS-DAP answer for unsupported,
+    `swd.mode` = `Spi` is refused. After `sbu.release` the debugger must connect again.
+  - **A second Portwright through its receptacle**: SBU1 is SWCLK, SBU2 is SWDIO there, by fixed 100R. It needs only its
+    own 3.3 V: the port protection (U401) then passes the lines without its firmware or CC. A firmware that hangs,
+    panics or resets in a loop can be halted and flashed. NRST does not reach the receptacle, so there is no connect
+    under reset. A firmware that takes PA13 or PA14, or stops the debug clock, is out of reach once it runs; U401
+    connects up to 9.5 ms after power-up, so a power cycle does not surely catch it. SWCLK is also BOOT0 (10K down):
+    it is low between accesses, so a power cycle starts the second board from its flash.
+  - Built dev and release; not run on a rev B board. To check there (`hw/b153_portwright/test/verify_b153b.md` step in
+    brackets):
+    - IDCODE and a memtest of B129A at 100 kHz, 1 MHz and 3 MHz, VIO 1.8 and 3.3 V, both orientations by hand and
+      `Auto`; at 1.2 V the IDCODE of a 1.2 V target (SBU-7).
+    - SWDIO, the MCU pin PB9 and `SBU2_DIR` on a scope at the turn-round: no step from two drivers, MCU drive starts
+      over 33 ns after DIR falls (SBU-7).
+    - SWCLK on a scope against `pw swd` at 10 kHz, 400 kHz and 3 MHz; within 10 % (SBU-7).
+    - Plug A5 and B5 against a B129A (5K1): over 0.7 V in a session, A5 the higher; 0 V after disconnect, an unplugged
+      USB cable, a panic and a reset (PLUG-2).
+    - VIO off in a session: both lines Hi-Z, probe-rs reports an error, a new connect works after VIO is on again.
+    - A second B153B on the plug, blank and with a firmware in an endless loop: IDCODE, halt and flash (RCPT-3).
+    - 24 h of connect, memtest, disconnect; no missed watchdog feed, API answers during a memtest (SYS-2).
 - 🧪 **FW-92 Rev B pin map beyond the LEDs**: every pin of the board's own circuits is in
   `fw/portwright/src/board.rs` (LEDs, hub, VBUS switch, ADC inputs, held pins), from the B153B netlist and
   notes_b153b.md N4, N7, N8, N9, N12, N15. A rev B build drives PB13 `PWR_EN` (R601 down), PC13 `~HUB_RESET` open
@@ -198,7 +229,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   orientation. In `gpio[0]` a push-pull output on one line excludes open drain and pulls on the other
   (`Cause::SbuShifter`, `sbu::gpio::PlugBank`). Without VIO they answer `NoPower` with `Cause::Vio`, except USB, which
   needs none; `pw` then says to run `pw vio set 3.3`. The mock runs the same `Path` and `PlugBank`
-  (`portwright-core/src/mock/sbu.rs`). The SWD host (FW-89) asks for `Route::PushPull` with a direction per line.
+  (`portwright-core/src/mock/sbu.rs`). The SWD host (FW-89) uses `Route::PushPull` with a direction per line.
   Speed limits, from the datasheets and notes_b153b.md N14, not measured: UART at 3.3 V 8 MBd out and 4 MBd in, at
   1.8 V 4 MBd, at 2.5 V below 3 MBd in; I2C 400 kHz. Built dev and release; not run on a rev B board. To check there
   (`hw/b153_portwright/test/verify_b153b.md` step in brackets):
@@ -304,16 +335,17 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   SWCLK has a 10 kΩ pull-down (R28) and its SWDIO the MCU's pull-up, so no hardware change is needed there. Levels
   that tell nothing count `swd_orientation_unknown` and leave `Normal`. `swd.session` (API-17) now reports
   `Connected { clock, orientation }` with the orientation in use, and `pw swd orientation` prints it as `in use`.
+  On rev B the MCU has no pull-ups there: both lines receive and the target's own pulls tell (FW-89).
   Needs a powered target: its mux and pull-up run from its 3.3 V. Tested on B153A + B129A (1 Dec 2026, m1-omarchy):
   `Normal` detected and SWD works in it; plug turned over, `Swapped` detected and `cnt run` flashed 135 KB (erase
   2.5 s, program 5.7 s at SWCLK 970 kHz) and showed the defmt log and counters.
 - 🐛 **FW-71 A killed CMSIS-DAP host leaves the session and the plug CC drive on**: `probe-rs gdb` ended by SIGTERM
-  sends no `DAP_Disconnect`, and the CMSIS-DAP endpoints stay enabled, so `swd.session` stays `Connected` and PD0/PD2
-  stay driven high until the next connect or `sbu.release` (B153A, 1 Dec 2026). A driven CC can back-feed an
+  sends no `DAP_Disconnect`, and the CMSIS-DAP endpoints stay enabled, so `swd.session` stays `Connected` and the plug CC
+  (PD0/PD2 on rev A, the Rp of FW-89 on rev B) stays driven until the next connect or `sbu.release` (B153A, 1 Dec 2026). A driven CC can back-feed an
   unpowered DUT (FW-17). A clean exit (`probe-rs read`) ends the session. Fix: end the session after a host
   silence timeout, or when the host closes the interface.
-- 📋 **FW-73 SWD connect sets up the plug CC the target needs**: today a `DAP_Connect` only drives PD0/PD2 high
-  (FW-17) when nothing else holds the plug CC. While a UCPD2 role (`debug.ucpd_role`) or the PD source (API-30)
+- 📋 **FW-73 SWD connect sets up the plug CC the target needs**: today a `DAP_Connect` only drives the CC as a
+  debug accessory's source (FW-17, FW-89 on rev B) when nothing else holds the plug CC. While a UCPD2 role (`debug.ucpd_role`) or the PD source (API-30)
   holds them, it counts `swd_cc_held` and goes on: the target never routes SWD to SBU and every DPIDR read fails
   with a protocol error, no hint why (B153A + B129A, 2 Dec 2026, UCPD2 left at `rp0a9`). Instead the session puts
   the CC into the state the target's debug mode asks for: debug accessory Rp or Rd, CC driven hard high or low, or
@@ -478,8 +510,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (API-9). The `hard_faults` backup-register counter still counts. Tested 15 Oct 2026 on B153A with a forced fault
   (PC set to 0xFFFFFFF0 through gdb): reset, `Fault` with pc and a symbolized stack in `ww report`. A panic is not
   tested on hardware; `exc_return` reads 0 on the M0+ (bedrock_crash's best effort, the frame is still right).
-- 🚧 **FW-15 SWD-host over the plug SBU lines**: not served on rev B until it runs on the SBU path (FW-89); the
-  protocol logic stays compiled. As built and tested on B153A (tag `rev-a-final`):
+- ✅ **FW-15 SWD-host over the plug SBU lines**: on rev B it is FW-89, with its own state. As built and tested on B153A (tag `rev-a-final`):
   CMSIS-DAP v2 (bulk, `src/cmsis_dap.rs`) on a composite USB device alongside WireWeaver (`src/ww/`), carrying `dap_rs`'s command processor over a GPIO bit-bang SWD driver
   (`src/swd.rs`: SWCLK/SWDIO on PA1/PA0, the SBU side of the TXS0102 level shifter, orientation-swappable, SWCLK
   clamped 10 kHz..4 MHz since FW-20, default 400 kHz). R211/R212 (the shifter bypass to PB8/PB6) are not fitted on B153A, so

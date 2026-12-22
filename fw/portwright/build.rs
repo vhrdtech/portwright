@@ -23,6 +23,8 @@ fn main() {
     // Name, version, git commit and build time for ww_firmware_info::firmware_summary!() (device.firmware), with the
     // repository's version in place of this manifest's
     let version = repo_version();
+    // DAP_Info names it to a debugger
+    println!("cargo:rustc-env=REPO_VERSION={version}");
     let (core, pre) = version.split_once('-').unwrap_or((&version, ""));
     let mut parts = core.split('.');
     let mut part = || {

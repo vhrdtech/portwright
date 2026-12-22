@@ -8,13 +8,16 @@
 //! the boot page (FW-103): UCPD1 is a sink before this firmware runs, and the Rd role `src/main.rs` gives it writes
 //! the same values. UCPD2 is a sink from the
 //! reset on when the board runs from the plug (`src/plug_sink.rs`).
+//!
+//! An SWD session makes UCPD2 the source of a debug accessory ([`debug_accessory`], FW-89).
 
 use crate::pins;
 use embassy_stm32::pac;
+use embassy_stm32::pac::gpio::vals;
 use embassy_stm32::pac::ucpd::Ucpd;
 use portwright_api::{CcRole, UcpdPort, UcpdState};
 use portwright_board::pins::{Denied, Holder};
-use portwright_board::ucpd::{CR_ROLE_MASK, holder, role_fields};
+use portwright_board::ucpd::{CR_ROLE_MASK, DEBUG_ACCESSORY_CR, holder, role_fields};
 
 /// UCPD_CFGR1 without UCPDEN. The boot page (UCPD1) and `__pre_init` (UCPD2, `src/plug_sink.rs`) write the same.
 pub const CFGR1: u32 = portwright_board::boot::ucpd::CFGR1;
@@ -58,21 +61,33 @@ pub fn state(port: UcpdPort) -> UcpdState {
 /// Gives `port` the CC `role`, when this board allows it and nothing else holds its CC pins.
 pub fn set_role(port: UcpdPort, role: CcRole) -> Result<UcpdState, Denied> {
     let fields = role_fields(port, role)?;
-    // the PD source (`plug.pd`) runs UCPD2 through `src/pd/phy.rs`: no role on top, not even `Off`
-    if port == UcpdPort::Ucpd2 && pins::holds(Holder::PdSource) {
-        return Err(Denied::InUse(Holder::PdSource));
+    if port == UcpdPort::Ucpd2
+        && let Some(by) = pins::ucpd2_driver()
+    {
+        return Err(Denied::InUse(by));
     }
-    let r = regs(port);
-    if !fields.enabled() {
-        if clock_on(port) {
-            r.cr().modify(|w| w.0 &= !(3 << 10)); // CCENABLE off
-            r.cfgr1().modify(|w| w.set_ucpden(false));
-        }
+    if fields.enabled() {
+        pins::claim(holder(port))?;
+        pins::set_analog(portwright_board::pins::holder_pins(holder(port)));
+        phy_on(port, fields.cr());
+    } else {
+        phy_off(port);
         pins::release(holder(port));
-        return Ok(state(port));
     }
-    pins::claim(holder(port))?;
-    pins::set_analog(portwright_board::pins::holder_pins(holder(port)));
+    Ok(state(port))
+}
+
+fn phy_off(port: UcpdPort) {
+    if clock_on(port) {
+        let r = regs(port);
+        r.cr().modify(|w| w.0 &= !(3 << 10)); // CCENABLE off
+        r.cfgr1().modify(|w| w.set_ucpden(false));
+    }
+}
+
+/// The CC PHY of `port` with `cr`, a role's fields in UCPD_CR. Its pins are analog.
+fn phy_on(port: UcpdPort, cr: u32) {
+    let r = regs(port);
     critical_section::with(|_| {
         pac::RCC.apbenr1().modify(|w| match port {
             UcpdPort::Ucpd1 => w.set_ucpd1en(true),
@@ -85,12 +100,64 @@ pub fn set_role(port: UcpdPort, role: CcRole) -> Result<UcpdState, Denied> {
         r.cfgr1().modify(|w| w.set_ucpden(true));
     }
     // CCENABLE (11:10) the lines that reach the connector, ANAMODE (9), ANASUBMODE (8:7)
-    r.cr().modify(|w| w.0 = (w.0 & !CR_ROLE_MASK) | fields.cr());
+    r.cr().modify(|w| w.0 = (w.0 & !CR_ROLE_MASK) | cr);
     critical_section::with(|_| {
         pac::SYSCFG.cfgr1().modify(|w| match port {
             UcpdPort::Ucpd1 => w.set_ucpd1_strobe(true),
             UcpdPort::Ucpd2 => w.set_ucpd2_strobe(true),
         })
     });
-    Ok(state(port))
+}
+
+/// PLUG_RP_DA_EN, PA15: high puts 12K to 3V3_LDO on the plug's B5 (Q202). R202 keeps it off in reset.
+const RP_DA_EN: usize = 15;
+
+fn rp_da(on: bool) {
+    critical_section::with(|_| {
+        pac::GPIOA.bsrr().write(|w| {
+            if on {
+                w.set_bs(RP_DA_EN, true);
+            } else {
+                w.set_br(RP_DA_EN, true);
+            }
+        });
+        let mode = if on {
+            vals::Moder::Output
+        } else {
+            vals::Moder::Analog
+        };
+        pac::GPIOA.moder().modify(|w| w.set_moder(RP_DA_EN, mode));
+    });
+}
+
+/// Makes the plug the source of a debug accessory (FW-89): Rp on both CC lines, which switches the SBU lines of a
+/// target such as B129A to its SWD. `false` while another function has the CC lines. No VBUS and no VCONN goes with
+/// it. The ADC does not look at the CC lines meanwhile.
+pub fn debug_accessory() -> bool {
+    if pins::claim(Holder::SwdCc).is_err() {
+        return false;
+    }
+    pins::set_analog(portwright_board::pins::holder_pins(Holder::Ucpd2));
+    phy_on(UcpdPort::Ucpd2, DEBUG_ACCESSORY_CR);
+    rp_da(true);
+    true
+}
+
+/// Ends [`debug_accessory`]; nothing when it does not run.
+pub fn debug_accessory_off() {
+    if !pins::holds(Holder::SwdCc) {
+        return;
+    }
+    rp_da(false);
+    phy_off(UcpdPort::Ucpd2);
+    pins::release(Holder::SwdCc);
+}
+
+/// Ends [`debug_accessory`] from the panic and HardFault handlers, by register writes only. PA15 is an output only
+/// then: the Rd of a plug that supplies the board stays.
+pub fn safe_state() {
+    if pac::GPIOA.moder().read().moder(RP_DA_EN) == vals::Moder::Output {
+        rp_da(false);
+        phy_off(UcpdPort::Ucpd2);
+    }
 }

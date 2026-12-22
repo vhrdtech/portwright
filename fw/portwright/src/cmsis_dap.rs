@@ -1,31 +1,32 @@
-//! CMSIS-DAP v2 (bulk) USB interface for probe-rs, carrying the `dap_rs` command processor in `src/swd.rs`
-//! (FW-15). The DAP packet is 512 bytes (`dap_rs`'s `usb-hs` feature, which only changes the size it reports in
-//! `DAP_Info`) over Full-Speed 64-byte bulk endpoints (FW-19): a request is put together from several OUT packets
-//! and a response split over several IN packets. Where a request ends, what happens to a truncated one and when
-//! a response gets a zero-length packet is decided in the `portwright_dap` crate (repo root), which has the reasoning
-//! and the unit tests; this file only moves the packets.
+//! CMSIS-DAP v2 (bulk) USB interface for probe-rs (FW-15): moves the packets between the endpoints, the commands of
+//! `portwright_dap::dap` and the SWD host (`src/swd.rs`). A DAP packet is 512 bytes over Full-Speed 64-byte bulk
+//! endpoints (FW-19): a request is put together from several OUT packets and an answer split over several IN packets.
+//! Where a request ends, what happens to a truncated one and when an answer gets a zero-length packet is
+//! `portwright_dap`'s, with the reasoning and the unit tests.
 //!
-//! [FUNCTION] is the second function of the composite USB device (`src/ww/mod.rs`, bedrock_usb); its endpoints
-//! are taken from the driver by [CmsisDap::new]. Neither is used until B153B's SWD host runs (FW-89).
-#![expect(
-    dead_code,
-    reason = "runs once FW-89 builds an SwdHost on B153B's SBU path"
-)]
+//! The 512-byte buffers are the memory of the function on SBU (`src/sbu_buffers.rs`), so only a session has them.
+//! Without one the commands that work fit in 64 bytes, and a longer request gets its command's refusal.
+//!
+//! [FUNCTION] is a function of the composite USB device (`src/ww/mod.rs`, bedrock_usb); its endpoints are taken from
+//! the driver by [CmsisDap::new].
 
 use bedrock_usb::buffer::Single;
 use bedrock_usb::desc::{Endpoint, Function, Interface, Item, MsOsFeature, RegValue, Str};
 use bedrock_usb::v4::{BulkIn, BulkOut, EndpointError, Mmio};
 use cnt::cnt;
-use dap_rs::dap::{Command, DapVersion};
 use embassy_futures::select::{Either, Either3, select, select3};
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::mutex::MutexGuard;
 use embassy_time::{Duration, Timer, with_timeout};
+use portwright_dap::dap::{self, Dap, Host};
 use portwright_dap::{Assembler, DAP_PACKET_SIZE, Dropped, Event, response_needs_zlp};
 
-use crate::swd::{self, SwdHost, SwdLines, SwdTarget};
+use crate::sbu_buffers::{self, BUFFERS, Buffers};
+use crate::swd::{self, SwdHost};
 use crate::ww::UsbDriver;
 
 /// Not part of the CMSIS-DAP spec as a class/subclass/protocol triplet: probes identify the interface by this
-/// substring in its string descriptor (what dap-rs's own `usb::dap_v2` module uses, and what probe-rs scans for).
+/// substring in its string descriptor.
 const INTERFACE_STRING: &str = "CMSIS-DAP v2 Interface";
 
 /// Its endpoint register: 1 and 2 are WireWeaver's (`src/ww/mod.rs`).
@@ -34,8 +35,7 @@ const EP_CMSIS_DAP: u8 = 3;
 /// Full speed's bulk packet.
 const MAX_PACKET_SIZE: usize = 64;
 
-/// WinUSB on the CMSIS-DAP function on Windows, with the device interface GUID of CMSIS-DAP v2 (the one dap-rs's
-/// `usb::winusb` declares, `{CDB3B5AD-293B-4663-AA36-1AAE46463776}`), so tools find the probe without a driver
+/// WinUSB on the CMSIS-DAP function on Windows, with the device interface GUID of CMSIS-DAP v2 (`{CDB3B5AD-293B-4663-AA36-1AAE46463776}`), so tools find the probe without a driver
 /// install. A function subset of its own in the MS OS 2.0 descriptor set (FW-66).
 const MS_OS_FEATURES: &[MsOsFeature] = &[
     MsOsFeature::CompatibleId {
@@ -49,7 +49,7 @@ const MS_OS_FEATURES: &[MsOsFeature] = &[
 ];
 
 /// The CMSIS-DAP v2 function: one vendor interface with a bulk OUT and a bulk IN endpoint, no HID (v1) fallback
-/// and no SWO trace endpoint (not wired on this hardware, see `src/swd.rs`). Both on endpoint register
+/// and no SWO trace endpoint (not wired on this hardware). Both on endpoint register
 /// [EP_CMSIS_DAP] (OUT and IN share it), fixed so the address doesn't move when another interface is added (API-8).
 pub const FUNCTION: Function = Function {
     interfaces: &[Interface {
@@ -71,9 +71,6 @@ pub const FUNCTION: Function = Function {
     ms_os: MS_OS_FEATURES,
     ..Function::vendor()
 };
-
-// `dap_rs` reports its own constant in `DAP_Info`, the buffers here are sized by ours.
-const _: () = assert!(dap_rs::usb::DAP2_PACKET_SIZE as usize == DAP_PACKET_SIZE);
 
 /// How long the host may take to read a whole response. probe-rs gives up on its read after 1 s (50 ms while
 /// probing the packet size), so nobody is waiting for the rest after that; without a limit a host that stopped
@@ -123,119 +120,160 @@ async fn expire(after: Option<portwright_dap::Timeout>) {
     }
 }
 
-/// Runs the CMSIS-DAP v2 interface: puts every request from the host together from its bulk OUT packets,
-/// processes it against `host.dap` and writes the response back. Also services `swd::release()` requests
-/// (FW-15's Hi-Z disconnect) concurrently, so a bench harness is not stuck waiting behind an idle or stalled
-/// probe-rs connection.
-///
-/// A request that never completes is dropped when the assembler's timeout runs out, so the next one starts
-/// clean; dropped requests get no response (the host runs into its own timeout) and are counted.
-///
-/// A clean `DAP_Disconnect` already releases the SWD-host pins to Hi-Z, inside `host.dap.process_command`
-/// (`dap_rs` calls `SwdPins::high_impedance_mode` on its own state machine). But a session can also end without
-/// one: the host process dying, a cable pull, or any other USB reset/suspend that disables this interface's
-/// endpoints. [`EndpointError::Disabled`] from either endpoint covers that case, so a bench harness only has to
-/// detach probe-rs (ending the session one way or another) before cutting the DUT's power, without also having
-/// to remember an explicit `sbu.release` call; `sbu.release` stays for cases that want it mid-session.
-///
-/// Generic over the board's pins: an embassy task that names them calls it.
-pub async fn run<L: SwdLines, T: SwdTarget>(mut class: CmsisDap, mut host: SwdHost<L, T>) -> ! {
-    let mut request = [0u8; DAP_PACKET_SIZE];
-    let mut response = [0u8; DAP_PACKET_SIZE];
-    let mut assembler = Assembler::new();
-    loop {
-        match select(class.wait_connection(), swd::wait_release_request()).await {
-            Either::First(()) => {}
-            Either::Second(()) => {
-                host.release();
-                swd::signal_release_done();
-                continue;
-            }
+const _: () = assert!(DAP_PACKET_SIZE <= sbu_buffers::LEN, "a DAP packet fits");
+
+/// The longest answer without a session: `DAP_Info`'s firmware version.
+const IDLE_ANSWER: usize = 16;
+const _: () = assert!(VERSION.len() + 3 <= IDLE_ANSWER, "the version fits");
+const VERSION: &str = env!("REPO_VERSION");
+
+/// The CMSIS-DAP v2 interface with its SWD host. A static: as arguments of async functions its parts would be in their
+/// futures twice.
+pub struct Bridge {
+    usb: CmsisDap,
+    host: SwdHost,
+    dap: Dap,
+    packets: Packets,
+}
+
+/// A request and its answer.
+struct Packets {
+    /// Without a session.
+    request: [u8; MAX_PACKET_SIZE],
+    answer: [u8; IDLE_ANSWER],
+    /// With one.
+    session: Option<MutexGuard<'static, CriticalSectionRawMutex, Buffers>>,
+}
+
+impl Packets {
+    fn both(&mut self) -> (&mut [u8], &mut [u8]) {
+        match self.session.as_deref_mut() {
+            Some(Buffers { first, second }) => (
+                &mut first[..DAP_PACKET_SIZE],
+                &mut second[..DAP_PACKET_SIZE],
+            ),
+            None => (&mut self.request, &mut self.answer),
         }
-        assembler.reset();
-        loop {
+    }
+}
+
+impl Bridge {
+    /// Before any function has the SBU pins ([`SwdHost::new`]).
+    pub fn new(usb: CmsisDap) -> Self {
+        Self {
+            usb,
+            host: SwdHost::new(),
+            dap: Dap::new(VERSION),
+            packets: Packets {
+                request: [0; MAX_PACKET_SIZE],
+                answer: [0; IDLE_ANSWER],
+                session: None,
+            },
+        }
+    }
+
+    /// Runs requests until a session starts or ends, or the USB connection goes, which ends one.
+    async fn serve(&mut self) {
+        let session = self.host.connected();
+        let mut assembler = Assembler::new();
+        // a request that is half there is finished first: its rest is no request of its own
+        while self.host.connected() == session || assembler.pending().is_some() {
             // Always room for a packet: an incomplete request is a whole number of packets short of the buffer.
-            let packet = class.read_packet(&mut request[assembler.len()..]);
+            let request = self.packets.both().0;
+            let packet = self.usb.read_packet(&mut request[assembler.len()..]);
             let event = match select3(
-                packet,
                 swd::wait_release_request(),
+                packet,
                 expire(assembler.pending()),
             )
             .await
             {
-                Either3::First(Ok(n)) => assembler.packet(&request, n, MAX_PACKET_SIZE),
-                Either3::First(Err(EndpointError::Disabled)) => {
-                    host.release();
-                    break;
+                Either3::First(()) => {
+                    self.host.disconnect();
+                    swd::signal_release_done();
+                    continue;
                 }
-                Either3::First(Err(EndpointError::BufferOverflow)) => {
+                Either3::Second(Ok(n)) => {
+                    assembler.packet(self.packets.both().0, n, MAX_PACKET_SIZE)
+                }
+                Either3::Second(Err(EndpointError::Disabled)) => {
+                    self.host.disconnect();
+                    return;
+                }
+                Either3::Second(Err(EndpointError::BufferOverflow)) => {
                     cnt!(dap_usb_overflows: u32);
                     assembler.reset();
                     continue;
                 }
-                Either3::Second(()) => {
-                    host.release();
-                    swd::signal_release_done();
-                    continue;
-                }
                 Either3::Third(()) => assembler.timeout(),
             };
-            let n = match event {
+            let (request, answer) = self.packets.both();
+            let len = match event {
                 Event::Continue => continue,
-                Event::Execute(n) => n,
+                Event::Execute(n) => {
+                    self.host.begin();
+                    self.dap
+                        .process(&mut self.host, &request[..n], answer)
+                        .await
+                }
                 Event::Dropped(Dropped::Truncated) => {
                     cnt!(dap_requests_truncated: u32);
                     continue;
                 }
-                Event::Dropped(Dropped::TooLong) => {
-                    cnt!(dap_requests_too_long: u32);
-                    continue;
-                }
-                Event::Dropped(Dropped::ResponseTooLong) => {
-                    cnt!(dap_responses_too_long: u32);
-                    continue;
-                }
+                Event::Dropped(Dropped::TooLong { command }) => refuse(command, answer),
+                Event::Dropped(Dropped::ResponseTooLong) => refuse(request[0], answer),
             };
-            let command = Command::try_from(request[0]);
-            // a command that moves the SWD pins runs only while no other function holds the SBU pins (API-15)
-            let refused = portwright_dap::refusal(request[0]).filter(|_| match command {
-                Ok(Command::DAP_Connect) => !host.prepare_connect(),
-                _ => !host.claim_pins(),
-            });
-            let n_out = if let Some(answer) = refused {
-                match response.get_mut(..answer.len()) {
-                    Some(out) => {
-                        out.copy_from_slice(answer);
-                        answer.len()
-                    }
-                    None => 0,
-                }
-            } else {
-                host.dap
-                    .process_command(&request[..n], &mut response, DapVersion::V2)
-            };
-            // The plug CC drive (FW-17, see `src/swd.rs` module doc) goes by these two command bytes, not a real connect/disconnect callback through `dap_rs`. `response[1]` is
-            // `ConnectPortResponse`, 0 = Failed.
-            match command {
-                Ok(Command::DAP_Connect) if n_out >= 2 && response[1] != 0 => {
-                    host.connected().await
-                }
-                Ok(Command::DAP_Disconnect) => host.release(),
-                _ => {}
-            }
-            if n_out == 0 {
+            if len == 0 {
                 continue;
             }
-            match with_timeout(RESPONSE_TIMEOUT, class.write_response(&response[..n_out])).await {
+            let answer = &self.packets.both().1[..len];
+            match with_timeout(RESPONSE_TIMEOUT, self.usb.write_response(answer)).await {
                 Ok(Ok(())) => {}
                 Ok(Err(_)) => {
-                    host.release();
-                    break;
+                    self.host.disconnect();
+                    return;
                 }
                 Err(_) => {
                     cnt!(dap_response_timeouts: u32);
                 }
             }
         }
+    }
+}
+
+/// Runs the CMSIS-DAP v2 interface: every request from the host against the SWD host, and the answer back. Beside it
+/// answers `swd::release()`, so a bench is not stuck behind an idle or stalled debugger.
+///
+/// A request that never completes is dropped when the assembler's timeout runs out, so the next one starts clean; it
+/// gets no answer (the host runs into its own timeout) and is counted.
+///
+/// A session also ends without a `DAP_Disconnect`: with a USB reset or suspend, which disables the endpoints
+/// ([`EndpointError::Disabled`]). A debugger that is killed while the bus stays up ends nothing (FW-71).
+#[embassy_executor::task]
+pub async fn dap_task(bridge: &'static mut Bridge) -> ! {
+    loop {
+        if bridge.host.connected() {
+            bridge.packets.session = Some(BUFFERS.lock().await);
+        } else if let Either::First(()) =
+            select(swd::wait_release_request(), bridge.usb.wait_connection()).await
+        {
+            swd::signal_release_done();
+            continue;
+        }
+        bridge.serve().await;
+        bridge.packets.session = None;
+    }
+}
+
+/// The answer to a request that does not fit the buffers, as without a session: its length.
+fn refuse(command: u8, answer: &mut [u8]) -> usize {
+    cnt!(dap_too_long: u32);
+    let refusal = dap::refusal(command).unwrap_or(&[dap::INVALID]);
+    match answer.get_mut(..refusal.len()) {
+        Some(to) => {
+            to.copy_from_slice(refusal);
+            refusal.len()
+        }
+        None => 0,
     }
 }

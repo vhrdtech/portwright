@@ -15,7 +15,7 @@ const PULL: Lines = Lines {
 type Want = (Option<Holder>, Route, bool);
 
 /// Every kind of request.
-const WANTS: [Want; 9] = [
+const WANTS: [Want; 11] = [
     (None, Route::Idle, false),
     (None, Route::Idle, true),
     (Some(Holder::SbuUart), Route::OpenDrain, false),
@@ -25,6 +25,8 @@ const WANTS: [Want; 9] = [
     (Some(Holder::PlugSbu), Route::PushPull(PUSH), false),
     (Some(Holder::PlugSbu), Route::OpenDrain, true),
     (Some(Holder::SbuUsb), Route::Usb, false),
+    (Some(Holder::Swd), Route::PushPull(Lines::RECEIVE), false),
+    (Some(Holder::Swd), Route::PushPull(Lines::TRANSMIT), false),
 ];
 
 /// The board around a [`Path`]: an expander that takes [`Board::expander_ms`] for a change, 1 ms per turn.
@@ -232,6 +234,44 @@ fn a_line_turns_round_without_a_wait() {
     let mut b = Board::with(WANTS[3]);
     b.ask(WANTS[4]);
     b.assert_there(WANTS[4]);
+}
+
+#[test]
+fn swdio_turns_only_inside_a_ready_swd_session() {
+    let swd = |lines| (Some(Holder::Swd), Route::PushPull(lines), false);
+    let mut b = Board::at(0);
+    assert!(!b.path.swd_may_turn(), "nobody asked");
+    b.ask(swd(Lines::RECEIVE));
+    b.run(60);
+    assert!(!b.path.swd_may_turn(), "SWCLK is not driven yet");
+    b.ask(swd(Lines::TRANSMIT));
+    assert_eq!(b.path.status(), Status::Ready, "at once");
+    assert!(b.path.swd_may_turn());
+
+    b.vio_mv = 0;
+    b.step();
+    assert!(!b.path.swd_may_turn(), "VIO is off");
+    b.vio_mv = VIO_MV;
+    b.step();
+    b.run(60);
+    assert!(b.path.swd_may_turn(), "back with VIO");
+
+    b.expander = None;
+    b.step();
+    assert!(!b.path.swd_may_turn(), "the expander is lost");
+    b.expander = Some(SbuOutputs::SAFE);
+    b.step();
+    b.run(60);
+    b.path.release();
+    assert!(!b.path.swd_may_turn(), "released, before the next step");
+
+    b.ask((
+        Some(Holder::PlugSbu),
+        Route::PushPull(Lines::TRANSMIT),
+        false,
+    ));
+    b.run(60);
+    assert!(!b.path.swd_may_turn(), "two GPIO outputs");
 }
 
 #[test]

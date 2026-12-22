@@ -21,16 +21,18 @@
 //! USB packets (`read_bulk_endpoint`, `probe/usb_util.rs`), so its read only completes on a short packet:
 //! [`response_needs_zlp`].
 //!
-//! **Truncated requests are dropped, not run.** `dap_rs` indexes into the request without checking its length
-//! (`Request::next_u8` and friends) and into the response likewise, so a request shorter than its command needs,
-//! or one asking for more response than fits, would panic the firmware. [`shape`] knows both lengths for every
-//! command `dap_rs` parses; the assembler only lets complete requests with a response that fits through.
+//! **Truncated requests are dropped, not run.** Half a request must not move the target. [`shape`] knows the length
+//! of the request and of its answer for every command; the assembler only lets complete requests with an answer that
+//! fits through.
+//!
+//! [`dap`] runs the requests, [`swclk`] times the clock.
 
 #![no_std]
 
+pub mod dap;
 pub mod swclk;
 
-/// DAP packet size reported in `DAP_Info` (`MaxPacketSize`): what `dap_rs` reports with its `usb-hs` feature.
+/// DAP packet size reported in `DAP_Info` (`MaxPacketSize`).
 pub const DAP_PACKET_SIZE: usize = 512;
 
 /// Response bound reported for commands whose response does not grow with the request: they all fit the 64-byte
@@ -45,7 +47,7 @@ pub enum Shape {
     /// The bytes that give the length have not all arrived.
     NeedMore,
     /// Not a command with a known layout (vendor commands, UART, `DAP_ExecuteCommands` / `DAP_QueueCommands`):
-    /// `dap_rs` answers these without reading the request, so any length is safe to hand over.
+    /// [`dap::Dap`] answers these with [`dap::INVALID`] without reading them, so any length is safe to hand over.
     Unknown,
 }
 
@@ -218,8 +220,8 @@ impl Timeout {
 pub enum Dropped {
     /// The transfer ended, or its rest never came, before the request was complete.
     Truncated,
-    /// The request is longer than the DAP packet: what follows is skipped until the transfer ends.
-    TooLong,
+    /// The request is longer than the buffer. It is over: the host reads the answer now.
+    TooLong { command: u8 },
     /// The response would not fit the DAP packet.
     ResponseTooLong,
 }
@@ -241,8 +243,8 @@ pub enum Event {
 pub struct Assembler {
     len: usize,
     wait: Option<Timeout>,
-    /// Inside a request that turned out too long: ignore packets until the transfer ends.
-    skipping: bool,
+    /// The command of a request that turned out too long: its packets are ignored until the transfer ends.
+    skipping: Option<u8>,
 }
 
 impl Assembler {
@@ -250,7 +252,7 @@ impl Assembler {
         Assembler {
             len: 0,
             wait: None,
-            skipping: false,
+            skipping: None,
         }
     }
 
@@ -279,9 +281,10 @@ impl Assembler {
     /// must be a multiple of so there is always room for one more packet while a request is incomplete.
     pub fn packet(&mut self, buffer: &[u8], n: usize, max_packet: usize) -> Event {
         let short = n < max_packet;
-        if self.skipping {
+        if let Some(command) = self.skipping {
             if short {
                 self.reset();
+                return Event::Dropped(Dropped::TooLong { command });
             }
             return Event::Continue;
         }
@@ -307,15 +310,15 @@ impl Assembler {
                 self.reset();
                 Event::Dropped(Dropped::Truncated)
             }
-            Shape::Known { .. } | Shape::NeedMore if full => {
-                self.reset();
-                self.skipping = true;
-                self.wait = Some(Timeout::Rest);
-                Event::Dropped(Dropped::TooLong)
-            }
-            Shape::Unknown if short || full => {
+            Shape::Unknown if short || len >= DAP_PACKET_SIZE => {
                 self.reset();
                 Event::Execute(len)
+            }
+            _ if full && !short => {
+                self.reset();
+                self.skipping = buffer.first().copied();
+                self.wait = Some(Timeout::Rest);
+                Event::Continue
             }
             Shape::Known { .. } | Shape::NeedMore => self.more(len, Timeout::Rest),
             Shape::Unknown => self.more(len, Timeout::Unknown),
@@ -332,8 +335,10 @@ impl Assembler {
     pub fn timeout(&mut self) -> Event {
         let (len, wait, skipping) = (self.len, self.wait, self.skipping);
         self.reset();
+        if let Some(command) = skipping {
+            return Event::Dropped(Dropped::TooLong { command });
+        }
         match wait {
-            _ if skipping => Event::Continue,
             Some(Timeout::Unknown) => Event::Execute(len),
             Some(Timeout::Rest) => Event::Dropped(Dropped::Truncated),
             None => Event::Continue,
@@ -348,31 +353,6 @@ impl Assembler {
 /// never asks for a response that long (it keeps `DAP_TransferBlock` to `(packet size - 6) / 4` words).
 pub fn response_needs_zlp(len: usize, max_packet: usize, dap_packet: usize) -> bool {
     len > 0 && len < dap_packet && len.is_multiple_of(max_packet)
-}
-
-/// `DAP_Transfer` / `DAP_TransferBlock` response bit: SWD protocol error.
-const TRANSFER_PROTOCOL_ERROR: u8 = 0x08;
-/// A command's status byte: failed.
-const DAP_ERROR: u8 = 0xFF;
-
-/// The response to a command that needs the SWD pins, sent instead of running it while another function holds the
-/// SBU pins (the plug GPIO bank): the command's own failure form, starting at the command byte. `None` for a
-/// command that leaves the pins alone. dap_rs runs pin commands with or without a `DAP_Connect`, so each one is
-/// gated, not only the connect; its `DAP_Disconnect` sets the pins Hi-Z, and is answered OK without a session.
-pub fn refusal(command: u8) -> Option<&'static [u8]> {
-    Some(match command {
-        0x02 => &[0x02, 0x00],                          // DAP_Connect: port 0, Failed
-        0x03 => &[0x03, 0x00], // DAP_Disconnect: OK, there is no session to end
-        0x05 => &[0x05, 0x00, TRANSFER_PROTOCOL_ERROR], // DAP_Transfer: none done
-        0x06 => &[0x06, 0x00, 0x00, TRANSFER_PROTOCOL_ERROR], // DAP_TransferBlock: none done
-        0x08 => &[0x08, DAP_ERROR], // DAP_WriteABORT
-        0x10 => &[0x10, 0x00], // DAP_SWJ_Pins: the inputs, no status byte
-        0x12 => &[0x12, DAP_ERROR], // DAP_SWJ_Sequence
-        0x14 => &[0x14, DAP_ERROR], // DAP_JTAG_Sequence
-        0x16 => &[0x16, DAP_ERROR, 0, 0, 0, 0], // DAP_JTAG_IDCODE
-        0x1D => &[0x1D, DAP_ERROR], // DAP_SWD_Sequence
-        _ => return None,
-    })
 }
 
 #[cfg(test)]
@@ -583,13 +563,30 @@ mod tests {
             run(&[Some(&write[..100]), Some(&info)]),
             [Err(Dropped::Truncated), Ok(info.to_vec())]
         );
-        // dap_rs would index past the end of these
         assert_eq!(run(&[Some(&[0x00])]), [Err(Dropped::Truncated)]);
         assert_eq!(run(&[Some(&[0x05, 0, 1])]), [Err(Dropped::Truncated)]);
         assert_eq!(
             run(&[Some(&[0x06, 0, 1, 0, 0x0D, 1, 2])]),
             [Err(Dropped::Truncated)]
         );
+    }
+
+    #[test]
+    fn a_buffer_smaller_than_the_dap_packet_skips_the_whole_request() {
+        // 64 bytes without a session: neither a write nor a vendor command may leave its rest behind as a request
+        let buffer = [0x06, 0, 63, 0, 0x0D]
+            .into_iter()
+            .chain([0; 59])
+            .collect::<Vec<u8>>();
+        let vendor = [0x80; MPS];
+        for (first, command) in [(&buffer[..], 0x06), (&vendor[..], 0x80)] {
+            let mut a = Assembler::new();
+            assert_eq!(a.packet(first, MPS, MPS), Event::Continue);
+            assert_eq!(a.packet(first, MPS, MPS), Event::Continue);
+            let over = Event::Dropped(Dropped::TooLong { command });
+            assert_eq!(a.packet(first, 7, MPS), over);
+            assert_eq!(a.pending(), None);
+        }
     }
 
     #[test]
@@ -618,14 +615,14 @@ mod tests {
         let info = [0x00, 0xFF];
         assert_eq!(
             run(&[Some(&write), Some(&info)]),
-            [Err(Dropped::TooLong), Ok(info.to_vec())]
+            [Err(Dropped::TooLong { command: 0x06 }), Ok(info.to_vec())]
         );
         // its last packet full: only silence ends the skipping
         let write = block_write(207);
         let write = &write[..13 * MPS];
         assert_eq!(
             run(&[Some(write), None, Some(&info)]),
-            [Err(Dropped::TooLong), Ok(info.to_vec())]
+            [Err(Dropped::TooLong { command: 0x06 }), Ok(info.to_vec())]
         );
     }
 
@@ -729,39 +726,5 @@ mod tests {
         assert!(response_needs_zlp(448, MPS, DAP_PACKET_SIZE));
         assert!(!response_needs_zlp(512, MPS, DAP_PACKET_SIZE));
         assert!(!response_needs_zlp(0, MPS, DAP_PACKET_SIZE));
-    }
-
-    #[test]
-    fn pin_commands_are_refused_in_their_own_failure_form() {
-        for command in [0x02, 0x03, 0x05, 0x06, 0x08, 0x10, 0x12, 0x14, 0x16, 0x1D] {
-            let r = refusal(command).unwrap();
-            assert_eq!(r[0], command, "{command:#04x} answers as itself");
-            assert!(r.len() <= SMALL_RESPONSE);
-        }
-        assert_eq!(
-            refusal(0x02),
-            Some(&[0x02, 0x00][..]),
-            "connect: port 0 = failed"
-        );
-        assert_eq!(refusal(0x03), Some(&[0x03, 0x00][..]), "disconnect: OK");
-        assert_eq!(refusal(0x05).map(|r| r[1]), Some(0), "transfer: none done");
-        assert_eq!(
-            refusal(0x06).map(|r| (r[1], r[2])),
-            Some((0, 0)),
-            "transfer block: none done"
-        );
-        assert_eq!(refusal(0x12).map(|r| r[1]), Some(DAP_ERROR));
-    }
-
-    #[test]
-    fn commands_that_leave_the_pins_alone_pass() {
-        // info, host status, transfer configure / abort, delay, reset target (no-op in dap_rs), SWJ
-        // clock, SWD / JTAG configure, SWO, queue / execute (no-ops in dap_rs)
-        for command in [
-            0x00, 0x01, 0x04, 0x07, 0x09, 0x0A, 0x11, 0x13, 0x15, 0x17, 0x18, 0x19, 0x1A, 0x1B,
-            0x1C, 0x1E, 0x7E, 0x7F,
-        ] {
-            assert_eq!(refusal(command), None, "{command:#04x}");
-        }
     }
 }

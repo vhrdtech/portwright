@@ -160,12 +160,6 @@ pub const fn refused(p: McuPin) -> Option<Cause> {
     })
 }
 
-/// Whether this firmware has `holder`'s function: it answers `Unsupported` for the SWD host (FW-89), which the mock
-/// serves.
-pub const fn supported(holder: Holder) -> bool {
-    !matches!(holder, Holder::Swd | Holder::SwdCc)
-}
-
 /// Every holder, in the order of their claim bytes.
 const HOLDERS: [Holder; 19] = [
     Holder::Leds,
@@ -213,6 +207,8 @@ pub const fn holder_pins(holder: Holder) -> &'static [McuPin] {
     const UCPD1: &[McuPin] = &[pin(A, 8), pin(B, 15)];
     // CC2 and DBCC2 on A5 (`PLUG_CC1`), B5 on resistors (notes_b153b.md N4)
     const UCPD2: &[McuPin] = &[pin(D, 2), pin(D, 3)];
+    // UCPD2's and `PLUG_RP_DA_EN`, the 12K Rp on B5
+    const SWD_CC: &[McuPin] = &[pin(D, 2), pin(D, 3), pin(A, 15)];
     const H0: &[McuPin] = &[pin(B, 1)];
     const H3: &[McuPin] = &[pin(B, 5)];
     // both level shifters' MCU side and the push-pull one's directions (notes_b153b.md N12): every function that
@@ -239,8 +235,9 @@ pub const fn holder_pins(holder: Holder) -> &'static [McuPin] {
         Holder::Swd | Holder::PlugSbu | Holder::SbuUart | Holder::SbuUsb | Holder::SbuI2c => {
             SBU_PATH
         }
-        // no pins on this board: V_SBU select, A2 / B2, and the plug CC drive of an SWD session (FW-89)
-        Holder::VSbu | Holder::PlugIo | Holder::SwdCc => &[],
+        Holder::SwdCc => SWD_CC,
+        // no pins on this board: V_SBU select, A2 / B2
+        Holder::VSbu | Holder::PlugIo => &[],
     }
 }
 
@@ -424,8 +421,6 @@ pub enum Denied {
     Refused(Cause),
     /// `InUse { by }`.
     InUse(Holder),
-    /// `Unsupported`: a function this board does not have in this firmware ([supported]).
-    Unsupported,
 }
 
 /// The write `change` takes on a pin whose registers are `now` (a mode keeps the AF bits, an AF keeps type and
@@ -783,14 +778,16 @@ mod tests {
             assert_eq!(from_claim_byte(claim_byte(h)), Some(h));
             for p in holder_pins(h) {
                 assert!(bonded(*p), "{h:?} {p:?}");
-                let on_sbu = crate::sbu::HOLDERS.contains(&h);
+                let cc = h == Holder::SwdCc;
+                let on_sbu = crate::sbu::HOLDERS.contains(&h) && !cc;
                 assert_eq!(
                     matches!(refused(*p), Some(Cause::SbuDir | Cause::SbuShifter)),
                     on_sbu,
                     "{h:?} {p:?}"
                 );
+                let rp = cc && refused(*p) == Some(Cause::PlugRpDaEn);
                 assert!(
-                    on_sbu || refused(*p).is_none(),
+                    on_sbu || rp || refused(*p).is_none(),
                     "{h:?} {p:?} is refused to `debug`"
                 );
             }
@@ -819,32 +816,44 @@ mod tests {
     }
 
     #[test]
-    fn pd_source_and_the_other_cc_users_exclude_each_other() {
-        let mut c = Claims::new();
-        c.claim(Holder::PdSource).unwrap();
-        assert_eq!(c.claim(Holder::Ucpd2), Err(Holder::PdSource));
-        c.release(Holder::PdSource);
-        c.claim(Holder::Ucpd2).unwrap();
-        assert_eq!(c.claim(Holder::PdSource), Err(Holder::Ucpd2));
+    fn one_function_at_a_time_has_the_plug_cc() {
+        // the PD source, the CC drive of an SWD session, and a role: `debug.ucpd_role`'s or the plug sink's Rd
+        let users = [Holder::PdSource, Holder::SwdCc, Holder::Ucpd2];
+        for has in users {
+            for asks in users.into_iter().filter(|u| *u != has) {
+                let mut c = Claims::boot();
+                c.claim(has).unwrap();
+                let before = c;
+                assert_eq!(c.claim(asks), Err(has), "{asks:?} while {has:?} has it");
+                assert_eq!(c, before, "nothing changed");
+                c.release(has);
+                assert_eq!(c.claim(asks), Ok(()), "{asks:?} after {has:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_swd_session_runs_beside_every_user_of_the_plug_cc() {
+        // without its CC drive then: a target whose SBU needs no debug accessory still answers
+        for cc in [Holder::PdSource, Holder::Ucpd2, Holder::SwdCc] {
+            let mut c = Claims::boot();
+            c.claim(cc).unwrap();
+            assert_eq!(c.claim(Holder::Swd), Ok(()), "{cc:?} first");
+            let mut c = Claims::boot();
+            c.claim(Holder::Swd).unwrap();
+            assert_eq!(c.claim(cc), Ok(()), "{cc:?} second");
+        }
     }
 
     #[test]
     fn the_plug_cc_pins_leave_the_leds_alone() {
         let mut c = Claims::boot();
-        for h in [Holder::Ucpd2, Holder::PdSource] {
+        for h in [Holder::Ucpd2, Holder::PdSource, Holder::SwdCc] {
             c.claim(h).unwrap();
             assert_eq!(c.holder(pin(D, 2)), Some(h));
             assert_eq!(c.holder(pin(D, 3)), Some(h));
             assert_eq!(c.holder(pin(D, 0)), Some(Holder::Leds));
             c.release(h);
-        }
-    }
-
-    #[test]
-    fn only_the_swd_host_is_not_built_yet() {
-        for h in HOLDERS {
-            let swd = matches!(h, Holder::Swd | Holder::SwdCc);
-            assert_eq!(supported(h), !swd, "{h:?}");
         }
     }
 

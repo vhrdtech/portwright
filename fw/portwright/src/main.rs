@@ -22,6 +22,7 @@ mod plug_gpio;
 mod plug_sink;
 mod power;
 mod pwr_cut;
+mod sbu_buffers;
 mod sbu_path;
 mod sbu_uart;
 mod settings;
@@ -282,6 +283,7 @@ unsafe fn HardFault(ef: &cortex_m_rt::ExceptionFrame) -> ! {
     let exc_return = bedrock_crash::exc_return!(); // first: lr still holds EXC_RETURN here
     pwr_cut::force_off();
     sbu_path::safe_state();
+    ucpd::safe_state();
     vio::safe_state();
     // Saved for the next boot (src/last_reset.rs, served as device.last_reset), then reset instead of looping
     // (FW-13). With `probe-rs run` the debugger stops at the fault before this handler runs.

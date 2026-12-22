@@ -3,6 +3,6 @@ name = "portwright_dap"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "CMSIS-DAP v2 request framing of the portwright firmware, kept apart so it is unit-tested on the host"
+description = "CMSIS-DAP commands and request framing for the Portwright firmware"
 
 [dependencies]

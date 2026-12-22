@@ -43,15 +43,7 @@ bedrock_usb = { git = "https://github.com/romixlab/embedded_bedrock", rev = "e19
 # the IP stack of the USB network interface (feature `net`, API-21, src/net/): static address, ICMP echo, UDP, TCP. No
 # DHCP or DNS client, no IPv6, no multicast.
 embassy-net = { version = "0.9.1", features = ["defmt", "medium-ethernet", "proto-ipv4", "udp", "tcp", "auto-icmp-echo-reply"], optional = true }
-# CMSIS-DAP command processing (SWD/JTAG state machine), transport written ourselves on bedrock_usb's bulk endpoints
-# (src/cmsis_dap.rs): its own `usb` module targets the separate `usb-device` crate.
-# Its own "defmt" feature pulls defmt 0.3, a different major version than ours (1.1): left off, nothing here needs
-# to Format-print its types directly.
-# "usb-hs": DAP_Info reports a 512-byte DAP packet. Nothing else: the feature only switches `DAP2_PACKET_SIZE`,
-# and besides DAP_Info that constant sizes buffers in the `usb` module not used here. The packets are still
-# 64 bytes on the bus, src/cmsis_dap.rs splits and joins (FW-19).
-dap-rs = { version = "0.2", default-features = false, features = ["usb-hs"] }
-# where a CMSIS-DAP request ends when it spans several USB packets: no_std, unit-tested on the host
+# the CMSIS-DAP commands and where a request ends when it spans several USB packets: no_std, unit-tested on the host
 portwright_dap = { path = "../../portwright_dap" }
 # board logic, no_std, unit-tested on the host: hub (U301) variant detection and per-variant config, VBUS modes and
 # the guard
@@ -137,9 +129,6 @@ debug-button = []
 # `debug.uart_replay`: text captures in flash (`replay/`, 96 KiB) sent out of the header UART in a loop, a full-rate
 # source for `uart[1].rx` (FW-42); without it the method answers Unsupported
 uart-replay = ["header-uart"]
-# `swd.mode` starts as SPI (FW-21, SPI2 through the SBU level shifter) instead of bit-bang; it can still be changed at
-# run time with `PortwrightApi::swd_mode`. The SWD host itself waits for FW-89.
-swd-spi = []
 # a test image that panics at every start before USB is up, to check the boot-loop fallback into the ROM bootloader
 # (FW-45); never for a release
 crash-loop-test = []

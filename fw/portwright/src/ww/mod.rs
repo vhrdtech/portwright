@@ -35,6 +35,7 @@ pub(crate) use debug::common_error;
 pub use meter::{MeterMarks, MeterSamples};
 pub(crate) use plug::expander_down;
 
+use crate::cmsis_dap::{self, Bridge, CmsisDap};
 use crate::{hub as hub_ctl, power, settings};
 use bedrock_usb::Usb;
 use bedrock_usb::buffer::Double;
@@ -401,20 +402,19 @@ const WW_FUNCTION: Function = bedrock_usb::ww_function! {
     ),
     api_id: Str::Runtime,
 };
-/// The network interface after it (feature `net`, `src/net/`): a function each for Windows' WinUSB and network driver.
+/// CMSIS-DAP v2 (`src/cmsis_dap.rs`) and the network interface after it (feature `net`, `src/net/`): a function each
+/// for Windows' WinUSB and network driver.
 const FUNCTIONS: &[Function] = &[
     WW_FUNCTION,
+    crate::cmsis_dap::FUNCTION,
     #[cfg(feature = "net")]
     bedrock_usb::ncm_function! {
         data: crate::net::EP_DATA, notify: crate::net::EP_NOTIFY,
         max_packet: MAX_USB_PACKET_LEN as u16, notify_packet: crate::net::NOTIFY_PACKET
     },
 ];
-/// WinUSB on the WireWeaver function, at device level and in its function subset.
-#[cfg(not(feature = "net"))]
-const MS_OS_20: MsOs20 = bedrock_usb::ww::MS_OS_20;
-/// WinUSB in the WireWeaver function's subset only: at device level it would take the network function too.
-#[cfg(feature = "net")]
+/// WinUSB in the subsets of the WireWeaver and the CMSIS-DAP function only: at device level it would take the network
+/// function too.
 const MS_OS_20: MsOs20 = MsOs20 {
     vendor_code: 0x01,
     windows_version: bedrock_usb::desc::WINDOWS_10,
@@ -422,8 +422,7 @@ const MS_OS_20: MsOs20 = MsOs20 {
 };
 
 /// The composite USB device: descriptors, endpoint registers and USB SRAM are fixed at build time (bedrock_usb).
-/// CMSIS-DAP v2 (`src/cmsis_dap.rs`) joins WireWeaver in [FUNCTIONS] with the SWD host (FW-89). One IAD per function,
-/// as Windows needs for a composite device.
+/// One IAD per function, as Windows needs for a composite device.
 const DEVICE: Device = Device {
     manufacturer: Str::Const("vhrd.tech"),
     product: Str::Const("Portwright"),
@@ -508,6 +507,8 @@ pub async fn start(
 
     let ww_out = driver.bulk_out::<EP_WW_OUT, Double>();
     let ww_in = driver.bulk_in::<EP_WW_IN, Double>();
+    static BRIDGE: StaticCell<Bridge> = StaticCell::new();
+    let bridge = BRIDGE.init_with(|| Bridge::new(CmsisDap::new(&driver)));
     let control = UsbControl {
         serial: crate::boot::usb_serial(),
         api_id,
@@ -543,6 +544,7 @@ pub async fn start(
     .with_medium(Client::Usb);
 
     spawner.spawn(unwrap!(usb_task(usb)));
+    spawner.spawn(unwrap!(cmsis_dap::dap_task(bridge)));
     // not an argument by value: the task would hold it twice
     static SERVERS: StaticCell<Servers> = StaticCell::new();
     let servers = SERVERS.init(Servers {

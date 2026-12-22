@@ -12,7 +12,10 @@
 //!   without VIO only [`Route::Usb`].
 //!
 //! [`Path::step`] says what to drive and never waits. The caller makes the lines receive first, then sets the
-//! expander's outputs, then lets lines transmit.
+//! expander's outputs, then lets lines transmit, each by the order of [`super::turn`].
+//!
+//! SWDIO turns twice in every SWD transfer, too fast for a request and a step. [`Path::swd_may_turn`] says when the SWD
+//! host may turn it by itself: nothing but that direction changes then, and the line transmits again at the end.
 
 use crate::expander::{SbuOpenDrain, SbuOutputs};
 use crate::pins::Holder;
@@ -47,6 +50,12 @@ impl Lines {
     pub const RECEIVE: Self = Self {
         sbu1: Direction::Receive,
         sbu2: Direction::Receive,
+    };
+
+    /// Both are: SWCLK and SWDIO between two transfers.
+    pub const TRANSMIT: Self = Self {
+        sbu1: Direction::Transmit,
+        sbu2: Direction::Transmit,
     };
 }
 
@@ -246,6 +255,19 @@ impl Path {
         self.pull_ups = on;
         self.forget_failure();
         Ok(())
+    }
+
+    /// Whether the SWD host may turn SWDIO round now: the lines are its own and both transmit. True until the next
+    /// [`step`](Self::step) or request, so a transfer runs without one in between.
+    pub fn swd_may_turn(&self) -> bool {
+        matches!(
+            self.phase,
+            Phase::Ready(Setting {
+                holder: Some(Holder::Swd),
+                route: Route::PushPull(Lines::TRANSMIT),
+                ..
+            })
+        ) && self.holder == Some(Holder::Swd)
     }
 
     fn forget_failure(&mut self) {

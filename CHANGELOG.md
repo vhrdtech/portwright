@@ -55,9 +55,15 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Mock: `MockState::faults` models boards that fail a check (CORE-28).
 - Book: checking a new board with `pw-bringup` (CORE-28).
 - Tested: every bring-up check on the mock; not run on a board (CORE-28).
+- Firmware: the SWD host runs on the plug's SBU lines of rev B, 10 kHz to 3 MHz, both orientations (FW-89).
+- Firmware: an SWD session drives the plug CC as a debug accessory's source, until it ends or the firmware fails (FW-89).
+- Tested: CMSIS-DAP and SWDIO turn-round on the host, firmware built dev and release; not run on a rev B board (FW-89).
 
 ### Changed
 
+- After `pw swd release` or `pw sbu release` a debugger must connect again before its commands reach the target (FW-89).
+- `swd.mode` refuses `Spi`: SWD is always bit-banged (FW-89).
+- Release firmware grows 12.4 KiB of flash and 0.5 KiB of RAM with the SWD host (FW-89).
 - The firmware starts at `0x08000900`; changing over needs the boot button and `pw fw first-flash` once (FW-104).
 - `pw` refuses an image without a valid header (exit 1) or for another flash layout (exit 4) before the reboot (FW-104).
 - `pw fw first-flash` leaves an identical boot page alone and writes only the firmware (FW-104).
