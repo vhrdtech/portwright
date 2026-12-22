@@ -70,7 +70,7 @@ assets = [
     ["../target/dist/completions/zsh/_pw", "usr/share/zsh/site-functions/_pw", "644"],
     ["../target/dist/completions/fish/portwright.fish", "usr/share/fish/vendor_completions.d/portwright.fish", "644"],
     ["../target/dist/completions/fish/pw.fish", "usr/share/fish/vendor_completions.d/pw.fish", "644"],
-    ["../packaging/60-portwright.rules", "usr/lib/udev/rules.d/60-portwright.rules", "644"],
+    ["../target/dist/udev/60-portwright.rules", "usr/lib/udev/rules.d/60-portwright.rules", "644"],
 ]
 
 # PKG-3: `cargo generate-rpm -p portwright-cli` from the workspace root, same inputs as cargo-deb above.
@@ -85,7 +85,7 @@ assets = [
     { source = "target/dist/completions/zsh/_pw", dest = "/usr/share/zsh/site-functions/_pw", mode = "644" },
     { source = "target/dist/completions/fish/portwright.fish", dest = "/usr/share/fish/vendor_completions.d/portwright.fish", mode = "644" },
     { source = "target/dist/completions/fish/pw.fish", dest = "/usr/share/fish/vendor_completions.d/pw.fish", mode = "644" },
-    { source = "../packaging/60-portwright.rules", dest = "/usr/lib/udev/rules.d/60-portwright.rules", mode = "644" },
+    { source = "target/dist/udev/60-portwright.rules", dest = "/usr/lib/udev/rules.d/60-portwright.rules", mode = "644" },
 ]
 post_install_script = """
 ln -sf portwright /usr/bin/pw

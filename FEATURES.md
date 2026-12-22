@@ -1272,7 +1272,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `decimated_meter_samples_are_the_mean_of_their_interval` (mock). Built, not tested on a board.
 - 📋 **API-76 error lists of ww_stdlib**: `ww_i2c` `i2c_configure` and `i2c_set_pullups`, `ww_gpio` `Pin::pull` and
   `ww_uart` `monitor` and `set_pin_level` answer `NoPower`, `InUse` or `Refused` of the SBU path (FW-97) that their
-  `#[errors(..)]` lists do not name, so the host logs a warning. Needs the lists in ww_stdlib.
+  `#[errors(..)]` lists do not name, so the host logs a warning. The lists are extended
+  in ww_stdlib after 0.18.0; left: take that release and run `sbu_functions_need_vio` with strict lists.
 - 🧪 **API-73 typed-refusals**: refusals of the power, PD source and meter items are typed variants (`PowerError`,
   `PdSourceError`, `MeterError`, limits as numbers), the English text is `portwright-core`'s `texts`, so scripts keep
   their `kind`. API 0.11.0, wire w4.0 (error types added to existing items). Firmware refuses `max_voltage` above 21 V (`VoltageAbove`), not yet tested on a board. Done: `plug.vbus_mode`,
@@ -1965,8 +1966,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   installed by the package (`design/packaging/`, `docs/reference/installation.md`). `just package` builds both:
   `xtask` (man pages via `clap_mangen`, completions via `portwright_cli::completion` directly, no shelling out to the
   built binary) feeds `cargo-deb` / `cargo-generate-rpm`, driven by `[package.metadata.deb]` /
-  `[package.metadata.generate-rpm]` in `portwright-cli/Cargo.toml`; `packaging/` holds the udev rule and deb
-  maintainer scripts (rpm scriptlets are inline in Cargo.toml). CI builds both as `upload-artifact`s
+  `[package.metadata.generate-rpm]` in `portwright-cli/Cargo.toml`; the udev rule is what `pw udev generate`
+  prints, written by `xtask udev-rule`; `packaging/` holds the deb maintainer scripts (rpm scriptlets are inline in
+  Cargo.toml). CI builds both as `upload-artifact`s
   (`.github/workflows/ci.yml` `package` job), no publish step. Verified by content: `dpkg-deb -c`/`-I` and
   `rpm -qlpv`/`--scripts` (via rootless `podman` containers, no `dpkg-deb`/`rpm` on this box) confirm both packages
   carry the binary at 755, every other asset at 644, the `pw` symlink and udev reload in postinst/postrm (rpm:
