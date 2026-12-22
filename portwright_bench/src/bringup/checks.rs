@@ -15,7 +15,7 @@ use portwright_core::{Dongle, Error, adc, vbus};
 use ww_si::{Prefix, Second};
 
 use super::site::{HttpAsk, Mbps};
-use super::{Cx, Halt, VBUS_MAX_V, Which, vbus_text};
+use super::{Cx, Halt, Setup, VBUS_MAX_V, Which, vbus_text};
 
 /// The future of one check.
 pub type Step<'c> = Pin<Box<dyn Future<Output = Result<(), Halt>> + 'c>>;
@@ -661,9 +661,26 @@ async fn reset_state(cx: &mut Cx, board: Which) -> Result<(), Halt> {
     Ok(())
 }
 
+/// A start brings VIO up when the setting `vio_at_boot` says so. What is on the plug in [Setup::Device] must not get
+/// it: a check that restarts the board is not run then.
+async fn no_vio_for_the_device(cx: &mut Cx, board: Which) -> Result<(), Halt> {
+    if cx.setup != Setup::Device {
+        return Ok(());
+    }
+    let level = cx.board(board)?.device().settings().vio_at_boot().await?;
+    if level.to_f64() == 0.0 {
+        return Ok(());
+    }
+    Err(Halt::NotRun(format!(
+        "a start brings VIO to {:.2} V with a device on the plug: the setting vio_at_boot is not off",
+        level.to_f64()
+    )))
+}
+
 pub fn restart(cx: &mut Cx) -> Step<'_> {
     Box::pin(async move {
         let board = cx.target().await?;
+        no_vio_for_the_device(cx, board).await?;
         let before = cx.board(board)?.device().boot_count().await?;
         let app = ww_dfu::BootTarget::App;
         cx.board(board)?.device().reboot(app).await?;
@@ -743,6 +760,7 @@ pub fn firmware_update(cx: &mut Cx) -> Step<'_> {
             return Err(Halt::NotRun("no firmware given: --image FILE".to_owned()));
         };
         let board = cx.target().await?;
+        no_vio_for_the_device(cx, board).await?;
         let before = settings_text(cx.board(board)?).await?;
         let entry = cx.board(board)?.entry().clone();
         cx.close(board).await;

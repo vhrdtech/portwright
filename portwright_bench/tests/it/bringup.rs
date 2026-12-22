@@ -572,6 +572,24 @@ async fn a_restart_follows_the_setting_vio_at_boot() {
     }
 }
 
+/// With `vio_at_boot` saved no check restarts a board that has a device on its plug: VIO would come up there.
+#[tokio::test]
+async fn a_saved_vio_level_leaves_restarts_out_with_a_device_on_the_plug() {
+    let bench = Bench::new(Setup::Device, SiteFaults::default());
+    let set = |s: &mut MockState| s.settings.vio_at_boot = ww_si::Volt::milli(1_800);
+    bench.site.first.with(set).await;
+    let report = bench.run_to_the_end().await;
+    for id in ["restart", "firmware-update"] {
+        let r = report.result(id).expect("a result");
+        assert_eq!(r.verdict, Verdict::NotRun, "{r:#?}");
+        let reason = r.reason.as_deref().unwrap_or_default();
+        assert!(reason.contains("vio_at_boot"), "{id}: {reason}");
+    }
+    let state = bench.site.first.state().await;
+    assert!(state.reboots.is_empty(), "{:?}", state.reboots);
+    assert_eq!(state.vio_mv, 0);
+}
+
 #[tokio::test]
 async fn a_board_above_5_v_switches_nothing_through() {
     let bench = Bench::new(Setup::Alone, SiteFaults::default());
