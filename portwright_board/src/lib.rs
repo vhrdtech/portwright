@@ -10,6 +10,7 @@
 //! - [`hub`]: the USB hub U301: the hub configuration per board variant.
 //! - [`i2c`]: the I2C buses: pins, set-up checks, request shapes and the failures a bus reports.
 //! - [`meter`]: the meter's decimated samples, each the mean of the ADC sequences of its interval.
+//! - [`net`]: the USB network interface: addresses, DHCP answers, who may open the WebSocket, the start page.
 //! - [`pd`]: the PD source on the plug CC: the offer, the answer to a Request, the message log ring.
 //! - [`pins`]: the MCU pins of the `debug` level: refused pins, the pin claim table (MCU pin -> holding function),
 //!   the electrical rules of a pin change.
@@ -27,6 +28,7 @@ pub mod header;
 pub mod hub;
 pub mod i2c;
 pub mod meter;
+pub mod net;
 pub mod pd;
 pub mod pins;
 pub mod power;

@@ -995,8 +995,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 📋 **API-20 SBU UART as CDC-ACM**: the SBU USART also as `/dev/ttyACM*`; one owner at a time (ACM while the tty is
   open, else WireWeaver), the owner shown in `sbu.function`, WireWeaver gets `InUse`, `sbu.release` overrides. With
   FW-7. ^revB
-- 📋 **API-21 USB NCM and embassy-net**: CDC-NCM network interface with a DHCP server, the same API over WebSocket and
-  UDP, and a ~1 KiB http start page that loads the browser UI from our web server (cargo feature `net`). ^revB
+- 🚧 **API-21 USB NCM and embassy-net**: CDC-NCM network interface with a DHCP server, the same API over WebSocket and
+  UDP, and a ~1 KiB http start page that loads the browser UI from our web server (cargo feature `net`). Done: the
+  addresses, DHCP answers, Origin / Host checks and the page, unit-tested on the host (`portwright_board/src/net/`);
+  the firmware does not serve them yet. ^revB
 
 - 📋 **API-22 WebUSB landing page**: WebUSB capability and landing-page URL on the WireWeaver interface (no new
   endpoints), so the https web UI (with WebGPU) reaches the dongle from Chromium. ^revB

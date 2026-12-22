@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<link rel="icon" href="data:,">
+<title>Portwright</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;max-width:40em;margin:3em auto;padding:0 1em;color-scheme:light dark}
+</style>
+<h1>Portwright</h1>
+<p id="link">Connecting to the dongle…</p>
+<p id="app"></p>
+<p><a href="https://vhrdtech.github.io/portwright/">Documentation</a></p>
+<script type="module">
+const site = "https://scopewright.vhrd.tech";
+const bundle = site + "/ui/portwright-0.12/scopewright.js";
+const device = "ws://" + location.host + "/ww";
+const say = (id, text) => document.getElementById(id).textContent = text;
+
+// The dongle serves one network client at a time: this connection is closed before the app opens its own.
+const answers = await new Promise(done => {
+  const socket = new WebSocket(device);
+  socket.onopen = () => { socket.onclose = () => done(true); socket.close(); };
+  socket.onerror = () => done(false);
+});
+say("link", answers
+  ? "The dongle answers at " + device + "."
+  : "The dongle does not answer at " + device + ". Another program or tab may be connected to it: close it and reload.");
+
+if (answers) {
+  say("app", "Loading the app…");
+  try {
+    const found = await fetch(bundle, { method: "HEAD" });
+    if (!found.ok) throw new Error("status " + found.status);
+    // WebGPU needs an https page. Only Chromium lets one open ws:// to a local address; "/?here" stays on this page.
+    if (/Chrom(e|ium)\//.test(navigator.userAgent) && location.search !== "?here") {
+      location.href = site + "/?device=" + encodeURIComponent(device);
+    } else {
+      const app = await import(bundle);
+      await app.default();
+      say("app", "");
+    }
+  } catch (e) {
+    say("app", "The app could not be loaded from " + site + " (" + e.message + "). It may not be published yet for " +
+      "this firmware, or this computer has no internet access. The pw command line tool works without it.");
+  }
+}
+</script>
+</html>
