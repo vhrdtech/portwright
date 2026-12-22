@@ -86,6 +86,7 @@ Each module of `fw/portwright/src/` owns one part of the board and runs one task
 | `server_task` | `ww/mod.rs` | Answers requests, sends observed properties and streams, and moves the log into its store. |
 | `usb_task` | `ww/mod.rs` | Runs the USB bus and its control endpoint. |
 | `dap_task` | `cmsis_dap.rs` | Runs the CMSIS-DAP interface that a debugger uses for SWD. |
+| `acm_task` | `acm.rs` | Moves the bytes of the USB serial port to and from the plug UART. |
 | `plug_uart_task`, `header_uart_task` | `sbu_uart.rs`, `uart.rs` | Run the serial ports on the plug and the header. |
 | `i2c_task` | `i2c.rs` | Runs the I2C buses. |
 | `pd_task` | `pd/mod.rs` | Runs the PD source on the plug. |

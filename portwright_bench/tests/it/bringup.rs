@@ -38,6 +38,8 @@ type Change = fn(&mut MockState);
 struct SiteFaults {
     hub_speed: Option<u32>,
     page_status: Option<u16>,
+    /// The serial port opens and says nothing.
+    serial_is_silent: bool,
     /// What is on the plug does not come back once data was cut.
     plug_stays_away: bool,
     /// Runs on the board a check restarts, resets or updates before it is listed again.
@@ -106,6 +108,24 @@ impl Site for Mocks {
             for mock in std::iter::once(&self.first).chain(&self.second) {
                 mock.advance(time).await;
             }
+        })
+    }
+
+    fn serial_text<'a>(&'a self, path: &'a str, time: Duration) -> Later<'a, Result<String>> {
+        assert_eq!(path, format!("{HUB}.1"));
+        Box::pin(async move {
+            let text = self.first.with(|s| {
+                s.serial_open();
+                s.serial_read()
+            });
+            let text = text.await;
+            self.wait(time).await;
+            self.first.with(|s| s.serial_close()).await;
+            Ok(if self.faults.serial_is_silent {
+                String::new()
+            } else {
+                text
+            })
         })
     }
 
@@ -309,6 +329,10 @@ fn bad(id: &str) -> Option<Bad> {
         }),
         "network" => site(SiteFaults {
             page_status: Some(500),
+            ..SiteFaults::default()
+        }),
+        "serial-port" => site(SiteFaults {
+            serial_is_silent: true,
             ..SiteFaults::default()
         }),
         "setting-write" => board(|s| s.faults.setting_lost = true),

@@ -208,6 +208,29 @@ pub fn network(cx: &mut Cx) -> Step<'_> {
     })
 }
 
+pub fn serial_port(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        const API_20: &str = "FEATURES.md API-20";
+        /// Longer than the port waits before it says why it cannot send.
+        const OPEN_FOR: Duration = Duration::from_millis(1_500);
+        let vio = cx.first()?.vio().level().await?.to_f64();
+        if vio != 0.0 {
+            return Err(Halt::NotRun(format!("VIO is on, at {vio:.1} V")));
+        }
+        let path = cx.entry.path.clone();
+        let text = cx.site.serial_text(&path, OPEN_FOR).await?;
+        cx.expect(
+            "text",
+            text.trim(),
+            portwright_board::acm::Text::VioOff.as_str().trim(),
+            API_20,
+        );
+        let function = cx.first()?.sbu().function().await?;
+        cx.expect("sbu_lines", format!("{function:?}"), "Off", API_20);
+        Ok(())
+    })
+}
+
 pub fn plug_cc(cx: &mut Cx) -> Step<'_> {
     Box::pin(async move {
         let cc = cx.first()?.plug().cc().await?;

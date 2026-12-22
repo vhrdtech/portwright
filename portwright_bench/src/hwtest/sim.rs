@@ -764,6 +764,13 @@ impl Site for SimRig {
         })
     }
 
+    fn serial_text<'a>(&'a self, _path: &'a str, _time: Duration) -> Later<'a, Result<String>> {
+        Box::pin(async {
+            let what = "the simulated board has no serial port".to_owned();
+            Err(Error::Link(what))
+        })
+    }
+
     fn http(&self, _device: [u8; 4], _ask: HttpAsk) -> Later<'_, Result<HttpAnswer>> {
         Box::pin(async {
             let what = "the simulated board has no network".to_owned();

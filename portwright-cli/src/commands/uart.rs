@@ -768,6 +768,40 @@ mod tests {
         );
     }
 
+    /// The texts of the serial port (API-20) tell the user what to run.
+    #[test]
+    fn the_serial_ports_texts_name_commands_that_exist() {
+        use clap::CommandFactory;
+        let mut named = 0;
+        for text in portwright_board::acm::Text::ALL {
+            for rest in text.as_str().split("pw ").skip(1) {
+                let cli = crate::cli::Cli::command();
+                let mut at = &cli;
+                let mut words = rest.split(|c: char| !c.is_ascii_alphanumeric());
+                while at.has_subcommands() {
+                    let word = words.next().unwrap_or_default();
+                    at = at
+                        .find_subcommand(word)
+                        .unwrap_or_else(|| panic!("no `{word}` in `pw {rest}`"));
+                }
+                named += 1;
+            }
+        }
+        assert!(named >= 5, "{named}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_open_serial_port_is_named_as_the_owner() {
+        let mock = portwright_core::mock::MockDevice::start("cli/uart-acm");
+        let dongle = mock.open().await.unwrap();
+        dongle.vio().set_volts(3.3).await.unwrap();
+        mock.with(|s| s.serial_open()).await;
+        let line = portwright_core::console::line::default_line(true);
+        let refused = dongle.uart(Side::Plug).open(line).await.err().unwrap();
+        insta::assert_snapshot!(refused, @"Uart::configure: In use by uart[0] serial port (a terminal program)");
+        dongle.close().await.unwrap();
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn configure_answers_the_rate_set() {
         let mock = portwright_core::mock::MockDevice::start("cli/uart");

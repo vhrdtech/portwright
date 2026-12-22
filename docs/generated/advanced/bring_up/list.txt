@@ -18,6 +18,8 @@ read only:
       the hub is configured, and the computer lists it at 480 Mbit/s
   network [API-21] 5 s; alone, chain, device
       start page, refusal of a foreign web page, no default route through the dongle
+  serial-port [API-20] 2 s; alone, chain
+      the computer lists the serial port, which says that VIO is off and takes no SBU line
 the microcontroller's own functions:
   setting-write [FW-104] 1 s; alone, chain, device
       a setting is written to flash while the meter is read: it reads back, and the board does not reset
@@ -116,4 +118,4 @@ not possible with this runner:
   CLI-82 needs a board without firmware, and a hand: first flash and boot button
   API-21 clients needs a desktop: the API over WebSocket and UDP, browsers, Windows and macOS
 
-`run --setup alone` takes about 35 s, with --hands-on 125 s
+`run --setup alone` takes about 37 s, with --hands-on 127 s

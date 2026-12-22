@@ -1334,16 +1334,40 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   current version's snapshot. Caught by hand before (STD-98's wire break), now part of `cargo test --workspace`.
   Snapshot of 0.5.2 saved.
 
-- 📋 **API-20 SBU UART as CDC-ACM**: the SBU USART also as `/dev/ttyACM*`; one owner at a time (ACM while the tty is
-  open, else WireWeaver), the owner shown in `sbu.function`, WireWeaver gets `InUse`, `sbu.release` overrides. With
-  FW-7. ^revB
+- 🧪 **API-20 SBU UART as CDC-ACM**: `uart[0]` also as a serial port of the computer, so a terminal program needs no
+  `pw` (cargo feature `acm`, on by default, the first to drop when flash gets tight). Built, never run on a board.
+  The USB class is `bedrock_usb`'s `acm`, the owner rule and the texts `portwright_board::acm` (`Door`), the firmware
+  part `fw/portwright/src/acm.rs` and `src/ww/acm.rs`, the mock `portwright-core/src/mock/serial.rs`.
+  - One owner at a time: an open port (DTR on) takes the UART while the SBU lines are free, and `sbu.function` says
+    `Acm`. `configure`, `set_pin_level` and `send_break` then answer `InUse` with `Cause::UartAcm` (wire w4.6).
+    `sbu.release` ends either owner; the port takes the UART again at its next open.
+  - Baud rate, framing and break come from the terminal. The back-feed guard is that of the setting `uart_plug`.
+  - VIO off, a parked UART, or lines in use: the port stays open and says so in one line; nothing is driven.
+  - `uart[0].rx` and `uart[0].monitor` stay readable as copies, with drops counted.
+  - Limits: no carrier and no line errors reach the terminal's driver; without DTR the port stays silent; the texts
+    are part of the received data. A `pw` older than w4.6 shows the new cause as a generic text.
+  - Size against the same code before it: release FLASH 471.5 to 479.4 KiB, RAM 129.5 to 130.6 KiB, which leaves
+    13.4 KiB for the stack. The stack's use is not measured with it.
+
+  Not run, check on rev B:
+  - Linux: `lsusb -v` shows the function, `/dev/ttyACM*` appears, `pw-bringup` check `serial-port` passes.
+  - Windows 11 and macOS list the port without a driver, beside WireWeaver, CMSIS-DAP and the network interface.
+  - SBU1 to SBU2 on a breakout, `pw vio set 3.3`, `pw power on`, `picocom -b 115200 /dev/ttyACM0`: typed text comes
+    back. Again at 1 MBd, 7E1 and 8N2, and with `pw sbu orientation swapped`.
+  - Beside picocom: `pw sbu status` says `uart (acm)`, `pw uart open` fails and names the serial port, `pw uart
+    monitor` shows both directions.
+  - picocom sends a break (Ctrl+A Ctrl+\): TX low for its length on a scope.
+  - VIO off, then on, with the port open: one text, then it works. No level on SBU1 / SBU2 before (scope).
+  - `pw sbu release` with the port open: the text, both lines Hi-Z, and closing and opening takes the UART again.
+  - 8 MBd into a reader that stops: `pw`, SWD and the network go on. Pull the cable with the port open.
+  - Stack high-water mark with the port, a USB and a network client and a PD contract. ^revB
 - 🧪 **API-21 USB NCM and embassy-net**: CDC-NCM network interface with a DHCP server, the same API over WebSocket and
   UDP, and a http start page that loads the browser UI from our web server (cargo feature `net`, on by default).
   Built, never run on a board. The device is 10.x.y.1 of a /30 made from the UID; DHCP hands out one address, no
   router and no DNS server. Port 80: the page and `ws://10.x.y.1/ww`; UDP port 9000. Who gets in (Host and Origin) is in
   `portwright_board/src/net/http.rs`, unit-tested; the interface in `fw/portwright/src/net/`; NCM on EP5 and EP7, EP1 and
   EP2 as before. USB and one network client side by side (`src/ww/clients.rs`): the last write wins, every change goes
-  to both, a stream belongs to the client that opened it. Sizes and stack: FW-105. Counter RAM buffer 144 words. Book: `docs/advanced/network.md`.
+  to both, a stream belongs to the client that opened it. Sizes and stack: FW-105. Counter RAM buffer 152 words. Book: `docs/advanced/network.md`.
   Not run, on a rev B board:
   - Linux: NetworkManager gets 10.x.y.2 without configuration; `ip route` and `resolvectl` are the same before and after.
   - `ww --websocket ws://10.x.y.1/ww info`, and the same API over UDP port 9000 with a `wire_weaver_client` program

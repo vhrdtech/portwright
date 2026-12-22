@@ -202,6 +202,15 @@ pub static CHECKS: &[Check] = &[
         ..BASE
     },
     Check {
+        id: "serial-port",
+        covers: "API-20",
+        what: "the computer lists the serial port, which says that VIO is off and takes no SBU line",
+        setups: OWN_BOARDS,
+        takes: Duration::from_secs(2),
+        how: How::Run(checks::serial_port),
+        ..BASE
+    },
+    Check {
         id: "plug-cc",
         covers: "FW-102",
         what: "what the plug's CC pins show, as the firmware reports it",

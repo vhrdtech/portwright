@@ -169,13 +169,47 @@ pin carries the device's TX. It can also watch both sides of a link between two 
 
 ## Using your own terminal program
 
-Programs such as picocom, minicom, or pyserial want a serial port, not a pipe. The command `pw uart pty` creates a
-pseudo-terminal, which is a virtual serial port, and connects it to the UART. It prints the path of the port and keeps
-running until you press Ctrl+C. With `pw uart pty --link /tmp/dut`, the port also gets the fixed name `/tmp/dut`,
-which you open from another terminal, for example with `picocom /tmp/dut`.
+Programs such as picocom, minicom, PuTTY, or pyserial want a serial port. Portwright is one: the computer lists the plug
+UART as an ordinary USB serial port, next to the port that `pw` uses. It needs no `pw` on the computer. On Linux the port
+is `/dev/ttyACM0` or a higher number, on macOS its name starts with `/dev/cu.usbmodem`, and on Windows it is a COM port.
+If Linux answers `Permission denied`, add your user to the group that owns the port, which is `dialout` on Debian and
+Ubuntu and `uucp` on Arch Linux, and log in again.
 
-The line settings come from the `--baud` and `--framing` options of `pw uart pty`. The settings that your terminal
-program applies to the virtual port do not reach Portwright. The command exists on Linux and macOS.
+Set [[VIO]] and switch the device's power on first, then open the port:
+
+```sh
+pw vio set 3.3
+pw power on
+picocom -b 115200 /dev/ttyACM0
+```
+
+The baud rate, the framing, and a break come from your terminal program. The orientation and the guard against
+[[back-feeding]] work as for `pw uart open`, and the guard follows the saved setting `uart_plug`. The port takes 7 or 8
+data bits, no, even, or odd parity, and 1 or 2 stop bits.
+
+When Portwright cannot send, it says why in one line that starts with `[portwright]`. While VIO is off, for example, the
+line names `pw vio detect` and `pw vio set`. The port stays open, and it starts to work once you set VIO. A program that
+reads the port sees these lines among the received data.
+
+The plug UART has one owner at a time:
+
+- An open serial port keeps the UART. `pw uart open` then fails and names the serial port as the owner.
+- A `pw` command that configured the UART keeps it too, also after the command ends. The serial port then tells you so.
+  Run `pw sbu release`, close the port, and open it again.
+- `pw sbu release` takes the UART from either owner.
+
+The command `pw sbu status` shows the owner: `uart (acm)` is the serial port, and `uart (wireweaver)` is `pw`. While the
+serial port is open, `pw uart monitor` still works and shows both directions at the settings of your terminal program.
+
+!!! note "Programs that leave DTR off"
+    Portwright sees that the port is open by the control signal DTR (data terminal ready). Almost every program switches
+    it on. If yours has a setting for DTR, leave it on, because the port stays silent without it.
+
+The command `pw uart pty` is another way for Linux and macOS. It creates a pseudo-terminal, which is a virtual serial
+port, connects it to a UART, and runs until you press Ctrl+C. Use it for the [header UART](#the-header-uart), which has no
+USB serial port, or for a port with a fixed name: `pw uart pty --link /tmp/dut` makes `/tmp/dut`. The line settings come
+from its `--baud` and `--framing` options. The settings that your terminal program applies to the virtual port do not
+reach Portwright.
 
 ## Waiting for a line from the device
 

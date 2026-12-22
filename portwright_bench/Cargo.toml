@@ -50,6 +50,10 @@ tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "rt-mu
 ww_dfu = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 ww_si = { git = "https://github.com/vhrdtech/ww_base", features = ["std", "time", "electrical"] }
 
+# the serial port of a board, opened as a terminal program does
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["fs", "termios"] }
+
 [dev-dependencies]
 anyhow.workspace = true
 book_outputs.workspace = true

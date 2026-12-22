@@ -1,4 +1,4 @@
-//! What a check needs from the computer beside the dongle's own link: the USB listing, HTTP, time.
+//! What a check needs from the computer beside the dongle's own link: the USB listing, serial ports, HTTP, time.
 //!
 //! [Pc] is the real one. Tests put a [Site] of mock dongles in its place, whose waits move the mocks' time only.
 
@@ -50,6 +50,9 @@ pub trait Site: Send + Sync {
     fn usb(&self) -> Later<'_, Result<Vec<UsbSeen>>>;
     /// Lets `time` pass.
     fn wait(&self, time: Duration) -> Later<'_, ()>;
+    /// Opens the serial port of the USB device at `path` ([DeviceEntry::path]) as a terminal program does, and closes
+    /// it after `time`: what came in.
+    fn serial_text<'a>(&'a self, path: &'a str, time: Duration) -> Later<'a, Result<String>>;
     /// Asks the HTTP server at `device`.
     fn http(&self, device: [u8; 4], ask: HttpAsk) -> Later<'_, Result<HttpAnswer>>;
     /// Whether the computer's default route goes through `device`; `None` where the system does not say.
@@ -83,6 +86,14 @@ impl Site for Pc {
 
     fn wait(&self, time: Duration) -> Later<'_, ()> {
         Box::pin(tokio::time::sleep(time))
+    }
+
+    fn serial_text<'a>(&'a self, path: &'a str, time: Duration) -> Later<'a, Result<String>> {
+        Box::pin(async move {
+            serial_text(path, time)
+                .await
+                .map_err(|e| Error::Link(format!("serial port of the dongle: {e}")))
+        })
     }
 
     fn http(&self, device: [u8; 4], ask: HttpAsk) -> Later<'_, Result<HttpAnswer>> {
@@ -137,6 +148,60 @@ fn mbps(s: nusb::Speed) -> Option<Mbps> {
         // low speed is 1.5 Mbit/s: nothing here runs at it
         _ => None,
     }
+}
+
+/// How often [serial_text] looks for bytes.
+#[cfg(target_os = "linux")]
+const SERIAL_LOOK_EVERY: Duration = Duration::from_millis(20);
+
+/// Most text [serial_text] keeps.
+#[cfg(target_os = "linux")]
+const SERIAL_TEXT_MAX: usize = 4096;
+
+/// The kernel's `cdc_acm` lists the port of the device at `path` below one of its interfaces.
+#[cfg(target_os = "linux")]
+fn serial_port(path: &str) -> std::io::Result<std::path::PathBuf> {
+    let interfaces = format!("{path}:");
+    for entry in std::fs::read_dir("/sys/bus/usb/devices")? {
+        let entry = entry?;
+        if !entry.file_name().to_string_lossy().starts_with(&interfaces) {
+            continue;
+        }
+        if let Ok(mut ports) = std::fs::read_dir(entry.path().join("tty"))
+            && let Some(port) = ports.next()
+        {
+            return Ok(std::path::Path::new("/dev").join(port?.file_name()));
+        }
+    }
+    Err(std::io::Error::other("the computer lists none"))
+}
+
+#[cfg(target_os = "linux")]
+async fn serial_text(path: &str, time: Duration) -> std::io::Result<String> {
+    use rustix::fs::{Mode, OFlags};
+    use rustix::termios::{OptionalActions, tcgetattr, tcsetattr};
+    let flags = OFlags::RDWR | OFlags::NOCTTY | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let port = rustix::fs::open(serial_port(path)?, flags, Mode::empty())?;
+    // raw: no echo back to the dongle, no line editing
+    let mut line = tcgetattr(&port)?;
+    line.make_raw();
+    tcsetattr(&port, OptionalActions::Now, &line)?;
+    let until = tokio::time::Instant::now() + time;
+    let mut text = Vec::new();
+    while tokio::time::Instant::now() < until && text.len() < SERIAL_TEXT_MAX {
+        let mut buf = [0; 256];
+        match rustix::io::read(&port, &mut buf) {
+            Ok(n) if n > 0 => text.extend_from_slice(buf.get(..n).unwrap_or_default()),
+            Ok(_) | Err(rustix::io::Errno::AGAIN) => tokio::time::sleep(SERIAL_LOOK_EVERY).await,
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(String::from_utf8_lossy(&text).into_owned())
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn serial_text(_path: &str, _time: Duration) -> std::io::Result<String> {
+    Err(std::io::Error::other("read on Linux only"))
 }
 
 async fn http(device: [u8; 4], ask: HttpAsk) -> std::io::Result<HttpAnswer> {

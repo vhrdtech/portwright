@@ -97,7 +97,8 @@ On the first prototype, check three things in both [[plug]] orientations:
 1. Turn the board on with `pw power on`, and run `pw sbu status`. It shows which function uses the SBU pins.
 2. Connect a debugger, as [SWD over USB-C](../advanced/swd.md) shows. While it runs, `pw swd orientation` names the
    orientation that Portwright found.
-3. Open the console with `pw uart open` and check that the board's output arrives.
+3. Open the console with `pw uart open`, or open the USB serial port of Portwright in a terminal program, and check
+   that the board's output arrives.
 
 ## Try it: Make your board Portwright-ready
 

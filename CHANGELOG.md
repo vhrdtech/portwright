@@ -131,9 +131,18 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - API 0.13.1: `vio.detect`, `vio.target` and `Cause::TargetLevel`; older hosts still connect (API-79).
 - Mock: `MockState::target` sets the target's level on the SBU lines (FW-109).
 - Not tested: the target's level measurement was not run on a rev B board (FW-109).
+- The plug UART is also a USB serial port, so a terminal program works without `pw`; not run on hardware (API-20).
+- API 0.13.1 (wire w4.6): `Cause::UartAcm` names an open serial port as the UART's owner; older CLIs still work (API-20).
+- The serial port says in one line why it cannot send, such as VIO being off (API-20).
+- Firmware: cargo feature `acm`: release FLASH 471.5 to 479.4 KiB, RAM 129.5 to 130.6 KiB (API-20).
+- Mock: `MockState::serial_open` and its siblings model a terminal program on the serial port (API-20).
+- `pw-bringup` check `serial-port` opens the board's serial port with VIO off (API-20).
+- Book: using a terminal program on the USB serial port (API-20).
+- Tested: owner rule on the host and mock, firmware built dev and release; not run on a rev B board (API-20).
 
 ### Changed
 
+- Firmware: the dev image has no debug assertions; overflow checks stay (API-20).
 - Firmware: the die temperature uses both factory points, about ±7 °C at 70 °C, was ±10 °C (FW-106).
 - `pw adc list` says `calibrated` for the meter's channels on a calibrated board (FW-9).
 - The plug UART measures the target and sends nothing to one below VIO; `pw uart` warns (FW-109).

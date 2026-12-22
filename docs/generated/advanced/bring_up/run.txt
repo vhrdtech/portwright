@@ -8,6 +8,7 @@ sense-inputs ... measured
 button-level ... pass
 HUB-1 ... pass
 network ... pass
+serial-port ... pass
 setting-write ... pass
 button-action ... pass
 data-switch ... pass
@@ -66,6 +67,9 @@ pass        network [API-21]
             page_status 200
             page_bytes 1234
             foreign_web_page_status 403
+pass        serial-port [API-20]
+            text [portwright] VIO is off, nothing is sent. Set it to the target's level: pw vio detect, or pw vio set VOLT
+            sbu_lines Off
 pass        setting-write [FW-104]
             meter_window 20 ms
             boot_count 1
@@ -254,6 +258,6 @@ not run     API-21 clients [API-21 clients]
             needs a desktop
 
 Die temperatures are approximate: about ±7 °C at 70 °C, about ±5 °C for a rise of 25 °C. The sensor is in the STM32G0. It does not protect the power switches, the relay or the connectors.
-16 pass, 0 fail, 0 error, 5 measured, 43 not run
+17 pass, 0 fail, 0 error, 5 measured, 43 not run
 Result file: board1.json
 Summary: board1.txt

@@ -42,6 +42,8 @@ tempfile.workspace = true
 anstream = "1"
 
 [dev-dependencies]
+# the texts of the serial port, which name `pw` commands
+portwright_board = { path = "../portwright_board" }
 portwright-core = { workspace = true, features = ["probe-rs", "mock"] }
 insta = { version = "1", features = ["json"] }
 wire_weaver = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"] }
