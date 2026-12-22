@@ -4,7 +4,7 @@
   title: [I2C on the plug],
   time: "20 min",
   needs: ([Portwright], [an I2C sensor breakout (BME280, SHT40)], [the SBU breakout, 4 wires]),
-  features: ("FW-10", "API-16", "CLI-12", "PKG-6", "CORE-4"),
+  features: ("FW-10", "FW-97", "API-16", "CLI-12", "CLI-72", "CLI-77", "PKG-6", "CORE-13"),
 )
 
 == Goal
@@ -13,32 +13,36 @@ Talk to an I2C chip over the USB-C plug's SBU lines: scan the bus, read a regist
 
 == Setup
 
-SBU1 → SDA, SBU2 → SCL, VBUS or 3.3 V and GND to the sensor. Portwright's pull-ups to its SBU level are switchable.
+SBU1 → SCL, SBU2 → SDA, and power and GND to the sensor. Take the sensor's power from VBUS only if the breakout has its
+own 3.3 V regulator; otherwise use the 3.3 V output on pin 5 of Portwright's header J701. Portwright can add pull-ups of
+2.2 kΩ to both lines.
 
 #photo[A BME280 breakout wired to the SBU breakout on Portwright's plug]
 
 == Steps
 
+Portwright's SBU lines and its pull-ups work at the VIO level, which is off after a start, so set VIO to the I/O voltage
+of the sensor before you use them.
+
 #steps(cli: [
   ```sh
-  pw i2c scan --pullups                 # 0x76
-  pw i2c read 0x76 0xD0 1               # chip id: 0x60 = BME280
+  pw power on                           # for a sensor that runs from VBUS
+  pw vio set 3.3                        # the sensor's I/O voltage
+  pw sbu pullups on                     # only if the breakout has no pull-ups of its own
+  pw i2c scan                           # the BME280 answers at 0x76 or 0x77
+  pw i2c read 0x76 1 --reg 0xD0         # chip id: 60 = BME280
   pw i2c write 0x76 0xF4 0x27           # normal mode
-  pw i2c read 0x76 0xF7 8 -f json       # raw pressure and temperature bytes
-  ```
-], python: [
-  ```python
-  import portwright
-  pw = portwright.open()
-  bus = pw.i2c.plug(pullups=True, speed=400_000)
-  print(hex(bus.read_reg(0x76, 0xD0)))      # 0x60
+  pw i2c read 0x76 8 --reg 0xF7 -f json # raw pressure, temperature, and humidity bytes
   ```
 ])
 
+#todo[Python has no I2C yet (`CORE-13`). Until then, a script calls `pw i2c`.]
+
 == What you should see
 
-`scan` lists the sensor's address. If the cable is in the other way round, SDA and SCL swap: Portwright swaps them back
-from the CC orientation, or `pw sbu orientation swapped` does it by hand.
+`scan` lists the sensor's address. An idle I2C bus holds both lines high, so Portwright cannot detect the orientation for
+I2C and takes the normal one. If the scan finds nothing and the plug may be the other way round, run
+`pw sbu orientation swapped` and scan again.
 
 == What next
 

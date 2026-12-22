@@ -752,7 +752,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 💡 **FW-36 FDCAN on the plug**: FDCAN1 on SBU (PB8 / PB9) and FDCAN2 on A2 / B2 (PB13 / PB5), classic CAN and CAN
   FD, logic level (a transceiver on the DUT side for a real bus); A2/B2 have no over-voltage protection. Lab
   `can-on-the-plug`.
-- 💡 **FW-37 Logic analyzer on the header**: timer-paced DMA sampling of IO7..IO10 into a RAM buffer with a trigger and
+- 💡 **FW-37 Logic analyzer on the header**: timer-paced DMA sampling of H0..H3 into a RAM buffer with a trigger and
   pre-trigger, streamed to the host; a few MS/s buffered, less continuous (USB FS). Lab `logic-analyzer`.
 - 🐛 **FW-40 Small-message throughput down with event-driven observe** (WireWeaver SRV-25, branch server-size):
   `ww usb-loopback` 64 B host -> device 361-366 kB/s before SRV-25 and on 0.20.6, 301-303 kB/s with it (-17%); 1 KB
@@ -1664,7 +1664,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   device (`1209:0001`) after its boot and enumeration; book page `docs/basic/usb_data.md` with generated
   transcripts. Not run on a board. Check on B153A with a USB device on the plug (Linux): `--wait` reports a
   plausible time, `--with-power` restarts the device, a wrong VID:PID exits 5, Windows and macOS hotplug events.
-  Lab `usb-unplug` still to write.
+  Lab `usb-unplug`.
 - 💡 **CLI-27 `pw input on press|release|long-press|switch -- CMD`**: runs a host command on a button or switch
   event while it runs, prints each event and the command's exit code (API-13). Lab `button-shortcut`.
 - 💡 **CLI-28 Power direction**: `pw power meter` / `watch` show `→ DUT` / `← DUT` next to the signed current, json
@@ -2025,7 +2025,16 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   experimental). Labs describe Portwright as it should be: each lists the feature IDs it relies on, the header shows
   their status read from FEATURES.md, and the book ends with a feature map, missing first. Most features they use
   are 💡 items added for them. Missing: photos, real output from a rev B board, publishing (docs CI needs Typst and
-  the vhrd package). Catalog and findings in our internal design notes.
+  the vhrd package). Catalog and findings in our internal design notes. The labs' `pw` and Python lines were checked
+  against the clap definitions and the Python stubs, with rev B names; none was run on a rev B board. To check there:
+  - `serial-console`, `power-cut-test`: with a 3.3 V UART on SBU, the console shows text in both plug orientations, and
+    a cut 0 to 200 ms after "writing" is followed by "boot ok".
+  - `i2c-on-the-plug`: with a BME280 (SBU1 = SCL, SBU2 = SDA), `pw i2c scan` lists it, and after turning the plug, again
+    after `pw sbu orientation swapped`.
+  - `header-gpio-adc`: the LED on H3 follows `pw gpio write`, `pw gpio watch h2` prints each press, and `pw adc read h0`
+    is half of the cell's voltage.
+  - `inrush`: two `pw` processes share the dongle, and `inrush.jsonl` has the samples from before and after switch-on.
+  - `swd-over-usb-c`, `swd-memtest`, `portwright-debugs-portwright`: the `probe-rs` and `pw swd` lines as written.
 - ✅ **PKG-4 License**: `MIT OR Apache-2.0` for the firmware, the libraries, the Python module and the CLI: the
   workspace's `license`, `fw/portwright/Cargo.toml`, `LICENSE-MIT` and `LICENSE-APACHE` at the root. The packages of
   PKG-3 read it from the workspace. The hardware is licensed separately (CERN-OHL-S-2.0).

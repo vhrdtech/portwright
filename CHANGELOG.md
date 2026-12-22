@@ -107,6 +107,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Fixed
 
+- Labs: steps use commands `pw` has, rev B names, and VIO before SBU; missing features are marked (PKG-5, FW-97).
+- Lab `plug-voltage-mod` reads the plug's voltage on rev B instead of modding a rev A board (FW-99).
 - The button and the slide switch are decoded with rev B's levels: the switch read invalid when on (FW-4).
 - The mock cuts at a mode's limits once per 15 ms, as the firmware does; only the hardware cut is faster (FW-76).
 - The receptacle's Rd is back within 50 µs of a warm reset; not measured on a board (FW-103).

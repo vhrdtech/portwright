@@ -4,7 +4,7 @@
   title: [How much does my phone charge with?],
   time: "15 min",
   needs: ([Portwright], [a phone with a USB-C port], [a USB-C charger or the computer's port]),
-  features: ("API-12", "CLI-11", "CORE-4", "GUI-1"),
+  features: ("API-12", "CLI-11", "CORE-4"),
 )
 
 == Goal
@@ -26,10 +26,10 @@ the phone and measures it on the way.
 #steps(cli: [
   ```sh
   pw power on                          # VBUS to the phone, cut above 5.5 V
-  pw power watch --interval 500ms      # V, A, W, live; Ctrl-C to stop
+  pw power watch --interval 500ms      # voltage, current, power, live; Ctrl+C to stop
   pw power totals --reset              # start counting charge and energy from zero
   # ... let it charge for 10 minutes ...
-  pw power totals                      # mAh and Wh since the reset
+  pw power totals                      # mAh, mWh, and the peak current since the reset
   pw power watch -f jsonl >> phone.jsonl   # or log it for a plot later
   ```
 ], python: [
@@ -38,12 +38,12 @@ the phone and measures it on the way.
   import matplotlib.pyplot as plt     # uv add portwright matplotlib
   pw = portwright.open()
   pw.power.on()
-  df = pw.meter.record(seconds=600, interval=1.0)   # a pandas DataFrame: time, voltage, current, power
-  df.plot(x="time", y="power"); plt.show()
-  print(pw.meter.totals())            # charge 412 mAh, energy 2.1 Wh, since 600 s
+  pw.meter.reset_totals()
+  watts = [r.power for r in pw.meter.watch(interval=1.0, count=600)]   # one reading a second, 10 minutes
+  totals = pw.meter.totals()
+  print(f"{totals.charge_mah:.0f} mAh, {totals.energy_wh:.2f} Wh")
+  plt.plot(watts); plt.xlabel("time, s"); plt.ylabel("power, W"); plt.show()
   ```
-], gui: [
-  The Meter tab plots voltage, current and power live; "Totals" shows mAh and Wh with a reset button.
 ])
 
 == What you should see

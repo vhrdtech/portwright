@@ -4,37 +4,42 @@
   title: [What does this accessory do?],
   time: "30 min",
   needs: ([Portwright], [a USB-C accessory or board of your own with an unknown port: an old prototype, a dock]),
-  features: ("API-15", "API-18", "CLI-40", "CLI-20"),
+  features: ("FW-97", "API-15", "API-18", "API-30", "CLI-20", "CLI-22", "CLI-77", "CLI-40"),
 )
 
 == Goal
 
-Find out what an undocumented USB-C device of your own uses its extra pins for: pull-ups on CC (what role it
-expects), levels on SBU and A2/B2, a serial console hiding somewhere, and at what speed.
+Find out what an undocumented USB-C device of your own uses its extra pins for: whether it asks for power over CC, what
+levels it puts on SBU, and whether a serial console hides there, and at what speed.
 
 == Steps
 
+Portwright reads the SBU lines through a level shifter at the VIO level, which is off after a start, so set VIO first. If
+you do not know the device's I/O voltage, start at 1.8 V.
+
 #steps(cli: [
   ```sh
-  pw probe pins
-  #  CC1   Rd 5.1 k   (a sink: it wants power)
-  #  CC2   open
-  #  SBU1  3.28 V idle, toggling       -> looks like a UART TX
-  #  SBU2  pulled up 10 k
-  #  A2    0 V,  B2  0 V
-  pw uart detect --line sbu1        # 115200 8N1, 4 lines seen: "U-Boot 2023.04 ..."
-  pw uart monitor
+  pw pd source on --current 0.5     # offer 5 V at 0.5 A over CC
+  pw pd status                      # a sink attaches and shows its CC line, or the state stays `unattached`
+  pw pd source off
+  pw power on --trip 0.1            # cut above 0.1 A
+  pw vio set 1.8
+  pw adc read sbu1 sbu2             # an idle UART holds its TX line high
+  pw uart monitor --baud 115200     # listen to both lines; Ctrl+C, then try 9600, 57600, 921600
   ```
 ])
 
+#todo[`pw` cannot name the function of each pin by itself (`pw probe pins`) or find the baud rate (`pw uart detect`) yet:
+  both are `CLI-40`.]
+
 == What you should see
 
-`probe pins` measures each pin floating, with a weak pull-up and with a weak pull-down, and names what it sees.
-`uart detect` tries the usual baud rates on an idle-high toggling line and stops at the one that gives readable
-text.
+A device that wants power attaches as a sink, and with a USB-PD controller it also makes a contract. A line that reads
+high while the device is on may be the TX of a UART. At the right baud rate, `pw uart monitor` shows readable text; at a
+wrong one, it shows random characters.
 
-#safety[Probing only drives pins weakly (pull resistors, 3.3 V), but a pin you don't know could be anything: start
-  with the device unpowered and `pw power on --trip 100mA`.]
+#safety[The steps above only read the SBU lines and never drive them. A pin you don't know could be anything, so keep the
+  low `--trip` until you know what the device draws.]
 
 == What next
 
