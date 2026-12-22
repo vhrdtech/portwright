@@ -47,7 +47,8 @@ fn colour_only_adds_codes_to_the_text() {
             "adc read",
             "gpio status",
             "settings show",
-            "config show",
+            // all of it names the colour setting, which differs here
+            "config show output",
             "config path",
             "debug pin get PWR_EN",
             "debug pins",
