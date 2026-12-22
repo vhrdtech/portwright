@@ -363,12 +363,13 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `w3`, link `w1`: clients of WireWeaver 0.8 and later connect (`ww` 0.8, Scopewright's client at 0.13), older ones do
   not. A 0.39.0 firmware needs the boot button and `pw fw first-flash`. The network link names its peer (`NetPeer`),
   so an answer goes to the client that asked. A UDP client whose session ends frees the link for a WebSocket, and only
-  a hello datagram opens a UDP session. The saved settings and the crash record keep their format.
+  a hello datagram opens a UDP session. The saved settings and the crash record keep their format. The dev image
+  has no panic locations either; `pw device reset-cause` and the debug probe's backtrace name the site (FW-63).
 
   | Image | FLASH of 501.75 KiB | RAM of 144 KiB |
   |---|---|---|
   | release | 434.9 KiB (86.7 %), with VIO and the boot page; 419.4 without them | 128.1 KiB, was 127.7 |
-  | dev | about 500 KiB | 128.1 KiB, was 127.8 |
+  | dev | 457.4 KiB (91.2 %); 478.6 with only the lines of panics, about 500 with full locations | 128.1 KiB, was 127.8 |
 
   Largest frames in release: boot task 4384 B (before 5112), `net::Interface::start` 3160 (2600), I2C task 2848,
   `process_root` 2152 (2128). The deepest direct call path of a request is 8.3 KiB (7.9), of the boot task 8.6 (8.8).
@@ -379,6 +380,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   - A datagram that is no hello, sent to UDP port 9000, does not keep a WebSocket out.
   - Pull the cable of a client in the middle of a stream: the other client goes on, the lost one is dropped.
   - `pw fw update` from this firmware to itself, and settings kept over it.
+  - A panic in the dev image under the debug probe: the backtrace names the file; `pw device reset-cause` too.
   - Stack high-water mark with a USB and a network client and a PD contract. ^revB
 - 🧪 **FW-75 Device time in every observed update** (`fw/portwright/src/ww/mod.rs`, `OBSERVE_LIMITS`):
   `ObserveLimits::timestamps` on, so each `PropertyUpdate` carries the µs it was taken at and `pw power watch` stamps

@@ -62,6 +62,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - API 0.13.1, wire still w4.5: the same API in WireWeaver's new model (FW-105).
 - Every command but the firmware ones names the wire line of a newer firmware too, exit 4 (CLI-66).
 - Release firmware 434.9 KiB of flash, was 422.6 (FW-105).
+- Dev firmware 457.4 KiB of flash, was about 500: no panic locations; `pw device reset-cause` names the site (FW-105).
 - Mock: `MockDevice::start_other_line` replaces `start_old_line`, a firmware one wire line before or after (CLI-66).
 
 ### Fixed

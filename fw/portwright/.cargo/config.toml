@@ -14,9 +14,13 @@ DEFMT_LOG = "debug,portwright=debug"
 CNT_RAM_BUFFER_SIZE_WORDS = "144"
 CNT_BKP_BUFFER_SIZE_WORDS = "4" # must fit into BKPSRAM in memory.x (the fifth register is the boot word, FW-12)
 
-# Release firmware without panic locations (file, line and column of every panic site, FW-63): a panic record keeps
-# the return addresses instead (bedrock_crash), and `portwright device reset-cause` names the site from the ELF
+# No panic locations (file, line and column of every panic site, FW-63, FW-105) in the release and the dev image: a
+# panic record keeps the return addresses instead (bedrock_crash), and `portwright device reset-cause` names the site
+# from the ELF
 [profile.release]
+rustflags = ["-Zlocation-detail=none"]
+
+[profile.dev]
 rustflags = ["-Zlocation-detail=none"]
 
 [unstable]
