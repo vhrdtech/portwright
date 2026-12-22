@@ -2,4 +2,4 @@
 source: portwright-cli/src/commands/vio.rs
 expression: "crate::output::render(crate::cli::Format::Json, &set)"
 ---
-{"level_v":1.8,"max_v":3.3,"min_v":1.2}
+{"level_v":1.8,"max_v":3.3,"min_v":1.2,"target":null}

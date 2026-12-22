@@ -1,0 +1,5 @@
+---
+source: portwright-cli/src/commands/vio.rs
+expression: "crate::output::render(crate::cli::Format::Json, &found)"
+---
+{"level_v":1.8,"target":{"level_v":1.8,"sbu1_v":0.02,"sbu2_v":1.81,"state":"found"}}

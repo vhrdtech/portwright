@@ -8,9 +8,7 @@ Usage: portwright pd [OPTIONS] <COMMAND>
 Commands:
   status  Show the PD source's setting and where it stands
   source  Start or stop the PD source on the plug
-  log     Log the PD messages of both ports as `pd_log` JSON lines (LOG-1),
-          decoded on screen the same way `pd-log print` does; `pd-log merge`
-          lines this up with a rePort sink's log by host time
+  log     Log the PD messages of both ports, decoded
   help    Print this message or the help of the given subcommand(s)
 
 Options:
@@ -280,9 +278,12 @@ Options:
 ### `portwright pd log`
 
 ```help
-Log the PD messages of both ports as `pd_log` JSON lines (LOG-1), decoded on
-screen the same way `pd-log print` does; `pd-log merge` lines this up with a
-rePort sink's log by host time
+Log the PD messages of both ports, decoded
+
+Each message comes with the dongle's time, this computer's time (UTC), the port,
+the direction, the SOP, the name from the USB PD specification, the header, and
+the raw bytes. The lines below it say what it means. A message that cannot be
+decoded is shown raw with the reason.
 
 Usage: portwright pd log [OPTIONS]
 
@@ -308,8 +309,8 @@ Options:
           [default: text]
 
   -o, --out <FILE>
-          Write `pd_log` JSON lines to this file as they come in, in addition to
-          the screen
+          Write the messages to this file as JSON lines as they come in, in
+          addition to the screen
 
       --color <WHEN>
           When to colourise output
@@ -343,4 +344,9 @@ Options:
 
   -h, --help
           Print help (see a summary with '-h')
+
+Examples:
+  pw pd log --follow
+  pw pd log --restart --for 2 --out pd.jsonl
+  pw --format jsonl pd log --for 10
 ```

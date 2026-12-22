@@ -46,6 +46,9 @@ measured    calibration [FW-9]
             vbus_in_gain 0
             current_offset 0 A
             current_gain 0
+            current_offset_20v 0 A
+            vbus_plug_offset 0 V
+            vbus_plug_gain 0
 measured    sense-inputs [FW-98]
             vbus_in 5 V
             current 0 A
@@ -244,7 +247,7 @@ not run     CLI-82 [CLI-82]
 not run     API-21 clients [API-21 clients]
             needs a desktop
 
-Die temperatures are approximate: about ±10 °C at 70 °C, about ±4 °C for a rise of 25 °C. The sensor is in the STM32G0. It does not protect the power switches, the relay or the connectors.
+Die temperatures are approximate: about ±7 °C at 70 °C, about ±5 °C for a rise of 25 °C. The sensor is in the STM32G0. It does not protect the power switches, the relay or the connectors.
 15 pass, 0 fail, 0 error, 5 measured, 43 not run
 Result file: board1.json
 Summary: board1.txt

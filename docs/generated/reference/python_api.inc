@@ -44,6 +44,7 @@ A dongle as `list()` sees it on USB, before it is opened.
 - `path: str` (attribute): USB path, `3-1.2`.
 - `label: str` (attribute): User label, `""` when not set.
 - `api_version: str | None` (attribute): `portwright_api` version the firmware reports.
+- `location: str` (attribute): Where it is (`usb 3-1.2 c0de:cafe`).
 
 ### `Info`
 
@@ -83,7 +84,7 @@ Charge (C), energy (J) and peak current (A) since boot or `meter.reset_totals()`
 State of a VBUS switch: `state` is `"off"`, `"on"`, `"fault"` (latched by the switch; switching on again re-arms it), `"tripped"` (cut by the firmware, `trip_reason` says why) or `"unknown"` (a newer firmware's).
 
 - `state: Literal['off', 'on', 'fault', 'tripped', 'unknown']` (attribute)
-- `trip_reason: Literal['over_voltage', 'over_current', 'over_power', 'above_rating', 'hardware_over_current', 'vbus_changed', 'unknown'] | None` (attribute): `"over_voltage"`, `"over_current"`, `"over_power"`, `"above_rating"` (VBUS above 22 V), `"hardware_over_current"` (the comparator's cut), `"vbus_changed"` (header only: the computer's VBUS moved over 2 V) when tripped.
+- `trip_reason: Literal['over_voltage', 'over_current', 'over_power', 'above_rating', 'hardware_over_current', 'vbus_changed', 'reverse_power', 'unknown'] | None` (attribute): `"over_voltage"`, `"over_current"`, `"over_power"`, `"above_rating"` (VBUS above 22 V), `"hardware_over_current"` (the comparator's cut), `"vbus_changed"` (header only: the computer's VBUS moved over 2 V), `"reverse_power"` (plug only: the device had VBUS above the computer's) when tripped.
 - `on: bool` (property): VBUS is switched on.
 - `tripped: bool` (property): The firmware cut it (a limit of the mode was exceeded).
 
@@ -94,6 +95,16 @@ What `power.pulse()` did: the state after it, and the edges as the dongle's time
 - `status: VbusStatus` (attribute)
 - `off: float` (attribute): How long the switch's enable was low, s. The DUT sees a longer dropout: the switch's turn-on comes on top.
 - `late: float` (attribute): How late the off edge came, s.
+
+### `TargetLevel`
+
+The target's signal level on the plug SBU lines, as `vio.detect()` or the plug UART measured it (FW-109).
+
+- `state: Literal['found', 'silent', 'changing', 'unusual', 'differ', 'below_vio', 'unknown']` (attribute): `"found"`, `"silent"` (nothing holds a line high: no power, or no pull-up), `"changing"` (not steady), `"unusual"` (no standard level), `"differ"` (two levels), `"below_vio"` (the plug UART does not send) or `"unknown"` (a newer firmware's).
+- `level: float | None` (attribute): 1.2, 1.8, 2.5 or 3.3 V; `None` when the lines are at none of them.
+- `sbu1: float` (attribute): The highest voltage measured on SBU1, V.
+- `sbu2: float` (attribute): The highest voltage measured on SBU2, V.
+- `text: str` (attribute): The result as one sentence.
 
 ### `VbusMode`
 
@@ -147,7 +158,7 @@ Plug VBUS to the DUT (switch U601), as `pw power` drives it. `on`, `off` and `cy
 
 The iterator of `meter.watch()`.
 
-- `close() -> None` (method): Stops observing.
+- `close() -> None` (method): Stops observing. A loop that waits for the next item ends.
 
 ### `Measuring`
 
@@ -167,6 +178,7 @@ The power meter on the receptacle VBUS: voltage, current to the DUT, power, tota
 - `reset_totals() -> None` (method)
 - `temperature() -> float` (method): Board temperature in °C.
 - `vbus_plug() -> float` (method): VBUS at the plug, behind the switch, in V: above the receptacle's when the device under test feeds it.
+- `record(seconds: float, interval: float=0.1) -> DataFrame` (method): Records `seconds` of readings as a `pandas.DataFrame` (needs the extra `portwright[pandas]`): one row per `interval` s, each the mean over it, or with `interval=0` every ADC sample (~1.4 kHz). Columns: `time` (s, by the dongle's clock, from 0), `voltage` (V), `current` (A), `power` (W). A lost link raises `LinkError`.
 - `window: float` (attribute): Averaging window of a reading, in s (1 ms to 1 s); not kept over a reset, `settings.meter_window` is.
 - `deadband: Deadband` (attribute): What counts as a change for `watch(on_change=True)`.
 
@@ -191,10 +203,12 @@ Header J101: its switched VBUS_SW and relay U101, as `pw header` drives them.
 
 ### `Vio`
 
-VIO, the signal level of the plug SBU lines and header H1..H3 (H0 stays 3.3 V), as `pw vio` sets it: 1.2 to 3.3 V, or 0 for off, as after a start.
+VIO, the signal level of the plug SBU lines and header H1..H3 (H0 stays 3.3 V), as `pw vio` sets it: 1.2 to 3.3 V, or 0 for off, as after a start unless the setting `vio_at_boot` gives a level.
 
 - `level: float` (attribute): The level in V, 0 while it is off. Setting it returns once VIO is there and applies to every function on SBU and to H1..H3; 0 switches it off. A level outside `range`, or one VIO does not get to, raises `DeviceError`.
 - `range: tuple[float, float]` (property): The lowest and highest level this board takes, in V.
+- `detect() -> TargetLevel` (method): Measures the level the target holds the plug SBU lines at and sets VIO to it. Without a clear level `level` of the result is `None`, `state` says why, and VIO stays as it was. The target has to be powered. Raises `DeviceError` while a function uses the SBU lines, or I2C or GPIO the header lines H1..H3.
+- `target: TargetLevel | None` (property): The last measurement, by `detect()` or by the plug UART before it sends; `None` when there is none.
 
 ### `UartPort`
 
@@ -234,6 +248,8 @@ Settings kept in flash; a write applies at once where the setting has a live cou
 - `meter_deadband: Deadband` (attribute)
 - `uart_plug: UartConfig` (attribute): The plug UART's line settings at boot.
 - `plug_vbus_cut_current: float` (attribute): The current to the device in A at which the hardware cuts plug VBUS, in any mode.
+- `vio_at_boot: float` (attribute): VIO after every start in V, 1.2 to 3.3 V; 0: it stays off. `pw.vio` itself does not change now.
+- `plug_vbus_reverse_margin: float` (attribute): How far the device may have plug VBUS above the computer's, in V, before plug VBUS is cut, in any mode.
 - `reset() -> None` (method): Every setting and the label back to defaults; factory data stays.
 
 ### `Leds`
@@ -242,9 +258,179 @@ The power and status LEDs.
 
 - `identify(seconds: float=5.0) -> None` (method): Blinks the LEDs for `seconds` so the dongle can be found on a bench.
 
+### `SbuState`
+
+Where the plug SBU lines stand. `function` is `"off"` (Hi-Z), `"uart"`, `"i2c"`, `"gpio"`, `"swd"`, `"usb"` or `"unknown"`.
+
+- `function: Literal['off', 'uart', 'i2c', 'gpio', 'swd', 'usb', 'unknown']` (attribute)
+- `uart_owner: Literal['wireweaver', 'acm', 'unknown'] | None` (attribute): Who has the plug UART: `"wireweaver"` (this API) or `"acm"` (the serial port of the computer); `None` while another function has the lines.
+- `level: float` (attribute): Signal level of the lines in V, 0 while VIO is off.
+- `pullups: bool` (attribute): The pull-ups are asked for.
+
+### `Sbu`
+
+The plug SBU lines, as `pw sbu` shows them: one function (UART, I2C, GPIO, SWD, USB) has them at a time.
+
+- `state: SbuState` (property): What has the lines, their level and pull-ups.
+- `pullups: bool` (attribute): The pull-ups of both lines to VIO, for an I2C bus without its own.
+- `release() -> None` (method): Takes both lines to Hi-Z, whatever had them: a UART, an SWD session.
+- `route_usb(enabled: bool=True) -> None` (method): Routes port 4 of the USB hub to the lines, or with `False` takes it off (variant Plus).
+
+### `Gpio`
+
+The general-purpose pins: `plug.sbu1`, `plug.sbu2`, `header.h0` to `header.h3`.
+
+- `plug: PlugPins` (property): The plug SBU lines as pins, at the level of VIO.
+- `header: HeaderPins` (property): The header lines as pins: H1 to H3 at the level of VIO, H0 at 3.3 V.
+
+### `PlugPins`
+
+The pins of the plug: `sbu1` and `sbu2`.
+
+- `sbu1: Pin` (property)
+- `sbu2: Pin` (property)
+
+### `HeaderPins`
+
+The pins of the header: `h0` to `h3`. H1 and H2 are the header UART and I2C bus too.
+
+- `h0: Pin` (property)
+- `h1: Pin` (property)
+- `h2: Pin` (property)
+- `h3: Pin` (property)
+
+### `Pin`
+
+One pin. It keeps its mode when the script ends: set `mode` to `"off"` to let go of it.
+
+- `name: str` (property): `"sbu1"`, `"h0"`, ...
+- `mode: str` (attribute): `"input"`, `"output"`, `"open-drain"`, `"off"` (let go of) or `"alternate"` (a UART or I2C has it). It is set to one of the first four, or to `"input-pullup"` or `"input-pulldown"`, which set `pull` too.
+- `set_mode(mode: PinMode, value: bool | None=None) -> None` (method): Sets `mode`: what an assignment does, as a call that asyncio can await. An output starts at `value`, or without one at the level it drove last.
+- `pull: str` (attribute): The pin's own pull resistor: `"none"`, `"up"` or `"down"`.
+- `value: bool` (attribute): The level on the line, `True` for high, in any mode. Setting it drives the line: an open-drain output stays one, any other pin becomes an `"output"`. Power the device under test first, or the pin feeds it.
+- `toggle() -> None` (method): Flips an output. A pin in another mode is left alone and raises `Error`.
+
+### `I2c`
+
+The I2C buses, the dongle as master: `plug()` on the SBU lines, `header()` on H1 (SCL) and H2 (SDA).
+
+- `plug(pullups: bool | None=None, speed: int=100000) -> I2cBus` (method): The bus on the plug SBU lines. `speed` is the SCL frequency in Hz (10 000 to 400 000). `pullups` switches the dongle's pull-ups on or off with each transfer, and they stay so (`sbu.pullups`); `None` leaves them alone. Set `vio.level` first.
+- `header(speed: int=100000) -> I2cBus` (method): The bus on H1 and H2, with pull-ups on the board. `speed` is the SCL frequency in Hz (10 000 to 400 000).
+
+### `I2cBus`
+
+An I2C bus. Each call takes the lines, does its transfer and gives them back, so nothing is left to close. A device that does not answer raises `DeviceError`.
+
+- `scan() -> builtins.list[int]` (method): The 7-bit addresses that answer.
+- `read(address: int, length: int) -> bytes` (method): Reads `length` bytes from the device at `address`, at most 512.
+- `write(address: int, data: bytes) -> None` (method): Writes `data`, 1 to 512 bytes, to the device at `address`.
+- `write_read(address: int, data: bytes, length: int) -> bytes` (method): Writes `data`, 1 to 64 bytes, then after a repeated start reads `length` bytes: with a register's number as `data`, most devices answer the registers from it on.
+- `read_reg(address: int, reg: int) -> int` (method): The byte in register `reg` of the device at `address`, as a number.
+- `write_reg(address: int, reg: int, value: int) -> None` (method): Writes the byte `value` to register `reg` of the device at `address`.
+
+### `AdcChannel`
+
+An analog channel. `unit` is that of its samples: `"V"`, `"A"` or `"°C"`.
+
+- `index: int` (attribute)
+- `name: str` (attribute)
+- `unit: str` (attribute)
+- `bits: int` (attribute): Resolution of the converter in bits.
+- `calibrated: bool` (attribute): Calibrated on this dongle, or nominal only.
+
+### `AdcSample`
+
+One sample of an analog channel: `value` in `unit` (`"V"`, `"A"` or `"°C"`).
+
+- `channel: str` (attribute): The channel's name.
+- `value: float` (attribute)
+- `unit: str` (attribute)
+- `raw: int` (attribute): The converter's code.
+- `t: float` (attribute): Device time of the sample in s.
+
+### `Adc`
+
+The analog channels, as `pw adc` reads them: VBUS, current, supply, temperature, SBU lines, H0.
+
+- `channels() -> builtins.list[AdcChannel]` (method): The channels of this dongle, in the order of their index.
+- `read(channel: str | int) -> AdcSample` (method): Samples `channel`, a name (`"vbus_in"`, `"h0"`) or an index. A line another function has is not sampled, and `"sbu1"` and `"sbu2"` need VIO: both raise `DeviceError`.
+
+### `PdContract`
+
+What a sink asked the source for and got.
+
+- `object_position: int` (attribute): Which of the offers the sink chose, from 1.
+- `voltage: float` (attribute): In V.
+- `operating_current: float` (attribute): Current the sink said it draws, in A.
+- `max_current: float` (attribute): Most the sink may draw, in A.
+
+### `PdState`
+
+Where the PD source stands. `state` is `"off"`, `"unattached"` (waits for a sink), `"attached"` (negotiates), `"contract"`, `"no-pd"` (a sink without PD, at 5 V), `"failed"` (VBUS off until the sink detaches) or `"unknown"`.
+
+- `state: Literal['off', 'unattached', 'attached', 'contract', 'no-pd', 'failed', 'unknown']` (attribute)
+- `cc: Literal['CC1', 'CC2', 'unknown'] | None` (attribute): The CC line the cable connects, `"CC1"` or `"CC2"`; `None` without a sink.
+- `contract: PdContract | None` (attribute): The contract in the state `"contract"`, else `None`.
+
+### `PdOffer`
+
+What the PD source offers: 5 V at `max_current`.
+
+- `max_current: float` (attribute): In A.
+- `sender_response: float | None` (attribute): The time the sink has to answer, in s, where it is not the 30 ms of the default.
+
+### `Cc`
+
+What the plug's CC lines show.
+
+- `line: Literal['CC1', 'CC2', 'unknown']` (attribute): The line the device under test pulls: `"CC1"`, `"CC2"` or `"unknown"`.
+- `pull: Literal['open', 'Rd', 'Ra', 'Rp', 'unknown']` (attribute): Its pull: `"open"`, `"Rd"` (a sink), `"Ra"` (a cable's chip or an audio adapter), `"Rp"` (a source) or `"unknown"`.
+
+### `Pd`
+
+USB PD on the plug, as `pw pd` drives it: the dongle as a 5 V source, and what the CC lines show.
+
+- `source_on(max_current: float=0.5, sender_response: float | None=None) -> PdState` (method): Starts the source: Rp on the CC lines, and 5 V at up to `max_current` (0.1 to 3 A) once a sink attaches. An offer above what the computer side gives is refused. `sender_response` (0.024 to 1 s) gives a slow sink more time to answer than the specification does. While the source runs, `power` cannot switch VBUS. Answers the state right after.
+- `source_off() -> None` (method): Stops the source: CC open, plug VBUS off.
+- `source: PdOffer | None` (property): What the source offers, `None` while it is off.
+- `state: PdState` (property): Where the source stands, with the contract once there is one.
+- `cc: Cc` (property): What the plug's CC lines show.
+
+### `Button`
+
+The push button. The presses are counted by the dongle, so none is missed between two reads.
+
+- `pressed: bool` (attribute)
+- `presses: int` (attribute): Presses since the dongle started.
+- `last_held: float` (attribute): How long the last press was held, in s; 0 before the first release.
+
+### `InputEvent`
+
+An edge of the button or the slide switch. `kind` is `"pressed"`, `"released"`, `"switched"`, `"lost"` (events that did not arrive, `count` says how many) or `"unknown"` (a newer firmware's).
+
+- `kind: Literal['pressed', 'released', 'switched', 'lost', 'unknown']` (attribute)
+- `t: float | None` (attribute): Device time in s, `None` when the dongle sends none.
+- `held: float | None` (attribute): How long the button was held, in s, of `"released"`.
+- `to: Literal['A', 'B'] | None` (attribute): The position the switch moved to, `"A"` or `"B"`, of `"switched"`.
+- `count: int` (attribute): Events this one stands for: 1, or the number of `"lost"` ones.
+
+### `InputEvents`
+
+The iterator of `inputs.events()`.
+
+- `close() -> None` (method): Stops observing. A loop that waits for the next item ends.
+
+### `Inputs`
+
+The push button and the slide switch of the dongle, as `pw input` shows them.
+
+- `button: Button` (property): The push button. While the dongle can't tell, right after its start, it raises `DeviceError` of the kind `"timeout"`.
+- `switch: Literal['A', 'B']` (property): The slide switch, `"A"` or `"B"`. While the dongle can't tell it raises as `button` does; it reads the switch only with the button released.
+- `events() -> InputEvents` (method): Each press, release and move of the switch from now on, as an iterator of `InputEvent`. It runs until `close()`, the end of its `with` block or a lost link, which raises `LinkError`. Ctrl-C works while it waits.
+
 ### `Dongle`
 
-A connected Portwright: the levels as attributes (`power`, `meter`, `usb`, `header`, `uart`, `settings`, `leds`). Closes on `close()`, at the end of a `with` block, or when garbage-collected.
+A connected Portwright: the levels as attributes (`power`, `meter`, `usb`, `header`, `vio`, `uart`, `sbu`, `gpio`, `i2c`, `adc`, `pd`, `inputs`, `settings`, `leds`). Closes on `close()`, at the end of a `with` block, or when garbage-collected.
 
 - `entry: DeviceInfo` (property): Where it was found: serial, USB path, label as listed.
 - `serial: str` (property): The USB serial number (the chip UID in hex).
@@ -258,6 +444,12 @@ A connected Portwright: the levels as attributes (`power`, `meter`, `usb`, `head
 - `header: Header` (property): Header J101: its switched VBUS_SW and the relay.
 - `vio: Vio` (property): VIO, the signal level of the SBU lines and header H1..H3.
 - `uart: Uarts` (property): The UARTs: `uart.plug` (SBU) and `uart.header` (H1/H2).
+- `sbu: Sbu` (property): The plug SBU lines: what has them, their level and pull-ups.
+- `gpio: Gpio` (property): The general-purpose pins: `gpio.plug.sbu1`, `sbu2` and `gpio.header.h0` to `h3`.
+- `i2c: I2c` (property): The I2C buses, the dongle as master: `i2c.plug()` on the SBU lines and `i2c.header()` on the header.
+- `adc: Adc` (property): The analog channels.
+- `pd: Pd` (property): USB PD on the plug: what it sees on CC, and the dongle as a source.
+- `inputs: Inputs` (property): The button and the switch of the dongle.
 - `settings: Settings` (property): Settings kept in flash.
 - `leds: Leds` (property): The LEDs.
 - `close() -> None` (method): Closes the link; the object can't be used afterwards. Closing twice is fine.

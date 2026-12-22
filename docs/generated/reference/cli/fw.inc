@@ -121,9 +121,15 @@ Options:
 Write the latest firmware release, or a firmware ELF, over USB and wait for it
 to start
 
-Without ELF, takes the latest release from GitHub, downloads its image and
-SHA-256 and compares them before anything is written: a mismatch writes nothing.
-A dongle that already runs the latest release is left alone unless --force.
+Without ELF, takes the latest release from GitHub and checks its SHA-256 and its
+signature, made with a key built into pw, before anything is written: on a
+mismatch, or without a signature, nothing is. A dongle that already runs the
+latest release, or a newer version, is left alone unless --force. One whose
+firmware reports another board revision than the release is signed for, or none,
+is refused, also with --force.
+
+An ELF given as a file is written without a signature check, and a line on
+stderr says so: only give one you trust.
 
 Reboots the dongle into the STM32 ROM bootloader, erases, writes and verifies
 the image, starts it and prints the old and the new version. Takes about 45
@@ -163,7 +169,8 @@ Options:
           [default: text]
 
       --force
-          Write the latest release also to a dongle that already runs it
+          Write the latest release also to a dongle that already runs it, or a
+          newer version
 
       --color <WHEN>
           When to colourise output
@@ -207,8 +214,9 @@ bootloader
 
 A blank board shows up on USB as an STM32 bootloader (0483:df11), not as a
 Portwright. Writes and verifies the latest release, or ELF, starts it and prints
-the version that came up. With several boards in the bootloader, pick one with
---device SERIAL or --device path:PATH; none is guessed.
+the version that came up. The release's signature is checked as in `fw update`,
+an ELF's is not. With several boards in the bootloader, pick one with --device
+SERIAL or --device path:PATH; none is guessed.
 
 Once the image is verified, sets the chip's option that makes the boot button
 work (nBOOT_SEL = 0) and reads it back. Keep the board plugged in during that

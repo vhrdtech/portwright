@@ -119,19 +119,23 @@ Arguments:
           Setting to change
 
           Possible values:
-          - plug_vbus_at_boot:     `plug.vbus_mode` at boot: `off`, `on
+          - plug_vbus_at_boot:        `plug.vbus_mode` at boot: `off`, `on
             [--max-voltage V]`, `auto --trip A [--max-voltage V]`
-          - button_action:         Boot value of `inputs.button_action`: `off`,
-            `toggle-vbus`, `cycle-vbus` or `toggle-data`
-          - meter_window:          Boot value of `meter.window`: a duration, 0.8
-            ms..=14.3 ms (one ADC buffer), e.g. `10ms`
-          - meter_deadband:        Boot value of `meter.deadband`: `VOLT,AMPERE`
-            (e.g. `20mV,10mA`), or `--voltage`/`--current`
-          - uart_plug:             Default config of `uart[0]`: `"BAUD
+          - button_action:            Action of the button, stored but without
+            effect so far: `off`, `toggle-vbus`, `cycle-vbus` or `toggle-data`
+          - meter_window:             Boot value of `meter.window`: a duration,
+            0.8 ms..=14.3 ms (one ADC buffer), e.g. `10ms`
+          - meter_deadband:           Boot value of `meter.deadband`:
+            `VOLT,AMPERE` (e.g. `20mV,10mA`), or `--voltage`/`--current`
+          - uart_plug:                Default config of `uart[0]`: `"BAUD
             BITSPARITYSTOP"` (quoted), e.g. `"115200 8N1"`, and/or
             `--back-feed-guard on|off`
-          - plug_vbus_cut_current: Current to the device at which the hardware
-            cuts plug VBUS in any mode: 3.6 A..=6 A, e.g. `5A`
+          - plug_vbus_cut_current:    Current to the device at which the
+            hardware cuts plug VBUS in any mode: 3.6 A..=6 A, e.g. `5A`
+          - vio_at_boot:              VIO at every start, the level of the SBU
+            lines and H1..H3: `off`, or 1.2 V..=3.3 V, e.g. `1.8V`
+          - plug_vbus_reverse_margin: How far the device may have plug VBUS
+            above the computer's before it is cut: 0.8 V..=5 V, e.g. `1V`
 
   [VALUE]
           New value; see the key's help for its shape. Quote it if it has a

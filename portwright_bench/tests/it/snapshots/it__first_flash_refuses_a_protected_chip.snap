@@ -3,6 +3,6 @@ source: portwright_bench/tests/it/main.rs
 expression: "bench.transcript(&[\"pw fw first-flash\"])"
 ---
 $ pw fw first-flash
-release v0.25.0: portwright-fw-0.25.0.elf, SHA-256 matches
+release v0.25.0: portwright-fw-0.25.0.elf, SHA-256 matches, signed (key test-only)
 portwright: error: link to the device failed: ROM bootloader of 61346B370A51: the chip is readout protected, only level 0 can be flashed
 [exit 1]

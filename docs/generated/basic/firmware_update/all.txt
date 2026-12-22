@@ -3,6 +3,6 @@ INDEX SERIAL                   PATH    API     LABEL
 0     003C00283133510A37363436 3-1.4.1 0.13.1  board
 1     0035002B3133510A37363436 3-2.1   0.13.1  phone
 $ pw fw update --all
-release v0.25.0: portwright-fw-0.25.0.elf, SHA-256 matches
+release v0.25.0: portwright-fw-0.25.0.elf, SHA-256 matches, signed (key test-only)
 003C00283133510A37363436: portwright 0.24.0 (release) -> portwright 0.25.0 (release), 6200 bytes in 3.6 s
 0035002B3133510A37363436: portwright 0.24.0 (release) -> portwright 0.25.0 (release), 6200 bytes in 3.6 s

@@ -1,0 +1,9 @@
+$ pw vio detect
+target: nothing holds SBU1 or SBU2 high: the target has no power, or it is silent
+level: 0.00 V
+[exit 1]
+$ pw power on
+plug vbus: on
+$ pw vio detect
+target: the target is at 3.3 V
+level: 3.30 V

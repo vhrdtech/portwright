@@ -6,20 +6,23 @@ Plug VBUS, the power meter and the header's switched VBUS and relay
 Usage: portwright power [OPTIONS] <COMMAND>
 
 Commands:
-  status   Plug VBUS, header VBUS_SW and the meter in one table
-  on       Turn plug VBUS on (`ForceOn`, or `Auto` with `--trip`)
-  off      Turn plug VBUS off
-  cycle    Off for a while, then back to the mode it was in
-  pulse    A short VBUS dropout, 10us to 1s, both edges from the dongle's timer
-  meter    One meter reading: VBUS_IN, current to the DUT, power
-  watch    Stream meter readings until interrupted (Ctrl-C) or `--count`
-           readings
-  plot     Live charts of current and power in the terminal, each axis in the
-           unit that suits it (µA, mA, A)
-  measure  Meter exactly the span of a command, or of a fixed time: time,
-           energy, charge, peak and mean
-  totals   Charge and energy totals since boot or the last reset
-  help     Print this message or the help of the given subcommand(s)
+  status     Plug VBUS, header VBUS_SW and the meter in one table
+  on         Turn plug VBUS on (`ForceOn`, or `Auto` with `--trip`)
+  off        Turn plug VBUS off
+  cycle      Off for a while, then back to the mode it was in
+  pulse      A short VBUS dropout, 10us to 1s, both edges from the dongle's
+             timer
+  meter      One meter reading: VBUS_IN, current to the DUT, power
+  watch      Stream meter readings until interrupted (Ctrl-C) or `--count`
+             readings
+  plot       Live charts of current and power in the terminal, each axis in the
+             unit that suits it (µA, mA, A)
+  measure    Meter exactly the span of a command, or of a fixed time: time,
+             energy, charge, peak and mean
+  totals     Charge and energy totals since boot or the last reset
+  calibrate  Calibrate the meter against a reference meter: measure points,
+             check the constants, store them
+  help       Print this message or the help of the given subcommand(s)
 
 Options:
   -d, --device <SELECTOR>
@@ -686,4 +689,264 @@ Options:
 
   -h, --help
           Print help (see a summary with '-h')
+```
+
+### `portwright power calibrate`
+
+```help
+Calibrate the meter against a reference meter: measure points, check the
+constants, store them
+
+Put a reference meter at the receptacle, at the plug and in the load's path, add
+a `point` per load and voltage, look at `show`, then `write`.
+
+Usage: portwright power calibrate [OPTIONS] <COMMAND>
+
+Commands:
+  point  Measure one point now and add it to FILE, with what the reference meter
+         reads
+  show   The constants FILE gives and the error left at each point; needs no
+         dongle
+  write  Store the constants of FILE in the board they are from
+  help   Print this message or the help of the given subcommand(s)
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index, USB path or label)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+#### `portwright power calibrate point`
+
+```help
+Measure one point now and add it to FILE, with what the reference meter reads
+
+Takes about a second; keep the load steady. Needed: no load at 5 V, and a load
+of at least 0.5 A there. Better, with a computer or supply that gives 20 V: both
+at 20 V as well. Only points at both voltages calibrate VBUS above 5 V. To drop
+a point, delete its line in FILE.
+
+Usage: portwright power calibrate point [OPTIONS] --vbus-in <VOLT> --plug <VOLT> --current <AMPERE> <FILE>
+
+Arguments:
+  <FILE>
+          The board's points; created when missing
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index, USB path or label)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+      --vbus-in <VOLT>
+          VBUS at the receptacle by the reference meter: `5.021`, `5.021V` or
+          `5021mV`
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --plug <VOLT>
+          VBUS at the plug by the reference meter
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+      --current <AMPERE>
+          Current to the load by the reference meter: `2.004`, `2.004A` or
+          `2004mA`; 0 without a load
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Examples:
+  pw power calibrate point b1.jsonl --vbus-in 5.021 --plug 5.020 --current 0
+  pw power calibrate point b1.jsonl --vbus-in 4.973 --plug 4.891 --current
+  2.004A
+```
+
+#### `portwright power calibrate show`
+
+```help
+The constants FILE gives and the error left at each point; needs no dongle
+
+Usage: portwright power calibrate show [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>
+          The board's points, written by `point`
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index, USB path or label)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+#### `portwright power calibrate write`
+
+```help
+Store the constants of FILE in the board they are from
+
+They stay over a firmware update and a settings reset. The meter and the guards
+use them at once.
+
+Usage: portwright power calibrate write [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>
+          The board's points, written by `point`
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index, USB path or label)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+      --replace
+          Write over the calibration the board already has, also one it can't
+          read
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Examples:
+  pw power calibrate write b1.jsonl
+  pw power calibrate write b1.jsonl --replace
 ```

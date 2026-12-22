@@ -59,7 +59,7 @@ switches power:
       switches: VIO, SBU pull-ups, I2C on the SBU lines
 resets, updates or cuts off a board:
   restart [FW-105] 15 s; alone, chain, device
-      a restart: the board is back, one boot more, every output off as SYS-1 lists them (in a chain the second board)
+      a restart: the board is back, one boot more, every output off as SYS-1 lists them, plug VBUS and VIO as their settings say (in a chain the second board)
       switches: restarts a board
       only with --hands-on in alone, device: a failure needs a hand at the board
   hub-recover [API-17] 15 s; alone, chain, device
@@ -70,7 +70,7 @@ resets, updates or cuts off a board:
       an update to the image given with --image: settings and boot page stay (in a chain the second board)
       switches: writes a board's firmware
       only with --hands-on in alone, device: a failure needs a hand at the board
-Die temperatures are approximate: about ±10 °C at 70 °C, about ±4 °C for a rise of 25 °C. The sensor is in the STM32G0. It does not protect the power switches, the relay or the connectors.
+Die temperatures are approximate: about ±7 °C at 70 °C, about ±5 °C for a rise of 25 °C. The sensor is in the STM32G0. It does not protect the power switches, the relay or the connectors.
 not possible with this runner:
   PWR-1 needs a bench supply: input current at the first power-up
   PWR-2 needs a meter: 3.80 V and 3.30 V rails at 5 and 20 V

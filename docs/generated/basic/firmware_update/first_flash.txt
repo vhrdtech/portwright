@@ -1,8 +1,8 @@
 $ pw fw first-flash
-release v0.25.0: portwright-fw-0.25.0.elf, SHA-256 matches
+release v0.25.0: portwright-fw-0.25.0.elf, SHA-256 matches, signed (key test-only)
 61346B370A51: portwright 0.25.0 (release), 8248 bytes in 3.8 s
 61346B370A51: boot button set (FLASH_OPTR 0xfefffeaa)
-setting the boot button option: keep the board plugged in, with nothing on its plug, until this command ends
+portwright: setting the boot button option: keep the board plugged in, with nothing on its plug, until this command ends
 $ pw fw version
 portwright 0.25.0 (release)
 portwright_api 0.13.1

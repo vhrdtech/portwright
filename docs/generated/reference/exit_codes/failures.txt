@@ -8,7 +8,7 @@ $ pw --format json --device nosuch info
 $ pw power frobnicate
 error: unrecognized subcommand 'frobnicate'
 
-  tip: a similar subcommand exists: 'on'
+  tip: some similar subcommands exist: 'calibrate', 'on'
 
 Usage: portwright power [OPTIONS] <COMMAND>
 

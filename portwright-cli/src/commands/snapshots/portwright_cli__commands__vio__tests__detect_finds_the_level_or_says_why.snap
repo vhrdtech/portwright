@@ -1,0 +1,6 @@
+---
+source: portwright-cli/src/commands/vio.rs
+expression: "crate::output::render(crate::cli::Format::Text, &found)"
+---
+target: the target is at 1.8 V
+level: 1.80 V

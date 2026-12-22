@@ -2,9 +2,11 @@
 source: portwright-cli/src/commands/settings.rs
 expression: "render(Format::Text, &v)"
 ---
-plug_vbus_at_boot      off
-button_action          off
-meter_window           10ms
-meter_deadband         20 mV, 10 mA
-uart_plug              115200 8N1  (async, back-feed guard on)
-plug_vbus_cut_current  5 A
+plug_vbus_at_boot         off
+button_action             off
+meter_window              10ms
+meter_deadband            20 mV, 10 mA
+uart_plug                 115200 8N1  (async, back-feed guard on)
+plug_vbus_cut_current     5 A
+vio_at_boot               off
+plug_vbus_reverse_margin  1 V

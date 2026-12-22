@@ -1,12 +1,14 @@
 $ pw pd log --restart --for 1
-   40.000000  portwright.plug vbus          off
-   40.150000  portwright.plug attached      CC1
-   40.150200  portwright.plug vbus          on
-   40.201000  portwright.plug tx Ok           Data(SourceCapabilities)  [a11132900100]
-   40.201250  portwright.plug rx Ok           Control(GoodCRC)  [8100]
-   40.203150  portwright.plug rx Ok           Data(Request)  [82102cc90017]
-   40.203400  portwright.plug tx Ok           Control(GoodCRC)  [a101]
-   40.204450  portwright.plug tx Ok           Control(Accept)  [a303]
-   40.204700  portwright.plug rx Ok           Control(GoodCRC)  [8102]
-   40.207750  portwright.plug tx Ok           Control(PsRdy)  [a605]
-   40.208000  portwright.plug rx Ok           Control(GoodCRC)  [8104]
+    0.000000  2027-01-01T12:00:40.000Z  portwright.plug  vbus off
+    0.150000  2027-01-01T12:00:40.150Z  portwright.plug  attached CC1
+    0.150200  2027-01-01T12:00:40.150Z  portwright.plug  vbus on
+    0.201000  2027-01-01T12:00:40.201Z  portwright.plug  tx  SOP  Source_Capabilities  id 0, source DFP, PD 3.x  [a11132900100]
+              1: fixed 5 V, max 0.5 A
+    0.201250  2027-01-01T12:00:40.201Z  portwright.plug  rx  SOP  GoodCRC  id 0, sink UFP, PD 3.x  [8100]
+    0.203150  2027-01-01T12:00:40.203Z  portwright.plug  rx  SOP  Request  id 0, sink UFP, PD 3.x  [82102cc90017]
+              object 1 (fixed 5 V, max 0.5 A): 0.5 A, max 3 A, capability mismatch, USB data, no USB suspend
+    0.203400  2027-01-01T12:00:40.203Z  portwright.plug  tx  SOP  GoodCRC  id 0, source DFP, PD 3.x  [a101]
+    0.204450  2027-01-01T12:00:40.204Z  portwright.plug  tx  SOP  Accept  id 1, source DFP, PD 3.x  [a303]
+    0.204700  2027-01-01T12:00:40.204Z  portwright.plug  rx  SOP  GoodCRC  id 1, sink UFP, PD 3.x  [8102]
+    0.207750  2027-01-01T12:00:40.207Z  portwright.plug  tx  SOP  PS_RDY  id 2, source DFP, PD 3.x  [a605]
+    0.208000  2027-01-01T12:00:40.208Z  portwright.plug  rx  SOP  GoodCRC  id 2, sink UFP, PD 3.x  [8104]

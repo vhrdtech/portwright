@@ -1,0 +1,7 @@
+---
+source: portwright-cli/src/commands/vio.rs
+expression: "crate::output::render(crate::cli::Format::Text, &status)"
+---
+level: 1.80 V
+range: 1.2..=3.3 V
+target: nothing holds SBU1 or SBU2 high: the target has no power, or it is silent
