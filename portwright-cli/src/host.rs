@@ -4,6 +4,7 @@
 use std::io::{self, IsTerminal, Write};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
 use portwright_core::DeviceEntry;
 use portwright_core::first_flash::Boards;
@@ -201,6 +202,22 @@ impl Source {
     }
 }
 
+/// The computer's clock, as `pw pd log` puts it beside the dongle's.
+pub trait Clock: std::fmt::Debug + Send + Sync {
+    /// The time now.
+    fn now(&self) -> SystemTime;
+}
+
+/// The clock of the operating system.
+#[derive(Clone, Copy, Debug)]
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now(&self) -> SystemTime {
+        SystemTime::now()
+    }
+}
+
 /// What a run of `pw` talks to.
 #[derive(Clone, Debug)]
 pub struct Host {
@@ -214,6 +231,9 @@ pub struct Host {
     pub devices: Option<Vec<DeviceEntry>>,
     /// Config files and `PORTWRIGHT_*` variables count; an isolated host sees only the flags typed.
     pub reads_config: bool,
+    /// The version of this `pw`: a latest release older than it is warned about (CLI-61). 0.0.0 for an isolated host, so
+    /// that no release is older.
+    pub pw_version: String,
     /// Where firmware releases come from (CLI-60): GitHub for the process, none or the mock's for a test.
     pub releases: Option<Arc<dyn ReleaseSource>>,
     /// Where debug probes come from (`swd memtest`): USB through probe-rs for the process, none or a mock's for a
@@ -222,6 +242,8 @@ pub struct Host {
     /// Where boards in the STM32 ROM bootloader are looked for (CLI-82): USB for the process, no board or simulated
     /// ones for a test.
     pub rom_boards: Boards,
+    /// The computer's time: the system's for the process, a bench's own for a test.
+    pub clock: Arc<dyn Clock>,
     /// Where the dongle lock files are (CORE-8); `None` is `PORTWRIGHT_LOCK_DIR`, else the system's temporary folder.
     pub lock_dir: Option<PathBuf>,
     /// The folder a relative file argument (`--out`, `--log`) is in; `None` is the process's working directory.
@@ -239,12 +261,14 @@ impl Host {
             stdin: Source::Stdin,
             devices: None,
             reads_config: true,
+            pw_version: env!("CARGO_PKG_VERSION").to_owned(),
             releases: Some(Arc::new(GithubReleases::new(concat!(
                 "portwright/",
                 env!("CARGO_PKG_VERSION")
             )))),
             probes: Some(Arc::new(ProbeRs)),
             rom_boards: Boards::Usb,
+            clock: Arc::new(SystemClock),
             lock_dir: None,
             dir: None,
             _lock_dir_guard: None,
@@ -267,9 +291,11 @@ impl Host {
             stdin: Source::empty(),
             devices: Some(devices),
             reads_config: false,
+            pw_version: "0.0.0".to_owned(),
             releases: None,
             probes: None,
             rom_boards: Boards::None,
+            clock: Arc::new(SystemClock),
             dir: None,
         }
     }
@@ -283,9 +309,11 @@ impl Host {
             stdin: Source::empty(),
             devices: Some(devices),
             reads_config: false,
+            pw_version: self.pw_version.clone(),
             releases: self.releases.clone(),
             probes: self.probes.clone(),
             rom_boards: self.rom_boards.clone(),
+            clock: self.clock.clone(),
             lock_dir: self.lock_dir.clone(),
             dir: self.dir.clone(),
             _lock_dir_guard: self._lock_dir_guard.clone(),
@@ -311,6 +339,13 @@ impl Host {
     #[must_use]
     pub fn with_rom_boards(mut self, boards: Boards) -> Self {
         self.rom_boards = boards;
+        self
+    }
+
+    /// The same host with the computer's time from `clock`.
+    #[must_use]
+    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = clock;
         self
     }
 

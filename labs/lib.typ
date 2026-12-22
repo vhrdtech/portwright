@@ -8,7 +8,7 @@
 // The level comes from where the lab sits in labs.typ. The same source renders as a PDF page (book.typ,
 // preview.typ) and as an HTML page (site.typ), so every helper checks `target()`: paged output gets the vhrd look,
 // HTML gets plain elements with classes for style.typ.
-#import "@local/vhrd:0.9.2": brand, grey, status, categorical, stamp, back-cover
+#import "@local/vhrd:0.9.18": brand, grey, status, categorical, stamp, back-cover
 
 // Levels from the catalog, easiest first: name, colour, short description.
 #let levels = (

@@ -13,16 +13,15 @@ example that runs against the simulated dongle, so its output on this page comes
 ## How the package works
 
 The package uses the same Rust library as `pw`, built as a Python extension. Both therefore behave the same way and
-report the same errors. Every call blocks: it returns when the [[dongle]] has answered.
+report the same errors. Every call blocks: it returns when the [[dongle]] has answered. The module `portwright.aio` has
+the same calls for asyncio, and the section [Calls with asyncio](#calls-with-asyncio) shows them.
 
 Values are plain floats in SI units: volts, amperes, watts, seconds, coulombs, and joules. Choices are strings, such
 as `"on"`, `"toggle_vbus"`, or `"even"`. The package has type hints, so an editor completes the names and shows the
 arguments.
 
-The package covers power, the meter, USB data, the header's switched VBUS and relay, the UART settings, the settings
-kept in flash, and the LEDs. The USB PD source, the general-purpose pins, I2C, the analog inputs, and SWD are not in
-the package yet. For those, call `pw` from Python, as the page
-[Output formats and exit codes](../basic/output_and_exit_codes.md) shows.
+SWD, the log of USB PD messages, and the firmware update are not in the package. For those, call `pw` from Python, as
+the page [Output formats and exit codes](../basic/output_and_exit_codes.md) shows.
 
 ## Finding a dongle
 
@@ -58,8 +57,9 @@ of 5.5 V, and `pw.power.on(trip=1.0)` adds a trip current of 1 A, as `pw power o
 Each of these calls returns a `VbusStatus`. Its `state` is `"off"`, `"on"`, `"fault"`, or `"tripped"`. After a trip,
 its `trip_reason` says which limit the [[power guard]] saw exceeded: `"over_voltage"`, `"over_current"`,
 `"over_power"`, or `"above_rating"` for a VBUS above 22 V. The reason `"hardware_over_current"` means that the hardware
-cut a current above 5 A. A trip is a state, not an exception, so a script checks `status.tripped` or reads
-`pw.power.state` again later.
+cut a current above 5 A. The reason `"reverse_power"` means that the device had VBUS above
+the computer's. A trip is a state, not an exception, so a script checks `status.tripped` or reads `pw.power.state`
+again later.
 
 <figure class="vz-figure" id="fig:vbus-states" markdown="0">
 --8<-- "docs/figures/vbus_states.svg"
@@ -97,6 +97,8 @@ and `power`. The meter has these calls:
 | `pw.meter.watch(interval=0.5)` | A reading every 0.5 s |
 | `pw.meter.watch(on_change=True)` | A reading only when it moves by more than `pw.meter.deadband`, at most one per `interval` |
 | `pw.meter.watch(samples=True)` | Every sample, about 1400 per second, each with the dongle's time `t` in seconds |
+| `pw.meter.measure(5.0)` | The totals of the next 5 s, with `mean_current` and `mean_power` |
+| `pw.meter.record(60.0, interval=0.1)` | A pandas data frame with a row every 0.1 s for 60 s |
 | `pw.meter.totals()` | The charge, the energy, the peak current, and the time since the last reset |
 | `pw.meter.reset_totals()` | Nothing: it sets the totals to zero |
 | `pw.meter.temperature()` | The board's temperature in °C |
@@ -106,6 +108,13 @@ The method `watch()` returns an iterator. With `count`, it stops after that many
 until a `break`, `close()`, or the end of a `with` block, and Ctrl+C stops it while it waits. The attribute
 `pw.meter.window` sets how long the meter averages one reading, for example 0.1 for 100 ms.
 
+To measure what a piece of your script does, put it in the block `with pw.meter.measuring() as m:`. After the block,
+`m.result` holds its totals. Both `measure()` and `measuring()` set the dongle's totals to zero when they start.
+
+The method `record()` returns a [pandas](https://pandas.pydata.org/) data frame with the columns `time` in seconds,
+`voltage`, `current`, and `power`. Each row is the mean over its interval, and `interval=0` records every sample. It
+needs the extra `portwright[pandas]`, because the package itself installs without pandas.
+
 ## Other parts of the dongle
 
 The remaining parts of the [[dongle]] each have a short set of calls:
@@ -113,9 +122,55 @@ The remaining parts of the [[dongle]] each have a short set of calls:
 | Part | Calls |
 |---|---|
 | USB data to the device | `pw.usb.disconnect()`, `pw.usb.connect()`, and `pw.usb.connected` |
-| UART on the plug or the header | `pw.uart.plug.configure(baud=115200, ...)` returns the settings in use, with the baud rate that the dongle reached |
-| Settings kept in flash | `pw.settings.plug_vbus_at_boot`, `button_action`, `meter_window`, `meter_deadband`, `uart_plug`, `plug_vbus_cut_current`, and `reset()` |
+| Unplug and replug | `pw.usb.cycle(off=1.0, wait_for="0bda:9210")` returns the time in seconds until the device with this USB ID is back |
+| Signal level of the SBU lines and the header | `pw.vio.level = 3.3`, and 0 switches it off. `pw.vio.detect()` measures the device's level and sets it |
+| Console on the plug or the header | `pw.uart.plug.open()` returns a console with `expect()`, `send()`, `sendline()`, and `log` |
+| UART settings | `pw.uart.plug.configure(baud=115200, ...)` returns the settings in use, with the baud rate that the dongle reached |
+| Pins | `pw.gpio.header.h0` to `h3`, `pw.gpio.plug.sbu1`, and `sbu2`, each with `mode`, `pull`, `value`, and `toggle()` |
+| I2C | `pw.i2c.plug(pullups=True)` or `pw.i2c.header()` returns a bus with `scan()`, `read()`, `write()`, `write_read()`, `read_reg()`, and `write_reg()` |
+| Analog inputs | `pw.adc.channels()`, and `pw.adc.read("h0")` returns a sample with its `value` and `unit` |
+| USB PD source on the plug | `pw.pd.source_on(max_current=1.5)`, `pw.pd.source_off()`, `pw.pd.state`, and `pw.pd.cc` |
+| SBU lines of the plug | `pw.sbu.state`, `pw.sbu.pullups`, `pw.sbu.release()`, and `pw.sbu.route_usb()` |
+| Button and slide switch | `pw.inputs.button`, `pw.inputs.switch`, and the iterator `pw.inputs.events()` |
+| Settings kept in flash | `pw.settings.plug_vbus_at_boot`, `button_action`, `meter_window`, `meter_deadband`, `uart_plug`, `plug_vbus_cut_current`, `vio_at_boot`, `plug_vbus_reverse_margin`, and `reset()` |
 | LEDs | `pw.leds.identify(5.0)` blinks the LEDs for 5 s, to find a dongle on the bench |
+
+A pin keeps its mode after the script ends. Set `pin.mode = "off"` to release it. Setting `pin.value` drives the line,
+so turn on the device's power first. Otherwise, the pin feeds the device through its input.
+
+The iterator `pw.inputs.events()` gives each press, release, and move of the switch. This loop waits for a press longer
+than 2 s:
+
+```python
+for event in pw.inputs.events():
+    if event.kind == "released" and event.held > 2.0:
+        break
+```
+
+## Calls with asyncio
+
+A script that waits for two things at once, such as a console line and the meter, can use Python's
+[asyncio](https://docs.python.org/3/library/asyncio.html). The function `portwright.aio.open()` opens a dongle whose
+calls are awaited. The names, the arguments, and the results are the same as in the blocking API.
+
+This script measures the highest current of a board while it starts. The call to `expect()` starts at once, so it
+waits for the board's console while the loop reads the meter:
+
+```python title="boot_current.py"
+--8<-- "portwright-py/examples/boot_current.py:main"
+```
+
+Four things differ from the blocking API:
+
+- Values read from the dongle are awaited too, such as `await pw.power.state`.
+- Python cannot await an assignment. Call `await pw.vio.set_level(3.3)` in place of `pw.vio.level = 3.3`. Every value
+  that you can set has such a method.
+- Iterators use `async for`. The dongle and `pw.meter.measuring()` use `async with`, and a console or an iterator
+  keeps the plain `with`.
+- Cancelling a wait, such as `expect()`, `measure()`, or `record()`, ends it. Any other call that has started runs to
+  its end on the dongle.
+
+The function `portwright.lock()` has no asyncio form. Take the lock before the event loop starts.
 
 ## Errors
 
@@ -169,6 +224,8 @@ Besides `advance()`, a `MockDevice` lets a test set and read what a real dongle 
 | `set_settings_fault(code)` | Makes the next settings write fail as a real dongle's flash can: 1 for a flash failure, 2 for a record from a newer firmware, 3 for a record too big |
 | `plug_vbus_mode` | The mode that the script set last |
 | `vbus_cycles` | How many power cycles the script made |
+| `click_button(held)`, `press_button()`, `release_button()`, `move_switch(to)` | Work the button and the slide switch |
+| `open_async()` | Opens the simulated dongle for asyncio |
 | `data_connected`, `relay`, `identified` | The USB data switch, the relay, and how many times the script called `leds.identify()` |
 
 The [Python API reference](../reference/python_api.md) lists every class, method, and exception of the package.

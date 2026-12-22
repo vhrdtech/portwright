@@ -1,6 +1,9 @@
 """The Python outputs and tests of the book's page "Python in full" (docs/advanced/python_in_full.md), in
 docs/generated/advanced/python_in_full/."""
 
+import asyncio
+
+import boot_current
 import errors
 import trip_finder
 from book_outputs import check
@@ -33,6 +36,15 @@ def test_trip_finder_leaves_the_power_off(board):
     _, pw = board
     trip_finder.main(pw)
     assert pw.power.state.state == "off"
+
+
+def test_boot_current_sees_the_start_and_leaves_the_power_off():
+    async def run():
+        async with await MockDevice(scene="booting-board").open_async() as pw:
+            assert 0.05 < await boot_current.main(pw) < 1.0
+            assert (await pw.power.state).state == "off"
+
+    asyncio.run(run())
 
 
 def outputs():

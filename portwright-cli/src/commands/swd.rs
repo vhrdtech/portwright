@@ -250,7 +250,8 @@ async fn release_on(dongle: &Dongle) -> portwright_core::Result<api::SbuFunction
 /// `sbu.release`, then reads back who owns SBU: anything but `off` is a failure.
 fn release(ctx: &Context) -> anyhow::Result<ExitCode> {
     let function = super::with_dongle(ctx, async |dongle| release_on(dongle).await)?;
-    Output::stdout(ctx).emit(&KeyValue("sbu", super::sbu::fmt_function(function)))?;
+    let name = portwright_core::names::sbu_function(function);
+    Output::stdout(ctx).emit(&KeyValue("sbu", name))?;
     Ok(if matches!(function, api::SbuFunction::Off) {
         ExitCode::Success
     } else {
@@ -396,15 +397,15 @@ impl Render for PassHeader {
         let r = &self.region;
         writeln!(
             out,
-            "{} pass {}/{}  {} kHz  {:#x}..{:#x} ({} KiB)  seed {}",
+            "{} pass {}/{}  {} kHz  {}..{} ({} KiB)  seed {}",
             th.heading("▶"),
-            self.pass,
-            self.passes,
-            self.khz,
-            r.base,
-            r.base + 4 * r.words as u64,
-            r.words * 4 / 1024,
-            self.seed,
+            th.value(self.pass),
+            th.value(self.passes),
+            th.value(self.khz),
+            th.value(format!("{:#x}", r.base)),
+            th.value(format!("{:#x}", r.base + 4 * r.words as u64)),
+            th.value(r.words * 4 / 1024),
+            th.value(self.seed),
         )
     }
 
@@ -434,10 +435,10 @@ impl Render for Run<'_> {
         writeln!(
             out,
             "  {status} {:<19} {:>8} words  {:>6.1} s  {:>5.1} KiB/s{}",
-            r.pattern.name(),
-            words,
-            r.elapsed.as_secs_f64(),
-            rate,
+            th.key(r.pattern.name()),
+            th.value(words),
+            th.value(r.elapsed.as_secs_f64()),
+            th.value(rate),
             if r.passed() {
                 String::new()
             } else {
@@ -452,11 +453,11 @@ impl Render for Run<'_> {
         for m in &r.first_mismatches {
             writeln!(
                 out,
-                "       {:#010x}: expected {:#010x}, read {:#010x}, bits {:#010x}",
-                m.addr,
-                m.expected,
-                m.actual,
-                m.xor()
+                "       {}: expected {}, read {}, bits {}",
+                th.key(format!("{:#010x}", m.addr)),
+                th.value(format!("{:#010x}", m.expected)),
+                th.bad(format!("{:#010x}", m.actual)),
+                th.bad(format!("{:#010x}", m.xor()))
             )?;
         }
         Ok(())
@@ -490,9 +491,9 @@ impl Render for Summary<'_> {
         writeln!(
             out,
             "{verdict}: {} runs, {} KiB over the link, seed {}",
-            self.all.len(),
-            bytes / 1024,
-            self.seed
+            th.value(self.all.len()),
+            th.value(bytes / 1024),
+            th.value(self.seed)
         )
     }
 

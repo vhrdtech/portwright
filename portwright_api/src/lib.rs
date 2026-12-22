@@ -78,6 +78,13 @@
 //!
 //! 0.13.1 is the same API in the model of WireWeaver 0.17. Its protocol is `w3.0`: a host built with WireWeaver 0.7 or
 //! older does not connect to it, and a host built with this version does not connect to a firmware older than 0.40.
+//! New is `device.settings.vio_at_boot`, VIO after a start (FW-110).
+//! So is the plug's guard against power from the device into the computer (FW-112): [`GuardTrip::ReversePower`],
+//! [`PowerError::ReversePower`], [`PdSourceError::ReversePower`] and `device.settings.plug_vbus_reverse_margin`.
+//! So is the meter's calibration: `meter.store_calibration`, and in [`MeterCalibration`] the current offset at 20 V
+//! and the plug's VBUS (FW-9).
+//! So is the signal level of the target on the plug SBU lines: `vio.detect`, `vio.target` (API-79) and
+//! [`Cause::TargetLevel`], with which `uart[0]` refuses to drive a target whose level is below VIO (FW-109).
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -215,8 +222,8 @@ pub enum BoardVariant {
 }
 
 /// Settings kept in flash across power cycles (API-19). A write applies the value right away where it has a live
-/// counterpart (`inputs.button_action`, `meter.window`, `meter.deadband`, the hardware cut) and persists it;
-/// writing a live property does not persist it. The label is `device.label`, persisted the same way.
+/// counterpart (`inputs.button_action`, `meter.window`, `meter.deadband`, the hardware cut, the reverse margin) and
+/// persists it; writing a live property does not persist it. The label is `device.label`, persisted the same way.
 #[ww_trait]
 #[effect(persist)]
 pub trait Settings {
@@ -245,6 +252,16 @@ pub trait Settings {
     #[since = "w4.5"]
     #[errors(CommonError(Fault), CutCurrentRange)]
     property!(rw plug_vbus_cut_current: Ampere, PowerError);
+    /// `vio.level` at boot, default 0 V: VIO stays off. Any start follows it, also one after a crash, except the reset
+    /// that a lost I/O expander causes: VIO is off then and `vio.level` answers `Refused`.
+    #[since = "w4.5"]
+    #[errors(CommonError(Fault), Range, Fixed)]
+    property!(rw vio_at_boot: Volt, VioError);
+    /// How far plug VBUS may be above the computer's before plug VBUS goes off, or stays off, in any mode: default
+    /// 1 V, 0.8 V to 5 V. Applied at once. The lowest value is above what the two voltage dividers may differ.
+    #[since = "w4.5"]
+    #[errors(CommonError(Fault), ReverseMarginRange)]
+    property!(rw plug_vbus_reverse_margin: Volt, PowerError);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -274,12 +291,20 @@ pub trait PowerMeter {
     #[errors(DeadbandInvalid)]
     #[effect(edit)]
     property!(rw deadband: MeterDeadband, MeterError);
-    /// Calibration in use: offset and gain per channel, defaults until FW-9.
+    /// Calibration in use: offset and gain per channel, zeros on a board without one.
     property!(ro calibration: MeterCalibration);
     /// VBUS at the plug (PA5), behind the switch, averaged over `window` as `reading` is. Above the receptacle's when
     /// the device under test feeds it.
     #[since = "w4.5"]
     property!(ro vbus_plug: Volt);
+    /// Stores the board's calibration and uses it from the next reading on. `device.settings.reset` and updates keep
+    /// it. The constants have limits, as the guard compares calibrated values; `calibrated` is ignored. A board that
+    /// has a calibration keeps it unless `replace` is set. The constants correct nominal readings, not those a
+    /// calibration already corrects.
+    #[since = "w4.5"]
+    #[errors(CommonError(Fault), CalibrationRange, AlreadyCalibrated)]
+    #[effect(persist, destructive)]
+    fn store_calibration(calibration: MeterCalibration, replace: bool) -> Result<(), MeterError>;
 }
 // --8<-- [end:power_meter]
 
@@ -316,16 +341,27 @@ pub struct MeterDeadband {
     pub current: Ampere,
 }
 
-/// Calibration of the meter channels.
+/// Calibration of the meter channels: a value is `(nominal - offset) x (1 + gain)`.
 #[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Clone, Debug, PartialEq))]
 pub struct MeterCalibration {
-    /// From factory data (FW-9); false: nominal values.
+    /// The board has a stored calibration; false: nominal values.
     pub calibrated: bool,
+    /// Nominal reading of `vbus_in` at 0 V.
     pub vbus_in_offset: Volt,
     /// Gain correction, 0 = nominal.
     pub vbus_in_gain: GainCorrection,
+    /// Nominal reading of the current at 0 A with VBUS at 5 V. The offset moves with VBUS: between 5 V and 20 V it is
+    /// interpolated.
     pub current_offset: Ampere,
     pub current_gain: GainCorrection,
+    /// Nominal reading of the current at 0 A with VBUS at 20 V.
+    #[default = Ampere::milli(0u8)]
+    pub current_offset_20v: Ampere,
+    /// Nominal reading of `vbus_plug` at 0 V.
+    #[default = Volt::milli(0u8)]
+    pub vbus_plug_offset: Volt,
+    #[default = GainCorrection::new(0)]
+    pub vbus_plug_gain: GainCorrection,
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -340,6 +376,7 @@ pub trait Plug {
     /// milliseconds, it is no fuse. A mode from a newer host is refused.
     #[errors(
         OverVoltage,
+        ReversePower,
         PdHoldsVbus,
         NoMeasurement,
         InvalidMode,
@@ -355,6 +392,7 @@ pub trait Plug {
     /// come from the timer. Answered when VBUS is back on. `Refused` while a cycle runs, `WrongState` in `ForceOff`.
     #[errors(
         OverVoltage,
+        ReversePower,
         PdHoldsVbus,
         NoMeasurement,
         InvalidMode,
@@ -394,6 +432,7 @@ pub trait Plug {
     /// `ForceOff`.
     #[errors(
         OverVoltage,
+        ReversePower,
         PdHoldsVbus,
         NoMeasurement,
         InvalidMode,
@@ -416,6 +455,7 @@ pub trait Plug {
     /// `WrongState` in `ForceOff`.
     #[errors(
         OverVoltage,
+        ReversePower,
         PdHoldsVbus,
         NoMeasurement,
         InvalidMode,
@@ -451,7 +491,8 @@ pub trait PlugPd {
         ReceptacleAboveOffer,
         OfferAboveCurrent,
         UnsafeOffer,
-        NoMeasurement
+        NoMeasurement,
+        ReversePower
     )]
     #[effect(actuate)]
     property!(rw+observe source: PdSource, PdSourceError);
@@ -662,6 +703,10 @@ pub enum GuardTrip {
     /// makes it, though still under `max_voltage`.
     #[since = "w4.5"]
     VbusChanged,
+    /// Plug VBUS only: the device had plug VBUS above the computer's by more than
+    /// `device.settings.plug_vbus_reverse_margin`, in any mode. The switch would pass it to the computer.
+    #[since = "w4.5"]
+    ReversePower,
 }
 
 /// How the firmware drives a VBUS switch. The limits apply to the receptacle VBUS (`meter.reading`). More modes
@@ -729,6 +774,12 @@ pub enum PowerError {
     /// `device.settings.plug_vbus_cut_current` is outside `min..=max`.
     #[since = "w4.5"]
     CutCurrentRange { min: Ampere, max: Ampere },
+    /// The device has plug VBUS above the computer's by more than `device.settings.plug_vbus_reverse_margin`.
+    #[since = "w4.5"]
+    ReversePower { plug: Volt, receptacle: Volt },
+    /// `device.settings.plug_vbus_reverse_margin` is outside `min..=max`.
+    #[since = "w4.5"]
+    ReverseMarginRange { min: Volt, max: Volt },
 }
 
 ww_api::api_error!(PowerError);
@@ -763,6 +814,9 @@ pub enum PdSourceError {
     UnsafeOffer,
     /// VBUS_IN has not been measured yet.
     NoMeasurement,
+    /// The device has plug VBUS above the computer's by more than `device.settings.plug_vbus_reverse_margin`.
+    #[since = "w4.5"]
+    ReversePower,
 }
 
 ww_api::api_error!(PdSourceError);
@@ -783,6 +837,12 @@ pub enum MeterError {
     },
     /// A deadband that is not a non-negative integer number of mV / mA.
     DeadbandInvalid,
+    /// A calibration constant outside its limit, more than a working board needs.
+    #[since = "w4.5"]
+    CalibrationRange,
+    /// The board has a calibration, and `replace` is not set.
+    #[since = "w4.5"]
+    AlreadyCalibrated,
 }
 
 ww_api::api_error!(MeterError);
@@ -1003,6 +1063,9 @@ pub enum Cause {
     /// the I/O expander does not answer
     #[since = "w4.4"]
     ExpanderBus,
+    /// the target's level is below VIO, see `vio.target`
+    #[since = "w4.5"]
+    TargetLevel,
 }
 
 /// The answer of [`Plug::vbus_pulse`]: the state after the pulse and its edges as the timer saw them.
@@ -1123,15 +1186,60 @@ pub trait Vio {
     /// The level VIO is set to, rounded to the DAC's step. A new level applies at once to every function on SBU and
     /// to H1..H3: set it to the target's level before a function drives the lines.
     ///
-    /// VIO is off after boot, which reads as 0 V; writing 0 V switches it off. A write starts the change, and a read
-    /// answers `Busy` until VIO is there. When VIO does not get to its level or leaves it, the board switches it off,
-    /// and a read answers `NoPower` or `Refused` until the next write. Observers get no update for such an error, only a
-    /// `missed` count.
+    /// VIO is off after boot, which reads as 0 V, unless `device.settings.vio_at_boot` gives a level; writing 0 V
+    /// switches it off. A write starts the change, and a read answers `Busy` until VIO is there. When VIO does not get
+    /// to its level or leaves it, the board switches it off, and a read answers `NoPower` or `Refused` until the next
+    /// write. Observers get no update for such an error, only a `missed` count.
     #[errors(Range, Fixed)]
     #[effect(actuate)]
     property!(rw+observe level: Volt, VioError);
     /// The lowest and highest level `level` takes on this board.
     property!(ro range: VioRange);
+    /// Measures the level the target holds the plug's SBU lines at and sets VIO to it. The measurement runs at VIO
+    /// 3.3 V: a lower VIO hides a higher level. The lines only receive meanwhile, and the pull-ups go off and stay off.
+    ///
+    /// Without a [`TargetState::Found`] no level is guessed: VIO goes back to what it was, and `state` says why. The
+    /// answer takes up to 1 s. `InUse` while a function has the SBU lines or the header's H1..H3, which are on VIO too.
+    #[errors(CommonError(InUse, Busy, NoPower, Refused))]
+    #[since = "w4.5"]
+    #[effect(actuate)]
+    fn detect() -> Result<TargetLevel, VioError>;
+    /// The last measurement of the target's level: by `detect`, or by `uart[0]`, which measures before it drives the
+    /// lines and does not drive them at [`TargetState::BelowVio`]. `uart[0]` measures at the VIO that is set, so a
+    /// higher level reads as VIO there.
+    #[since = "w4.5"]
+    property!(ro+observe target: TargetLevel);
+}
+
+/// The target's signal level on the plug's SBU lines.
+#[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Clone, Debug, PartialEq))]
+pub struct TargetLevel {
+    pub state: TargetState,
+    /// The standard level the lines are at: 1.2, 1.8, 2.5 or 3.3 V. `None` when they are at none of them.
+    pub level: Option<Volt>,
+    /// The highest voltage measured on SBU1.
+    pub sbu1: Volt,
+    /// The highest voltage measured on SBU2.
+    pub sbu2: Volt,
+}
+
+/// What a measurement of the target's level found.
+#[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Copy, Clone, Debug, PartialEq, Eq), ww_repr = nib, future_version = Other)]
+pub enum TargetState {
+    /// Nothing was measured since the start, or since `uart[0]` was configured.
+    NotMeasured,
+    /// The target holds a line at `level`.
+    Found,
+    /// Nothing holds a line high: the target has no power, or it is silent.
+    Silent,
+    /// The lines did not get steady.
+    Changing,
+    /// A line is held at a voltage that is no standard level.
+    Unusual,
+    /// The two lines are at different standard levels.
+    Differ,
+    /// The target's level is below VIO: `uart[0]` does not drive the lines.
+    BelowVio,
 }
 
 /// The levels VIO takes on a board.
@@ -1161,17 +1269,19 @@ ww_api::api_error!(VioError);
 // ---------------------------------------------------------------------------------------------------------------
 // inputs, hub, swd
 
-/// The button and the slide switch SW101.
+/// The button and the slide switch SW201. Both answer `Timeout` while they are unknown: before the first readings and
+/// at a voltage that fits no state.
 #[ww_trait]
 pub trait Inputs {
     /// Button state, with a press count so no click is lost between updates.
     property!(ro+observe button: ButtonState);
-    /// Slide switch position.
+    /// Slide switch position. It is read only while the button is released: held since boot, it is unknown.
     property!(ro+observe switch: SwitchPosition);
-    /// Exact edges. Unit: one event.
+    /// Exact edges from the open on, each with the device time it settled at. Unit: one event.
     #[counted]
     stream!(events: InputEvent);
-    /// What a button press does on the device itself, default nothing.
+    /// What a button press does on the device itself: only `Off`, nothing, so far. Others are refused
+    /// (`InvalidArgument`).
     #[errors(CommonError(InvalidArgument))]
     #[effect(edit)]
     property!(rw button_action: ButtonAction);
@@ -1181,16 +1291,18 @@ pub trait Inputs {
 #[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Clone, Debug, PartialEq))]
 pub struct ButtonState {
     pub pressed: bool,
-    /// Presses since boot.
+    /// Presses since boot, counted as the button goes down.
     pub presses: u32,
-    /// How long the last press was held.
+    /// How long the last press was held, 0 before the first release.
     pub last_held: Second,
 }
 
-/// Slide switch SW101 position. Two by nature.
+/// Slide switch SW201 position. Two by nature.
 #[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Copy, Clone, Debug, PartialEq, Eq), ww_repr = nib, no_future_version)]
 pub enum SwitchPosition {
+    /// Off: the switch leaves the input alone.
     A,
+    /// On: the switch pulls the input down.
     B,
 }
 

@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 
 use portwright_api::{PdSource, PdSourceError, VbusMode, VbusState};
 use portwright_board::pd::{
-    CC_DEBOUNCE_MS, Kind, Offer, Phase, Port, Record, Rp, SRC_RECOVER_MS, Sop, TxOutcome,
+    CC_DEBOUNCE_MS, Kind, Offer, Phase, Port, Record, Rp, SRC_RECOVER_MS, Sop, TxOutcome, safety,
 };
 use wire_weaver::prelude::*;
 use ww_si::Second;
@@ -212,6 +212,9 @@ impl MockState {
                 by: portwright_api::Holder::Ucpd2,
             });
         }
+        if offer.is_some() {
+            safety::check_plug(self.check_reverse().is_err()).map_err(PdSourceError::from)?;
+        }
         let was_running = !matches!(self.pd_source, PdSource::Off);
         if offer.is_some() && !was_running {
             self.claims_now()
@@ -287,7 +290,7 @@ impl MockState {
     }
 
     /// Plug VBUS on in the offer's guarded mode at the attach, as the firmware's `vbus(Some(offer))`: a receptacle
-    /// VBUS over vSafe5V's maximum keeps it off.
+    /// VBUS over vSafe5V's maximum keeps it off, a device that feeds the plug above the receptacle too.
     pub(crate) fn pd_switch_vbus(&mut self, scene: &mut SceneState) {
         let Some(n) = &mut scene.pd.negotiation else {
             return;
@@ -297,7 +300,7 @@ impl MockState {
         }
         n.vbus_switched = true;
         let mode = n.offer.vbus_mode();
-        if let Ok(state) = self.apply(&mode) {
+        if let Ok(state) = self.apply_plug(&mode) {
             self.plug_vbus_mode = mode;
             self.plug_vbus = state;
         }
@@ -317,7 +320,11 @@ impl MockServer {
     /// Sends the PD records due by the scene clock on the root `pd_log`; records due while no host holds the
     /// stream are lost, as in the firmware's `pd_pump`.
     pub(crate) async fn send_due_pd(&mut self, out: &mut impl EventOut) {
-        for record in self.state.pd_take_due() {
+        let scene_now_us = self.state.scene.as_ref().map_or(0, |s| s.now_us);
+        for mut record in self.state.pd_take_due() {
+            // the device's clock, not the scene's: the host reads it with `clock.now` to put a record on its own
+            let age_us = scene_now_us.saturating_sub(record.time_us);
+            record.time_us = self.clock_us.saturating_sub(age_us);
             let item = record.to_api();
             let t: Second = item.time;
             _ = super::server::api_impl::stream_data_ser()
@@ -352,6 +359,7 @@ fn fixed_5v_pdo(max_10ma: u16) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pd::{Decoder, Direction, Packet};
     use ww_si::Ampere;
 
     fn offer(amps: f64) -> Offer {
@@ -366,40 +374,37 @@ mod tests {
     #[test]
     fn records_decode_as_a_negotiation() {
         let (_, records) = Negotiation::start(offer(3.0), 0);
-        let mut decoder = pd_log::Decoder::new();
-        let types: Vec<String> = records
+        let mut decoder = Decoder::new();
+        let names: Vec<String> = records
             .iter()
-            .filter(|r| matches!(r.kind, Kind::Rx { .. } | Kind::Tx { .. }))
-            .map(|r| {
-                let record = pd_log::Record {
-                    source: pd_log::Source::new("mock"),
-                    direction: if matches!(r.kind, Kind::Rx { .. }) {
-                        pd_log::Direction::Rx
-                    } else {
-                        pd_log::Direction::Tx
-                    },
-                    sop: pd_log::Sop::Sop,
-                    device_time_us: Some(r.time_us),
-                    host_time_us: 0,
-                    outcome: pd_log::Outcome::Ok,
-                    raw: pd_log::RawFrame::new(r.data()).unwrap(),
+            .filter_map(|r| {
+                let direction = match r.kind {
+                    Kind::Rx { .. } => Direction::Rx,
+                    Kind::Tx { .. } => Direction::Tx,
+                    _ => return None,
                 };
-                let line = pd_log::Line::decode(record, &mut decoder);
-                let message = line.message.expect("every message decodes");
-                format!("{:?}", message.header.message_type())
+                let message = decoder.decode(&Packet {
+                    direction,
+                    sop: crate::pd::Sop::Sop,
+                    delivered: true,
+                    bytes: r.data(),
+                });
+                assert_eq!(message.undecoded, None, "{message:?}");
+                assert_eq!(message.notes, Vec::<String>::new(), "{message:?}");
+                Some(message.name())
             })
             .collect();
         assert_eq!(
-            types,
+            names,
             [
-                "Data(SourceCapabilities)",
-                "Control(GoodCRC)",
-                "Data(Request)",
-                "Control(GoodCRC)",
-                "Control(Accept)",
-                "Control(GoodCRC)",
-                "Control(PsRdy)",
-                "Control(GoodCRC)",
+                "Source_Capabilities",
+                "GoodCRC",
+                "Request",
+                "GoodCRC",
+                "Accept",
+                "GoodCRC",
+                "PS_RDY",
+                "GoodCRC",
             ]
         );
     }
@@ -484,6 +489,34 @@ mod tests {
         state.scene_advance(400_000);
         assert_eq!(state.plug_vbus, VbusState::Off);
         assert_eq!(state.plug_vbus_mode, VbusMode::ForceOff);
+    }
+
+    #[test]
+    fn a_feeding_device_gets_no_offer_and_no_vbus() {
+        let mut state = Scene::Phone.state();
+        state.set_plug_supply(9_000);
+        assert!(matches!(
+            state.pd_set(source(0.5)),
+            Err(PdSourceError::ReversePower)
+        ));
+        assert_eq!(state.pd_phase(), Phase::Off);
+        // it starts to feed between the offer and the attach
+        state.set_plug_supply(0);
+        state.pd_set(source(0.5)).unwrap();
+        state.set_plug_supply(9_000);
+        state.scene_advance(400_000);
+        assert_eq!(state.plug_vbus, VbusState::Off);
+        assert_eq!(state.plug_vbus_mode, VbusMode::ForceOff);
+        // and during a contract
+        state.set_plug_supply(0);
+        state.pd_set(source(0.5)).unwrap();
+        state.scene_advance(3_000_000);
+        assert_eq!(state.plug_vbus, VbusState::On);
+        state.set_plug_supply(9_000);
+        assert_eq!(
+            state.plug_vbus,
+            VbusState::Tripped(portwright_api::GuardTrip::ReversePower)
+        );
     }
 
     #[test]

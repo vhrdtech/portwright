@@ -41,24 +41,118 @@ each release as a fallback for users without a package. DMG, MSI and other Linux
 
 ## Firmware releases and trust
 
-Each release tag `vX.Y.Z` carries the firmware next to the CLI (PKG-14): `portwright-fw-X.Y.Z.elf` and
-`portwright-fw-X.Y.Z.elf.sha256` in `sha256sum` format, built by `.github/workflows/release.yml` through
-`just fw-release`. The firmware reports the workspace version, so the dongle, the CLI and the release tag share
-one version.
+Each release tag `vX.Y.Z` carries the firmware next to the CLI (PKG-14, CLI-61), three files:
 
-`pw fw update` without a file writes the latest release (CLI-60). What it trusts:
-
-| Check | Catches | Does not catch |
+| File | Made by | Holds |
 | --- | --- | --- |
-| TLS to GitHub (rustls, webpki roots, HTTPS only, redirects included) | A network attacker, a captive portal, plain HTTP | A compromised GitHub account or release |
-| Repository `vhrdtech/portwright` pinned in `portwright_core::release`, not a setting | A `portwright.toml` or variable that points the download elsewhere; assets linked from another repository | The same |
-| SHA-256 from the release's checksum file, compared before anything is written | A corrupt, truncated or mixed-up download | A forged release: its checksum file is forged too |
-| Every segment inside the 512 KiB flash, also for a local file | An image built for another part or address | A valid image with harmful code |
+| `portwright-fw-X.Y.Z.elf` | `just fw-release` | The image |
+| `portwright-fw-X.Y.Z.elf.sha256` | `just fw-release` | Its SHA-256 in `sha256sum` format |
+| `portwright-fw-X.Y.Z.elf.minisig` | `just fw-sign` | Its signature, and in the signed trusted comment its file name, version, board and revision |
 
-The firmware is therefore trusted as much as the CLI, which comes from the same repository and releases. The
-repository is code, not configuration, because the config search walks up from the working directory: a
-`portwright.toml` in a cloned project must not be able to choose the firmware. Signed releases (CLI-61) close the
-remaining gap: the workflow signs the image, and the CLI checks it against a key built into it before writing.
+The firmware reports the workspace version, so the dongle, the CLI and the release tag share one version. The ELF also
+holds it as a record behind the image header (`portwright_boot::image`). `xtask` and `pw` refuse a release image that
+says another version than its tag, or none.
+
+The goal: a compromised GitHub account or release cannot ship firmware that `pw fw update` accepts. So the secret key is
+never on GitHub and never in the repository, and signing is a step on the maintainer's own computer. `pw` holds the
+public keys it accepts, `RELEASE_KEYS` in `portwright_core::signature`.
+
+### Who can do what
+
+| Who, or what | Can | Stopped by |
+| --- | --- | --- |
+| Network attacker, captive portal | Answer in GitHub's place | TLS (rustls, webpki roots, HTTPS only, redirects included), then the signature |
+| A `portwright.toml` or a variable in a cloned project | Try to choose the firmware's source | The repository is a constant of `portwright_core::release`, not a setting |
+| GitHub account, or a token of it | Replace a release's files, publish releases, move tags | The signature: no key on GitHub makes one |
+| CI, a changed workflow or action | Build and attach another image | The same. CI's image is a build check and is never signed |
+| A mirror or cache in front of GitHub | Serve other files | The same |
+| Old signed release under a new tag | Bring back a fixed bug | The signed version must be the tag's version |
+| Old signed release offered as the latest | The same | `pw fw update` leaves a dongle on a newer version alone; only `--force` goes back. `pw` warns when the release is older than itself |
+| Old build signed by mistake as the new version | The same | The version inside the image is compared when it is signed and when it is downloaded |
+| Renamed file | Pass one image off as another | Files are taken by the exact name of the tag's version, and the name is signed |
+| Signature moved to another file | The same | The signature covers the image's bytes |
+| Image for another board or revision | Switch the wrong lines | Board and revision are signed; `pw fw update` refuses a release when the dongle reports another revision, or none, also with `--force` |
+| Broken or cut download | Leave half an image | The SHA-256, compared first for a clear message |
+
+What stays possible:
+
+- Whoever controls the repository can publish a changed `pw` with another key. Signatures protect the `pw` that is
+  already installed.
+- A release can be withheld, or an older signed one, still newer than the dongle's firmware, offered as the latest. `pw`
+  and the firmware are released together, so `pw` warns on stderr when the latest release is older than itself. It does
+  not refuse, and it cannot tell when `pw` is as old as the release.
+- `pw fw first-flash` has no running version to compare, so it takes any signed release that is offered as the latest,
+  with the same warning.
+- The revision is what the running firmware says, and today's firmware says a constant. A board that runs a firmware for
+  another revision passes the check. The ROM bootloader tells no revision, so `pw fw first-flash` cannot check it.
+- The maintainer's computer is trusted: a build script or a program on it could change the image before it is signed.
+- A stolen key works until people install a `pw` without it.
+- A local ELF is written without a signature check, and `pw` says so on stderr. Its segments and header are checked.
+
+A `pw` whose key list is empty refuses every downloaded firmware and says that it cannot check signatures.
+
+### Why minisign
+
+| | minisign | Plain ed25519 | Sigstore |
+| --- | --- | --- | --- |
+| Signed statement next to the image | The trusted comment | Own format | Certificate and log entry |
+| Key file with a password | Yes | Own format | No key |
+| In `pw` | `minisign-verify`: no dependencies, only verifies | A curve library and own parsing | A large dependency tree |
+| Trusts a GitHub login | No | No | Yes, with keyless signing |
+
+`pw` links only `minisign-verify`. The signer in `xtask` uses `minisign`, by the same author. Files and keys are those
+of the stock `minisign` tool, so anyone can check a release without `pw`:
+
+```sh
+minisign -V -H -m portwright-fw-X.Y.Z.elf -x portwright-fw-X.Y.Z.elf.minisig -P PUBLIC_KEY
+```
+
+It prints the trusted comment, which must name the same file and version.
+
+Only Ed25519 keys are accepted: every version of `minisign` can check their signatures. minisign 2 makes an SLH-DSA key
+unless told otherwise, and versions before 2.0 cannot check its signatures. `pw` and `xtask` refuse such a key, and a
+signature without prehashing (`minisign -S -l`), with a text that names the reason.
+
+### Making a key
+
+On the maintainer's own computer, once:
+
+1. Run `minisign -G -E -p release.pub -s release.key` in a directory outside of the repository. `-E` makes an Ed25519
+   key. minisign 0.12 and older do not have `-E` and make one without it. Choose a strong password. The second line of
+   `release.pub` must start with `RW`; one that starts with `U0` is an SLH-DSA key.
+2. Copy `release.key` to an offline backup. Keep the password apart from it.
+3. Add the second line of `release.pub` to `RELEASE_KEYS` with a name, `ReleaseKey::new("2027", "RW...")`, and take the
+   note about the missing key out of `docs/basic/firmware_update.md`.
+4. Make the next key the same way, and keep its secret half only offline. Add its public half to `RELEASE_KEYS` too.
+
+The first `pw` release with the keys is the first one that accepts a downloaded firmware.
+
+### Signing a release
+
+1. The pushed tag `vX.Y.Z` makes `.github/workflows/release.yml` build the firmware as a check and create a draft
+   release. A draft is not the latest release, so `pw` does not see it yet.
+2. On the maintainer's computer, check out the tag in a clean checkout. Compare its commit with the one that was
+   reviewed: the tag comes from GitHub.
+3. Run `just fw-sign vX.Y.Z /path/to/release.key`. It builds the image, prints the statement and the SHA-256, asks for
+   the password, and writes the three files to `target/dist/fw`. It refuses a changed checkout, another tag, an image
+   that says another version, and a key that is not in `RELEASE_KEYS`.
+4. Write this image to a board with `pw fw update target/dist/fw/portwright-fw-X.Y.Z.elf`, and check that it works.
+5. Upload the files: `gh release upload vX.Y.Z target/dist/fw/portwright-fw-X.Y.Z.elf*`.
+6. Run `just fw-check vX.Y.Z`. It downloads the files from the draft and makes the checks `pw` makes. Go on only when
+   it says that the release can be published.
+7. Publish the draft: `gh release edit vX.Y.Z --draft=false`.
+
+The maintainer's own build is signed, not CI's: a signature of a file downloaded from GitHub would vouch for whatever
+GitHub served.
+
+### Changing the key
+
+1. The next key is already in `RELEASE_KEYS` of the released `pw`s. Sign the next release with it.
+2. In the same release, remove the old key and add a new next one.
+
+A `pw` older than the next key refuses the new releases, so its user updates `pw` first. When a key is lost, change to
+the next one. When a key is stolen, do the same at once, and publish a security notice that asks everyone to update
+`pw`: an installed `pw` accepts the stolen key until then.
 
 ## References
 

@@ -19,6 +19,11 @@
 //! the port and looks again. A DUT that runs on its own supply and loses it while the port drives is not seen until the
 //! next session. The monitor never drives.
 //!
+//! **The target's level** (FW-109). Before the port drives, and again when VIO changed, it measures the lines on the
+//! quiet route ([target::fits], about 50 ms). A level below VIO parks it: `send_break` and `set_pin_level` answer
+//! [PortError::TargetLevel], and it measures again every [LEVEL_RETRY] or when VIO changes. The receivers go on
+//! meanwhile, and bytes to send wait for the first measurement.
+//!
 //! **`Auto` before a line idles high** (FW-87). A DUT sends its first line right after its TX goes high, faster than a
 //! look at the idle levels can follow, so a line port does not wait for it: both receivers forward what they get. The
 //! first chunk without a line error names the DUT's TX line, and the port goes on with that receiver. A DUT that stays
@@ -58,7 +63,7 @@ use portwright_board::sbu::path::{Direction, Lines, Status};
 use crate::sbu_buffers::{BUFFERS, Buffers};
 use crate::sbu_path::{self, Route, Source};
 use crate::uart::{CHUNK_MAX, RX_FRAMING, RX_OVERRUN, RX_PARITY, RxSlot, RxSlots};
-use crate::{Irqs, pins, power};
+use crate::{Irqs, pins, power, target, vio};
 
 /// Bytes the `tx` sink accepts ahead, its credit: the pipe [TX] holds all of them.
 pub const TX_BUF: usize = 1024;
@@ -77,6 +82,8 @@ const PARKED_POLL_MS: u32 = 1;
 /// How long both receivers must have been quiet for a look at the idle levels while `Auto` listens: longer than the
 /// gaps inside a line of text, so a start bit is not taken for an idle level.
 const LOOK_QUIET: Duration = Duration::from_millis(50);
+/// How often a port that a low level parks measures again. Each time the ADC changes its inputs twice.
+const LEVEL_RETRY: Duration = Duration::from_millis(500);
 /// USART3 on PB8 and PB9 (DS13560, alternate functions of port B).
 const AF_USART3: u8 = 4;
 /// USART6 on PB8 and PB9.
@@ -128,6 +135,10 @@ static COMMAND: Signal<CriticalSectionRawMutex, Command> = Signal::new();
 static STOPPED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// The guard keeps the TX from driving: the DUT has no power, or `Auto` listens.
 static PARKED: AtomicBool = AtomicBool::new(false);
+/// The target's level is below VIO, and only that parks the port.
+static LEVEL_LOW: AtomicBool = AtomicBool::new(false);
+/// The port measures the target's level and may drive after it: bytes to send wait.
+static CHECKING: AtomicBool = AtomicBool::new(false);
 /// The host sent while `Auto` listened: the guard looks at the idle levels at its next poll.
 static LOOK_ASKED: AtomicBool = AtomicBool::new(false);
 /// When a receiver last got something while `Auto` listened, in ms since boot (wrapping): [rx_quiet].
@@ -164,6 +175,8 @@ pub enum PortError {
     WrongState,
     /// The DUT has no power and `prevent_back_feed` is on.
     NoPower,
+    /// The target's level is below VIO.
+    TargetLevel,
     /// A pin this port doesn't have (RTS, CTS).
     Unsupported,
 }
@@ -178,6 +191,8 @@ pub fn open(port: Port) {
     };
     // until the new session drives, whatever the one before did
     PARKED.store(true, Ordering::Relaxed);
+    LEVEL_LOW.store(false, Ordering::Relaxed);
+    target::forget();
     RUNNING.store(run, Ordering::Relaxed);
     COMMAND.signal(Command::Port(port));
 }
@@ -269,14 +284,23 @@ pub fn rx_release() {
     RX.release();
 }
 
+/// Refuses while the port is parked, with the reason.
+fn check_driving() -> Result<(), PortError> {
+    if !PARKED.load(Ordering::Relaxed) {
+        Ok(())
+    } else if LEVEL_LOW.load(Ordering::Relaxed) {
+        Err(PortError::TargetLevel)
+    } else {
+        Err(PortError::NoPower)
+    }
+}
+
 /// Holds TX low for `ms` after the queued bytes: only in line mode, and not while parked.
 pub fn send_break(ms: u32) -> Result<(), PortError> {
     if !line_open() {
         return Err(PortError::WrongState);
     }
-    if PARKED.load(Ordering::Relaxed) {
-        return Err(PortError::NoPower);
-    }
+    check_driving()?;
     BREAK.signal(ms);
     Ok(())
 }
@@ -286,9 +310,7 @@ pub fn set_pin(pin: ww_uart::Pin, high: bool) -> Result<(), PortError> {
     if RUNNING.load(Ordering::Relaxed) != RUN_TEST {
         return Err(PortError::WrongState);
     }
-    if PARKED.load(Ordering::Relaxed) {
-        return Err(PortError::NoPower);
-    }
+    check_driving()?;
     let swap = TEST_SWAP.load(Ordering::Relaxed);
     let line = match (pin, swap) {
         (ww_uart::Pin::Tx, false) | (ww_uart::Pin::Rx, true) => sbu::SBU1_PP,
@@ -389,15 +411,20 @@ fn set_route(route: Route, source: Source) {
 }
 
 /// Nothing drives the lines, pull-downs hold them: how a session starts, parks, listens and ends.
-fn quiet_route() {
+pub fn quiet_route() {
     PARKED.store(true, Ordering::Relaxed);
+    pull_down();
+    set_route(Route::OpenDrain, Source::Alternate(AF_USART3));
+}
+
+/// The MCU's pull-downs on the open-drain side.
+pub fn pull_down() {
     let pull_down = PinWrite {
         pull: 2,
         ..pin_input(None)
     };
     sbu_path::write_pin(sbu::SBU1, pull_down);
     sbu_path::write_pin(sbu::SBU2, pull_down);
-    set_route(Route::OpenDrain, Source::Alternate(AF_USART3));
 }
 
 /// The route that sends on the TX line of orientation `o`.
@@ -469,15 +496,70 @@ impl Work {
     }
 }
 
+/// Whether the target's level lets the port drive, by the VIO it was measured at.
+#[derive(Default)]
+struct LevelCheck {
+    /// The level fits this VIO, mV, or none is known.
+    passed: Option<u16>,
+    /// The level is below this VIO, mV, measured then.
+    refused: Option<(u16, Instant)>,
+}
+
+impl LevelCheck {
+    fn passed_at(&self, vio_mv: u16) -> bool {
+        self.passed == Some(vio_mv)
+    }
+
+    fn refused_at(&self, vio_mv: u16) -> bool {
+        self.refused.is_some_and(|(mv, _)| mv == vio_mv)
+    }
+
+    /// A measurement is due: VIO is on, and none was made with it lately.
+    fn due(&self, vio_mv: u16) -> bool {
+        let lately = self
+            .refused
+            .is_some_and(|(mv, at)| mv == vio_mv && at.elapsed() < LEVEL_RETRY);
+        vio_mv != 0 && !lately
+    }
+
+    /// Measures the level on the quiet route, `false` when that is not there.
+    async fn measure(&mut self, vio_mv: u16) -> bool {
+        struct Checking;
+        impl Drop for Checking {
+            fn drop(&mut self) {
+                CHECKING.store(false, Ordering::Relaxed);
+            }
+        }
+        // a level that was refused does not hold up the sender: its bytes are lost, as while parked
+        CHECKING.store(!self.refused_at(vio_mv), Ordering::Relaxed);
+        let _checking = Checking;
+        let Some(fits) = target::fits(vio_mv).await else {
+            return false;
+        };
+        self.passed = fits.then_some(vio_mv);
+        self.refused = (!fits).then(|| (vio_mv, Instant::now()));
+        true
+    }
+}
+
 /// Switches between [quiet_route] and `work`'s route as `g` says ([sbu::UartGuard]), until `Auto` resolves to an
 /// orientation other than `work`'s. Without `work` the session listens, and any resolution ends it. A line session
 /// ends to listen when its orientation is lost, the test mode parks until a line idles high.
 async fn guard(g: &mut sbu::UartGuard, work: Option<Work>) -> Reorient {
     // the session starts on the quiet route
     let mut now = sbu::Drive::Park;
-    let mut elapsed_ms = 0;
+    let mut level = LevelCheck::default();
+    let mut polled = Instant::now();
     loop {
+        let vio_mv = vio::line_mv();
+        if matches!(now, sbu::Drive::Line(_)) && !level.passed_at(vio_mv) {
+            // VIO changed: what was measured is about another one
+            quiet_route();
+            now = sbu::Drive::Park;
+        }
         let levels = match now {
+            // parked for long, and the DUT may talk: a start bit is no idle level
+            sbu::Drive::Park if level.refused_at(vio_mv) => None,
             sbu::Drive::Park => idle_levels(),
             sbu::Drive::Listen if g.look_due(LOOK_ASKED.load(Ordering::Relaxed)) && rx_quiet() => {
                 LOOK_ASKED.store(false, Ordering::Relaxed);
@@ -485,6 +567,8 @@ async fn guard(g: &mut sbu::UartGuard, work: Option<Work>) -> Reorient {
             }
             _ => None,
         };
+        let elapsed_ms = polled.elapsed().as_millis() as u32;
+        polled += Duration::from_millis(u64::from(elapsed_ms));
         let to = match (g.poll(elapsed_ms, plug_vbus(), levels), work) {
             (sbu::Drive::Listen, Some(Work::Line(_))) => return Reorient::Listen,
             (sbu::Drive::Listen, Some(Work::Test(_))) => sbu::Drive::Park,
@@ -497,6 +581,18 @@ async fn guard(g: &mut sbu::UartGuard, work: Option<Work>) -> Reorient {
             }
             (to, _) => to,
         };
+        if to == sbu::Drive::Park {
+            // the DUT may come back with another level
+            level.passed = None;
+        }
+        // only a session that drives gets here with a line
+        let blocked = matches!(to, sbu::Drive::Line(_)) && !level.passed_at(vio_mv);
+        if blocked && level.due(vio_mv) && level.measure(vio_mv).await {
+            // the guard looks at the DUT's power again before the port drives
+            continue;
+        }
+        LEVEL_LOW.store(blocked && level.refused_at(vio_mv), Ordering::Relaxed);
+        let to = if blocked { sbu::Drive::Park } else { to };
         if to != now {
             match (to, work) {
                 (sbu::Drive::Line(_), Some(w)) => w.drive(),
@@ -504,12 +600,12 @@ async fn guard(g: &mut sbu::UartGuard, work: Option<Work>) -> Reorient {
             }
             now = to;
         }
-        elapsed_ms = if now == sbu::Drive::Park {
+        let poll_ms = if now == sbu::Drive::Park {
             PARKED_POLL_MS
         } else {
             POLL_MS
         };
-        Timer::after(Duration::from_millis(u64::from(elapsed_ms))).await;
+        Timer::after(Duration::from_millis(u64::from(poll_ms))).await;
     }
 }
 
@@ -832,6 +928,9 @@ async fn send(tx: &mut UartTx<'_, Async>) -> core::convert::Infallible {
 async fn write(tx: &mut UartTx<'_, Async>, bytes: &[u8]) {
     let n = bytes.len() as u32;
     IN_FLIGHT.store(n, Ordering::Relaxed);
+    while CHECKING.load(Ordering::Relaxed) {
+        Timer::after_millis(1).await;
+    }
     // on its way to sending; bytes for a path that cannot come up are lost, as while parked
     if sbu_path::ready().await.is_err() {
         cnt::cnt!(sbu_uart_tx_no_path: u32);

@@ -78,8 +78,8 @@ The [[plug]] end of the board also holds a push button, a slide switch, and two 
 - The red LED shows the plug's VBUS: on while it is on, off while it is off, and blinking after the [[power guard]]
   cut it.
 - The green LED breathes slowly while the firmware runs.
-- The firmware reads the button and the slide switch. Giving the button an action, such as a power
-  cycle of the device, is planned.
+- The firmware reads the button and the slide switch, and `pw input watch` prints each press and each move of the
+  switch. Giving the button an action, such as a power cycle of the device, is planned.
 
 Both LEDs blink together when you ask a Portwright to identify itself, so you can tell one [[dongle]] from another on a
 bench with several.

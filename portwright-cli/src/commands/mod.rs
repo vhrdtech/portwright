@@ -11,9 +11,11 @@ pub mod header;
 pub mod hub;
 pub mod i2c;
 pub mod info;
+pub mod input;
 pub mod led;
 pub mod pd;
 pub mod power;
+mod power_calibrate;
 mod power_plot;
 pub mod sbu;
 pub mod settings;
@@ -39,6 +41,7 @@ pub fn dispatch(ctx: &Context, command: Command) -> anyhow::Result<ExitCode> {
         Command::Power(cmd) => power::run(ctx, cmd),
         Command::Header(cmd) => header::run(ctx, cmd),
         Command::Hub(cmd) => hub::run(ctx, cmd),
+        Command::Input(cmd) => input::run(ctx, cmd),
         Command::Gpio(cmd) => gpio::run(ctx, cmd),
         Command::I2c(cmd) => i2c::run(ctx, cmd),
         Command::Adc(cmd) => adc::run(ctx, cmd),

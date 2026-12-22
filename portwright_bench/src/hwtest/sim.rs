@@ -415,8 +415,11 @@ impl Model<'_> {
             (volts * 1e3).round() as i32
         };
         let mut outside = Outside::default();
+        let mut sbu_mv = None;
         if !matches!(self.fault, Some(Fault::SbuOpen)) {
-            outside.sbu_mv = [PlugPin::A8, PlugPin::B8].map(|pin| mv(Line::Plug(pin)));
+            // a source below 0 V reads 0 V
+            let lines = [PlugPin::A8, PlugPin::B8].map(|pin| mv(Line::Plug(pin)));
+            sbu_mv = Some(lines.map(|mv| u16::try_from(mv).unwrap_or(0)));
             outside.i2c = self.wires.target.map(|t| OutsideTarget {
                 address: t.address,
                 byte: t.byte,
@@ -449,6 +452,7 @@ impl Model<'_> {
             self.wires.is_button_held && !matches!(self.fault, Some(Fault::NoButton));
         Felt {
             outside,
+            sbu_mv,
             inputs,
             vbus_in_mv: (self.vbus(Connector::Receptacle) * 1e3).round() as i32,
             current_ma: (self.plug_amps() * 1e3).round() as i32,
@@ -464,6 +468,8 @@ impl Model<'_> {
 /// What the jig puts on the inputs of the mock dongle.
 struct Felt {
     outside: Outside,
+    /// SBU1 and SBU2.
+    sbu_mv: Option<[u16; 2]>,
     /// Pins with a source on them, high or low.
     inputs: Vec<(McuPin, bool)>,
     vbus_in_mv: i32,
@@ -474,6 +480,7 @@ struct Felt {
 impl Felt {
     fn put_into(self, s: &mut MockState) {
         s.outside = self.outside;
+        s.target.lines_mv = self.sbu_mv;
         for (pin, is_high) in self.inputs {
             let state = &mut s.pins[port_index(pin.port)][usize::from(pin.pin)];
             if state.moder == MODE_INPUT {

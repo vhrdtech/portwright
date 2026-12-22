@@ -1,22 +1,20 @@
-//! `uart.plug.open()`: a UART as a device's console (CORE-9) over [portwright_core::console::Console]. A wait runs on
-//! the runtime as a task of its own, so Ctrl-C ends it within [SIGNAL_CHECK].
+//! `uart.plug.open()`: a UART as a device's console (CORE-9) over [portwright_core::console::Console]. A call takes
+//! the console out of its [Slot] and puts it back, also when it is stopped.
 
 use std::num::NonZeroUsize;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::Arc;
 
 use portwright_core::console::expect::{ExpectOptions, ExpectOutcome, Pattern};
 use portwright_core::console::{self as core_console, escape};
 use pyo3::create_exception;
-use pyo3::exceptions::{PyKeyboardInterrupt, PyValueError};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyBytes;
+use pyo3::types::{PyBytes, PyTuple};
 
-use crate::errors::{LinkError, PortwrightError, Timeout};
-use crate::{Shared, runtime};
-
-/// How often a wait gives Python the chance to raise `KeyboardInterrupt`.
-const SIGNAL_CHECK: Duration = Duration::from_millis(100);
+use crate::Shared;
+use crate::calls::{Nothing, Reply};
+use crate::errors::{LinkError, PortwrightError, Timeout, to_py};
+use crate::slot::{Held, Slot, State};
 
 create_exception!(
     portwright,
@@ -53,16 +51,8 @@ fn bytes_of(data: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
         .map_err(|_| PyValueError::new_err("data is a str or bytes"))
 }
 
-/// Where the console is: idle, in a wait (on the runtime), or closed with what it had received.
-enum Slot {
-    Idle(Box<core_console::Console>),
-    Busy,
-    Closed(Kept),
-}
-
 /// What a closed console had received.
-#[derive(Default)]
-struct Kept {
+pub(crate) struct Kept {
     log: Vec<u8>,
     dropped: u64,
     lost: u64,
@@ -72,56 +62,70 @@ struct Kept {
 /// line, starting after the line the last `expect` matched, so a line that came before the call is found too.
 #[pyclass(name = "Console", module = "portwright", frozen)]
 pub(crate) struct Console {
-    /// Keeps the dongle's link alive while the console is open.
-    _shared: Arc<Shared>,
-    slot: Mutex<Slot>,
+    /// The dongle it runs on, whose link it keeps alive.
+    shared: Arc<Shared>,
+    slot: Slot<core_console::Console, Kept>,
+}
+
+fn in_use() -> PyErr {
+    LinkError::new_err("the console is in use by another call")
 }
 
 impl Console {
-    pub(crate) fn new(shared: &Arc<Shared>, console: core_console::Console) -> Self {
-        Console {
-            _shared: shared.clone(),
-            slot: Mutex::new(Slot::Idle(Box::new(console))),
-        }
-    }
-
-    /// Takes the console out for a call; it goes back with [Console::put].
-    fn take(&self) -> PyResult<Box<core_console::Console>> {
-        let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
-        match std::mem::replace(&mut *slot, Slot::Busy) {
-            Slot::Idle(c) => Ok(c),
-            other => {
-                let closed = matches!(other, Slot::Closed(_));
-                *slot = other;
-                Err(LinkError::new_err(if closed {
-                    "the console was closed"
-                } else {
-                    "the console is in use by another thread"
-                }))
-            }
-        }
-    }
-
-    fn put(&self, console: Box<core_console::Console>) {
-        let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
-        if matches!(*slot, Slot::Busy) {
-            *slot = Slot::Idle(console);
-        }
+    /// Takes the console out for a call.
+    fn take(&self) -> PyResult<Held<core_console::Console, Kept>> {
+        self.slot
+            .take()
+            .map_err(|_in_use| in_use())?
+            .ok_or_else(|| LinkError::new_err("the console was closed"))
     }
 
     /// Runs `f` on the log, the dropped and the lost bytes, of the drained console or of the closed one.
     fn read<T>(&self, f: impl FnOnce(&[u8], u64, u64) -> T) -> PyResult<T> {
-        let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
-        match &mut *slot {
-            Slot::Idle(c) => {
-                c.drain().map_err(crate::errors::to_py)?;
+        self.slot.with(|state| match state {
+            State::Idle(c) => {
+                c.drain().map_err(to_py)?;
                 Ok(f(c.log(), c.dropped(), c.lost()))
             }
-            Slot::Closed(k) => Ok(f(&k.log, k.dropped, k.lost)),
-            Slot::Busy => Err(LinkError::new_err(
-                "the console is in use by another thread",
-            )),
+            State::Closed(k) => Ok(f(&k.log, k.dropped, k.lost)),
+            State::Busy => Err(in_use()),
+        })
+    }
+
+    fn send_bytes(&self, py: Python<'_>, bytes: Vec<u8>) -> Reply {
+        let mut console = self.take()?;
+        self.shared.face().call(py, async move {
+            console.send(&bytes).await.map_err(to_py)?;
+            Ok(Nothing)
+        })
+    }
+}
+
+/// The line `expect` waited for, or the exception that says why there is none.
+fn matched(outcome: ExpectOutcome, options: &ExpectOptions) -> PyResult<String> {
+    match outcome {
+        ExpectOutcome::Matched { line } => Ok(line),
+        ExpectOutcome::FailedOn { index, line } => {
+            let source = options
+                .fail_on
+                .get(index)
+                .map_or_else(String::new, |p| p.source().to_owned());
+            let err = ExpectFailed::new_err(format!("`{source}` matched the line `{line}`"));
+            Python::attach(|py| {
+                let value = err.value(py);
+                value.setattr("pattern", source)?;
+                value.setattr("line", line)
+            })?;
+            Err(err)
         }
+        ExpectOutcome::Timeout => Err(Timeout::new_err(format!(
+            "no line matched `{}` in {:.2} s",
+            options.pattern.source(),
+            options.timeout.as_secs_f64()
+        ))),
+        ExpectOutcome::Closed => Err(LinkError::new_err("the dongle closed the console's stream")),
+        // never seen: the interrupt or the cancellation that stopped the wait is
+        ExpectOutcome::Stopped => Err(LinkError::new_err("the wait was stopped")),
     }
 }
 
@@ -138,12 +142,8 @@ impl Console {
         regex: bool,
         fail_on: Option<&Bound<'_, PyAny>>,
         timeout: f64,
-    ) -> PyResult<String> {
-        let timeout = Duration::try_from_secs_f64(timeout).map_err(|_| {
-            PyValueError::new_err(format!(
-                "timeout must be a duration in s >= 0, not {timeout}"
-            ))
-        })?;
+    ) -> Reply {
+        let timeout = crate::levels::duration(timeout, "timeout")?;
         let fail_on = match fail_on {
             None => Vec::new(),
             Some(f) if f.is_instance_of::<PyBytes>() || f.extract::<String>().is_ok() => {
@@ -159,85 +159,22 @@ impl Console {
             fail_on,
             timeout,
         };
-        let rt = runtime()?;
         let mut console = self.take()?;
-        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-        let task_options = options.clone();
-        let mut task = rt.spawn(async move {
-            let stop = async {
-                // a dropped sender is no stop
-                if stop_rx.await.is_err() {
-                    std::future::pending::<()>().await;
-                }
-            };
-            let summary = console.expect(&task_options, stop).await;
-            (console, summary)
-        });
-        let mut stop_tx = Some(stop_tx);
-        let mut interrupted = None;
-        let (console, summary) = loop {
-            let done = py.detach(|| {
-                rt.block_on(async { tokio::time::timeout(SIGNAL_CHECK, &mut task).await })
-            });
-            match done {
-                Ok(Ok(result)) => break result,
-                Ok(Err(e)) => {
-                    // the task panicked or was cancelled: the console went with it
-                    let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
-                    *slot = Slot::Closed(Kept::default());
-                    return Err(LinkError::new_err(format!("console wait: {e}")));
-                }
-                Err(_elapsed) => {
-                    if interrupted.is_none()
-                        && let Err(e) = py.check_signals()
-                    {
-                        interrupted = Some(e);
-                        if let Some(tx) = stop_tx.take() {
-                            _ = tx.send(());
-                        }
-                    }
-                }
-            }
-        };
-        self.put(console);
-        if let Some(e) = interrupted {
-            return Err(e);
-        }
-        let summary = summary.map_err(crate::errors::to_py)?;
-        match summary.outcome {
-            ExpectOutcome::Matched { line } => Ok(line),
-            ExpectOutcome::FailedOn { index, line } => {
-                let source = options
-                    .fail_on
-                    .get(index)
-                    .map_or_else(String::new, |p| p.source().to_owned());
-                let err = ExpectFailed::new_err(format!("`{source}` matched the line `{line}`"));
-                let value = err.value(py);
-                value.setattr("pattern", source)?;
-                value.setattr("line", line)?;
-                Err(err)
-            }
-            ExpectOutcome::Timeout => Err(Timeout::new_err(format!(
-                "no line matched `{}` in {:.2} s",
-                options.pattern.source(),
-                options.timeout.as_secs_f64()
-            ))),
-            ExpectOutcome::Closed => {
-                Err(LinkError::new_err("the dongle closed the console's stream"))
-            }
-            ExpectOutcome::Stopped => Err(PyKeyboardInterrupt::new_err(())),
-        }
+        self.shared.face().wait_with(py, |stop| async move {
+            let summary = console.expect(&options, stop.asked()).await;
+            matched(summary.map_err(to_py)?.outcome, &options)
+        })
     }
 
     /// Sends `data` on TX: `str` as UTF-8, `bytes` as they are.
-    fn send(&self, py: Python<'_>, data: &Bound<'_, PyAny>) -> PyResult<()> {
+    fn send(&self, py: Python<'_>, data: &Bound<'_, PyAny>) -> Reply {
         let bytes = bytes_of(data)?;
         self.send_bytes(py, bytes)
     }
 
     /// Sends `line` and then `eol`.
     #[pyo3(signature = (line, eol="\n"))]
-    fn sendline(&self, py: Python<'_>, line: &Bound<'_, PyAny>, eol: &str) -> PyResult<()> {
+    fn sendline(&self, py: Python<'_>, line: &Bound<'_, PyAny>, eol: &str) -> Reply {
         let mut bytes = bytes_of(line)?;
         bytes.extend_from_slice(eol.as_bytes());
         self.send_bytes(py, bytes)
@@ -271,17 +208,17 @@ impl Console {
 
     /// Closes the UART's streams; `log` stays readable. Closing twice is fine.
     fn close(&self) {
-        let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
-        if let Slot::Idle(console) = &mut *slot {
-            // what arrived before the close stays in the log; a failed link has nothing more to give
-            _ = console.drain();
-            let kept = Kept {
-                log: console.log().to_vec(),
-                dropped: console.dropped(),
-                lost: console.lost(),
-            };
-            *slot = Slot::Closed(kept);
-        }
+        self.slot.with(|state| {
+            if let State::Idle(console) = state {
+                // what arrived before the close stays in the log; a failed link has nothing more to give
+                _ = console.drain();
+                *state = State::Closed(Kept {
+                    log: console.log().to_vec(),
+                    dropped: console.dropped(),
+                    lost: console.lost(),
+                });
+            }
+        });
     }
 
     fn __enter__(slf: Py<Self>) -> Py<Self> {
@@ -289,28 +226,17 @@ impl Console {
     }
 
     #[pyo3(signature = (*_args))]
-    fn __exit__(&self, _args: &Bound<'_, pyo3::types::PyTuple>) -> bool {
+    fn __exit__(&self, _args: &Bound<'_, PyTuple>) -> bool {
         self.close();
         false
     }
 
     fn __repr__(&self) -> String {
-        let slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
-        match &*slot {
-            Slot::Idle(c) => format!("Console(received={}, lost={})", c.received(), c.lost()),
-            Slot::Busy => "Console(waiting)".to_owned(),
-            Slot::Closed(_) => "Console(closed)".to_owned(),
-        }
-    }
-}
-
-impl Console {
-    fn send_bytes(&self, py: Python<'_>, bytes: Vec<u8>) -> PyResult<()> {
-        let rt = runtime()?;
-        let mut console = self.take()?;
-        let sent = py.detach(|| rt.block_on(console.send(&bytes)));
-        self.put(console);
-        sent.map_err(crate::errors::to_py)
+        self.slot.with(|state| match state {
+            State::Idle(c) => format!("Console(received={}, lost={})", c.received(), c.lost()),
+            State::Busy => "Console(waiting)".to_owned(),
+            State::Closed(_) => "Console(closed)".to_owned(),
+        })
     }
 }
 
@@ -323,20 +249,23 @@ pub(crate) fn open(
     baud: Option<u32>,
     framing: Option<&str>,
     log_max: usize,
-) -> PyResult<Console> {
+) -> Reply {
     let framing = framing
         .map(portwright_core::console::line::parse_framing)
         .transpose()
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
     let log_max = NonZeroUsize::new(log_max)
         .ok_or_else(|| PyValueError::new_err("log_max must be at least 1 byte"))?;
-    let console = shared.run(py, async move |d| {
+    let opened_on = shared.clone();
+    shared.run(py, move |d| async move {
         let uart = d.uart(side);
         let line = uart.line(baud, framing).await?;
         let (_, port) = uart.open(line).await?;
-        Ok(core_console::Console::new(port, log_max))
-    })?;
-    Ok(Console::new(shared, console))
+        Ok(Console {
+            shared: opened_on,
+            slot: Slot::new(core_console::Console::new(port, log_max)),
+        })
+    })
 }
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

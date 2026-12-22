@@ -25,16 +25,18 @@ update is available:
 In JSON, the field `git` holds the commit the firmware was built from, and `dirty` says whether the source had
 changes that were not committed. A release build from a clean checkout has `dirty` false. The field `git` is null
 here because this firmware was built outside a git checkout. The object `latest` holds the latest release.
+Its field `refused` is null, or says why `pw` would refuse the release: it has no signature, or this `pw` has no key to
+check one with. The signature itself is only checked on the download.
 
 Without a network, the last line says that `pw` could not check for a newer release, and why. The [[exit code]]
 stays 0, so a script that reads the version keeps working offline.
 
 ## Updating the firmware
 
-The `pw fw update` command without a file takes the latest release. It downloads the firmware image and its
-checksum from GitHub, compares them, and writes the image to the [[dongle]]. The first line it prints names the
-release it checked. The second line shows the dongle's serial number, the old and the new version, the image size,
-and the time the update took:
+The `pw fw update` command without a file takes the latest release. It downloads the firmware image, its checksum, and
+its signature from GitHub, checks them, and writes the image to the [[dongle]]. The first line it prints names the
+release it checked and the key that signed it. The second line shows the dongle's serial number, the old and the new
+version, the image size, and the time the update took:
 
 ```console
 --8<-- "docs/generated/basic/firmware_update/update.txt"
@@ -47,8 +49,15 @@ the command prints one object with the fields `serial`, `result`, `release`, `ol
 before and after the update. The field `boot_page_version` holds the version of the boot page on the board, and
 `image_boot_page_version` the one in the image.
 
-A dongle that already runs the latest release is left alone, and the command says that it is up to date. To write
-the same release again, add `--force`. An update needs the network, unless you give it a file:
+A dongle that already runs the latest release is left alone, and the command says that it is up to date. A dongle with
+a newer firmware than the latest release is left alone too, so nobody can bring back an old firmware by offering it as
+the latest. In JSON, `result` is then `up_to_date` or `newer`. To write the release anyway, add `--force`.
+
+The firmware and `pw` are released together. When the latest release is older than your `pw`, the command warns you on
+standard error and goes on. Then either your `pw` is a development build, or someone offers an old release as the
+latest. After the update, `pw` also warns you when the new firmware reports another version than the release.
+
+An update needs the network, unless you give it a file:
 
 ```console
 --8<-- "docs/generated/basic/firmware_update/offline.txt"
@@ -63,8 +72,9 @@ is an ELF file, the format the Rust compiler writes. Pass its path, or `-` to re
 $ pw fw update fw/portwright/target/thumbv6m-none-eabi/release/portwright
 ```
 
-That path is the release build in a checkout of the repository. A file is always written, whatever version it
-carries, and no checksum is compared. The file must still fit the flash, as the next sections explain.
+That path is the release build in a checkout of the repository. A file is always written, whatever version it carries,
+and neither a checksum nor a signature is checked. The command says so on standard error. Only write a file that you
+built yourself or that comes from someone you trust. The file must still fit the flash, as the next sections explain.
 
 ## Updating several dongles
 
@@ -109,7 +119,7 @@ you plug it in, and write the firmware with `pw fw first-flash`.
 ## What pw checks before it writes
 
 A firmware image runs with full control over the [[dongle]] and over the power it switches. So `pw` must only write
-an image that comes from the Portwright project. It relies on three checks:
+an image that comes from the Portwright project. It relies on four checks:
 
 1. **The connection.** The release and its files come from GitHub over HTTPS. The `pw` tool checks GitHub's
    certificate against the standard set of root certificates and refuses any plain HTTP address, also in a redirect.
@@ -117,11 +127,14 @@ an image that comes from the Portwright project. It relies on three checks:
    variable can point it at another one, and it refuses a download link outside that repository's releases.
 3. **The checksum.** Each release carries the image's SHA-256 checksum in its own file. The `pw` tool downloads both
    and compares them before anything reaches the dongle.
+4. **The signature.** The maintainer signs each image on their own computer, with a secret key that is never on GitHub.
+   The matching public key is built into `pw`. The signature covers the image, its file name, its version, and the board
+   and revision it is for. The image also holds its version, and `pw` refuses one that differs from the release's.
 
 <figure class="vz-figure" id="fig:update-checks" markdown="0">
 --8<-- "docs/figures/firmware_update_checks.svg"
-<figcaption>The image and its checksum come from the latest release. Only an image that passes all three checks
-reaches the dongle.</figcaption>
+<figcaption>The image, its checksum, and its signature come from the latest release. Only an image that passes all
+four checks reaches the dongle.</figcaption>
 </figure>
 
 When the checksum does not match, `pw` stops with [[exit code]] 1 and writes nothing:
@@ -131,9 +144,21 @@ When the checksum does not match, `pw` stops with [[exit code]] 1 and writes not
 ```
 
 The checksum catches a download that broke or was cut short. It cannot catch a release that someone forged, because
-whoever could change the image could change its checksum too. In that respect, the firmware is as trustworthy as
-the `pw` you installed from the same repository. Signed releases, which `pw` would check against a key built into
-it, are planned.
+whoever could change the image could change its checksum too. The signature catches that: someone who takes over the
+GitHub repository still has no key to sign with. An old image under a new name fails as well, because its signature
+names the old version. The signature protects the `pw` you have. It cannot protect you from a forged `pw`, so take care
+where you install `pw` from.
+
+!!! note "No release key yet"
+
+    This version of `pw` has no release key built in. It cannot check signatures, so it refuses to write a release and
+    only writes a firmware file that you give it.
+
+A `pw` without a key says so, and so does `pw fw version`:
+
+```console
+--8<-- "docs/generated/basic/firmware_update/no_key.txt"
+```
 
 Every image, also a file you give, must pass two more checks before the dongle restarts:
 
@@ -146,7 +171,9 @@ without a boot page, or with one for another layout, cannot start the image. The
 names the way to change over: hold the button while you connect the board, and run `pw fw first-flash`.
 
 The current firmware is for revision B of the board. The `pw` tool asks the dongle for its board revision before it
-restarts it, and refuses a revision A board, also with `--force` or with a file. The pins of the two revisions differ, so
+restarts it. The answer is what the running firmware says, not a measurement. A release is signed for one revision, so
+`pw` refuses to write it to a board that reports another revision, or none, also with `--force`. It refuses a revision A
+board even with a file. The pins of the two revisions differ, so
 the new firmware would switch the wrong lines there. The last firmware for revision A is release v0.38.0, at the tag
 `rev-a-final`, and `pw` 0.38.0 writes it.
 
@@ -180,6 +207,7 @@ behind the hub stay connected, and so do the USB data of the [[plug]].
 The [[device under test]] notices the update in one way: the plug's VBUS turns off when the microcontroller restarts.
 It stays off after the update until you turn it on again, so a device that takes its power from the plug turns off.
 The only exception is the setting `plug_vbus_at_boot`, which turns VBUS on again when the new firmware starts.
+[[VIO]] turns off as well, and `vio_at_boot` brings it back in the same way.
 
 Disconnect a device that must not lose its power, or update Portwright while nothing is on its [[plug]].
 
@@ -189,9 +217,9 @@ The command exits with an [[exit code]] that says where it stopped:
 
 | Code | What happened |
 |---|---|
-| 1 | The file or the release could not be read, its checksum differs, the image has no valid header, or writing or verifying the flash failed. |
+| 1 | The file or the release could not be read, its checksum differs, its signature is missing or wrong, the image is another version than the release, the image has no valid header, or writing or verifying the flash failed. |
 | 3 | No dongle matched, or several did and you did not pick one. |
-| 4 | The firmware refused to restart into the ROM bootloader, the board is revision A, or the image does not fit its boot page. |
+| 4 | The firmware refused to restart into the ROM bootloader, the board is revision A or not the revision the release is for, or the image does not fit its boot page. |
 | 5 | The ROM bootloader or the new firmware did not show up in time. |
 
 An update can stop halfway, for example because the power fails, the cable comes loose, or the computer shuts down.
@@ -237,9 +265,10 @@ board, writes the latest release, and connects to the firmware that starts. It n
 --8<-- "docs/generated/basic/firmware_update/first_flash.txt"
 ```
 
-Like `pw fw update`, the command takes a firmware file in place of the release. It also writes a dongle that has a
-firmware but waits in the ROM bootloader. Unlike an update, it writes the boot page too. When the board already has the
-same boot page, the command leaves that page alone and writes only the firmware, as an update does.
+Like `pw fw update`, the command checks the release's signature, and takes a firmware file in place of the release. It
+also writes a dongle that has a firmware but waits in the ROM bootloader. Unlike an update, it writes the boot page
+too. When the board already has the same boot page, the command leaves that page alone and writes only the firmware,
+as an update does.
 
 Every STM32 microcontroller of this family shows the same USB identity in its bootloader. When several boards wait,
 `pw` lists them and writes none. Pick one with the start of its serial number or with its USB path:

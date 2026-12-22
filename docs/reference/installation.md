@@ -24,7 +24,8 @@ The `.deb` and `.rpm` packages hold the same files:
   tree as `--help`. The command `man pw` points to `portwright(1)`.
 - Shell completions for bash, zsh, and fish, for both names.
 - A [[udev rule]], `/usr/lib/udev/rules.d/60-portwright.rules`, which gives the user logged in at the local seat access
-  to the [[dongle]].
+  to the [[dongle]] and to its microcontroller's bootloader. It is the rule that `pw udev generate` prints. All STM32
+  bootloaders share the USB ID 0483:df11, so the rule also opens any other STM32 board in DFU mode to that user.
 
 Download the package from the artifacts of a CI run, then install it with your distribution's tool:
 
@@ -76,8 +77,7 @@ $ sudo udevadm trigger
 
 The option `--access` picks the policy. The default, `uaccess`, grants the logged-in local user. The policy `group`
 grants the members of a group, which works over SSH, and `all` grants every local user. The rules `pw udev` writes also
-cover the microcontroller's built-in bootloader (USB ID 0483:df11), which [`pw fw update`](cli/fw.md) reboots into. The
-rule inside the package covers the dongle only (USB ID c0de:cafe).
+cover the microcontroller's built-in bootloader (USB ID 0483:df11), which [`pw fw update`](cli/fw.md) reboots into.
 
 ## Install the Python package
 
@@ -86,6 +86,12 @@ The Python package `portwright` is not on PyPI yet. Build the wheel in a checkou
 
 ```console
 $ uv add --editable path/to/portwright/portwright-py
+```
+
+The method `meter.record()` returns a pandas data frame and needs the extra `pandas`:
+
+```console
+$ uv add --editable "path/to/portwright/portwright-py[pandas]"
 ```
 
 The [Python API](python_api.md) lists what the package offers.

@@ -15,6 +15,7 @@ use clap_complete::engine::ArgValueCandidates;
 use portwright_core::any_line::Line;
 use portwright_core::device::TreeNode;
 use portwright_core::levels::DeviceSummary;
+use portwright_core::release::UPDATE_COMMAND;
 use portwright_core::{DeviceEntry, Dongle, Selector};
 
 mod counters;
@@ -74,13 +75,13 @@ pub fn run(ctx: &Context, command: Device) -> anyhow::Result<ExitCode> {
             } else {
                 Output::stdout(ctx).emit(&List(&entries))?;
             }
-            if ctx.format == Format::Text && !ctx.quiet {
-                let mut stderr = ctx.host.stderr.writer();
+            // the JSON says both: an empty array, `api_line`
+            if ctx.format == Format::Text {
                 if entries.is_empty() {
-                    writeln!(stderr, "portwright: no Portwright connected")?;
+                    ctx.note("no Portwright connected");
                 }
                 for e in entries.iter().filter(|e| older_line(e)) {
-                    writeln!(stderr, "portwright: {}", older_line_note(e))?;
+                    ctx.note(older_line_note(e));
                 }
             }
             Ok(ExitCode::Success)
@@ -179,7 +180,7 @@ fn older_line(e: &DeviceEntry) -> bool {
 /// The stderr line after `device list` for a dongle on an older line.
 fn older_line_note(e: &DeviceEntry) -> String {
     format!(
-        "{} runs portwright_api {}, an older wire line than this pw's: `pw fw update` brings it to this line",
+        "{} runs portwright_api {}, an older wire line than this pw's: `{UPDATE_COMMAND}` brings it to this line",
         e.serial,
         e.api_version.as_deref().unwrap_or("?")
     )
@@ -232,17 +233,17 @@ impl Render for List<'_> {
                 writeln!(
                     out,
                     "{:<5} {:<serial_w$} {:<path_w$} {api}",
-                    e.index,
+                    th.dim(e.index),
                     th.value(&e.serial),
-                    e.path
+                    th.value(&e.path)
                 )?;
             } else {
                 writeln!(
                     out,
                     "{:<5} {:<serial_w$} {:<path_w$} {api:<7} {}",
-                    e.index,
+                    th.dim(e.index),
                     th.value(&e.serial),
-                    e.path,
+                    th.value(&e.path),
                     th.key(&e.label)
                 )?;
             }
@@ -300,8 +301,12 @@ fn tree_lines(
             None if node.path.contains('-') => th.dim("hub").to_string(),
             None => th.dim("bus").to_string(),
         };
-        let name = format!("{:<path_w$}", node.path);
-        writeln!(out, "{prefix}{branch}{name}  {what}")?;
+        let name = th.value(&node.path);
+        writeln!(
+            out,
+            "{}{name:<path_w$}  {what}",
+            th.dim(format!("{prefix}{branch}"))
+        )?;
         let next = format!("{prefix}{}", if last { "   " } else { "│  " });
         tree_lines(out, th, &node.children, &next, path_w)?;
     }

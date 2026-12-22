@@ -36,7 +36,8 @@ section](#the-header-uart) shows the header UART.
 ## Setting the signal level
 
 Both UARTs run at [[VIO]], the signal level that Portwright sets for the SBU pins and the header pins H1 to H3. VIO is
-off when Portwright starts, and you set it from 1.2 V to 3.3 V. Until then, a command that uses the SBU pins fails with
+off when Portwright starts, unless the setting `vio_at_boot` gives a level, and you set it from 1.2 V to 3.3 V. While it
+is off, a command that uses the SBU pins fails with
 [[exit code]] 4, and its message names `pw vio set`. Set it to the I/O voltage of
 the device. A microcontroller that runs its pins from 1.8 V, for example, needs VIO at 1.8 V and no level adapter.
 
@@ -51,6 +52,26 @@ The command `pw sbu status` then shows the new level of the SBU pins:
 The command `pw vio set` also takes millivolts, as in `pw vio set 1800mV`. A level outside the range fails with [[exit
 code]] 4 and leaves VIO as it was. The I2C buses and the GPIO pins on the same lines run at the same level, so one
 setting covers all of them. The header pin H0 always works at 3.3 V.
+
+When you do not know the device's I/O voltage, the command `pw vio detect` measures it and sets VIO to it. The device
+must be powered and hold one of the SBU pins high, as the TX of an idle UART or a pull-up resistor on an I2C bus does.
+Portwright drives nothing during the measurement:
+
+```console
+--8<-- "docs/generated/basic/serial_console/vio_detect.txt"
+```
+
+The command finds 1.2 V, 1.8 V, 2.5 V, and 3.3 V. In any other case it says what it measured, leaves VIO as it was, and
+ends with [[exit code]] 1. It never guesses. It is refused while the SBU pins are in use, so run `pw sbu release` first.
+
+The plug UART makes the same measurement before it sends. When the device's level is below VIO, sending at VIO would
+exceed the supply of the device's pins. Portwright then sends nothing, and `pw uart` prints a warning that names
+`pw vio detect`. The check has limits: it does not see a level above VIO, and it does not see a device whose pins are
+all low.
+
+To have VIO on at every start, save the level with `pw settings set vio_at_boot 1.8V`. It applies from the next start
+on, also after a crash. `pw settings set vio_at_boot off` goes back to VIO off. Save a level only while the lines go to
+devices that take it: Portwright drives VIO before you can check what is connected.
 
 When VIO does not get to the level, or leaves it later, Portwright switches it off. A short to ground does this, and so
 does a device that feeds more than 20 mA into the lines. The commands `pw vio set` and `pw vio status` then fail until
@@ -120,10 +141,9 @@ command shows by how much:
 ```
 
 Most UARTs accept up to about 2 % of difference, so the 6 MBd line above may not work with every device. The UART on
-the [[plug]] takes 4 Bd to 8 MBd, and the header UART up to 4 MBd. The level converters on the SBU pins set a lower
-limit for some levels. At 3.3 V, Portwright sends at up to 8 MBd and receives at up to 4 MBd. At 1.8 V, both directions
-reach 4 MBd, and at 2.5 V, receiving stays below 3 MBd. These limits come from the parts' datasheets and have not been
-measured on a board. The framing takes 7 or 8 data bits, no, even, or odd parity, and 1 or 2 stop bits.
+the [[plug]] takes 4 Bd to 8 MBd, and the header UART up to 4 MBd. The level converters on the SBU pins pass 8 MBd in
+both directions in a circuit simulation at 1.2 V, 1.8 V, and 3.3 V. This has not been measured on a board. The framing
+takes 7 or 8 data bits, no, even, or odd parity, and 1 or 2 stop bits.
 
 When you omit `--baud` and `--framing`, the plug UART uses a saved default, which survives a reset. You set it with
 `pw settings set`. Its `--back-feed-guard off` option saves `--allow-back-feed` as the default, and `on` restores

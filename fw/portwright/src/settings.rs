@@ -1,6 +1,9 @@
 //! Settings kept in flash (API-19): [UserSettings] in a `ww_settings` store in the last 4 pages of bank 2
 //! (`SETTINGS` in `memory.x`), served as `device.settings` and `device.label` (`src/ww/device.rs`).
 //!
+//! The same store has the meter's calibration under [Key::FACTORY] (FW-9, `portwright_board::calibration`): a settings
+//! reset writes only the user record, and an update ends before `SETTINGS`.
+//!
 //! The store keeps a record of the fields not at their default, power-cut safe at every word written and byte
 //! erased; a firmware of any version reads and writes back the fields of the others. The flash is read through
 //! `ww_ecc_flash`: a word left half-programmed by a power cut has an uncorrectable ECC error, which reads as zeros
@@ -15,7 +18,8 @@ use defmt::{info, warn};
 use embassy_stm32::flash::{Blocking, FLASH_BASE, Flash};
 use embassy_stm32::{Peri, peripherals};
 use portwright_api::{ButtonAction, MeterDeadband, VbusMode};
-use portwright_board::power::CUT_CURRENT_DEFAULT_MA;
+use portwright_board::calibration::{self, Calibration};
+use portwright_board::power::{CUT_CURRENT_DEFAULT_MA, REVERSE_MARGIN_DEFAULT_MV};
 use static_cell::StaticCell;
 use wire_weaver::shrink_wrap::ArrayString;
 use ww_ecc_flash::EccSafeFlash;
@@ -65,6 +69,12 @@ pub struct UserSettings {
     /// The current at which the comparator cuts plug VBUS (`src/pwr_cut.rs`, FW-76).
     #[setting(slot = 8, default = Ampere::milli(CUT_CURRENT_DEFAULT_MA))]
     pub plug_vbus_cut_current: Ampere,
+    /// `vio.level` at boot, 0 V: VIO stays off (FW-110).
+    #[setting(slot = 9, default = Volt::milli(0i32))]
+    pub vio_at_boot: Volt,
+    /// How far plug VBUS may be above the receptacle's (`src/adc.rs`, FW-112).
+    #[setting(slot = 12, default = Volt::milli(REVERSE_MARGIN_DEFAULT_MV))]
+    pub plug_vbus_reverse_margin: Volt,
 }
 
 /// 20 mV and 10 mA, what `meter.deadband` starts with.
@@ -98,9 +108,9 @@ unsafe extern "C" {
 static STORE: StaticCell<Store> = StaticCell::new();
 static USER: StaticCell<User> = StaticCell::new();
 
-/// Opens the store and loads [UserSettings]: defaults for what isn't stored, all of them when the flash can't be
-/// read or holds a record of a newer format (left alone, see [ww_settings::Settings::is_read_only]). Both live in
-/// statics: moved by value through the boot futures they would take their size a few times over in RAM.
+/// Opens the store, hands the meter's calibration to the ADC task and loads [UserSettings]: defaults for what isn't
+/// stored, all of them when the flash can't be read or holds a record of a newer format (left alone, see
+/// [ww_settings::Settings::is_read_only]). Both live in statics: moved by value through the boot futures they would take their size a few times over in RAM.
 pub async fn open(
     flash: Peri<'static, peripherals::FLASH>,
 ) -> (&'static mut Store, &'static mut User) {
@@ -113,6 +123,7 @@ pub async fn open(
         // memory.x gives 4 whole pages, so this is a build mistake
         Err(_) => defmt::panic!("SETTINGS in memory.x is not a range of at least 2 whole pages"),
     };
+    load_calibration(store).await;
     let user = USER.init(User::new(Key::USER, Debounce::default()));
     match user.load(store).await {
         Ok(report) => info!("settings: {}", report),
@@ -127,6 +138,42 @@ pub async fn open(
         );
     }
     (store, user)
+}
+
+/// The stored calibration to the ADC task. Without a good one the readings stay nominal: a damaged record is no
+/// record, not a wrong one.
+async fn load_calibration(store: &mut Store) {
+    let mut record = [0; calibration::RECORD_LEN];
+    match store.fetch(Key::FACTORY, &mut record).await {
+        Ok(None) => info!("meter: not calibrated"),
+        Ok(Some(len)) => match record.get(..len).and_then(Calibration::decode) {
+            Some(c) => {
+                info!("meter: {}", c);
+                crate::adc::set_calibration(c);
+            }
+            None => {
+                cnt::cnt!(meter_calibration_bad: u32, warn);
+                warn!("meter: calibration record not usable, nominal readings");
+            }
+        },
+        // also a longer record, of a newer format
+        Err(e) => {
+            cnt::cnt!(meter_calibration_bad: u32, warn);
+            warn!("meter: calibration not read, nominal readings: {}", e);
+        }
+    }
+}
+
+/// Writes `calibration` over the one stored, if any, or the `code` of the `Fault` ([fault_code]). A power cut leaves
+/// the old or the new one.
+pub async fn store_calibration(store: &mut Store, calibration: Calibration) -> Result<(), u32> {
+    let record = calibration.encode();
+    store.store(Key::FACTORY, &record).await.map_err(|e| {
+        let e = ww_settings::Error::from(e);
+        cnt::cnt!(settings_write_errors: u32, warn);
+        warn!("meter: calibration not written: {}", e);
+        fault_code(&e)
+    })
 }
 
 /// The `code` of the `Fault` a settings write answers with (`device.settings`, `device.label`):

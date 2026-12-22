@@ -67,13 +67,76 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - API 0.13.1: texts of `swd.mode` and `swd.session` for rev B (FW-89).
 - Book: SWD on revision B, the CC lines, and recovering a second Portwright over its receptacle (FW-89).
 - Tested: CMSIS-DAP and SWDIO turn-round on the host, firmware built dev and release; not run on a rev B board (FW-89).
+- `pw` writes a downloaded firmware only when a release key built into it signed that image and version (CLI-61).
+- `just fw-sign TAG KEY` signs a release's firmware on the maintainer's computer, in the minisign format (CLI-61).
+- `pw fw version` says when the latest release has no signature, or this `pw` no key; JSON `latest.refused` (CLI-61).
+- Firmware ELFs hold their version; `pw` refuses a release whose image says another one, or none (CLI-61).
+- `just fw-check TAG` checks the uploaded firmware files of a release before it is published (CLI-61).
+- `pw` warns when the latest release is older than itself, or another version came up after an update (CLI-61).
+- Book: the signature check of a firmware update, and what an unsigned file means (CLI-61).
+- Tested: not compiled, not run; no release signed yet (CLI-61).
+- Setting `vio_at_boot` brings VIO to 1.2 to 3.3 V at every start; default off; API, `pw settings`, Python (FW-110).
+- VIO stays off after a start when it faults or a lost I/O expander caused the reset (FW-110).
+- `pw-bringup`: the check `restart` expects VIO at the setting `vio_at_boot` (FW-110, CORE-28).
+- `pw-bringup --setup device` skips `restart` and `firmware-update` while `vio_at_boot` is not off (FW-110, CORE-28).
+- `portwright-core`: `Vio::settled` waits until VIO is on or off (FW-110).
+- Mock: a restart follows `vio_at_boot`; `MockSettings` has the new field (FW-110).
+- Firmware: `inputs.button`, `inputs.switch` and the event stream `inputs.events` work, with press count and last hold (API-13).
+- `pw input status` shows the button and the slide switch; `pw input watch` prints each press, release and move (CLI-22).
+- `portwright-core`: `Inputs::events` streams the edges of the button and the switch (API-13).
+- Mock: `click_button`, `press_button`, `release_button`, `move_switch` and `hold_inputs` of `MockState` work the inputs (API-13).
+- API 0.13.1: texts of `inputs` for rev B; the wire is unchanged (API-13).
+- Tested: not compiled, not run; no rev B board (API-13).
+- Plug VBUS stays or goes off while the device's VBUS is above the computer's: trip reason `reverse_power` (FW-112).
+- Setting `plug_vbus_reverse_margin`, 0.8 V to 5 V, default 1 V, in API, `pw settings` and Python (FW-112).
+- The PD source is refused while the device's VBUS is above the computer's (FW-112).
+- API 0.13.1: `GuardTrip::ReversePower`, `PowerError::ReversePower` and `ReverseMarginRange`, `PdSourceError::ReversePower` (FW-112).
+- Mock: plug VBUS follows the same rule against `MockState::set_plug_supply` (FW-112).
+- Book: the check for power toward the computer, its margin and its limits (FW-112).
+- Not tested on a rev B board: the check for power toward the computer (FW-112).
+- Firmware: the meter and the guard use a calibration per board, kept over updates and settings resets (FW-9).
+- API 0.13.1: `meter.store_calibration`; `MeterCalibration` has the plug's VBUS and the current offset at 20 V (FW-9).
+- `pw power calibrate point`, `show` and `write` calibrate a board against a reference meter (CLI-86).
+- `portwright-core`: `meter_calibration` fits the constants, `Meter::store_calibration` stores them (FW-9).
+- Mock: `meter.store_calibration` under the firmware's limits; readings are not corrected (FW-9).
+- Book: calibrating a board, and what a wrong calibration can do to the guard (FW-9).
+- Tested: calibration and die temperature not compiled, not run, no board (FW-9, FW-106).
+- `pw pd log` decodes every USB PD message of both ports: capabilities, requests, VDMs, cable and mode data (CORE-14).
+- `pw pd log` shows the computer's time (UTC) beside the dongle's, from a sync of both clocks (CLI-55).
+- `portwright-core`: `pd::Decoder` and `pd::LogReader` decode USB PD messages after specification R3.2 (CORE-14).
+- `Host::clock`: the computer's time of a run of `pw`, fixed on a bench (CLI-55).
+- Tested: PD decoder and log on the mock only; not run on a board (CORE-14).
+- Python: `pw.sbu`, `pw.gpio`, `pw.i2c`, `pw.adc`, `pw.pd` and `pw.inputs` with its `events()` iterator (CORE-13).
+- Python: `portwright.aio` has every call for asyncio; `set_...()` methods stand in for assignments (CORE-13).
+- Python: `meter.record(seconds)` answers a pandas DataFrame, with the extra `portwright[pandas]` (CORE-13).
+- Python mock: `click_button`, `press_button`, `release_button`, `move_switch` and `open_async` (CORE-13).
+- `portwright-core`: `Meter::record` and `MeterReadings`, meter readings one at a time with their device times (CORE-13).
+- Tested: not compiled, not run; no rev B board (CORE-13).
 
 ### Changed
 
+- Firmware: the die temperature uses both factory points, about ±7 °C at 70 °C, was ±10 °C (FW-106).
+- `pw adc list` says `calibrated` for the meter's channels on a calibrated board (FW-9).
+- `pw vio detect` and Python `pw.vio.detect()` measure the target's level on SBU and set VIO to it (CLI-85, FW-109).
+- API 0.13.1: `vio.detect`, `vio.target` and `Cause::TargetLevel`; older hosts still connect (API-79).
+- Mock: `MockState::target` sets the target's level on the SBU lines (FW-109).
+- Not tested: the target's level measurement was not run on a rev B board (FW-109).
+
+### Changed
+
+- The plug UART sends nothing while the target's level is below VIO; `pw uart` warns (FW-109).
+- `pw vio status` shows the last measurement of the target; its JSON has `target`, null without one (CLI-85).
 - After `pw swd release` or `pw sbu release` a debugger must connect again before its commands reach the target (FW-89).
 - Mock: `MockState::swd_mode` is gone; the bench board's SWD link is clean up to 2 MHz, was 3 MHz (CORE-22).
 - `swd.mode` refuses `Spi`: SWD is always bit-banged (FW-89).
+- Mock: `inputs.button_action` is always `off` and refuses every other action, as the firmware does (API-13).
+- Mock: `MockState::button` and `switch` are methods, `button_action` is gone from it (API-13).
 - Release firmware grows 12.7 KiB of flash and 0.5 KiB of RAM with the SWD host (FW-89).
+- `pw settings show` has a wider name column for the longest setting (FW-112).
+- `pw pd log` JSON: the decoded message is under `decoded` with new names, was `message`; events have `host_time_us` (CLI-55).
+- `pw pd log` text has a new layout: both times, SOP, header, raw bytes, then the content on indented lines (CLI-55).
+- `portwright-core`: `pd::LogReader` replaces `pd::log_record`; the private `pd_log` crate is no longer needed (CORE-14).
+- `pw pd log` fails when the dongle or its stream goes away, was success (CLI-55, CLI-52).
 - The firmware starts at `0x08000900`; changing over needs the boot button and `pw fw first-flash` once (FW-104).
 - `pw` refuses an image without a valid header (exit 1) or for another flash layout (exit 4) before the reboot (FW-104).
 - `pw fw first-flash` leaves an identical boot page alone and writes only the firmware (FW-104).
@@ -96,9 +159,22 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Dev firmware 457.4 KiB of flash, was about 500: no panic locations; `pw device reset-cause` names the site (FW-105).
 - Mock: a restart counts a boot, reports a software reset and puts plug VBUS at its boot mode (CORE-28).
 - Mock: `MockDevice::start_other_line` replaces `start_old_line`, a firmware one wire line before or after (CLI-66).
+- `portwright-core`: `ww_usb_id`'s `UsbId`, as `usb::UsbId`, replaces `VidPid` and `BadVidPid` (CLI-26).
+- **No release key exists yet: `pw fw update` and `pw fw first-flash` refuse every release and take only files (CLI-61).**
+- `pw fw update` leaves a dongle newer than the latest release alone, JSON result `newer`; `--force` writes it (CLI-61).
+- `pw fw update` refuses a release on a board that reports another revision or none, also with `--force` (CLI-61).
+- Hints name `pw fw update FILE` and `pw fw first-flash FILE` while `pw` has no release key (CLI-61).
+- `pw fw update FILE` and `pw fw first-flash FILE` warn on stderr that the file is not signed (CLI-61).
+- A pushed tag makes a draft release without firmware; the maintainer attaches the signed files (CLI-61, PKG-14).
+- Under `--format json` and `jsonl`, notes and warnings on stderr are JSON objects too: `note`, `next`, `warning` (CLI-52).
+- `pw config validate --format json` prints the files it checked, each with `path` and `ok` (CLI-52).
+- `pw` colours the text of every command on a terminal, and its messages on stderr (CLI-51).
 
 ### Fixed
 
+- Labs: steps use commands `pw` has, rev B names, and VIO before SBU; missing features are marked (PKG-5, FW-97).
+- Lab `plug-voltage-mod` reads the plug's voltage on rev B instead of modding a rev A board (FW-99).
+- Book: the plug UART receives at up to 8 MBd by simulation; the lower limits were the header's (FW-97).
 - The button and the slide switch are decoded with rev B's levels: the switch read invalid when on (FW-4).
 - The mock cuts at a mode's limits once per 15 ms, as the firmware does; only the hardware cut is faster (FW-76).
 - The receptacle's Rd is back within 50 µs of a warm reset; not measured on a board (FW-103).
@@ -106,6 +182,17 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Tested: updates cut at every request on a simulated ROM; not run on a board (FW-100).
 - Firmware: a UDP client that ends its session frees the network link for the next client (FW-105).
 - Tested: core, CLI and bench on the mock, firmware built dev and release; not run on a rev B board (FW-105).
+- The udev rule in the `.deb` and `.rpm` also covers the ROM bootloader, which `pw fw update` needs without root (PKG-3).
+- Tested: the rule's text in a unit test; packages with it not built or installed, no update run with it (PKG-3).
+- `-q` silences notes and warnings, except lost data; `uart`, `trace`, `power watch`, `pd log`, `config` and `completions` ignored it (CLI-52).
+- Refusals of `config`, `uart expect` and an unknown command are JSON errors under `--format json` (CLI-52).
+- `power watch` fails when its stream ends early; it exited 0 (CLI-52).
+- `pw each` shows the error of a failed run, not the note before it (CLI-36).
+- Lost samples, PD records and another build's ELF are `warning`, no longer `note` (CLI-52).
+- The boot button line of `pw fw` starts with `portwright:` and is JSON under `--format json` (CLI-52).
+- Tested: colour, JSON and `-q` output on the mock, not on a board; the last four fixes not run yet (CLI-51, CLI-52).
+- Firmware: plug VBUS goes off while a debugger halts the microcontroller; not tested on a rev B board (FW-113).
+- Book: a halt leaves header VBUS, the relay and the data cut as they are; it said they go off (FW-113).
 
 ## [0.39.0] - 2026-12-22
 

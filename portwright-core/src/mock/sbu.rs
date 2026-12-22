@@ -53,7 +53,7 @@ pub(super) struct BankPin {
 
 impl MockState {
     /// VIO in mV, 0 unless it is on and settled.
-    fn line_mv(&self) -> u16 {
+    pub(super) fn line_mv(&self) -> u16 {
         if self.vio_busy_reads == 0 {
             self.vio_mv
         } else {
@@ -71,7 +71,7 @@ impl MockState {
                     mode: ww_uart::Mode::HighZ,
                     ..
                 } => Route::Idle,
-                PlugUart::Port { .. } if !self.plug_uart_parked() => {
+                PlugUart::Port { .. } if !self.plug_uart_parked() && !self.target.is_low() => {
                     Route::PushPull(match self.orientation {
                         Orientation::Swapped => Lines {
                             sbu2: Direction::Transmit,
@@ -99,6 +99,7 @@ impl MockState {
 
     /// Brings the path to what the state asks for now, until it only waits for another change.
     pub(super) fn follow_sbu(&mut self) -> Status {
+        self.check_uart_level();
         let wanted = self.sbu_wanted();
         let vio_mv = self.line_mv();
         let expander_up = !self.expander_down;
@@ -201,8 +202,8 @@ impl MockState {
         }
     }
 
-    /// `uart[0]` receives, and sends when it runs in line mode: a port or the monitor on a path that is there, not
-    /// parked by the back-feed guard.
+    /// `uart[0]` receives, and sends when it runs in line mode and the target is not below VIO: a port or the monitor
+    /// on a path that is there, not parked by the back-feed guard.
     pub(super) fn plug_uart_connected(&mut self) -> bool {
         self.follow_sbu() == Status::Ready && !self.plug_uart_parked()
     }

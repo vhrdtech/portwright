@@ -174,7 +174,7 @@ def test_usb_cycle(pw, mock):
     # nothing on the plain mock's plug enumerates
     with pytest.raises(portwright.Timeout):
         pw.usb.cycle(off=0.2, wait_for="1209:0001", timeout=1.0)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="12090001.*VID:PID"):
         pw.usb.cycle(wait_for="12090001")
 
 
@@ -189,6 +189,23 @@ def test_vio(pw):
         pw.vio.level = float("nan")
     pw.vio.level = 0
     assert pw.vio.level == 0.0
+
+
+def test_vio_detect(pw, mock):
+    assert pw.vio.target is None
+    mock.set_target_level(sbu1=0.0, sbu2=1.81)
+    found = pw.vio.detect()
+    assert (found.state, found.level) == ("found", 1.8)
+    assert found.sbu2 == pytest.approx(1.81)
+    assert pw.vio.level == 1.8
+    mock.set_target_level(sbu1=0.0, sbu2=0.0)
+    silent = pw.vio.detect()
+    assert (silent.state, silent.level) == ("silent", None)
+    assert "no power" in silent.text
+    assert pw.vio.level == 1.8
+    assert pw.vio.target.state == "silent"
+    with pytest.raises(ValueError):
+        mock.set_target_level(sbu1=-1.0, sbu2=0.0)
 
 
 def test_header(pw, mock):
@@ -238,8 +255,20 @@ def test_settings(pw):
     assert s.plug_vbus_cut_current == pytest.approx(4.2)
     with pytest.raises(portwright.Error):
         s.plug_vbus_cut_current = 3.3
+    assert s.vio_at_boot == 0
+    s.vio_at_boot = 1.8
+    assert s.vio_at_boot == pytest.approx(1.8)
+    with pytest.raises(portwright.Error):
+        s.vio_at_boot = 5.0
+    assert s.plug_vbus_reverse_margin == 1.0
+    s.plug_vbus_reverse_margin = 1.5
+    assert s.plug_vbus_reverse_margin == pytest.approx(1.5)
+    with pytest.raises(portwright.Error):
+        s.plug_vbus_reverse_margin = 0.5
     s.reset()
+    assert s.vio_at_boot == 0
     assert s.plug_vbus_cut_current == 5.0
+    assert s.plug_vbus_reverse_margin == 1.0
     assert s.uart_plug.prevent_back_feed
     assert s.plug_vbus_at_boot == portwright.VbusMode.off()
 

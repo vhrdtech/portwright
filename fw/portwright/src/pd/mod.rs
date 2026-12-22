@@ -49,7 +49,7 @@ use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use portable_atomic::{AtomicU32, Ordering};
 use portwright_api::{PdSource, VbusMode};
-use portwright_board::pd::safety::{Receptacle, Unsafe};
+use portwright_board::pd::safety::{Receptacle, Unsafe, check_plug};
 use portwright_board::pd::{
     CC_DEBOUNCE_MS, Kind, Offer, OfferError, Phase, Port, Record, Ring, Route, SRC_RECOVER_MS,
     TxOutcome, route,
@@ -79,8 +79,8 @@ const PD_DEBOUNCE_MS: u64 = 15;
 /// well inside tVBUSON (275 ms). Plug VBUS is not read (FW-35).
 const VBUS_SETTLE_MS: u64 = 50;
 
-static LOG: Mutex<CriticalSectionRawMutex, RefCell<Ring<LOG_LEN>>> =
-    Mutex::new(RefCell::new(Ring::new()));
+static LOG: Mutex<CriticalSectionRawMutex, RefCell<Ring<Record, LOG_LEN>>> =
+    Mutex::new(RefCell::new(Ring::new(Record::EMPTY)));
 /// A new setting for the task, `None` for off.
 static CONTROL: Signal<CriticalSectionRawMutex, Option<Offer>> = Signal::new();
 /// The setting and where the source stands, for the server's reads.
@@ -114,7 +114,8 @@ fn receptacle() -> Option<Receptacle> {
 /// `offer` may go on the plug now.
 fn check(offer: &Offer) -> Result<(), SetError> {
     let receptacle = receptacle().ok_or(SetError::NoMeasurement)?;
-    offer.check(receptacle).map_err(SetError::Unsafe)
+    offer.check(receptacle).map_err(SetError::Unsafe)?;
+    check_plug(adc::latest().is_some_and(|r| r.plug_above)).map_err(SetError::Unsafe)
 }
 
 /// Starts, changes or stops the source. Answers at once; the task follows.
@@ -204,7 +205,7 @@ fn vbus(on: Option<&Offer>) {
     let on = on.filter(|o| match check(o) {
         Ok(()) => true,
         Err(_) => {
-            // the receptacle sagged, or was never there: the offer cannot be carried, VBUS stays off
+            // the receptacle sagged, was never there, or the device feeds the plug: VBUS stays off
             cnt!(pd_offer_unsafe: u32, warn);
             false
         }
@@ -212,7 +213,7 @@ fn vbus(on: Option<&Offer>) {
     let mode = on.map_or(VbusMode::ForceOff, Offer::vbus_mode);
     let was = power::mode(power::Which::Plug) != VbusMode::ForceOff;
     if power::set_plug_mode(mode).is_err() {
-        // the receptacle VBUS is over vSafe5V's maximum: the guard keeps it off
+        // the guard keeps it off: the receptacle VBUS is over vSafe5V's maximum, or the plug's is above it
         cnt!(pd_vbus_refused: u32, warn);
     }
     crate::ww::OBSERVE.mark_changed_plug_vbus_mode();

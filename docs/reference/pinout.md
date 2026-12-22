@@ -62,7 +62,8 @@ The [[dongle]] has four connectors. The [[receptacle]] J401 goes to the computer
 | 12 | RL2 | Isolated photo-MOS relay contact. |
 
 [[VIO]] is the signal level of the SBU pins and the header lines H1 to H3. It is off when Portwright starts, and
-`pw vio set` sets it from 1.2 V to 3.3 V.
+`pw vio set` sets it from 1.2 V to 3.3 V. `pw vio detect` sets it to the level of the device on the SBU pins. The
+setting `vio_at_boot` brings it to a level at every start.
 
 ### Extension socket J702, 2×3, 2.54 mm
 
@@ -108,17 +109,17 @@ Stress beyond these may damage the board.
 |---|---|---|---|---|---|
 | Computer VBUS | 4.5 | 5.0 | 20 | V | Above 5.5 V only on request. |
 | VBUS current through the switch | | | 3 | A | Either direction. The power guard refuses a trip current above 3.3 A. |
-| VIO, SBU and header H1 to H3 level | 1.2 | | 3.3 | V | Set by the DAC with `pw vio set`; off at start-up. |
+| VIO, SBU and header H1 to H3 level | 1.2 | | 3.3 | V | Set by the DAC with `pw vio set`; off at start-up unless `vio_at_boot` is set. |
 | Voltage on J701 H0 to H3 | −20 | | 20 | V | No time limit. |
 | Voltage on CC, SBU | 0 | | 20 | V | Above 5.5 V (CC) or 4.3 V (SBU) the protector opens. |
 | VIO load | −20 | | 30 | mA | |
 | Load on J701 pin 5, 3.3 V out | | | 300 | mA | |
 | Operating temperature | 0 | | 50 | °C | `TBD` |
 
-## State at reset, halted, or unpowered
+## State at reset or unpowered
 
-Every enable line has a pull resistor to its off state. While the microcontroller is in reset, halted by a debugger, or
-without power, the board is in this state:
+Every enable line has a pull resistor to its off state. While the microcontroller is in reset or without power, the
+board is in this state:
 
 | Part | State |
 |---|---|
@@ -127,8 +128,22 @@ without power, the board is in this state:
 | Relay | Open. |
 | Hub | Runs on its own: the computer still sees the hub and the device. |
 | Device USB data | Connected to the hub. |
-| SBU1, SBU2 | Not driven, pull-ups off. A debugger that halts the microcontroller leaves them as they were. |
+| SBU1, SBU2 | Not driven, pull-ups off. |
 | Header H0 to H3 | Microcontroller pins as inputs; with the dongle unpowered, the protection blocks both directions. |
+
+## State while a debugger halts the microcontroller
+
+A halt is not a reset. The firmware stops, its power guard included, and only the plug VBUS switch turns off:
+
+| Part | State |
+|---|---|
+| Plug VBUS | Off. A timer of the microcontroller drives the enable low. It can turn on again when the core continues. |
+| Header VBUS_SW | As it was. |
+| Relay | As it was. |
+| Hub | Runs on its own. |
+| Device USB data | As it was. |
+| SBU1, SBU2 | As they were. |
+| Header H0 to H3 | As they were. |
 
 ## VBUS switch
 
@@ -157,9 +172,8 @@ without power, the board is in this state:
 | Parameter | Min | Typ | Max | Unit | Notes |
 |---|---|---|---|---|---|
 | SBU level, VIO | 1.2 | | 3.3 | V | Set with `pw vio set`. |
-| Plug UART, sending | | | 8 | MBd | At VIO 3.3 V; 4 MBd at 1.8 V. Not measured. |
-| Plug UART, receiving | | | 4 | MBd | At VIO 1.8 V and 3.3 V; below 3 MBd at 2.5 V. Not measured. |
-| Plug I2C clock | | | 400 | kHz | At every VIO. Not measured. |
+| Plug UART, sending and receiving | | | 8 | MBd | Simulated at VIO 1.2 V, 1.8 V, and 3.3 V. Not measured. |
+| Plug I2C clock | | | 400 | kHz | Simulated at VIO 1.2 V, 1.8 V, and 3.3 V. Not measured. |
 | SBU pull-ups, device side | | 2.2 | | kΩ | To VIO, switched. |
 | SBU pull-ups, MCU side | | 3.3 | | kΩ | To 3.3 V, switched. |
 | SWD clock | | | 3 | MHz | Bit-banged, at every VIO. Not measured on this board. |

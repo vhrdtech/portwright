@@ -19,6 +19,14 @@
 //!
 //! A press and a release sweep the input through the level of "switch on". Such a reading differs from its neighbours,
 //! so it moves the button's state only and never the switch's.
+//!
+//! [`Inputs`] is what the API serves of them: the press count, the last hold and the edges that wait for the host.
+
+use portwright_api::{ButtonState, InputEvent, SwitchPosition};
+use ww_si::ww_numeric::NumericValue;
+use ww_si::{Prefix, Second};
+
+use crate::ring::Ring;
 
 /// Time the button's level must last to be accepted: at least two ADC updates, one per ~15 ms.
 pub const DEBOUNCE_MS: u32 = 40;
@@ -26,6 +34,8 @@ pub const DEBOUNCE_MS: u32 = 40;
 pub const FAULT_DEBOUNCE_MS: u32 = 500;
 /// Readings averaged for the switch.
 pub const SWITCH_READINGS: usize = 4;
+/// Edges kept until the server sends them. No two edges of the button are closer than [`DEBOUNCE_MS`].
+pub const EDGES_MAX: usize = 8;
 
 const PULL_UP_OHM: u32 = 10_000;
 const BUTTON_OHM: u32 = 10_000;
@@ -38,6 +48,20 @@ const ONE: u32 = 1 << 16;
 const fn level(ohm: u32) -> u32 {
     let sum = (PULL_UP_OHM + ohm) as u64;
     ((((ohm as u64) << 16) + sum / 2) / sum) as u32
+}
+
+/// Voltage of PA7 with the inputs in this state, nominal resistors: what a simulated board reads.
+pub const fn pin_mv(button: Button, switch: Switch, vdda_mv: u16) -> u16 {
+    let ohm = match (button, switch) {
+        (Button::Released, Switch::Off) => return vdda_mv,
+        (Button::Released, Switch::On) => SWITCH_OHM,
+        (Button::Pressed, Switch::Off) => BUTTON_OHM,
+        (Button::Pressed, Switch::On) => {
+            let product = BUTTON_OHM as u64 * SWITCH_OHM as u64;
+            (product / (BUTTON_OHM + SWITCH_OHM) as u64) as u32
+        }
+    };
+    ((level(ohm) * vdda_mv as u32 + ONE / 2) >> 16) as u16
 }
 
 const SWITCH_ON: u32 = level(SWITCH_OHM);
@@ -57,6 +81,24 @@ const PRESSED_MAX: u32 = level(BUTTON_OHM) * 112 / 100;
 pub enum Switch {
     On,
     Off,
+}
+
+impl Switch {
+    /// As the API names the positions: `A` leaves PA7 alone, `B` pulls it down.
+    pub const fn to_api(self) -> SwitchPosition {
+        match self {
+            Switch::Off => SwitchPosition::A,
+            Switch::On => SwitchPosition::B,
+        }
+    }
+
+    /// The switch in the API's `position`.
+    pub const fn from_api(position: SwitchPosition) -> Self {
+        match position {
+            SwitchPosition::A => Switch::Off,
+            SwitchPosition::B => Switch::On,
+        }
+    }
 }
 
 /// State of the push button.
@@ -123,7 +165,7 @@ impl Band {
 }
 
 /// Decodes the readings of PA7 in the order they were taken.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Decoder {
     state: State,
     /// Last known ones, kept through a fault: a change across it is still an edge.
@@ -262,6 +304,151 @@ impl Decoder {
     }
 }
 
+/// Milliseconds as the API has them.
+fn milli(ms: u32) -> Second {
+    Second::from_parts(Prefix::Milli, NumericValue::U32(ms))
+}
+
+/// An edge the `events` stream reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EdgeKind {
+    Pressed,
+    Released { held_ms: u32 },
+    Switched { to: Switch },
+}
+
+/// An edge with the time of the reading that settled it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Edge {
+    /// ms since boot, wraps.
+    t_ms: u32,
+    kind: EdgeKind,
+}
+
+impl Edge {
+    /// Fills the unset slots of the ring.
+    const EMPTY: Edge = Edge {
+        t_ms: 0,
+        kind: EdgeKind::Pressed,
+    };
+
+    /// As the API sends it.
+    pub fn to_api(&self) -> InputEvent {
+        match self.kind {
+            EdgeKind::Pressed => InputEvent::Pressed,
+            EdgeKind::Released { held_ms } => InputEvent::Released {
+                held: milli(held_ms),
+            },
+            EdgeKind::Switched { to } => InputEvent::Switched { to: to.to_api() },
+        }
+    }
+
+    /// Device time of the edge: µs in 32 bits, as every stream of the firmware has it. The product wraps where the
+    /// µs clock does, because 2^32 ms are a multiple of 2^32 µs.
+    pub fn time(&self) -> Second {
+        Second::from_parts(
+            Prefix::Micro,
+            NumericValue::U32(self.t_ms.wrapping_mul(1000)),
+        )
+    }
+}
+
+/// What one reading changed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Update {
+    pub events: Events,
+    /// [`Inputs::button`] answers something else now.
+    pub button: bool,
+    /// [`Inputs::switch`] answers something else now.
+    pub switch: bool,
+}
+
+/// The inputs as the API serves them: [`Decoder`], the press count, the last hold and the edges not sent yet.
+#[derive(Clone, Debug)]
+pub struct Inputs {
+    decoder: Decoder,
+    presses: u32,
+    last_held_ms: u32,
+    edges: Ring<Edge, EDGES_MAX>,
+}
+
+impl Default for Inputs {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Inputs {
+    /// As at boot: nothing known, nothing counted.
+    pub const fn new() -> Self {
+        Self {
+            decoder: Decoder::new(),
+            presses: 0,
+            last_held_ms: 0,
+            edges: Ring::new(Edge::EMPTY),
+        }
+    }
+
+    /// [`Decoder::on_reading`], counting presses and queueing the edges. An edge always comes with a change of
+    /// `button` or `switch`.
+    pub fn on_reading(&mut self, reading: Option<Reading>, now_ms: u32) -> Update {
+        let before = self.decoder.state();
+        let events = self.decoder.on_reading(reading, now_ms);
+        let t_ms = reading.map_or(now_ms, |r| r.t_ms);
+        match events.button {
+            Some(ButtonEvent::Pressed) => {
+                self.presses = self.presses.wrapping_add(1);
+                self.push(t_ms, EdgeKind::Pressed);
+            }
+            Some(ButtonEvent::Released {
+                held_ms: Some(held_ms),
+            }) => {
+                self.last_held_ms = held_ms;
+                self.push(t_ms, EdgeKind::Released { held_ms });
+            }
+            // held since boot: ends no press that was counted
+            Some(ButtonEvent::Released { held_ms: None }) | None => {}
+        }
+        if let Some(to) = events.switch {
+            self.push(t_ms, EdgeKind::Switched { to });
+        }
+        let after = self.decoder.state();
+        Update {
+            events,
+            button: after.button != before.button,
+            switch: after.switch != before.switch,
+        }
+    }
+
+    fn push(&mut self, t_ms: u32, kind: EdgeKind) {
+        self.edges.push(Edge { t_ms, kind });
+    }
+
+    /// What the inputs are now.
+    pub fn state(&self) -> State {
+        self.decoder.state()
+    }
+
+    /// `inputs.button`, `None` while the button is unknown.
+    pub fn button(&self) -> Option<ButtonState> {
+        Some(ButtonState {
+            pressed: self.state().button? == Button::Pressed,
+            presses: self.presses,
+            last_held: milli(self.last_held_ms),
+        })
+    }
+
+    /// `inputs.switch`, `None` while the position is unknown.
+    pub fn switch(&self) -> Option<SwitchPosition> {
+        self.state().switch.map(Switch::to_api)
+    }
+
+    /// The oldest edge not sent yet, with how many were dropped before it.
+    pub fn take_edge(&mut self) -> Option<(Edge, u32)> {
+        self.edges.pop()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
@@ -275,7 +462,7 @@ mod tests {
 
     /// The input on a simulated board, sampled as the firmware does: a mean over the update.
     struct Bench {
-        decoder: Decoder,
+        inputs: Inputs,
         vdda: f64,
         pull_up: f64,
         button_ohm: f64,
@@ -290,7 +477,7 @@ mod tests {
     impl Bench {
         fn new() -> Self {
             Self {
-                decoder: Decoder::new(),
+                inputs: Inputs::new(),
                 vdda: 3300.0,
                 pull_up: 10e3,
                 button_ohm: 10e3,
@@ -333,7 +520,7 @@ mod tests {
                     sum = 0.0;
                 }
             }
-            self.decoder.state()
+            self.inputs.state()
         }
 
         fn read(&mut self, mv: f64) {
@@ -343,9 +530,17 @@ mod tests {
                 vdda_mv: self.vdda.round() as u16,
                 t_ms,
             };
-            let e = self.decoder.on_reading(Some(reading), t_ms);
-            if e != Events::default() {
-                self.events.push(e);
+            let before = (self.inputs.button(), self.inputs.switch());
+            let update = self.inputs.on_reading(Some(reading), t_ms);
+            let after = (self.inputs.button(), self.inputs.switch());
+            assert_eq!(
+                (update.button, update.switch),
+                (before.0 != after.0, before.1 != after.1),
+                "every change is told"
+            );
+            if update.events != Events::default() {
+                assert!(update.button || update.switch, "no edge without a change");
+                self.events.push(update.events);
             }
         }
 
@@ -355,6 +550,17 @@ mod tests {
 
         fn button_events(&self) -> Vec<ButtonEvent> {
             self.events.iter().filter_map(|e| e.button).collect()
+        }
+
+        /// The edges the server would send now, with the sum of those dropped.
+        fn take_edges(&mut self) -> (Vec<InputEvent>, u32) {
+            let mut lost = 0;
+            let mut edges = Vec::new();
+            while let Some((edge, dropped)) = self.inputs.take_edge() {
+                lost += dropped;
+                edges.push(edge.to_api());
+            }
+            (edges, lost)
         }
     }
 
@@ -372,6 +578,92 @@ mod tests {
         assert_eq!(mv(SWITCH_THRESHOLD), 3265);
         assert_eq!(mv(RELEASED_MIN), 3162);
         assert_eq!((mv(PRESSED_MIN), mv(PRESSED_MAX)), (1451, 1847));
+        for (button, switch, pin) in [
+            (Button::Released, Switch::Off, 3300),
+            (Button::Released, Switch::On, 3231),
+            (Button::Pressed, Switch::Off, 1650),
+            (Button::Pressed, Switch::On, 1633),
+        ] {
+            assert_eq!(pin_mv(button, switch, 3300), pin, "{button:?} {switch:?}");
+        }
+    }
+
+    #[test]
+    fn a_press_counts_at_once_and_its_hold_after_the_release() {
+        let mut b = Bench::new();
+        assert_eq!((b.inputs.button(), b.inputs.switch()), (None, None));
+        b.hold(false, false, 150);
+        let button = |pressed, presses, last_held| {
+            Some(ButtonState {
+                pressed,
+                presses,
+                last_held: milli(last_held),
+            })
+        };
+        assert_eq!(b.inputs.button(), button(false, 0, 0));
+        assert_eq!(b.inputs.switch(), Some(SwitchPosition::A));
+        b.hold(true, false, 300);
+        assert_eq!(b.inputs.button(), button(true, 1, 0));
+        b.hold(false, false, 150);
+        assert_eq!(b.inputs.button(), button(false, 1, 300));
+        b.hold(false, true, 150);
+        assert_eq!(b.inputs.switch(), Some(SwitchPosition::B));
+        assert_eq!(
+            b.take_edges(),
+            (
+                std::vec![
+                    InputEvent::Pressed,
+                    InputEvent::Released { held: milli(300) },
+                    InputEvent::Switched {
+                        to: SwitchPosition::B
+                    },
+                ],
+                0
+            )
+        );
+    }
+
+    #[test]
+    fn a_release_of_a_press_from_before_boot_counts_nothing() {
+        let mut b = Bench::new();
+        b.v = b.target(true, false);
+        b.hold(true, false, 500);
+        assert!(b.inputs.button().unwrap().pressed);
+        b.hold(false, false, 150);
+        let button = b.inputs.button().unwrap();
+        assert_eq!((button.pressed, button.presses), (false, 0));
+        assert_eq!(button.last_held, milli(0));
+        assert_eq!(b.take_edges(), (std::vec![], 0));
+    }
+
+    #[test]
+    fn edges_nobody_takes_drop_the_oldest_and_are_counted() {
+        let mut b = Bench::new();
+        b.hold(false, false, 150);
+        let presses = EDGES_MAX as u32;
+        for _ in 0..presses {
+            b.hold(true, false, 90);
+            b.hold(false, false, 90);
+        }
+        let (edges, lost) = b.take_edges();
+        assert_eq!(edges.len(), EDGES_MAX);
+        assert_eq!(lost, 2 * presses - EDGES_MAX as u32);
+        assert_eq!(edges[0], InputEvent::Pressed);
+        assert_eq!(b.inputs.button().unwrap().presses, presses);
+    }
+
+    #[test]
+    fn the_time_of_an_edge_wraps_as_the_microsecond_clock() {
+        let time = |ms: u64| {
+            Edge {
+                t_ms: ms as u32,
+                kind: EdgeKind::Pressed,
+            }
+            .time()
+        };
+        for ms in [0, 1_234, 5_000_000, (1 << 32) + 7] {
+            assert_eq!(time(ms), Second::micro((ms * 1000) as u32), "{ms} ms");
+        }
     }
 
     #[test]
@@ -522,17 +814,17 @@ mod tests {
         let mut b = Bench::new();
         b.hold(false, true, 150);
         for t in 0..60 {
-            b.decoder.on_reading(None, 150 + t * 10);
+            b.inputs.on_reading(None, 150 + t * 10);
         }
-        assert_eq!(b.decoder.state(), State::default());
+        assert_eq!(b.inputs.state(), State::default());
         let dead = Reading {
             pin_mv: 0,
             vdda_mv: 0,
             t_ms: 2000,
         };
         assert_eq!(
-            b.decoder.on_reading(Some(dead), 2000),
-            Events::default(),
+            b.inputs.on_reading(Some(dead), 2000),
+            Update::default(),
             "no division by zero"
         );
     }

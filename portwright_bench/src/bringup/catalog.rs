@@ -376,8 +376,8 @@ pub static CHECKS: &[Check] = &[
     Check {
         id: "restart",
         covers: "FW-105",
-        what: "a restart: the board is back, one boot more, every output off as SYS-1 lists them (in a chain the \
-               second board)",
+        what: "a restart: the board is back, one boot more, every output off as SYS-1 lists them, plug VBUS and VIO \
+               as their settings say (in a chain the second board)",
         switches: "restarts a board",
         takes: Duration::from_secs(15),
         hand_in: &[Alone, Device],

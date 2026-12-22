@@ -20,6 +20,7 @@ use crate::device::{DeviceEntry, Dongle};
 use crate::first_flash::{Boards, Site, dfu_progress, no_boards, reboot_to_rom, start};
 pub use crate::image::FirmwareImage;
 use crate::image::read_page;
+use crate::release::{FIRST_FLASH_COMMAND, UPDATE_COMMAND};
 use crate::{Error, Result};
 
 /// What a firmware says about itself (`device.firmware`).
@@ -139,7 +140,8 @@ impl AnyLine {
     /// The old firmware reboots into the ROM bootloader, which erases, writes and verifies `image` behind the boot page.
     /// The image's header is erased first and written last: a board that loses power in between starts its ROM
     /// bootloader again, and [crate::first_flash] writes it from there. A rev A board and one whose boot page is missing
-    /// or of another flash layout are refused before they reboot.
+    /// or of another flash layout are refused before they reboot, and so is a release's image on a board whose firmware
+    /// tells another revision than the signed one, or none.
     ///
     /// `boards` is where the bootloader is looked for; an in-process mock dongle that is none of them has its own.
     pub async fn update_firmware(
@@ -187,11 +189,20 @@ pub(crate) fn rom_serial(entry: &DeviceEntry, uid_hex: Option<&str>) -> String {
 }
 
 /// What follows an update that stopped before the image was whole.
-const WRITE_AGAIN: &str = "go on with `pw fw first-flash`, after a power cycle if the board is no longer listed, or with \
-     `pw fw update` if it still runs a firmware";
+fn write_again() -> String {
+    format!(
+        "go on with `{FIRST_FLASH_COMMAND}`, after a power cycle if the board is no longer listed, or with \
+         `{UPDATE_COMMAND}` if it still runs a firmware"
+    )
+}
+
 /// What follows one that stopped after that.
-const START_AGAIN: &str = "the new firmware is written and verified: a power cycle starts it, or \
-                           `pw fw first-flash` if the board is still in its bootloader";
+fn start_again() -> String {
+    format!(
+        "the new firmware is written and verified: a power cycle starts it, or `{FIRST_FLASH_COMMAND}` if the board is \
+         still in its bootloader"
+    )
+}
 
 /// [AnyLine::update_firmware] on `site`, USB or a simulation.
 pub(crate) async fn update_with(
@@ -207,19 +218,19 @@ pub(crate) async fn update_with(
     let uid = dongle.uid().await.ok();
     let serial = rom_serial(dongle.entry(), uid.as_deref());
 
-    refuse_rev_a(&dongle).await?;
+    check_revision(&dongle, image.signed_revision()).await?;
     check_page(dongle.boot_page().await?)?;
     let mut dfu = reboot_to_rom(site, dongle, &serial, timeouts, on_step)
         .await
-        .map_err(|e| interrupted(e, WRITE_AGAIN))?;
+        .map_err(|e| interrupted(e, &write_again()))?;
     let page = page_in_flash(&mut dfu).await?;
     let bytes = image
         .write_behind_page(&mut dfu, &mut dfu_progress(on_step))
         .await
-        .map_err(|e| interrupted(Error::Link(e.to_string()), WRITE_AGAIN))?;
+        .map_err(|e| interrupted(Error::Link(e.to_string()), &write_again()))?;
     let (new, new_api) = start(site, dfu, &serial, timeouts, on_step)
         .await
-        .map_err(|e| interrupted(e, START_AGAIN))?;
+        .map_err(|e| interrupted(e, &start_again()))?;
     Ok(UpdateReport {
         serial,
         old,
@@ -246,7 +257,7 @@ fn check_page(page: Option<PageInfo>) -> Result<PageInfo> {
     };
     Err(Error::Incompatible(format!(
         "{has}; nothing was written; to change over, hold the boot button while plugging the board in, then \
-         `pw fw first-flash`"
+         `{FIRST_FLASH_COMMAND}`"
     )))
 }
 
@@ -254,7 +265,7 @@ fn check_page(page: Option<PageInfo>) -> Result<PageInfo> {
 async fn page_in_flash<I: DfuIo>(dfu: &mut Dfuse<I>) -> Result<PageInfo> {
     let page = read_page(dfu)
         .await
-        .map_err(|e| interrupted(Error::Link(e.to_string()), WRITE_AGAIN))?;
+        .map_err(|e| interrupted(Error::Link(e.to_string()), &write_again()))?;
     check_page(PageInfo::of_page(&page))
 }
 
@@ -268,15 +279,27 @@ fn interrupted(e: Error, next: &str) -> Error {
     }
 }
 
-/// Refuses a board that reports revision A. The firmware is for rev B, whose green LED is on PD1: on rev A that pin
-/// switches the header's VBUS.
-pub(crate) async fn refuse_rev_a(dongle: &AnyLine) -> Result<()> {
-    match dongle.board_revision().await? {
-        Some(revision) if revision.trim() == "A" => Err(Error::Incompatible(
+/// Refuses a board that reports revision A: the firmware is for rev B, whose green LED is on PD1, and on rev A that pin
+/// switches the header's VBUS. With `signed`, the revision a release is signed for, also one that reports another
+/// revision or none. The revision is what the running firmware says, not a reading of the board.
+pub(crate) async fn check_revision(dongle: &AnyLine, signed: Option<&str>) -> Result<()> {
+    let reported = dongle.board_revision().await?.unwrap_or_default();
+    let reported = reported.trim();
+    if reported == "A" {
+        return Err(Error::Incompatible(
             "the board is revision A, and this version works on revision B only; the last firmware for revision A is \
              release v0.38.0 (tag rev-a-final), written with portwright 0.38.0"
                 .to_owned(),
-        )),
+        ));
+    }
+    match signed {
+        Some(signed) if reported.is_empty() => Err(Error::Incompatible(format!(
+            "the firmware on this board does not tell the board's revision, and the release is for revision {signed}; \
+             nothing was written"
+        ))),
+        Some(signed) if reported != signed => Err(Error::Incompatible(format!(
+            "the board is revision {reported}, and the release is for revision {signed}; nothing was written"
+        ))),
         _ => Ok(()),
     }
 }
@@ -332,8 +355,9 @@ mod tests {
     use super::*;
     use crate::first_flash::BootButtonChoice;
     use crate::first_flash::tests::{
-        BUTTON_OPTR, QUICK, blank, chip, content, flash, flash_image, on_threads, state,
+        BUTTON_OPTR, QUICK, chip, content, flash, flash_image, on_threads, state,
     };
+    use crate::mock::MockState;
     use crate::mock::blank::SimBoards;
     use crate::mock::boot_page::page_as;
     use crate::mock::release::{crashing_firmware_elf, mock_firmware_elf};
@@ -379,7 +403,16 @@ mod tests {
 
     /// A board with firmware 0.25.0 and a working boot button.
     async fn in_use(name: &str) -> SimBoards {
-        let sim = blank(&[name]);
+        in_use_as(name, "B").await
+    }
+
+    /// The same, a board whose firmware reports `revision`.
+    async fn in_use_as(name: &str, revision: &str) -> SimBoards {
+        let state = MockState {
+            revision: revision.to_owned(),
+            ..MockState::default()
+        };
+        let sim = SimBoards::blank([(format!("core/first-flash/{name}"), state)]);
         chip(&sim).set_optr(BUTTON_OPTR);
         flash(&sim, BootButtonChoice::Set).await.unwrap();
         sim
@@ -481,7 +514,7 @@ mod tests {
         match state(sim).await {
             Running::Bootloader => {
                 assert!(
-                    stopped.to_string().contains("`pw fw first-flash`"),
+                    stopped.to_string().contains(FIRST_FLASH_COMMAND),
                     "{name}: {stopped}"
                 );
                 if let Err(e) = flash_image(sim, new, BootButtonChoice::Set).await {
@@ -555,6 +588,37 @@ mod tests {
         }
     }
 
+    /// A release goes only to the revision it is signed for. A file, which nobody signed for a revision, goes on.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_release_for_another_revision_is_refused_before_the_reboot() {
+        for (name, revision, names) in [
+            (
+                "c",
+                "C",
+                "the board is revision C, and the release is for revision B",
+            ),
+            ("none", "", "does not tell the board's revision"),
+        ] {
+            let sim = in_use_as(&format!("update/revision-{name}"), revision).await;
+            let before = chip(&sim).requests();
+            let release = image(26).signed_for("B");
+            let refused = update(&sim, &release, &mut |_, _, _| {}).await.unwrap_err();
+            assert!(matches!(refused, Error::Incompatible(_)), "{refused:?}");
+            let text = refused.to_string();
+            assert!(text.contains(names), "{text}");
+            assert!(text.contains("nothing was written"), "{text}");
+            assert_eq!(chip(&sim).requests(), before, "{name}: the ROM was asked");
+            assert_eq!(state(&sim).await, Running::Flash);
+
+            update(&sim, &image(26), &mut |_, _, _| {}).await.unwrap();
+            assert!(flashed(&sim, &image(26)), "{name}");
+        }
+        let sim = in_use("update/revision-b").await;
+        let release = image(26).signed_for("B");
+        update(&sim, &release, &mut |_, _, _| {}).await.unwrap();
+        assert!(flashed(&sim, &release));
+    }
+
     /// What the firmware says about its boot page is checked against the flash before anything is erased.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_page_the_flash_does_not_have_stops_the_update() {
@@ -593,7 +657,7 @@ mod tests {
         chip(&sim).rom().corrupt_on_write(HEADER_START + 5);
         let failed = update(&sim, &image(26), &mut |_, _, _| {}).await;
         let failed = failed.unwrap_err().to_string();
-        assert!(failed.contains("`pw fw first-flash`"), "{failed}");
+        assert!(failed.contains(FIRST_FLASH_COMMAND), "{failed}");
         assert_eq!(chip(&sim).rom().memory(HEADER_START, 32), [0xFF; 32]);
         chip(&sim).power_cycle();
         assert_eq!(state(&sim).await, Running::Bootloader);

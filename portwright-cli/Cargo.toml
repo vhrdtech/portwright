@@ -38,13 +38,11 @@ ww_uart = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 tokio = { version = "1", features = ["rt-multi-thread", "signal", "time", "sync", "io-util"] }
 # the lock folder of an isolated host (CORE-8): a test never touches the real one
 tempfile.workspace = true
-# `pw pd log`'s JSON lines and screen decode (pd_bench LOG-1), the same types `portwright-core::pd` builds
-pd_log = { git = "https://github.com/romixlab/pd_bench", features = ["std"] }
+# `pw each` takes the colour codes off a run's error line; also the colour-aware stdout of the theme_preview example
+anstream = "1"
 
 [dev-dependencies]
 portwright-core = { workspace = true, features = ["probe-rs", "mock"] }
-# Colour-aware stdout for the theme_preview example.
-anstream = "1"
 insta = { version = "1", features = ["json"] }
 wire_weaver = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"] }
 
@@ -70,7 +68,7 @@ assets = [
     ["../target/dist/completions/zsh/_pw", "usr/share/zsh/site-functions/_pw", "644"],
     ["../target/dist/completions/fish/portwright.fish", "usr/share/fish/vendor_completions.d/portwright.fish", "644"],
     ["../target/dist/completions/fish/pw.fish", "usr/share/fish/vendor_completions.d/pw.fish", "644"],
-    ["../packaging/60-portwright.rules", "usr/lib/udev/rules.d/60-portwright.rules", "644"],
+    ["../target/dist/udev/60-portwright.rules", "usr/lib/udev/rules.d/60-portwright.rules", "644"],
 ]
 
 # PKG-3: `cargo generate-rpm -p portwright-cli` from the workspace root, same inputs as cargo-deb above.
@@ -85,7 +83,7 @@ assets = [
     { source = "target/dist/completions/zsh/_pw", dest = "/usr/share/zsh/site-functions/_pw", mode = "644" },
     { source = "target/dist/completions/fish/portwright.fish", dest = "/usr/share/fish/vendor_completions.d/portwright.fish", mode = "644" },
     { source = "target/dist/completions/fish/pw.fish", dest = "/usr/share/fish/vendor_completions.d/pw.fish", mode = "644" },
-    { source = "../packaging/60-portwright.rules", dest = "/usr/lib/udev/rules.d/60-portwright.rules", mode = "644" },
+    { source = "target/dist/udev/60-portwright.rules", dest = "/usr/lib/udev/rules.d/60-portwright.rules", mode = "644" },
 ]
 post_install_script = """
 ln -sf portwright /usr/bin/pw

@@ -52,9 +52,6 @@ ww_uid = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 ww_user_info = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 # CMSIS-DAP v2 only: the default cmsisdap_v1 pulls in hidapi (C)
 probe-rs = { version = "0.32", optional = true, default-features = false, features = ["builtin-targets"] }
-# PD message record, decode and JSON lines, shared with rePort's sink log (pd_bench LOG-1); local checkout next to
-# this repo (~/git/pd_bench), like wire_weaver
-pd_log = { git = "https://github.com/romixlab/pd_bench", features = ["std"] }
 # `device.counters` and `device.log` decoded with the firmware's ELF, found by its build id (CLI-19)
 cnt_core = "0.5.1"
 # a crash record's call chain as file:line frames (CLT-59), src/crash.rs
@@ -63,6 +60,10 @@ defmt-decoder = "1.1"
 # the latest firmware release (CLI-60): listing, download, SHA-256 check, version compare
 ureq.workspace = true
 sha2.workspace = true
+# the release's signature (CLI-61)
+minisign-verify.workspace = true
+# a mock release signs its image with a key of its own (`mock`)
+minisign = { workspace = true, optional = true }
 semver.workspace = true
 serde_json.workspace = true
 # the simulated STM32 ROM bootloader a mock dongle updates through (`mock`)
@@ -85,6 +86,7 @@ probe-rs = ["dep:probe-rs"]
 # A PortwrightApi server in the same process (`mock`): the test double for the CLI, GUI and Python (CORE-3)
 mock = [
   "wire_weaver_client/in_process",
+  "dep:minisign",
   "dep:portwright_api_update",
   "dep:portwright_boot",
   "dep:ww_device",

@@ -210,3 +210,13 @@ fn book_output_vio() {
         &["pw vio status", "pw vio set 1.8", "pw sbu status"],
     );
 }
+
+/// Finding the level on the serial console page: nothing without the device's power, then its 3.3 V.
+#[test]
+fn book_output_vio_detect() {
+    check_transcript(
+        "basic/serial_console/vio_detect.txt",
+        Scene::BootingBoard,
+        &["pw vio detect", "pw power on", "pw vio detect"],
+    );
+}

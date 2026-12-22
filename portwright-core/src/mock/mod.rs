@@ -27,15 +27,25 @@
 //!   relay and switches the header's VBUS_SW off: the I/O expander resets with the MCU.
 //!   While the device on the plug supplies the board ([`MockState::boot_from_plug`], FW-102) nothing switches plug
 //!   VBUS on: modes and cycles are `Refused` (`Cause::PlugVbus`), the PD source is `InUse`.
+//!   A device whose supply ([`MockState::set_plug_supply`]) is above `vbus_in` by more than
+//!   `device.settings.plug_vbus_reverse_margin` trips plug VBUS (`ReversePower`, FW-112); modes, cycles and the PD
+//!   source are refused until it stops. The header's VBUS_SW is not concerned.
 //!   With `expander_down` header VBUS_SW, the relay, a data cut and `usb_cycle` are `Refused` (`Cause::ExpanderBus`).
 //! - `sbu`: function, release, pull-ups, `route_usb`, on the firmware's own rules of the SBU path (FW-97, module `sbu`).
 //!   `uart[0]`, `i2c[0]`, `gpio[0]` and the pull-ups answer `NoPower` (`Cause::Vio`) while VIO is off, and a push-pull
 //!   output beside an open-drain or pulled line is `Refused` (`Cause::SbuShifter`).
-//! - `vio` (FW-81): the level of SBU and H1..H3, off (0 V) after a start, 1.2 to 3.3 V, or 3.3 V only as from a firmware
-//!   that does not drive the DAC (`vio_supply`, `VioError::Fixed`). `sbu.level`, the header bank and the UART and I2C
-//!   levels follow it. After a write `vio_settle_reads` reads answer `Busy`; [`MockState::fail_vio`] and
+//! - `vio` (FW-81): the level of SBU and H1..H3, 1.2 to 3.3 V, or 3.3 V only as from a firmware that does not drive the
+//!   DAC (`vio_supply`, `VioError::Fixed`). After a start it is off (0 V) or at the level of the setting `vio_at_boot`
+//!   (FW-110), with `expander_down` off with the fault. `sbu.level`, the header bank and the UART and I2C levels follow
+//!   it. After a write `vio_settle_reads` reads answer `Busy`; [`MockState::fail_vio`] and
 //!   `vio_fault_on_set` switch it off. `adc.read` of SBU is `NoPower` (`Cause::Vio`) while it is off.
-//! - `inputs`, `hub`, `swd`: state, button action, recover, mode. The hub runs in its default mode (FW-52): it
+//!   `vio.detect` and the measurement before `uart[0]` drives (FW-109, module `target`) read the levels of the scene's
+//!   board, or those a test sets in [`PlugTarget::lines_mv`]. A target below VIO keeps `uart[0]` from driving: sent
+//!   bytes are dropped, `send_break` / `set_pin_level` answer `WrongState` (`Cause::TargetLevel`), it still receives.
+//! - `inputs` (API-13): the firmware's decoder reads a simulated button and slide switch, which a test moves with
+//!   [`MockState::click_button`], [`MockState::press_button`], [`MockState::release_button`] and
+//!   [`MockState::move_switch`]; the edges go out on `events` at once. `button_action` takes only `Off`.
+//! - `hub`, `swd`: state, recover, mode. The hub runs in its default mode (FW-52): it
 //!   attaches by itself and its SMBus registers answer `Nack` unless a test fills `hub_regs`.
 //! - `debug`: a register model of the pins under the firmware's own rules (`portwright_board::pins`: refused pins,
 //!   the claim table with what runs at boot and an SWD session, the electrical rules), hub registers (`hub_write`
@@ -52,6 +62,7 @@
 
 pub mod blank;
 pub(crate) mod boot_page;
+mod inputs;
 mod other_line;
 pub(crate) mod pace;
 mod pd_sink;
@@ -61,6 +72,7 @@ mod sbu;
 pub mod scene;
 mod server;
 pub mod swd_target;
+mod target;
 
 use portwright_board::boot::image::PageInfo;
 use std::sync::Arc;
@@ -78,20 +90,26 @@ use wire_weaver_client::in_process::{self, TokioClock};
 pub use ww_firmware_info::ResetCause;
 use ww_si::{Ampere, Baud, Coulomb, Fixed, Joule, Point, Prefix, Second, Volt};
 
+use portwright_board::calibration::Calibration;
 use portwright_board::gpio::Bank;
 use portwright_board::pins::{
     Change, Claims, Denied, Holder, MODE_ALTERNATE, MODE_ANALOG, MODE_INPUT, MODE_OUTPUT, PORTS,
     PinWrite, Port, Ports, bonded, check_by, port_index, reset_state,
 };
 use portwright_board::plug_sink::{DEBOUNCE_UPDATES, Levels, PlugSink, Role};
+use portwright_board::power::{
+    REVERSE_MARGIN_DEFAULT_MV, plug_above_receptacle, reverse_margin_mv, volt,
+};
 use portwright_board::ucpd::{self, role_fields};
 
 use crate::device::DeviceEntry;
 use crate::{Dongle, Result};
 
+pub use inputs::MockInputs;
 pub use other_line::OtherLine;
 pub use sbu::SbuPath;
 pub use server::MockServer;
+pub use target::PlugTarget;
 
 /// Why the mock's VIO is off ([MockState::vio_fault]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -126,7 +144,8 @@ pub const BENCH_USB_PATH: &str = "3-2.1";
 pub struct BoardFaults {
     /// The ADC channel `vdda` in mV, where it is not 3300.
     pub vdda_mv: Option<i32>,
-    /// The ADC channel `button` in mV, whatever the button does.
+    /// The ADC channel `button` in mV, whatever the button does; `inputs` see it with
+    /// [`MockState::hold_inputs`].
     pub button_mv: Option<i32>,
     /// A write of `device.settings.meter_window` is answered and not kept.
     pub setting_lost: bool,
@@ -139,11 +158,9 @@ pub struct BoardFaults {
 }
 
 /// What a test jig has on the contacts of a bare dongle, for a simulated one (CORE-30). The default is nothing; a
-/// [scene::Scene] brings its own levels.
+/// [scene::Scene] brings its own levels. The levels on SBU are [PlugTarget::lines_mv].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Outside {
-    /// SBU1 and SBU2 in mV.
-    pub sbu_mv: [i32; 2],
     /// H0 in mV, as its ADC channel reads it.
     pub h0_mv: i32,
     /// What UCPD1 sees on the receptacle's CC1 and CC2: `TYPEC_VSTATE`.
@@ -170,6 +187,8 @@ pub struct MockSettings {
     pub meter_deadband: MeterDeadband,
     pub uart_plug: ww_uart::UartConfig,
     pub plug_vbus_cut_current: Ampere,
+    pub vio_at_boot: Volt,
+    pub plug_vbus_reverse_margin: Volt,
 }
 
 impl Default for MockSettings {
@@ -193,6 +212,8 @@ impl Default for MockSettings {
                 Prefix::Milli,
                 portwright_board::power::CUT_CURRENT_DEFAULT_MA,
             ),
+            vio_at_boot: Volt::new(Prefix::Milli, 0i32),
+            plug_vbus_reverse_margin: volt(REVERSE_MARGIN_DEFAULT_MV),
         }
     }
 }
@@ -241,6 +262,7 @@ pub struct MockState {
     pub totals: MeterTotals,
     pub meter_window: Second,
     pub meter_deadband: MeterDeadband,
+    /// Kept over a settings reset and an update. `reading` stays as it is set: it is not corrected.
     pub calibration: MeterCalibration,
     pub plug_vbus: VbusState,
     pub plug_vbus_mode: VbusMode,
@@ -279,13 +301,14 @@ pub struct MockState {
     pub vio_busy_reads: u32,
     /// How the SBU lines are connected, with the pull-ups ([`MockState::set_sbu_pull_ups`]) and the modes of `gpio[0]`.
     pub sbu_path: SbuPath,
+    /// The target's level on the SBU lines and what was measured of it (FW-109).
+    pub target: PlugTarget,
     /// `uart[0]`: what `configure` or `monitor` started.
     pub plug_uart: PlugUart,
     /// `uart[0].send_break` durations in ms, in call order.
     pub plug_breaks: Vec<u32>,
-    pub button: ButtonState,
-    pub switch: SwitchPosition,
-    pub button_action: ButtonAction,
+    /// The button and the slide switch: [`MockState::click_button`], [`MockState::move_switch`].
+    pub inputs: MockInputs,
     pub hub: HubState,
     pub swd_session: SwdSession,
     /// GPIOA..F, 16 pins each; `input` (IDR) is what the pin reads.
@@ -350,6 +373,22 @@ impl MockState {
         }
     }
 
+    /// VIO goes to a level, or off (`None`), for `vio.level` and at a start.
+    pub(crate) fn set_vio(&mut self, level_mv: Option<u16>) {
+        self.vio_mv = level_mv.unwrap_or(0);
+        self.vio_fault = None;
+        self.vio_busy_reads = 0;
+        if level_mv.is_none() {
+            return;
+        }
+        self.vio_busy_reads = self.vio_settle_reads;
+        if self.expander_down {
+            self.fail_vio(VioFault::Expander);
+        } else if let Some(fault) = self.vio_fault_on_set {
+            self.fail_vio(fault);
+        }
+    }
+
     /// VIO goes off by itself, as the firmware switches it off.
     pub fn fail_vio(&mut self, fault: VioFault) {
         self.vio_mv = 0;
@@ -396,13 +435,7 @@ impl Default for MockState {
             totals: MockState::zero_totals(),
             meter_window: Second::new(Prefix::Milli, 10i32),
             meter_deadband: default_deadband(),
-            calibration: MeterCalibration {
-                calibrated: false,
-                vbus_in_offset: Volt::new(Prefix::Milli, 0i32),
-                vbus_in_gain: Fixed::new(0),
-                current_offset: Ampere::new(Prefix::Milli, 0i32),
-                current_gain: Fixed::new(0),
-            },
+            calibration: Calibration::to_api(None),
             plug_vbus: VbusState::Off,
             plug_vbus_mode: VbusMode::ForceOff,
             vbus_cycles: 0,
@@ -429,15 +462,10 @@ impl Default for MockState {
             vio_settle_reads: 0,
             vio_busy_reads: 0,
             sbu_path: SbuPath::default(),
+            target: PlugTarget::default(),
             plug_uart: PlugUart::Closed,
             plug_breaks: Vec::new(),
-            button: ButtonState {
-                pressed: false,
-                presses: 0,
-                last_held: Second::new(Prefix::Milli, 0i32),
-            },
-            switch: SwitchPosition::A,
-            button_action: ButtonAction::Off,
+            inputs: MockInputs::new(),
             hub: HubState {
                 phase: HubPhase::Attached,
                 recoveries: 0,
@@ -491,6 +519,8 @@ impl MockState {
         self.start_again(cause);
         self.drop_outputs();
         self.release_sbu();
+        self.start_vio();
+        self.target.reset();
     }
 
     /// What the firmware does at its start: it counts the boot and applies the plug's mode at boot.
@@ -499,12 +529,12 @@ impl MockState {
         self.last_reset_cause = cause;
         let at_boot = self.settings.plug_vbus_at_boot.clone();
         // refused at boot as at any other time: the switch stays off then
-        self.plug_vbus = self.apply(&at_boot).unwrap_or(VbusState::Off);
+        self.plug_vbus = self.apply_plug(&at_boot).unwrap_or(VbusState::Off);
         self.plug_vbus_mode = at_boot;
     }
 
     /// The I/O expander resets with the MCU and the enables have pull-downs: the relay opens, the header's VBUS_SW and
-    /// VIO go off whatever the firmware held.
+    /// VIO go off whatever the firmware held. The inputs are decoded anew.
     fn drop_outputs(&mut self) {
         self.relay = false;
         self.header_vbus = VbusState::Off;
@@ -513,11 +543,65 @@ impl MockState {
         if self.plug_is_sink() && self.set_plug_role(Role::Released) {
             self.plug_sink = PlugSink::new(Role::Released);
         }
+        self.inputs.restart();
         if self.vio_supply == Supply::Dac {
-            self.vio_mv = 0;
-            self.vio_fault = None;
-            self.vio_busy_reads = 0;
+            self.set_vio(None);
         }
+    }
+
+    /// The firmware's start sets VIO to its level at boot. A level this board does not take leaves it off, as does the
+    /// default 0 V.
+    fn start_vio(&mut self) {
+        if self.vio_supply == Supply::Dac {
+            let at_boot = Supply::Dac.request(&self.settings.vio_at_boot);
+            self.set_vio(at_boot.ok().flatten());
+        }
+    }
+
+    /// [`Self::apply`] for the plug's switch, which also refuses to feed the computer (FW-112).
+    fn apply_plug(&self, mode: &VbusMode) -> core::result::Result<VbusState, PowerError> {
+        if *mode != VbusMode::ForceOff {
+            self.check_reverse()?;
+        }
+        self.apply(mode)
+    }
+
+    /// Whether the device supplies more than a receptacle at `receptacle_mv` may see.
+    fn plug_above(&self, receptacle_mv: i32) -> bool {
+        // the firmware keeps its default for a stored margin out of range too
+        let margin_mv = reverse_margin_mv(&self.settings.plug_vbus_reverse_margin)
+            .unwrap_or(REVERSE_MARGIN_DEFAULT_MV);
+        plug_above_receptacle(
+            self.plug_supply_mv.max(0).unsigned_abs(),
+            receptacle_mv.max(0).unsigned_abs(),
+            margin_mv.unsigned_abs(),
+        )
+    }
+
+    fn check_reverse(&self) -> core::result::Result<(), PowerError> {
+        let receptacle_mv = (self.reading.vbus_in.to_f64() * 1e3).round() as i32;
+        if self.plug_above(receptacle_mv) {
+            return Err(PowerError::ReversePower {
+                plug: volt(self.plug_supply_mv),
+                receptacle: volt(receptacle_mv),
+            });
+        }
+        Ok(())
+    }
+
+    /// Whether plug VBUS may come back after a cycle in its mode, as `Switch::cycle_end` of
+    /// `portwright_board::power`: a device above the receptacle leaves it tripped.
+    fn check_cycle(&mut self) -> core::result::Result<(), PowerError> {
+        if let Err(e) = self.check_reverse() {
+            self.plug_vbus = VbusState::Tripped(GuardTrip::ReversePower);
+            return Err(e);
+        }
+        if self.reading.vbus_in.to_f64() > max_voltage(&self.plug_vbus_mode) {
+            return Err(PowerError::OverVoltage {
+                measured: self.reading.vbus_in,
+            });
+        }
+        Ok(())
     }
 
     /// Starts the board from the plug alone, supplied with `mv` by the device there, then connects the computer the
@@ -531,9 +615,14 @@ impl MockState {
         self.follow_supply();
     }
 
-    /// The device on the plug supplies `mv` from now on, 0 for no supply.
+    /// The device on the plug supplies `mv` from now on, 0 for no supply. Too far above the computer's VBUS it trips
+    /// a switch that is on.
     pub fn set_plug_supply(&mut self, mv: i32) {
         self.plug_supply_mv = mv;
+        if self.plug_vbus == VbusState::On && self.check_reverse().is_err() {
+            self.plug_vbus = VbusState::Tripped(GuardTrip::ReversePower);
+            self.scene_refresh();
+        }
         self.follow_supply();
     }
 
@@ -1021,12 +1110,12 @@ async fn run_server_job<R: Send + 'static>(
         .expect("the mock's thread runs while MockDevice lives")
 }
 
-/// Waits in the scene of the mock at `path` until the host would list the USB device `(vid, pid)`, at most
+/// Waits in the scene of the mock at `path` until the host would list the USB device `device`, at most
 /// `timeout`, on the scene clock (CLI-26): `Some(None)` when it isn't listed by then, `None` when no mock runs at
 /// `path`.
 pub(crate) async fn wait_listed(
     path: &str,
-    device: (u16, u16),
+    device: wire_weaver_client::UsbId,
     timeout: std::time::Duration,
 ) -> Option<Option<std::time::Duration>> {
     let jobs = RUNNING
@@ -1286,7 +1375,11 @@ async fn serve(
         tokio::select! {
             biased;
             job = job_rx.recv() => match job {
-                Some(job) => job(&mut backend.server),
+                Some(job) => {
+                    job(&mut backend.server);
+                    let mut sink = server.sink();
+                    backend.server.send_input_events(&mut sink, &backend.sent).await;
+                }
                 None => break, // MockDevice dropped
             },
             ready = server.wait() => {
@@ -1295,6 +1388,7 @@ async fn serve(
                     backend.server.observe.reset();
                     backend.server.uart_rx.detach();
                     backend.server.pd_log.detach();
+                    backend.server.inputs_events_stream.detach();
                     backend.server.plug_rx.detach();
                     backend.server.plug_monitor.detach();
                 }

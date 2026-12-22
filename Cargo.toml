@@ -31,6 +31,9 @@ serde_json = "1"
 # firmware releases (CLI-60): HTTPS through rustls with the webpki roots, the same ureq wire_weaver_client links
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 sha2 = { version = "0.11", default-features = false }
+# signed firmware releases (CLI-61): pw only checks signatures, xtask and the mock make them
+minisign-verify = "0.3.2"
+minisign = "0.11"
 semver = { version = "1", features = ["serde"] }
 # splits a test's `pw` command line as a shell would (portwright_bench)
 shlex = "1"
@@ -49,7 +52,7 @@ incremental = true
 # WireWeaver comes by git from four repositories (members' manifests), pinned by Cargo.lock: the framework from
 # wire_weaver, the base types (ww_si, ww_date_time, ...) from ww_base, the standard APIs (ww_adc, ww_uart, ...) from
 # ww_stdlib, shrink_wrap from its own repository; exact_units (ww_si's units) takes shrink_wrap from that same URL, so
-# there is one shrink_wrap without a patch. pd_bench comes by git too. Local development against sibling checkouts:
+# there is one shrink_wrap without a patch. Local development against sibling checkouts:
 # put such blocks in an uncommitted .cargo/config.toml of the worktree (cargo update -p wire_weaver afterwards).
 # stm32_dfu_host is the package behind the `ww_stm32_dfu` alias in portwright-core.
 # [patch."https://github.com/vhrdtech/wire_weaver"]
@@ -82,5 +85,3 @@ incremental = true
 # ww_user_info = { path = "../ww_stdlib/ww_user_info" }
 # [patch."https://github.com/romixlab/shrink_wrap"]
 # shrink_wrap = { path = "../shrink_wrap/shrink_wrap" }
-# [patch."https://github.com/romixlab/pd_bench"]
-# pd_log = { path = "../pd_bench/pd_log" }

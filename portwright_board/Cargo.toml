@@ -16,5 +16,10 @@ usb251xb = { version = "0.1.0", default-features = false }
 shrink_wrap = { git = "https://github.com/romixlab/shrink_wrap", default-features = false }
 ww_si = { git = "https://github.com/vhrdtech/ww_base", default-features = false, features = ["time", "electrical", "u16", "u32", "i32"] }
 
+[dev-dependencies]
+embassy-futures = "0.1.2"
+# the calibration record in the store the firmware keeps it in, over a flash whose power is cut (FW-9)
+ww_settings = { git = "https://github.com/vhrdtech/wire_weaver", features = ["fake-flash"] }
+
 [features]
 defmt = ["dep:defmt", "portwright_api/defmt"]

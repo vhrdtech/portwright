@@ -1,14 +1,15 @@
 //! `vio`: the signal level of the plug SBU lines and the header lines H1..H3 (`Vio`, FW-81).
 //!
-//! `src/vio.rs` drives it. VIO is off after a start, which reads 0 V; writing 0 V switches it off again. A write returns
-//! at once. Until VIO is at the new level a read answers `Busy`; when it does not get there or leaves it, VIO goes off and
-//! a read answers `NoPower` (or `Refused` for the I/O expander) until the next write.
+//! `src/vio.rs` drives it. VIO is off after a start, which reads 0 V, unless the setting `vio_at_boot` gives a level;
+//! writing 0 V switches it off again. A write returns at once. Until VIO is at the new level a read answers `Busy`;
+//! when it does not get there or leaves it, VIO goes off and a read answers `NoPower` (or `Refused` for the I/O
+//! expander) until the next write. `detect` finds the target's level (`src/target.rs`, FW-109).
 
 use super::plug::expander_down;
 use super::{Context, ServerState};
-use crate::vio;
+use crate::{target, vio};
 use portwright_api::Cause;
-use portwright_api::{VioError, VioRange};
+use portwright_api::{TargetLevel, VioError, VioRange};
 use portwright_board::power::volt;
 use portwright_board::vio::Supply;
 use wire_weaver::prelude::*;
@@ -46,5 +47,22 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<VioRange, CommonError<'_, Cause>> {
         Value(Supply::Dac.range())
+    }
+
+    pub(super) async fn vio_detect(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> RpcResult<Result<TargetLevel, wire_weaver::Error<'_, VioError, Cause>>> {
+        match target::detect().await {
+            Ok(found) => Ready(Ok(found.report())),
+            Err(e) => Ready(Err(wire_weaver::Error::Common(e))),
+        }
+    }
+
+    pub(super) fn get_vio_target(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> GetResult<TargetLevel, CommonError<'_, Cause>> {
+        Value(target::last().report())
     }
 }

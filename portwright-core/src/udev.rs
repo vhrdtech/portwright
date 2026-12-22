@@ -11,7 +11,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::device::{USB_PID, USB_VID};
+use wire_weaver_client::UsbId;
+use ww_boot_rom::ww_stm32_dfu::proto::{ROM_DFU_PID, ST_VID};
+
+use crate::device::USB_ID;
 
 /// Where the rules file goes unless told otherwise. `60-` keeps it ahead of the systemd defaults that would
 /// otherwise claim the device first (the `uaccess` tag is handled by `73-seat-late.rules`, group and mode must be set
@@ -24,8 +27,8 @@ pub const VENDOR_RULES_DIRS: [&str; 2] = ["/usr/lib/udev/rules.d", "/lib/udev/ru
 /// Group for [Access::Group] unless told otherwise.
 pub const DEFAULT_GROUP: &str = "plugdev";
 
-const DFU_VID: u16 = 0x0483;
-const DFU_PID: u16 = 0xdf11;
+/// The STM32 ROM bootloader.
+const DFU_ID: UsbId = UsbId::new(ST_VID, ROM_DFU_PID);
 
 /// How the rule hands out access to the device node.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,17 +59,17 @@ pub fn generate(access: &Access) -> String {
         Access::Group(group) => format!("GROUP=\"{group}\", MODE=\"0660\""),
         Access::All => "MODE=\"0666\"".to_string(),
     };
-    let line = |vid: u16, pid: u16| {
+    let line = |UsbId { vid, pid }: UsbId| {
         format!(
             "SUBSYSTEM==\"usb\", ENV{{DEVTYPE}}==\"usb_device\", ATTR{{idVendor}}==\"{vid:04x}\", ATTR{{idProduct}}==\"{pid:04x}\", {action}\n"
         )
     };
     format!(
-        "# Portwright USB-C dongle ({USB_VID:04x}:{USB_PID:04x}) and the STM32 ROM bootloader it reboots into for `portwright fw update` ({DFU_VID:04x}:{DFU_PID:04x}).\n\
+        "# Portwright USB-C dongle ({USB_ID}) and the STM32 ROM bootloader it reboots into for `portwright fw update` ({DFU_ID}).\n\
          # Written by `portwright udev generate` (access: {name}).\n{dongle}{dfu}",
         name = access.name(),
-        dongle = line(USB_VID, USB_PID),
-        dfu = line(DFU_VID, DFU_PID),
+        dongle = line(USB_ID),
+        dfu = line(DFU_ID),
     )
 }
 
@@ -179,8 +182,11 @@ fn nodes(sysfs: &Path, dev_root: &Path) -> Vec<Node> {
         .filter_map(|e| e.ok())
         .filter_map(|e| {
             let p = e.path();
-            if read_hex(p.join("idVendor"))? != USB_VID || read_hex(p.join("idProduct"))? != USB_PID
-            {
+            let id = UsbId::new(
+                read_hex(p.join("idVendor"))?,
+                read_hex(p.join("idProduct"))?,
+            );
+            if id != USB_ID {
                 return None;
             }
             let (bus, dev) = (read_num(p.join("busnum"))?, read_num(p.join("devnum"))?);
@@ -236,6 +242,18 @@ mod tests {
         );
         assert!(generate(&Access::All).contains("MODE=\"0666\""));
         assert!(!generate(&Access::All).contains("uaccess\""));
+    }
+
+    #[test]
+    fn rules_file_to_the_byte() {
+        assert_eq!(
+            generate(&Access::Uaccess),
+            r#"# Portwright USB-C dongle (c0de:cafe) and the STM32 ROM bootloader it reboots into for `portwright fw update` (0483:df11).
+# Written by `portwright udev generate` (access: uaccess).
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="c0de", ATTR{idProduct}=="cafe", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0483", ATTR{idProduct}=="df11", TAG+="uaccess"
+"#
+        );
     }
 
     #[test]

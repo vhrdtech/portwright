@@ -6,17 +6,20 @@
 //! - [`gpio`]: the GPIO banks, plug and header: their MCU pins, host modes as pin changes and back.
 //! - [`boot`]: what the boot page and the firmware agree on, the crate `portwright_boot`.
 //! - [`button`]: the push button and the slide switch on one ADC input.
+//! - [`calibration`]: the meter's calibration: its constants, their limits, the stored record.
 //! - [`clients`]: which of the clients served side by side has a stream.
+//! - [`die_temperature`]: the die temperature from the sensor's two factory points.
 //! - [`header`]: who has the header's H1 / H2 (`uart[1]`, `i2c[1]` or the GPIO bank) and the handover between them.
 //! - [`hub`]: the USB hub U301: the hub configuration per board variant.
 //! - [`i2c`]: the I2C buses: pins, set-up checks, request shapes and the failures a bus reports.
 //! - [`meter`]: the meter's decimated samples, each the mean of the ADC sequences of its interval.
 //! - [`net`]: the USB network interface: addresses, DHCP answers, who may open the WebSocket, the start page.
-//! - [`pd`]: the PD source on the plug CC: the offer, the answer to a Request, the message log ring.
+//! - [`pd`]: the PD source on the plug CC: the offer, the answer to a Request, the records of the message log.
 //! - [`pins`]: the MCU pins of the `debug` level: refused pins, the pin claim table (MCU pin -> holding function),
 //!   the electrical rules of a pin change.
 //! - [`plug_sink`]: whether the plug shows Rd: the board as a sink when it runs from the plug alone.
 //! - [`power`]: the VBUS switches, their modes and the guard.
+//! - [`ring`]: the bounded queues between a firmware task and the API server.
 //! - [`sbu`]: who holds the plug SBU lines, the cable orientation from their idle levels, the pins of `uart[0]`, the
 //!   order the level translators, pull-ups and USB switch are set in, the modes of `gpio[0]`.
 //! - [`soft_i2c`]: the bit-banged I2C master of that bus.
@@ -25,7 +28,9 @@
 #![no_std]
 
 pub mod button;
+pub mod calibration;
 pub mod clients;
+pub mod die_temperature;
 pub mod expander;
 pub mod gpio;
 pub mod header;
@@ -37,6 +42,7 @@ pub mod pd;
 pub mod pins;
 pub mod plug_sink;
 pub mod power;
+pub mod ring;
 pub mod sbu;
 pub mod soft_i2c;
 pub mod ucpd;

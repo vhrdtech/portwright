@@ -137,6 +137,8 @@ pub struct ServerState {
     uart_monitor: Counted,
     /// `pd_log`: the PD log of both ports (FW-58, `src/pd.rs`).
     pd_log: Counted,
+    /// `inputs.events`: edges of the button and the slide switch (API-13, `src/button.rs`).
+    inputs_events: Counted,
     /// `device.uid.IDS`: the STM32 96-bit UID.
     uid: [UniqueId<'static>; 1],
     /// `device.last_reset`: reset cause and crash record read at boot (`src/last_reset.rs`).
@@ -212,6 +214,7 @@ impl ServerState {
             uart_rx: uart::RxState::new(),
             uart_monitor: Counted::new(),
             pd_log: Counted::new(),
+            inputs_events: Counted::new(),
             uid: [UniqueId {
                 kind: UidKind::ChipUnique,
                 source: UidSource::InternalIc,
@@ -262,7 +265,7 @@ mod server_impl {
                 // handlers that await (flash writes, ADC readings, the VBUS cycle, the log flood, clock.steer's time_map
                 // push) are async, all others plain `fn`s (SRV-21): an `async fn` that never awaits still costs flash as a
                 // state of the dispatcher
-                handler_model = "debug.log_flood|debug.hub_read|debug.hub_write|device.label.*|device.settings.*|sbu.release|header.release_io|i2c.i2c_configure|i2c.i2c_write|i2c.i2c_read|i2c.i2c_scan|i2c.i2c_transaction|i2c.i2c_lines_state|i2c.i2c_wiggle_clock|gpio.pin.set_mode|adc.read|plug.vbus_cycle|plug.usb_cycle|plug.vbus_pulse|meter.reading|meter.temperature|meter.vbus_plug|clock.steer=async, _=sync",
+                handler_model = "debug.log_flood|debug.hub_read|debug.hub_write|device.label.*|device.settings.*|sbu.release|header.release_io|i2c.i2c_configure|i2c.i2c_write|i2c.i2c_read|i2c.i2c_scan|i2c.i2c_transaction|i2c.i2c_lines_state|i2c.i2c_wiggle_clock|gpio.pin.set_mode|adc.read|plug.vbus_cycle|plug.usb_cycle|plug.vbus_pulse|meter.reading|meter.temperature|meter.vbus_plug|meter.store_calibration|clock.steer|vio.detect=async, _=sync",
                 method_model = "plug_vbus_cycle=deferred, plug_usb_cycle=deferred, plug_vbus_pulse=deferred, _=immediate",
                 property_model = "_=get_set",
                 const_model = "BOARD|IDS|INFO|BUILD_ID|DEFMT=fn",
@@ -647,6 +650,8 @@ async fn server_task(servers: &'static mut Servers, state: &'static mut ServerSt
         crate::log::pump(&mut state.log_frames.stream).await;
         // the PD source's records (woken through OBSERVE): sent, or counted as lost while no host is there
         state.pd_pump(servers).await;
+        // the edges of the button and the switch, the same way
+        state.inputs_pump(servers).await;
         state.take_marks();
         for &client in Client::ALL {
             if !servers.is_up(client) {

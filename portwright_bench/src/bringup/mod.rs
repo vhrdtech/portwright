@@ -58,16 +58,17 @@ impl fmt::Display for Setup {
 /// Die temperature that stops every power step: 35 °C below the 105 °C junction limit. Chosen for the first boards;
 /// a rev A board idles at 33.6 °C.
 ///
-/// The reading is approximate: about ±10 °C at 70 °C, so a stop comes at 80 °C at the latest. The firmware converts
-/// from one factory point, TS_CAL1 at 30 °C ±5 °C, with the typical slope of 2.5 mV/°C (2.3 to 2.7), and the sensor's
-/// linearity is up to ±2 °C (DS13560 rev 6, tables 5 and 70; not tested in production). The ADC's error comes on top.
+/// The reading is approximate: about ±7 °C at 70 °C, so a stop comes at 77 °C at the latest. The firmware converts
+/// by the line through the two factory points, TS_CAL1 at 30 °C and TS_CAL2 at 130 °C, each ±5 °C, and the sensor's
+/// linearity is up to ±2 °C (DS13560 rev 6, tables 5 and 70; not tested in production). On a chip with a blank
+/// TS_CAL2 it takes the typical slope of 2.5 mV/°C (2.3 to 2.7): about ±10 °C. The ADC's error comes on top.
 pub const TEMPERATURE_STOP_C: f64 = 70.0;
-/// Rise over the start of the run that stops every power step, chosen for the first boards. About ±4 °C: the error of
-/// the factory point cancels, those of slope and linearity stay.
+/// Rise over the start of the run that stops every power step, chosen for the first boards. About ±5 °C: most of
+/// the factory points' error cancels, those of slope and linearity stay.
 pub const TEMPERATURE_RISE_STOP_C: f64 = 25.0;
 
 /// What the die temperature can and cannot tell, for whoever reads a result.
-pub const TEMPERATURE_NOTE: &str = "Die temperatures are approximate: about ±10 °C at 70 °C, about ±4 °C for a rise \
+pub const TEMPERATURE_NOTE: &str = "Die temperatures are approximate: about ±7 °C at 70 °C, about ±5 °C for a rise \
      of 25 °C. The sensor is in the STM32G0. It does not protect the power switches, the relay or the connectors.";
 
 /// Highest VBUS a check switches on: the plug and the header get 5 V, never a higher contract of the computer.

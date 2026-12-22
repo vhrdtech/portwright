@@ -5,7 +5,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
-use portwright_board::vio::dac;
+use portwright_board::vio::{Supply, dac};
 use portwright_core::any_line::AnyLine;
 use portwright_core::api::{DataPath, HubPhase, Orientation, SbuFunction, VbusMode};
 use portwright_core::levels::Side;
@@ -16,7 +16,7 @@ use ww_si::{Prefix, Second};
 
 use super::record::Record;
 use super::site::HttpAsk;
-use super::{Cx, Halt, VBUS_MAX_V, Which, speed_at, vbus_text};
+use super::{Cx, Halt, Setup, VBUS_MAX_V, Which, speed_at, vbus_text};
 
 /// The future of one check.
 pub type Step<'c> = Pin<Box<dyn Future<Output = Result<(), Halt>> + 'c>>;
@@ -103,9 +103,16 @@ pub fn calibration(cx: &mut Cx) -> Step<'_> {
         let c = cx.first()?.meter().calibration().await?;
         cx.noted("calibrated", yes_no(c.calibrated));
         cx.measured("vbus_in_offset", c.vbus_in_offset.to_f64(), "V");
-        cx.measured("vbus_in_gain", f64::from(c.vbus_in_gain.value) / 1e6, "");
+        cx.measured("vbus_in_gain", f64::from(c.vbus_in_gain.get()) / 1e6, "");
         cx.measured("current_offset", c.current_offset.to_f64(), "A");
-        cx.measured("current_gain", f64::from(c.current_gain.value) / 1e6, "");
+        cx.measured("current_gain", f64::from(c.current_gain.get()) / 1e6, "");
+        cx.measured("current_offset_20v", c.current_offset_20v.to_f64(), "A");
+        cx.measured("vbus_plug_offset", c.vbus_plug_offset.to_f64(), "V");
+        cx.measured(
+            "vbus_plug_gain",
+            f64::from(c.vbus_plug_gain.get()) / 1e6,
+            "",
+        );
         Ok(())
     })
 }
@@ -600,15 +607,18 @@ pub fn second_board_data_cut(cx: &mut Cx) -> Step<'_> {
     })
 }
 
-/// The board's outputs right after a restart, as SYS-1 lists them.
+/// The board's outputs right after a restart, as SYS-1 lists them. Plug VBUS and VIO follow the board's settings.
 async fn reset_state(cx: &mut Cx, board: Which) -> Result<(), Halt> {
     let d = cx.board(board)?;
     let at_boot = d.device().settings().plug_vbus_at_boot().await?;
+    let vio_at_boot = d.device().settings().vio_at_boot().await?;
+    // a level the board does not take leaves VIO off
+    let vio_at_boot = Supply::Dac.request(&vio_at_boot).ok().flatten();
     let plug = vbus_text(&d.plug().vbus().await?);
     let header = vbus_text(&d.header().vbus_sw().await?);
     let relay = d.header().relay().await?;
     let data = d.plug().data().await?;
-    let vio = d.vio().level().await?.to_f64();
+    let vio = d.vio().settled().await;
     let sbu = d.sbu().function().await?;
     if at_boot == VbusMode::ForceOff {
         cx.expect("plug_vbus", plug, "off", SYS_1);
@@ -619,7 +629,22 @@ async fn reset_state(cx: &mut Cx, board: Which) -> Result<(), Halt> {
     cx.expect("header_vbus", header, "off", SYS_1);
     cx.expect("relay_closed", yes_no(relay), "no", SYS_1);
     cx.expect("plug_data", format!("{data:?}"), "Connected", SYS_1);
-    cx.within("vio", vio, "V", (None, Some(0.1)), SYS_1);
+    let (limits, source) = match vio_at_boot {
+        None => ((None, Some(0.1)), SYS_1),
+        Some(mv) => (
+            vio_limits(mv),
+            "the setting vio_at_boot, portwright_board/src/vio/dac.rs in_tolerance",
+        ),
+    };
+    match vio {
+        Ok(v) => cx.within("vio", v.to_f64(), "V", limits, source),
+        // the supervision switched VIO off
+        Err(e) if e.device_kind().is_some() => {
+            let expected = "no fault";
+            cx.expect("vio", e.to_string(), expected, "portwright_api Vio::level")
+        }
+        Err(e) => return Err(e.into()),
+    };
     let released = matches!(sbu, SbuFunction::Off);
     cx.noted(
         "sbu_function",
@@ -632,9 +657,26 @@ async fn reset_state(cx: &mut Cx, board: Which) -> Result<(), Halt> {
     Ok(())
 }
 
+/// A start brings VIO up when the setting `vio_at_boot` says so. What is on the plug in [Setup::Device] must not get
+/// it: a check that restarts the board is not run then.
+async fn no_vio_for_the_device(cx: &mut Cx, board: Which) -> Result<(), Halt> {
+    if cx.setup != Setup::Device {
+        return Ok(());
+    }
+    let level = cx.board(board)?.device().settings().vio_at_boot().await?;
+    if level.to_f64() == 0.0 {
+        return Ok(());
+    }
+    Err(Halt::NotRun(format!(
+        "a start brings VIO to {:.2} V with a device on the plug: the setting vio_at_boot is not off",
+        level.to_f64()
+    )))
+}
+
 pub fn restart(cx: &mut Cx) -> Step<'_> {
     Box::pin(async move {
         let board = cx.target().await?;
+        no_vio_for_the_device(cx, board).await?;
         let before = cx.board(board)?.device().boot_count().await?;
         let app = ww_dfu::BootTarget::App;
         cx.board(board)?.device().reboot(app).await?;
@@ -696,13 +738,15 @@ async fn settings_text(d: &Dongle) -> portwright_core::Result<String> {
     let s = d.device().settings();
     Ok(format!(
         "plug_vbus_at_boot {:?}, button_action {:?}, meter_window {:?}, meter_deadband {:?}, uart_plug {:?}, \
-         plug_vbus_cut_current {:?}",
+         plug_vbus_cut_current {:?}, vio_at_boot {:?}, plug_vbus_reverse_margin {:?}",
         s.plug_vbus_at_boot().await?,
         s.button_action().await?,
         s.meter_window().await?,
         s.meter_deadband().await?,
         s.uart_plug().await?,
         s.plug_vbus_cut_current().await?,
+        s.vio_at_boot().await?,
+        s.plug_vbus_reverse_margin().await?,
     ))
 }
 
@@ -713,6 +757,7 @@ pub fn firmware_update(cx: &mut Cx) -> Step<'_> {
             return Err(Halt::NotRun("no firmware given: --image FILE".to_owned()));
         };
         let board = cx.target().await?;
+        no_vio_for_the_device(cx, board).await?;
         let before = settings_text(cx.board(board)?).await?;
         let entry = cx.board(board)?.entry().clone();
         cx.close(board).await;

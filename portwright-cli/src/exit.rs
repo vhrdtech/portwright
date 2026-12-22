@@ -1,3 +1,5 @@
+use portwright_core::release::UPDATE_COMMAND;
+
 /// The exit status of `portwright`: a public contract, documented in `design/cli/index.md` ("Exit codes") and
 /// `docs/basic/output_and_exit_codes.md`. Never renumber one; a new category takes the next free number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,7 +137,7 @@ fn wire_line(line: &portwright_core::error::WireLine) -> String {
     let device = format!("portwright_api {} ({wire})", line.device_version);
     if line.is_older() {
         format!(
-            "the dongle's firmware speaks {device}, an older line than this pw (wire {}): update it with `pw fw update`, which works on any line",
+            "the dongle's firmware speaks {device}, an older line than this pw (wire {}): update it with `{UPDATE_COMMAND}`, which works on any line",
             line.host_wire
         )
     } else {
@@ -155,7 +157,7 @@ pub fn message(err: &anyhow::Error) -> String {
             let hint = portwright_core::error::build_hint(item);
             if hint.is_empty() {
                 format!(
-                    "the device's firmware does not support this yet ({item} is not implemented); update the firmware (`portwright fw update`) once a release has it"
+                    "the device's firmware does not support this yet ({item} is not implemented); update the firmware (`{UPDATE_COMMAND}`) once a release has it"
                 )
             } else {
                 // a release has it already, behind a cargo feature: a firmware update alone doesn't bring it
@@ -259,7 +261,9 @@ mod tests {
         assert_eq!(ExitCode::from(&older), ExitCode::DeviceError);
         assert_eq!(
             message(&older),
-            "the dongle's firmware speaks portwright_api 0.9.0 (wire w2.2), an older line than this pw (wire w3.0): update it with `pw fw update`, which works on any line"
+            format!(
+                "the dongle's firmware speaks portwright_api 0.9.0 (wire w2.2), an older line than this pw (wire w3.0): update it with `{UPDATE_COMMAND}`, which works on any line"
+            )
         );
         assert!(message(&line(None)).contains("(no wire version), an older line"));
         let newer = line(Some(WireVersion::new(4, 0)));

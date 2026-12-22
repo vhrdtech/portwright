@@ -9,12 +9,16 @@ mod book_debugging;
 mod book_nomicon;
 mod book_scripting;
 mod bringup;
+mod calibrate;
 mod hwtest;
 mod lock;
+mod one_output;
+mod pd_log;
 
 use portwright_bench::{Bench, LATEST_RELEASE, MockReleases, Scene, Slot};
 use portwright_cli::exit::ExitCode;
 use portwright_core::mock::OtherLine;
+use portwright_core::release::{FIRST_FLASH_COMMAND, UPDATE_COMMAND};
 
 /// The transcript of `lines` on a fresh bench with `scene`, checked to come out the same on a second bench.
 fn stable_transcript(scene: Scene, lines: &[&str]) -> String {
@@ -164,6 +168,25 @@ fn sbu_commands_say_to_set_vio() {
     }
     assert_eq!(bench.run("pw vio set 3.3").code, ExitCode::Success);
     assert_eq!(bench.run("pw i2c scan").code, ExitCode::Success);
+}
+
+/// The plug UART does not send to a target below VIO, and `pw` says so on stderr (FW-109).
+#[test]
+fn uart_warns_of_a_target_below_vio() {
+    let bench = Bench::new(Scene::BootingBoard);
+    bench.with_state(|s| s.target.lines_mv = Some([0, 1_800]));
+    assert_eq!(bench.run("pw vio set 3.3").code, ExitCode::Success);
+    assert_eq!(bench.run("pw power on").code, ExitCode::Success);
+    let expect = "pw uart expect 'never printed' --timeout 1500ms";
+    let low = bench.run(expect);
+    assert_eq!(low.code, ExitCode::Timeout, "{low:?}");
+    assert!(low.stderr.contains("level is below VIO"), "{low:?}");
+    assert!(low.stderr.contains("`pw vio detect`"), "{low:?}");
+
+    assert_eq!(bench.run("pw sbu release").code, ExitCode::Success);
+    assert_eq!(bench.run("pw vio detect").code, ExitCode::Success);
+    let fits = bench.run(expect);
+    assert!(!fits.stderr.contains("warning"), "{fits:?}");
 }
 
 /// Every io stream prints one JSON object per line under `--format jsonl` and refuses `--format json` where it
@@ -407,6 +430,22 @@ fn each_fails_when_one_run_fails() {
     assert!(run.stderr.contains("2 of 2 failed"), "{}", run.stderr);
 }
 
+/// `settings reset` writes a note before it opens the dongle: the line of a failed run shows the error, whatever colour
+/// or format the run has.
+#[test]
+fn each_shows_the_error_of_a_run_not_its_note() {
+    let bench = rack();
+    let _job = bench.hold("ci job 45");
+    for options in ["", " --color always", " --format json"] {
+        let run = bench.run(&format!("pw each 'rack-1' -- settings reset{options}"));
+        assert_eq!(run.code, ExitCode::Failure, "{options}: {run:?}");
+        assert!(run.stdout.contains("ci job 45"), "{options}: {run:?}");
+        assert!(!run.stdout.contains("resetting"), "{options}: {run:?}");
+        assert!(!run.stdout.contains("portwright:"), "{options}: {run:?}");
+        assert!(!run.stdout.contains('\x1b'), "{options}: {run:?}");
+    }
+}
+
 #[test]
 fn each_without_a_match_is_no_device() {
     let bench = rack();
@@ -463,7 +502,7 @@ fn fw_update_takes_the_latest_release_once() {
 #[test]
 fn fw_update_brings_another_line_to_this_line() {
     for (other, line, listed_as, fix) in [
-        (OtherLine::Previous, "older", "older", "`pw fw update`"),
+        (OtherLine::Previous, "older", "older", UPDATE_COMMAND),
         // the USB descriptors have no wire version, so a newer line shows only on connecting
         (OtherLine::Next, "newer", "this_host", "update pw"),
     ] {
@@ -503,6 +542,51 @@ fn fw_update_refuses_a_rev_a_board() {
     }
 }
 
+/// CLI-61: a release is signed for one board revision. A dongle that reports another one, or none, is refused before it
+/// reboots, also with `--force`; a file, which is signed for none, is still written.
+#[test]
+fn fw_update_refuses_a_release_for_another_revision() {
+    use portwright_core::mock::release::mock_firmware_elf;
+    let elf = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(elf.path(), mock_firmware_elf([0, 26, 0])).unwrap();
+    for (revision, named) in [
+        (
+            "C",
+            "the board is revision C, and the release is for revision B",
+        ),
+        ("", "does not tell the board's revision"),
+    ] {
+        let bench = Bench::new(Scene::Phone);
+        bench.with_state(move |s| s.revision = revision.to_owned());
+        for line in ["pw fw update", "pw fw update --force", "pw fw update --all"] {
+            let refused = bench.run(line);
+            assert_eq!(refused.code, ExitCode::DeviceError, "{refused:?}");
+            let told = format!("{}{}", refused.stdout, refused.stderr);
+            assert!(told.contains(named), "{named}: {refused:?}");
+        }
+        bench.with_state(|s| assert!(s.reboots.is_empty(), "{:?}", s.reboots));
+        let written = bench.run(&format!("pw fw update {}", elf.path().display()));
+        assert_eq!(written.code, ExitCode::Success, "{written:?}");
+    }
+}
+
+/// An old release offered as the latest: `pw`, released together with the firmware, says that it is newer.
+#[test]
+fn a_latest_release_older_than_pw_is_warned_about() {
+    let word = "the latest release v0.25.0 is older than this pw (0.26.0)";
+    for (pw_version, warns) in [("0.26.0", true), ("0.25.0", false)] {
+        let bench = Bench::new(Scene::Phone).with_pw_version(pw_version);
+        let updated = bench.run("pw fw update");
+        assert_eq!(updated.code, ExitCode::Success, "{updated:?}");
+        assert_eq!(updated.stderr.contains(word), warns, "{updated:?}");
+
+        let blank = Bench::blank_boards(1).0.with_pw_version(pw_version);
+        let flashed = blank.run("pw fw first-flash");
+        assert_eq!(flashed.code, ExitCode::Success, "{flashed:?}");
+        assert_eq!(flashed.stderr.contains(word), warns, "{flashed:?}");
+    }
+}
+
 /// FW-104: a board without a boot page, or with one of another flash layout, is refused before it reboots, and the
 /// message names the way over. An ELF that is no stamped image is refused as well.
 #[test]
@@ -520,7 +604,7 @@ fn fw_update_refuses_another_flash_layout() {
         bench.with_state(move |s| s.boot_page = boot_page);
         let refused = bench.run("pw fw update --force");
         assert_eq!(refused.code, ExitCode::DeviceError, "{refused:?}");
-        for named in [named, "nothing was written", "`pw fw first-flash`"] {
+        for named in [named, "nothing was written", FIRST_FLASH_COMMAND] {
             assert!(refused.stderr.contains(named), "{named}: {refused:?}");
         }
     }
@@ -550,6 +634,29 @@ fn power_on_refused_while_the_device_supplies() {
     assert_eq!(on.code, ExitCode::Success, "{on:?}");
 }
 
+/// A device that holds plug VBUS above the computer's trips it, and `power on` names both voltages (FW-112).
+#[test]
+fn power_on_refused_toward_the_computer() {
+    let bench = Bench::new(Scene::BootingBoard);
+    let on = bench.run("pw power on");
+    assert_eq!(on.code, ExitCode::Success, "{on:?}");
+    bench.with_state(|s| s.set_plug_supply(12_000));
+    let show = bench.run("pw power status --format json");
+    assert!(show.stdout.contains("reverse_power"), "{show:?}");
+    let refused = bench.run("pw power on");
+    assert_eq!(refused.code, ExitCode::DeviceError, "{refused:?}");
+    assert!(
+        refused
+            .stderr
+            .contains("the device has plug VBUS at 12 V, above the computer's"),
+        "{refused:?}"
+    );
+    let set = bench.run("pw settings set plug_vbus_reverse_margin 0.5V");
+    assert_eq!(set.code, ExitCode::DeviceError, "{set:?}");
+    let set = bench.run("pw settings set plug_vbus_reverse_margin 1.5V");
+    assert_eq!(set.stdout, "plug_vbus_reverse_margin  1.5 V\n", "{set:?}");
+}
+
 #[test]
 fn fw_update_all_goes_through_every_dongle() {
     let bench = Bench::with_dongles(&book_scripting::TWO_DONGLES);
@@ -573,6 +680,113 @@ fn fw_update_refuses_a_checksum_mismatch() {
     let json: serde_json::Value =
         serde_json::from_str(&version.stdout).expect("version prints JSON");
     assert_eq!(json["version"], "0.24.0", "{json}");
+}
+
+/// CLI-61: a release `pw` cannot trust is refused for an update and a first flash, with nothing written.
+#[test]
+fn fw_update_refuses_a_release_it_cannot_trust() {
+    use portwright_boot::image::{FLASH_START, IMAGE_END};
+    const FLASH_BYTES: usize = (IMAGE_END - FLASH_START) as usize;
+    let releases = || MockReleases::new(LATEST_RELEASE);
+    let old = MockReleases::new([0, 24, 0]);
+    for (releases, named) in [
+        (releases().without_keys(), "this build has no release key"),
+        (
+            releases().unsigned(),
+            "no signature (`portwright-fw-0.25.0.elf.minisig`)",
+        ),
+        (
+            releases().with_signature_of(&old),
+            "the signature does not match the image",
+        ),
+        // the old release whole, only its names are the new ones
+        (
+            releases().with_files_of(&old),
+            "the signature is for `portwright firmware file=portwright-fw-0.24.0.elf version=0.24.0",
+        ),
+        (
+            releases().with_image_of([0, 24, 0]),
+            "the image says it is version 0.24.0",
+        ),
+    ] {
+        let bench = Bench::new(Scene::Phone).with_releases(releases.clone());
+        for line in ["pw fw update", "pw fw update --force", "pw fw update --all"] {
+            let refused = bench.run(line);
+            assert_eq!(refused.code, ExitCode::Failure, "{refused:?}");
+            assert!(refused.stdout.is_empty(), "{refused:?}");
+            assert!(refused.stderr.contains(named), "{named}: {refused:?}");
+        }
+        bench.with_state(|s| assert!(s.reboots.is_empty(), "{:?}", s.reboots));
+
+        let (blank, boards) = Bench::blank_boards(1);
+        let chip = boards.chip(0).unwrap();
+        let flash = || chip.rom().memory(FLASH_START, FLASH_BYTES);
+        let before = flash();
+        let refused = blank.with_releases(releases).run("pw fw first-flash");
+        assert_eq!(refused.code, ExitCode::Failure, "{refused:?}");
+        assert!(refused.stderr.contains(named), "{named}: {refused:?}");
+        assert!(flash() == before, "{named}: the flash changed");
+        assert_eq!(chip.option_writes(), 0);
+    }
+}
+
+#[test]
+fn fw_version_says_that_the_latest_release_cannot_be_checked() {
+    let bench =
+        Bench::new(Scene::Phone).with_releases(MockReleases::new(LATEST_RELEASE).without_keys());
+    let version = bench.run("pw fw version");
+    assert_eq!(version.code, ExitCode::Success, "{version:?}");
+    assert!(
+        version
+            .stdout
+            .contains("not trusted: this build has no release key"),
+        "{version:?}"
+    );
+    assert!(!version.stdout.contains("pw fw update"), "{version:?}");
+}
+
+/// An old release, its signature still valid, offered as the latest: a dongle on a newer firmware keeps it.
+#[test]
+fn fw_update_does_not_go_back_to_an_older_release() {
+    let bench = Bench::new(Scene::Phone).with_releases(MockReleases::new([0, 23, 0]));
+    let kept = bench.run("pw fw update");
+    assert_eq!(kept.code, ExitCode::Success, "{kept:?}");
+    assert!(
+        kept.stdout
+            .contains("newer than the latest release v0.23.0"),
+        "{kept:?}"
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(&bench.run("pw fw update --format json").stdout).unwrap();
+    assert_eq!(json["result"], "newer", "{json}");
+    bench.with_state(|s| assert!(s.reboots.is_empty(), "{:?}", s.reboots));
+    // the person can still ask for it
+    let forced = bench.run("pw fw update --force --format json");
+    assert_eq!(forced.code, ExitCode::Success, "{forced:?}");
+    let json: serde_json::Value = serde_json::from_str(&forced.stdout).unwrap();
+    assert_eq!(json["new"]["version"], "0.23.0", "{json}");
+}
+
+/// A file the person names is written without a key and without a release, and stderr says it is not signed.
+#[test]
+fn a_local_firmware_is_written_and_named_as_not_signed() {
+    use portwright_core::mock::release::mock_firmware_elf;
+    let elf = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(elf.path(), mock_firmware_elf([0, 26, 0])).unwrap();
+    let path = elf.path().display();
+    let releases = MockReleases::new(LATEST_RELEASE).without_keys();
+    let bench = Bench::new(Scene::Phone).with_releases(releases.clone());
+    let written = bench.run(&format!("pw fw update {path}"));
+    assert_eq!(written.code, ExitCode::Success, "{written:?}");
+    let word = format!("{path} is not a signed release: no signature is checked");
+    assert!(written.stderr.contains(&word), "{written:?}");
+
+    let blank = Bench::blank_boards(1).0.with_releases(releases);
+    let flashed = blank.run(&format!("pw fw first-flash {path} --format json"));
+    assert_eq!(flashed.code, ExitCode::Success, "{flashed:?}");
+    assert!(flashed.stderr.contains(&word), "{flashed:?}");
+    let json: serde_json::Value = serde_json::from_str(&flashed.stdout).unwrap();
+    assert_eq!(json["release"], serde_json::Value::Null, "{json}");
 }
 
 #[test]
@@ -643,7 +857,7 @@ fn an_interrupted_update_names_the_first_flash() {
     ] {
         let missing = bench.run(&args);
         assert_eq!(missing.code, ExitCode::NoDevice, "{missing:?}");
-        for named in ["`pw fw first-flash`", serial.as_str()] {
+        for named in [FIRST_FLASH_COMMAND, serial.as_str()] {
             assert!(missing.stderr.contains(named), "{named}: {missing:?}");
         }
     }

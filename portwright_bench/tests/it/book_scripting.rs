@@ -8,6 +8,7 @@ use portwright_bench::{Bench, LATEST_RELEASE, MockReleases, Scene, Slot};
 use portwright_cli::exit::ExitCode;
 use portwright_core::mock::OtherLine;
 use portwright_core::mock::blank::{Fault, SimBoards};
+use portwright_core::release::FIRST_FLASH_COMMAND;
 
 use super::book::{check_bench, check_transcript};
 
@@ -103,7 +104,7 @@ fn smoke_script_leaves_the_power_off() {
 }
 
 /// The firmware update page: the version, an update from the latest release, all dongles, offline, a checksum
-/// mismatch, and a firmware on an older API wire line (CLI-66).
+/// mismatch, a build without a release key (CLI-61), and a firmware on an older API wire line (CLI-66).
 #[test]
 fn book_output_firmware_update() {
     check_transcript(
@@ -133,6 +134,11 @@ fn book_output_firmware_update() {
                 .with_releases(MockReleases::new(LATEST_RELEASE).with_corrupt_image())
         },
         &["pw fw update"],
+    );
+    check_bench(
+        "basic/firmware_update/no_key.txt",
+        || Bench::new(Scene::Phone).with_releases(MockReleases::new(LATEST_RELEASE).without_keys()),
+        &["pw fw version", "pw fw update"],
     );
     check_bench(
         "basic/firmware_update/older_line.txt",
@@ -177,10 +183,7 @@ pub(super) fn interrupted_update() -> (Bench, SimBoards) {
     chip.fail_at(40, Fault::PowerCut);
     let stopped = bench.run("pw fw update --force");
     assert_eq!(stopped.code, ExitCode::Failure, "{stopped:?}");
-    assert!(
-        stopped.stderr.contains("`pw fw first-flash`"),
-        "{stopped:?}"
-    );
+    assert!(stopped.stderr.contains(FIRST_FLASH_COMMAND), "{stopped:?}");
     chip.power_cycle();
     (bench, boards)
 }

@@ -9,10 +9,11 @@ description = "What a firmware update calls on any wire line of portwright_api: 
 [features]
 default = ["std"]
 # owned (alloc) variants of the API types, for the mock's server and host-side tests
-std = ["ww_api/std", "ww_dfu/std", "ww_firmware_info/std", "ww_uid/std"]
+std = ["ww_api/std", "ww_board_info/std", "ww_dfu/std", "ww_firmware_info/std", "ww_uid/std"]
 
 [dependencies]
 ww_api = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
+ww_board_info = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_dfu = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_firmware_info = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_uid = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }

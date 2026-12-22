@@ -1,4 +1,3 @@
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::cli::{Cli, ColorMode, Format};
@@ -105,18 +104,18 @@ impl<T: ValueEnum> ValueEnumName for T {
 impl Context {
     /// The context of `cli` on `host`: config files and the environment count only where the host reads them.
     pub fn from_cli(cli: &Cli, host: &Host) -> Self {
-        let quiet = cli.globals.quiet;
+        let mut warnings = Vec::new();
         let layers = if host.reads_config {
-            let mut stderr = host.stderr.writer();
-            layers(cli, |w| {
-                if !quiet {
-                    _ = writeln!(stderr, "portwright: warning: {w}");
-                }
-            })
+            layers(cli, |w| warnings.push(w))
         } else {
             vec![(Layer::Flags, flag_layer(cli))]
         };
-        Self::from_entries(cli, config::resolve(&layers), host.clone())
+        let ctx = Self::from_entries(cli, config::resolve(&layers), host.clone());
+        // only now are the format and the colour of a message known
+        for w in warnings {
+            ctx.warn(w);
+        }
+        ctx
     }
 
     fn from_entries(cli: &Cli, config: Vec<Entry>, host: Host) -> Self {

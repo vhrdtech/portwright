@@ -12,6 +12,7 @@ use crate::cli::Format;
 use crate::context::Context;
 use crate::exit::ExitCode;
 use crate::host::Host;
+use crate::messages::PREFIX;
 use crate::output::{Output, Render};
 use crate::theme::Theme;
 use portwright_core::DeviceEntry;
@@ -91,12 +92,9 @@ pub fn run(ctx: &Context, args: Each) -> anyhow::Result<ExitCode> {
         full: args.full,
     })?;
     if failed > 0 {
-        if !ctx.quiet && ctx.format == Format::Text {
-            writeln!(
-                ctx.host.stderr.writer(),
-                "portwright: {failed} of {} failed",
-                outcomes.len()
-            )?;
+        // the JSON has the result of each run
+        if ctx.format == Format::Text {
+            ctx.note(format!("{failed} of {} failed", outcomes.len()));
         }
         return Ok(ExitCode::Failure);
     }
@@ -161,11 +159,44 @@ fn record(o: &Outcome) -> serde_json::Value {
     })
 }
 
-/// The first non-empty line of `text` and how many lines follow it.
-fn first_line(text: &str) -> (&str, usize) {
-    let mut lines = text.lines().filter(|l| !l.trim().is_empty());
-    let first = lines.next().unwrap_or("").trim();
-    (first, lines.count())
+/// The non-empty lines of `text`, trimmed.
+fn lines(text: &str) -> Vec<&str> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect()
+}
+
+/// The first line of a run's result and how many others there are.
+fn result_line(stdout: &str) -> (String, usize) {
+    let lines = lines(stdout);
+    let first = lines.first().copied().unwrap_or_default();
+    (first.to_owned(), lines.len().saturating_sub(1))
+}
+
+/// Why a run failed, in plain text, and how many other lines its stderr has. Notes and warnings may come before the
+/// error, and the run may have its own `--color` and `--format`. A refusal has no `error:`; it is the last message.
+fn failure_line(stderr: &str) -> (String, usize) {
+    let plain = anstream::adapter::strip_str(stderr).to_string();
+    let lines = lines(&plain);
+    let why = lines
+        .iter()
+        .find_map(|l| error_message(l))
+        .or_else(|| {
+            let last = lines.iter().rfind(|l| l.starts_with(PREFIX));
+            last.or(lines.first()).map(|l| (*l).to_owned())
+        })
+        .unwrap_or_default();
+    (why, lines.len().saturating_sub(1))
+}
+
+/// The message of an error line, as text or as JSON ([crate::output::report_error]).
+fn error_message(line: &str) -> Option<String> {
+    if let Some(rest) = line.strip_prefix(PREFIX) {
+        return rest.trim_start().strip_prefix("error: ").map(str::to_owned);
+    }
+    let object: serde_json::Value = serde_json::from_str(line).ok()?;
+    object["error"]["message"].as_str().map(str::to_owned)
 }
 
 impl Render for Results<'_> {
@@ -194,8 +225,11 @@ impl Render for Results<'_> {
                 out.write_all(o.stderr.as_bytes())?;
                 continue;
             }
-            let (first, more) = first_line(if ok { &o.stdout } else { &o.stderr });
-            let first = first.strip_prefix("portwright: error: ").unwrap_or(first);
+            let (line, more) = if ok {
+                result_line(&o.stdout)
+            } else {
+                failure_line(&o.stderr)
+            };
             let more = if more > 0 {
                 th.dim(format!(" (+{more} lines)")).to_string()
             } else {
@@ -205,7 +239,7 @@ impl Render for Results<'_> {
             let pad = " ".repeat(6 - plain.len().min(6));
             writeln!(
                 out,
-                "{:<width$}  {status}{pad}  {first}{more}",
+                "{:<width$}  {status}{pad}  {line}{more}",
                 th.key(o.name())
             )?;
         }
@@ -218,5 +252,35 @@ impl Render for Results<'_> {
 
     fn jsonl(&self) -> Vec<serde_json::Value> {
         self.outcomes.iter().map(record).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failure_shows_its_error_after_notes() {
+        let text = "portwright: resetting\nportwright: error: not answered\n";
+        assert_eq!(failure_line(text), ("not answered".to_owned(), 1));
+        let coloured = "\x1b[2mportwright:\x1b[0m resetting\n\x1b[2mportwright:\x1b[0m \x1b[31merror:\x1b[0m not answered\n";
+        assert_eq!(failure_line(coloured), ("not answered".to_owned(), 1));
+        let json = "{\"note\":\"resetting\"}\n{\"error\":{\"exit\":\"failure\",\"code\":1,\"message\":\"not answered\"}}\n";
+        assert_eq!(failure_line(json), ("not answered".to_owned(), 1));
+    }
+
+    #[test]
+    fn a_failure_without_an_error_line_shows_the_refusal() {
+        let refused = "portwright: warning: 3 byte(s) lost\nportwright: timed out\n";
+        assert_eq!(
+            failure_line(refused),
+            ("portwright: timed out".to_owned(), 1)
+        );
+        let usage = "error: unrecognized subcommand 'x'\n\nUsage: pw power\n";
+        assert_eq!(
+            failure_line(usage),
+            ("error: unrecognized subcommand 'x'".to_owned(), 1)
+        );
+        assert_eq!(failure_line(""), (String::new(), 0));
     }
 }

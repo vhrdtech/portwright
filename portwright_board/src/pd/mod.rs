@@ -19,6 +19,7 @@ use ww_si::ww_numeric::NumericValue;
 use ww_si::{Ampere, Prefix, Second, Watt};
 
 use crate::power::{milli, volt};
+pub use crate::ring::Ring;
 
 /// The most the source offers, mA: 3 A, the Type-C limit at 5 V without an e-marked cable. The receptacle side has
 /// no current limit towards the DUT (U601 limits only plug -> receptacle, hw_b153a.md §3), so what the computer can
@@ -425,62 +426,6 @@ impl Record {
     }
 }
 
-/// The log between the PD task and the server: a ring of `N` records. A full ring drops the oldest and counts it,
-/// so the stream's `lost` says what a host missed.
-pub struct Ring<const N: usize> {
-    records: [Record; N],
-    /// Index of the oldest record.
-    head: usize,
-    len: usize,
-    lost: u32,
-}
-
-impl<const N: usize> Ring<N> {
-    pub const fn new() -> Self {
-        Ring {
-            records: [Record::EMPTY; N],
-            head: 0,
-            len: 0,
-            lost: 0,
-        }
-    }
-
-    pub fn push(&mut self, r: Record) {
-        if self.len == N {
-            self.head = (self.head + 1) % N;
-            self.len -= 1;
-            self.lost = self.lost.saturating_add(1);
-        }
-        self.records[(self.head + self.len) % N] = r;
-        self.len += 1;
-    }
-
-    /// The oldest record, with the records dropped before it since the last call.
-    pub fn pop(&mut self) -> Option<(Record, u32)> {
-        if self.len == 0 {
-            return None;
-        }
-        let r = self.records[self.head];
-        self.head = (self.head + 1) % N;
-        self.len -= 1;
-        Some((r, core::mem::take(&mut self.lost)))
-    }
-
-    pub fn len(&self) -> usize {
-        self.len
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-}
-
-impl<const N: usize> Default for Ring<N> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl From<OfferError> for portwright_api::PdSourceError {
     fn from(e: OfferError) -> Self {
         match e {
@@ -503,6 +448,7 @@ impl From<safety::Unsafe> for portwright_api::PdSourceError {
             safety::Unsafe::ReceptacleBelow { .. } => Self::ReceptacleBelowOffer,
             safety::Unsafe::ReceptacleAbove { .. } => Self::ReceptacleAboveOffer,
             safety::Unsafe::Current { .. } => Self::OfferAboveCurrent,
+            safety::Unsafe::PlugAbove => Self::ReversePower,
             safety::Unsafe::RequestVoltage { .. } | safety::Unsafe::BothSource => Self::UnsafeOffer,
         }
     }
@@ -602,6 +548,14 @@ mod tests {
     }
 
     #[test]
+    fn a_feeding_device_gets_no_offer() {
+        use portwright_api::PdSourceError;
+        assert_eq!(safety::check_plug(false), Ok(()));
+        let e = safety::check_plug(true).unwrap_err();
+        assert_eq!(PdSourceError::from(e), PdSourceError::ReversePower);
+    }
+
+    #[test]
     fn requests() {
         let o = Offer::from_setting(&source(900, None)).unwrap().unwrap();
         assert!(o.accepts(1, 90));
@@ -683,24 +637,6 @@ mod tests {
         assert_eq!(Port::Plug as u8, 0);
         assert!(matches!(Record::EMPTY.kind, Kind::Empty));
         assert_eq!(Record::EMPTY.port, Port::Plug);
-    }
-
-    #[test]
-    fn ring_drops_the_oldest_and_counts() {
-        let mut ring = Ring::<3>::new();
-        assert!(ring.pop().is_none());
-        for t in 0..5 {
-            ring.push(Record::event(t, Port::Plug, Kind::Detached));
-        }
-        assert_eq!(ring.len(), 3);
-        let (r, lost) = ring.pop().unwrap();
-        assert_eq!((r.time_us, lost), (2, 2));
-        let (r, lost) = ring.pop().unwrap();
-        assert_eq!((r.time_us, lost), (3, 0));
-        ring.push(Record::event(9, Port::Host, Kind::Detached));
-        assert_eq!(ring.pop().unwrap().0.time_us, 4);
-        assert_eq!(ring.pop().unwrap().0.time_us, 9);
-        assert!(ring.is_empty());
     }
 
     #[test]
