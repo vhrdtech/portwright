@@ -512,7 +512,7 @@ impl Meter<'_> {
         read("PowerMeter::calibration", self.c.meter().read_calibration()).await
     }
 
-    /// VBUS at the plug, behind the switch (firmware with wire w4.4).
+    /// VBUS at the plug, behind the switch (firmware with wire w4.5).
     pub async fn vbus_plug(&self) -> Result<Volt> {
         read("PowerMeter::vbus_plug", self.c.meter().read_vbus_plug()).await
     }

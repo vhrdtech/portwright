@@ -4,20 +4,21 @@ expression: transcript
 ---
 $ pw device list
 INDEX SERIAL                   PATH  API     LABEL
-0     0035002B3133510A37363436 3-2.1 0.12.2
+0     0035002B3133510A37363436 3-2.1 0.13.0
 $ pw device info
 path        3-2.1
 serial      0035002B3133510A37363436
 variant     Main
 board       Portwright B153 rev B
 firmware    portwright 0.24.0
-api         0.12.2
+api         0.13.0
 uid         0035002B3133510A37363436
 label
 last reset  PowerOn
 $ pw power status
 plug    vbus   on
         mode   on, max 5.50 V
+        volts  4.961 V
         data   connected
 header  vbus   off
         mode   off

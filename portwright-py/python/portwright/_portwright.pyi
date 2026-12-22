@@ -86,7 +86,16 @@ class Totals:
 class VbusStatus:
     state: Literal["off", "on", "fault", "tripped", "unknown"]
     trip_reason: (
-        Literal["over_voltage", "over_current", "over_power", "above_rating", "hardware_over_current", "unknown"] | None
+        Literal[
+            "over_voltage",
+            "over_current",
+            "over_power",
+            "above_rating",
+            "hardware_over_current",
+            "vbus_changed",
+            "unknown",
+        ]
+        | None
     )
     @property
     def on(self) -> bool: ...

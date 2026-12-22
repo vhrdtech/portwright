@@ -12,7 +12,7 @@ release v0.25.0: portwright-fw-0.25.0.elf, SHA-256 matches
 setting the boot button option: keep the board plugged in, with nothing on its plug, until this command ends
 $ pw fw version
 portwright 0.25.0 (release)
-portwright_api 0.12.2
+portwright_api 0.13.0
 latest 0.25.0 (v0.25.0), up to date
 $ pw fw first-flash
 portwright: error: no matching device: no board is in the ROM bootloader (0483:df11); a dongle that runs a firmware takes `pw fw update`

@@ -5,6 +5,7 @@ expression: "bench.transcript(&[\"pw power status\", \"pw power meter\"])"
 $ pw power status
 plug    vbus   off
         mode   off
+        volts  0.000 V
         data   connected
 header  vbus   off
         mode   off

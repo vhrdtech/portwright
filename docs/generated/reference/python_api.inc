@@ -83,7 +83,7 @@ Charge (C), energy (J) and peak current (A) since boot or `meter.reset_totals()`
 State of a VBUS switch: `state` is `"off"`, `"on"`, `"fault"` (latched by the switch; switching on again re-arms it), `"tripped"` (cut by the firmware, `trip_reason` says why) or `"unknown"` (a newer firmware's).
 
 - `state: Literal['off', 'on', 'fault', 'tripped', 'unknown']` (attribute)
-- `trip_reason: Literal['over_voltage', 'over_current', 'over_power', 'unknown'] | None` (attribute): `"over_voltage"`, `"over_current"`, `"over_power"` when tripped.
+- `trip_reason: Literal['over_voltage', 'over_current', 'over_power', 'above_rating', 'hardware_over_current', 'vbus_changed', 'unknown'] | None` (attribute): `"over_voltage"`, `"over_current"`, `"over_power"`, `"above_rating"` (VBUS above 22 V), `"hardware_over_current"` (the comparator's cut), `"vbus_changed"` (header only: the computer's VBUS moved over 2 V) when tripped.
 - `on: bool` (property): VBUS is switched on.
 - `tripped: bool` (property): The firmware cut it (a limit of the mode was exceeded).
 
@@ -162,10 +162,11 @@ The power meter on the receptacle VBUS: voltage, current to the DUT, power, tota
 - `measure(duration: float) -> Totals` (method): Measures `duration` s of the meter's clock (a multiple of 0.1 s, at least that): zeroes the totals, waits and returns them. `since` is the measured time.
 - `measuring() -> Measuring` (method): A measurement of what the `with` block does: `with meter.measuring() as m: ...`, then `m.result`. The totals are zeroed on entry (as `reset_totals()` does) and read on exit.
 - `read() -> Reading` (method): One reading, averaged over the meter window.
-- `watch(interval: float=0.5, count: int | None=None, on_change: bool=False, samples: bool=False) -> MeterWatch` (method): Readings as an iterator: one every `interval` s, or with `on_change` only when the reading moves beyond the deadband (at most one per `interval`), or with `samples` every ADC sample (~1.6 kHz, in batches at most `interval` old, each with its device time `t`). Stops after `count` readings, or never; `close()` it (or use `with`) to stop early. Ctrl-C works while it waits.
+- `watch(interval: float=0.5, count: int | None=None, on_change: bool=False, samples: bool=False) -> MeterWatch` (method): Readings as an iterator: one every `interval` s, or with `on_change` only when the reading moves beyond the deadband (at most one per `interval`), or with `samples` every ADC sample (~1.4 kHz, in batches at most `interval` old, each with its device time `t`). Stops after `count` readings, or never; `close()` it (or use `with`) to stop early. Ctrl-C works while it waits.
 - `totals() -> Totals` (method): Charge, energy and peak current since boot or `reset_totals()`.
 - `reset_totals() -> None` (method)
 - `temperature() -> float` (method): Board temperature in °C.
+- `vbus_plug() -> float` (method): VBUS at the plug, behind the switch, in V: above the receptacle's when the device under test feeds it.
 - `window: float` (attribute): Averaging window of a reading, in s (1 ms to 1 s); not kept over a reset, `settings.meter_window` is.
 - `deadband: Deadband` (attribute): What counts as a change for `watch(on_change=True)`.
 
@@ -232,6 +233,7 @@ Settings kept in flash; a write applies at once where the setting has a live cou
 - `meter_window: float` (attribute): The meter's averaging window in s.
 - `meter_deadband: Deadband` (attribute)
 - `uart_plug: UartConfig` (attribute): The plug UART's line settings at boot.
+- `plug_vbus_cut_current: float` (attribute): The current to the device in A at which the hardware cuts plug VBUS, in any mode.
 - `reset() -> None` (method): Every setting and the label back to defaults; factory data stays.
 
 ### `Leds`

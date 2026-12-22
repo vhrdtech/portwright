@@ -71,8 +71,9 @@
 //! not answer (FW-96). Wire `w4.4`: older hosts and devices keep connecting.
 //!
 //! 0.13.0 adds the trip reason [`GuardTrip::VbusAboveRating`] and `meter.vbus_plug` (FW-98), and the hardware cut of
-//! plug VBUS: [`GuardTrip::HardwareOverCurrent`] and `device.settings.plug_vbus_cut_current` (FW-76). Wire `w4.4`: older
-//! hosts and devices keep connecting; an older host reads a new reason as `Unknown`.
+//! plug VBUS: [`GuardTrip::HardwareOverCurrent`] and `device.settings.plug_vbus_cut_current` (FW-76).
+//! [`GuardTrip::VbusChanged`] is the header's cut on a new PD voltage (FW-77). Wire `w4.5`: older hosts and devices keep
+//! connecting; an older host reads a new reason as `Unknown`.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -220,7 +221,7 @@ pub trait Settings {
     /// The current from the computer to the device at which the hardware cuts plug VBUS within about 16 us, in any
     /// mode, default 5 A. Applied at once. 3.6 A to 6 A: above the highest `max_current` of an `Auto` mode, below
     /// what the current sense can show.
-    #[since = "w4.4"]
+    #[since = "w4.5"]
     #[errors(CommonError(Fault), CutCurrentRange)]
     property!(rw plug_vbus_cut_current: Ampere, PowerError);
 }
@@ -256,7 +257,7 @@ pub trait PowerMeter {
     property!(ro calibration: MeterCalibration);
     /// VBUS at the plug (PA5), behind the switch, averaged over `window` as `reading` is. Above the receptacle's when
     /// the device under test feeds it.
-    #[since = "w4.4"]
+    #[since = "w4.5"]
     property!(ro vbus_plug: Volt);
 }
 // --8<-- [end:power_meter]
@@ -630,12 +631,16 @@ pub enum GuardTrip {
     OverCurrent,
     OverPower,
     /// The computer's or the plug's VBUS stayed above 22 V, more than the board is made for, whatever the mode allows.
-    #[since = "w4.4"]
+    #[since = "w4.5"]
     VbusAboveRating,
     /// The comparator cut the switch without firmware in the path: more current to the device than
     /// `device.settings.plug_vbus_cut_current`, in any mode.
-    #[since = "w4.4"]
+    #[since = "w4.5"]
     HardwareOverCurrent,
+    /// Header VBUS only: the computer's VBUS moved more than 2 V from its level at switch-on, as a new PD contract
+    /// makes it, though still under `max_voltage`.
+    #[since = "w4.5"]
+    VbusChanged,
 }
 
 /// How the firmware drives a VBUS switch. The limits apply to the receptacle VBUS (`meter.reading`). More modes
@@ -701,7 +706,7 @@ pub enum PowerError {
     #[since = "w4.1"]
     CurrentAbove { max: Ampere },
     /// `device.settings.plug_vbus_cut_current` is outside `min..=max`.
-    #[since = "w4.4"]
+    #[since = "w4.5"]
     CutCurrentRange { min: Ampere, max: Ampere },
 }
 

@@ -428,7 +428,7 @@ pub fn init(r: PwrResources, b: board::PwrBoardResources) {
     let power = Power {
         plug: Switch::new(true),
         // VBUS_SW comes off the receptacle before the shunt: its current isn't measured
-        header: Switch::new(false),
+        header: Switch::new(false).cut_on_new_level(),
         data: DataSwitch::new(),
         plug_en: PwrEn::new(
             b.plug_en,
@@ -828,6 +828,7 @@ fn state_name(st: VbusState) -> defmt::Str {
         VbusState::Tripped(GuardTrip::HardwareOverCurrent) => {
             defmt::intern!("Tripped(HardwareOverCurrent)")
         }
+        VbusState::Tripped(GuardTrip::VbusChanged) => defmt::intern!("Tripped(VbusChanged)"),
         #[allow(unreachable_patterns)] // future variants
         _ => defmt::intern!("?"),
     }

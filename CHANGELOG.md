@@ -21,10 +21,11 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Firmware: USB network interface with DHCP, a start page, and the API over WebSocket and UDP; not run on hardware (API-21).
 - Firmware: one USB client and one network client at a time; the last write wins, streams belong to their opener (API-21).
 - Book: the network interface, its addresses, and who can reach the dongle over it (API-21).
-- API 0.13.0 (wire w4.4, old CLIs still work): `meter.vbus_plug`, plug VBUS; `pw power status` and Python show it (FW-98).
+- API 0.13.0 (wire w4.5, old CLIs still work): `meter.vbus_plug`, plug VBUS; `pw power status` and Python show it (FW-98).
 - Both VBUS switches go off when either VBUS stays above 22 V for 3 ms: trip reason `above_rating` (FW-98).
 - Hardware cuts plug VBUS about 16 µs after the device draws over 5 A: trip reason `hardware_over_current` (FW-76).
 - Setting `plug_vbus_cut_current`, 3.6 A to 6 A: the hardware cut's threshold, in API, `pw settings` and Python (FW-76).
+- Header VBUS goes off when the computer's VBUS moves over 2 V from its switch-on level: trip reason `vbus_changed` (FW-77).
 
 ### Changed
 

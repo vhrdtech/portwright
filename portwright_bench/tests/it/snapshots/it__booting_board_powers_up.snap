@@ -1,11 +1,11 @@
 ---
 source: portwright_bench/tests/it/main.rs
-assertion_line: 60
 expression: transcript
 ---
 $ pw power status
 plug    vbus   off
         mode   off
+        volts  0.000 V
         data   connected
 header  vbus   off
         mode   off

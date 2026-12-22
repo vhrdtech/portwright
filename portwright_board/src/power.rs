@@ -335,7 +335,15 @@ pub struct Switch {
     generation: u32,
     /// Whether [`Sample::current_ma`] is this switch's current; `Auto` is refused when it isn't.
     current_measured: bool,
+    /// Whether a new level of the receptacle VBUS cuts the switch ([`Switch::cut_on_new_level`]).
+    watch_level: bool,
+    /// Receptacle VBUS when the mode switched on, mV.
+    on_level_mv: i32,
 }
+
+/// Receptacle VBUS this far from its level at switch-on is another PD contract, mV: fixed PDOs are at least 3 V apart
+/// (9 V and 12 V), and a 5 V port stays within 4.0 to 5.5 V under load.
+pub const NEW_LEVEL_MV: i32 = 2_000;
 
 impl Switch {
     /// `ForceOff` and off, the boot state (hw_b153a.md §14). `current_measured`: whether the samples' current is
@@ -349,7 +357,16 @@ impl Switch {
             cycling: false,
             generation: 0,
             current_measured,
+            watch_level: false,
+            on_level_mv: 0,
         }
+    }
+
+    /// Also cuts the switch when the receptacle VBUS moves more than [`NEW_LEVEL_MV`] from its level at switch-on
+    /// (FW-77): a new PD contract must not reach what is wired to the header, even within `max_voltage`.
+    pub const fn cut_on_new_level(mut self) -> Self {
+        self.watch_level = true;
+        self
     }
 
     pub fn mode(&self) -> &VbusMode {
@@ -389,6 +406,7 @@ impl Switch {
                     measured_mv: s.vbus_mv,
                 });
             }
+            self.on_level_mv = s.vbus_mv;
         }
         self.mode = mode;
         self.limits = limits;
@@ -427,6 +445,12 @@ impl Switch {
             && let Some(trip) = limits.check(s)
         {
             self.state = VbusState::Tripped(trip);
+            return true;
+        }
+        if self.watch_level
+            && sample.is_some_and(|s| (s.vbus_mv - self.on_level_mv).abs() > NEW_LEVEL_MV)
+        {
+            self.latch(GuardTrip::VbusChanged);
             return true;
         }
         false
@@ -818,6 +842,29 @@ mod tests {
         assert!(!sw.enabled(), "a cycle's end does not switch on again");
         sw.set_mode(force_on(5500), s(5000, 0)).unwrap();
         assert!(sw.enabled());
+    }
+
+    #[test]
+    fn a_new_vbus_level_cuts_the_header_only() {
+        let mut header = Switch::new(false).cut_on_new_level();
+        let mut plug = Switch::new(true);
+        for sw in [&mut header, &mut plug] {
+            sw.set_mode(force_on(21_000), s(9_000, 0)).unwrap();
+            assert!(!sw.on_sample(s(8_300, 0), false), "droop under load");
+            assert!(!sw.on_sample(None, false), "no sample, no level");
+        }
+        // 9 V to 12 V, the closest two fixed PDOs
+        assert!(header.on_sample(s(12_000, 0), false));
+        assert_eq!(header.state(), VbusState::Tripped(GuardTrip::VbusChanged));
+        assert!(!plug.on_sample(s(12_000, 0), false));
+        // the next mode write takes the new level, and a fall cuts too
+        header.set_mode(force_on(21_000), s(12_000, 0)).unwrap();
+        assert!(!header.on_sample(s(12_100, 0), false));
+        assert!(header.on_sample(s(5_000, 0), false));
+        // above the limit the limit is the reason
+        header.set_mode(force_on(5_500), s(5_000, 0)).unwrap();
+        assert!(header.on_sample(s(9_000, 0), false));
+        assert_eq!(header.state(), VbusState::Tripped(GuardTrip::OverVoltage));
     }
 
     #[test]

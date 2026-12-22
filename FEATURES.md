@@ -152,7 +152,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   UCPD2 is strobed at init: no Rd on the plug. The hub runs in its strap mode as a USB2514B (Plus),
   without I2C (`debug.hub_read` answers Unsupported, FW-52). Every other rev B pin stays analog, held off by its pull:
   PA6 `CP_PWM` and PA4 `VIO_SP` down, PA2 / PB14 `SBU_DIR` up (the shifters read the SBU side), PA15 and PB12 gates
-  down. `debug` refuses them (`portwright_board::pins::refused`). Functions without rev B pins answer Unsupported
+  down. `debug` refuses them (`portwright_board::pins::refused`), and PC6 and PC7 too: on the B153B's _N variant pad 30
+  is `PC6/VSS(N)`, tied to GND, and pad 31 `PC7/VDDIO2(N)`, tied to `+3V3_LDO`. Both stay analog, never driven, so
+  N17's "PC6 low, PC7 high" does not apply. Functions without rev B pins answer Unsupported
   (`portwright_board::pins::supported`): the SWD host (its CMSIS-DAP interface is not on USB), `uart[0]`, `i2c[0]`,
   `gpio[0]` (no pins), `sbu.level`, `sbu.pullups`, `sbu.route_usb` (FW-97); `vio` (FW-81). The relay, header
   VBUS, plug data cut, `usb_cycle` and U601's fault output run through the expander (FW-96); PWR_EN is a timer output
@@ -774,9 +776,14 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   Rev B: VBUS_SW (soft-start switch) and the relay (photo-MOS, 60 V, 550 mA) are on the I/O expander, which resets
   with the MCU; the mock opens the relay and switches VBUS_SW off on a reboot (`reboot_opens_the_relay_and_header_vbus`).
   The firmware switches both through FW-96, which has the board checks. ^revB
-- 💡 **FW-77 Header VBUS_SW off on a PD contract change**: the datasheet promises that the firmware turns VBUS_SW off
-  when the receptacle's PD contract changes, so a renegotiation within an `--allow-voltage` limit still cuts it. Not
-  built: today only the voltage limit cuts it (FW-14). `docs/basic/header_power.md` doesn't promise it yet.
+- 🧪 **FW-77 Header VBUS_SW off on a PD contract change**: the datasheet promises that the firmware turns VBUS_SW off
+  when the receptacle's PD contract changes, so a renegotiation within an `--allow-voltage` limit still cuts it. The
+  header's guard trips `VbusChanged` when the receptacle VBUS moves more than 2 V from its level at switch-on, up or
+  down (`portwright_board::power::Switch::cut_on_new_level`; fixed PDOs are at least 3 V apart). `VBUS_HDR_EN` follows
+  through the expander (FW-96): up to one ADC update (~15 ms) and 0.7 ms of bus time. Not detected: a new contract at
+  about the same voltage and a PPS step under 2 V; they need the PD sink on UCPD1 to report the contract. The mock does
+  not model it. Not run on a rev B board. Check: `pw header vbus on --allow-voltage 21V` at 9 V, renegotiate to 12 V
+  and to 5 V: VBUS_SW is off within 20 ms, `pw power status` shows the reason, and it stays off until the next `on`.
 - ✅ **API-1 WireWeaver over USB**: `PortwrightApi` served by `fw/portwright/src/ww/` (USB FS, VID:PID `c0de:cafe`, API
   id in a string descriptor for `ww list`). Fixed endpoint registers: EP1 OUT / EP2 IN WireWeaver (double-buffered),
   EP3 CMSIS-DAP (API-8). Tested 15 Oct 2026 on B153A with `ww list` / `ww introspect`.

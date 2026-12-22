@@ -134,6 +134,7 @@ pub(crate) fn fmt_trip(reason: GuardTrip) -> &'static str {
         GuardTrip::OverPower => "over-power",
         GuardTrip::VbusAboveRating => "VBUS above 22 V, too much for the board",
         GuardTrip::HardwareOverCurrent => "over-current, cut in hardware",
+        GuardTrip::VbusChanged => "the computer's VBUS changed its voltage",
         GuardTrip::Unknown(_) => "unknown (newer firmware)",
     }
 }
@@ -145,6 +146,7 @@ fn trip_json(reason: GuardTrip) -> &'static str {
         GuardTrip::OverPower => "over_power",
         GuardTrip::VbusAboveRating => "above_rating",
         GuardTrip::HardwareOverCurrent => "hardware_over_current",
+        GuardTrip::VbusChanged => "vbus_changed",
         GuardTrip::Unknown(_) => "unknown",
     }
 }
@@ -420,7 +422,7 @@ pub fn run(ctx: &Context, command: Power) -> anyhow::Result<ExitCode> {
 
 struct Status {
     plug_vbus: VbusState,
-    /// `None` from a firmware before wire w4.4.
+    /// `None` from a firmware before wire w4.5.
     plug_volts: Option<Volt>,
     plug_mode: VbusMode,
     data: DataPath,

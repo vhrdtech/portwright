@@ -36,7 +36,7 @@ VBUS_SW differs from the [[plug]]'s VBUS in what Portwright measures and checks:
 |---|---|---|
 | Voltage | The computer's VBUS: 5 V, or up to 20 V after a PD negotiation | The same |
 | Current measured | Yes, by the meter | No |
-| What the [[power guard]] checks | Voltage, and current and power in Auto mode | Voltage only |
+| What the [[power guard]] checks | Voltage, and current and power in Auto mode | Voltage, and a change of it by more than 2 V |
 
 VBUS_SW is not a regulated 5 V supply, and nothing in Portwright limits its current. Connect only a load that you know,
 such as a small fan or a second board. Check its wiring before you turn VBUS_SW on.
@@ -54,8 +54,9 @@ the two switches side by side:
 
 Like `pw power on`, the command keeps VBUS_SW on only while the computer's VBUS stays at or below 5.5 V. Above that
 limit, the firmware turns it off. To allow more, give the limit with `--allow-voltage`, for example
-`--allow-voltage 9V` for a fan that runs from a 9 V PD supply. The command has no `--trip` option, because the current
-of VBUS_SW is not measured.
+`--allow-voltage 9V` for a fan that runs from a 9 V PD supply. A new PD voltage also turns VBUS_SW off within that
+limit: the firmware cuts it when the computer's VBUS moves more than 2 V from its level at switch-on. The command has
+no `--trip` option, because the current of VBUS_SW is not measured.
 
 ## Pressing a button with the relay
 
