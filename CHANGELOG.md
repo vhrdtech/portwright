@@ -159,7 +159,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - The mock starts with VIO off, was 3.3 V; the UART, I2C and GPIO levels read 0 V until it is set (FW-81).
 - **This `pw` cannot talk to firmware 0.39.0 and older: use the boot button and `pw fw first-flash` (FW-105).**
 - WireWeaver 0.17: `ww` and other clients need WireWeaver 0.8 or later to connect (FW-105).
-- API 0.13.1, wire still w4.5: the same API in WireWeaver's new model (FW-105).
+- API 0.13.1, wire w4.6: the same API in WireWeaver's new model, with the additions above (FW-105).
 - Every command but the firmware ones names the wire line of a newer firmware too, exit 4 (CLI-66).
 - Release firmware 434.9 KiB of flash, was 422.6 (FW-105).
 - Dev firmware 457.4 KiB of flash, was about 500: no panic locations; `pw device reset-cause` names the site (FW-105).

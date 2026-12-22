@@ -1440,7 +1440,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   burst shorter than the interval keeps its charge. A firmware without the feature `meter-samples` gets the
   periodic reading, with a warning. Tests: `trace_record_every_10ms_keeps_every_reading` (bench, 300 of 300),
   `decimated_meter_samples_are_the_mean_of_their_interval` (mock). Built, not tested on a board.
-- 🧪 **API-79 the target's level** (`portwright_api` 0.13.1, wire w4.5): `vio.detect` measures the target on the plug SBU
+- 🧪 **API-79 the target's level** (`portwright_api` 0.13.1, wire w4.6): `vio.detect` measures the target on the plug SBU
   lines and sets VIO to its level, `vio.target` (observable) is the last measurement, `Cause::TargetLevel` the reason
   why `uart[0]` does not drive (FW-109). `TargetState` says why there is no level. `Vio::detect`, `target` and
   `below_vio` in `portwright-core/src/levels.rs`, the texts in `portwright-core/src/target.rs`; Python

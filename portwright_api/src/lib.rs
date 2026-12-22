@@ -85,6 +85,7 @@
 //! and the plug's VBUS (FW-9).
 //! So is the signal level of the target on the plug SBU lines: `vio.detect`, `vio.target` (API-79) and
 //! [`Cause::TargetLevel`], with which `uart[0]` refuses to drive a target whose level is below VIO (FW-109).
+//! Wire `w4.6`.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -254,12 +255,12 @@ pub trait Settings {
     property!(rw plug_vbus_cut_current: Ampere, PowerError);
     /// `vio.level` at boot, default 0 V: VIO stays off. Any start follows it, also one after a crash, except the reset
     /// that a lost I/O expander causes: VIO is off then and `vio.level` answers `Refused`.
-    #[since = "w4.5"]
+    #[since = "w4.6"]
     #[errors(CommonError(Fault), Range, Fixed)]
     property!(rw vio_at_boot: Volt, VioError);
     /// How far plug VBUS may be above the computer's before plug VBUS goes off, or stays off, in any mode: default
     /// 1 V, 0.8 V to 5 V. Applied at once. The lowest value is above what the two voltage dividers may differ.
-    #[since = "w4.5"]
+    #[since = "w4.6"]
     #[errors(CommonError(Fault), ReverseMarginRange)]
     property!(rw plug_vbus_reverse_margin: Volt, PowerError);
 }
@@ -301,7 +302,7 @@ pub trait PowerMeter {
     /// it. The constants have limits, as the guard compares calibrated values; `calibrated` is ignored. A board that
     /// has a calibration, or a record of one that it can't use, keeps it unless `replace` is set. The constants correct nominal readings, not those a
     /// calibration already corrects.
-    #[since = "w4.5"]
+    #[since = "w4.6"]
     #[errors(CommonError(Fault), CalibrationRange, AlreadyCalibrated)]
     #[effect(persist, destructive)]
     fn store_calibration(calibration: MeterCalibration, replace: bool) -> Result<(), MeterError>;
@@ -711,7 +712,7 @@ pub enum GuardTrip {
     VbusChanged,
     /// Plug VBUS only: the device had plug VBUS above the computer's by more than
     /// `device.settings.plug_vbus_reverse_margin`, in any mode. The switch would pass it to the computer.
-    #[since = "w4.5"]
+    #[since = "w4.6"]
     ReversePower,
 }
 
@@ -781,10 +782,10 @@ pub enum PowerError {
     #[since = "w4.5"]
     CutCurrentRange { min: Ampere, max: Ampere },
     /// The device has plug VBUS above the computer's by more than `device.settings.plug_vbus_reverse_margin`.
-    #[since = "w4.5"]
+    #[since = "w4.6"]
     ReversePower { plug: Volt, receptacle: Volt },
     /// `device.settings.plug_vbus_reverse_margin` is outside `min..=max`.
-    #[since = "w4.5"]
+    #[since = "w4.6"]
     ReverseMarginRange { min: Volt, max: Volt },
 }
 
@@ -821,7 +822,7 @@ pub enum PdSourceError {
     /// VBUS_IN has not been measured yet.
     NoMeasurement,
     /// The device has plug VBUS above the computer's by more than `device.settings.plug_vbus_reverse_margin`.
-    #[since = "w4.5"]
+    #[since = "w4.6"]
     ReversePower,
 }
 
@@ -844,10 +845,10 @@ pub enum MeterError {
     /// A deadband that is not a non-negative integer number of mV / mA.
     DeadbandInvalid,
     /// A calibration constant outside its limit, more than a working board needs.
-    #[since = "w4.5"]
+    #[since = "w4.6"]
     CalibrationRange,
     /// The board has a calibration or a record of one that it can't use, and `replace` is not set.
-    #[since = "w4.5"]
+    #[since = "w4.6"]
     AlreadyCalibrated,
 }
 
@@ -1070,7 +1071,7 @@ pub enum Cause {
     #[since = "w4.4"]
     ExpanderBus,
     /// the target's level is below VIO, see `vio.target`
-    #[since = "w4.5"]
+    #[since = "w4.6"]
     TargetLevel,
 }
 
@@ -1207,13 +1208,13 @@ pub trait Vio {
     /// Without a [`TargetState::Found`] no level is guessed: VIO goes back to what it was, and `state` says why. The
     /// answer takes up to 1 s. `InUse` while a function has the SBU lines or the header's H1..H3, which are on VIO too.
     #[errors(CommonError(InUse, Busy, NoPower, Refused))]
-    #[since = "w4.5"]
+    #[since = "w4.6"]
     #[effect(actuate)]
     fn detect() -> Result<TargetLevel, VioError>;
     /// The last measurement of the target's level: by `detect`, or by `uart[0]`, which measures before it drives the
     /// lines and does not drive them at [`TargetState::BelowVio`]. `uart[0]` measures at the VIO that is set, so a
     /// higher level reads as VIO there.
-    #[since = "w4.5"]
+    #[since = "w4.6"]
     property!(ro+observe target: TargetLevel);
 }
 
