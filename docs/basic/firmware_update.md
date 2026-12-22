@@ -180,6 +180,7 @@ behind the hub stay connected, and so do the USB data of the [[plug]].
 The [[device under test]] notices the update in one way: the plug's VBUS turns off when the microcontroller restarts.
 It stays off after the update until you turn it on again, so a device that takes its power from the plug turns off.
 The only exception is the setting `plug_vbus_at_boot`, which turns VBUS on again when the new firmware starts.
+[[VIO]] turns off as well, and `vio_at_boot` brings it back in the same way.
 
 Disconnect a device that must not lose its power, or update Portwright while nothing is on its [[plug]].
 

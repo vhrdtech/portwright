@@ -5,7 +5,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
-use portwright_board::vio::dac;
+use portwright_board::vio::{Supply, dac};
 use portwright_core::any_line::AnyLine;
 use portwright_core::api::{DataPath, HubPhase, Orientation, SbuFunction, VbusMode};
 use portwright_core::levels::Side;
@@ -611,15 +611,18 @@ pub fn second_board_data_cut(cx: &mut Cx) -> Step<'_> {
     })
 }
 
-/// The board's outputs right after a restart, as SYS-1 lists them.
+/// The board's outputs right after a restart, as SYS-1 lists them. Plug VBUS and VIO follow the board's settings.
 async fn reset_state(cx: &mut Cx, board: Which) -> Result<(), Halt> {
     let d = cx.board(board)?;
     let at_boot = d.device().settings().plug_vbus_at_boot().await?;
+    let vio_at_boot = d.device().settings().vio_at_boot().await?;
+    // a level the board does not take leaves VIO off
+    let vio_at_boot = Supply::Dac.request(&vio_at_boot).ok().flatten();
     let plug = vbus_text(&d.plug().vbus().await?);
     let header = vbus_text(&d.header().vbus_sw().await?);
     let relay = d.header().relay().await?;
     let data = d.plug().data().await?;
-    let vio = d.vio().level().await?.to_f64();
+    let vio = d.vio().settled().await;
     let sbu = d.sbu().function().await?;
     if at_boot == VbusMode::ForceOff {
         cx.expect("plug_vbus", plug, "off", SYS_1);
@@ -630,7 +633,22 @@ async fn reset_state(cx: &mut Cx, board: Which) -> Result<(), Halt> {
     cx.expect("header_vbus", header, "off", SYS_1);
     cx.expect("relay_closed", yes_no(relay), "no", SYS_1);
     cx.expect("plug_data", format!("{data:?}"), "Connected", SYS_1);
-    cx.within("vio", vio, "V", (None, Some(0.1)), SYS_1);
+    let (limits, source) = match vio_at_boot {
+        None => ((None, Some(0.1)), SYS_1),
+        Some(mv) => (
+            vio_limits(mv),
+            "the setting vio_at_boot, portwright_board/src/vio/dac.rs in_tolerance",
+        ),
+    };
+    match vio {
+        Ok(v) => cx.within("vio", v.to_f64(), "V", limits, source),
+        // the supervision switched VIO off
+        Err(e) if e.device_kind().is_some() => {
+            let expected = "no fault";
+            cx.expect("vio", e.to_string(), expected, "portwright_api Vio::level")
+        }
+        Err(e) => return Err(e.into()),
+    };
     let released = matches!(sbu, SbuFunction::Off);
     cx.noted(
         "sbu_function",
@@ -707,13 +725,14 @@ async fn settings_text(d: &Dongle) -> portwright_core::Result<String> {
     let s = d.device().settings();
     Ok(format!(
         "plug_vbus_at_boot {:?}, button_action {:?}, meter_window {:?}, meter_deadband {:?}, uart_plug {:?}, \
-         plug_vbus_cut_current {:?}",
+         plug_vbus_cut_current {:?}, vio_at_boot {:?}",
         s.plug_vbus_at_boot().await?,
         s.button_action().await?,
         s.meter_window().await?,
         s.meter_deadband().await?,
         s.uart_plug().await?,
         s.plug_vbus_cut_current().await?,
+        s.vio_at_boot().await?,
     ))
 }
 

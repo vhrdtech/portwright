@@ -52,6 +52,10 @@ The command `pw vio set` also takes millivolts, as in `pw vio set 1800mV`. A lev
 code]] 4 and leaves VIO as it was. The I2C buses and the GPIO pins on the same lines run at the same level, so one
 setting covers all of them. The header pin H0 always works at 3.3 V.
 
+To have VIO on at every start, save the level with `pw settings set vio_at_boot 1.8V`. It applies from the next start
+on, also after a crash. `pw settings set vio_at_boot off` goes back to VIO off. Save a level only while the lines go to
+devices that take it: Portwright drives VIO before you can check what is connected.
+
 When VIO does not get to the level, or leaves it later, Portwright switches it off. A short to ground does this, and so
 does a device that feeds more than 20 mA into the lines. The commands `pw vio set` and `pw vio status` then fail until
 you set VIO again.

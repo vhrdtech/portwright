@@ -238,7 +238,13 @@ def test_settings(pw):
     assert s.plug_vbus_cut_current == pytest.approx(4.2)
     with pytest.raises(portwright.Error):
         s.plug_vbus_cut_current = 3.3
+    assert s.vio_at_boot == 0
+    s.vio_at_boot = 1.8
+    assert s.vio_at_boot == pytest.approx(1.8)
+    with pytest.raises(portwright.Error):
+        s.vio_at_boot = 5.0
     s.reset()
+    assert s.vio_at_boot == 0
     assert s.plug_vbus_cut_current == 5.0
     assert s.uart_plug.prevent_back_feed
     assert s.plug_vbus_at_boot == portwright.VbusMode.off()

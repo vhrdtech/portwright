@@ -900,6 +900,26 @@ impl Settings {
         })
     }
 
+    /// VIO after every start in V, 1.2 to 3.3 V; 0: it stays off. `pw.vio` itself does not change now.
+    #[getter]
+    fn vio_at_boot(&self, py: Python<'_>) -> PyResult<f64> {
+        self.shared.run(py, async |d| {
+            d.device()
+                .settings()
+                .vio_at_boot()
+                .await
+                .map(|v| v.to_f64())
+        })
+    }
+
+    #[setter]
+    fn set_vio_at_boot(&self, py: Python<'_>, level: f64) -> PyResult<()> {
+        let level = ww_si::Volt::milli(milli(level, "vio_at_boot")?);
+        self.shared.run(py, async move |d| {
+            d.device().settings().set_vio_at_boot(level).await
+        })
+    }
+
     /// Every setting and the label back to defaults; factory data stays.
     fn reset(&self, py: Python<'_>) -> PyResult<()> {
         self.shared

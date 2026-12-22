@@ -86,8 +86,8 @@ To talk to the board's shell, send a command with `dut.console.sendline("version
 
 ### The signal level
 
-The console runs at [[VIO]], which is off when the [[dongle]] starts. Set the option `portwright_vio` to the I/O voltage
-of your board, for example `3.3`. The plugin sets VIO for the session and puts the old level back at the end. Without
+The console runs at [[VIO]], which is off when the [[dongle]] starts unless its setting `vio_at_boot` gives a level.
+Set the option `portwright_vio` to the I/O voltage of your board, for example `3.3`. The plugin sets VIO for the session and puts the old level back at the end. Without
 the option, VIO stays as it is, and a test that opens the console while VIO is off ends with an error.
 
 ### The cable orientation

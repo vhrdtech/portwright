@@ -34,7 +34,8 @@ Portwright has two I2C buses:
 | Plug | SBU1, or SBU2 when the cable is flipped | SBU2, or SBU1 when the cable is flipped | `plug`, the default |
 | Header | H1 of the header J701 | H2 of the header J701 | `header` |
 
-Both run at the [[VIO]] level, which is off when Portwright starts. Set VIO to the I/O voltage of the device as
+Both run at the [[VIO]] level, which is off when Portwright starts unless you saved a level. Set VIO to the
+I/O voltage of the device as
 [setting the signal level](serial_console.md#setting-the-signal-level) shows. The buses run at 100 kHz by default;
 `--speed` takes 10 kHz to 400 kHz, given in hertz, for example `--speed 400000`.
 

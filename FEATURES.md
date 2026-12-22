@@ -363,8 +363,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `portwright_board::plug_sink::PlugSink` follows both supplies from the ADC updates (on from 3.6 V, off below 3.0 V, 3
   updates, about 45 ms): only one side on takes that side's role, both on or both off keep it. As a sink, plug VBUS modes
   and cycles answer `Refused` (`Cause::PlugVbus`), the PD source `InUse` (`Holder::Ucpd2`), `debug.ucpd_role` on UCPD2
-  `Refused` (`CcHeld`), and `plug_vbus_at_boot` is skipped. No API change. Mock: `MockState::boot_from_plug` and
-  `set_plug_supply`. Tested on the host: every order of the four events from every start; `__pre_init` of the release
+  `Refused` (`CcHeld`), and `plug_vbus_at_boot` is skipped; `vio_at_boot` applies (FW-110).
+  No API change. Mock: `MockState::boot_from_plug` and `set_plug_supply`. Tested on the host: every order of the four events from every start; `__pre_init` of the release
   image on an emulated Cortex-M0+ with a register model of the ADC.
   Depends on the boot page (page 0, if there is one): after any reset but power-on no dead-battery Rd covers the time
   before `__pre_init`. At a warm reset of a healthy firmware the page may only check the image header and jump within
@@ -455,8 +455,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   H0 stays 3.3 V. API-74 `vio.level` / `vio.range` set and read it; the header bank `gpio[1]`, the UARTs and I2C report
   and accept the current VIO, 0 V while it is off (`gpio::BankPin::on_vio`). The order and the supervision are
   `portwright_board::vio::sequence`, the conversion and the 3.4 V clamp `vio::dac`, unit-tested at the range ends over
-  VDDA and resistor tolerance; `fw/portwright/src/vio.rs` drives the pins. VIO is off after a start; no setting changes
-  that. On: `VIO_DISCH` released and confirmed by the expander, then the DAC. Off: the DAC, then the discharge. A write
+  VDDA and resistor tolerance; `fw/portwright/src/vio.rs` drives the pins. VIO is off after a start unless
+  `vio_at_boot` gives a level (FW-110). On: `VIO_DISCH` released and confirmed by the expander, then the DAC. Off: the
+  DAC, then the discharge. A write
   returns at once, a read is `Busy` until VIO is there (portwright-core waits), 0 V switches it off. Every ADC update
   checks it to 3 % and 20 mV (PA0): out of tolerance, not settled after 26 ms, no reading or a silent expander switch it
   off with `NoPower` (`Cause::Vio`) or `Refused` (`Cause::ExpanderBus`) until the next write. A fault marks
@@ -907,6 +908,22 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   TS_CAL1 at 30 °C, each ±5 °C. The line between them replaces the typical slope and takes the worst case at 70 °C
   from about ±10 °C to about ±7 °C. The comment in `fw/portwright/src/adc.rs` that only TS_CAL1 exists is wrong.
   Then adjust the accuracy text of `pw-bringup` (CORE-28).
+- 🧪 **FW-110 VIO at start**: the setting `vio_at_boot` (API-19, 0 V = off by default, else 1.2 to 3.3 V) brings VIO to
+  a level at every start, also after a crash or a watchdog reset. `ServerState::apply_boot_settings` calls `vio::start`
+  (`fw/portwright/src/vio.rs`), which waits up to 200 ms for the I/O expander and then runs the sequence of FW-81: a
+  fault leaves VIO off with its usual error until the next write. After the reset that a lost expander forces (FW-96)
+  VIO stays off with `Refused` (`Cause::ExpanderBus`), so a bus that fails under load cannot reset the board again and
+  again. A stored level that the firmware refuses leaves VIO off, `vio_at_boot_refused` counts it.
+  On the plug alone (FW-102) the setting applies: VIO adds at most 30 mA to about 200 mA of the board. This is an
+  estimate, nothing is measured, and a source may offer less.
+  `pw settings` (CLI-47), Python `pw.settings.vio_at_boot`, the mock and `pw-bringup` (CORE-28) follow it.
+  Not run on a rev B board. Checks:
+  - `pw settings set vio_at_boot 1.8V`, then a power cycle: `pw vio status` shows 1.8 V, TP903 within 2 %. The same
+    after `pw fw update`, a panic and a watchdog reset. With `off`, TP903 stays below 0.1 V.
+  - Scope on TP903 over a start at 1.2 V and at 3.3 V: no overshoot above 3.5 V, VIO low until the expander answered.
+  - TP903 shorted to GND at a start: `pw vio status` fails, the board runs on, `pw vio set 1.8` works after the short.
+  - SDA to GND while the board runs with VIO on, until the expander's forced reset: VIO is off after it, one reset only.
+  - Plug-only start from a phone with 3.3 V saved: `boot_count` up by one, plug VBUS steady, and its current.
 - ✅ **FW-59 usbpd fork of our own**: private romixlab/usbpd through `[patch.crates-io]` like embassy, pinned by
   git rev (`fw/portwright/Cargo.toml`), with no regard for upstream (Roman, 3 Nov 2026): its API changes freely, and if
   it drifts too far it becomes our own crate. The fork has the SOP type in the driver trait and a MessageID per SOP,
@@ -1146,7 +1163,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   read through `ww_ecc_flash` (SRV-19: a word cut by a power loss reads as zeros, not an NMI on every boot). Fields:
   label name and notes, `plug_vbus_at_boot` (applied through the guard once the ADC has a reading, refused above its
   `max_voltage`: VBUS stays off, `plug_vbus_at_boot_refused` counted), `meter_window` / `meter_deadband` (applied
-  live and at boot), `button_action` and `uart_plug` (stored only until FW-4 / API-14 use them); `reset` puts every
+  live and at boot), `vio_at_boot` (FW-110), `button_action` and `uart_plug` (stored only until
+  FW-4 / API-14 use them); `reset` puts every
   field and the label back to the default. Every write answers once the record is in flash (`Fault` code 1 flash,
   2 a newer firmware's record kept until `reset`, 3 record too big); the page erase ahead runs in the server task
   after the answer (~25 ms). Code: `fw/portwright/src/settings.rs`, handlers in `ww/device.rs`. +2.3 KiB RAM, +38 KiB
@@ -1450,6 +1468,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `measured`. A board's own reading has an id of its own and does not count as the test of `verify_b153b.md`.
   Mock: `BoardFaults` for boards that fail a check. Tests run every check: pass, out of limit, cut in the middle.
   `just bringup-build` builds the static x86_64 Linux binary. Book: `docs/advanced/bring_up.md`. Not run on a board.
+  `restart` expects VIO at the setting `vio_at_boot` (FW-110) and off without it.
   Open: the SWD check of the second board waits for FW-89.
 - 🧪 **CORE-8 Dongle lock** (`portwright-core/src/lock.rs`): an advisory file lock per dongle serial in the system's
   temporary folder (`PORTWRIGHT_LOCK_DIR`), shared by all users of the PC, so two CI jobs don't drive the same dongle.
@@ -1763,7 +1782,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   V]|auto --trip A [--max-voltage V]` (reuses `portwright_core::vbus`, as `pw power on`), `button_action
   off|toggle-vbus|cycle-vbus|toggle-data`, `meter_window DURATION` (0.8 ms..=14.3 ms, one ADC DMA half buffer, FW-3; e.g. `10ms`), `meter_deadband
   VOLT,AMPERE` (e.g. `20mV,10mA`) or `--voltage`/`--current`, `uart_plug "BAUD BITSPARITYSTOP"` (e.g. `"115200
-  8N1"`, read-modify-write: only baud/bits/parity/stop change, the rest of `UartConfig` stays); `reset` calls
+  8N1"`, read-modify-write: only baud/bits/parity/stop change, the rest of `UartConfig` stays),
+  `vio_at_boot off|LEVEL` (e.g. `1.8V`, FW-110; mock only); `reset` calls
   `settings.reset` with no confirmation, printing what it resets first (every setting and the label; factory data
   stays). `KEY` is a `ValueEnum` (snake_case, one line of help each) for live shell completion (CLI quality rule).
   A write's `CommonError::Fault` (the flash write failed / a newer firmware's record / a record too big) reads as

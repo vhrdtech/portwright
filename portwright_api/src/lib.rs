@@ -78,6 +78,7 @@
 //!
 //! 0.13.1 is the same API in the model of WireWeaver 0.17. Its protocol is `w3.0`: a host built with WireWeaver 0.7 or
 //! older does not connect to it, and a host built with this version does not connect to a firmware older than 0.40.
+//! New is `device.settings.vio_at_boot`, VIO after a start (FW-110).
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -245,6 +246,11 @@ pub trait Settings {
     #[since = "w4.5"]
     #[errors(CommonError(Fault), CutCurrentRange)]
     property!(rw plug_vbus_cut_current: Ampere, PowerError);
+    /// `vio.level` at boot, default 0 V: VIO stays off. Any start follows it, also one after a crash, except the reset
+    /// that a lost I/O expander causes: VIO is off then and `vio.level` answers `Refused`.
+    #[since = "w4.5"]
+    #[errors(CommonError(Fault), Range, Fixed)]
+    property!(rw vio_at_boot: Volt, VioError);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1123,10 +1129,10 @@ pub trait Vio {
     /// The level VIO is set to, rounded to the DAC's step. A new level applies at once to every function on SBU and
     /// to H1..H3: set it to the target's level before a function drives the lines.
     ///
-    /// VIO is off after boot, which reads as 0 V; writing 0 V switches it off. A write starts the change, and a read
-    /// answers `Busy` until VIO is there. When VIO does not get to its level or leaves it, the board switches it off,
-    /// and a read answers `NoPower` or `Refused` until the next write. Observers get no update for such an error, only a
-    /// `missed` count.
+    /// VIO is off after boot, which reads as 0 V, unless `device.settings.vio_at_boot` gives a level; writing 0 V
+    /// switches it off. A write starts the change, and a read answers `Busy` until VIO is there. When VIO does not get
+    /// to its level or leaves it, the board switches it off, and a read answers `NoPower` or `Refused` until the next
+    /// write. Observers get no update for such an error, only a `missed` count.
     #[errors(Range, Fixed)]
     #[effect(actuate)]
     property!(rw+observe level: Volt, VioError);

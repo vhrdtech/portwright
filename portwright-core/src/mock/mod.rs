@@ -31,9 +31,10 @@
 //! - `sbu`: function, release, pull-ups, `route_usb`, on the firmware's own rules of the SBU path (FW-97, module `sbu`).
 //!   `uart[0]`, `i2c[0]`, `gpio[0]` and the pull-ups answer `NoPower` (`Cause::Vio`) while VIO is off, and a push-pull
 //!   output beside an open-drain or pulled line is `Refused` (`Cause::SbuShifter`).
-//! - `vio` (FW-81): the level of SBU and H1..H3, off (0 V) after a start, 1.2 to 3.3 V, or 3.3 V only as from a firmware
-//!   that does not drive the DAC (`vio_supply`, `VioError::Fixed`). `sbu.level`, the header bank and the UART and I2C
-//!   levels follow it. After a write `vio_settle_reads` reads answer `Busy`; [`MockState::fail_vio`] and
+//! - `vio` (FW-81): the level of SBU and H1..H3, 1.2 to 3.3 V, or 3.3 V only as from a firmware that does not drive the
+//!   DAC (`vio_supply`, `VioError::Fixed`). After a start it is off (0 V) or at the level of the setting `vio_at_boot`
+//!   (FW-110), with `expander_down` off with the fault. `sbu.level`, the header bank and the UART and I2C levels follow
+//!   it. After a write `vio_settle_reads` reads answer `Busy`; [`MockState::fail_vio`] and
 //!   `vio_fault_on_set` switch it off. `adc.read` of SBU is `NoPower` (`Cause::Vio`) while it is off.
 //! - `inputs`, `hub`, `swd`: state, button action, recover, mode. The hub runs in its default mode (FW-52): it
 //!   attaches by itself and its SMBus registers answer `Nack` unless a test fills `hub_regs`.
@@ -147,6 +148,7 @@ pub struct MockSettings {
     pub meter_deadband: MeterDeadband,
     pub uart_plug: ww_uart::UartConfig,
     pub plug_vbus_cut_current: Ampere,
+    pub vio_at_boot: Volt,
 }
 
 impl Default for MockSettings {
@@ -170,6 +172,7 @@ impl Default for MockSettings {
                 Prefix::Milli,
                 portwright_board::power::CUT_CURRENT_DEFAULT_MA,
             ),
+            vio_at_boot: Volt::new(Prefix::Milli, 0i32),
         }
     }
 }
@@ -323,6 +326,22 @@ impl MockState {
         }
         if self.vio_mv != 0 && self.vio_supply == Supply::Dac {
             self.fail_vio(VioFault::Expander);
+        }
+    }
+
+    /// VIO goes to a level, or off (`None`), for `vio.level` and at a start.
+    pub(crate) fn set_vio(&mut self, level_mv: Option<u16>) {
+        self.vio_mv = level_mv.unwrap_or(0);
+        self.vio_fault = None;
+        self.vio_busy_reads = 0;
+        if level_mv.is_none() {
+            return;
+        }
+        self.vio_busy_reads = self.vio_settle_reads;
+        if self.expander_down {
+            self.fail_vio(VioFault::Expander);
+        } else if let Some(fault) = self.vio_fault_on_set {
+            self.fail_vio(fault);
         }
     }
 

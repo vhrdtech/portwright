@@ -154,6 +154,16 @@ impl Sequence {
         }
     }
 
+    /// Asks for the level a board starts with. After a start that the loss of the I/O expander caused
+    /// (`expander_lost`) VIO stays off with that fault: on a bus that fails under load it would cause the next reset.
+    pub fn start(&mut self, level_mv: u16, expander_lost: bool, now_ms: u32) {
+        if expander_lost {
+            self.fail(Fault::Expander);
+        } else {
+            self.set(Some(level_mv), now_ms);
+        }
+    }
+
     fn drive_dac(&mut self, vdda_mv: u16, now_ms: u32) {
         self.vdda_mv = vdda_mv;
         self.phase = match Code::new(self.level_mv, vdda_mv) {
