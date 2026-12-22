@@ -1085,7 +1085,7 @@ impl MockHandle {
                 Some((line, _)) => line.api(),
                 None => portwright_api::PORTWRIGHT_API_FULL_GID,
             };
-            crate::any_line::triplet(api.version)
+            portwright_api_host::line::triplet(api.version)
         })
         .await
     }

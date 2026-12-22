@@ -6,7 +6,8 @@
 use std::any::Any;
 use std::fmt;
 
-use crate::texts;
+pub use portwright_api_host::DeviceErrorKind;
+use portwright_api_host::texts::{self, common_text};
 use wire_weaver::ww_api::ww_error::{
     CommonErrorOwned, DetailOwned, RawCommonErrorOwned, RawDetailOwned,
 };
@@ -172,76 +173,6 @@ impl fmt::Debug for DeviceError {
     }
 }
 
-/// The text of a common error. An invalid argument keeps its reason, which says what is wrong, and drops
-/// WireWeaver's argument number, which names nothing the user typed.
-pub(crate) fn common_text<D>(common: &CommonErrorOwned<D>) -> String
-where
-    D: fmt::Display,
-    CommonErrorOwned<D>: fmt::Display,
-{
-    match common {
-        CommonErrorOwned::InvalidArgument { reason, .. } => {
-            format!("Invalid argument: {reason}")
-        }
-        other => other.to_string(),
-    }
-}
-
-/// Category of a [DeviceError]: the `CommonError` variants, or [Specific](DeviceErrorKind::Specific) for an item's
-/// own variant (`PowerError::OverVoltage`, `DebugError::Nack`).
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum DeviceErrorKind {
-    Unsupported,
-    InvalidArgument,
-    InUse,
-    Busy,
-    WrongState,
-    NoPower,
-    Refused,
-    Timeout,
-    Fault,
-    /// A variant of the item's own error type, see [DeviceError::typed].
-    Specific,
-    /// A common error from a newer firmware this host doesn't know.
-    Other,
-}
-
-impl DeviceErrorKind {
-    /// Stable snake_case name, e.g. `in_use`, `refused`.
-    pub const fn name(self) -> &'static str {
-        match self {
-            DeviceErrorKind::Unsupported => "unsupported",
-            DeviceErrorKind::InvalidArgument => "invalid_argument",
-            DeviceErrorKind::InUse => "in_use",
-            DeviceErrorKind::Busy => "busy",
-            DeviceErrorKind::WrongState => "wrong_state",
-            DeviceErrorKind::NoPower => "no_power",
-            DeviceErrorKind::Refused => "refused",
-            DeviceErrorKind::Timeout => "timeout",
-            DeviceErrorKind::Fault => "fault",
-            DeviceErrorKind::Specific => "specific",
-            DeviceErrorKind::Other => "other",
-        }
-    }
-
-    fn of<D>(common: &CommonErrorOwned<D>) -> Self {
-        match common {
-            CommonErrorOwned::Unsupported => DeviceErrorKind::Unsupported,
-            CommonErrorOwned::InvalidArgument { .. } => DeviceErrorKind::InvalidArgument,
-            CommonErrorOwned::InUse { .. } => DeviceErrorKind::InUse,
-            CommonErrorOwned::Busy => DeviceErrorKind::Busy,
-            CommonErrorOwned::WrongState { .. } => DeviceErrorKind::WrongState,
-            CommonErrorOwned::NoPower { .. } => DeviceErrorKind::NoPower,
-            CommonErrorOwned::Refused { .. } => DeviceErrorKind::Refused,
-            CommonErrorOwned::Timeout => DeviceErrorKind::Timeout,
-            CommonErrorOwned::Fault { .. } => DeviceErrorKind::Fault,
-            #[allow(unreachable_patterns)] // future variants of CommonError
-            _ => DeviceErrorKind::Other,
-        }
-    }
-}
-
 /// What a lean firmware build leaves out (FW-78): the `debug` level is a feature off in the default build, and a
 /// build can leave out the `adc` group too, so their items answer `Unimplemented` on a firmware that is up to date.
 /// Empty for any other item.
@@ -373,7 +304,7 @@ impl Error {
         let message = match common.typed::<portwright_api::Cause>() {
             Ok(CommonErrorOwned::Refused {
                 reason: DetailOwned::Typed(cause),
-            }) => crate::texts::refused_by(cause),
+            }) => texts::refused_by(cause),
             Ok(typed) => common_text(&typed),
             Err(_) => common_text(&common),
         };

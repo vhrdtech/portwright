@@ -169,7 +169,7 @@ impl DeviceEntry {
             index: 0,
             serial: serial.to_owned(),
             path: usb_path.to_owned(),
-            api_version: Some(crate::any_line::triplet(
+            api_version: Some(portwright_api_host::line::triplet(
                 portwright_api::PORTWRIGHT_API_FULL_GID.version,
             )),
             label: label.to_owned(),

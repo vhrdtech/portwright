@@ -10,7 +10,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use serde::Serialize;
-use wire_weaver::ww_version::{Version, WireVersion};
+use wire_weaver::ww_version::WireVersion;
 use wire_weaver_client::ww_self::{ApiBundleOwned, FieldsValueOwned, ValueOwned};
 use wire_weaver_client::{ClientConfig, DeviceApiInfo, DynClient, DynResource};
 
@@ -21,15 +21,7 @@ use crate::update::FirmwareVersion;
 use crate::{Error, Result};
 use portwright_board::boot::image::PageInfo;
 
-/// The first `portwright_api` version of this host's wire line: a firmware that says an older version in its USB
-/// descriptors is on an older line, before anything connects.
-pub const HOST_LINE_SINCE: Version<'static> = Version::new(0, 11, 0);
-
-/// `0.9.0`: a crate version as the USB descriptors carry it, for the mock's.
-#[cfg(feature = "mock")]
-pub(crate) fn triplet(v: Version<'_>) -> String {
-    format!("{}.{}.{}", v.major.0, v.minor.0, v.patch.0)
-}
+pub use portwright_api_host::line::HOST_LINE_SINCE;
 
 /// A firmware's wire line compared with this host's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

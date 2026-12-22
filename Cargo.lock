@@ -2218,6 +2218,7 @@ dependencies = [
  "object 0.36.7",
  "portwright-core",
  "portwright_api",
+ "portwright_api_host",
  "portwright_api_update",
  "portwright_board",
  "portwright_boot",
@@ -2292,6 +2293,16 @@ dependencies = [
  "ww_uart",
  "ww_uid",
  "ww_user_info",
+]
+
+[[package]]
+name = "portwright_api_host"
+version = "0.39.0"
+dependencies = [
+ "portwright_api",
+ "portwright_board",
+ "wire_weaver",
+ "ww_si",
 ]
 
 [[package]]

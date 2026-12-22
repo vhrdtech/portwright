@@ -13,6 +13,8 @@ serde.workspace = true
 # layered config files (CLI-9)
 toml = "0.9"
 portwright_api.workspace = true
+# the texts of the API's errors, shared with clients that do not use this crate (CORE-35)
+portwright_api_host.workspace = true
 # what an update calls, served by the mock of a firmware on another wire line (CLI-66)
 portwright_api_update = { workspace = true, optional = true }
 # the firmware's own debug rules (refused pins, claim table, UCPD roles), modelled by the mock
