@@ -30,6 +30,9 @@ use portwright_core::{DeviceEntry, Result};
 const HUB: &str = "3-2";
 const PLUG: &str = "3-2.2";
 
+/// A change to the state of a mock board.
+type Change = fn(&mut MockState);
+
 /// What the computer around the boards does wrong.
 #[derive(Clone, Copy, Default)]
 struct SiteFaults {
@@ -38,7 +41,7 @@ struct SiteFaults {
     /// What is on the plug does not come back once data was cut.
     plug_stays_away: bool,
     /// Runs on the board a check restarts, resets or updates before it is listed again.
-    on_listing: Option<fn(&mut MockState)>,
+    on_listing: Option<Change>,
 }
 
 /// A bench of mock boards in one of the setups. Time passes only in [Site::wait].
@@ -137,7 +140,7 @@ impl Site for Mocks {
 #[derive(Clone, Copy, Default)]
 struct Bad {
     /// On the board the check works on.
-    board: Option<fn(&mut MockState)>,
+    board: Option<Change>,
     site: SiteFaults,
 }
 
@@ -279,12 +282,12 @@ async fn passes(setup: Setup) {
 
 /// How each check that has a limit gets a value out of it.
 fn bad(id: &str) -> Option<Bad> {
-    let board = |f: fn(&mut MockState)| Bad {
+    let board = |f: Change| Bad {
         board: Some(f),
         ..Bad::default()
     };
     let site = |site| Bad { site, board: None };
-    let on_listing = |f: fn(&mut MockState)| {
+    let on_listing = |f: Change| {
         site(SiteFaults {
             on_listing: Some(f),
             ..SiteFaults::default()
@@ -481,8 +484,8 @@ fn assert_power_stopped(report: &Report, setup: Setup) {
 }
 
 async fn stops_power(setup: Setup) {
-    let hot: fn(&mut MockState) = |s| s.temperature.coord.value = 70_000;
-    let rail: fn(&mut MockState) = |s| s.faults.vdda_mv = Some(3_500);
+    let hot: Change = |s| s.temperature.coord.value = 70_000;
+    let rail: Change = |s| s.faults.vdda_mv = Some(3_500);
     for fault in [hot, rail] {
         let bench = Bench::new(setup, SiteFaults::default());
         bench.site.first.with(fault).await;
@@ -545,7 +548,7 @@ async fn a_device_on_the_plug_gets_no_vio_and_no_sbu() {
 #[tokio::test]
 async fn a_restart_follows_the_setting_vio_at_boot() {
     let done = whole_run(Setup::Alone).await;
-    let cases: [(Option<fn(&mut MockState)>, Verdict); 3] = [
+    let cases: [(Option<Change>, Verdict); 3] = [
         (None, Verdict::Pass),
         (Some(|s| s.vio_mv = 0), Verdict::Fail),
         (
