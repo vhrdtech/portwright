@@ -28,7 +28,9 @@
 //!   While the device on the plug supplies the board ([`MockState::boot_from_plug`], FW-102) nothing switches plug
 //!   VBUS on: modes and cycles are `Refused` (`Cause::PlugVbus`), the PD source is `InUse`.
 //!   With `expander_down` header VBUS_SW, the relay, a data cut and `usb_cycle` are `Refused` (`Cause::ExpanderBus`).
-//! - `sbu`: function, release, pull-ups (`InUse` while SWD holds SBU), `route_usb` (`Unsupported` on Main).
+//! - `sbu`: function, release, pull-ups, `route_usb`, on the firmware's own rules of the SBU path (FW-97, module `sbu`).
+//!   `uart[0]`, `i2c[0]`, `gpio[0]` and the pull-ups answer `NoPower` (`Cause::Vio`) while VIO is off, and a push-pull
+//!   output beside an open-drain or pulled line is `Refused` (`Cause::SbuShifter`).
 //! - `vio` (FW-81): the level of SBU and H1..H3, off (0 V) after a start, 1.2 to 3.3 V, or 3.3 V only as from a firmware
 //!   that does not drive the DAC (`vio_supply`, `VioError::Fixed`). `sbu.level`, the header bank and the UART and I2C
 //!   levels follow it. After a write `vio_settle_reads` reads answer `Busy`; [`MockState::fail_vio`] and
@@ -46,8 +48,7 @@
 //!   receives the scene board's boot log on line A.
 //! - `uart[1]` (the header): the `tx` credit sink takes 2048 bytes ahead and loops them back to the counted `rx`
 //!   stream, as a jumper between H1 and H2 does on the firmware.
-//! - the rest of `uart[]`, `i2c[]`, `gpio[]`, `adc` and the streams answer `Unimplemented`, as the firmware does until their
-//!   pieces land; the arrays have their shape (`uart[0..2]`, `gpio[0..2].pin[0..4]`).
+//! - `i2c[]`, `gpio[]`, `adc`: the scene's devices and levels, under the firmware's rules of who holds a pin.
 
 pub mod blank;
 pub(crate) mod boot_page;
@@ -56,6 +57,7 @@ pub(crate) mod pace;
 mod pd_sink;
 pub mod release;
 pub(crate) mod rom;
+mod sbu;
 pub mod scene;
 mod server;
 pub mod swd_target;
@@ -65,15 +67,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use portwright_api::*;
-/// Why the mock's VIO is off ([MockState::vio_fault]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum VioFault {
-    /// The I/O expander, which has the discharge switch, stopped answering: `Refused`.
-    Expander,
-    /// VIO did not reach its level or left it: `NoPower`.
-    Level,
-}
-
 /// How the mock makes VIO ([MockState::vio_supply]).
 pub use portwright_board::vio::Supply;
 use tokio::sync::{mpsc, oneshot};
@@ -88,7 +81,7 @@ use ww_si::{Ampere, Baud, Coulomb, Fixed, Joule, Point, Prefix, Second, Volt};
 use portwright_board::gpio::Bank;
 use portwright_board::pins::{
     Change, Claims, Denied, Holder, MODE_ALTERNATE, MODE_ANALOG, MODE_INPUT, MODE_OUTPUT, PORTS,
-    Port, Ports, bonded, check_by, port_index, reset_state,
+    PinWrite, Port, Ports, bonded, check_by, port_index, reset_state,
 };
 use portwright_board::plug_sink::{DEBOUNCE_UPDATES, Levels, PlugSink, Role};
 use portwright_board::ucpd::{self, role_fields};
@@ -97,7 +90,17 @@ use crate::device::DeviceEntry;
 use crate::{Dongle, Result};
 
 pub use other_line::OtherLine;
+pub use sbu::SbuPath;
 pub use server::MockServer;
+
+/// Why the mock's VIO is off ([MockState::vio_fault]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VioFault {
+    /// The I/O expander, which has the discharge switch, stopped answering: `Refused`.
+    Expander,
+    /// VIO did not reach its level or left it: `NoPower`.
+    Level,
+}
 
 /// Longest message of the mock's link, as the firmware's.
 const MAX_MESSAGE_LEN: usize = 1024;
@@ -233,7 +236,8 @@ pub struct MockState {
     pub vio_settle_reads: u32,
     /// Those left of the last write.
     pub vio_busy_reads: u32,
-    pub sbu_pullups: bool,
+    /// How the SBU lines are connected, with the pull-ups ([`MockState::set_sbu_pull_ups`]) and the modes of `gpio[0]`.
+    pub sbu_path: SbuPath,
     /// `uart[0]`: what `configure` or `monitor` started.
     pub plug_uart: PlugUart,
     /// `uart[0].send_break` durations in ms, in call order.
@@ -382,7 +386,7 @@ impl Default for MockState {
             vio_fault_on_set: None,
             vio_settle_reads: 0,
             vio_busy_reads: 0,
-            sbu_pullups: false,
+            sbu_path: SbuPath::default(),
             plug_uart: PlugUart::Closed,
             plug_breaks: Vec::new(),
             button: ButtonState {
@@ -408,6 +412,7 @@ impl Default for MockState {
             scene: None,
         };
         state.header_bus_follows(None);
+        state.follow_sbu();
         state
     }
 }
@@ -537,8 +542,8 @@ impl MockState {
         self.pin_change_by(pin, change, None)
     }
 
-    /// A GPIO bank's change of its pin `index`, as the firmware's `pins::set_held`: the bank holds the pin's
-    /// holder's pins while one of them is out of analog mode. H1 / H2 come from `uart[1]` for a change out of analog
+    /// A GPIO bank's change of its pin `index`: the plug's in [sbu], the header's as the firmware's `pins::set_held`.
+    /// The bank holds the pin's holder's pins while one of them is out of analog mode. H1 / H2 come from `uart[1]` for a change out of analog
     /// mode and go back to it once both are analog.
     pub(super) fn bank_gpio_change(
         &mut self,
@@ -547,7 +552,7 @@ impl MockState {
         mode: ww_gpio::Mode,
         pull: ww_gpio::Pull,
         level: Option<bool>,
-    ) -> core::result::Result<PinState, CommonError<'static, Cause>> {
+    ) -> core::result::Result<(), CommonError<'static, Cause>> {
         let Some(p) = bank.pin(index) else {
             return Err(common_error(Denied::Invalid {
                 arg: 0,
@@ -557,14 +562,10 @@ impl MockState {
         let Some(mode) = portwright_board::gpio::pin_mode(mode, pull) else {
             return Err(CommonError::Unsupported);
         };
-        let in_use = |h: Holder| common_error(Denied::InUse(h));
-        if p.holder == Holder::PlugSbu
-            && let Some(by) = sbu_holder(self.sbu_function)
-            && by != Holder::PlugSbu
-        {
-            // the firmware's claim table has the SBU function on SBU1 / SBU2: the bank waits for it to end
-            return Err(in_use(by));
+        if p.holder == Holder::PlugSbu {
+            return self.set_plug_line(index as usize, mode, level);
         }
+        let in_use = |h: Holder| common_error(Denied::InUse(h));
         let function = portwright_board::header::function(&self.claims);
         if p.holder == Holder::HeaderGpioH1H2 && mode != PinMode::Analog {
             // the firmware stops `uart[1]` first, which leaves both pins analog
@@ -581,24 +582,7 @@ impl MockState {
             portwright_board::header::let_go(&mut self.claims, p.holder);
             self.header_bus_follows(Some(HeaderFunction::Gpio));
         }
-        if p.holder == Holder::PlugSbu {
-            // `sbu.function` is the holder of the SBU pins on the firmware: Gpio while the bank has one
-            self.sbu_function = match (self.claims.holder(p.mcu), self.sbu_function) {
-                (Some(Holder::PlugSbu), _) => SbuFunction::Gpio,
-                (_, SbuFunction::Gpio) => SbuFunction::Off,
-                (_, other) => other,
-            };
-        }
-        result.map_err(common_error)
-    }
-
-    /// `sbu.release` on the firmware: ends the GPIO bank's hold on SBU1 / SBU2 too and leaves both analog.
-    pub(super) fn release_sbu_gpio(&mut self) {
-        self.claims.release(Holder::PlugSbu);
-        for p in [portwright_board::sbu::SBU1, portwright_board::sbu::SBU2] {
-            let pin = &mut self.pins[port_index(p.port)][p.pin as usize];
-            (pin.moder, pin.pull) = (MODE_ANALOG, 0);
-        }
+        result.map(|_| ()).map_err(common_error)
     }
 
     /// H1 / H2's registers as their function sets them up once it changed from `before` (`None`: at boot): USART5
@@ -622,20 +606,18 @@ impl MockState {
         }
     }
 
-    /// The bank pin's registers in the rules' form, `None` past the bank.
-    fn bank_gpio(&self, bank: Bank, index: u32) -> Option<(Port, u8)> {
-        let p = bank.pin(index)?;
-        Some((self.ports()[port_index(p.mcu.port)], p.mcu.pin))
-    }
-
     fn pin_change_by(
         &mut self,
         pin: McuPin,
         change: Change,
         by: Option<Holder>,
     ) -> core::result::Result<PinState, Denied> {
+        let write = check_by(pin, change, &self.claims_now(), &self.ports(), by)?;
+        Ok(self.write_pin(pin, &write))
+    }
+
+    fn write_pin(&mut self, pin: McuPin, write: &PinWrite) -> PinState {
         let mut ports = self.ports();
-        let write = check_by(pin, change, &self.claims_now(), &ports, by)?;
         let port = port_index(pin.port);
         write.apply(pin.pin, &mut ports[port]);
         let input = self.pins[port].map(|p| p.input);
@@ -651,7 +633,7 @@ impl MockState {
             (MODE_INPUT, 2) | (MODE_ANALOG, _) => false,
             _ => state.input,
         };
-        Ok(*state)
+        *state
     }
 
     fn dump(&self) -> Vec<PortRegs> {

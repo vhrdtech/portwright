@@ -179,6 +179,10 @@ pub fn message(err: &anyhow::Error) -> String {
             "plug VBUS is off, so there is nothing to cycle: switch it on first with `pw power on`"
                 .to_owned()
         }
+        Some(e) if e.is_vio_off() => {
+            "VIO is off, so the SBU lines have no supply: set it to the target's level first, e.g. `pw vio set 3.3`"
+                .to_owned()
+        }
         _ => format!("{err:#}"),
     }
 }

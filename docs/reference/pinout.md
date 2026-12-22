@@ -127,6 +127,7 @@ without power, the board is in this state:
 | Relay | Open. |
 | Hub | Runs on its own: the computer still sees the hub and the device. |
 | Device USB data | Connected to the hub. |
+| SBU1, SBU2 | Not driven, pull-ups off. A debugger that halts the microcontroller leaves them as they were. |
 | Header H0 to H3 | Microcontroller pins as inputs; with the dongle unpowered, the protection blocks both directions. |
 
 ## VBUS switch
@@ -156,6 +157,9 @@ without power, the board is in this state:
 | Parameter | Min | Typ | Max | Unit | Notes |
 |---|---|---|---|---|---|
 | SBU level, VIO | 1.2 | | 3.3 | V | Set with `pw vio set`. |
+| Plug UART, sending | | | 8 | MBd | At VIO 3.3 V; 4 MBd at 1.8 V. Not measured. |
+| Plug UART, receiving | | | 4 | MBd | At VIO 1.8 V and 3.3 V; below 3 MBd at 2.5 V. Not measured. |
+| Plug I2C clock | | | 400 | kHz | At every VIO. Not measured. |
 | SBU pull-ups, device side | | 2.2 | | kΩ | To VIO, switched. |
 | SBU pull-ups, MCU side | | 3.3 | | kΩ | To 3.3 V, switched. |
 | SWD clock | | | 3 | MHz | Bit-banged; up to 4 MHz SPI-driven, experimental. |

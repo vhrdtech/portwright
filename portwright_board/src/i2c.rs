@@ -1,4 +1,4 @@
-//! The I2C buses (API-16): `i2c[0]` on the plug SBU lines (I2C1), `i2c[1]` on the
+//! The I2C buses (API-16): `i2c[0]` on the plug SBU lines (I2C2, or I2C1 for a swapped cable), `i2c[1]` on the
 //! header's H1 / H2 (I2C3). Pins, the checks a request passes before the controller is touched, the failures a bus
 //! reports and how the HAL's errors become them.
 //!
@@ -11,17 +11,17 @@ const fn pin(port: GpioPort, pin: u8) -> McuPin {
     McuPin { port, pin }
 }
 
-/// The plug bus's pins for an orientation in use.
+/// The plug bus's pins for an orientation in use, on the open-drain side of the SBU path (notes_b153b.md N12).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct PlugPins {
-    /// I2C1_SCL (AF6).
+    /// I2C2_SCL or I2C1_SCL (AF6).
     pub scl: McuPin,
-    /// I2C1_SDA (AF6).
+    /// I2C2_SDA or I2C1_SDA (AF6).
     pub sda: McuPin,
 }
 
 /// `i2c[0]`'s pins for `orientation` (`Auto` is taken as `Normal`: an idle I2C bus shows no cable orientation).
-/// Normal: SCL on the SBU1 net (PB8), SDA on SBU2 (PB9). Swapped: SCL on SBU2 (PB6), SDA on SBU1 (PB7).
+/// Normal: I2C2, SCL on SBU1 (PB10), SDA on SBU2 (PB11). Swapped: I2C1, SCL on SBU2 (PB6), SDA on SBU1 (PB7).
 pub const fn plug_pins(orientation: Orientation) -> PlugPins {
     match orientation {
         Orientation::Swapped => PlugPins {
@@ -29,8 +29,8 @@ pub const fn plug_pins(orientation: Orientation) -> PlugPins {
             sda: pin(GpioPort::B, 7),
         },
         Orientation::Normal | Orientation::Auto => PlugPins {
-            scl: pin(GpioPort::B, 8),
-            sda: pin(GpioPort::B, 9),
+            scl: crate::sbu::SBU1,
+            sda: crate::sbu::SBU2,
         },
     }
 }
@@ -71,7 +71,8 @@ impl Bus {
 
 /// Lowest SCL frequency, in Hz.
 pub const FREQ_MIN_HZ: u32 = 10_000;
-/// Highest SCL frequency, in Hz: fast mode. The TXS0102 on the plug bus is specified for open-drain I2C to 400 kHz.
+/// Highest SCL frequency, in Hz: fast mode, which the LSF0102 on the plug bus passes at every VIO
+/// (notes_b153b.md N14).
 pub const FREQ_MAX_HZ: u32 = 400_000;
 /// The speeds `capabilities` lists: standard and fast mode.
 pub const SPEEDS_HZ: [u32; 2] = [100_000, 400_000];
@@ -298,7 +299,7 @@ mod tests {
     #[test]
     fn the_plug_pins_follow_the_orientation() {
         let n = plug_pins(Orientation::Normal);
-        assert_eq!((n.scl.pin, n.sda.pin), (8, 9));
+        assert_eq!((n.scl.pin, n.sda.pin), (10, 11));
         let s = plug_pins(Orientation::Swapped);
         assert_eq!((s.scl.pin, s.sda.pin), (6, 7));
         assert_eq!(plug_pins(Orientation::Auto), n);

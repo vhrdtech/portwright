@@ -146,7 +146,8 @@ After a cut, the device has recovered when its console says so. The command `pw 
 its [[exit code]] gives the verdict. The code is 0 for the line, 1 for a line named with `--fail-on` (such as `panic`),
 and 5 when the line does not come in time. Add `--power-cycle` and the command cuts the power itself after it has
 started listening, so the first lines of the boot log are not lost. The [serial
-console](../basic/serial_console.md#waiting-for-a-line-from-the-device) page shows the output.
+console](../basic/serial_console.md#waiting-for-a-line-from-the-device) page shows the output. The console needs
+[[VIO]], so run `pw vio set` once before the first round.
 
 ```bash
 pw uart expect 'app: idle' --fail-on panic --power-cycle 200ms --timeout 5s --log "run-$i.log"

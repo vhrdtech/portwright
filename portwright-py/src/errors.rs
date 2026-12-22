@@ -79,6 +79,11 @@ pub(crate) fn to_py(e: Error) -> PyErr {
         Error::Device { item, error } => {
             let message = match e.fault_note() {
                 Some(note) => format!("{message} ({note})"),
+                None if e.is_vio_off() => {
+                    format!(
+                        "{message} (off: set `vio.level` to the target's level first, e.g. 3.3)"
+                    )
+                }
                 None => message,
             };
             let err = DeviceError::new_err(message);

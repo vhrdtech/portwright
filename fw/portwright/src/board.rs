@@ -5,11 +5,9 @@
 //! The LEDs are on PD0 / PD1 (FW-88), PF0 is `HUB_I2C_EN`, PF1 `PLUG_CC2_RD_EN`, the plug's A5 is UCPD2's CC2 (PD2,
 //! DBCC2 PD3 tied to it), PWR_EN is PB13, and the hub's bus is PC14 / PC15, shared with the TCA6408 expander (U202)
 //! that has the relay, header VBUS, SBU_TO_USB, DATA_CUT and ~FLT (`src/expander.rs`, FW-96). VIO comes from the DAC on
-//! PA4 and a pump on PA6 (`src/vio.rs`, FW-81). The SBU path (LSF and LXC
-//! shifters on PB6..PB11, PB14, PA2, FW-97) is not driven yet: its pins
-//! stay in their reset state, analog, where the board's pulls hold every output off, and the functions that need
-//! them answer `Unsupported` (`portwright_board::pins::supported`). The ADC reads VIO (PA0), plug VBUS (PA5), SBU1
-//! (PB10) and SBU2 (PB11) in analog mode, their reset state (FW-99).
+//! PA4 and a pump on PA6 (`src/vio.rs`, FW-81). The SBU path (LSF and LXC shifters on PB6..PB11, PB14, PA2,
+//! PB12) is `src/sbu_path.rs`'s (FW-97); its pins are analog while no function has them. The ADC reads VIO (PA0), plug
+//! VBUS (PA5), SBU1 (PB10) and SBU2 (PB11) in analog mode, their reset state (FW-99).
 
 use embassy_stm32::adc::{AdcChannel, BorrowedAdcChannel};
 use embassy_stm32::gpio::{Input, Level, OutputOpenDrain, Pull, Speed};
@@ -35,7 +33,19 @@ pub struct BoardResources {
     pub pwr: PwrBoardResources,
     pub adc: AdcBoardResources,
     pub vio: VioResources,
+    pub sbu: SbuResources,
     pub fixed: FixedPins,
+}
+
+/// The switches of the SBU path on MCU pins (`src/sbu_path.rs`, notes_b153b.md N12), driven through the registers so
+/// that the crash handlers can too: held here so that nothing else takes them.
+pub struct SbuResources {
+    /// SBU1_DIR, PB14: 10K up.
+    pub _sbu1_dir: Peri<'static, peripherals::PB14>,
+    /// SBU2_DIR, PA2: 10K up.
+    pub _sbu2_dir: Peri<'static, peripherals::PA2>,
+    /// MCU_PU_EN, PB12: high-Z is off.
+    pub _mcu_pu_en: Peri<'static, peripherals::PB12>,
 }
 
 /// The hub's reset and the bus it shares with the I/O expander (`src/expander.rs`, notes_b153b.md N8, N9).
@@ -153,6 +163,11 @@ macro_rules! split_board {
                 sp: $p.PA4,
                 pump: $p.PA6,
                 pump_tim: $p.TIM3,
+            },
+            sbu: $crate::board::SbuResources {
+                _sbu1_dir: $p.PB14,
+                _sbu2_dir: $p.PA2,
+                _mcu_pu_en: $p.PB12,
             },
             fixed: $crate::board::FixedPins {
                 plug_cc2_rd_en: $p.PF1,

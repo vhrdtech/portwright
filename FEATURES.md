@@ -151,13 +151,13 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   init and becomes a sink before the strobe (N7, RM0444 7.3.16), and its role stays Rd (`ucpd_role` refuses others).
   UCPD2 is strobed at init: no Rd on the plug, unless the board runs from it (FW-102). The hub runs in its strap mode
   as a USB2514B (Plus), without I2C (`debug.hub_read` answers Unsupported, FW-52). VIO runs from PA4 `VIO_SP` and PA6
-  `CP_PWM` (FW-81). Every other rev B pin stays analog, held off by its pull: PA2 / PB14 `SBU_DIR` up (the shifters
-  read the SBU side), PA15 and PB12 gates
-  down. `debug` refuses them (`portwright_board::pins::refused`), and PC6 and PC7 too: on the B153B's _N variant pad 30
+  `CP_PWM` (FW-81). PA2 / PB14 `SBU_DIR` are high (the shifters
+  read the SBU side) and PB12 is off until the SBU path needs them (FW-97). Every other rev B pin stays analog, held
+  off by its pull: PA15's gate down. `debug` refuses them (`portwright_board::pins::refused`), and PC6 and PC7 too: on the B153B's _N variant pad 30
   is `PC6/VSS(N)`, tied to GND, and pad 31 `PC7/VDDIO2(N)`, tied to `+3V3_LDO`. Both stay analog, never driven, so
   N17's "PC6 low, PC7 high" does not apply. Functions without rev B pins answer Unsupported
-  (`portwright_board::pins::supported`): the SWD host (its CMSIS-DAP interface is not on USB), `uart[0]`, `i2c[0]`,
-  `gpio[0]` (no pins), `sbu.level`, `sbu.pullups`, `sbu.route_usb` (FW-97). The relay, header
+  (`portwright_board::pins::supported`): the SWD host (its CMSIS-DAP interface is not on USB). The plug's SBU
+  functions run on the SBU path (FW-97). The relay, header
   VBUS, plug data cut, `usb_cycle` and U601's fault output run through the expander (FW-96); PWR_EN is a timer output
   that the comparator cut opens (FW-76). The host's net table is `portwright-core/src/nets.rs`. Not run on a rev B
   board.
@@ -172,7 +172,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   whose NRST resets the expander. Meanwhile the relay, header VBUS, plug data cut and `usb_cycle` answer `Refused` with
   `Cause::ExpanderBus`. Header over-voltage to `VBUS_HDR_EN` low: up to one ADC update (~15 ms) to detect, then
   0.7 ms of bus time, 1.4 ms during a hub reset, 14 ms when the bus fails. The SBU outputs have typed access
-  (`expander::set_sbu`) and stay in their safe state until FW-97; `VIO_DISCH` is VIO's (FW-81).
+  (`expander::set_sbu`), which the SBU path writes (FW-97); `VIO_DISCH` is VIO's (FW-81).
   Not run on a rev B board. To check there (`hw/b153_portwright/test/verify_b153b.md` step in brackets):
   - Scope PF0 and RESET_N (TP302) at power-on and at `pw` `hub.recover`: PF0 low from before the rise until RESET_N is
     above 2.0 V; the hub and the dongle enumerate both times (HUB-5).
@@ -187,15 +187,31 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   - SDA shorted to GND: with everything off, the four functions are refused and work again after the short; with the
     relay on, the MCU resets and the relay opens. Counters `expander_lost`, `expander_forced_resets`.
   - NRST pulse with the relay and header VBUS on: both go off, no glitch on any output at boot (MCU-3).
-- 📋 **FW-97 Rev B SBU path**: SBU1 / SBU2 reach the MCU through LSF0102 (open drain, PB10 / PB11, `SBU_OD_EN`) and
-  SN74LXC1T45 (push-pull, PB8 / PB9, direction PA2 / PB14), with switched pull-ups (`SBU_PU_EN`, `MCU_PU_EN` PB12 also
-  feeds the header's 1.8K pull-ups). The SWD host, `uart[0]`, `i2c[0]`, `gpio[0]`, `sbu.level`, `sbu.pullups` and
-  `sbu.route_usb` (U901 through `SBU_TO_USB`, FW-96) answer Unsupported on rev B until they drive it. The board
-  crate's SBU tables (`sbu`, `gpio`, `pins::holder_pins`, the pin-fight rules) have rev B's pins, and the mock serves
-  them. The hardware-independent parts are compiled in the
-  firmware and wait for the pins: the SWD host behind the traits `SwdLines` and `SwdTarget` (`src/swd.rs`,
-  `src/cmsis_dap.rs`), the `uart[0]` sessions behind `SbuPath` (`src/sbu_uart.rs`), the I2C1 master of `i2c[0]`
-  (`src/i2c.rs`).
+- 🧪 **FW-97 Rev B SBU path**: SBU1 / SBU2 reach the MCU through the LSF0102 (open drain, PB10 / PB11, `SBU_OD_EN`)
+  and two SN74LXC1T45 (push-pull, PB8 / PB9, direction PB14 / PA2), or hub port 4 (`SBU_TO_USB`).
+  `portwright_board::sbu::path::Path` decides the order, unit-tested over every transition; `src/sbu_path.rs` drives
+  the pins and the expander outputs. A line transmits only while the expander confirms the pull-ups off and the
+  LSF0102 isolated; the LSF0102 is used 20 ms after its release; every change of function or orientation, VIO off or
+  changing, a lost expander, a panic, a HardFault and any reset (a watchdog reset pulls NRST) lead through the state
+  where nothing drives. Served on it: `uart[0]` with auto orientation, `i2c[0]` (I2C2, or I2C1 flipped), `gpio[0]`,
+  `sbu.level`, `sbu.pullups`, `sbu.route_usb`. The UART listens on the open-drain side until it knows the
+  orientation. In `gpio[0]` a push-pull output on one line excludes open drain and pulls on the other
+  (`Cause::SbuShifter`, `sbu::gpio::PlugBank`). Without VIO they answer `NoPower` with `Cause::Vio`, except USB, which
+  needs none; `pw` then says to run `pw vio set 3.3`. The mock runs the same `Path` and `PlugBank`
+  (`portwright-core/src/mock/sbu.rs`). The SWD host (FW-89) asks for `Route::PushPull` with a direction per line.
+  Speed limits, from the datasheets and notes_b153b.md N14, not measured: UART at 3.3 V 8 MBd out and 4 MBd in, at
+  1.8 V 4 MBd, at 2.5 V below 3 MBd in; I2C 400 kHz. Built dev and release; not run on a rev B board. To check there
+  (`hw/b153_portwright/test/verify_b153b.md` step in brackets):
+  - Push-pull at VIO 1.2, 1.8 and 3.3 V on both lines: high within 0.1 V of VIO, low below 0.2 V at 1 mA; received
+    levels read back on PB8 / PB9 (SBU-3).
+  - I2C read at 400 kHz, native and flipped, at 1.8 and 3.3 V (SBU-4). `sbu.pullups` on: 2.2K +-10 % to VIO (SBU-5).
+  - `adc.read` of 0.5 V and 1.5 V on each line within +-20 mV (SBU-6).
+  - `uart[0]` both ways round at 115200 Bd and at the limits above. USART6 with SWAP receives on PB8 (AF8), USART3
+    (AF4) on PB8 / PB9.
+  - Scope both lines, the direction pins and `SBU_OD_EN` while the function, the orientation and VIO change: no drive
+    before `SBU_OD_EN` and `SBU_PU_EN` are low. A receive line that nothing drives: no counter runs away.
+  - VIO off, SDA of the expander shorted, a panic and a halted core (watchdog) while SBU1 transmits: the line goes Hi-Z.
+  - `sbu.route_usb` on: a USB device on the plug's SBU lines enumerates on hub port 4.
 - 🧪 **FW-98 Rev B sense inputs**: PA5 `VBUS_PLUG_S` (plug VBUS, 10K / 1K62 as PA3) and PA0 `VIO_S` (VIO through
   1K). PA5 is in the ADC's base sequence (`src/adc.rs`): `meter.vbus_plug` serves it averaged (API 0.13.0), `pw power
   status` shows it. Above 22 V for 3 ms on PA3 or PA5 both VBUS switches go off, whatever the mode, latched as
@@ -229,7 +245,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   plug data (U701) and the relay through API-11 (`fw/portwright/src/power.rs`), all off / connected / open at boot.
   Tested 15 Oct 2026 on B153A (API-11). Open: the Plus variant's hub port 3 / 4 (no per-port hub control in v1). ^revB
 - 📋 **FW-9 Power meter calibration**: offsets and gain per board, stored in the config page. ^v1.0
-- 🧪 **FW-10 GPIO and I2C** on the external pins. ^v1.0 GPIO on the plug's SBU1, SBU2 (not driven yet: FW-97) and on
+- 🧪 **FW-10 GPIO and I2C** on the external pins. ^v1.0 GPIO on the plug's SBU1, SBU2 (FW-97) and on
   the header's H0..H3 is served (API-15); I2C on the plug and the header is built (API-16, 🧪). The pin map is
   `portwright_board::gpio::Bank::pins`.
 - ✅ **FW-11 `fw_info` / `hw_info`** (embedded_bedrock device contract): served as `device.firmware`
@@ -462,7 +478,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (API-9). The `hard_faults` backup-register counter still counts. Tested 15 Oct 2026 on B153A with a forced fault
   (PC set to 0xFFFFFFF0 through gdb): reset, `Fault` with pc and a symbolized stack in `ww report`. A panic is not
   tested on hardware; `exc_return` reads 0 on the M0+ (bedrock_crash's best effort, the frame is still right).
-- 🚧 **FW-15 SWD-host over the plug SBU lines**: not served on rev B until its pins are driven (FW-97, FW-89); the
+- 🚧 **FW-15 SWD-host over the plug SBU lines**: not served on rev B until it runs on the SBU path (FW-89); the
   protocol logic stays compiled. As built and tested on B153A (tag `rev-a-final`):
   CMSIS-DAP v2 (bulk, `src/cmsis_dap.rs`) on a composite USB device alongside WireWeaver (`src/ww/`), carrying `dap_rs`'s command processor over a GPIO bit-bang SWD driver
   (`src/swd.rs`: SWCLK/SWDIO on PA1/PA0, the SBU side of the TXS0102 level shifter, orientation-swappable, SWCLK
@@ -1250,6 +1266,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   burst shorter than the interval keeps its charge. A firmware without the feature `meter-samples` gets the
   periodic reading, with a warning. Tests: `trace_record_every_10ms_keeps_every_reading` (bench, 300 of 300),
   `decimated_meter_samples_are_the_mean_of_their_interval` (mock). Built, not tested on a board.
+- 📋 **API-76 error lists of ww_stdlib**: `ww_i2c` `i2c_configure` and `i2c_set_pullups`, `ww_gpio` `Pin::pull` and
+  `ww_uart` `monitor` and `set_pin_level` answer `NoPower`, `InUse` or `Refused` of the SBU path (FW-97) that their
+  `#[errors(..)]` lists do not name, so the host logs a warning. Needs the lists in ww_stdlib.
 - 🧪 **API-73 typed-refusals**: refusals of the power, PD source and meter items are typed variants (`PowerError`,
   `PdSourceError`, `MeterError`, limits as numbers), the English text is `portwright-core`'s `texts`, so scripts keep
   their `kind`. API 0.11.0, wire w4.0 (error types added to existing items). Firmware refuses `max_voltage` above 21 V (`VoltageAbove`), not yet tested on a board. Done: `plug.vbus_mode`,
@@ -1672,7 +1691,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   prints the level and the range the board takes, `set 1.8` / `1800mV` sets it and waits for it, `set 0` switches it
   off (`portwright-cli/src/commands/vio.rs`,
   `--format json` with `level_v`, `min_v`, `max_v`). Outside the range, or any level but 3.3 V while the firmware does not
-  set VIO, exits 4. Snapshot tests on the mock; not run against a board.
+  set VIO, exits 4. A command on the SBU lines that meets VIO off
+  names `pw vio set 3.3` (`exit.rs`). Snapshot tests on the mock; not run against a board.
 - 💡 **CLI-39 `pw call PATH ARGS`**: dynamic call of any firmware item (CORE-11), json in and out. Lab
   `own-api-method`.
 - 💡 **CLI-40 `pw probe pins` and `pw uart detect`**: measure each plug pin floating / with a weak pull-up / with a

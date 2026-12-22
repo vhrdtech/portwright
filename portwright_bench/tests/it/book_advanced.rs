@@ -143,6 +143,7 @@ fn book_output_logs_and_current() {
             (
                 "advanced/logs_and_current/record.txt",
                 &[
+                    "pw vio set 3.3",
                     "pw power on",
                     "pw trace record --power-cycle --for 4s --out node.jsonl",
                 ],

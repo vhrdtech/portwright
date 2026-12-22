@@ -238,7 +238,7 @@ pub(super) fn refusal(e: Refusal) -> wire_weaver::Error<'static, PowerError, Cau
 }
 
 /// The error of everything on the I/O expander while it does not answer.
-pub(super) fn expander_down(ExpanderDown: ExpanderDown) -> CommonError<'static, Cause> {
+pub(crate) fn expander_down(ExpanderDown: ExpanderDown) -> CommonError<'static, Cause> {
     CommonError::Refused {
         reason: Detail::Typed(Cause::ExpanderBus),
     }

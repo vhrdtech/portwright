@@ -913,7 +913,7 @@ pub enum Cause {
     McuPuEn,
     /// SBU_DIR: the SBU level shifter's direction
     SbuDir,
-    /// SBU level shifter: not driven by this firmware
+    /// SBU level shifters: a push-pull output on one SBU line excludes open drain and pulls on the other
     SbuShifter,
     /// PB1 and PB3 (IO7) share a net: only one may drive
     TiedIo7,
@@ -1073,18 +1073,19 @@ pub enum CcPull {
 pub trait Sbu {
     /// Who has SBU now.
     property!(ro+observe function: SbuFunction);
-    /// All SBU pins Hi-Z, level shifter off, pull-ups off, CC drive off; ends a CMSIS-DAP session and either UART
-    /// owner.
+    /// All SBU pins Hi-Z, level shifters and pull-ups off; ends whatever has SBU: UART, I2C, GPIO, USB, a CMSIS-DAP
+    /// session.
     #[effect(actuate)]
     fn release();
-    /// V_SBU as selected (PD3), set through `io_level` of a function.
+    /// VIO, the signal level of the SBU lines, as `vio.level` sets it: 0 while it is off.
     property!(ro+observe level: Volt);
-    /// 3K3 pull-ups to V_SBU (PC15).
-    #[errors(CommonError(InUse))]
+    /// 2.2 kOhm pull-ups to VIO on both lines, for I2C and open-drain GPIO. On needs VIO (`NoPower`) and no other
+    /// function on SBU (`InUse`); they go off when a push-pull function takes the lines.
+    #[errors(CommonError(InUse, NoPower, Refused))]
     #[effect(actuate)]
     property!(rw pullups: bool);
-    /// Plus: plug SBU to hub port 4 as USB. Main: `Unsupported`.
-    #[errors(CommonError(InUse, Unsupported))]
+    /// Plug SBU to hub port 4 as USB. Needs no VIO.
+    #[errors(CommonError(InUse, Unsupported, Refused))]
     #[effect(actuate)]
     fn route_usb(enabled: bool);
 }
@@ -1100,7 +1101,7 @@ pub enum SbuFunction {
     },
     I2c,
     Gpio,
-    /// Plus: hub port 4.
+    /// USB on the SBU lines, hub port 4.
     Usb,
 }
 

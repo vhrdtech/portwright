@@ -1,14 +1,14 @@
-//! `i2c[]`: 0 = plug SBU (I2C1), 1 = header H1 / H2 (I2C3) (`ww_i2c::I2c`, API-16). The bus task (`src/i2c.rs`)
-//! does the transfers; the handlers check the request (`portwright_board::i2c`), take the pins and wait for it.
+//! `i2c[]`: 0 = plug SBU (I2C2, or I2C1 for a swapped cable), 1 = header H1 / H2 (I2C3) (`ww_i2c::I2c`, API-16). The
+//! bus task (`src/i2c.rs`) does the transfers; the handlers check the request (`portwright_board::i2c`), take the pins
+//! and wait for it.
 
 use super::{Context, ServerState};
 use crate::i2c::{self, Op, Reply, Req, Xfer};
-use crate::vio;
+use crate::{sbu_path, vio};
 use cnt::cnt;
 use portwright_api::Cause;
 use portwright_api::Orientation;
 use portwright_board::i2c::{self as rules, Bus, Failure, Lines, OpShape, Reject, Setup};
-use portwright_board::pins::Denied;
 use wire_weaver::prelude::*;
 use ww_i2c::I2cError;
 
@@ -39,13 +39,6 @@ fn reject(r: Reject) -> Err<'static> {
         },
         Reject::Unsupported => CommonError::Unsupported,
         Reject::BufferTooBig => return wire_weaver::Error::Api(I2cError::BufferTooBig),
-    }
-    .into()
-}
-
-fn in_use(by: portwright_board::pins::Holder) -> Err<'static> {
-    CommonError::InUse {
-        by: Detail::Typed(Cause::Holder(by)),
     }
     .into()
 }
@@ -234,6 +227,11 @@ impl ServerState {
                 stretch_timeout,
             } => (speed, monitor, stretch_timeout),
         };
+        if bus == Bus::Plug
+            && let Err(e) = sbu_path::check_supplies()
+        {
+            return Ready(Err(e.into()));
+        }
         let hz = speed.to_in::<u32>(
             ww_si::Prefix::Unit,
             ww_si::Rounding::Truncate,
@@ -273,24 +271,21 @@ impl ServerState {
         else {
             return Ready(Err(reject(Reject::Unsupported)));
         };
-        match i2c::take(bus).await {
-            Ok(()) => {}
-            Err(Denied::InUse(by)) => return Ready(Err(in_use(by))),
-            Err(_) => return Ready(Err(reject(Reject::Unsupported))),
+        if let Err(d) = i2c::take(bus).await {
+            return Ready(Err(super::common_error(d).into()));
         }
         let o = match crate::swd::orientation() {
             Orientation::Swapped => Orientation::Swapped,
             _ => Orientation::Normal,
         };
-        let _ = i2c::call(
-            bus,
-            Req::On {
-                freq_hz,
-                stretch_ms,
-                o,
-            },
-        )
-        .await;
+        let on = Req::On {
+            freq_hz,
+            stretch_ms,
+            o,
+        };
+        if let Reply::NoPath(e) = i2c::call(bus, on).await {
+            return Ready(Err(e.into()));
+        }
         Ready(Ok(ww_i2c::I2cConfig {
             mode: ww_i2c::I2cMode::Master {
                 speed: ww_si::Hertz::base(freq_hz),
@@ -324,6 +319,7 @@ impl ServerState {
             match i2c::call(bus, Req::Transfer(x)).await {
                 Reply::Time { start_us, end_us } => Ok(time(start_us, end_us)),
                 Reply::Failed(f) => Err(failure(f)),
+                Reply::NoPath(e) => Err(e.into()),
                 _ => Err(wrong_state()),
             }
         }
@@ -370,6 +366,7 @@ impl ServerState {
             x.n_ops = n as u8 + 1;
             match i2c::call(bus, Req::Transfer(x)).await {
                 Reply::Failed(f) => Err(failure(f)),
+                Reply::NoPath(e) => Err(e.into()),
                 other => Ok(other),
             }
         }
@@ -427,6 +424,7 @@ impl ServerState {
                 })))
             }
             Reply::Failed(f) => Ready(Err(failure(f))),
+            Reply::NoPath(e) => Ready(Err(e.into())),
             _ => Ready(Err(wrong_state())),
         }
     }
@@ -475,6 +473,7 @@ impl ServerState {
             rules::check_ops(&x.ops[..n]).map_err(reject)?;
             match i2c::call(bus, Req::Transfer(x)).await {
                 Reply::Failed(f) => Err(failure(f)),
+                Reply::NoPath(e) => Err(e.into()),
                 other => Ok(other),
             }
         }
@@ -539,6 +538,7 @@ impl ServerState {
         match i2c::call(bus, Req::Wiggle(n)).await {
             Reply::Lines(l) => Ready(Ok(lines_state(l))),
             Reply::Failed(f) => Ready(Err(failure(f))),
+            Reply::NoPath(e) => Ready(Err(e.into())),
             _ => Ready(Err(wrong_state())),
         }
     }
@@ -547,12 +547,13 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 1],
-        _enabled: bool,
+        enabled: bool,
     ) -> RpcResult<Result<(), Err<'_>>> {
         match bus(index_chain) {
             None => Unimplemented.into(),
-            // no switched pull-ups on the header: the bus has its own. The plug's are on the expander (FW-96, FW-97)
-            Some(Bus::Header | Bus::Plug) => Ready(Err(CommonError::Unsupported.into())),
+            // no switched pull-ups on the header: the bus has its own
+            Some(Bus::Header) => Ready(Err(CommonError::Unsupported.into())),
+            Some(Bus::Plug) => Ready(sbu_path::set_pull_ups(enabled).map_err(Into::into)),
         }
     }
 
@@ -563,7 +564,8 @@ impl ServerState {
     ) -> RpcResult<bool> {
         match bus(index_chain) {
             None => Unimplemented.into(),
-            Some(Bus::Header | Bus::Plug) => Ready(false),
+            Some(Bus::Header) => Ready(false),
+            Some(Bus::Plug) => Ready(sbu_path::pull_ups()),
         }
     }
 }

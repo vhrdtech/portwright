@@ -3,19 +3,18 @@
 //!
 //! The banks' pins (`portwright_board::gpio`) change through `src/pins.rs`: a pin out of analog mode is held for its
 //! bank, so an SWD session, `i2c[]` and the bank refuse each other, and every change passes the board's pin rules
-//! (`portwright_board::pins::check`). H1 / H2 are `uart[1]`'s until a mode change out
-//! of analog takes them ([pins::header_take]); once both are analog again `uart[1]` has them back. Pin events
-//! answer `Unimplemented`.
+//! (`portwright_board::pins::check`), the plug's those of the SBU path (`src/plug_gpio.rs`). H1 / H2 are `uart[1]`'s
+//! until a mode change out of analog takes them ([Pin::set_mode]); once both are analog again `uart[1]` has them back.
+//! Pin events answer `Unimplemented`.
 
 use super::debug::common_error;
 use super::{Context, ServerState};
-use crate::pins;
-use crate::vio;
+use crate::{pins, plug_gpio, vio};
 use cnt::cnt;
-use portwright_api::Cause;
-use portwright_api::PinMode;
+use portwright_api::{Cause, McuPin, PinMode};
 use portwright_board::gpio::{self as bank, Bank, BankPin};
-use portwright_board::pins::{Change, Denied, Holder, Port, supported};
+use portwright_board::pins::{Change, Denied, Holder, Port};
+use portwright_board::sbu;
 use wire_weaver::prelude::*;
 use ww_gpio::{GpioError, Level, Mode, Pull, Speed};
 
@@ -36,21 +35,22 @@ fn bank_at(chain: [ww_client_server::ResourceIndex; 1]) -> Option<Bank> {
     Bank::at(chain[0].get().0)
 }
 
-/// The bank's pins this firmware drives: none where a pin's function is not built yet (the plug SBU lines,
-/// `portwright_board::pins::supported`, FW-97).
-fn bank_pins(b: Bank) -> &'static [BankPin] {
-    let all = b.pins();
-    if all.iter().all(|p| supported(p.holder)) {
-        all
-    } else {
-        &[]
-    }
+/// A pin at `gpio[].pin[]`.
+#[derive(Clone, Copy)]
+struct Pin {
+    /// Its index in the plug's bank, which has two MCU pins per line (`src/plug_gpio.rs`).
+    plug: Option<usize>,
+    of_bank: &'static BankPin,
 }
 
 /// The pin at `chain`, `None` past its bank.
-fn bank_pin(chain: [ww_client_server::ResourceIndex; 2]) -> Option<&'static BankPin> {
+fn bank_pin(chain: [ww_client_server::ResourceIndex; 2]) -> Option<Pin> {
+    let bank = Bank::at(chain[0].get().0)?;
     let index = usize::try_from(chain[1].get().0).ok()?;
-    bank_pins(Bank::at(chain[0].get().0)?).get(index)
+    Some(Pin {
+        plug: (bank == Bank::Plug).then_some(index),
+        of_bank: bank.pins().get(index)?,
+    })
 }
 
 /// The bank's one IO level: VIO, 0 V while it is off (FW-81).
@@ -58,40 +58,106 @@ fn io_level(b: Bank) -> ww_gpio::IoLevel {
     ww_gpio::IoLevel::new(b.io_level_mv(vio::line_mv()))
 }
 
-/// The pin's port registers and its number.
-fn now(p: &BankPin) -> (Port, u8) {
-    (pins::rule_port(p.mcu.port), p.mcu.pin)
-}
-
 fn level(high: bool) -> Level {
     if high { Level::High } else { Level::Low }
 }
 
-/// Changes `p` to `mode` with `pull` (`None` keeps ODR), for its bank.
-fn change(
-    p: &BankPin,
-    mode: PinMode,
-    level: Option<bool>,
-) -> Result<(), CommonError<'static, Cause>> {
-    pins::set_held(p.mcu, Change::Mode { mode, level }, p.holder)
+impl Pin {
+    /// The port registers and the number of the pin that shows this one's output.
+    fn now(&self) -> (Port, u8) {
+        let p = self.output_pin();
+        (pins::rule_port(p.port), p.pin)
+    }
+
+    /// The pin with this one's push-pull output.
+    fn output_pin(&self) -> McuPin {
+        match self.plug {
+            Some(0) => sbu::SBU1_PP,
+            Some(_) => sbu::SBU2_PP,
+            None => self.of_bank.mcu,
+        }
+    }
+
+    fn mode_and_pull(&self) -> (Mode, Pull) {
+        if let Some(index) = self.plug {
+            return sbu::gpio::mode_and_pull(plug_gpio::bank().mode(index));
+        }
+        let (port, pin) = self.now();
+        (bank::mode(&port, pin), bank::pull(&port, pin))
+    }
+
+    fn output(&self) -> bool {
+        if let Some(index) = self.plug {
+            return plug_gpio::bank().output(index);
+        }
+        let (port, pin) = self.now();
+        port.output(pin)
+    }
+
+    fn input(&self) -> Result<bool, CommonError<'static, Cause>> {
+        match self.plug {
+            Some(index) => plug_gpio::level(index),
+            None => pins::get(self.of_bank.mcu)
+                .map(|state| state.input)
+                .map_err(common_error),
+        }
+    }
+
+    /// Changes the pin to `mode` for its bank; `level` as for [`Change::Mode`].
+    fn change(
+        &self,
+        mode: PinMode,
+        level: Option<bool>,
+    ) -> Result<(), CommonError<'static, Cause>> {
+        if let Some(index) = self.plug {
+            return plug_gpio::set(index, mode, level);
+        }
+        pins::set_held(
+            self.of_bank.mcu,
+            Change::Mode { mode, level },
+            self.of_bank.holder,
+        )
         .map(|_| ())
         .map_err(common_error)
-}
-
-/// Sets `p`'s output register to `high` in its current mode: on an input or analog pin it shows once the pin
-/// becomes an output.
-fn set_output(p: &BankPin, high: bool) -> Result<(), CommonError<'static, Cause>> {
-    let (port, pin) = now(p);
-    let mode = bank::mode(&port, pin);
-    if matches!(mode, Mode::Custom(_)) {
-        return Err(CommonError::Refused {
-            reason: Detail::Typed(Cause::PinOnAlternate),
-        });
     }
-    let Some(mode) = bank::pin_mode(mode, bank::pull(&port, pin)) else {
-        return Err(CommonError::Unsupported);
-    };
-    change(p, mode, Some(high))
+
+    /// Sets the output register to `high` in the current mode: on an input or analog pin it shows once the pin
+    /// becomes an output.
+    fn set_output(&self, high: bool) -> Result<(), CommonError<'static, Cause>> {
+        if let Some(index) = self.plug {
+            return plug_gpio::set_output(index, high);
+        }
+        let (mode, pull) = self.mode_and_pull();
+        if matches!(mode, Mode::Custom(_)) {
+            return Err(CommonError::Refused {
+                reason: Detail::Typed(Cause::PinOnAlternate),
+            });
+        }
+        let Some(mode) = bank::pin_mode(mode, pull) else {
+            return Err(CommonError::Unsupported);
+        };
+        self.change(mode, Some(high))
+    }
+
+    /// Changes the pin to `mode` and waits until it is there: `uart[1]` stops for H1 / H2, the SBU path switches for
+    /// the plug's lines.
+    async fn set_mode(
+        &self,
+        mode: PinMode,
+        level: Option<bool>,
+    ) -> Result<(), CommonError<'static, Cause>> {
+        let holder = self.of_bank.holder;
+        if holder == Holder::HeaderGpioH1H2 && mode != PinMode::Analog {
+            pins::header_take(holder)
+                .await
+                .map_err(|by| common_error(Denied::InUse(by)))?;
+        }
+        self.change(mode, level)?;
+        match self.plug {
+            Some(index) => plug_gpio::settled(index).await,
+            None => Ok(()),
+        }
+    }
 }
 
 impl ServerState {
@@ -105,7 +171,7 @@ impl ServerState {
         &mut self,
         index_chain: [ww_client_server::ResourceIndex; 1],
     ) -> ValidIndices<'_> {
-        let pins = bank_at(index_chain).map_or(0, |b| bank_pins(b).len());
+        let pins = bank_at(index_chain).map_or(0, |b| b.pins().len());
         ValidIndices::range_u32(0..pins as u32)
     }
 
@@ -176,7 +242,7 @@ impl ServerState {
             return Unimplemented.into();
         };
         cnt!(gpio_writes: u32);
-        Ready(set_output(p, level.is_high()))
+        Ready(p.set_output(level.is_high()))
     }
 
     pub(super) fn gpio_pin_toggle(
@@ -187,9 +253,8 @@ impl ServerState {
         let Some(p) = bank_pin(index_chain) else {
             return Unimplemented.into();
         };
-        let (port, pin) = now(p);
         cnt!(gpio_writes: u32);
-        Ready(set_output(p, !port.output(pin)))
+        Ready(p.set_output(!p.output()))
     }
 
     pub(super) fn gpio_pin_output_level(
@@ -200,8 +265,7 @@ impl ServerState {
         let Some(p) = bank_pin(index_chain) else {
             return Unimplemented.into();
         };
-        let (port, pin) = now(p);
-        Ready(level(port.output(pin)))
+        Ready(level(p.output()))
     }
 
     pub(super) fn gpio_pin_input_level(
@@ -212,11 +276,7 @@ impl ServerState {
         let Some(p) = bank_pin(index_chain) else {
             return Unimplemented.into();
         };
-        Ready(
-            pins::get(p.mcu)
-                .map(|state| level(state.input))
-                .map_err(common_error),
-        )
+        Ready(p.input().map(level))
     }
 
     pub(super) fn gpio_pin_event(
@@ -242,7 +302,7 @@ impl ServerState {
         &mut self.unopened
     }
 
-    // async: a change of H1 / H2 out of analog first stops `uart[1]`
+    // async: H1 / H2 first stop `uart[1]`, the plug's lines wait for the SBU path
     pub(super) async fn gpio_pin_set_mode(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
@@ -254,23 +314,18 @@ impl ServerState {
             return Unimplemented.into();
         };
         cnt!(gpio_mode_sets: u32);
-        let (port, pin) = now(p);
         // the pull stays where the new mode can keep it
-        let Some(mode) = bank::pin_mode(mode, bank::pull(&port, pin))
-            .or_else(|| bank::pin_mode(mode, Pull::None))
+        let Some(mode) =
+            bank::pin_mode(mode, p.mode_and_pull().1).or_else(|| bank::pin_mode(mode, Pull::None))
         else {
             return Ready(Err(wire_weaver::Error::Common(CommonError::Unsupported)));
         };
-        if p.holder == Holder::HeaderGpioH1H2
-            && mode != PinMode::Analog
-            && let Err(by) = pins::header_take(p.holder).await
-        {
-            return Ready(Err(wire_weaver::Error::Common(common_error(
-                Denied::InUse(by),
-            ))));
-        }
         let initial = initial.map(|l| l.is_high());
-        Ready(change(p, mode, initial).map_err(wire_weaver::Error::Common))
+        Ready(
+            p.set_mode(mode, initial)
+                .await
+                .map_err(wire_weaver::Error::Common),
+        )
     }
 
     pub(super) fn gpio_pin_mode(
@@ -281,8 +336,7 @@ impl ServerState {
         let Some(p) = bank_pin(index_chain) else {
             return Unimplemented.into();
         };
-        let (port, pin) = now(p);
-        Ready(bank::mode(&port, pin))
+        Ready(p.mode_and_pull().0)
     }
 
     pub(super) fn set_gpio_pin_pull(
@@ -294,11 +348,10 @@ impl ServerState {
         let Some(p) = bank_pin(index_chain) else {
             return Unimplemented.into();
         };
-        let (port, pin) = now(p);
-        let Some(mode) = bank::pin_mode(bank::mode(&port, pin), value) else {
+        let Some(mode) = bank::pin_mode(p.mode_and_pull().0, value) else {
             return SetResult::SetError(wire_weaver::Error::Common(CommonError::Unsupported));
         };
-        match change(p, mode, None) {
+        match p.change(mode, None) {
             Ok(()) => SetResult::Set,
             Err(e) => SetResult::SetError(wire_weaver::Error::Common(e)),
         }
@@ -312,8 +365,7 @@ impl ServerState {
         let Some(p) = bank_pin(index_chain) else {
             return Unimplemented.into();
         };
-        let (port, pin) = now(p);
-        GetResult::Value(bank::pull(&port, pin))
+        GetResult::Value(p.mode_and_pull().1)
     }
 
     pub(super) fn set_gpio_pin_speed(
@@ -328,7 +380,7 @@ impl ServerState {
         let Some(bits) = bank::speed_bits(value) else {
             return SetResult::SetError(wire_weaver::Error::Common(CommonError::Unsupported));
         };
-        match pins::set_speed(p.mcu, bits, p.holder) {
+        match pins::set_speed(p.output_pin(), bits, p.of_bank.holder) {
             Ok(_) => SetResult::Set,
             Err(d) => SetResult::SetError(wire_weaver::Error::Common(common_error(d))),
         }
@@ -342,7 +394,7 @@ impl ServerState {
         let Some(p) = bank_pin(index_chain) else {
             return Unimplemented.into();
         };
-        let (port, pin) = now(p);
+        let (port, pin) = p.now();
         GetResult::Value(bank::speed(&port, pin))
     }
 
@@ -359,7 +411,7 @@ impl ServerState {
             pulls: MaxLen::new_unchecked(RefVec::Slice { slice: &PULLS }),
             speeds: MaxLen::new_unchecked(RefVec::Slice { slice: &SPEEDS }),
             events: false,
-            name: MaxLen::new_unchecked(p.name),
+            name: MaxLen::new_unchecked(p.of_bank.name),
         })
     }
 }

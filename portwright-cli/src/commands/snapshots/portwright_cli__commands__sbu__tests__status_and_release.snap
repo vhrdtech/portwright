@@ -2,6 +2,6 @@
 source: portwright-cli/src/commands/sbu.rs
 expression: "crate::output::render(crate::cli::Format::Text, &held)"
 ---
-function: uart (wireweaver)
+function: i2c
 level: 3.3 V
 pullups: on

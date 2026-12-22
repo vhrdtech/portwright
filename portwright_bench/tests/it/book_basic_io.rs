@@ -78,7 +78,7 @@ fn book_output_i2c() {
         &[
             (
                 "basic/i2c/scan.txt",
-                &["pw i2c scan", "pw i2c scan --format json"],
+                &["pw vio set 3.3", "pw i2c scan", "pw i2c scan --format json"],
             ),
             (
                 "basic/i2c/read.txt",
@@ -109,7 +109,7 @@ fn book_output_i2c() {
     );
 }
 
-/// GPIO on the plug's SBU pins: a pull-up input and an output, toggled, then both let go.
+/// GPIO on the plug's SBU pins: an input and an output, toggled, then both let go.
 #[test]
 fn book_output_gpio_sbu() {
     check_session(
@@ -119,7 +119,8 @@ fn book_output_gpio_sbu() {
             (
                 "basic/gpio_adc/sbu.txt",
                 &[
-                    "pw gpio mode sbu1 input --pull up",
+                    "pw vio set 3.3",
+                    "pw gpio mode sbu1 input",
                     "pw gpio read sbu1",
                     "pw gpio write sbu2 high",
                     "pw gpio toggle sbu2",
@@ -178,6 +179,7 @@ fn sbu_pullups_switch_and_release() {
         (off.code, off.stdout.as_str()),
         (ExitCode::Success, "pullups: off\n")
     );
+    bench.run("pw vio set 3.3");
     let on = bench.run("pw sbu pullups on");
     assert_eq!(
         (on.code, on.stdout.as_str()),

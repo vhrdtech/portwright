@@ -25,6 +25,8 @@ use portwright_board::power::{
 
 /// Bytes the mock's `uart[1].tx` accepts ahead, as the firmware's
 const UART_TX_BUF: u32 = 2048;
+/// Bytes `uart[0].rx` keeps for the host, as the firmware's (`fw/portwright/src/sbu_uart.rs`)
+const PLUG_RX_BUF: u32 = 2048;
 /// Bytes the mock's `uart[0].tx` accepts ahead, as the firmware's (`fw/portwright/src/sbu_uart.rs`)
 const PLUG_TX_BUF: u32 = 1024;
 /// Longest break `uart[0]` sends, as the firmware's (`portwright_board::sbu::BREAK_MS_MAX`)
@@ -246,17 +248,20 @@ impl MockServer {
             bytes: MaxLen::new_unchecked(RefVec::new_bytes(bytes)),
         };
         let n = bytes.len() as u64;
+        if !self.state.plug_uart_connected() {
+            return;
+        }
         match self.state.plug_uart {
             PlugUart::Port {
                 mode: ww_uart::Mode::Asynchronous,
                 ..
-            } if !self.state.plug_uart_parked() => {
+            } => {
                 _ = api_impl::stream_data_ser()
                     .uart(0)
                     .rx_send(&mut self.plug_rx, &chunk, n, t, out)
                     .await;
             }
-            PlugUart::Monitor if !self.state.plug_uart_parked() => {
+            PlugUart::Monitor => {
                 let item = ww_uart::MonitorChunk {
                     line: ww_uart::MonitorLine::A,
                     chunk,
@@ -278,7 +283,7 @@ impl MockServer {
         mode: ww_gpio::Mode,
         pull: ww_gpio::Pull,
         level: Option<bool>,
-    ) -> Result<PinState, CommonError<'static, Cause>> {
+    ) -> Result<(), CommonError<'static, Cause>> {
         let sbu = self.state.sbu_function;
         let result = self.state.bank_gpio_change(bank, index, mode, pull, level);
         if self.state.sbu_function != sbu {
@@ -287,22 +292,41 @@ impl MockServer {
         result
     }
 
-    /// Takes SBU for `uart[0]`, or names the function that has it.
-    fn take_sbu_for_uart(&mut self) -> Result<(), CommonError<'static, Cause>> {
-        let by = sbu_holder(self.state.sbu_function).filter(|&h| h != Holder::SbuUart);
-        if let Some(by) = by {
-            return Err(CommonError::InUse {
-                by: Detail::Typed(Cause::Holder(by)),
-            });
-        }
-        let function = SbuFunction::Uart {
-            owner: UartOwner::WireWeaver,
-        };
-        if self.state.sbu_function != function {
-            self.state.sbu_function = function;
+    /// Takes SBU for `function`, or names the one that has it.
+    fn take_sbu(&mut self, function: SbuFunction) -> Result<(), CommonError<'static, Cause>> {
+        let was = self.state.sbu_function;
+        self.state.take_sbu(function)?;
+        if function != was {
             self.mark_changed_sbu_function();
         }
         Ok(())
+    }
+
+    /// Every function on SBU ends, the lines go Hi-Z.
+    fn release_sbu(&mut self) {
+        self.i2c[I2cBus::Plug as usize] = None;
+        self.state.release_sbu();
+        self.mark_changed_sbu_function();
+        self.mark_changed_swd_session();
+    }
+
+    /// Starts `uart` on `uart[0]` with SBU for it.
+    fn take_plug_uart(&mut self, uart: PlugUart) -> Result<(), CommonError<'static, Cause>> {
+        self.state.check_sbu_supplies()?;
+        self.take_sbu(SbuFunction::Uart {
+            owner: UartOwner::WireWeaver,
+        })?;
+        self.state.plug_uart = uart;
+        self.state.check_sbu_path()
+    }
+
+    /// `vio.level` once it settled.
+    fn vio_level(&self) -> Result<ww_si::Volt, CommonError<'static, Cause>> {
+        match self.state.vio_fault {
+            None => Ok(portwright_board::power::volt(self.state.vio_mv.into())),
+            Some(VioFault::Expander) => Err(expander_refused()),
+            Some(VioFault::Level) => Err(no_vio()),
+        }
     }
 
     /// Ends what runs on `uart[0]` and frees SBU.
@@ -316,6 +340,7 @@ impl MockServer {
 
     /// Marks every observed property changed, after [super::MockDevice::with] changed the state from outside.
     pub fn mark_all_changed(&mut self) {
+        self.state.follow_sbu();
         self.mark_changed_meter_reading();
         self.mark_changed_meter_temperature();
         self.mark_changed_meter_totals();
@@ -452,6 +477,7 @@ impl MockServer {
         self.mark_changed_header_relay();
         self.mark_changed_header_vbus_sw_mode();
         self.mark_changed_header_vbus_sw();
+        self.release_sbu();
         if self.state.vio_supply == Supply::Dac {
             self.state.vio_mv = 0;
             self.state.vio_fault = None;
@@ -1098,8 +1124,7 @@ impl MockServer {
                 }
                 .into()));
             }
-            self.state.sbu_function = SbuFunction::Off;
-            self.mark_changed_sbu_function();
+            self.release_sbu();
             self.state.vbus_cycles += 1;
             self.state.plug_vbus = VbusState::Off;
             self.mark_changed_plug_vbus();
@@ -1246,10 +1271,9 @@ impl MockServer {
             self.state.vio_busy_reads = left;
             return GetError(wire_weaver::Error::Common(CommonError::Busy));
         }
-        match self.state.vio_fault {
-            None => Value(portwright_board::power::volt(self.state.vio_mv.into())),
-            Some(VioFault::Expander) => GetError(wire_weaver::Error::Common(expander_refused())),
-            Some(VioFault::Level) => GetError(wire_weaver::Error::Common(no_vio())),
+        match self.vio_level() {
+            Ok(level) => Value(level),
+            Err(e) => GetError(wire_weaver::Error::Common(e)),
         }
     }
 
@@ -1356,12 +1380,7 @@ impl MockServer {
     }
 
     async fn sbu_release(&mut self, _cx: &mut Context<'_, impl EventOut>) -> RpcResult<()> {
-        self.state.plug_uart = PlugUart::Closed;
-        self.i2c[I2cBus::Plug as usize] = None;
-        self.state.sbu_function = SbuFunction::Off;
-        self.state.release_sbu_gpio();
-        self.state.sbu_pullups = false;
-        self.mark_changed_sbu_function();
+        self.release_sbu();
         Ready(())
     }
 
@@ -1369,7 +1388,13 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<ww_si::Volt, CommonError<'_, Cause>> {
-        Value(portwright_board::power::volt(self.state.vio_mv.into()))
+        if self.state.vio_busy_reads != 0 {
+            return GetError(CommonError::Busy);
+        }
+        match self.vio_level() {
+            Ok(level) => Value(level),
+            Err(e) => GetError(e),
+        }
     }
 
     async fn set_sbu_pullups(
@@ -1377,20 +1402,17 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         value: bool,
     ) -> SetResult<wire_weaver::CommonError<'_, Cause>> {
-        if matches!(self.state.sbu_function, SbuFunction::Swd) {
-            return SetError(CommonError::InUse {
-                by: Detail::Typed(Cause::Holder(Holder::Swd)),
-            });
+        match self.state.set_sbu_pull_ups(value) {
+            Ok(()) => Set,
+            Err(e) => SetError(e),
         }
-        self.state.sbu_pullups = value;
-        Set
     }
 
     async fn get_sbu_pullups(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<bool, wire_weaver::CommonError<'_, Cause>> {
-        Value(self.state.sbu_pullups)
+        Value(self.state.sbu_pull_ups())
     }
 
     async fn sbu_route_usb(
@@ -1398,27 +1420,20 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         enabled: bool,
     ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
-        match self.state.variant {
-            BoardVariant::Plus => {
-                let now = match (enabled, self.state.sbu_function) {
-                    (true, SbuFunction::Off | SbuFunction::Usb) => SbuFunction::Usb,
-                    (true, other) => {
-                        return Ready(Err(CommonError::InUse {
-                            by: sbu_holder(other)
-                                .map_or(Detail::none(), |h| Detail::Typed(Cause::Holder(h))),
-                        }));
-                    }
-                    (false, SbuFunction::Usb) => SbuFunction::Off,
-                    (false, other) => other,
-                };
-                if now != self.state.sbu_function {
-                    self.state.sbu_function = now;
-                    self.mark_changed_sbu_function();
-                }
-                Ready(Ok(()))
+        if !enabled {
+            if self.state.sbu_function == SbuFunction::Usb {
+                self.state.sbu_function = SbuFunction::Off;
+                self.state.follow_sbu();
+                self.mark_changed_sbu_function();
             }
-            _ => Ready(Err(CommonError::Unsupported)),
+            return Ready(Ok(()));
         }
+        let taken = self
+            .state
+            .check_expander()
+            .and_then(|()| self.take_sbu(SbuFunction::Usb));
+        self.state.follow_sbu();
+        Ready(taken)
     }
 
     // ---- portwright_api::Inputs at inputs ----
@@ -1565,7 +1580,7 @@ impl MockServer {
                     ..
                 }
             );
-            if !line || self.state.plug_uart_parked() {
+            if !line || !self.state.plug_uart_connected() {
                 return;
             }
             let back = match &mut self.state.scene {
@@ -1611,7 +1626,7 @@ impl MockServer {
             high_z_mode: plug,
             test_mode: plug,
             back_feed_detector: plug,
-            rx_buffer: ww_si::Bytes::new(if plug { 4096 } else { 8192 }),
+            rx_buffer: ww_si::Bytes::new(if plug { PLUG_RX_BUF } else { 8192 }),
             tx_buffer: ww_si::Bytes::new(if plug { PLUG_TX_BUF } else { UART_TX_BUF }),
         })
     }
@@ -1645,13 +1660,12 @@ impl MockServer {
                     by: Detail::Typed(Cause::UartMonitor),
                 }));
             }
-            if let Err(e) = self.take_sbu_for_uart() {
-                return Ready(Err(e));
-            }
-            self.state.plug_uart = PlugUart::Port {
+            if let Err(e) = self.take_plug_uart(PlugUart::Port {
                 mode: config.mode,
                 prevent_back_feed: config.prevent_back_feed,
-            };
+            }) {
+                return Ready(Err(e));
+            }
         }
         Ready(Ok(ww_uart::UartConfig {
             baud_rate: ww_si::Baud::base(rate),
@@ -1684,6 +1698,9 @@ impl MockServer {
             return Ready(Err(CommonError::WrongState {
                 reason: Detail::Typed(Cause::TxRxOnly),
             }));
+        }
+        if let Err(e) = self.state.check_sbu_path() {
+            return Ready(Err(e));
         }
         if self.state.plug_uart_parked() {
             return Ready(Err(no_power()));
@@ -1723,6 +1740,9 @@ impl MockServer {
             return Ready(Err(CommonError::WrongState {
                 reason: Detail::Typed(Cause::PortNotLineMode),
             }));
+        }
+        if let Err(e) = self.state.check_sbu_path() {
+            return Ready(Err(e));
         }
         if self.state.plug_uart_parked() {
             return Ready(Err(no_power()));
@@ -1766,10 +1786,9 @@ impl MockServer {
                 by: Detail::Typed(Cause::UartPort),
             }));
         }
-        if let Err(e) = self.take_sbu_for_uart() {
+        if let Err(e) = self.take_plug_uart(PlugUart::Monitor) {
             return Ready(Err(e));
         }
-        self.state.plug_uart = PlugUart::Monitor;
         Ready(Ok(ww_uart::MonitorConfig {
             baud_rate: ww_si::Baud::base(rate),
             io_level: Some(ww_si::Volt::milli(self.state.vio_mv)),
@@ -1864,6 +1883,11 @@ impl MockServer {
                 stretch_timeout,
             } => (speed, monitor, stretch_timeout),
         };
+        if bus == I2cBus::Plug
+            && let Err(e) = self.state.check_sbu_supplies()
+        {
+            return Ready(Err(wire_weaver::Error::Common(e)));
+        }
         let hz = speed.to_in::<u32>(
             ww_si::Prefix::Unit,
             ww_si::Rounding::Truncate,
@@ -1907,10 +1931,8 @@ impl MockServer {
         else {
             return Ready(Err(i2c_reject(I2cReject::Unsupported)));
         };
-        if let Err(by) = self.i2c_take(bus) {
-            return Ready(Err(wire_weaver::Error::Common(CommonError::InUse {
-                by: Detail::Typed(Cause::Holder(by)),
-            })));
+        if let Err(e) = self.i2c_take(bus) {
+            return Ready(Err(wire_weaver::Error::Common(e)));
         }
         self.i2c[bus as usize] = Some((freq_hz, stretch_ms));
         Ready(Ok(ww_i2c::I2cConfig {
@@ -2095,12 +2117,13 @@ impl MockServer {
         // VIO) or the powered sensor board's own, the header's through its own
         let pulled_up = match bus {
             I2cBus::Plug => {
-                self.state.sbu_pullups
-                    || self
-                        .state
-                        .scene
-                        .as_ref()
-                        .is_some_and(|scene| scene.sensor_present())
+                self.state.check_sbu_path().is_ok()
+                    && (self.state.sbu_pulled_up()
+                        || self
+                            .state
+                            .scene
+                            .as_ref()
+                            .is_some_and(|scene| scene.sensor_present()))
             }
             I2cBus::Header => true,
         };
@@ -2133,13 +2156,8 @@ impl MockServer {
                 Ready(Err(wire_weaver::Error::Common(CommonError::Unsupported)))
             }
             Some(I2cBus::Plug) => {
-                if matches!(self.state.sbu_function, SbuFunction::Swd) {
-                    return Ready(Err(wire_weaver::Error::Common(CommonError::Refused {
-                        reason: Detail::Typed(Cause::Holder(Holder::Swd)),
-                    })));
-                }
-                self.state.sbu_pullups = enabled;
-                Ready(Ok(()))
+                let switched = self.state.set_sbu_pull_ups(enabled);
+                Ready(switched.map_err(wire_weaver::Error::Common))
             }
         }
     }
@@ -2152,7 +2170,7 @@ impl MockServer {
         match i2c_bus(index_chain) {
             None => Unimplemented.into(),
             Some(I2cBus::Header) => Ready(false),
-            Some(I2cBus::Plug) => Ready(self.state.sbu_pullups),
+            Some(I2cBus::Plug) => Ready(self.state.sbu_pull_ups()),
         }
     }
 
@@ -2248,23 +2266,27 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
     ) -> RpcResult<ww_gpio::Level> {
-        let Some((port, pin)) =
-            bank_index(index_chain).and_then(|(b, i)| self.state.bank_gpio(b, i))
-        else {
+        let Some(pin) = bank_index(index_chain).and_then(|(b, i)| self.state.bank_pin(b, i)) else {
             return Unimplemented.into();
         };
-        Ready(gpio_level(port.output(pin)))
+        Ready(gpio_level(pin.output))
     }
 
     async fn gpio_pin_input_level(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
-    ) -> RpcResult<ww_gpio::Level> {
-        let Some(p) = bank_index(index_chain).and_then(|(b, i)| b.pin(i)) else {
+    ) -> RpcResult<Result<ww_gpio::Level, CommonError<'_, Cause>>> {
+        let Some((bank, index)) = bank_index(index_chain) else {
             return Unimplemented.into();
         };
-        Ready(gpio_level(self.state.pin(p.mcu).input))
+        let Some(p) = bank.pin(index) else {
+            return Unimplemented.into();
+        };
+        Ready(match bank {
+            Bank::Plug => self.state.plug_line_level(index as usize).map(gpio_level),
+            Bank::Header => Ok(gpio_level(self.state.pin(p.mcu).input)),
+        })
     }
 
     async fn gpio_pin_event(
@@ -2300,20 +2322,18 @@ impl MockServer {
         let Some((bank, index)) = bank_index(index_chain) else {
             return Unimplemented.into();
         };
-        let Some((port, pin)) = self.state.bank_gpio(bank, index) else {
+        let Some(pin) = self.state.bank_pin(bank, index) else {
             return Unimplemented.into();
         };
         // the pull stays where the new mode can keep it, as on the firmware
-        let pull = portwright_board::gpio::pull(&port, pin);
-        let pull = if portwright_board::gpio::pin_mode(mode, pull).is_some() {
-            pull
+        let pull = if portwright_board::gpio::pin_mode(mode, pin.pull).is_some() {
+            pin.pull
         } else {
             ww_gpio::Pull::None
         };
         let initial = initial.map(|l| l.is_high());
         Ready(
             self.bank_gpio_change(bank, index, mode, pull, initial)
-                .map(|_| ())
                 .map_err(wire_weaver::Error::Common),
         )
     }
@@ -2323,12 +2343,10 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
     ) -> RpcResult<ww_gpio::Mode> {
-        let Some((port, pin)) =
-            bank_index(index_chain).and_then(|(b, i)| self.state.bank_gpio(b, i))
-        else {
+        let Some(pin) = bank_index(index_chain).and_then(|(b, i)| self.state.bank_pin(b, i)) else {
             return Unimplemented.into();
         };
-        Ready(portwright_board::gpio::mode(&port, pin))
+        Ready(pin.mode)
     }
 
     async fn set_gpio_pin_pull(
@@ -2340,12 +2358,11 @@ impl MockServer {
         let Some((bank, index)) = bank_index(index_chain) else {
             return Unimplemented.into();
         };
-        let Some((port, pin)) = self.state.bank_gpio(bank, index) else {
+        let Some(pin) = self.state.bank_pin(bank, index) else {
             return Unimplemented.into();
         };
-        let mode = portwright_board::gpio::mode(&port, pin);
-        match self.bank_gpio_change(bank, index, mode, value, None) {
-            Ok(_) => SetResult::Set,
+        match self.bank_gpio_change(bank, index, pin.mode, value, None) {
+            Ok(()) => SetResult::Set,
             Err(e) => SetResult::SetError(wire_weaver::Error::Common(e)),
         }
     }
@@ -2355,12 +2372,10 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
     ) -> GetResult<ww_gpio::Pull, wire_weaver::Error<'_, ww_gpio::GpioError, Cause>> {
-        let Some((port, pin)) =
-            bank_index(index_chain).and_then(|(b, i)| self.state.bank_gpio(b, i))
-        else {
+        let Some(pin) = bank_index(index_chain).and_then(|(b, i)| self.state.bank_pin(b, i)) else {
             return Unimplemented.into();
         };
-        GetResult::Value(portwright_board::gpio::pull(&port, pin))
+        GetResult::Value(pin.pull)
     }
 
     async fn set_gpio_pin_speed(
@@ -2377,12 +2392,10 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
     ) -> GetResult<ww_gpio::Speed, wire_weaver::Error<'_, ww_gpio::GpioError, Cause>> {
-        let Some((port, pin)) =
-            bank_index(index_chain).and_then(|(b, i)| self.state.bank_gpio(b, i))
-        else {
+        let Some(pin) = bank_index(index_chain).and_then(|(b, i)| self.state.bank_pin(b, i)) else {
             return Unimplemented.into();
         };
-        GetResult::Value(portwright_board::gpio::speed(&port, pin))
+        GetResult::Value(pin.speed)
     }
 
     async fn gpio_pin_capabilities(
@@ -2437,8 +2450,12 @@ impl MockServer {
                 Denied::InUse(by),
             ))));
         }
-        if matches!(name, "sbu1" | "sbu2") && self.state.vio_mv == 0 {
-            return Ready(Err(wire_weaver::Error::Common(no_vio())));
+        if matches!(name, "sbu1" | "sbu2") {
+            // the open-drain way opens for the sample
+            let there = self.state.check_sbu_supplies();
+            if let Err(e) = there.and_then(|()| self.state.check_sbu_path()) {
+                return Ready(Err(wire_weaver::Error::Common(e)));
+            }
         }
         let s = &self.state;
         let [sbu1_v, sbu2_v] = s.sbu_levels_v();
@@ -2745,34 +2762,33 @@ fn i2c_lines(up: bool) -> ww_i2c::I2cLinesState {
 impl MockServer {
     /// The bus is a master: `configure` came first.
     fn i2c_on(
-        &self,
+        &mut self,
         bus: I2cBus,
     ) -> Result<(), wire_weaver::Error<'static, ww_i2c::I2cError, Cause>> {
-        if self.i2c[bus as usize].is_some() {
-            Ok(())
-        } else {
-            Err(not_configured())
+        if self.i2c[bus as usize].is_none() {
+            return Err(not_configured());
+        }
+        match bus {
+            I2cBus::Plug => self
+                .state
+                .check_sbu_path()
+                .map_err(wire_weaver::Error::Common),
+            I2cBus::Header => Ok(()),
         }
     }
 
     /// Takes the pins for `bus` as the firmware does: `i2c[0]` needs SBU free (or its own), `i2c[1]` takes H1 / H2
     /// from `uart[1]`. `Err` names the holder.
-    fn i2c_take(&mut self, bus: I2cBus) -> Result<(), Holder> {
+    fn i2c_take(&mut self, bus: I2cBus) -> Result<(), CommonError<'static, Cause>> {
         match bus {
             I2cBus::Plug => {
-                let by = sbu_holder(self.state.sbu_function).filter(|&h| h != Holder::SbuI2c);
-                if let Some(by) = by {
-                    return Err(by);
-                }
-                if self.state.sbu_function != SbuFunction::I2c {
-                    self.state.sbu_function = SbuFunction::I2c;
-                    self.mark_changed_sbu_function();
-                }
-                Ok(())
+                self.take_sbu(SbuFunction::I2c)?;
+                self.state.check_sbu_path()
             }
             I2cBus::Header => {
                 let before = portwright_board::header::function(&self.state.claims);
-                portwright_board::header::take(&mut self.state.claims, Holder::HeaderI2c)?;
+                portwright_board::header::take(&mut self.state.claims, Holder::HeaderI2c)
+                    .map_err(|by| common_error(Denied::InUse(by)))?;
                 self.state.header_bus_follows(Some(before));
                 self.mark_changed_header_io_function();
                 Ok(())
@@ -2976,21 +2992,19 @@ impl MockServer {
         let Some((bank, index)) = bank_index(chain) else {
             return Unimplemented.into();
         };
-        let Some((port, pin)) = self.state.bank_gpio(bank, index) else {
+        let Some(pin) = self.state.bank_pin(bank, index) else {
             return Unimplemented.into();
         };
-        let mode = portwright_board::gpio::mode(&port, pin);
-        if matches!(mode, ww_gpio::Mode::Custom(_)) {
+        let high = to(pin.output);
+        if bank == Bank::Plug {
+            return Ready(self.state.set_plug_output(index as usize, high));
+        }
+        if matches!(pin.mode, ww_gpio::Mode::Custom(_)) {
             return Ready(Err(CommonError::Refused {
                 reason: Detail::Typed(Cause::PinOnAlternate),
             }));
         }
-        let pull = portwright_board::gpio::pull(&port, pin);
-        let high = to(port.output(pin));
-        Ready(
-            self.bank_gpio_change(bank, index, mode, pull, Some(high))
-                .map(|_| ()),
-        )
+        Ready(self.bank_gpio_change(bank, index, pin.mode, pin.pull, Some(high)))
     }
 }
 
@@ -3115,8 +3129,7 @@ impl MockServer {
             .into());
         }
         if release_sbu {
-            self.state.sbu_function = SbuFunction::Off;
-            self.mark_changed_sbu_function();
+            self.release_sbu();
         }
         self.state.scene_advance(u64::from(t.after_us));
         self.state.plug_vbus = VbusState::Off;
@@ -3130,14 +3143,14 @@ impl MockServer {
 }
 
 /// VIO is off: the SBU lines have no supply.
-fn no_vio() -> CommonError<'static, Cause> {
+pub(super) fn no_vio() -> CommonError<'static, Cause> {
     CommonError::NoPower {
         rail: Detail::Typed(Cause::Vio),
     }
 }
 
 /// The refusal of the functions on the I/O expander while it does not answer.
-fn expander_refused() -> CommonError<'static, Cause> {
+pub(super) fn expander_refused() -> CommonError<'static, Cause> {
     CommonError::Refused {
         reason: Detail::Typed(Cause::ExpanderBus),
     }

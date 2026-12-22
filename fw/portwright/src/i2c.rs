@@ -1,11 +1,14 @@
-//! `i2c[0]` (plug SBU, I2C1) and `i2c[1]` (header H1 / H2, I2C3) as masters (API-16). One task owns both
-//! controllers: the handlers (`ww/i2c.rs`) never wait on a bus, they hand a [Request] over and wait for its [Reply].
+//! `i2c[0]` (plug SBU, I2C2, or I2C1 for a swapped cable) and `i2c[1]` (header H1 / H2, I2C3) as masters (API-16). One
+//! task owns the controllers: the handlers (`ww/i2c.rs`) never wait on a bus, they hand a [Request] over and wait for
+//! its [Reply].
 //! The claim table decides who has the pins: the handler takes them (`Holder::SbuI2c` / `Holder::HeaderI2c`) before
-//! the first request, [Req::Off] gives them back with the pins analog again.
+//! the first request, [Req::Off] gives them back with the pins analog again. The plug bus runs on the open-drain way of
+//! the SBU path (`src/sbu_path.rs`, FW-97).
 //!
-//! The controllers run async without DMA (the byte rate is low). embassy limits, see FEATURES.md API-16: a NACK
+//! The controllers run async with DMA. embassy limits, see FEATURES.md API-16: a NACK
 //! does not say its byte, neighbouring operations of one direction are merged, a zero-length write is refused.
 
+use crate::sbu_path::{self, Route, Source};
 use crate::{Irqs, pins};
 use cnt::cnt;
 use core::cell::Cell;
@@ -21,8 +24,10 @@ use embassy_sync::mutex::Mutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
 use embedded_hal::i2c::Operation;
-use portwright_api::Orientation;
+use portwright_api::{Cause, Orientation};
 use portwright_board::i2c::{self as rules, Bus, Failure, Fault, Lines, OpShape};
+use portwright_board::pins::{Denied, Holder};
+use wire_weaver::prelude::CommonError;
 
 /// One call's data in or out: the write bytes of all its operations, the bytes read.
 pub const WRITE_BUF: usize = rules::WRITE_LEN_MAX;
@@ -78,6 +83,8 @@ pub enum Reply {
     },
     Lines(Lines),
     Failed(Failure),
+    /// The plug bus is not connected: VIO or the I/O expander is off.
+    NoPath(CommonError<'static, Cause>),
 }
 
 static REQUEST: Signal<CriticalSectionRawMutex, Request> = Signal::new();
@@ -118,13 +125,16 @@ pub fn spawn(spawner: embassy_executor::Spawner, r: crate::I2cResources) {
 
 type Driver = I2c<'static, Async, Master>;
 
-/// The DMA channels of both controllers: the async driver unwraps them, so one made without DMA panics on its first
-/// transfer.
-struct Dma {
-    i2c1_tx: Peri<'static, peripherals::DMA2_CH2>,
-    i2c1_rx: Peri<'static, peripherals::DMA2_CH3>,
-    i2c3_tx: Peri<'static, peripherals::DMA2_CH4>,
-    i2c3_rx: Peri<'static, peripherals::DMA2_CH5>,
+/// The controllers and their DMA channels: the async driver unwraps the channels, so one made without DMA panics on its
+/// first transfer. The plug bus has I2C1 or I2C2, never both.
+struct Controllers {
+    i2c1: Peri<'static, peripherals::I2C1>,
+    i2c2: Peri<'static, peripherals::I2C2>,
+    i2c3: Peri<'static, peripherals::I2C3>,
+    plug_tx: Peri<'static, peripherals::DMA2_CH2>,
+    plug_rx: Peri<'static, peripherals::DMA2_CH3>,
+    header_tx: Peri<'static, peripherals::DMA2_CH4>,
+    header_rx: Peri<'static, peripherals::DMA2_CH5>,
 }
 
 /// A bus's controller while it is on.
@@ -137,13 +147,14 @@ struct On {
 
 #[embassy_executor::task]
 async fn i2c_task(r: crate::I2cResources) {
-    let mut i2c1 = r.i2c1;
-    let mut i2c3 = r.i2c3;
-    let mut dma = Dma {
-        i2c1_tx: r.i2c1_tx_dma,
-        i2c1_rx: r.i2c1_rx_dma,
-        i2c3_tx: r.i2c3_tx_dma,
-        i2c3_rx: r.i2c3_rx_dma,
+    let mut controllers = Controllers {
+        i2c1: r.i2c1,
+        i2c2: r.i2c2,
+        i2c3: r.i2c3,
+        plug_tx: r.plug_tx_dma,
+        plug_rx: r.plug_rx_dma,
+        header_tx: r.header_tx_dma,
+        header_rx: r.header_rx_dma,
     };
     let mut plug: Option<On> = None;
     let mut header: Option<On> = None;
@@ -153,50 +164,60 @@ async fn i2c_task(r: crate::I2cResources) {
             Bus::Plug => &mut plug,
             Bus::Header => &mut header,
         };
-        let reply = match req {
+        let no_path = match (bus, &req) {
+            (Bus::Header, _) | (_, Req::Off | Req::On { .. }) => None,
+            (Bus::Plug, _) => sbu_path::check().err(),
+        };
+        // by reference: a moved transfer would be in the task's future twice
+        let reply = match &req {
+            _ if let Some(e) = no_path => Reply::NoPath(e),
             Req::Off => {
                 *slot = None;
                 off(bus);
                 set_running(bus, None);
                 Reply::Done
             }
-            Req::On {
+            &Req::On {
                 freq_hz,
                 stretch_ms,
                 o,
             } => {
-                // a running controller is reset first: the new setting starts from analog pins
+                // a running controller lets go of its pins before the path changes
                 *slot = None;
-                off(bus);
-                let drv = match bus {
-                    Bus::Plug => open_plug(&mut i2c1, &mut dma, o, freq_hz, stretch_ms),
-                    Bus::Header => open_header(&mut i2c3, &mut dma, freq_hz, stretch_ms),
+                let connected = match bus {
+                    Bus::Plug => connect_plug().await,
+                    Bus::Header => Ok(()),
                 };
-                *slot = Some(On {
-                    i2c: drv,
-                    o,
-                    freq_hz,
-                    stretch_ms,
-                });
-                set_running(bus, Some((freq_hz, stretch_ms, o)));
-                Reply::Done
+                match connected {
+                    Ok(()) => {
+                        *slot = Some(On {
+                            i2c: controllers.open(bus, o, freq_hz, stretch_ms),
+                            o,
+                            freq_hz,
+                            stretch_ms,
+                        });
+                        set_running(bus, Some((freq_hz, stretch_ms, o)));
+                        Reply::Done
+                    }
+                    Err(e) => {
+                        off(bus);
+                        set_running(bus, None);
+                        Reply::NoPath(e)
+                    }
+                }
             }
             Req::Lines => Reply::Lines(read_lines(
                 bus,
                 slot.as_ref().map_or(Orientation::Normal, |s| s.o),
             )),
-            Req::Wiggle(n) => match slot.take() {
+            &Req::Wiggle(n) => match slot.take() {
                 None => Reply::Failed(Failure::Bus),
                 Some(on) => {
                     let (freq_hz, stretch_ms, o) = (on.freq_hz, on.stretch_ms, on.o);
                     drop(on);
                     let after = wiggle(bus, o, n);
-                    let drv = match bus {
-                        Bus::Plug => open_plug(&mut i2c1, &mut dma, o, freq_hz, stretch_ms),
-                        Bus::Header => open_header(&mut i2c3, &mut dma, freq_hz, stretch_ms),
-                    };
                     *slot = Some(On {
-                        i2c: drv,
+                        i2c: controllers.open(bus, o, freq_hz, stretch_ms),
                         o,
                         freq_hz,
                         stretch_ms,
@@ -210,7 +231,7 @@ async fn i2c_task(r: crate::I2cResources) {
             },
             Req::Transfer(x) => match slot.as_mut() {
                 None => Reply::Failed(Failure::Bus),
-                Some(on) => transfer(bus, on, &x).await,
+                Some(on) => transfer(bus, on, x).await,
             },
         };
         REPLY.signal(reply);
@@ -224,77 +245,74 @@ fn config(freq_hz: u32, stretch_ms: u32) -> Config {
     c
 }
 
-fn open_plug(
-    i2c1: &mut Peri<'static, peripherals::I2C1>,
-    dma: &mut Dma,
-    o: Orientation,
-    freq_hz: u32,
-    stretch_ms: u32,
-) -> Driver {
-    // TODO(FW-97): the shifters on for the plug bus, and off in `off`
-    let c = config(freq_hz, stretch_ms);
-    // SAFETY: `clone_unchecked` of the controller: the task drops the old driver before it makes a new one. The pins are SBU1_VT / SBU2_VT, shared with the SWD host and the plug UART through the claim table:
-    // the handler took `Holder::SbuI2c` before the first `On`, nobody else touches them until `Off` made them
-    // analog again.
-    unsafe {
-        if o == Orientation::Swapped {
-            I2c::new(
-                i2c1.clone_unchecked(),
-                peripherals::PB6::steal(),
-                peripherals::PB7::steal(),
-                dma.i2c1_tx.clone_unchecked(),
-                dma.i2c1_rx.clone_unchecked(),
-                Irqs,
-                c,
-            )
-        } else {
-            I2c::new(
-                i2c1.clone_unchecked(),
-                peripherals::PB8::steal(),
-                peripherals::PB9::steal(),
-                dma.i2c1_tx.clone_unchecked(),
-                dma.i2c1_rx.clone_unchecked(),
-                Irqs,
-                c,
-            )
-        }
-    }
-}
-
-fn open_header(
-    i2c3: &mut Peri<'static, peripherals::I2C3>,
-    dma: &mut Dma,
-    freq_hz: u32,
-    stretch_ms: u32,
-) -> Driver {
-    // SAFETY: `clone_unchecked` as above. H1 / H2: `uart[1]` stopped and gave them up (`pins::header_take_i2c`), `Holder::HeaderI2c` holds them.
-    unsafe {
-        I2c::new(
-            i2c3.clone_unchecked(),
-            peripherals::PB3::steal(),
-            peripherals::PB4::steal(),
-            dma.i2c3_tx.clone_unchecked(),
-            dma.i2c3_rx.clone_unchecked(),
-            Irqs,
-            config(freq_hz, stretch_ms),
-        )
-    }
-}
-
-/// The pins of `bus` analog.
-fn off(bus: Bus) {
-    critical_section::with(|_| match bus {
-        Bus::Plug => {
-            for pb in [6usize, 7, 8, 9] {
-                pac::GPIOB
-                    .moder()
-                    .modify(|w| w.set_moder(pb, vals::Moder::Analog));
-                pac::GPIOB
-                    .pupdr()
-                    .modify(|w| w.set_pupdr(pb, vals::Pupdr::Floating));
+impl Controllers {
+    /// The controller of `bus`, for the plug bus the one whose pins fit `o`. The caller dropped the one before.
+    fn open(&mut self, bus: Bus, o: Orientation, freq_hz: u32, stretch_ms: u32) -> Driver {
+        let mut c = config(freq_hz, stretch_ms);
+        // SAFETY: `clone_unchecked` of the controllers and channels: the task drops the old driver of a bus before it
+        // makes a new one, and I2C1 and I2C2 are both the plug bus's. The pins are shared through the claim table, and
+        // nobody else touches them until `Off` made them analog again: the handler took `Holder::SbuI2c` for the
+        // plug's, and `Holder::HeaderI2c` for H1 / H2, which `uart[1]` gave up (`pins::header_take_i2c`).
+        unsafe {
+            match (bus, o) {
+                (Bus::Plug, Orientation::Swapped) => {
+                    hold_high(&mut c);
+                    I2c::new(
+                        self.i2c1.clone_unchecked(),
+                        peripherals::PB6::steal(),
+                        peripherals::PB7::steal(),
+                        self.plug_tx.clone_unchecked(),
+                        self.plug_rx.clone_unchecked(),
+                        Irqs,
+                        c,
+                    )
+                }
+                (Bus::Plug, _) => {
+                    hold_high(&mut c);
+                    I2c::new(
+                        self.i2c2.clone_unchecked(),
+                        peripherals::PB10::steal(),
+                        peripherals::PB11::steal(),
+                        self.plug_tx.clone_unchecked(),
+                        self.plug_rx.clone_unchecked(),
+                        Irqs,
+                        c,
+                    )
+                }
+                (Bus::Header, _) => I2c::new(
+                    self.i2c3.clone_unchecked(),
+                    peripherals::PB3::steal(),
+                    peripherals::PB4::steal(),
+                    self.header_tx.clone_unchecked(),
+                    self.header_rx.clone_unchecked(),
+                    Irqs,
+                    c,
+                ),
             }
         }
-        Bus::Header => {
+    }
+}
+
+/// Weak pull-ups at the MCU: the controller sees an idle bus while the path is off (VIO went), not noise.
+fn hold_high(c: &mut Config) {
+    c.scl_pullup = true;
+    c.sda_pullup = true;
+}
+
+/// The plug bus's way to the MCU, or why there is none.
+async fn connect_plug() -> Result<(), CommonError<'static, Cause>> {
+    sbu_path::set_route(Holder::SbuI2c, Route::OpenDrain, Source::Output);
+    sbu_path::listen();
+    sbu_path::ready().await.inspect_err(|_| {
+        cnt!(i2c_plug_no_path: u32, warn);
+    })
+}
+
+/// The pins of `bus` analog, for the plug's with the path off and the claim given back.
+fn off(bus: Bus) {
+    match bus {
+        Bus::Plug => sbu_path::release(Holder::SbuI2c),
+        Bus::Header => critical_section::with(|_| {
             for pb in [3usize, 4] {
                 pac::GPIOB
                     .moder()
@@ -303,8 +321,8 @@ fn off(bus: Bus) {
                     .pupdr()
                     .modify(|w| w.set_pupdr(pb, vals::Pupdr::Floating));
             }
-        }
-    });
+        }),
+    }
 }
 
 fn pins_of(bus: Bus, o: Orientation) -> (usize, usize) {
@@ -321,6 +339,16 @@ fn pins_of(bus: Bus, o: Orientation) -> (usize, usize) {
 }
 
 fn read_lines(bus: Bus, o: Orientation) -> Lines {
+    if bus == Bus::Plug {
+        // behind the translators: the open-drain side reads high below 3.3 V only by the MCU's own pull-ups
+        let (sbu1, sbu2) = sbu_path::levels();
+        let (scl, sda) = if o == Orientation::Swapped {
+            (sbu2, sbu1)
+        } else {
+            (sbu1, sbu2)
+        };
+        return Lines { scl, sda };
+    }
     let (scl, sda) = pins_of(bus, o);
     let idr = pac::GPIOB.idr().read();
     Lines {
@@ -504,13 +532,13 @@ async fn scan(bus: Bus, on: &mut On) -> Reply {
 }
 
 /// Takes the pins for `bus` (the plug bus: the SBU lines from every other function; the header: from `uart[1]`,
-/// which stops first). `Err` names the holder, or says this firmware has no such bus yet (the plug bus, FW-97).
-pub async fn take(bus: Bus) -> Result<(), portwright_board::pins::Denied> {
+/// which stops first). `Err` names the holder.
+pub async fn take(bus: Bus) -> Result<(), Denied> {
     match bus {
-        Bus::Plug => pins::claim(portwright_board::pins::Holder::SbuI2c),
+        Bus::Plug => pins::claim(Holder::SbuI2c),
         Bus::Header => pins::header_take(Bus::Header.holder())
             .await
-            .map_err(portwright_board::pins::Denied::InUse),
+            .map_err(Denied::InUse),
     }
 }
 
@@ -520,7 +548,8 @@ pub async fn release(bus: Bus) {
         let _ = call(bus, Req::Off).await;
     }
     match bus {
-        Bus::Plug => pins::release(portwright_board::pins::Holder::SbuI2c),
+        // the task did, unless the bus never ran
+        Bus::Plug => sbu_path::release(Holder::SbuI2c),
         Bus::Header => {
             if pins::holds(Bus::Header.holder()) {
                 pins::header_give_back();

@@ -114,15 +114,17 @@ starts in the field.
 ## Checking that the board boots
 
 Before the current checks, a job can make sure that the new firmware starts at all. This command restarts the board,
-waits for its console to report that it is idle, and fails the job when the board panics or stays silent:
+waits for its console to report that it is idle, and fails the job when the board panics or stays silent. The console
+needs [[VIO]] at the board's I/O voltage, which the first command sets:
 
 ```console
+$ pw vio set 3.3
 $ pw uart expect 'app: idle' --fail-on panic --power-cycle --timeout 10s --log boot.log
 ```
 
-It exits with code 1 after a panic and with code 5 when the line does not come in time. Upload `boot.log` as an
-artifact to see why a job failed. The [serial console](../basic/serial_console.md#waiting-for-a-line-from-the-device)
-page describes the options.
+The second command exits with code 1 after a panic and with code 5 when the line does not come in time. Upload
+`boot.log` as an artifact to see why a job failed. The [serial
+console](../basic/serial_console.md#waiting-for-a-line-from-the-device) page describes the options.
 
 ## Keeping jobs off each other's dongle
 

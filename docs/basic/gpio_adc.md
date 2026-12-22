@@ -32,8 +32,8 @@ It holds the line at a known level while nothing else drives it.
 
 The SBU pins of the [[plug]], `sbu1` and `sbu2`, become GPIO pins when the console, I2C, and SWD leave them free. They
 work at the [[VIO]] level, which `pw vio set` changes, as
-[setting the signal level](serial_console.md#setting-the-signal-level) shows. Below, the first command makes SBU1 an
-input with a pull-up, and the second reads it. The last two drive SBU2 high and then toggle it low:
+[setting the signal level](serial_console.md#setting-the-signal-level) shows. Below, the first command sets VIO, the
+second makes SBU1 an input, and the third reads it. The last two drive SBU2 high and then toggle it low:
 
 ```console
 --8<-- "docs/generated/basic/gpio_adc/sbu.txt"
@@ -43,6 +43,10 @@ Every command prints the pin's state afterwards: its mode, its pull, the level t
 reads. The command `pw gpio write` makes a pin an output if it is not one already. The command `pw gpio toggle` changes
 the level of an output and refuses a pin that is not an output. The command `pw gpio status` shows every pin, and
 `--format json` gives the same for a script.
+
+Portwright connects the two SBU pins through one of two circuits. One drives a pin high and low; the other serves
+open-drain pins and the internal pulls. While one SBU pin has the mode `output`, the other can therefore be an `output`
+or an `input` without a pull. Portwright refuses an open-drain pin or a pull beside it, with [[exit code]] 4.
 
 The SBU pins have one user at a time. While `pw gpio` has them, the console, I2C, and SWD cannot start, and while one of
 those runs, `pw gpio` refuses the pins. To give the pins back, set both to `off`:

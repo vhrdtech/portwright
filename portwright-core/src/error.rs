@@ -279,6 +279,23 @@ impl Error {
         })
     }
 
+    /// The device refused because VIO, the supply of the plug's SBU lines, is off: it is off after boot, and
+    /// `vio.level` switches it on. False for an error of `vio` itself, where VIO failed to come up.
+    pub fn is_vio_off(&self) -> bool {
+        let Error::Device { item, error } = self else {
+            return false;
+        };
+        !item.starts_with("Vio::")
+            && error.typed::<RawCommonErrorOwned>().is_some_and(|raw| {
+                matches!(
+                    raw.typed::<portwright_api::Cause>(),
+                    Ok(CommonErrorOwned::NoPower {
+                        rail: DetailOwned::Typed(portwright_api::Cause::Vio),
+                    })
+                )
+            })
+    }
+
     /// The device's error category, if the device answered with an error.
     pub fn device_kind(&self) -> Option<DeviceErrorKind> {
         match self {

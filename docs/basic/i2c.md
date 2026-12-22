@@ -102,9 +102,10 @@ bus does not work. For the bus on the [[plug]], Portwright can add pull-ups of 2
 --8<-- "docs/generated/basic/i2c/pullups.txt"
 ```
 
-The pull-ups stay on until you switch them off or `pw sbu release` frees the SBU pins. An SWD session on the same pins
-refuses them. Switch them on only when your board has no pull-ups of its own. Two sets in parallel draw more current
-while a line is low. A small chip may then fail to pull the line low enough.
+The pull-ups need [[VIO]], so set it first. They stay on until you switch them off or `pw sbu release` frees the SBU
+pins. The console and an SWD session on the same pins refuse them, and both switch them off when they start. Switch
+them on only when your board has no pull-ups of its own. Two sets in parallel draw more current while a line is low. A
+small chip may then fail to pull the line low enough.
 
 ## The header bus
 

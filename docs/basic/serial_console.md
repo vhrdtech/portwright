@@ -36,7 +36,8 @@ section](#the-header-uart) shows the header UART.
 ## Setting the signal level
 
 Both UARTs run at [[VIO]], the signal level that Portwright sets for the SBU pins and the header pins H1 to H3. VIO is
-off when Portwright starts, and the lines do nothing until you set it, from 1.2 V to 3.3 V. Set it to the I/O voltage of
+off when Portwright starts, and you set it from 1.2 V to 3.3 V. Until then, a command that uses the SBU pins fails with
+[[exit code]] 4, and its message names `pw vio set`. Set it to the I/O voltage of
 the device. A microcontroller that runs its pins from 1.8 V, for example, needs VIO at 1.8 V and no level adapter.
 
 The command `pw vio status` shows the level and the range that the board takes, and `pw vio set` changes the level.
@@ -118,9 +119,11 @@ command shows by how much:
 --8<-- "docs/generated/basic/serial_console/configure.txt"
 ```
 
-Most UARTs accept up to about 2 % of difference, so the 6 MBd line above may not work with every device. The UART on the
-[[plug]] runs from 4 Bd to 8 MBd, and the header UART up to 4 MBd. The framing takes 7 or 8 data bits, no, even, or odd
-parity, and 1 or 2 stop bits.
+Most UARTs accept up to about 2 % of difference, so the 6 MBd line above may not work with every device. The UART on
+the [[plug]] takes 4 Bd to 8 MBd, and the header UART up to 4 MBd. The level converters on the SBU pins set a lower
+limit for some levels. At 3.3 V, Portwright sends at up to 8 MBd and receives at up to 4 MBd. At 1.8 V, both directions
+reach 4 MBd, and at 2.5 V, receiving stays below 3 MBd. These limits come from the parts' datasheets and have not been
+measured on a board. The framing takes 7 or 8 data bits, no, even, or odd parity, and 1 or 2 stop bits.
 
 When you omit `--baud` and `--framing`, the plug UART uses a saved default, which survives a reset. You set it with
 `pw settings set`. Its `--back-feed-guard off` option saves `--allow-back-feed` as the default, and `on` restores

@@ -6,10 +6,10 @@
 //! and the unit tests; this file only moves the packets.
 //!
 //! [FUNCTION] is the second function of the composite USB device (`src/ww/mod.rs`, bedrock_usb); its endpoints
-//! are taken from the driver by [CmsisDap::new]. Neither is used until B153B's SWD host runs (FW-97).
+//! are taken from the driver by [CmsisDap::new]. Neither is used until B153B's SWD host runs (FW-89).
 #![expect(
     dead_code,
-    reason = "runs once FW-97 builds an SwdHost on B153B's SBU path"
+    reason = "runs once FW-89 builds an SwdHost on B153B's SBU path"
 )]
 
 use bedrock_usb::buffer::Single;

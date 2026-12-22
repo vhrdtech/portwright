@@ -1,7 +1,7 @@
 //! SWD host over the plug SBU lines (FW-15), for probe-rs over CMSIS-DAP v2 (`src/cmsis_dap.rs` carries the USB
 //! side) and for the Hi-Z [`release`] used by bench power-cut tests (first use: the power-cut bench).
 //!
-//! Not run on B153B yet (FW-97): nothing implements [`SwdLines`] and [`SwdTarget`], the pins of its SBU path, so no
+//! Not run on B153B yet (FW-89): nothing implements [`SwdLines`] and [`SwdTarget`], the pins of its SBU path, so no
 //! host is built and the CMSIS-DAP interface is not in the USB device. What does not depend on those pins is here
 //! and compiled: the kernels, their calibration, the SWD transactions (bit-bang and SPI2), the `dap_rs` glue and
 //! the session flow. The B153A implementation of the pins is at the tag `rev-a-final`.
@@ -27,7 +27,7 @@
 //! driven CC back-feeds an unpowered DUT through the comparator inputs otherwise.
 #![expect(
     dead_code,
-    reason = "the host runs once FW-97 implements SwdLines and SwdTarget for B153B's SBU path"
+    reason = "the host runs once FW-89 implements SwdLines and SwdTarget for B153B's SBU path"
 )]
 
 use core::arch::asm;

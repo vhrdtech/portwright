@@ -50,7 +50,7 @@ use ww_si::Second;
 
 use crate::expander::{self, ExpanderDown};
 use crate::pwr_cut::{CutPeripherals, PwrEn};
-use crate::{PwrResources, adc, board, led, plug_sink, swd};
+use crate::{PwrResources, adc, board, led, plug_sink, sbu_path};
 
 /// TIM2's count rate: one count per microsecond.
 const TIMER_HZ: u32 = 1_000_000;
@@ -630,7 +630,7 @@ pub async fn start_timed(
             p.plug.clone().cycle_arm().map(|_| ())
         })?;
         // before VBUS goes: nothing on SBU may back-power the DUT while it is off
-        swd::release().await;
+        sbu_path::release_all().await;
     }
     with(|p| {
         p.timed_free()?;
@@ -664,7 +664,7 @@ pub async fn start_usb_cycle(
         // checked on copies first: a refused cycle leaves SBU as it is
         with(|p| usb_cycle_start(&mut p.data.clone(), &mut p.plug.clone(), off, true))?;
         // before VBUS goes: nothing on SBU may back-power the DUT while it is off
-        swd::release().await;
+        sbu_path::release_all().await;
         // the expander can stop answering during the release
         expander::check_up()?;
     }

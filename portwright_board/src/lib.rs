@@ -17,7 +17,8 @@
 //!   the electrical rules of a pin change.
 //! - [`plug_sink`]: whether the plug shows Rd: the board as a sink when it runs from the plug alone.
 //! - [`power`]: the VBUS switches, their modes and the guard.
-//! - [`sbu`]: who holds the plug SBU lines, the cable orientation from their idle levels, the pins of `uart[0]`.
+//! - [`sbu`]: who holds the plug SBU lines, the cable orientation from their idle levels, the pins of `uart[0]`, the
+//!   order the level translators, pull-ups and USB switch are set in, the modes of `gpio[0]`.
 //! - [`soft_i2c`]: the bit-banged I2C master of that bus.
 //! - [`ucpd`]: CC roles of UCPD1 / UCPD2 the `debug` level may set on this board.
 //! - [`vio`]: VIO, the level of the SBU lines and H1..H3: what a board takes, the check of a host's level.

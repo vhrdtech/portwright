@@ -1,7 +1,10 @@
-$ pw gpio mode sbu1 input --pull up
-sbu1  input      pull up                 reads high
+$ pw vio set 3.3
+level: 3.30 V
+range: 1.2..=3.3 V
+$ pw gpio mode sbu1 input
+sbu1  input      pull none               reads low
 $ pw gpio read sbu1
-sbu1 high
+sbu1 low
 $ pw gpio write sbu2 high
 sbu2  output     pull none  drives high  reads high
 $ pw gpio toggle sbu2

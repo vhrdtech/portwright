@@ -187,6 +187,11 @@ fn holder_holds(claims: &Claims, holder: Holder) -> bool {
         .is_some_and(|p| claims.holder(*p) == Some(holder))
 }
 
+/// Writes `p` for the function that holds it, which knows its own rules: the SBU path (`src/sbu_path.rs`).
+pub fn write(p: McuPin, write: PinWrite) {
+    CLAIMS.lock(|_| apply(p, write));
+}
+
 /// Writes a checked change to `p`'s registers, inside the claim table's lock.
 fn apply(p: McuPin, write: PinWrite) {
     let r = regs(p.port);
@@ -217,7 +222,7 @@ fn apply(p: McuPin, write: PinWrite) {
 }
 
 /// `holder` takes its pins, or names the function that holds one of them. A function this
-/// firmware does not have yet (the SBU functions, `portwright_board::pins::supported`) is `Unsupported`.
+/// firmware does not have yet (`portwright_board::pins::supported`) is `Unsupported`.
 pub fn claim(holder: Holder) -> Result<(), Denied> {
     if !rules::supported(holder) {
         cnt!(pins_unsupported_claims: u32);
@@ -303,8 +308,7 @@ pub fn sbu_function() -> portwright_api::SbuFunction {
     CLAIMS.lock(|c| sbu::function(&c.borrow()))
 }
 
-/// `sbu.release` once every SBU function stopped (`uart[0]`, the SWD host): nobody holds SBU.
-// TODO(FW-97): the shifters off and SBU back on the MCU, once something here drives them
+/// Nobody holds SBU. Every function on it stopped before (`sbu_path::release_all`).
 pub fn release_sbu() {
     change(sbu::release);
 }

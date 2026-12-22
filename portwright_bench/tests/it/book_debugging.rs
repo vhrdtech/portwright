@@ -95,6 +95,7 @@ fn memtest_fails_only_above_the_clean_clock() {
 #[test]
 fn memtest_refuses_sbu_held_by_the_uart() {
     let bench = Bench::new(Scene::BootingBoard);
+    bench.run("pw vio set 3.3");
     bench.run("pw power on");
     bench.wait(Duration::from_secs(2));
     bench.run("echo version | pw uart open --until '> '");
@@ -108,7 +109,11 @@ fn memtest_refuses_sbu_held_by_the_uart() {
 fn book_output_crash_reports() {
     check_session(
         Scene::BootingBoard,
-        &["pw power on", "pw uart expect 'app: idle' --power-cycle"],
+        &[
+            "pw vio set 3.3",
+            "pw power on",
+            "pw uart expect 'app: idle' --power-cycle",
+        ],
         &[(
             "advanced/crash_reports/console.txt",
             &["echo selftest | pw uart open --until 'app: idle'"],

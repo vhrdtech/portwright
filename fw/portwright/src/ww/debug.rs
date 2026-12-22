@@ -41,8 +41,8 @@ fn denied(d: Denied) -> wire_weaver::Error<'static, DebugError, Cause> {
     wire_weaver::Error::Common(common_error(d))
 }
 
-/// The common error of a refused pin change, also `gpio[]`'s.
-pub(super) fn common_error(d: Denied) -> CommonError<'static, Cause> {
+/// The common error of a refused pin change, for every function with pins.
+pub(crate) fn common_error(d: Denied) -> CommonError<'static, Cause> {
     match d {
         Denied::Invalid { arg, reason } => CommonError::InvalidArgument {
             arg: ww_si::Index::new(arg),

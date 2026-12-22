@@ -11,6 +11,7 @@ def board():
     """The booting board on the plug, unpowered, with its console open."""
     mock = MockDevice(scene="booting-board")
     with mock.open() as pw:
+        pw.vio.level = 3.3
         with pw.uart.plug.open() as console:
             yield pw, console
 
@@ -56,6 +57,7 @@ def test_fail_on_raises_with_the_pattern_and_the_line(board):
 def test_a_closed_console_keeps_its_log():
     mock = MockDevice(scene="booting-board")
     with mock.open() as pw:
+        pw.vio.level = 3.3
         console = pw.uart.plug.open(baud=115200, framing="8N1", log_max=64)
         pw.power.on()
         console.expect("app: idle")

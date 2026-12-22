@@ -42,6 +42,13 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Firmware: `adc.read` of `sbu1` and `sbu2` works on rev B while VIO is on (FW-81, FW-99).
 - Mock: VIO faults and settling, `MockState::fail_vio`, `vio_fault_on_set` and `vio_settle_reads` (FW-81).
 - Tested: VIO logic on the host, firmware built dev and release; not run on a rev B board (FW-81).
+- Firmware: `uart[0]` runs on the plug's SBU lines of rev B, with automatic orientation (FW-97).
+- Firmware: `i2c[0]`, `gpio[0]`, `sbu.level`, `sbu.pullups` and `sbu.route_usb` work on rev B (FW-97).
+- Firmware: the SBU lines go Hi-Z between functions, when VIO goes off, at an expander fault and a panic (FW-97).
+- pytest-portwright: `--portwright-vio` and ini `portwright_vio` set VIO for the session, which the console needs (FW-97).
+- `pw` says to run `pw vio set 3.3` when a command on the SBU lines finds VIO off, exit code 4 (FW-97).
+- API 0.13.1: texts of `sbu` for rev B; `pullups` and `route_usb` list `NoPower` and `Refused` (FW-97).
+- Tested: SBU path logic on the host, firmware built dev and release; not run on a rev B board (FW-97).
 
 ### Changed
 
@@ -49,6 +56,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw` refuses an image without a valid header (exit 1) or for another flash layout (exit 4) before the reboot (FW-104).
 - `pw fw first-flash` leaves an identical boot page alone and writes only the firmware (FW-104).
 - `just update` runs `pw fw update`, no longer `ww dfu` (FW-104).
+- `gpio[0]`: a push-pull output on one SBU line refuses open drain and pulls on the other (FW-97).
+- Mock: SBU functions need VIO, as on the board: set `vio.level` first; `sbu.route_usb` works on every variant (FW-97).
 - Default firmware: 415.0 KiB of flash and 127.6 KiB of RAM, before 320.4 and 105.7 (API-21, FW-96).
 - Header UART compression uses 14 KiB less RAM; recorded logs shrink 2.8 to 4.0 times, before 2.9 to 4.8 (FW-42).
 - The slide switch is read only while the button is released, and is unknown when started with the button held (FW-4).

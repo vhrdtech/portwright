@@ -2,6 +2,8 @@
 source: portwright-cli/src/commands/debug.rs
 expression: "text(|o| print_pins(Format::Text, &now.ports, true, o))"
 ---
+PA2   SBU2_DIR       output high                      (reset: analog)
 PA5   VBUS_PLUG_S    output high                      (reset: analog)
 PB3   GPIO_H1        AF3                              (reset: analog)
 PB4   GPIO_H2        AF3                              (reset: analog)
+PB14  SBU1_DIR       output high                      (reset: analog)

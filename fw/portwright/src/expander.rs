@@ -96,6 +96,8 @@ struct Shared {
     fault: bool,
     /// What the SBU path shall do ([`set_sbu`]).
     sbu: SbuOutputs,
+    /// The path leaves the LSF0102 to `adc.read`.
+    adc_may_open: bool,
     /// What VIO's discharge switch shall do ([`set_vio_discharge`]).
     vio_discharge: bool,
     /// `adc.read` wants the SBU lines on its inputs ([`sense_sbu`]).
@@ -110,6 +112,7 @@ static SHARED: Mutex<CriticalSectionRawMutex, Cell<Shared>> = Mutex::new(Cell::n
     up: false,
     fault: false,
     sbu: SbuOutputs::SAFE,
+    adc_may_open: false,
     vio_discharge: Outputs::SAFE.vio_discharge,
     sbu_sense: false,
     held: None,
@@ -151,33 +154,32 @@ pub fn changed() {
     CHANGED.signal(());
 }
 
-/// Sets SBU_TO_USB, SBU_OD_EN and SBU_PU_EN, the SBU path's own. They go back to [`SbuOutputs::SAFE`] when the expander stops
-/// answering.
-#[expect(
-    dead_code,
-    reason = "the access of the SBU path (FW-97), whose lines stay in their safe state until then"
-)]
-pub fn set_sbu(sbu: SbuOutputs) -> Result<(), ExpanderDown> {
-    if sbu != SbuOutputs::SAFE {
-        check_up()?;
+/// Changes what the expander shall do, and wakes its task when that differs.
+fn want(f: impl FnOnce(&mut Shared)) {
+    let before = wanted();
+    update(f);
+    if wanted() != before {
+        changed();
     }
-    update(|s| s.sbu = sbu);
-    changed();
-    Ok(())
+}
+
+/// Sets SBU_TO_USB, SBU_OD_EN and SBU_PU_EN, the SBU path's own (`src/sbu_path.rs`), and whether `adc.read` may open
+/// the LSF0102 besides.
+pub fn set_sbu(sbu: SbuOutputs, adc_may_open: bool) {
+    want(|s| {
+        s.sbu = sbu;
+        s.adc_may_open = adc_may_open;
+    });
+}
+
+/// The SBU path's outputs as the expander confirmed them, `None` while it does not answer.
+pub fn sbu_outputs() -> Option<SbuOutputs> {
+    SHARED.lock(Cell::get).held.map(|held| held.sbu)
 }
 
 /// Sets VIO_DISCH, VIO's own. It goes back on when the expander stops answering.
 pub fn set_vio_discharge(on: bool) {
-    let changed_it = SHARED.lock(|s| {
-        let mut shared = s.get();
-        let differs = shared.vio_discharge != on;
-        shared.vio_discharge = on;
-        s.set(shared);
-        differs
-    });
-    if changed_it {
-        changed();
-    }
+    want(|s| s.vio_discharge = on);
 }
 
 /// VIO_DISCH as the expander confirmed it, `None` while it does not answer.
@@ -185,11 +187,10 @@ pub fn vio_discharge() -> Option<bool> {
     SHARED.lock(Cell::get).held.map(|held| held.vio_discharge)
 }
 
-/// Opens the LSF0102 between the SBU lines and the ADC's pins, or gives it back. The SBU path comes first: while it
-/// wants anything ([`set_sbu`]), only its outputs count.
+/// Opens the LSF0102 between the SBU lines and the ADC's pins, or gives it back. The SBU path comes first: it says
+/// when this counts ([`set_sbu`]).
 pub fn sense_sbu(on: bool) {
-    update(|s| s.sbu_sense = on);
-    changed();
+    want(|s| s.sbu_sense = on);
 }
 
 /// Since when the LSF0102 is open, ms since boot.
@@ -201,7 +202,7 @@ pub fn sbu_open_ms() -> Option<u32> {
 fn wanted() -> Outputs {
     let shared = SHARED.lock(Cell::get);
     let mut sbu = shared.sbu;
-    if shared.sbu_sense && sbu == SbuOutputs::SAFE {
+    if shared.sbu_sense && shared.adc_may_open {
         sbu.open_drain = SbuOpenDrain::Enabled;
     }
     let power = power::outputs();
@@ -279,7 +280,7 @@ pub async fn expander_task(bus: Bus) {
                 None => Some(Instant::now().as_millis() as u32),
             };
         });
-        // VIO goes off with the expander, and up once its discharge is released
+        // VIO and the SBU path go off with the expander, and on once it did its part
         vio::poll();
         match step.outcome {
             Outcome::Waiting | Outcome::Settled => {}
@@ -310,10 +311,7 @@ pub async fn expander_task(bus: Bus) {
 fn lost(e: ExpanderError) {
     cnt!(expander_lost: u32, warn);
     warn!("I/O expander: {}, every output off", e);
-    update(|s| {
-        s.sbu = SbuOutputs::SAFE;
-        s.sbu_sense = false;
-    });
+    update(|s| s.sbu_sense = false);
     power::expander_lost();
 }
 

@@ -244,6 +244,7 @@ mod tests {
     async fn scan_and_register_read_on_the_sensor_board() {
         let mock = MockDevice::start_scene("cli/i2c_sensor", Scene::I2cSensor);
         let dongle = mock.open().await.unwrap();
+        dongle.vio().set_volts(3.3).await.unwrap();
         let found = scan(&dongle, &args(Bus::Plug)).await.unwrap();
         insta::assert_snapshot!(render(Format::Text, &found));
         insta::assert_snapshot!(render(Format::Json, &found));

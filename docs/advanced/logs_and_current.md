@@ -27,6 +27,8 @@ a file, and shows the console lines as they arrive. Three options shape the reco
 - `--for` ends the recording after that much time on the [[dongle]]'s clock. Without it, the recording runs until you
   press Ctrl+C.
 
+The SBU pins that carry the console need a signal level, so the first command below sets [[VIO]] to the node's 3.3 V.
+
 ```console
 --8<-- "docs/generated/advanced/logs_and_current/record.txt"
 ```
@@ -73,7 +75,7 @@ The trace answers questions that the totals of the meter cannot:
 - The first row covers the time before the first console line. Its 180 mA are the inrush current of the boot, which
   lasts 1 ms here.
 - Each sleep draws about 350 µA, and each radio transmission draws a mean of 18.8 mA for 40 ms, with peaks of 31 mA.
-- The third wake-up needs a second transmission (`radio: no ack, retry 1`). The retry costs another 783 µC, so that
+- The third wake-up needs a second transmission (`radio: no ack, retry 1`). The retry costs another 784 µC, so that
   wake-up spends about twice the charge of the others.
 
 The currents in this trace come from the bench's simulated sensor node. The meter of a real [[dongle]] is not calibrated

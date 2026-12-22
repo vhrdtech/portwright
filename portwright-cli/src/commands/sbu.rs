@@ -192,11 +192,9 @@ mod tests {
     async fn status_and_release() {
         let mock = MockDevice::start("cli/sbu");
         mock.with(|s| {
-            s.sbu_function = SbuFunction::Uart {
-                owner: UartOwner::WireWeaver,
-            };
-            s.sbu_pullups = true;
+            s.sbu_function = SbuFunction::I2c;
             s.vio_mv = 3300;
+            s.set_sbu_pull_ups(true).unwrap();
         })
         .await;
         let dongle = mock.open().await.unwrap();
@@ -215,6 +213,7 @@ mod tests {
         let mock = MockDevice::start("cli/sbu-pullups");
         mock.with(|s| s.sbu_function = SbuFunction::Swd).await;
         let dongle = mock.open().await.unwrap();
+        dongle.vio().set_volts(3.3).await.unwrap();
         let refused = dongle.sbu().set_pullups(true).await.unwrap_err();
         assert!(refused.to_string().contains("In use"), "{refused}");
         assert!(!dongle.sbu().pullups().await.unwrap());

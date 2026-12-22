@@ -31,7 +31,9 @@ mod vio;
 
 use clients::{CLIENTS, Context, Servers, StreamOwners};
 pub use clients::{Client, ReplyTo};
+pub(crate) use debug::common_error;
 pub use meter::{MeterMarks, MeterSamples};
+pub(crate) use plug::expander_down;
 
 use crate::{hub as hub_ctl, power, settings};
 use bedrock_usb::Usb;
@@ -420,7 +422,8 @@ const MS_OS_20: MsOs20 = MsOs20 {
 };
 
 /// The composite USB device: descriptors, endpoint registers and USB SRAM are fixed at build time (bedrock_usb).
-/// CMSIS-DAP v2 (`src/cmsis_dap.rs`) joins WireWeaver in [FUNCTIONS] with the SWD host (FW-97). One IAD per function, as Windows needs for a composite device.
+/// CMSIS-DAP v2 (`src/cmsis_dap.rs`) joins WireWeaver in [FUNCTIONS] with the SWD host (FW-89). One IAD per function,
+/// as Windows needs for a composite device.
 const DEVICE: Device = Device {
     manufacturer: Str::Const("vhrd.tech"),
     product: Str::Const("Portwright"),

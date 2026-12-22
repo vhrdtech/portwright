@@ -71,7 +71,7 @@ pub enum SbuOpenDrain {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct SbuOutputs {
-    /// P2 `SBU_TO_USB`: the SBU lines on hub port 4 (U901).
+    /// P2 `SBU_TO_USB`: the SBU lines on hub port 4 (U906).
     pub to_usb: bool,
     /// P5 `SBU_OD_EN`.
     pub open_drain: SbuOpenDrain,

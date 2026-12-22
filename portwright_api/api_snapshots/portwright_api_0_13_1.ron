@@ -1,6 +1,6 @@
 // portwright_api 0.13.1 traits and types, saved by `ww api save`.
 // Do not edit, bump the crate version and save a new snapshot instead.
-// shrink_wrap sha256: cb52fa48c5eaf719cf8fdeece96b0f4b9f8a939cbea642666b12b197f14412fa
+// shrink_wrap sha256: 3c2a84ba20cd8c7cb715f0a74cf3d45e5acb0efb54a2ca9cea86e005a552b068
 (magic: 2837124336, ww_self_version: (major: 0, minor: 16, patch: 0), root: (docs: [
     "WireWeaver API of the portwright firmware (`portwright_api/` in the repo root), served by `fw/portwright/src/ww/`.",
     "",
@@ -951,7 +951,7 @@
         (docs: [], ident: "I2c", fields: Unit, discriminant: 3, since: None),
         (docs: [], ident: "Gpio", fields: Unit, discriminant: 4, since: None),
         (docs: [
-            "Plus: hub port 4.",
+            "USB on the SBU lines, hub port 4.",
         ], ident: "Usb", fields: Unit, discriminant: 5, since: None),
     ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
     SkippedFullVersion(crate_idx: 13, type_name: "UartConfig", signature: [
@@ -1481,7 +1481,7 @@
             "SBU_DIR: the SBU level shifter\'s direction",
         ], ident: "SbuDir", fields: Unit, discriminant: 20, since: None),
         (docs: [
-            "SBU level shifter: not driven by this firmware",
+            "SBU level shifters: a push-pull output on one SBU line excludes open drain and pulls on the other",
         ], ident: "SbuShifter", fields: Unit, discriminant: 21, since: None),
         (docs: [
             "PB1 and PB3 (IO7) share a net: only one may drive",
@@ -2132,21 +2132,24 @@
             "Who has SBU now.",
         ], optional: None, meta: None, identity: None),
         (id: 1, kind: Method(args: [], return_ty: None, errors: None), multiplicity: Flat, since: None, ident: "release", docs: [
-            "All SBU pins Hi-Z, level shifter off, pull-ups off, CC drive off; ends a CMSIS-DAP session and either UART",
-            "owner.",
+            "All SBU pins Hi-Z, level shifters and pull-ups off; ends whatever has SBU: UART, I2C, GPIO, USB, a CMSIS-DAP",
+            "session.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false)), identity: None),
         (id: 2, kind: Property(ty: Instance(type_idx: 27, args: [
             Type(OutOfLine(type_idx: 46)),
             Type(OutOfLine(type_idx: 9)),
         ]), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "level", docs: [
-            "V_SBU as selected (PD3), set through `io_level` of a function.",
+            "VIO, the signal level of the SBU lines, as `vio.level` sets it: 0 while it is off.",
         ], optional: None, meta: None, identity: None),
         (id: 3, kind: Property(ty: Bool, access: ReadWrite(observe: false), write_err_ty: None, errors: Some([
             (ident: "CommonError", nested: Some([
                 "InUse",
+                "NoPower",
+                "Refused",
             ])),
         ]), batched: None), multiplicity: Flat, since: None, ident: "pullups", docs: [
-            "3K3 pull-ups to V_SBU (PC15).",
+            "2.2 kOhm pull-ups to VIO on both lines, for I2C and open-drain GPIO. On needs VIO (`NoPower`) and no other",
+            "function on SBU (`InUse`); they go off when a push-pull function takes the lines.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false)), identity: None),
         (id: 4, kind: Method(args: [
             (ident: "enabled", ty: Bool, default: None, flatten: false),
@@ -2154,9 +2157,10 @@
             (ident: "CommonError", nested: Some([
                 "InUse",
                 "Unsupported",
+                "Refused",
             ])),
         ])), multiplicity: Flat, since: None, ident: "route_usb", docs: [
-            "Plus: plug SBU to hub port 4 as USB. Main: `Unsupported`.",
+            "Plug SBU to hub port 4 as USB. Needs no VIO.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false)), identity: None),
     ], compact_id: None, meta: None), crate_idx: 0),
     InLine(level: (docs: [

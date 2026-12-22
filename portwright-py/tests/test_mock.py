@@ -279,6 +279,10 @@ def test_device_error(pw, mock):
 
 
 def test_plug_uart(pw):
+    with pytest.raises(portwright.DeviceError, match="set `vio.level`") as off:
+        pw.uart.plug.configure()
+    assert off.value.kind == "no_power"
+    pw.vio.level = 3.3
     # the plug UART takes SBU; the header has no back-feed guard
     assert pw.uart.plug.configure(prevent_back_feed=True).baud == 115108
     with pytest.raises(portwright.DeviceError) as e:

@@ -270,6 +270,16 @@ impl RxSlot {
         self.tag = tag;
         self.flags = flags;
     }
+
+    /// The part of the slot without bytes yet, for [RxSlot::extend].
+    pub fn rest(&mut self) -> &mut [u8] {
+        &mut self.data[self.len as usize..]
+    }
+
+    /// The first `n` bytes of [RxSlot::rest] were filled.
+    pub fn extend(&mut self, n: usize) {
+        self.len = (self.len as usize + n).min(self.data.len()) as u16;
+    }
 }
 
 /// A ring of `N` slots (a power of two) with one producer (a receive task) and one consumer (the server task): the

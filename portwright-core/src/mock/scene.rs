@@ -706,7 +706,7 @@ impl MockState {
     /// pull-ups, whichever is higher, up to VIO (the level shifter passes no more).
     pub(crate) fn sbu_levels_v(&self) -> [f64; 2] {
         let vio = f64::from(self.vio_mv) / 1e3;
-        let pulled = if self.sbu_pullups { vio } else { 0.0 };
+        let pulled = if self.sbu_pulled_up() { vio } else { 0.0 };
         let driven = self
             .scene
             .as_ref()

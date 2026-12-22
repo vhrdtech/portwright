@@ -160,19 +160,10 @@ pub const fn refused(p: McuPin) -> Option<Cause> {
     })
 }
 
-/// Whether this firmware has `holder`'s function. The SBU path (LSF and LXC level shifters, the TCA6408 expander) is
-/// not built yet (FW-96, FW-97): the firmware answers `Unsupported` for the SWD host, `uart[0]`, `i2c[0]`,
-/// `sbu.route_usb` and SBU1 / SBU2 of `gpio[0]`. The mock serves them.
+/// Whether this firmware has `holder`'s function: it answers `Unsupported` for the SWD host (FW-89), which the mock
+/// serves.
 pub const fn supported(holder: Holder) -> bool {
-    !matches!(
-        holder,
-        Holder::Swd
-            | Holder::SwdCc
-            | Holder::SbuUart
-            | Holder::SbuUsb
-            | Holder::SbuI2c
-            | Holder::PlugSbu
-    )
+    !matches!(holder, Holder::Swd | Holder::SwdCc)
 }
 
 /// Every holder, in the order of their claim bytes.
@@ -222,8 +213,6 @@ pub const fn holder_pins(holder: Holder) -> &'static [McuPin] {
     const UCPD1: &[McuPin] = &[pin(A, 8), pin(B, 15)];
     // CC2 and DBCC2 on A5 (`PLUG_CC1`), B5 on resistors (notes_b153b.md N4)
     const UCPD2: &[McuPin] = &[pin(D, 2), pin(D, 3)];
-    // the open-drain side only: the bank's two pins
-    const PLUG_SBU: &[McuPin] = &[pin(B, 10), pin(B, 11)];
     const H0: &[McuPin] = &[pin(B, 1)];
     const H3: &[McuPin] = &[pin(B, 5)];
     // both level shifters' MCU side and the push-pull one's directions (notes_b153b.md N12): every function that
@@ -245,10 +234,11 @@ pub const fn holder_pins(holder: Holder) -> &'static [McuPin] {
         Holder::HeaderUart | Holder::HeaderI2c | Holder::HeaderGpioH1H2 => HEADER_BUS,
         Holder::Ucpd1 => UCPD1,
         Holder::Ucpd2 | Holder::PdSource => UCPD2,
-        Holder::PlugSbu => PLUG_SBU,
         Holder::HeaderGpioH0 => H0,
         Holder::HeaderGpioH3 => H3,
-        Holder::Swd | Holder::SbuUart | Holder::SbuUsb | Holder::SbuI2c => SBU_PATH,
+        Holder::Swd | Holder::PlugSbu | Holder::SbuUart | Holder::SbuUsb | Holder::SbuI2c => {
+            SBU_PATH
+        }
         // no pins on this board: V_SBU select, A2 / B2, and the plug CC drive of an SWD session (FW-89)
         Holder::VSbu | Holder::PlugIo | Holder::SwdCc => &[],
     }
@@ -793,8 +783,14 @@ mod tests {
             assert_eq!(from_claim_byte(claim_byte(h)), Some(h));
             for p in holder_pins(h) {
                 assert!(bonded(*p), "{h:?} {p:?}");
+                let on_sbu = crate::sbu::HOLDERS.contains(&h);
+                assert_eq!(
+                    matches!(refused(*p), Some(Cause::SbuDir | Cause::SbuShifter)),
+                    on_sbu,
+                    "{h:?} {p:?}"
+                );
                 assert!(
-                    !supported(h) || refused(*p).is_none(),
+                    on_sbu || refused(*p).is_none(),
                     "{h:?} {p:?} is refused to `debug`"
                 );
             }
@@ -845,10 +841,10 @@ mod tests {
     }
 
     #[test]
-    fn the_sbu_functions_are_not_built_yet() {
+    fn only_the_swd_host_is_not_built_yet() {
         for h in HOLDERS {
-            let sbu = crate::sbu::HOLDERS.contains(&h);
-            assert_eq!(supported(h), !sbu, "{h:?}");
+            let swd = matches!(h, Holder::Swd | Holder::SwdCc);
+            assert_eq!(supported(h), !swd, "{h:?}");
         }
     }
 

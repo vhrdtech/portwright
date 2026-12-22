@@ -1,0 +1,455 @@
+//! The SBU path (FW-97): what connects the plug's SBU lines to the MCU or the hub. The order it is switched in is
+//! `portwright_board::sbu::path`, unit-tested on the host; this module drives the pins and the I/O expander's outputs.
+//!
+//! A function claims the SBU pins first (`src/pins.rs`), then asks for a [`Route`] ([`set_route`]) and waits until it
+//! is there ([`ready`]). [`release`] gives both back. No request waits for the expander: [`poll`] moves the path on,
+//! from VIO's task, every ADC update and every step of the expander's task.
+//!
+//! Who drives what:
+//! - This module owns the direction pins, `MCU_PU_EN` and the mode of a pin behind a translator while its line
+//!   transmits. A function gives the level or the peripheral with its [`Source`].
+//! - The function sets the pins of the open-drain side, and the pins behind the translators while they receive. It
+//!   never makes one of the latter an output: the translator drives it.
+//!
+//! In reset and in the ROM the pins are analog and 10K hold both direction pins high, so nothing is driven. A watchdog
+//! reset is one of them: it pulls NRST low, which resets the expander too. The panic and HardFault handlers go back
+//! there first ([`safe_state`]).
+
+use core::cell::RefCell;
+
+use cnt::cnt;
+use embassy_stm32::pac::gpio::{Gpio, vals};
+use embassy_stm32::pac::{GPIOA, GPIOB};
+use embassy_sync::blocking_mutex::Mutex;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_time::{Instant, Timer};
+use portwright_api::{Cause, McuPin};
+use portwright_board::i2c::Bus;
+use portwright_board::pins::{Denied, Holder, PinWrite};
+use portwright_board::sbu;
+use portwright_board::sbu::path::{DEADLINE_MS, Direction, Drive, Inputs, Lines, Path, Status};
+use wire_weaver::prelude::*;
+
+pub use portwright_board::sbu::path::Route;
+
+use crate::expander::ExpanderDown;
+use crate::{board, expander, i2c, pins, plug_gpio, sbu_uart, swd, vio, ww};
+
+/// MCU_PU_EN, PB12: driven high the MCU-side pull-ups are on, high-Z they are off.
+const MCU_PU_EN: usize = 12;
+/// HCLK cycles between a translator's change of direction and the MCU driving its side: 125 ns, the SN74LXC1T45
+/// disables its output within 100 ns (SCES917, `tdis`).
+const TURN_ROUND_CYCLES: u32 = crate::HCLK_HZ / 8_000_000;
+/// OSPEEDR of a pin on its peripheral: 15 MHz (DS13560), for up to 8 Mbaud.
+const ALTERNATE_SPEED: u8 = 1;
+
+/// What a transmitting line sends.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// The pin's output register.
+    Output,
+    /// A peripheral that idles high, by its alternate function.
+    Alternate(u8),
+}
+
+struct State {
+    path: Path,
+    source: Source,
+    /// A break: the lines on [`Source::Alternate`] are low.
+    held_low: bool,
+    /// What the direction pins do now.
+    lines: Lines,
+    /// The path waits for something, [`poll`] is due.
+    waiting: bool,
+}
+
+static STATE: Mutex<CriticalSectionRawMutex, RefCell<State>> = Mutex::new(RefCell::new(State {
+    path: Path::new(),
+    source: Source::Output,
+    held_low: false,
+    lines: Lines::RECEIVE,
+    waiting: false,
+}));
+
+/// One line's translator.
+struct Translator {
+    /// The MCU's side.
+    pin: McuPin,
+    dir: McuPin,
+}
+
+const SBU1: Translator = Translator {
+    pin: sbu::SBU1_PP,
+    dir: sbu::SBU1_DIR,
+};
+const SBU2: Translator = Translator {
+    pin: sbu::SBU2_PP,
+    dir: sbu::SBU2_DIR,
+};
+
+/// The two ports of the path's pins.
+const fn port(p: McuPin) -> Gpio {
+    match p.port {
+        portwright_api::GpioPort::A => GPIOA,
+        _ => GPIOB,
+    }
+}
+
+fn write_level(p: McuPin, high: bool) {
+    let n = p.pin as usize;
+    port(p).bsrr().write(|w| {
+        if high {
+            w.set_bs(n, true);
+        } else {
+            w.set_br(n, true);
+        }
+    });
+}
+
+/// Inside a critical section, as every change of a mode register here.
+fn set_mode(p: McuPin, mode: vals::Moder) {
+    port(p)
+        .moder()
+        .modify(|w| w.set_moder(p.pin as usize, mode));
+}
+
+fn set_pull(p: McuPin, pull: vals::Pupdr) {
+    port(p)
+        .pupdr()
+        .modify(|w| w.set_pupdr(p.pin as usize, pull));
+}
+
+impl Translator {
+    /// The MCU lets go of its side, then the translator drives it.
+    fn receive(&self) {
+        set_mode(self.pin, vals::Moder::Input);
+        set_pull(self.pin, vals::Pupdr::Floating);
+        write_level(self.dir, true);
+    }
+
+    /// The translator lets go of the MCU's side, a pull keeps it at its level, then the MCU drives it.
+    fn transmit(&self, source: Source, held_low: bool) {
+        let n = self.pin.pin as usize;
+        let high = match source {
+            Source::Output => port(self.pin).odr().read().odr(n) == vals::Odr::High,
+            Source::Alternate(_) => !held_low,
+        };
+        let pull = if high {
+            vals::Pupdr::PullUp
+        } else {
+            vals::Pupdr::PullDown
+        };
+        set_pull(self.pin, pull);
+        port(self.pin)
+            .otyper()
+            .modify(|w| w.set_ot(n, vals::Ot::PushPull));
+        write_level(self.dir, false);
+        cortex_m::asm::delay(TURN_ROUND_CYCLES);
+        self.drive(source, held_low);
+    }
+
+    /// The MCU's side of a transmitting line on its source.
+    fn drive(&self, source: Source, held_low: bool) {
+        match source {
+            Source::Output => set_mode(self.pin, vals::Moder::Output),
+            Source::Alternate(_) if held_low => {
+                write_level(self.pin, false);
+                set_mode(self.pin, vals::Moder::Output);
+            }
+            Source::Alternate(af) => {
+                let n = self.pin.pin as usize;
+                port(self.pin)
+                    .ospeedr()
+                    .modify(|w| w.set_ospeedr(n, vals::Ospeedr::from_bits(ALTERNATE_SPEED)));
+                port(self.pin).afr(n / 8).modify(|w| w.set_afr(n % 8, af));
+                set_mode(self.pin, vals::Moder::Alternate);
+            }
+        }
+    }
+}
+
+impl State {
+    /// Moves the path on and drives the board: lines receive, then the expander, then lines transmit. When to do it
+    /// again.
+    fn step(&mut self) -> Option<u32> {
+        let drive = self.path.step(Inputs {
+            now_ms: now_ms(),
+            vio_mv: vio::line_mv(),
+            holder: pins::sbu_holder(),
+            expander: expander::sbu_outputs(),
+        });
+        self.apply(&drive);
+        // its task sleeps while nothing is awaited
+        if drive.again_ms.is_some() && !self.waiting {
+            vio::wake();
+        }
+        self.waiting = drive.again_ms.is_some();
+        drive.again_ms
+    }
+
+    fn apply(&mut self, drive: &Drive) {
+        let was = self.lines;
+        let lines = [
+            (SBU1, was.sbu1, drive.lines.sbu1),
+            (SBU2, was.sbu2, drive.lines.sbu2),
+        ];
+        for (translator, was, to) in &lines {
+            if *was == Direction::Transmit && *to == Direction::Receive {
+                translator.receive();
+            }
+        }
+        expander::set_sbu(drive.expander, drive.adc_may_open);
+        mcu_pull_ups(drive.mcu_pull_ups);
+        for (translator, was, to) in &lines {
+            if *was == Direction::Receive && *to == Direction::Transmit {
+                translator.transmit(self.source, self.held_low);
+            }
+        }
+        self.lines = drive.lines;
+    }
+
+    /// The translators of the lines that transmit.
+    fn transmitting(&self) -> impl Iterator<Item = Translator> {
+        [(SBU1, self.lines.sbu1), (SBU2, self.lines.sbu2)]
+            .into_iter()
+            .filter(|(_, d)| *d == Direction::Transmit)
+            .map(|(t, _)| t)
+    }
+
+    fn receive_all(&mut self) {
+        for t in self.transmitting() {
+            t.receive();
+        }
+        self.lines = Lines::RECEIVE;
+    }
+
+    fn transmits(&self, p: McuPin) -> bool {
+        self.transmitting().any(|t| t.pin == p)
+    }
+}
+
+fn mcu_pull_ups(on: bool) {
+    if on {
+        GPIOB.bsrr().write(|w| w.set_bs(MCU_PU_EN, true));
+    }
+    let mode = if on {
+        vals::Moder::Output
+    } else {
+        vals::Moder::Analog
+    };
+    GPIOB.moder().modify(|w| w.set_moder(MCU_PU_EN, mode));
+}
+
+fn now_ms() -> u32 {
+    Instant::now().as_millis() as u32 // wraps, as `Inputs::now_ms` allows
+}
+
+fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
+    STATE.lock(|s| f(&mut s.borrow_mut()))
+}
+
+/// Takes the pins and drives both direction pins to receive, as their pull-ups do at a reset.
+pub fn init(_pins: board::SbuResources) {
+    critical_section::with(|_| directions_receive());
+}
+
+fn directions_receive() {
+    for p in [sbu::SBU1_DIR, sbu::SBU2_DIR] {
+        write_level(p, true);
+        set_mode(p, vals::Moder::Output);
+    }
+}
+
+/// Nothing on the SBU lines, from the panic and HardFault handlers: every pin of the path analog, then both translators
+/// receive. The expander keeps its outputs until the reset that follows. Only register writes, which do nothing before
+/// the clocks of the ports are on.
+pub fn safe_state() {
+    critical_section::with(|_| {
+        pins_analog();
+        GPIOB
+            .moder()
+            .modify(|w| w.set_moder(MCU_PU_EN, vals::Moder::Analog));
+        directions_receive();
+    });
+}
+
+/// The MCU's pins on both sides of the path, PB6 to PB11, analog without a pull.
+fn pins_analog() {
+    GPIOB.moder().modify(|w| {
+        for n in 6..=11 {
+            w.set_moder(n, vals::Moder::Analog);
+        }
+    });
+    GPIOB.pupdr().modify(|w| {
+        for n in 6..=11 {
+            w.set_pupdr(n, vals::Pupdr::Floating);
+        }
+    });
+}
+
+/// Moves the path on: when VIO, the claim table or the expander changed, or after the time it returns, in ms.
+pub fn poll() -> Option<u32> {
+    with(State::step)
+}
+
+/// Asks for `route` for `holder`, which has the SBU pins; a transmitting line sends `source`. A line that no longer
+/// transmits receives on return.
+pub fn set_route(holder: Holder, route: Route, source: Source) {
+    with(|s| {
+        s.held_low = false;
+        if s.source != source {
+            s.source = source;
+            // turned round again below, onto the new source
+            s.receive_all();
+        }
+        s.path.set_route(holder, route);
+        s.step();
+    });
+}
+
+/// `holder` is done with the lines: nothing drives them, the pins are analog and the claim ends. Does nothing when
+/// another function has them.
+pub fn release(holder: Holder) {
+    if pins::sbu_holder() != Some(holder) {
+        return;
+    }
+    with(|s| {
+        s.held_low = false;
+        s.path.release();
+        s.step();
+        pins_analog();
+    });
+    pins::release(holder);
+}
+
+/// Ends a break ([`Source::Alternate`]) or starts one: a transmitting line is low meanwhile.
+pub fn hold_low(on: bool) {
+    with(|s| {
+        s.held_low = on;
+        for t in s.transmitting() {
+            t.drive(s.source, on);
+        }
+    });
+}
+
+/// Writes `p`, one of the pins behind the translators or on the open-drain side. A line that transmits takes the
+/// output level only: its mode is the path's.
+pub fn write_pin(p: McuPin, write: PinWrite) {
+    with(|s| {
+        if !s.transmits(p) {
+            pins::write(p, write);
+        } else if let Some(high) = write.output {
+            write_level(p, high);
+        }
+    });
+}
+
+/// Both pins behind the translators to inputs, for [`levels`], unless their line transmits.
+pub fn listen() {
+    let input = PinWrite {
+        output: None,
+        open_drain: false,
+        pull: 0,
+        af: None,
+        mode: portwright_board::pins::MODE_INPUT,
+    };
+    write_pin(sbu::SBU1_PP, input);
+    write_pin(sbu::SBU2_PP, input);
+}
+
+/// The levels of SBU1 and SBU2 behind the translators: they mean something while the path is [`Status::Ready`].
+pub fn levels() -> (bool, bool) {
+    let idr = GPIOB.idr().read();
+    let high = |p: McuPin| idr.idr(p.pin as usize) == vals::Idr::High;
+    (high(sbu::SBU1_PP), high(sbu::SBU2_PP))
+}
+
+pub fn status() -> Status {
+    with(|s| s.path.status())
+}
+
+/// Why the path is not there now.
+pub fn check() -> Result<(), CommonError<'static, Cause>> {
+    match status() {
+        Status::Idle | Status::Ready => Ok(()),
+        Status::Changing => Err(CommonError::Busy),
+        Status::NoVio => vio::check_on(),
+        Status::NoExpander | Status::Failed => {
+            cnt!(sbu_path_no_expander: u32);
+            Err(ww::expander_down(ExpanderDown))
+        }
+    }
+}
+
+/// Waits until the path is as asked, or says why it is not: [`DEADLINE_MS`] for each half of a change at most.
+pub async fn ready() -> Result<(), CommonError<'static, Cause>> {
+    for _ in 0..2 * DEADLINE_MS {
+        if status() != Status::Changing {
+            break;
+        }
+        Timer::after_millis(1).await;
+    }
+    check()
+}
+
+fn check_expander() -> Result<(), CommonError<'static, Cause>> {
+    expander::check_up().map_err(ww::expander_down)
+}
+
+/// Refuses while the path cannot come up: without VIO or the expander.
+pub fn check_supplies() -> Result<(), CommonError<'static, Cause>> {
+    vio::check_on()?;
+    check_expander()
+}
+
+/// Switches the pull-ups to VIO (`sbu.pullups`), or says which function does not take them.
+pub fn set_pull_ups(on: bool) -> Result<(), CommonError<'static, Cause>> {
+    if on {
+        check_supplies()?;
+    }
+    with(|s| {
+        s.path.set_pull_ups(on, pins::sbu_holder())?;
+        s.step();
+        Ok(())
+    })
+    .map_err(|by| ww::common_error(Denied::InUse(by)))
+}
+
+/// The pull-ups as asked for.
+pub fn pull_ups() -> bool {
+    with(|s| s.path.pull_ups())
+}
+
+/// Puts the lines on the hub's port 4, U906, or takes them off it.
+pub fn route_usb(on: bool) -> Result<(), CommonError<'static, Cause>> {
+    if !on {
+        release(Holder::SbuUsb);
+        return Ok(());
+    }
+    check_expander()?;
+    pins::claim(Holder::SbuUsb).map_err(ww::common_error)?;
+    set_route(Holder::SbuUsb, Route::Usb, Source::Output);
+    Ok(())
+}
+
+/// Stops every function on the SBU lines and switches the pull-ups off. Returns once nothing is connected to them, so
+/// nothing there feeds a DUT that loses its power next.
+pub async fn release_all() {
+    sbu_uart::stop().await;
+    i2c::release(Bus::Plug).await;
+    swd::release().await;
+    plug_gpio::release();
+    release(Holder::SbuUsb);
+    pins::release_sbu();
+    with(|s| {
+        // refused only for switching on
+        if s.path.set_pull_ups(false, None).is_err() {
+            cnt!(sbu_pull_ups_kept: u32, warn);
+        }
+        s.step();
+    });
+    if ready().await.is_err() {
+        // an expander that does not answer has its outputs off, or resets the MCU
+        cnt!(sbu_release_errors: u32, warn);
+    }
+}

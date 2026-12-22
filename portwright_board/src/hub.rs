@@ -38,7 +38,7 @@ const CONFIG_BYTE_3: ConfigByte3 = ConfigByte3::from_bytes([0x02]);
 const HUB_CURRENT_SELF: Milliamps = Milliamps(2);
 
 /// Ports needing their D+/D- polarity swapped, for the ports that exist on `variant`: port 2 (plug, U701) on
-/// both board variants, plus port 4 (SBU USB, U901) on Plus only — both cross D+/D- between the hub and the far
+/// both board variants, plus port 4 (SBU USB, U906) on Plus only — both cross D+/D- between the hub and the far
 /// end (hw_b153a.md §6). Unswapped, a full/high-speed device's D+ pull-up shows up on the hub's D-, which the
 /// hub reads as low-speed (FW-6: the reMarkable 2 result, `error -32`).
 fn swapped_ports(variant: BoardVariant) -> &'static [Port] {

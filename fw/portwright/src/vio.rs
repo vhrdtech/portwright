@@ -3,7 +3,7 @@
 //! supervision are `portwright_board::vio`, unit-tested on the host; this module drives the pins.
 //!
 //! No request waits: [`set`] starts a change and [`level`] answers `Busy` until VIO is there. [`vio_task`], every ADC
-//! update and every step of the expander's task move it on ([`poll`]).
+//! update and every step of the expander's task move it on ([`poll`]), and the SBU path behind it (`src/sbu_path.rs`).
 //!
 //! VIO is off, with `VIO_SP` low, before the first [`set`], after a fault, and from the first lines of the panic and
 //! HardFault handlers on ([`safe_state`]). In reset and in the ROM both pins are analog and R905 / R901 hold them low;
@@ -35,7 +35,7 @@ use portwright_board::vio::sequence::{Drive, Fault, Inputs, Reading, Sequence, S
 use wire_weaver::prelude::*;
 
 use crate::expander::{self, ExpanderDown};
-use crate::{adc, board};
+use crate::{adc, board, sbu_path};
 
 /// The charge pump's clock: io_protection s27 simulated 100 kHz to 1 MHz and names 500 kHz at 50 %.
 const PUMP_KHZ: u32 = 500;
@@ -53,7 +53,7 @@ struct Vio {
 
 static VIO: Mutex<CriticalSectionRawMutex, RefCell<Option<Vio>>> = Mutex::new(RefCell::new(None));
 
-/// [`set`] was called.
+/// [`set`] was called, or the SBU path waits for something.
 static WAKE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// Takes the pins, holds `VIO_SP` low and starts the pump, which runs from here on (notes_b153b.md N15).
@@ -184,11 +184,22 @@ fn report(status: Status) {
         Status::Off | Status::On(_) => info!("VIO: {}", status),
     }
     crate::ww::OBSERVE.mark_changed_vio_level();
+    crate::ww::OBSERVE.mark_changed_sbu_level();
 }
 
-/// Moves VIO on, and switches it off when it may not stay on.
-pub fn poll() {
-    run(|_, _| ());
+/// Moves VIO and the SBU path on, and switches them off when they may not stay on. Returns when to call it again.
+pub fn poll() -> Option<u32> {
+    let vio = run(|_, _| ());
+    let path = sbu_path::poll();
+    match (vio, path) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+}
+
+/// [`vio_task`] calls [`poll`] at once.
+pub fn wake() {
+    WAKE.signal(());
 }
 
 /// Starts to bring VIO to `level_mv`, or switches it off (`None`). Refused while the expander, which has the discharge
@@ -198,7 +209,9 @@ pub fn set(level_mv: Option<u16>) -> Result<(), ExpanderDown> {
         expander::check_up()?;
     }
     run(|sequence, now_ms| sequence.set(level_mv, now_ms));
-    WAKE.signal(());
+    // the lines let go of a level that is about to change
+    sbu_path::poll();
+    wake();
     Ok(())
 }
 
@@ -230,7 +243,6 @@ pub fn line_mv() -> u16 {
 }
 
 /// Refuses while VIO is not on and settled.
-#[cfg(feature = "adc-api")]
 pub fn check_on() -> Result<(), CommonError<'static, Cause>> {
     match line_mv() {
         0 => Err(no_power()),
@@ -244,11 +256,11 @@ fn no_power() -> CommonError<'static, Cause> {
     }
 }
 
-/// Keeps the deadlines of the sequence, also when the ADC and the expander's task are silent.
+/// Keeps the deadlines of VIO and the SBU path, also when the ADC and the expander's task are silent.
 #[embassy_executor::task]
 pub async fn vio_task() {
     loop {
-        match run(|_, _| ()) {
+        match poll() {
             Some(ms) => {
                 select(Timer::after_millis(ms.into()), WAKE.wait()).await;
             }

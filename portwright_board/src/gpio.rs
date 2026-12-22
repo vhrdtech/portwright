@@ -1,8 +1,9 @@
 //! The GPIO banks (API-15): `gpio[0]`, the plug's contacts, and `gpio[1]`, the header lines H0..H3, as MCU pins; the
 //! pin change a host's mode asks for, and the mode a pin's registers show.
 //!
-//! The plug pins are the plug's own contacts: `plug.orientation` does not move them. SBU1 / SBU2 are PB10 / PB11 on
-//! the MCU side of the LSF0102 level shifter (notes_b153b.md N12).
+//! The plug pins are the plug's own contacts: `plug.orientation` does not move them. They take their modes from
+//! [`crate::sbu::gpio::PlugBank`], since each has two ways to the MCU (notes_b153b.md N12); the bank names the pin that
+//! reads the line's level, PB8 / PB9 behind the push-pull translators.
 //!
 //! The header lines are named as the datasheet names them (J701 H0..H3: PB1, PB3, PB4, PB5).
 //!
@@ -88,8 +89,8 @@ const fn pb(pin: u8) -> McuPin {
 }
 
 const PLUG: [BankPin; 2] = [
-    bank_pin("SBU1", crate::sbu::SBU1, Holder::PlugSbu),
-    bank_pin("SBU2", crate::sbu::SBU2, Holder::PlugSbu),
+    bank_pin("SBU1", crate::sbu::SBU1_PP, Holder::PlugSbu),
+    bank_pin("SBU2", crate::sbu::SBU2_PP, Holder::PlugSbu),
 ];
 const HEADER: [BankPin; 4] = [
     BankPin {
@@ -157,7 +158,7 @@ pub fn speed_bits(speed: Speed) -> Option<u8> {
     })
 }
 
-/// Whether the holder of `holder`'s pins may let go of them: every one of them is analog in `ports`.
+/// Whether a bank of the header may let go of `holder`'s pins: every one of them is analog in `ports`.
 pub fn idle(holder: Holder, ports: &crate::pins::Ports) -> bool {
     crate::pins::holder_pins(holder)
         .iter()
@@ -208,7 +209,7 @@ mod tests {
                 .eq(want.iter().map(|(name, n)| (*name, pb(*n))))
         };
         // notes_b153b.md, MCU pin table
-        assert!(pins(Bank::Plug, &[("SBU1", 10), ("SBU2", 11)]));
+        assert!(pins(Bank::Plug, &[("SBU1", 8), ("SBU2", 9)]));
         assert!(pins(
             Bank::Header,
             &[("H0", 1), ("H1", 3), ("H2", 4), ("H3", 5)]
@@ -276,9 +277,9 @@ mod tests {
     #[test]
     fn registers_read_back_as_the_mode_set() {
         let mut claims = Claims::boot();
-        claims.claim(Holder::PlugSbu).unwrap();
+        claims.claim(Holder::HeaderGpioH0).unwrap();
         let mut ports = running();
-        let sbu1 = crate::sbu::SBU1;
+        let h0 = HEADER[0].mcu;
         for (m, p) in [
             (Mode::PushPullOutput, Pull::None),
             (Mode::OpenDrainOutput, Pull::Up),
@@ -289,11 +290,11 @@ mod tests {
                 mode: pin_mode(m, p).unwrap(),
                 level: Some(true),
             };
-            set(&mut ports, sbu1, change, &claims, Holder::PlugSbu).unwrap();
-            let port = &ports[port_index(sbu1.port)];
-            assert_eq!((mode(port, sbu1.pin), pull(port, sbu1.pin)), (m, p));
+            set(&mut ports, h0, change, &claims, Holder::HeaderGpioH0).unwrap();
+            let port = &ports[port_index(h0.port)];
+            assert_eq!((mode(port, h0.pin), pull(port, h0.pin)), (m, p));
         }
-        assert!(idle(Holder::PlugSbu, &ports));
+        assert!(idle(Holder::HeaderGpioH0, &ports));
     }
 
     #[test]
@@ -344,7 +345,7 @@ mod tests {
     #[test]
     fn idle_only_when_both_pins_are_analog() {
         let mut claims = Claims::boot();
-        claims.claim(Holder::PlugSbu).unwrap();
+        crate::header::take(&mut claims, Holder::HeaderGpioH1H2).unwrap();
         let mut ports = running();
         let input = Change::Mode {
             mode: PinMode::Input,
@@ -352,13 +353,13 @@ mod tests {
         };
         set(
             &mut ports,
-            crate::sbu::SBU2,
+            crate::header::H2,
             input,
             &claims,
-            Holder::PlugSbu,
+            Holder::HeaderGpioH1H2,
         )
         .unwrap();
-        assert!(!idle(Holder::PlugSbu, &ports));
+        assert!(!idle(Holder::HeaderGpioH1H2, &ports));
         assert!(idle(Holder::HeaderGpioH0, &ports));
     }
 }

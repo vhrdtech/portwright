@@ -18,9 +18,11 @@ mod log;
 mod net;
 mod pd;
 mod pins;
+mod plug_gpio;
 mod plug_sink;
 mod power;
 mod pwr_cut;
+mod sbu_path;
 mod sbu_uart;
 mod settings;
 mod swd;
@@ -81,17 +83,28 @@ assign_resources! {
         /// Must match the DMA interrupt bound in Irqs
         rx_dma: DMA1_CH3,
     }
+    plug_uart: PlugUartResources {
+        /// `uart[0]` on the plug SBU lines (`src/sbu_uart.rs`, API-14); its pins are the claim table's.
+        usart3: USART3,
+        usart6: USART6,
+        /// Must match the DMA interrupts bound in Irqs
+        tx_dma: DMA1_CH6,
+        rx3_dma: DMA1_CH7,
+        rx6_dma: DMA2_CH1,
+    }
     i2c: I2cResources {
-        /// `i2c[0]` on the plug SBU lines (`src/i2c.rs`, API-16); its pins are the claim table's, as the plug UART's.
+        /// `i2c[0]` on the plug SBU lines (`src/i2c.rs`, API-16): I2C2, or I2C1 for a swapped cable. Its pins are the
+        /// claim table's, as the plug UART's.
         i2c1: I2C1,
+        i2c2: I2C2,
         /// `i2c[1]` on the header's H1 / H2.
         i2c3: I2C3,
         /// The async driver needs DMA channels (`new_no_dma` panics in its async calls): DMA2 channels 2 to 5, bound
         /// in Irqs.
-        i2c1_tx_dma: DMA2_CH2,
-        i2c1_rx_dma: DMA2_CH3,
-        i2c3_tx_dma: DMA2_CH4,
-        i2c3_rx_dma: DMA2_CH5,
+        plug_tx_dma: DMA2_CH2,
+        plug_rx_dma: DMA2_CH3,
+        header_tx_dma: DMA2_CH4,
+        header_rx_dma: DMA2_CH5,
     }
     pd: PdResources {
         /// The plug CC PHY: the PD source (`src/pd/mod.rs`, API-30). Its pins are shared with the SWD host's CC drive
@@ -110,10 +123,11 @@ assign_resources! {
 bind_interrupts!(pub struct Irqs {
     DMA1_CHANNEL1 => dma::InterruptHandler<peripherals::DMA1_CH1>;
     DMA1_CHANNEL2_3 => dma::InterruptHandler<peripherals::DMA1_CH2>, dma::InterruptHandler<peripherals::DMA1_CH3>;
-    USART1 => usart::InterruptHandler<peripherals::USART1>;
     I2C1 => i2c_drv::EventInterruptHandler<peripherals::I2C1>, i2c_drv::ErrorInterruptHandler<peripherals::I2C1>;
-    I2C2_3 => i2c_drv::EventInterruptHandler<peripherals::I2C3>, i2c_drv::ErrorInterruptHandler<peripherals::I2C3>;
-    USART3_4_5_6_LPUART1 => usart::InterruptHandler<peripherals::USART3>, usart::InterruptHandler<peripherals::USART5>;
+    I2C2_3 => i2c_drv::EventInterruptHandler<peripherals::I2C2>, i2c_drv::ErrorInterruptHandler<peripherals::I2C2>,
+        i2c_drv::EventInterruptHandler<peripherals::I2C3>, i2c_drv::ErrorInterruptHandler<peripherals::I2C3>;
+    USART3_4_5_6_LPUART1 => usart::InterruptHandler<peripherals::USART3>, usart::InterruptHandler<peripherals::USART5>,
+        usart::InterruptHandler<peripherals::USART6>;
     DMA1_CH4_7_DMA2_CH1_5_DMAMUX1_OVR => dma::InterruptHandler<peripherals::DMA1_CH4>, dma::InterruptHandler<peripherals::DMA1_CH5>,
         dma::InterruptHandler<peripherals::DMA1_CH6>, dma::InterruptHandler<peripherals::DMA1_CH7>,
         dma::InterruptHandler<peripherals::DMA2_CH1>, dma::InterruptHandler<peripherals::DMA2_CH2>,
@@ -214,6 +228,8 @@ async fn boot(spawner: embassy_executor::Spawner, word: portwright_board::boot::
 
     // VIO off and its pump running, before the ADC and expander tasks, which move it on (FW-81)
     vio::init(b.vio);
+    // both SBU lines receive, before the first poll of the path (FW-97)
+    sbu_path::init(b.sbu);
     spawner.spawn(unwrap!(vio::vio_task()));
 
     spawner.spawn(unwrap!(adc::adc_task(r.adc, board::adc_inputs(b.adc))));
@@ -245,6 +261,7 @@ async fn boot(spawner: embassy_executor::Spawner, word: portwright_board::boot::
     // H1 / H2 stay in their reset state (analog)
     #[cfg(not(feature = "header-uart"))]
     let _ = r.uart;
+    spawner.spawn(unwrap!(sbu_uart::plug_uart_task(r.plug_uart)));
     i2c::spawn(spawner, r.i2c);
     // off until a host sets `plug.pd.source`
     pd::start(r.pd);
@@ -264,6 +281,7 @@ unsafe fn DefaultHandler(irqn: i16) {
 unsafe fn HardFault(ef: &cortex_m_rt::ExceptionFrame) -> ! {
     let exc_return = bedrock_crash::exc_return!(); // first: lr still holds EXC_RETURN here
     pwr_cut::force_off();
+    sbu_path::safe_state();
     vio::safe_state();
     // Saved for the next boot (src/last_reset.rs, served as device.last_reset), then reset instead of looping
     // (FW-13). With `probe-rs run` the debugger stops at the fault before this handler runs.

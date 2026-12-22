@@ -12,9 +12,14 @@
 //! 10 kΩ, plus the MCU's own) and SWDIO a pull-up (the MCU's own). With the dongle's weak pull-ups on both SBU nets
 //! the SWCLK net reads low and the SWDIO net high, so the net that reads low tells where SWCLK is.
 //!
-//! **UART.** `uart[0]` runs on USART3 through the push-pull shifters (SN74LXC1T45, notes_b153b.md N12): TX on PB8
-//! (SBU1) and RX on PB9 (SBU2), and its CR2.SWAP for a swapped cable. The monitor receives both lines at once:
-//! USART1_RX on PB7 (tied to SBU1's open-drain side) and USART3_RX on PB9 (SBU2).
+//! **UART.** `uart[0]` sends and receives through the push-pull translators (SN74LXC1T45, notes_b153b.md N12). USART3
+//! sends on PB8 (SBU1), or with CR2.SWAP on PB9 (SBU2) for a swapped cable. Each line has one receiver in every
+//! session: USART3 on PB9 for SBU2, and USART6 with CR2.SWAP on PB8 for SBU1. The monitor uses both receivers.
+//!
+//! How the lines are connected for each function is [`path`]'s, the modes of the GPIO bank are [`gpio`]'s.
+
+pub mod gpio;
+pub mod path;
 
 use crate::pins::{Claims, Holder};
 use portwright_api::{McuPin, Orientation, SbuFunction};
@@ -27,12 +32,14 @@ const fn pin(port: portwright_api::GpioPort, pin: u8) -> McuPin {
 pub const SBU1: McuPin = pin(portwright_api::GpioPort::B, 10);
 /// SBU2 through the LSF0102 (SBU2_GPIO_OD).
 pub const SBU2: McuPin = pin(portwright_api::GpioPort::B, 11);
-/// SBU1 through its push-pull shifter: USART3_TX (AF4), or its RX with CR2.SWAP.
-pub const SBU1_VT_USART3: McuPin = pin(portwright_api::GpioPort::B, 8);
-/// SBU2 through its push-pull shifter: USART3_RX (AF4), or its TX with CR2.SWAP.
-pub const SBU2_VT_USART3: McuPin = pin(portwright_api::GpioPort::B, 9);
-/// Tied to [`SBU1`]: USART1_RX (AF0), the monitor's line A.
-pub const SBU1_VT_USART1: McuPin = pin(portwright_api::GpioPort::B, 7);
+/// SBU1 through its push-pull translator (SBU1_GPIO_PP): USART3_TX (AF4), and USART6_RX (AF8) with CR2.SWAP.
+pub const SBU1_PP: McuPin = pin(portwright_api::GpioPort::B, 8);
+/// SBU2 through its push-pull translator (SBU2_GPIO_PP): USART3_RX (AF4), or its TX with CR2.SWAP.
+pub const SBU2_PP: McuPin = pin(portwright_api::GpioPort::B, 9);
+/// The direction of SBU1's translator: high receives, which its 10K pull-up gives at a reset.
+pub const SBU1_DIR: McuPin = pin(portwright_api::GpioPort::B, 14);
+/// The direction of SBU2's translator.
+pub const SBU2_DIR: McuPin = pin(portwright_api::GpioPort::A, 2);
 
 /// The functions that sit on the SBU lines, what [`release`] frees.
 pub const HOLDERS: [Holder; 6] = [
@@ -80,14 +87,6 @@ pub fn release(claims: &mut Claims) {
     }
 }
 
-/// Whether `sbu.pullups` may change now: `Err` names an SWD session, which keeps them off.
-pub fn pullups_free(claims: &Claims) -> Result<(), Holder> {
-    match holder(claims) {
-        Some(Holder::Swd) => Err(Holder::Swd),
-        _ => Ok(()),
-    }
-}
-
 /// The orientation from the levels of the dongle's SBU1 net and SBU2 net, read with pull-ups while
 /// the plug CC is driven. `None` when both read alike: no target, a target without power or without the SWCLK
 /// pull-down, or a mux that did not switch.
@@ -102,7 +101,7 @@ pub fn orientation_from_levels(sbu1_high: bool, sbu2_high: bool) -> Option<Orien
 }
 
 /// The orientation of a UART on SBU from the idle levels of the SBU1 and SBU2 nets, read with pull-downs
-/// and the push-pull shifters not driving. A powered DUT holds its TX high when idle, and that is the dongle's RX:
+/// and the push-pull translators receiving. A powered DUT holds its TX high when idle, and that is the dongle's RX:
 /// SBU2 in [`Orientation::Normal`], SBU1 swapped. `None` when both read alike: no DUT, an unpowered one, a DUT that
 /// pulls its RX up as hard, or one sending at that moment.
 pub fn uart_orientation_from_idle(sbu1_high: bool, sbu2_high: bool) -> Option<Orientation> {
@@ -125,34 +124,6 @@ pub fn resolve(setting: Orientation, sbu1_high: bool, sbu2_high: bool) -> Option
     }
 }
 
-/// `uart[0]`'s pins for an orientation in use: USART3 sends, the USART on the DUT's TX line receives.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub struct UartPins {
-    /// USART3's CR2.SWAP: its TX on the SBU2 net.
-    pub swap: bool,
-    /// The pin that sends (USART3).
-    pub tx: McuPin,
-    /// The pin that receives: USART3_RX on the SBU2 net, USART1_RX on SBU1 (swapped). The receiver of each net is
-    /// the same in every session, so `Auto` can listen on both and keep the one that decodes ([`Drive::Listen`]).
-    pub rx: McuPin,
-}
-
-/// The pins for `orientation` (resolved first, see [`resolve`]; `Auto` is taken as `Normal` here).
-pub const fn uart_pins(orientation: Orientation) -> UartPins {
-    match orientation {
-        Orientation::Swapped => UartPins {
-            swap: true,
-            tx: SBU2_VT_USART3,
-            rx: SBU1_VT_USART1,
-        },
-        Orientation::Normal | Orientation::Auto => UartPins {
-            swap: false,
-            tx: SBU1_VT_USART3,
-            rx: SBU2_VT_USART3,
-        },
-    }
-}
-
 /// The orientation in which the DUT's TX is the SBU1 net (`sbu1`) or the SBU2 net: the line that decoded while
 /// `Auto` listened.
 pub const fn orientation_of_rx(sbu1: bool) -> Orientation {
@@ -172,9 +143,8 @@ pub struct DutPower {
     pub own_supply: bool,
 }
 
-/// Whether `uart[0]` may drive the SBU lines (the level shifter on): always without `prevent_back_feed`, else only
-/// while the DUT has power. Otherwise the shifter stays off and nothing on SBU is driven: an idle-high TX and the
-/// shifter's 10K pull-ups would feed an unpowered DUT through its pins.
+/// Whether `uart[0]` may drive the SBU lines: always without `prevent_back_feed`, else only while the DUT has power.
+/// Otherwise both lines only receive: an idle-high TX would feed an unpowered DUT through its pin.
 pub const fn may_drive(prevent_back_feed: bool, power: DutPower) -> bool {
     !prevent_back_feed || power.plug_vbus || power.own_supply
 }
@@ -184,28 +154,28 @@ pub const fn may_drive(prevent_back_feed: bool, power: DutPower) -> bool {
 pub const SUPPLY_DECAY_MS: u32 = 200;
 
 /// How often `Auto` looks at the idle levels while it listens and nothing decoded: a DUT that stays silent until
-/// spoken to is resolved this way. A look turns the shifter off for about 0.1 ms, and a byte that starts then is
-/// lost, so looks are rare.
+/// spoken to is resolved this way. A look that falls into a start bit can take the DUT's pulled-up RX for its TX, so
+/// looks are rare and a chunk that decodes comes first.
 pub const LISTEN_LOOK_MS: u32 = 250;
 
-/// What the level shifter of `uart[0]` does after a look of the guard ([`UartGuard::poll`]).
+/// What `uart[0]` does with the lines after a look of the guard ([`UartGuard::poll`]).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Drive {
-    /// Off: nothing on SBU is driven, the idle levels are read with pull-downs.
+    /// Nothing on SBU is driven, the idle levels are read with pull-downs.
     Park,
-    /// On with no TX driven: `Auto` is not resolved, the DUT may be driven. The SBU1 net's receiver (USART1) and the
+    /// As parked, but the DUT may be driven and `Auto` is not resolved. The SBU1 net's receiver (USART6) and the
     /// SBU2 net's (USART3) both listen, and the first that decodes a chunk resolves it ([`UartGuard::decoded`]).
     /// The DUT's first line after power-on goes out right after its TX goes high, faster than a look at the idle
     /// levels could follow.
     Listen,
-    /// On, TX driven, in this orientation.
+    /// TX driven, in this orientation.
     Line(Orientation),
 }
 
 /// The back-feed guard of `uart[0]` over a session: from one look at plug VBUS and the idle levels to the next, it
-/// says what the level shifter does ([`UartGuard::poll`]).
+/// says what the port does with the lines ([`UartGuard::poll`]).
 ///
-/// The idle levels can be read only while the shifter is off. A line read high while plug VBUS was on says nothing
+/// The idle levels can be read only while no line is driven. A line read high while plug VBUS was on says nothing
 /// about a supply of the DUT's own, so the guard parks the port when plug VBUS goes off and looks again: the DUT
 /// keeps its TX high for [`SUPPLY_DECAY_MS`] on its own supply only. Once `Auto` is resolved, a look with both lines
 /// low keeps the orientation while plug VBUS is on (the DUT sending a start bit) and forgets it while VBUS is off
@@ -246,8 +216,8 @@ impl UartGuard {
         }
     }
 
-    /// One look, `elapsed_ms` after the last: plug VBUS now and the idle levels of SBU1 and SBU2 when the shifter
-    /// is off (`None` while it is on). [`Drive::Park`] unless [`may_drive`] allows it; then the orientation once
+    /// One look, `elapsed_ms` after the last: plug VBUS now and the idle levels of SBU1 and SBU2 when they were read
+    /// (`None` while a line is driven). [`Drive::Park`] unless [`may_drive`] allows it; then the orientation once
     /// known ([`resolve`]), [`Drive::Listen`] before.
     pub fn poll(
         &mut self,
@@ -412,17 +382,6 @@ mod tests {
     }
 
     #[test]
-    fn pullups_are_kept_by_an_swd_session_only() {
-        let mut c = Claims::boot();
-        assert_eq!(pullups_free(&c), Ok(()));
-        take(&mut c, Holder::SbuUart).unwrap();
-        assert_eq!(pullups_free(&c), Ok(()));
-        release(&mut c);
-        take(&mut c, Holder::Swd).unwrap();
-        assert_eq!(pullups_free(&c), Err(Holder::Swd));
-    }
-
-    #[test]
     fn uart_idle_high_line_is_the_receive_line() {
         assert_eq!(
             uart_orientation_from_idle(false, true),
@@ -456,8 +415,8 @@ mod tests {
     const SBU1_HIGH: (bool, bool) = (true, false);
     const SBU2_HIGH: (bool, bool) = (false, true);
 
-    /// The guard's answers for `(plug VBUS, levels)` steps 5 ms apart, the shifter on while it says so; the
-    /// levels are read while it is off, and while it listens when a look is due.
+    /// The guard's answers for `(plug VBUS, levels)` steps 5 ms apart, a line driven while it says so; the
+    /// levels are read while parked, and while it listens when a look is due.
     fn run<const N: usize>(guard: &mut UartGuard, steps: [(bool, (bool, bool)); N]) -> [Drive; N] {
         let mut on = false;
         steps.map(|(vbus, levels)| {
@@ -609,23 +568,16 @@ mod tests {
     }
 
     #[test]
-    fn swapped_uart_sends_on_sbu2() {
-        let n = uart_pins(Orientation::Normal);
-        assert_eq!(
-            (n.swap, n.tx, n.rx),
-            (false, SBU1_VT_USART3, SBU2_VT_USART3)
-        );
-        let s = uart_pins(Orientation::Swapped);
-        assert_eq!((s.swap, s.tx, s.rx), (true, SBU2_VT_USART3, SBU1_VT_USART1));
-    }
-
-    #[test]
-    fn uart_pins_are_held_by_the_uart() {
-        for p in [SBU1, SBU2, SBU1_VT_USART3, SBU2_VT_USART3, SBU1_VT_USART1] {
-            assert!(
-                crate::pins::holder_pins(Holder::SbuUart).contains(&p),
-                "{p:?}"
-            );
+    fn the_pins_of_the_path_are_held_by_every_function_on_it() {
+        for h in [
+            Holder::PlugSbu,
+            Holder::SbuUart,
+            Holder::SbuI2c,
+            Holder::SbuUsb,
+        ] {
+            for p in [SBU1, SBU2, SBU1_PP, SBU2_PP, SBU1_DIR, SBU2_DIR] {
+                assert!(crate::pins::holder_pins(h).contains(&p), "{h:?} {p:?}");
+            }
         }
     }
 

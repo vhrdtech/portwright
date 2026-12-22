@@ -109,12 +109,14 @@ fn booting_board_console() {
 #[test]
 fn booting_board_expect() {
     let bench = Bench::new(Scene::BootingBoard);
+    assert_eq!(bench.run("pw vio set 3.3").code, ExitCode::Success);
     assert_eq!(bench.run("pw power on").code, ExitCode::Success);
     let ready = bench.run("pw uart expect 'radio: ready' --timeout 10s --power-cycle 100ms");
     assert_eq!(ready.code, ExitCode::Success, "{ready:?}");
     assert_eq!(ready.stdout, "radio: ready, channel 11\n");
 
     let bench = Bench::new(Scene::BootingBoard);
+    assert_eq!(bench.run("pw vio set 3.3").code, ExitCode::Success);
     assert_eq!(bench.run("pw power on").code, ExitCode::Success);
     let regex = bench
         .run("pw uart expect --regex 'channel \\d+' --format jsonl --log boot.log --power-cycle");
@@ -124,6 +126,7 @@ fn booting_board_expect() {
     assert_eq!(json["line"], "radio: ready, channel 11");
 
     let bench = Bench::new(Scene::BootingBoard);
+    assert_eq!(bench.run("pw vio set 3.3").code, ExitCode::Success);
     assert_eq!(bench.run("pw power on").code, ExitCode::Success);
     let failed = bench.run("pw uart expect 'app: idle' --fail-on 'image ok' --power-cycle");
     assert_eq!(failed.code, ExitCode::Failure, "{failed:?}");
@@ -131,10 +134,34 @@ fn booting_board_expect() {
     assert!(failed.stderr.contains("`image ok` matched"), "{failed:?}");
 
     let bench = Bench::new(Scene::BootingBoard);
+    assert_eq!(bench.run("pw vio set 3.3").code, ExitCode::Success);
     assert_eq!(bench.run("pw power on").code, ExitCode::Success);
     let late = bench.run("pw uart expect 'never printed' --timeout 1500ms --power-cycle");
     assert_eq!(late.code, ExitCode::Timeout, "{late:?}");
     assert!(late.stderr.contains("timed out"), "{late:?}");
+}
+
+/// VIO is off after the start: a command on the SBU lines says what to run, and works after it.
+#[test]
+fn sbu_commands_say_to_set_vio() {
+    let bench = Bench::new(Scene::I2cSensor);
+    for line in [
+        "pw i2c scan",
+        "pw sbu pullups on",
+        "pw gpio write sbu1 high",
+        "echo version | pw uart open --until '> '",
+    ] {
+        let off = bench.run(line);
+        assert_eq!(off.code, ExitCode::DeviceError, "{line}: {off:?}");
+        assert_eq!(
+            off.stderr,
+            "portwright: error: VIO is off, so the SBU lines have no supply: set it to the target's level first, \
+             e.g. `pw vio set 3.3`\n",
+            "{line}"
+        );
+    }
+    assert_eq!(bench.run("pw vio set 3.3").code, ExitCode::Success);
+    assert_eq!(bench.run("pw i2c scan").code, ExitCode::Success);
 }
 
 /// Every io stream prints one JSON object per line under `--format jsonl` and refuses `--format json` where it
@@ -142,6 +169,7 @@ fn booting_board_expect() {
 #[test]
 fn io_streams_print_jsonl() {
     let bench = Bench::new(Scene::BootingBoard);
+    assert_eq!(bench.run("pw vio set 3.3").code, ExitCode::Success);
     assert_eq!(bench.run("pw power on").code, ExitCode::Success);
     let streams = [
         "pw power watch --interval 100ms --count 3 --format jsonl",
@@ -170,6 +198,7 @@ fn io_streams_print_jsonl() {
 #[test]
 fn trace_record_and_view() {
     let bench = Bench::new(Scene::SensorNode);
+    assert_eq!(bench.run("pw vio set 3.3").code, ExitCode::Success);
     assert_eq!(bench.run("pw power on").code, ExitCode::Success);
     let refused = bench.run("pw trace record --for 1s --format json");
     assert_eq!(refused.code, ExitCode::Failure, "{refused:?}");
@@ -768,6 +797,7 @@ fn meter_records(stdout: &str) -> Vec<serde_json::Value> {
 #[test]
 fn trace_record_every_10ms_keeps_every_reading() {
     let bench = Bench::new(Scene::SensorNode);
+    assert_eq!(bench.run("pw vio set 3.3").code, ExitCode::Success);
     assert_eq!(bench.run("pw power on").code, ExitCode::Success);
     let run = bench.run("pw trace record --every 10ms --for 3s --format jsonl");
     assert_eq!(run.code, ExitCode::Success, "{run:?}");

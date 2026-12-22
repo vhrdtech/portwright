@@ -60,6 +60,7 @@ fn build_id() -> &'static [u8] {
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
     crate::pwr_cut::force_off();
+    crate::sbu_path::safe_state();
     crate::vio::safe_state();
     bedrock_crash::capture_panic(info, uptime_ms());
     // defmt only: Display2Format would keep core::fmt and every Display / Debug a panic message can reach

@@ -4,7 +4,7 @@ expression: "text(|o| print_pins(Format::Text, &now.ports, false, o))"
 ---
 PA0   VIO_S          analog                           reads low
 PA1   PD_EXT_IO      analog                           reads low
-PA2   SBU2_DIR       analog                           reads low
+PA2   SBU2_DIR       output high                      reads high
 PA3   VBUS_RCPT_S    analog                           reads low
 PA4   VIO_SP         analog                           reads low
 PA5   VBUS_PLUG_S    output high                      reads high
@@ -32,7 +32,7 @@ PB10  SBU1_GPIO_OD   analog                           reads low
 PB11  SBU2_GPIO_OD   analog                           reads low
 PB12  MCU_PU_EN      analog                           reads low
 PB13  PWR_EN         analog                           reads low
-PB14  SBU1_DIR       analog                           reads low
+PB14  SBU1_DIR       output high                      reads high
 PB15  RCPT_CC2       analog                           reads low
 PC6   GND            analog                           reads low
 PC7   +3V3           analog                           reads low

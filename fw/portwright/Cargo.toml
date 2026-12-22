@@ -138,7 +138,7 @@ debug-button = []
 # source for `uart[1].rx` (FW-42); without it the method answers Unsupported
 uart-replay = ["header-uart"]
 # `swd.mode` starts as SPI (FW-21, SPI2 through the SBU level shifter) instead of bit-bang; it can still be changed at
-# run time with `PortwrightApi::swd_mode`. The SWD host itself waits for FW-97.
+# run time with `PortwrightApi::swd_mode`. The SWD host itself waits for FW-89.
 swd-spi = []
 # a test image that panics at every start before USB is up, to check the boot-loop fallback into the ROM bootloader
 # (FW-45); never for a release

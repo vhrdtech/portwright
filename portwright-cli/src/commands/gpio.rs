@@ -486,6 +486,7 @@ mod tests {
     async fn plug_pins_drive_read_and_let_go() {
         let mock = MockDevice::start("cli/gpio_plug");
         let dongle = mock.open().await.unwrap();
+        dongle.vio().set_volts(3.3).await.unwrap();
         insta::assert_snapshot!(render(
             Format::Text,
             &Reports(status(&dongle).await.unwrap())
@@ -505,13 +506,18 @@ mod tests {
         assert_eq!(flipped.output, WwLevel::Low);
         // a pin that is not an output is left alone
         assert_eq!(toggle(&dongle, Pin::H3).await.unwrap(), Err(WwMode::Analog));
-        let pulled = set_mode(&dongle, Pin::Sbu2, Mode::Input, Some(Pull::Up))
+        let input = set_mode(&dongle, Pin::Sbu2, Mode::Input, None)
             .await
             .unwrap();
         assert_eq!(
-            (pulled.mode, pulled.pull, pulled.input),
-            (WwMode::Input, WwPull::Up, WwLevel::High)
+            (input.mode, input.pull, input.input),
+            (WwMode::Input, WwPull::None, WwLevel::Low)
         );
+        // beside a push-pull output the other line takes no pull
+        let err = set_mode(&dongle, Pin::Sbu2, Mode::Input, Some(Pull::Up))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("SBU level shifters"), "{err}");
         let od = set_mode(&dongle, Pin::H0, Mode::OpenDrain, Some(Pull::Up))
             .await
             .unwrap();
@@ -540,6 +546,7 @@ mod tests {
     async fn sbu_pins_and_an_swd_session_refuse_each_other() {
         let mock = MockDevice::start("cli/gpio_swd");
         let dongle = mock.open().await.unwrap();
+        dongle.vio().set_volts(3.3).await.unwrap();
         mock.with(|s| {
             s.swd_session = api::SwdSession::Connected {
                 clock: api::Hertz::base(1_000_000u32),

@@ -408,21 +408,91 @@ async fn sbu() {
     assert!(sbu.pullups().await.unwrap());
 
     mock.with(|s| s.sbu_function = SbuFunction::Swd).await;
-    let e = sbu.set_pullups(false).await.unwrap_err();
+    let e = sbu.set_pullups(true).await.unwrap_err();
     assert_eq!(device_kind(e), DeviceErrorKind::InUse);
+    sbu.set_pullups(false).await.unwrap();
     sbu.release().await.unwrap();
     assert_eq!(sbu.function().await.unwrap(), SbuFunction::Off);
     assert!(!sbu.pullups().await.unwrap());
 
-    let e = sbu.route_usb(true).await.unwrap_err();
-    assert_eq!(
-        device_kind(e),
-        DeviceErrorKind::Unsupported,
-        "Main has no hub port 4"
-    );
-    mock.with(|s| s.variant = BoardVariant::Plus).await;
+    // USB runs on its own levels, not on VIO
+    dongle.vio().set_level(mv(0)).await.unwrap();
     sbu.route_usb(true).await.unwrap();
     assert_eq!(sbu.function().await.unwrap(), SbuFunction::Usb);
+    sbu.route_usb(false).await.unwrap();
+    assert_eq!(sbu.function().await.unwrap(), SbuFunction::Off);
+
+    mock.with(|s| s.expander_down = true).await;
+    let e = sbu.route_usb(true).await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::Refused);
+    assert_eq!(sbu.function().await.unwrap(), SbuFunction::Off);
+}
+
+/// VIO is off after boot: every function of the SBU lines that needs it says so and takes nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sbu_functions_need_vio() {
+    use portwright_core::ww_gpio;
+    let (_mock, dongle) = start("core/sbu_no_vio").await;
+    // TODO(API-76): `ww_i2c` does not list NoPower for `i2c_configure`
+    wire_weaver_client::set_strict_error_lists(false);
+    let uart = dongle.uart(Side::Plug).open(plug_line(false)).await;
+    let i2c = dongle.i2c(Side::Plug).configure(i2c_master(100)).await;
+    let gpio = dongle.gpio(Side::Plug);
+    let input = gpio.set_mode(0, ww_gpio::Mode::Input, None).await;
+    let pull_ups = dongle.sbu().set_pullups(true).await;
+    for (what, e) in [
+        ("uart", uart.err()),
+        ("i2c", i2c.err()),
+        ("gpio", input.err()),
+        ("pull-ups", pull_ups.err()),
+    ] {
+        let e = e.unwrap_or_else(|| panic!("{what} works without VIO"));
+        assert!(e.is_vio_off(), "{what}: {e}");
+    }
+    assert_eq!(dongle.sbu().function().await.unwrap(), SbuFunction::Off);
+    assert!(!dongle.sbu().pullups().await.unwrap());
+
+    // the header does not run on the SBU path
+    let header = dongle.gpio(Side::Header);
+    header
+        .set_mode(0, ww_gpio::Mode::Input, None)
+        .await
+        .unwrap();
+}
+
+/// A push-pull output and an open-drain or pulled line exclude each other on the two SBU lines, and VIO going off
+/// takes the lines from the function that has them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plug_gpio_ways_exclude_each_other() {
+    use portwright_core::ww_gpio::{Level, Mode, Pull};
+    let (_mock, dongle) = start("core/plug_gpio_ways").await;
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
+    let gpio = dongle.gpio(Side::Plug);
+    let high = Some(Level::High);
+    gpio.set_mode(0, Mode::PushPullOutput, high).await.unwrap();
+    let e = gpio
+        .set_mode(1, Mode::OpenDrainOutput, high)
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("excludes open drain"), "{e}");
+    assert_eq!(device_kind(e), DeviceErrorKind::Refused);
+    assert_eq!(gpio.mode(1).await.unwrap(), Mode::Analog);
+    gpio.set_mode(1, Mode::Input, None).await.unwrap();
+    assert_eq!(gpio.input_level(0).await.unwrap(), Level::High);
+
+    // both open drain: low is driven, high needs a pull-up
+    dongle.sbu().release().await.unwrap();
+    gpio.set_mode(0, Mode::OpenDrainOutput, high).await.unwrap();
+    assert_eq!(gpio.input_level(0).await.unwrap(), Level::Low);
+    dongle.sbu().set_pullups(true).await.unwrap();
+    assert_eq!(gpio.input_level(0).await.unwrap(), Level::High);
+    gpio.set_mode(1, Mode::Input, None).await.unwrap();
+    gpio.set_pull(1, Pull::Up).await.unwrap();
+    assert_eq!(gpio.input_level(1).await.unwrap(), Level::High);
+
+    dongle.vio().set_level(mv(0)).await.unwrap();
+    let e = gpio.input_level(0).await.unwrap_err();
+    assert!(e.is_vio_off(), "{e}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1025,6 +1095,7 @@ async fn expect_waits_for_boot_log_lines() {
     };
     let mock = MockDevice::start_scene("core/expect_boot", Scene::BootingBoard);
     let dongle = mock.open().await.unwrap();
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
     // each wait gets its own boot: a parked port, then power
     for (wanted, expected) in [
         (
@@ -1067,6 +1138,7 @@ async fn scene_board_boots_and_prints() {
     use portwright_core::mock::scene::Scene;
     let mock = MockDevice::start_scene("core/scene_board", Scene::BootingBoard);
     let dongle = mock.open().await.unwrap();
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
     assert_eq!(
         dongle.meter().reading().await.unwrap().current.to_f64(),
         0.0
@@ -1139,6 +1211,7 @@ fn plug_line(prevent_back_feed: bool) -> ww_uart::UartConfig {
 async fn plug_uart_owns_sbu() {
     use portwright_core::console::{self, ConsoleOptions, End};
     let (mock, dongle) = start("mock/plug_uart").await;
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
     let uart = dongle.uart(Side::Plug);
     let caps = uart.capabilities().await.unwrap();
     assert!(caps.high_z_mode && caps.test_mode && caps.back_feed_detector);
@@ -1219,6 +1292,7 @@ async fn plug_uart_owns_sbu() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn plug_uart_parks_without_vbus() {
     let (_mock, dongle) = start("mock/plug_uart_parked").await;
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
     let uart = dongle.uart(Side::Plug);
     let (_, mut port) = uart.open(plug_line(true)).await.unwrap();
     port.tx.send_bytes(b"lost").await.unwrap();
@@ -1250,6 +1324,7 @@ async fn scene_board_monitor() {
     use portwright_core::mock::scene::Scene;
     let mock = MockDevice::start_scene("core/scene_monitor", Scene::BootingBoard);
     let dongle = mock.open().await.unwrap();
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
     let config = ww_uart::MonitorConfig {
         baud_rate: ww_si::Baud::new(Prefix::Unit, 115_200u32),
         data_bits: ww_uart::DataBits::Eight,
@@ -1294,6 +1369,7 @@ async fn scene_i2c_sensor() {
     use portwright_core::mock::scene::Scene;
     let mock = MockDevice::start_scene("core/scene_sensor", Scene::I2cSensor);
     let dongle = mock.open().await.unwrap();
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
     let i2c = dongle.i2c(Side::Plug);
     assert!(i2c.capabilities().await.unwrap().master_supported);
     let sensor = ww_i2c::I2cAddress::seven(0x48).unwrap();
@@ -1339,6 +1415,7 @@ async fn plug_i2c_lines_need_pull_ups() {
         lines.is_scl_high && lines.is_sda_high
     };
     let (_mock, dongle) = start("core/i2c_pullups").await;
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
     let i2c = dongle.i2c(Side::Plug);
     i2c.configure(i2c_master(100)).await.unwrap();
     assert!(!idle(&i2c).await, "nothing pulls the lines up");
@@ -1347,6 +1424,7 @@ async fn plug_i2c_lines_need_pull_ups() {
 
     let mock = MockDevice::start_scene("core/i2c_pullups_sensor", Scene::I2cSensor);
     let dongle = mock.open().await.unwrap();
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
     let i2c = dongle.i2c(Side::Plug);
     i2c.configure(i2c_master(100)).await.unwrap();
     assert!(idle(&i2c).await, "the sensor board's own pull-ups");
@@ -1367,6 +1445,7 @@ fn i2c_master(khz: u16) -> ww_i2c::I2cConfig {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn i2c_owns_the_pins_it_runs_on() {
     let (_mock, dongle) = start("core/i2c_owners").await;
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
     let plug = dongle.i2c(Side::Plug);
     let header = dongle.i2c(Side::Header);
     plug.configure(i2c_master(100)).await.unwrap();
@@ -1414,6 +1493,7 @@ async fn i2c_owns_the_pins_it_runs_on() {
 async fn plug_gpio_takes_sbu() {
     use portwright_core::ww_gpio;
     let (_mock, dongle) = start("core/plug_gpio_sbu").await;
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
     let gpio = dongle.gpio(Side::Plug);
     gpio.set_mode(0, ww_gpio::Mode::Input, None).await.unwrap();
     assert_eq!(dongle.sbu().function().await.unwrap(), SbuFunction::Gpio);
@@ -1705,6 +1785,7 @@ async fn trace_puts_console_and_meter_on_one_clock() {
     use portwright_core::trace::{self, Event, Header, Trace, record};
     let mock = MockDevice::start_scene("core/trace", Scene::SensorNode);
     let dongle = mock.open().await.unwrap();
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
     let (_, mut port) = dongle.uart(Side::Plug).open(plug_line(true)).await.unwrap();
     let start = dongle.device().now().await.unwrap();
     let mut meter = dongle
@@ -1787,6 +1868,7 @@ async fn console_keeps_the_log_and_waits_from_the_last_match() {
     };
     let mock = MockDevice::start_scene("core/console_log", Scene::BootingBoard);
     let dongle = mock.open().await.unwrap();
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
     let line = dongle.uart(Side::Plug).line(None, None).await.unwrap();
     let (_, port) = dongle.uart(Side::Plug).open(line.clone()).await.unwrap();
     let mut console = Console::new(port, std::num::NonZeroUsize::new(4096).unwrap());
@@ -1933,6 +2015,7 @@ async fn trace_after_an_earlier_observation_starts_at_its_own_start() {
     use portwright_core::trace::{Event, record};
     let mock = MockDevice::start_scene("core/trace_stale", Scene::SensorNode);
     let dongle = mock.open().await.unwrap();
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
     let (_, mut port) = dongle.uart(Side::Plug).open(plug_line(true)).await.unwrap();
     dongle
         .plug()

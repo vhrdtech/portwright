@@ -82,6 +82,7 @@ Each module of `fw/portwright/src/` owns one part of the board and runs one task
 |---|---|---|
 | `adc_task` | `adc.rs` | Runs the ADC, makes the meter's readings and totals, and calls the [[power guard]] about every 15 ms. |
 | `power_task` | `power.rs` | Runs timed power cycles and sends their answers. |
+| `vio_task` | `vio.rs` | Switches [[VIO]], and the path of the SBU pins with it. |
 | `server_task` | `ww/mod.rs` | Answers requests, sends observed properties and streams, and moves the log into its store. |
 | `usb_task` | `ww/mod.rs` | Runs the USB bus and its control endpoint. |
 | `dap_task` | `cmsis_dap.rs` | Runs the CMSIS-DAP interface that a debugger uses for SWD. |
@@ -92,6 +93,11 @@ Each module of `fw/portwright/src/` owns one part of the board and runs one task
 | `led_task`, `button_task` | `led.rs`, `button.rs` | Drive the LEDs and read the button. |
 | `healthy_task`, `reboot_task` | `boot.rs` | Mark a start healthy, and restart into the ROM bootloader on request. |
 | `feed_task` | `boot.rs` | Resets the watchdog's timer every second. A firmware that hangs for about 8 s is restarted. |
+
+The SBU pins reach the microcontroller through two circuits: a push-pull one that drives a line high and low, and an
+open-drain one for I2C that only pulls it low. The module `sbu_path.rs` connects one of them at a time. Between two
+functions it first disconnects everything, waits until the I/O expander confirms that, and only then connects the next
+one. So two outputs never drive the same line.
 
 The [[power guard]] has no task of its own. The ADC task calls it with each new measurement, so the guard never sees a
 measurement late, and never misses one.

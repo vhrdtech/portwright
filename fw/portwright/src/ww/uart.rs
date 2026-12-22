@@ -3,8 +3,7 @@
 use super::clients::{Servers, in_use_by_other, open_answer, owner_or_usb};
 use super::{Context, ServerState};
 use crate::sbu_uart::{self, PortError, PortMode};
-use crate::vio;
-use crate::{pins, uart};
+use crate::{pins, sbu_path, uart, vio};
 use embassy_time::Instant;
 use portwright_api::Cause;
 use portwright_board::pins::Holder;
@@ -313,6 +312,11 @@ impl ServerState {
         if !matches!(pin, ww_uart::Pin::Tx | ww_uart::Pin::Rx) {
             return Ready(Err(wrong_state(Cause::TxRxOnly)));
         }
+        if sbu_uart::port_open()
+            && let Err(e) = sbu_path::check_supplies()
+        {
+            return Ready(Err(e));
+        }
         Ready(sbu_uart::set_pin(pin, is_high).map_err(|e| port_error(e, Cause::TestModeOnly)))
     }
 
@@ -337,6 +341,11 @@ impl ServerState {
                 reason: Detail::Typed(Cause::BreakUpTo5s),
             }));
         };
+        if sbu_uart::port_open()
+            && let Err(e) = sbu_path::check_supplies()
+        {
+            return Ready(Err(e));
+        }
         Ready(sbu_uart::send_break(ms).map_err(|e| port_error(e, Cause::PortNotLineMode)))
     }
 
@@ -433,7 +442,7 @@ fn take_plug() -> Result<(), CommonError<'static, Cause>> {
             by: Detail::Typed(Cause::UartMonitor),
         });
     }
-    // `Unsupported` until the plug UART runs on the board's SBU path (FW-97)
+    sbu_path::check_supplies()?;
     pins::claim(Holder::SbuUart).map_err(super::debug::common_error)
 }
 
@@ -556,7 +565,7 @@ impl ServerState {
 
 /// The USART setting for `config` and the rate it runs at, `None` for what the port can't do: a rate outside
 /// `MIN_BAUD..=MAX_BAUD`, 9 data bits (the pipes carry bytes) or fewer than 7, flow control, an IO level other than
-/// 3.3 V. Only the plug UART (`plug`) has the high-Z and test modes and the back-feed guard.
+/// VIO's. Only the plug UART (`plug`) has the high-Z and test modes and the back-feed guard.
 fn line_config(config: &ww_uart::UartConfig, plug: bool) -> Option<(uart::LineConfig, u32)> {
     use embassy_stm32::usart;
     use ww_uart::{DataBits, Mode, Parity, StopBits};
