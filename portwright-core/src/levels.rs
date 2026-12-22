@@ -996,7 +996,19 @@ impl<'a> Inputs<'a> {
         subscribe(self.c, "Inputs", self.c.inputs().observe(cfg)).await
     }
 
-    /// The generated client, for the `events` stream.
+    /// The exact edges of the button and the slide switch, from now on.
+    pub async fn events(&self) -> Result<Stream<portwright_api::InputEvent>> {
+        let stream = self
+            .c
+            .inputs()
+            .events()
+            .call()
+            .await
+            .map_err(|e| Error::client("Inputs::events", e))?;
+        Ok(crate::paced::Paced::new(stream, self.c))
+    }
+
+    /// The generated client of the level.
     pub fn raw(&self) -> generated::portwright_api_inputs::PortwrightApiInputsClient<'a> {
         self.c.inputs()
     }

@@ -1167,17 +1167,19 @@ ww_api::api_error!(VioError);
 // ---------------------------------------------------------------------------------------------------------------
 // inputs, hub, swd
 
-/// The button and the slide switch SW101.
+/// The button and the slide switch SW201. Both answer `Timeout` while they are unknown: before the first readings and
+/// at a voltage that fits no state.
 #[ww_trait]
 pub trait Inputs {
     /// Button state, with a press count so no click is lost between updates.
     property!(ro+observe button: ButtonState);
-    /// Slide switch position.
+    /// Slide switch position. It is read only while the button is released: held since boot, it is unknown.
     property!(ro+observe switch: SwitchPosition);
-    /// Exact edges. Unit: one event.
+    /// Exact edges from the open on, each with the device time it settled at. Unit: one event.
     #[counted]
     stream!(events: InputEvent);
-    /// What a button press does on the device itself, default nothing.
+    /// What a button press does on the device itself: only `Off`, nothing, so far. Others are refused
+    /// (`InvalidArgument`).
     #[errors(CommonError(InvalidArgument))]
     #[effect(edit)]
     property!(rw button_action: ButtonAction);
@@ -1187,16 +1189,18 @@ pub trait Inputs {
 #[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Clone, Debug, PartialEq))]
 pub struct ButtonState {
     pub pressed: bool,
-    /// Presses since boot.
+    /// Presses since boot, counted as the button goes down.
     pub presses: u32,
-    /// How long the last press was held.
+    /// How long the last press was held, 0 before the first release.
     pub last_held: Second,
 }
 
-/// Slide switch SW101 position. Two by nature.
+/// Slide switch SW201 position. Two by nature.
 #[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Copy, Clone, Debug, PartialEq, Eq), ww_repr = nib, no_future_version)]
 pub enum SwitchPosition {
+    /// Off: the switch leaves the input alone.
     A,
+    /// On: the switch pulls the input down.
     B,
 }
 

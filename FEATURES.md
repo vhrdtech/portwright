@@ -1058,8 +1058,16 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   first run after another one left 18 rows from 88 s before: WireWeaver's `ObserveState::reset` kept the cells'
   rows, fixed upstream (wire_weaver s/19oct2026-uart-config-eq, test `reset_drops_waiting_rows`), not yet rechecked
   on the board. CPU load of the encoding not measured (no cycle counter on the M0+).
-- 📋 **API-13 Button and switch**: observable button (with a press counter) and slide switch, counted event stream.
+- 🧪 **API-13 Button and switch**: observable button (with a press counter) and slide switch, counted event stream.
   With FW-4. ^revB
+  `inputs.button`, `inputs.switch` and `inputs.events` from `portwright_board::button::Inputs`, which the mock runs too;
+  firmware `src/button.rs`, `ww/inputs.rs`. A press counts as the button goes down; `last_held` is set at the
+  release. Unknown inputs answer `Timeout`. Up to 8 edges wait for the link, older ones become the stream's `lost`.
+  One client has `events` open at a time. `button_action` takes only `Off`: no action runs on the device yet.
+  Not run on a rev B board. To check there: (1) `pw input status` with the switch in both positions names `A` (off) and
+  `B` (on); (2) `pw input watch` prints 20 clicks as 20 `pressed` / `released` pairs and no `switched`, with the switch
+  on and off; (3) a press of about 2 s by a stopwatch reads 2.0 s within 0.2 s; (4) the switch moved while the button is
+  held prints `switched` after `released`; (5) `pw input status` counts those clicks, and shows 0 after a power cycle.
 - 🧪 **API-14 SBU owner and UART on SBU**: one function at a time on the plug SBU lines, `sbu.release`; `uart[0]` as
   `ww_uart::Uart` with the TX/RX flip from `plug.orientation` and a two-line monitor. With FW-7. ^revB
   Built, not tested on a board. `sbu` (`fw/portwright/src/ww/sbu.rs`): `function` from the pin claim table
@@ -1168,8 +1176,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   read through `ww_ecc_flash` (SRV-19: a word cut by a power loss reads as zeros, not an NMI on every boot). Fields:
   label name and notes, `plug_vbus_at_boot` (applied through the guard once the ADC has a reading, refused above its
   `max_voltage`: VBUS stays off, `plug_vbus_at_boot_refused` counted), `meter_window` / `meter_deadband` (applied
-  live and at boot), `vio_at_boot` (FW-110), `button_action` and `uart_plug` (stored only until
-  FW-4 / API-14 use them); `reset` puts every
+  live and at boot), `vio_at_boot` (FW-110), `button_action` and `uart_plug` (stored only: the button has no action
+  yet, API-13, and `uart[0]` waits for API-14); `reset` puts every
   field and the label back to the default. Every write answers once the record is in flash (`Fault` code 1 flash,
   2 a newer firmware's record kept until `reset`, 3 record too big); the page erase ahead runs in the server task
   after the answer (~25 ms). Code: `fw/portwright/src/settings.rs`, handlers in `ww/device.rs`. +2.3 KiB RAM, +38 KiB
@@ -1670,7 +1678,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   is FW-99. On B153A check: `vbus_in` and
   `current` match a bench meter, `vdda` is about 3.3 V, `temperature` is near room temperature, `h0`
   follows a wire to 3.3 V (the first read takes a few ms longer), `sbu1` follows a wire and exits 4 in use while
-  `pw gpio` has SBU1. Rev B parts not tested on hardware. `pw hub status` / `recover` (`portwright-cli/src/commands/hub.rs`, insta snapshots against the mock, book transcript `docs/generated/basic/hub/status.txt`, check list under API-17). Still to do: `input`.
+  `pw gpio` has SBU1. Rev B parts not tested on hardware. `pw hub status` / `recover` (`portwright-cli/src/commands/hub.rs`, insta snapshots against the mock, book transcript `docs/generated/basic/hub/status.txt`, check list under API-17). `pw input status` / `watch` (`portwright-cli/src/commands/input.rs`, tests on the mock): check list under API-13.
 - 🧪 **CLI-23 `debug`**: pins by net name or port pin, boot-state diff, hub registers, UCPD, register reads (API-18).
   ^revB Done: `pw debug pin get|set|af PIN`, `pins [--boot] [--diff]`, `hub read|write`, `ucpd [1|2] [--role]`,
   `reg ADDR [N]` (`portwright-cli/src/commands/debug.rs`, net-name completion), decode and reset diff in

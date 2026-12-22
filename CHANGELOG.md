@@ -73,12 +73,20 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw-bringup --setup device` skips `restart` and `firmware-update` while `vio_at_boot` is not off (FW-110, CORE-28).
 - `portwright-core`: `Vio::settled` waits until VIO is on or off (FW-110).
 - Mock: a restart follows `vio_at_boot`; `MockSettings` has the new field (FW-110).
+- Firmware: `inputs.button`, `inputs.switch` and the event stream `inputs.events` work, with press count and last hold (API-13).
+- `pw input status` shows the button and the slide switch; `pw input watch` prints each press, release and move (CLI-22).
+- `portwright-core`: `Inputs::events` streams the edges of the button and the switch (API-13).
+- Mock: `click_button`, `press_button`, `release_button`, `move_switch` and `hold_inputs` of `MockState` work the inputs (API-13).
+- API 0.13.1: texts of `inputs` for rev B; the wire is unchanged (API-13).
+- Tested: not compiled, not run; no rev B board (API-13).
 
 ### Changed
 
 - After `pw swd release` or `pw sbu release` a debugger must connect again before its commands reach the target (FW-89).
 - Mock: `MockState::swd_mode` is gone; the bench board's SWD link is clean up to 2 MHz, was 3 MHz (CORE-22).
 - `swd.mode` refuses `Spi`: SWD is always bit-banged (FW-89).
+- Mock: `inputs.button_action` is always `off` and refuses every other action, as the firmware does (API-13).
+- Mock: `MockState::button` and `switch` are methods, `button_action` is gone from it (API-13).
 - Release firmware grows 12.7 KiB of flash and 0.5 KiB of RAM with the SWD host (FW-89).
 - The firmware starts at `0x08000900`; changing over needs the boot button and `pw fw first-flash` once (FW-104).
 - `pw` refuses an image without a valid header (exit 1) or for another flash layout (exit 4) before the reboot (FW-104).

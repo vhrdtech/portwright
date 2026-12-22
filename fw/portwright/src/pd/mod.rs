@@ -79,8 +79,8 @@ const PD_DEBOUNCE_MS: u64 = 15;
 /// well inside tVBUSON (275 ms). Plug VBUS is not read (FW-35).
 const VBUS_SETTLE_MS: u64 = 50;
 
-static LOG: Mutex<CriticalSectionRawMutex, RefCell<Ring<LOG_LEN>>> =
-    Mutex::new(RefCell::new(Ring::new()));
+static LOG: Mutex<CriticalSectionRawMutex, RefCell<Ring<Record, LOG_LEN>>> =
+    Mutex::new(RefCell::new(Ring::new(Record::EMPTY)));
 /// A new setting for the task, `None` for off.
 static CONTROL: Signal<CriticalSectionRawMutex, Option<Offer>> = Signal::new();
 /// The setting and where the source stands, for the server's reads.

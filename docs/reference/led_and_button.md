@@ -63,10 +63,12 @@ The switch can only be read while the button is released. Hold the button, and t
 you move the switch meanwhile, the firmware sees the change after you release the button. If the button is already held
 when the dongle starts, the switch position stays unknown until you release it.
 
-The firmware reports a press when the button is released, with the time it was held. Today it logs each press, counts
-it, and does nothing else. The [[dongle]]'s flash stores the setting `button_action`, with the values `off`,
-`toggle_vbus`, `cycle_vbus`, and `toggle_data`, but the firmware does not act on it yet. The item API-13 in
-[FEATURES.md](https://github.com/vhrdtech/portwright/blob/main/FEATURES.md) tracks it.
+[`pw input status`](cli/input.md) shows both inputs, the number of presses since the start, and how long the last press
+was held. [`pw input watch`](cli/input.md) prints each press, each release with the time the button was held, and each
+move of the switch, with the time since the [[dongle]] started. Switch position `A` is off and `B` is on.
+
+A press does nothing on the dongle itself. Its flash stores the setting `button_action`, with the values `off`,
+`toggle_vbus`, `cycle_vbus`, and `toggle_data`, but the firmware does not act on it.
 
 The button also pulls the `BOOT0` pin of the microcontroller. Held while the dongle powers up, it starts the bootloader
 in the microcontroller's ROM instead of the firmware. The microcontroller looks at this pin only after

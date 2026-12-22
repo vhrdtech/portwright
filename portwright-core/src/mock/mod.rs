@@ -36,7 +36,10 @@
 //!   (FW-110), with `expander_down` off with the fault. `sbu.level`, the header bank and the UART and I2C levels follow
 //!   it. After a write `vio_settle_reads` reads answer `Busy`; [`MockState::fail_vio`] and
 //!   `vio_fault_on_set` switch it off. `adc.read` of SBU is `NoPower` (`Cause::Vio`) while it is off.
-//! - `inputs`, `hub`, `swd`: state, button action, recover, mode. The hub runs in its default mode (FW-52): it
+//! - `inputs` (API-13): the firmware's decoder reads a simulated button and slide switch, which a test moves with
+//!   [`MockState::click_button`], [`MockState::press_button`], [`MockState::release_button`] and
+//!   [`MockState::move_switch`]; the edges go out on `events` at once. `button_action` takes only `Off`.
+//! - `hub`, `swd`: state, recover, mode. The hub runs in its default mode (FW-52): it
 //!   attaches by itself and its SMBus registers answer `Nack` unless a test fills `hub_regs`.
 //! - `debug`: a register model of the pins under the firmware's own rules (`portwright_board::pins`: refused pins,
 //!   the claim table with what runs at boot and an SWD session, the electrical rules), hub registers (`hub_write`
@@ -53,6 +56,7 @@
 
 pub mod blank;
 pub(crate) mod boot_page;
+mod inputs;
 mod other_line;
 pub(crate) mod pace;
 mod pd_sink;
@@ -90,6 +94,7 @@ use portwright_board::ucpd::{self, role_fields};
 use crate::device::DeviceEntry;
 use crate::{Dongle, Result};
 
+pub use inputs::MockInputs;
 pub use other_line::OtherLine;
 pub use sbu::SbuPath;
 pub use server::MockServer;
@@ -127,7 +132,8 @@ pub const BENCH_USB_PATH: &str = "3-2.1";
 pub struct BoardFaults {
     /// The ADC channel `vdda` in mV, where it is not 3300.
     pub vdda_mv: Option<i32>,
-    /// The ADC channel `button` in mV, whatever the button does.
+    /// The ADC channel `button` in mV, whatever the button does; `inputs` see it with
+    /// [`MockState::hold_inputs`].
     pub button_mv: Option<i32>,
     /// A write of `device.settings.meter_window` is answered and not kept.
     pub setting_lost: bool,
@@ -263,9 +269,8 @@ pub struct MockState {
     pub plug_uart: PlugUart,
     /// `uart[0].send_break` durations in ms, in call order.
     pub plug_breaks: Vec<u32>,
-    pub button: ButtonState,
-    pub switch: SwitchPosition,
-    pub button_action: ButtonAction,
+    /// The button and the slide switch: [`MockState::click_button`], [`MockState::move_switch`].
+    pub inputs: MockInputs,
     pub hub: HubState,
     pub swd_session: SwdSession,
     /// GPIOA..F, 16 pins each; `input` (IDR) is what the pin reads.
@@ -426,13 +431,7 @@ impl Default for MockState {
             sbu_path: SbuPath::default(),
             plug_uart: PlugUart::Closed,
             plug_breaks: Vec::new(),
-            button: ButtonState {
-                pressed: false,
-                presses: 0,
-                last_held: Second::new(Prefix::Milli, 0i32),
-            },
-            switch: SwitchPosition::A,
-            button_action: ButtonAction::Off,
+            inputs: MockInputs::new(),
             hub: HubState {
                 phase: HubPhase::Attached,
                 recoveries: 0,
@@ -1241,7 +1240,11 @@ async fn serve(
         tokio::select! {
             biased;
             job = job_rx.recv() => match job {
-                Some(job) => job(&mut backend.server),
+                Some(job) => {
+                    job(&mut backend.server);
+                    let mut sink = server.sink();
+                    backend.server.send_input_events(&mut sink, &backend.sent).await;
+                }
                 None => break, // MockDevice dropped
             },
             ready = server.wait() => {
@@ -1250,6 +1253,7 @@ async fn serve(
                     backend.server.observe.reset();
                     backend.server.uart_rx.detach();
                     backend.server.pd_log.detach();
+                    backend.server.inputs_events_stream.detach();
                     backend.server.plug_rx.detach();
                     backend.server.plug_monitor.detach();
                 }
