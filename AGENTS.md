@@ -50,13 +50,12 @@ Our internal tooling reads this file to log progress, so a missing entry means w
 
 - Cargo workspace (root `Cargo.toml`, one shared version):
   - `portwright-cli/` — the `portwright` binary (also installed as `pw`): clap command tree (`src/cli.rs`), one module
-    per command group in `src/commands/`, exit codes (`src/exit.rs`), colour theme (`src/theme.rs`).
-  - `portwright-core/` — host library: device enumeration and selection, the typed API used by the CLI and future
-    GUI / Python bindings, `thiserror` errors.
+    per command group in `src/commands/`, `src/exit.rs`, `src/theme.rs`.
+  - `portwright-core/` — host library: device enumeration and selection, the typed API, `thiserror` errors.
+  - `portwright_mock/` — the in-process mock dongle, without core (CORE-35); `portwright_api_host/` — error texts.
   - `portwright_api/` — `#![no_std]` WireWeaver API crate (`PortwrightApi`); its name and version identify the API.
-  - `portwright_dap/` — `#![no_std]` CMSIS-DAP commands and request framing of the firmware, here so `just test` runs its tests.
-  - `portwright_board/` — `#![no_std]` board logic of the firmware, unit-tested the same way: `hub` (U301 variant
-    and config), `power` (VBUS modes and the guard).
+  - `portwright_dap/` (CMSIS-DAP commands and framing) and `portwright_board/` (`hub`, `power`: VBUS modes and the
+    guard) — `#![no_std]` firmware logic, here so `just test` runs its tests.
   - `portwright_boot/` — `#![no_std]` boot word, image header, start decision (FW-104); `portwright_stamp/` stamps ELFs.
   - `portwright_bench/` — not published: runs `pw` command lines in-process against one mock bench
     scene, the same transcript on every run; the book's `pw` transcripts are its `book_output*` tests. Its

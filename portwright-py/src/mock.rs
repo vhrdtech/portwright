@@ -9,7 +9,7 @@ use portwright_core::mock::scene::{Scene, UnknownScene};
 use pyo3::exceptions::PyValueError;
 
 use portwright_core::api::{DataPath, MeterReading, MeterTotals, SwitchPosition};
-use portwright_core::mock;
+use portwright_core::mock::{self, MockDeviceExt as _};
 use pyo3::prelude::*;
 use ww_si::{Ampere, Coulomb, Joule, Prefix, Second, Volt};
 

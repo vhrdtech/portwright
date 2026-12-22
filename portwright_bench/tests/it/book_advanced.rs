@@ -112,6 +112,7 @@ fn trip_finder_output() -> String {
         .expect("a thread can build a tokio runtime");
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     // --8<-- [start:mock]
+    use portwright_core::mock::MockDeviceExt as _;
     let mock = portwright_core::mock::MockDevice::start_scene(
         &format!("book/rust/{n}"),
         Scene::BootingBoard,

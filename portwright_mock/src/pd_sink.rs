@@ -403,54 +403,10 @@ fn fixed_5v_pdo(max_10ma: u16) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pd::{Decoder, Direction, Packet};
     use ww_si::Ampere;
 
     fn offer(amps: f64) -> Offer {
-        Offer::from_setting(&PdSource::Source {
-            max_current: Ampere::milli((amps * 1000.0) as i32),
-            sender_response: None,
-        })
-        .unwrap()
-        .unwrap()
-    }
-
-    #[test]
-    fn records_decode_as_a_negotiation() {
-        let (_, records) = Negotiation::start(offer(3.0), 0);
-        let mut decoder = Decoder::new();
-        let names: Vec<String> = records
-            .iter()
-            .filter_map(|r| {
-                let direction = match r.kind {
-                    Kind::Rx { .. } => Direction::Rx,
-                    Kind::Tx { .. } => Direction::Tx,
-                    _ => return None,
-                };
-                let message = decoder.decode(&Packet {
-                    direction,
-                    sop: crate::pd::Sop::Sop,
-                    delivered: true,
-                    bytes: r.data(),
-                });
-                assert_eq!(message.undecoded, None, "{message:?}");
-                assert_eq!(message.notes, Vec::<String>::new(), "{message:?}");
-                Some(message.name())
-            })
-            .collect();
-        assert_eq!(
-            names,
-            [
-                "Source_Capabilities",
-                "GoodCRC",
-                "Request",
-                "GoodCRC",
-                "Accept",
-                "GoodCRC",
-                "PS_RDY",
-                "GoodCRC",
-            ]
-        );
+        Offer::from_setting(&source(amps)).unwrap().unwrap()
     }
 
     #[test]
@@ -465,7 +421,10 @@ mod tests {
     }
 
     fn source(amps: f64) -> PdSource {
-        crate::pd::source(amps, None)
+        PdSource::Source {
+            max_current: Ampere::milli((amps * 1000.0) as i32),
+            sender_response: None,
+        }
     }
 
     #[test]

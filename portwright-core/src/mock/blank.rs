@@ -14,7 +14,7 @@ use ww_stm32_dfu::proto::{ROM_DFU_PID, ST_VID};
 
 use super::boot_page::{self, Outcome};
 use super::rom::uid_words;
-use super::{MockDevice, MockState};
+use super::{MockDevice, MockDeviceExt as _, MockState};
 use crate::device::DeviceEntry;
 use crate::first_flash::Site;
 use crate::{Error, Result};
@@ -135,7 +135,7 @@ impl SimBoard {
         let page = boot_page::page_in(self.chip.rom());
         self.mock.with(move |s| s.boot_page = page).await;
         if let Some(version) = version
-            && let Some(mock) = super::running(&self.mock.path)
+            && let Some(mock) = super::running(self.mock.path())
         {
             mock.boot(version).await;
         }

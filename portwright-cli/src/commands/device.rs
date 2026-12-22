@@ -422,7 +422,7 @@ impl Render for Info {
 mod tests {
     use super::*;
     use crate::output::render;
-    use portwright_core::mock::MockDevice;
+    use portwright_core::mock::{MockDevice, MockDeviceExt as _};
 
     #[test]
     fn info_from_the_mock() {

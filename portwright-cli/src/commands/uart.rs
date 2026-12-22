@@ -792,6 +792,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn an_open_serial_port_is_named_as_the_owner() {
+        use portwright_core::mock::MockDeviceExt as _;
         let mock = portwright_core::mock::MockDevice::start("cli/uart-acm");
         let dongle = mock.open().await.unwrap();
         dongle.vio().set_volts(3.3).await.unwrap();
@@ -804,6 +805,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn configure_answers_the_rate_set() {
+        use portwright_core::mock::MockDeviceExt as _;
         let mock = portwright_core::mock::MockDevice::start("cli/uart");
         let dongle = mock.open().await.unwrap();
         dongle.vio().set_volts(3.3).await.unwrap();

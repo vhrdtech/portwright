@@ -5,6 +5,7 @@
 //! `refused`, `invalid_argument` or `wrong_state`.
 
 use std::any::Any;
+use std::fmt;
 use std::fmt::Write as _;
 
 use portwright_api::{ActionOutcome, Cause, MeterError, PdSourceError, PowerError, VioError};
@@ -14,10 +15,25 @@ use portwright_board::calibration::{
 
 use wire_weaver::ww_api::ww_error::{CommonErrorOwned, DetailOwned};
 
-use crate::error::{DeviceErrorKind, common_text};
+use crate::DeviceErrorKind;
+
+/// The text of a common error. An invalid argument keeps its reason, which says what is wrong, and drops
+/// WireWeaver's argument number, which names nothing the user typed.
+pub fn common_text<D>(common: &CommonErrorOwned<D>) -> String
+where
+    D: fmt::Display,
+    CommonErrorOwned<D>: fmt::Display,
+{
+    match common {
+        CommonErrorOwned::InvalidArgument { reason, .. } => {
+            format!("Invalid argument: {reason}")
+        }
+        other => other.to_string(),
+    }
+}
 
 /// Category and text of an error `E` of an item, `None` for a type this module doesn't know.
-pub(crate) fn describe(item: &str, error: &dyn Any) -> Option<(DeviceErrorKind, String)> {
+pub fn describe(item: &str, error: &dyn Any) -> Option<(DeviceErrorKind, String)> {
     if let Some(e) = error.downcast_ref::<PowerError>() {
         Some(power(item, e))
     } else if let Some(e) = error.downcast_ref::<PdSourceError>() {
@@ -30,7 +46,7 @@ pub(crate) fn describe(item: &str, error: &dyn Any) -> Option<(DeviceErrorKind, 
 }
 
 /// Text of a `Refused` that names a net or a part.
-pub(crate) fn refused_by(cause: Cause) -> String {
+pub fn refused_by(cause: Cause) -> String {
     match cause {
         // the cause names the net; what the user can act on is who drives it (FW-102)
         Cause::PlugVbus => "Refused: the device on the plug supplies VBUS".to_owned(),

@@ -1,0 +1,14 @@
+[package]
+name = "portwright_api_host"
+version.workspace = true
+publish = false
+edition.workspace = true
+license.workspace = true
+description = "What every host of portwright_api shares, with or without portwright-core: the texts of its errors, VBUS modes from plain numbers, the first version of its wire line"
+
+[dependencies]
+portwright_api.workspace = true
+# the calibration limits an error text names
+portwright_board = { path = "../portwright_board" }
+wire_weaver = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"] }
+ww_si = { git = "https://github.com/vhrdtech/ww_base", features = ["std", "time", "electrical", "mechanical", "thermal"] }

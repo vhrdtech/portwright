@@ -2219,9 +2219,10 @@ dependencies = [
  "object 0.36.7",
  "portwright-core",
  "portwright_api",
- "portwright_api_update",
+ "portwright_api_host",
  "portwright_board",
  "portwright_boot",
+ "portwright_mock",
  "probe-rs",
  "regex",
  "rustix",
@@ -2244,7 +2245,6 @@ dependencies = [
  "ww_client_server",
  "ww_counters",
  "ww_date_time",
- "ww_device",
  "ww_dfu",
  "ww_firmware_info",
  "ww_gpio",
@@ -2254,7 +2254,6 @@ dependencies = [
  "ww_report",
  "ww_si",
  "ww_snapshots",
- "ww_stream",
  "ww_timebase",
  "ww_uart",
  "ww_uid",
@@ -2293,6 +2292,16 @@ dependencies = [
  "ww_uart",
  "ww_uid",
  "ww_user_info",
+]
+
+[[package]]
+name = "portwright_api_host"
+version = "0.39.0"
+dependencies = [
+ "portwright_api",
+ "portwright_board",
+ "wire_weaver",
+ "ww_si",
 ]
 
 [[package]]
@@ -2355,6 +2364,39 @@ version = "0.39.0"
 [[package]]
 name = "portwright_dap"
 version = "0.39.0"
+
+[[package]]
+name = "portwright_mock"
+version = "0.39.0"
+dependencies = [
+ "portwright_api",
+ "portwright_api_host",
+ "portwright_api_update",
+ "portwright_board",
+ "portwright_boot",
+ "semver",
+ "tokio",
+ "wire_weaver",
+ "wire_weaver_client",
+ "ww_adc",
+ "ww_board_info",
+ "ww_client_server",
+ "ww_counters",
+ "ww_date_time",
+ "ww_device",
+ "ww_dfu",
+ "ww_firmware_info",
+ "ww_gpio",
+ "ww_i2c",
+ "ww_indication",
+ "ww_log",
+ "ww_si",
+ "ww_stream",
+ "ww_timebase",
+ "ww_uart",
+ "ww_uid",
+ "ww_user_info",
+]
 
 [[package]]
 name = "portwright_stamp"

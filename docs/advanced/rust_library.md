@@ -104,6 +104,9 @@ phone, a booting board, or an I2C sensor. Add the crate a second time as a devel
 $ cargo add --dev --git https://github.com/vhrdtech/portwright portwright-core --features mock
 ```
 
+The trait `portwright_core::mock::MockDeviceExt` adds `open()`, which connects a `Dongle` to the mock. A program that
+talks to `portwright_api` without `portwright-core` uses the crate `portwright_mock` alone.
+
 The output of the program on this page comes from this test, which runs the same function against the booting board:
 
 ```rust

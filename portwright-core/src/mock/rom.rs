@@ -175,7 +175,7 @@ mod tests {
     use crate::device::Dongle;
     use crate::first_flash::Boards;
     use crate::mock::release::mock_firmware_elf;
-    use crate::mock::{MockDevice, OtherLine};
+    use crate::mock::{MockDevice, MockDeviceExt as _, OtherLine};
     use crate::update::came_back;
     use crate::update::{FirmwareImage, UpdateStep};
 

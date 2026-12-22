@@ -8,7 +8,7 @@ use std::fmt::Debug;
 use portwright_core::api::{SbuFunction, Volt};
 use portwright_core::console::line::default_line;
 use portwright_core::levels::Side;
-use portwright_core::mock::MockDevice;
+use portwright_core::mock::{MockDevice, MockDeviceExt as _};
 use portwright_core::ww_gpio::{Mode, Pull};
 use portwright_core::ww_i2c::{I2cAddress, I2cOpOwned};
 use portwright_core::{DeviceErrorKind, Dongle, Error};

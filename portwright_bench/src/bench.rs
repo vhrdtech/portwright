@@ -24,7 +24,7 @@ use portwright_core::first_flash::Boards;
 use portwright_core::mock::blank::SimBoards;
 pub use portwright_core::mock::release::MockReleases;
 pub use portwright_core::mock::scene::Scene;
-use portwright_core::mock::{BENCH_USB_PATH, MockDevice, MockState, OtherLine};
+use portwright_core::mock::{BENCH_USB_PATH, MockDevice, MockDeviceExt as _, MockState, OtherLine};
 
 /// Scene time between the end of one command line and the start of the next: about how long a person takes to
 /// read the output and type the next command.

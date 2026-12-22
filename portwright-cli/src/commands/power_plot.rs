@@ -1000,6 +1000,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn mock_samples_go_in_at_their_device_time() {
+        use portwright_core::mock::MockDeviceExt as _;
         let mock = portwright_core::mock::MockDevice::start("cli/power_plot_samples");
         let dongle = mock.open().await.unwrap();
         let mut observer = crate::commands::power::observe_meter(
@@ -1101,6 +1102,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn s_switches_the_mock_to_every_sample_and_back() {
+        use portwright_core::mock::MockDeviceExt as _;
         let mock = portwright_core::mock::MockDevice::start("cli/power_plot_speed");
         let dongle = mock.open().await.unwrap();
         let start = Source::Every(Duration::from_millis(10));
@@ -1150,6 +1152,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn mock_readings_reach_the_plot() {
+        use portwright_core::mock::MockDeviceExt as _;
         let mock = portwright_core::mock::MockDevice::start("cli/power_plot");
         let dongle = mock.open().await.unwrap();
         let interval = Duration::from_millis(20);

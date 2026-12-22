@@ -11,7 +11,7 @@ use ww_firmware_info::FirmwareSummary;
 
 use super::server::MockServer;
 use super::server::api_impl::PortwrightApiConsts as ThisLineConsts;
-use crate::any_line::HOST_LINE_SINCE;
+use portwright_api_host::line::HOST_LINE_SINCE;
 
 /// The wire line of a mock's firmware next to this host's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

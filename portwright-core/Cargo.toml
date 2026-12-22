@@ -13,8 +13,10 @@ serde.workspace = true
 # layered config files (CLI-9)
 toml = "0.9"
 portwright_api.workspace = true
-# what an update calls, served by the mock of a firmware on another wire line (CLI-66)
-portwright_api_update = { workspace = true, optional = true }
+# the texts of the API's errors, shared with clients that do not use this crate (CORE-35)
+portwright_api_host.workspace = true
+# the mock dongle, which works without this crate too (CORE-35)
+portwright_mock = { workspace = true, optional = true }
 # the firmware's own debug rules (refused pins, claim table, UCPD roles), modelled by the mock
 portwright_board = { path = "../portwright_board" }
 # the built boot page, which a mock image carries (FW-104)
@@ -29,11 +31,9 @@ ww_api = { git = "https://github.com/vhrdtech/wire_weaver" }
 ww_snapshots = { git = "https://github.com/vhrdtech/wire_weaver" }
 # firmware update through the STM32 ROM bootloader, following the dongle there and back (CLI-10)
 ww_boot_rom = { git = "https://github.com/vhrdtech/ww_stdlib" }
-ww_device = { git = "https://github.com/vhrdtech/wire_weaver", optional = true }
 # the generated client names its observe types (BatchedOwned of `+batched` properties)
 ww_client_server = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"] }
 ww_si = { git = "https://github.com/vhrdtech/ww_base", features = ["std", "time", "electrical", "mechanical", "thermal"] }
-ww_stream = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"], optional = true }
 # stdlib traits of the API tree: the generated client names their types
 ww_adc = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 ww_board_info = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
@@ -76,9 +76,9 @@ futures-core.workspace = true
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["pty", "termios", "fs"] }
 
-# ww_date_time is named only by the generated client and mock server (ww_codegen!), which cargo machete does not see
+# named only by the generated client (ww_codegen!), which cargo machete does not see
 [package.metadata.cargo-machete]
-ignored = ["ww_date_time"]
+ignored = ["ww_date_time", "ww_timebase", "ww_uid", "ww_user_info"]
 
 [features]
 # Run the SWD memtest (CORE-5) through a debug probe
@@ -87,10 +87,8 @@ probe-rs = ["dep:probe-rs"]
 mock = [
   "wire_weaver_client/in_process",
   "dep:minisign",
-  "dep:portwright_api_update",
   "dep:portwright_boot",
-  "dep:ww_device",
-  "dep:ww_stream",
+  "dep:portwright_mock",
   "dep:ww_stm32_dfu",
   "ww_boot_rom/sim",
 ]

@@ -161,7 +161,7 @@ pub fn run(ctx: &Context, command: Led) -> anyhow::Result<ExitCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use portwright_core::mock::MockDevice;
+    use portwright_core::mock::{MockDevice, MockDeviceExt as _};
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn mode_brightness_identify() {

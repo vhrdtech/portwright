@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["portwright-cli", "portwright-core", "portwright-py", "portwright_api", "portwright_api_update", "portwright_bench", "portwright_board", "portwright_boot", "portwright_dap", "portwright_stamp", "xtask"]
+members = ["portwright-cli", "portwright-core", "portwright-py", "portwright_api", "portwright_api_host", "portwright_api_update", "portwright_bench", "portwright_board", "portwright_boot", "portwright_dap", "portwright_mock", "portwright_stamp", "xtask"]
 
 [workspace.package]
 version = "0.39.0"
@@ -11,7 +11,9 @@ license = "MIT OR Apache-2.0"
 portwright-cli = { path = "portwright-cli" }
 portwright-core = { path = "portwright-core" }
 portwright_api = { path = "portwright_api", features = ["std"] }
+portwright_api_host = { path = "portwright_api_host" }
 portwright_api_update = { path = "portwright_api_update" }
+portwright_mock = { path = "portwright_mock" }
 
 anyhow = "1"
 thiserror = "2"

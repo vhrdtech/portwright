@@ -1,0 +1,47 @@
+[package]
+name = "portwright_mock"
+version.workspace = true
+publish = false
+edition.workspace = true
+license.workspace = true
+description = "A Portwright dongle in the same process: the PortwrightApi server with bench scenes, for the tests of any WireWeaver client, without portwright-core"
+
+[dependencies]
+portwright_api.workspace = true
+portwright_api_host.workspace = true
+# what an update calls, served as a firmware on another wire line (CLI-66)
+portwright_api_update.workspace = true
+# the firmware's own debug rules (refused pins, claim table, UCPD roles)
+portwright_board = { path = "../portwright_board" }
+# the built boot page, whose version `device.boot_page` answers (FW-104)
+portwright_boot = { path = "../portwright_boot", features = ["page"] }
+tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
+wire_weaver = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"] }
+# only the in-process transport: the default features bring nusb (`usb`) and the hub
+wire_weaver_client = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false, features = ["in_process"] }
+ww_client_server = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"] }
+ww_device = { git = "https://github.com/vhrdtech/wire_weaver" }
+ww_si = { git = "https://github.com/vhrdtech/ww_base", features = ["std", "time", "electrical", "mechanical", "thermal"] }
+ww_stream = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"] }
+# stdlib traits of the API tree: the generated server names their types
+ww_adc = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
+ww_board_info = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
+ww_counters = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
+ww_date_time = { git = "https://github.com/vhrdtech/ww_base", features = ["std"] }
+ww_dfu = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
+ww_firmware_info = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
+ww_gpio = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
+ww_i2c = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
+ww_indication = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
+ww_log = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
+ww_timebase = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"] }
+ww_uart = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
+ww_uid = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
+ww_user_info = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
+
+# named only by the generated server (ww_codegen!), which cargo-machete does not see
+[package.metadata.cargo-machete]
+ignored = ["ww_date_time"]
+
+[dev-dependencies]
+semver.workspace = true

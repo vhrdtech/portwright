@@ -230,7 +230,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   orientation. In `gpio[0]` a push-pull output on one line excludes open drain and pulls on the other
   (`Cause::SbuShifter`, `sbu::gpio::PlugBank`). Without VIO they answer `NoPower` with `Cause::Vio`, except USB, which
   needs none; `pw` then says to run `pw vio set 3.3`. The mock runs the same `Path` and `PlugBank`
-  (`portwright-core/src/mock/sbu.rs`). The SWD host (FW-89) uses `Route::PushPull` with a direction per line.
+  (`portwright_mock/src/sbu.rs`). The SWD host (FW-89) uses `Route::PushPull` with a direction per line.
   Speed limits, not measured: UART 8 MBd both ways, I2C 400 kHz. The io_protection simulation s28 runs both at VIO 1.2,
   1.8 and 3.3 V. The SN74LXC1T45, which the UART receives through, passes 10 Mbps or more between 3.3 V and 1.2 or
   1.8 V (SCES934A p. 15, 6.12); 2.5 V is in neither. The limits of notes_b153b.md N14 are the header's full lines.
@@ -277,7 +277,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `pw gpio` has SBU; `vbus_plug` is refused and names `vbus_in`.
 - 🧪 **FW-109 The target's signal level on the plug's SBU lines**: `vio.detect` (API-79) finds an unknown level and sets
   VIO to it, and `uart[0]` measures the lines before it drives them. The decisions are `portwright_board::vio::target`,
-  unit-tested; the mock runs the same (`portwright-core/src/mock/target.rs`), the firmware part is
+  unit-tested; the mock runs the same (`portwright_mock/src/target.rs`), the firmware part is
   `fw/portwright/src/target.rs`.
   - **How a level is found.** The ADC sees the lines only through the LSF0102, which passes up to about VIO, so a low
     VIO hides a higher level. VIO goes to 3.3 V, the SBU path to the quiet route the UART starts on (open-drain side,
@@ -1356,7 +1356,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **API-20 SBU UART as CDC-ACM**: `uart[0]` also as a serial port of the computer, so a terminal program needs no
   `pw` (cargo feature `acm`, on by default, the first to drop when flash gets tight). Built, never run on a board.
   The USB class is `bedrock_usb`'s `acm`, the owner rule and the texts `portwright_board::acm` (`Door`), the firmware
-  part `fw/portwright/src/acm.rs` and `src/ww/acm.rs`, the mock `portwright-core/src/mock/serial.rs`.
+  part `fw/portwright/src/acm.rs` and `src/ww/acm.rs`, the mock `portwright_mock/src/serial.rs`.
   - One owner at a time: an open port (DTR on) takes the UART while the SBU lines are free, and `sbu.function` says
     `Acm`. `configure`, `set_pin_level` and `send_break` then answer `InUse` with `Cause::UartAcm` (wire w4.6).
     `sbu.release` ends either owner; the port takes the UART again at its next open.
@@ -1493,7 +1493,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   Fix (`portwright_api` 0.11.2): `--every` observes `meter.reading` in `Samples` mode with that `every`
   (`Meter::observe_samples_every` in `portwright-core/src/levels.rs`), so the readings come in batches like every
   sample does. Each row is the mean of every ADC sequence since the row before (`portwright_board/src/meter.rs`,
-  written by `MeterSamples` in `fw/portwright/src/ww/meter.rs`; the mock in `mock/server.rs` `sample_meter`), so a
+  written by `MeterSamples` in `fw/portwright/src/ww/meter.rs`; the mock in `portwright_mock/src/server.rs` `sample_meter`), so a
   burst shorter than the interval keeps its charge. A firmware without the feature `meter-samples` gets the
   periodic reading, with a warning. Tests: `trace_record_every_10ms_keeps_every_reading` (bench, 300 of 300),
   `decimated_meter_samples_are_the_mean_of_their_interval` (mock). Built, not tested on a board.
@@ -1543,7 +1543,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   Tested 15 Oct 2026 on B153A (a dev PC): `pw device list` finds it, `pw device info` reads `device.variant`
   (Main), board, firmware, UID.
 - ✅ **CORE-2 Error type**: `thiserror` errors mapped to exit codes by the CLI (`portwright-core/src/error.rs`).
-- ✅ **CORE-3 In-process mock instead of a transport trait** (`portwright-core/src/mock/`, feature `mock`): the generated
+- ✅ **CORE-3 In-process mock instead of a transport trait** (`portwright_mock/`, core's feature `mock`): the generated
   `PortwrightApi` server on `ww_device::Server` over wire_weaver_client's `in_process` transport, so tests run the real
   host stack (link setup, version check, timeouts, observe). Models the Portwright levels with the firmware's rules
   (VBUS guard, SBU ownership, refused debug pins); IO arrays and streams answer `Unimplemented`.
@@ -1569,7 +1569,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   halt, save the region, run, restore, resume; probe-rs without its C HID backend.
 - ✅ **CORE-6 Mock's VBUS guard refuses like `portwright_board::power`**: writing a guarded mode while VBUS is over
   `max_voltage` answers `Refused` and changes nothing, on `plug.vbus_mode` and `header.vbus_sw_mode`
-  (`portwright-core/src/mock/mod.rs` `MockState::apply`), as `Switch::set_mode` does and `docs/basic/switching_power.md` says.
+  (`portwright_mock/src/lib.rs` `MockState::apply`), as `Switch::set_mode` does and `docs/basic/switching_power.md` says.
   `Auto` on `header.vbus_sw_mode` is `InvalidArgument`, as the firmware's `CurrentNotMeasured`.
   Tested in `portwright-core/tests/mock.rs` (`plug_vbus_guard_and_cycle`); a `Tripped` state for CLI tests is put into the
   mock state directly.
@@ -1590,18 +1590,18 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `cnt_core = "0.5"` temporarily `[patch.crates-io]`d to the branch's local path, since `cnt` 0.5.1 isn't
   published yet; reverted after, nothing committed with it — once `cnt` lands this works with a plain
   `cargo update -p cnt_core`.
-- ✅ **CORE-17 Mock bench scenes** (`portwright-core/src/mock/scene.rs`): `MockDevice::start_scene` puts a device
+- ✅ **CORE-17 Mock bench scenes** (`portwright_mock/src/scene.rs`): `MockDevice::start_scene` puts a device
   under test on the mock's receptacle: `phone` (charging at about 1.4 A), `booting-board` (boots when VBUS goes on,
   prints its boot log on the plug UART `uart[0]`, its shell answers there), `i2c-sensor` (a temperature sensor at 0x48 on `i2c[0]`, served only in scenes),
   `sensor-node` (wakes once a second and logs each phase of a wake on `uart[0]` as its current changes, every third
-  wake sends again; `mock/scene/sensor_node.rs`, for CLI-38).
+  wake sends again; `portwright_mock/src/scene/sensor_node.rs`, for CLI-38).
   A scene presents a rev B board with a release `portwright` firmware. Readings and totals follow a virtual clock
   (1 ms per mock tick while a host observes, `MockDevice::advance`) and a fixed noise seed, so outputs are the same
   on every run. `portwright-core/tests/mock.rs` drives each scene over the wire. `pw` reaches a scene through
   `PORTWRIGHT_MOCK` and `portwright_bench` (CLI-57); Python through `MockDevice(scene=...)`, `MockDevice.scenes()` and
   `advance(seconds)` (`portwright-py/tests/test_mock.py`). The sensor has no `pw` command yet (CLI-12); the UART log
   and shell have no Python level yet (`portwright_core::console` reads them). The phone is a PD sink
-  (`portwright-core/src/mock/pd_sink.rs`): with the PD source on (API-30) it attaches, requests the offer up to 3 A
+  (`portwright_mock/src/pd_sink.rs`): with the PD source on (API-30) it attaches, requests the offer up to 3 A
   with the timings measured on a Pixel, and draws no more than its contract; `pw pd status` and `pw pd log` show it.
   `MockDevice::set_host_vbus` (and `Bench::set_host_vbus`) puts the computer's VBUS at another voltage, so the guard's
   over-voltage trip and `--allow-voltage` can be shown. Mock only, no board needed.
@@ -1609,7 +1609,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   fetches snapshots missing from `~/.wire_weaver` over the network. In a fresh home the first `pw` command took 11 s
   on the mock before in-process connections moved to the embedded sets; a USB dongle still goes through the fetch.
   `WW_OFFLINE=1` skips it. Fix: resolve the API from the embedded sets first and fetch only what they lack.
-- ✅ **CORE-19 Mock scenes keep the plug's limits** (`portwright-core/src/mock/scene.rs`, `MockState::guard`): in a
+- ✅ **CORE-19 Mock scenes keep the plug's limits** (`portwright_mock/src/scene.rs`, `MockState::guard`): in a
   scene the plug's guard runs as the firmware's does, once per ~15 ms ADC update against the worst voltage and
   current of the update, with `portwright_board::power::Limits`. A device over an `Auto` limit trips plug VBUS
   (`Tripped(OverCurrent)` and the others), loses power and stays off until the next mode write; observers of
@@ -1625,14 +1625,20 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - ✅ **CORE-20 Mock scene clock runs on after a watch**: the scene clock moves only as the host takes events. A
   receiver of the host library (`portwright-core/src/paced.rs`: observers, UART and PD streams) with nothing queued
   asks the mock, after a round trip that flushes events already sent, to move the clock to the next event
-  (`portwright-core/src/mock/pace.rs`). The mock has no wall-clock tick; PD records still jump to the next one. The
+  (`portwright_mock/src/pace.rs`). The mock has no wall-clock tick; PD records still jump to the next one. The
   same command lines give the same transcript on any load: `scene_clock_ignores_the_hosts_pauses` in
   `portwright-core/tests/mock.rs` pauses the host between calls. A host that waits without receiving (`pw power
   measure -- CMD`) sees no scene time pass.
-- ✅ **CORE-34 Mock paced from outside** (`MockDevice::play`, `portwright-core/src/mock/pace.rs`): a client that is not
+- ✅ **CORE-35 Mock in a crate of its own** (`portwright_mock/`): `MockDevice`, `MockState` and the scenes without
+  `portwright-core`, for a client that uses only `portwright_api` and WireWeaver. The feature `mock` of `portwright-core`
+  re-exports it and adds the trait `MockDeviceExt` (`open`, `entry`, `bench_entry`, `probes`), the simulated ROM
+  bootloader, firmware releases and the debug probe. The error texts, `action_refusal` and the VBUS mode helpers are in
+  `portwright_api_host/`. `portwright_mock/tests/it/main.rs` fails when a dependency of the host library comes back.
+- ✅ **CORE-34 Mock paced from outside** (`MockDevice::play`, `portwright_mock/src/pace.rs`): a client that is not
   this library, such as a generic one that asks by path, observes the mock too. `play` moves the scene clock on by a
   given time and sends what comes due on the way.
-- ✅ **CORE-22 Mock SWD target and a board that faults** (`portwright-core/src/mock/swd_target.rs`, `scene.rs`):
+- ✅ **CORE-22 Mock SWD target and a board that faults** (`portwright-core/src/mock/swd_target.rs`,
+  `portwright_mock/src/scene.rs`):
   the booting-board scene has an STM32G0B1 with 144 KiB of RAM behind the mock's probe, so `pw swd memtest` runs on
   a bench. The CLI takes probes from `Host::probes` (`ProbeSource`): probe-rs for the process, the mock's on a
   bench. The probe connects under the firmware's rules (`MockState::swd_connect`, FW-89): VIO on, SBU free, the clock capped,
@@ -1882,7 +1888,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **CLI-22 `adc`, `input`, `hub`**: `adc read`, `input status / watch`, `hub status / recover` (API-12, API-13,
   API-17). `adc` needs a firmware with the feature `adc-api`, a default one since FW-99; without it the error names the feature. Done: `pw adc read [CHANNEL...]` (name or index; bare = every channel but a pin another function has) and `pw adc list`
   (`portwright-cli/src/commands/adc.rs`, `portwright_core::adc`), the mock serves every channel in every scene
-  (`mock/server.rs`), book transcripts `docs/generated/basic/gpio_adc/adc.txt`, `all.txt`, `pins.txt`. `vbus_plug`
+  (`portwright_mock/src/server.rs`), book transcripts `docs/generated/basic/gpio_adc/adc.txt`, `all.txt`, `pins.txt`. `vbus_plug`
   is FW-99. On B153A check: `vbus_in` and
   `current` match a bench meter, `vdda` is about 3.3 V, `temperature` is near room temperature, `h0`
   follows a wire to 3.3 V (the first read takes a few ms longer), `sbu1` follows a wire and exits 4 in use while

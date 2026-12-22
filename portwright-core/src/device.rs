@@ -169,7 +169,7 @@ impl DeviceEntry {
             index: 0,
             serial: serial.to_owned(),
             path: usb_path.to_owned(),
-            api_version: Some(crate::any_line::triplet(
+            api_version: Some(portwright_api_host::line::triplet(
                 portwright_api::PORTWRIGHT_API_FULL_GID.version,
             )),
             label: label.to_owned(),
@@ -292,7 +292,7 @@ fn entries(devices: &[DeviceInfo]) -> Vec<DeviceEntry> {
 /// The mock `PORTWRIGHT_MOCK` names, as a dongle on a bench; `None` without the variable.
 #[cfg(feature = "mock")]
 async fn env_scene() -> Result<Option<DeviceEntry>> {
-    use crate::mock::{MockDevice, scene::Scene};
+    use crate::mock::{MockDevice, MockDeviceExt as _, scene::Scene};
     // one mock per process, so every command of a run (and a reopen) reaches the same scene
     static MOCK: OnceLock<MockDevice> = OnceLock::new();
     let Some(name) = std::env::var_os("PORTWRIGHT_MOCK").filter(|v| !v.is_empty()) else {

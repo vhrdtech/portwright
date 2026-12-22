@@ -25,7 +25,7 @@ A method appears in six places. The API crate declares it, and the others implem
 |---|---|---|
 | API | `portwright_api/src/lib.rs` | The declaration that both sides are generated from. |
 | Firmware | `fw/portwright/src/ww/<level>.rs` | The handler that does the work on the dongle. |
-| Mock | `portwright-core/src/mock/server.rs` | The handler of the simulated dongle, for tests and the book. |
+| Mock | `portwright_mock/src/server.rs` | The handler of the simulated dongle, for tests and the book. |
 | Library | `portwright-core/src/levels.rs` | A typed async method for Rust programs. |
 | CLI | `portwright-cli/src/commands/<group>.rs` | A command or an option of `pw`. |
 | Python | `portwright-py/src/levels.rs` | A method of the Python package. |
@@ -89,8 +89,8 @@ function.
 The simulated [[dongle]] in `portwright-core` implements the same API, so that tests and the transcripts of this book
 run without a board. Its handlers are methods of `MockServer`, with the same names as in the firmware:
 
-```rust title="portwright-core/src/mock/server.rs"
---8<-- "portwright-core/src/mock/server.rs:reset_totals"
+```rust title="portwright_mock/src/server.rs"
+--8<-- "portwright_mock/src/server.rs:reset_totals"
 ```
 
 Make the mock behave like the firmware, as far as a test can tell. A method that the mock does not implement

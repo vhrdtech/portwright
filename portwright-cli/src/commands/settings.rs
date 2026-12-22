@@ -664,7 +664,7 @@ mod tests {
     use super::*;
     use crate::cli::Format;
     use crate::output::render;
-    use portwright_core::mock::MockDevice;
+    use portwright_core::mock::{MockDevice, MockDeviceExt as _};
 
     #[test]
     fn small_quantity_parses_plain_milli_and_base() {

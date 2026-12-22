@@ -155,7 +155,7 @@ impl Render for Status {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use portwright_core::mock::{MockDevice, MockState, Supply};
+    use portwright_core::mock::{MockDevice, MockDeviceExt as _, MockState, Supply};
 
     /// VIO is set in its range; `sbu.level` follows it; outside the range is an invalid argument.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

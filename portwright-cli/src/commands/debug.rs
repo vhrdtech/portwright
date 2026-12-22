@@ -542,7 +542,7 @@ mod tests {
     use super::*;
     use crate::cli::Format;
     use crate::output::render;
-    use portwright_core::mock::{MockDevice, MockState};
+    use portwright_core::mock::{MockDevice, MockDeviceExt as _, MockState};
 
     fn rt() -> tokio::runtime::Runtime {
         tokio::runtime::Builder::new_multi_thread()

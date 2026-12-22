@@ -24,7 +24,7 @@
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, ValueEnum};
-use portwright_core::mock::MockDevice;
+use portwright_core::mock::{MockDevice, MockDeviceExt as _};
 use portwright_core::{Dongle, Selector};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
