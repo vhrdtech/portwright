@@ -34,8 +34,8 @@
 //! **Data.** As the header UART (`src/uart.rs`): the `tx` sink writes into [TX], the task sends from it by DMA and
 //! counts what went out in [take_tx_done]; received bytes go from the DMA ring into the slots of [RX]. A chunk ends on
 //! an idle line (one character time) or when half the ring filled, so chunks are bursts of the line without the
-//! header's gather time. A slot's tag says where its bytes came from ([TAG_RX_A], [TAG_RX_B], [TAG_LINE_A], [TAG_LINE_B]); a line
-//! error marks the next chunk of that line.
+//! header's gather time. A slot's tag says where its bytes came from ([TAG_RX_A], [TAG_RX_B], [TAG_LINE_A],
+//! [TAG_LINE_B]); a line error marks the next chunk of that line.
 //!
 //! **Two owners** (API-20). A port session belongs to WireWeaver or to the serial port (`src/acm.rs`), [owner] says
 //! which. What the serial port's session receives goes to its terminal and, as a copy, into [RX]; [TAP] adds copies of
