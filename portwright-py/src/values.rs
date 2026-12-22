@@ -472,7 +472,10 @@ impl UartConfig {
     #[new]
     #[pyo3(signature = (baud=115_200, data_bits=8, parity="none".to_string(), stop_bits=1, flow="none".to_string(),
         prevent_back_feed=false, io_level=None, idle_chars=ww_uart::IDLE_CHARS_DEFAULT))]
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one keyword argument of the Python constructor each"
+    )]
     pub(crate) fn py_new(
         baud: u32,
         data_bits: u8,

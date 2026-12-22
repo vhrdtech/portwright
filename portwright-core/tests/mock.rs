@@ -982,6 +982,38 @@ async fn meter_reading_samples() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn meter_record_covers_the_span_on_the_dongles_clock() {
+    let (mock, dongle) = start("core/meter-record").await;
+    mock.with(|s| s.reading.vbus_in = mv(5_200)).await;
+    let record = async |span_ms, every_ms| {
+        dongle
+            .meter()
+            .record(
+                Duration::from_millis(span_ms),
+                Duration::from_millis(every_ms),
+            )
+            .await
+            .expect("record the meter")
+    };
+
+    let rows = record(1_000, 100).await;
+    assert!((9..=11).contains(&rows.len()), "{} rows", rows.len());
+    assert!(
+        rows.iter()
+            .all(|r| (r.reading.vbus_in.to_f64() - 5.2).abs() < 1e-3)
+    );
+    assert_eq!(rows[0].time_s, 0.0);
+    assert!(rows.iter().all(|r| r.time_s < 1.0));
+    assert!(rows.windows(2).all(|w| w[0].time_s < w[1].time_s));
+
+    // every sample: the mock takes one per ms
+    let samples = record(50, 0).await;
+    assert!(samples.len() > 40, "{} samples", samples.len());
+    assert!(record(0, 100).await.is_empty());
+    dongle.close().await.expect("close the mock");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn stuck_device_times_out() {
     let (mock, dongle) = start("core/stuck").await;
     mock.drop_requests(true);

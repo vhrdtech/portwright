@@ -1,6 +1,6 @@
 //! The words `pw` and the Python package use for the API's enums, so both name a state alike.
 
-use portwright_api::{CcPolarity, PdState, SbuFunction, UartOwner};
+use portwright_api::{CcPolarity, CcPull, PdState, SbuFunction, UartOwner};
 use ww_gpio::{Mode, Pull};
 
 /// The function that owns the plug SBU lines.
@@ -70,6 +70,17 @@ pub fn cc_polarity(cc: CcPolarity) -> &'static str {
     match cc {
         CcPolarity::Cc1 => "CC1",
         CcPolarity::Cc2 => "CC2",
+        _ => "unknown",
+    }
+}
+
+/// The pull a partner has on its CC line.
+pub fn cc_pull(pull: CcPull) -> &'static str {
+    match pull {
+        CcPull::Open => "open",
+        CcPull::Rd => "Rd",
+        CcPull::Ra => "Ra",
+        CcPull::Rp => "Rp",
         _ => "unknown",
     }
 }
