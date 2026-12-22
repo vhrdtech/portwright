@@ -1,8 +1,7 @@
 //! VIO (FW-81): the signal level of the plug SBU lines and the header lines H1..H3, the levels a board takes and the
 //! check of a level a host asks for (`vio.level`).
 //!
-//! Rev B makes VIO with the MCU's DAC (PA4) and an op-amp follower, 1.2 to 3.3 V (B153B notes N13). Rev A has a fixed
-//! 3.3 V on the header and selects V_SBU with PD3, which its firmware holds at 3.3 V.
+//! The board makes VIO with the MCU's DAC (PA4) and an op-amp follower, 1.2 to 3.3 V (notes_b153b.md N13).
 
 use crate::power::{milli, volt};
 use portwright_api::{VioError, VioRange};
@@ -10,18 +9,18 @@ use ww_si::Volt;
 
 /// The level of a fixed supply, and the level VIO starts at.
 pub const FIXED_MV: u16 = 3300;
-/// The lowest level of rev B's DAC supply.
+/// The lowest level of the DAC supply.
 pub const DAC_MIN_MV: u16 = 1200;
-/// The highest level of rev B's DAC supply; the firmware clamps the DAC code here, below its 3.57 V full scale.
+/// The highest level of the DAC supply; the firmware clamps the DAC code here, below its 3.57 V full scale.
 pub const DAC_MAX_MV: u16 = 3300;
 
 /// How a board makes VIO.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum Supply {
-    /// One level, [`FIXED_MV`]: rev A, and a rev B firmware that does not drive the DAC yet.
+    /// One level, [`FIXED_MV`]: a firmware that does not drive the DAC yet (FW-81).
     Fixed,
-    /// Rev B's DAC and follower, [`DAC_MIN_MV`] to [`DAC_MAX_MV`].
+    /// The DAC and its follower, [`DAC_MIN_MV`] to [`DAC_MAX_MV`].
     Dac,
 }
 

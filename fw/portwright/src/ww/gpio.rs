@@ -39,8 +39,8 @@ fn bank_at(chain: [ww_client_server::ResourceIndex; 1]) -> Option<Bank> {
 /// The bank's pins this firmware drives: none where a pin's function is not built yet (the plug SBU lines,
 /// `portwright_board::pins::supported`, FW-97).
 fn bank_pins(b: Bank) -> &'static [BankPin] {
-    let all = b.pins(pins::REV);
-    if all.iter().all(|p| supported(p.holder, pins::REV)) {
+    let all = b.pins();
+    if all.iter().all(|p| supported(p.holder)) {
         all
     } else {
         &[]

@@ -1,5 +1,5 @@
 //! The PD rules no role may break, whatever a host asks for (FW-58). Every PD role of the firmware checks them before
-//! it requests, offers or closes a switch; they hold for rev A and rev B alike.
+//! it requests, offers or closes a switch.
 //!
 //! - [`check_request`]: never request above [`REQUEST_MAX_MV`]. The VBUS path is rated 20 V: the SMF22A TVS stands
 //!   off 22 V, U601's OVP is 24 V and the AOZ1375 is a 20 V part (hw_b153a.md §3), so EPR stays messaging only.
@@ -68,8 +68,8 @@ pub fn u601_may_close(host: Partner, plug: Partner) -> Result<(), Unsafe> {
 pub struct Receptacle {
     /// Receptacle VBUS as measured, mV.
     pub vbus_mv: i32,
-    /// The current the receptacle's source gives, mA, when known (its Rp, or a contract on UCPD1). `None` on rev A,
-    /// whose fixed Rd reads no Rp (hw_b153a.md §0): the offer's own limit applies.
+    /// The current the receptacle's source gives, mA, when known (its Rp, or a contract on UCPD1). `None` while
+    /// it is not: the offer's own limit applies.
     pub max_ma: Option<i32>,
 }
 
@@ -176,7 +176,7 @@ mod tests {
             check_offer(5000, 3000, receptacle(5000, Some(1500))),
             Err(Unsafe::Current { max_ma: 1500 })
         );
-        // rev A: the receptacle's current is not known, the offer's own limit applies
+        // the receptacle's current is not known: the offer's own limit applies
         assert_eq!(check_offer(5000, 3000, receptacle(5000, None)), Ok(()));
     }
 }

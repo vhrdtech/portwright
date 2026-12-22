@@ -15,7 +15,6 @@ use super::{
     MockSettings, MockState, PlugUart, check_mode, check_window, common_error, denied, max_voltage,
     sbu_holder,
 };
-use portwright_board::Revision;
 use portwright_board::gpio::Bank;
 use portwright_board::i2c::{self as i2c_rules, Bus as I2cBus, Reject as I2cReject};
 use portwright_board::pins::{Change, Denied, HUB_REG_STATUS_COMMAND, Holder, check_reg_read};
@@ -426,7 +425,7 @@ impl MockServer {
         into: ww_dfu::BootTarget,
     ) -> RpcResult<Result<(), wire_weaver::Error<'_, ww_dfu::Error, Cause>>> {
         self.state.reboots.push(into);
-        // the I/O expander (rev B) resets with the MCU and the enables have pull-downs: the relay opens and the
+        // the I/O expander resets with the MCU and the enables have pull-downs: the relay opens and the
         // header's VBUS_SW goes off whatever the firmware held
         self.state.relay = false;
         self.state.header_vbus = VbusState::Off;
@@ -1140,7 +1139,7 @@ impl MockServer {
         &mut self.pd_log
     }
 
-    // ---- portwright_api::Vio at vio (FW-81): rev B's DAC range, rev A's fixed 3.3 V ----
+    // ---- portwright_api::Vio at vio (FW-81): the DAC's range ----
 
     async fn set_vio_level(
         &mut self,
@@ -1998,7 +1997,7 @@ impl MockServer {
             return Unimplemented.into();
         };
         // pins not the bus's read low; a bus with pull-ups idles high: the plug's through `sbu.pullups` (2.2 kOhm to
-        // VIO on rev B) or the powered sensor board's own, the header's through its own
+        // VIO) or the powered sensor board's own, the header's through its own
         let pulled_up = match bus {
             I2cBus::Plug => {
                 self.state.sbu_pullups
@@ -2063,15 +2062,13 @@ impl MockServer {
     }
 
     // ---- ww_gpio::Bank at gpio[] ----
-    // gpio[0], the plug, and gpio[1], the header, as the firmware serves them (`portwright_board::gpio`) for the
-    // mock's board revision.
+    // gpio[0], the plug, and gpio[1], the header, as the firmware serves them (`portwright_board::gpio`).
 
     fn valid_indices_root_gpio_pin(
         &mut self,
         index_chain: [ww_client_server::ResourceIndex; 1],
     ) -> ValidIndices<'_> {
-        let pins =
-            Bank::at(index_chain[0].get().0).map_or(0, |b| b.pins(self.state.revision).len());
+        let pins = Bank::at(index_chain[0].get().0).map_or(0, |b| b.pins().len());
         ValidIndices::range_u32(0..pins as u32)
     }
 
@@ -2169,8 +2166,7 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
     ) -> RpcResult<ww_gpio::Level> {
-        let Some(p) = bank_index(index_chain).and_then(|(b, i)| b.pin(self.state.revision, i))
-        else {
+        let Some(p) = bank_index(index_chain).and_then(|(b, i)| b.pin(i)) else {
             return Unimplemented.into();
         };
         Ready(gpio_level(self.state.pin(p.mcu).input))
@@ -2299,8 +2295,7 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
     ) -> RpcResult<ww_gpio::PinCapabilities<'_>> {
-        let Some(p) = bank_index(index_chain).and_then(|(b, i)| b.pin(self.state.revision, i))
-        else {
+        let Some(p) = bank_index(index_chain).and_then(|(b, i)| b.pin(i)) else {
             return Unimplemented.into();
         };
         use ww_gpio::{Mode, Pull, Speed};
@@ -2332,12 +2327,11 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         channel: ww_si::Index<ww_si::units::Channel, u8>,
     ) -> RpcResult<Result<ww_adc::Reading, wire_weaver::Error<'_, ww_adc::AdcError, Cause>>> {
-        let served = &ADC_CHANNELS[..adc_channel_count(self.state.revision)];
-        let Some(&(name, _)) = served.get(channel.get() as usize) else {
+        let Some(&(name, _)) = ADC_CHANNELS.get(channel.get() as usize) else {
             return Ready(Err(ww_adc::AdcError::NoSuchChannel.into()));
         };
         // as the firmware: a pin is sampled only while no other function has it
-        let h0 = Bank::Header.pins(self.state.revision)[0].mcu;
+        let h0 = Bank::Header.pins()[0].mcu;
         let held_by = match name {
             "h0" => self.state.claims.holder(h0),
             "sbu1" | "sbu2" => sbu_holder(self.state.sbu_function),
@@ -2384,9 +2378,7 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
     ) -> RpcResult<ww_adc::AdcCapabilities<'_>> {
         Ready(ww_adc::AdcCapabilities {
-            channels: MaxLen::new_unchecked(RefVec::Slice {
-                slice: &ADC_INFO[..adc_channel_count(self.state.revision)],
-            }),
+            channels: MaxLen::new_unchecked(RefVec::Slice { slice: &ADC_INFO }),
         })
     }
 
@@ -2804,10 +2796,7 @@ impl api_impl::PortwrightApiConsts for MockServer {
     fn device_board_board(&self) -> BoardSummary<'_> {
         BoardSummary {
             name: MaxLen::new_unchecked("Portwright B153"),
-            revision: MaxLen::new_unchecked(match self.state.revision {
-                Revision::A => "A",
-                Revision::B => "B",
-            }),
+            revision: MaxLen::new_unchecked(&self.state.revision),
             revision_source: RevisionSource::Assumed,
             variant: MaxLen::new_unchecked(match self.state.variant {
                 BoardVariant::Main => "Main",
@@ -2955,14 +2944,6 @@ const ADC_CHANNELS: [(&str, AdcUnit); 9] = [
     ("sbu2", AdcUnit::Volt),
     ("vbus_plug", AdcUnit::Volt),
 ];
-
-/// How many of [ADC_CHANNELS] a board has: rev A does not sense the plug's VBUS, the last one.
-const fn adc_channel_count(rev: Revision) -> usize {
-    match rev {
-        Revision::A => ADC_CHANNELS.len() - 1,
-        Revision::B => ADC_CHANNELS.len(),
-    }
-}
 
 #[derive(Clone, Copy)]
 enum AdcUnit {

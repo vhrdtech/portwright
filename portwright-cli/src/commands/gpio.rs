@@ -1,5 +1,5 @@
 //! `portwright gpio` - read and drive general-purpose I/O pins (CLI-5): the plug's SBU1 and SBU2 contacts (`gpio[0]`,
-//! API-15) and the header's H0..H3 (`gpio[1]`), as rev B names them.
+//! API-15) and the header's H0..H3 (`gpio[1]`).
 //!
 //! The plug pins are the plug's own contacts: the cable orientation does not move them. They drive 3.3 V, so a DUT
 //! that is off can be fed through them; an SWD session and the pins refuse each other. H1 / H2 are the header UART's

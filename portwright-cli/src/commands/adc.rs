@@ -1,6 +1,6 @@
 //! `portwright adc` - read the analog channels by name (CLI-22, API-12): the meter's VBUS and current, the supply,
 //! the die temperature, the button, the header's H0 (`h0`), the one header pin on an analog input, the plug's SBU
-//! lines (`sbu1`, `sbu2`) and, on rev B, the plug's VBUS (`vbus_plug`) (FW-99).
+//! lines (`sbu1`, `sbu2`) and the plug's VBUS (`vbus_plug`) (FW-99).
 //!
 //! The firmware samples the pins only once they are asked for; the first read of one takes a few milliseconds longer.
 //! `h0`, `sbu1` and `sbu2` answer "in use" while another function has the pin.
@@ -14,7 +14,7 @@ use crate::theme::Theme;
 use clap::Subcommand;
 use portwright_core::DeviceErrorKind;
 use portwright_core::Dongle;
-use portwright_core::adc::{Channel, Sample, channels, not_on_board, read};
+use portwright_core::adc::{Channel, Sample, channels, read};
 use serde_json::json;
 
 #[derive(Debug, Subcommand)]
@@ -23,7 +23,7 @@ pub enum Adc {
     ///
     /// Without a channel, every channel that can be read now: h0, sbu1 and sbu2 are left out while another function
     /// has the pin. A channel is a name (`vbus_in`, `current`, `vdda`, `temperature`, `button`, `h0`, `sbu1`, `sbu2`,
-    /// `vbus_plug` on rev B) or its index; `adc list` shows them.
+    /// `vbus_plug`) or its index; `adc list` shows them.
     #[command(
         after_help = "Examples:\n  pw adc read\n  pw adc read vbus_in current\n  pw adc read sbu1 sbu2\n  pw adc read h0 --format json"
     )]
@@ -143,13 +143,6 @@ async fn read_channels(
     names: &[String],
 ) -> portwright_core::Result<anyhow::Result<Vec<Sample>>> {
     let all = channels(dongle).await?;
-    for name in names {
-        if !all.iter().any(|c| c.name.eq_ignore_ascii_case(name))
-            && let Some(why) = not_on_board(dongle, name).await?
-        {
-            return Ok(Err(anyhow::anyhow!(why)));
-        }
-    }
     let wanted = match select(&all, names) {
         Ok(w) => w,
         Err(e) => return Ok(Err(e)),
@@ -158,7 +151,7 @@ async fn read_channels(
     for c in &wanted {
         match read(dongle, c).await {
             Ok(sample) => samples.push(sample),
-            // a bare read leaves out a pin another function has, and the SBU lines of a rev B board without VIO
+            // a bare read leaves out a pin another function has, and the SBU lines of a board without VIO
             Err(e)
                 if names.is_empty()
                     && matches!(
@@ -189,8 +182,7 @@ pub fn run(ctx: &Context, command: Adc) -> anyhow::Result<ExitCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use portwright_core::mock::{MockDevice, MockState};
-    use portwright_core::nets::Revision;
+    use portwright_core::mock::MockDevice;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn reads_named_channels() {
@@ -246,23 +238,6 @@ mod tests {
         assert_eq!(err.device_kind(), Some(DeviceErrorKind::InUse), "{err}");
         let all = read_channels(&dongle, &[]).await.unwrap().unwrap();
         assert_eq!(all.len(), 6);
-        dongle.close().await.unwrap();
-    }
-
-    /// Rev A has no plug VBUS sense: the channel is not listed, and asking for it says so and names `vbus_in`.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn rev_a_has_no_plug_vbus() {
-        let mock = MockDevice::start_with("cli/adc-rev-a", MockState::at(Revision::A));
-        let dongle = mock.open().await.unwrap();
-        let all = read_channels(&dongle, &[]).await.unwrap().unwrap();
-        assert_eq!(all.len(), 8);
-        assert!(all.iter().all(|s| s.channel.name != "vbus_plug"));
-        let err = read_channels(&dongle, &["vbus_plug".to_owned()])
-            .await
-            .unwrap()
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("rev A") && err.contains("`vbus_in`"), "{err}");
         dongle.close().await.unwrap();
     }
 }

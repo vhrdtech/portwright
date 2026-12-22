@@ -1,5 +1,5 @@
 ---
 source: portwright-cli/src/commands/debug.rs
-expression: "text(|o| print_pin(Format::Json, relay, &set, o))"
+expression: "text(|o| print_pin(Format::Json, free, &set, o))"
 ---
-{"af":0,"input":true,"mode":"output high","moder":1,"net":"RELAY_EN","open_drain":false,"output":true,"pin":"PA5","pull":0,"speed":0}
+{"af":0,"input":true,"mode":"output high","moder":1,"net":"VBUS_PLUG_S","open_drain":false,"output":true,"pin":"PA5","pull":0,"speed":0}

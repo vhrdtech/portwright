@@ -22,7 +22,7 @@ use crate::power::{milli, volt};
 
 /// The most the source offers, mA: 3 A, the Type-C limit at 5 V without an e-marked cable. The receptacle side has
 /// no current limit towards the DUT (U601 limits only plug -> receptacle, hw_b153a.md §3), so what the computer can
-/// give is the host's to know: rev A presents a fixed Rd and reads no Rp on the receptacle (hw_b153a.md §0).
+/// give is the host's to know: the firmware does not read the receptacle's Rp.
 pub const MAX_CURRENT_MA: i32 = 3000;
 /// The least: below USB 2.0's 100 mA unit load no sink works.
 pub const MIN_CURRENT_MA: i32 = 100;
@@ -33,8 +33,7 @@ pub const SENDER_RESPONSE_MS: core::ops::RangeInclusive<i32> = 24..=1000;
 /// vSafe5V's upper limit, mV: the guard cuts plug VBUS above it.
 pub const VSAFE5V_MAX_MV: i32 = 5500;
 /// tSrcRecover's upper limit, ms (PD 3.2 Tab. 7.24: 660-1000 ms): VBUS stays off this long in a hard reset, and
-/// before it comes back on after a detach. Rev A cannot read plug VBUS (hw_b153a.md §3, FW-35), so vSafe0V is waited
-/// for, not measured.
+/// before it comes back on after a detach. vSafe0V is waited for, not measured.
 pub const SRC_RECOVER_MS: u64 = 1000;
 /// tCCDebounce (100-200 ms): CC must hold still this long before an attach counts.
 pub const CC_DEBOUNCE_MS: u64 = 150;

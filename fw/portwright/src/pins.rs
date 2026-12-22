@@ -21,14 +21,11 @@ use portwright_api::{GpioPort, McuPin, PinState, PortRegs};
 use portwright_board::pins::{
     self as rules, Change, Claims, Denied, Holder, PORTS, PinWrite, Port, Ports,
 };
-use portwright_board::{Revision, header, sbu};
-
-/// The board the pin tables are for.
-pub const REV: Revision = Revision::B;
+use portwright_board::{header, sbu};
 
 /// Who holds which pin now: what runs from boot, and an SWD session or a UCPD role while it runs.
 static CLAIMS: Mutex<CriticalSectionRawMutex, RefCell<Claims>> =
-    Mutex::new(RefCell::new(Claims::boot(REV)));
+    Mutex::new(RefCell::new(Claims::boot()));
 
 /// GPIOA..F as [capture_boot] found them.
 static BOOT: Mutex<CriticalSectionRawMutex, Cell<Option<[PortRegs; 6]>>> =
@@ -135,7 +132,7 @@ pub fn set(p: McuPin, change: Change) -> Result<PinState, Denied> {
 /// again). Same rules as [set], but the pins `holder` holds are its own. H1 / H2 are taken from `uart[1]` by
 /// [header_take] first: here `uart[1]` holding them refuses the change.
 pub fn set_held(p: McuPin, change: Change, holder: Holder) -> Result<PinState, Denied> {
-    if !rules::supported(holder, REV) {
+    if !rules::supported(holder) {
         cnt!(pins_unsupported_claims: u32);
         return Err(Denied::Unsupported);
     }
@@ -147,7 +144,7 @@ pub fn set_held(p: McuPin, change: Change, holder: Holder) -> Result<PinState, D
             apply(p, write);
         }
         let mut uart_back = false;
-        if portwright_board::gpio::idle(holder, &rule_ports(&dump()), REV)
+        if portwright_board::gpio::idle(holder, &rule_ports(&dump()))
             || (!held_before && result.is_err())
         {
             uart_back = header::let_go(claims, holder);
@@ -185,7 +182,7 @@ pub fn rule_port(port: GpioPort) -> Port {
 }
 
 fn holder_holds(claims: &Claims, holder: Holder) -> bool {
-    portwright_board::pins::holder_pins(holder, REV)
+    portwright_board::pins::holder_pins(holder)
         .first()
         .is_some_and(|p| claims.holder(*p) == Some(holder))
 }
@@ -222,7 +219,7 @@ fn apply(p: McuPin, write: PinWrite) {
 /// `holder` takes its pins, or names the function that holds one of them. A function this
 /// firmware does not have yet (the SBU functions, `portwright_board::pins::supported`) is `Unsupported`.
 pub fn claim(holder: Holder) -> Result<(), Denied> {
-    if !rules::supported(holder, REV) {
+    if !rules::supported(holder) {
         cnt!(pins_unsupported_claims: u32);
         return Err(Denied::Unsupported);
     }
@@ -330,13 +327,13 @@ pub fn sense_sbu() -> Result<(), Holder> {
         if let Some(by) = sbu::holder(&c.borrow()) {
             return Err(by);
         }
-        sense(&sbu::sense_pins(REV));
+        sense(&sbu::SENSE_PINS);
         Ok(())
     })
 }
 
 #[cfg(feature = "adc-api")]
-const H0: McuPin = rules::holder_pins(Holder::HeaderGpioH0, REV)[0];
+const H0: McuPin = rules::holder_pins(Holder::HeaderGpioH0)[0];
 
 /// Makes H0 analog for `adc.read`; `Err` names the function that has the pin.
 #[cfg(feature = "adc-api")]

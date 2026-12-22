@@ -152,8 +152,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (`portwright_board::pins::supported`): the SWD host (its CMSIS-DAP interface is not on USB), `uart[0]`, `i2c[0]`,
   `gpio[0]` (no pins), `sbu.level`, `sbu.pullups`, `sbu.route_usb` (FW-97); the relay, header VBUS, plug data cut
   and `usb_cycle` (FW-96); `vio` (FW-81). Plug VBUS runs with the ADC guard only: U601's fault output is on the
-  expander (FW-96). The host's net table is per revision (`portwright-core/src/nets.rs`). Built for both revisions;
-  rev A unchanged; not run on a rev B board.
+  expander (FW-96). The host's net table is `portwright-core/src/nets.rs`. Not run on a rev B board.
 - 📋 **FW-96 TCA6408 expander on rev B**: U202 at 0x20 on the internal bus PC14 / PC15 (bit-banged, shared with the
   hub, pull-ups from PF0 `HUB_I2C_EN`, reset by NRST) has P0 `RELAY_EN`, P1 `VBUS_HDR_EN`, P2 `SBU_TO_USB`, P3
   `DATA_CUT`, P4 `~FLT` (U601), P5 `SBU_OD_EN`, P6 `VIO_DISCH`, P7 `SBU_PU_EN`. Needs a driver in `portwright_board`
@@ -163,8 +162,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   SN74LXC1T45 (push-pull, PB8 / PB9, direction PA2 / PB14), with switched pull-ups (`SBU_PU_EN`, `MCU_PU_EN` PB12 also
   feeds the header's 1.8K pull-ups). The SWD host, `uart[0]`, `i2c[0]`, `gpio[0]`, `sbu.level`, `sbu.pullups` and
   `sbu.route_usb` (U901 through `SBU_TO_USB`, FW-96) answer Unsupported on rev B until they drive it. The board
-  crate's rev B SBU tables (`gpio::PLUG_B`, `pins::holder_pins` for the SBU holders, the pin-fight rules) still
-  hold rev A's pins; the mock serves its rev B scene with them. The hardware-independent parts are compiled in the
+  crate's SBU tables (`sbu`, `gpio`, `pins::holder_pins`, the pin-fight rules) have rev B's pins, and the mock serves
+  them. The hardware-independent parts are compiled in the
   firmware and wait for the pins: the SWD host behind the traits `SwdLines` and `SwdTarget` (`src/swd.rs`,
   `src/cmsis_dap.rs`), the `uart[0]` sessions behind `SbuPath` (`src/sbu_uart.rs`), the I2C1 master of `i2c[0]`
   (`src/i2c.rs`).
@@ -877,16 +876,16 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   2 or 8 KiB credit alike): one `tx` item of at most 256 B (`ww_uart::UART_TX_MAX`) per message, ~470 messages/s over
   USB. Several items per USB transfer (WireWeaver) or bigger items would lift it towards the ~620 kB/s USB carries.
   Enough for typed commands; a fast DUT input path needs it.
-- 🚧 **API-15 GPIO banks**: plug (SBU1, SBU2; A2, B2 on rev A only) and header (H0..H3) as `ww_gpio::Bank` with pin
+- 🚧 **API-15 GPIO banks**: plug (SBU1, SBU2) and header (H0..H3) as `ww_gpio::Bank` with pin
   events.
   With FW-10. ^v1.0 ✅ `gpio[0]`, the plug, is served and tested on B153A (`fw/portwright/src/ww/gpio.rs`, `portwright_board::gpio`, also
   in the mock): modes push-pull, open drain, input, analog; pulls none / up / down; output and input levels, toggle,
   speed; one IO level, 3.3 V. The pins are the plug's own contacts, `plug.orientation` doesn't move them. A pin out
-  of analog mode is held (`Holder::PlugSbu` PA1 / PA0, `Holder::PlugIo` PB13 / PB5), so an SWD session and the
+  of analog mode is held (`Holder::PlugSbu`, PB10 / PB11), so an SWD session and the
   bank refuse each other: the bank answers `InUse`, and while it holds SBU every CMSIS-DAP command that moves the
   pins gets its failure answer (`portwright_dap::refusal`). Every change passes the board's pin rules. ✅ `gpio[1]`,
-  the header (0.10.2, wire w3.2): H0..H3 are PB1, PB3, PB4, PB5 on rev B and IO9 (PA2), IO7 (PB3), IO8 (PB4), IO10
-  (PB12) on rev A, one IO level 3.3 V (rev B's H1..H3 follow VIO: FW-81). H1 / H2 out of analog mode take both pins
+  the header (0.10.2, wire w3.2): H0..H3 are PB1, PB3, PB4, PB5, one IO level
+  3.3 V (H1..H3 follow VIO: FW-81). H1 / H2 out of analog mode take both pins
   from `uart[1]` (`Holder::HeaderGpioH1H2`, `HeaderFunction::Gpio`; the firmware stops USART5 first) and give them
   back once both are analog or on `header.release_io`; H0 and H3 are held alone (`HeaderGpioH0`, `HeaderGpioH3`).
   Header bank tested 12 Dec 2026 on B153A (firmware 0.36.1, nothing on J101): H0..H3 drive high and low and read
@@ -912,7 +911,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   reads one byte). Check on B153A: scan and a register read on the header and the SBU (a sensor on each), NACK on a
   wrong address, a timeout with SCL held low, `uart[1]` works again after `i2c[1]` is disabled, `sbu release` ends `i2c[0]`.
 - 🧪 **API-70 header-pin-owner**: `header.io_function` (`Uart` or `I2c`, observable) and `header.release_io`
-  (`#[effect(actuate)]`): who has H1 / H2 (IO7 / IO8 on rev A). `uart[1]` has them at boot; `i2c[1]` or the GPIO
+  (`#[effect(actuate)]`): who has H1 / H2. `uart[1]` has them at boot; `i2c[1]` or the GPIO
   bank (`Gpio`, 0.10.2) takes them and gives them back
   (`portwright_board::header`, unit-tested; `uart.rs` supervisor stops and restarts USART5, `cnt!` on a refused or odd
   handover). Built, not tested on a board. ^v1.0
@@ -935,14 +934,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   Feature `debug-api`, off in the default build since FW-78 (on from 9 Dec 2026 until then).
   hub SMBus registers, UCPD1/2 state and role, raw LEDs, peripheral register reads. ^revB
   Done: rules in `portwright_board::pins` (refused list, the pin claim table `Claims` with its holders: LEDs, meter,
-  button, header UART, V_SBU select from boot, an SWD session and its plug CC drive, a UCPD role; the electrical
-  rules: tied nets, SBU_OE with PA0 / PA1, PA0 / PA1 push-pull without V_SBU, `~PWR_FLT` push-pull; reg_read's
-  peripheral blocks) and `portwright_board::ucpd` (roles, Rp refused on UCPD1 of rev A), unit-tested; firmware
+  button, header UART from boot, an SWD session, a UCPD role; the electrical rule: tied SBU pins never both drive;
+  reg_read's peripheral blocks) and `portwright_board::ucpd` (roles, UCPD1 stays Rd), unit-tested; firmware
   `fw/portwright/src/pins.rs` (boot capture first thing in `main`), `ucpd.rs`, `hub.rs` (SMBus block read / write
   through the watchdog task, STATUS/COMMAND refused), `ww/debug.rs`, behind `debug-api` (D2); the mock in
-  `portwright-core` runs the same rules. Check on B153A: every allowed pin set and read back (`pw debug pin set
-  RELAY_EN high`: the relay clicks), `pw debug pins --boot --diff` clean against verify_b153a.md §0, hub VID/PID
-  via `pw debug hub read 0x00 4`, `pw debug ucpd` reads both ports and `pw debug ucpd 2 --role rd` / `off`, an SWD
+  `portwright-core` runs the same rules. Check on a rev B board: every allowed pin set and read back,
+  `pw debug pins --boot --diff` clean, `pw debug ucpd` reads both ports and `pw debug ucpd 2 --role rd` / `off`, an SWD
   session takes its pins back (`InUse` while connected), `pw debug reg 0x50000000 10` matches `pw debug pins`.
 
 - 🧪 **API-19 Persistent settings**: `device.settings` and `device.label` kept in flash by WireWeaver's `ww_settings`
@@ -1120,7 +1117,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   auto-select when exactly one; `Dongle::open` with the version check.
   The generated `portwright_api` client (`client.rs`) and a typed facade per level (`levels.rs`: device, settings, leds,
   meter, plug, header, sbu, inputs, hub, swd, uart / i2c / gpio by `Side`, adc, debug) with `Error::{Device (kind +
-  typed error), Unimplemented, Timeout, Incompatible, Link}`; the B153A net names (`nets.rs`, hw_b153a.md §11);
+  typed error), Unimplemented, Timeout, Incompatible, Link}`; the B153B net names (`nets.rs`);
   `vbus.rs` builds a `VbusMode` from plain volts/amps (`force_on`, `auto`), used by `pw power on` / `pw header
   vbus on` (CLI-11, CLI-16) so the CLI doesn't need `ww_si`'s constructors itself.
   Tested 15 Oct 2026 on B153A (a dev PC): `pw device list` finds it, `pw device info` reads `device.variant`
@@ -1131,8 +1128,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   host stack (link setup, version check, timeouts, observe). Models the Portwright levels with the firmware's rules
   (VBUS guard, SBU ownership, refused debug pins); IO arrays and streams answer `Unimplemented`.
   `portwright-core/tests/mock.rs` covers every level, device errors, `Unimplemented`, observe and a stuck device.
-  A plain `MockDevice::start` is a B153B Main (`MockState::default`, rev B, VIO 3.3 V at boot);
-  `MockState::at(Revision::A)` keeps the rev A pin table and the fixed VIO.
+  A plain `MockDevice::start` is a B153B Main (`MockState::default`, VIO 3.3 V at boot).
 - 🧪 **CORE-4 Python bindings** (`portwright-py/`, PyO3 + maturin, package `portwright`, abi3 wheel for CPython ≥ 3.10):
   blocking API with SI floats, enums as strings, one exception class per error category (`portwright.Error`,
   `NoDevice`, `DeviceError` with `.kind`/`.item`, `Unimplemented`, `Timeout`, `Incompatible`, `LinkError`).
@@ -1414,7 +1410,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   API-17). `adc` needs a firmware with the feature `adc-api`, a default one since FW-99; without it the error names the feature. Done: `pw adc read [CHANNEL...]` (name or index; bare = every channel but a pin another function has) and `pw adc list`
   (`portwright-cli/src/commands/adc.rs`, `portwright_core::adc`), the mock serves every channel in every scene
   (`mock/server.rs`), book transcripts `docs/generated/basic/gpio_adc/adc.txt`, `all.txt`, `pins.txt`. `vbus_plug`
-  on rev B (FW-99); on rev A asking for it names `vbus_in`. On B153A check: `vbus_in` and
+  is FW-99. On B153A check: `vbus_in` and
   `current` match a bench meter, `vdda` is about 3.3 V, `temperature` is near room temperature, `h0`
   follows a wire to 3.3 V (the first read takes a few ms longer), `sbu1` follows a wire and exits 4 in use while
   `pw gpio` has SBU1. Rev B parts not tested on hardware. `pw hub status` / `recover` (`portwright-cli/src/commands/hub.rs`, insta snapshots against the mock, book transcript `docs/generated/basic/hub/status.txt`, check list under API-17). Still to do: `input`.
@@ -1422,8 +1418,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   ^revB Done: `pw debug pin get|set|af PIN`, `pins [--boot] [--diff]`, `hub read|write`, `ucpd [1|2] [--role]`,
   `reg ADDR [N]` (`portwright-cli/src/commands/debug.rs`, net-name completion), decode and reset diff in
   `portwright_core::debug`, insta snapshots against the mock; refusals exit 4 with the firmware's reason. Net names
-  are the dongle's board revision's (`portwright_core::nets::table`, B153A and B153B, from `device.board`); a net of
-  the other revision exits 2. Docs `docs/advanced/swd.md`. Not run against a board yet (API-18's check list).
+  are the B153B's (`portwright_core::nets`); a name not on it exits 2, a board of another revision is refused. Docs `docs/advanced/swd.md`. Not run against a board yet (API-18's check list).
 - 💡 **CLI-24 `pw top`**: one live screen of every observed level.
 - 💡 **CLI-25 `pw cc` and `pw pd`**: `cc status` (role and Type-C current on both sides), `cc plug --role
   source|sink|off|auto` (API-24); `pd caps | request V | watch | last` on the receptacle side (API-23). Labs
@@ -1511,8 +1506,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   runs pass under load, where 10 of 48 failed before. Mock only, not tested on a board.
 - 🧪 **CLI-77 `pw vio status | set`**: VIO, the level of the plug SBU lines and H1..H3 (FW-81, API-74): `status`
   prints the level and the range the board takes, `set 1.8` / `1800mV` sets it (`portwright-cli/src/commands/vio.rs`,
-  `--format json` with `level_v`, `min_v`, `max_v`). Outside the range, or any level but 3.3 V on rev A, exits 4.
-  Snapshot tests on the mock, rev A and rev B; not run against a board.
+  `--format json` with `level_v`, `min_v`, `max_v`). Outside the range, or any level but 3.3 V while the firmware does not
+  set VIO, exits 4. Snapshot tests on the mock; not run against a board.
 - 💡 **CLI-39 `pw call PATH ARGS`**: dynamic call of any firmware item (CORE-11), json in and out. Lab
   `own-api-method`.
 - 💡 **CLI-40 `pw probe pins` and `pw uart detect`**: measure each plug pin floating / with a weak pull-up / with a

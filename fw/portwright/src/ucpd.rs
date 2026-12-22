@@ -52,7 +52,7 @@ pub fn state(port: UcpdPort) -> UcpdState {
 
 /// Gives `port` the CC `role`, when this board allows it and nothing else holds its CC pins.
 pub fn set_role(port: UcpdPort, role: CcRole) -> Result<UcpdState, Denied> {
-    let fields = role_fields(port, role, pins::REV)?;
+    let fields = role_fields(port, role)?;
     // the PD source (`plug.pd`) runs UCPD2 through `src/pd/phy.rs`: no role on top, not even `Off`
     if port == UcpdPort::Ucpd2 && pins::holds(Holder::PdSource) {
         return Err(Denied::InUse(Holder::PdSource));
@@ -67,7 +67,7 @@ pub fn set_role(port: UcpdPort, role: CcRole) -> Result<UcpdState, Denied> {
         return Ok(state(port));
     }
     pins::claim(holder(port))?;
-    pins::set_analog(portwright_board::pins::holder_pins(holder(port), pins::REV));
+    pins::set_analog(portwright_board::pins::holder_pins(holder(port)));
     critical_section::with(|_| {
         pac::RCC.apbenr1().modify(|w| match port {
             UcpdPort::Ucpd1 => w.set_ucpd1en(true),

@@ -1,14 +1,10 @@
 //! UCPD1 (receptacle, to the computer) and UCPD2 (plug, to the DUT) for the `debug` level (`ucpd`, `ucpd_role`,
 //! API-18): which CC role a port may take on this board, and the UCPD_CR fields of a role (RM0444 §34.7.2).
 //!
-//! Rev A has no Rd of its own on the receptacle and no OVP on CC (hw_b153a.md §0, §4, §14): UCPD1 stays off for
-//! normal use and may only be a sink (Rd) for PD tests. An Rp there would present a source to the computer.
-//!
-//! Rev B ties DBCC1 / DBCC2 to the receptacle CC: its dead-battery Rd asks the computer for VBUS, and the firmware
-//! hands it to UCPD1 as a sink at boot (notes_b153b.md N7). UCPD1 stays a sink: any other role takes the Rd away
-//! and the computer drops VBUS within 20 us.
+//! The receptacle's DBCC1 / DBCC2 are tied to its CC: the dead-battery Rd asks the computer for VBUS, and the firmware
+//! hands it to UCPD1 as a sink at boot (notes_b153b.md N7). UCPD1 stays a sink: any other role takes the Rd away and
+//! the computer drops VBUS within 20 us.
 
-use crate::Revision;
 use crate::pins::{Denied, Holder};
 use portwright_api::{Cause, CcRole, UcpdPort};
 
@@ -38,12 +34,12 @@ impl RoleFields {
     }
 }
 
-/// The CC lines of `port` that reach a connector on a board of revision `rev`, as CCENABLE bits. UCPD2's CC1 is PD0,
-/// the red LED on rev B: the plug's A5 is on CC2 there (notes_b153b.md N4).
-pub const fn cc_lines(port: UcpdPort, rev: Revision) -> u8 {
-    match (port, rev) {
-        (UcpdPort::Ucpd2, Revision::B) => 0b10,
-        _ => 0b11,
+/// The CC lines of `port` that reach a connector, as CCENABLE bits. UCPD2's CC1 is PD0, the red LED: the plug's A5 is
+/// on CC2 (notes_b153b.md N4).
+pub const fn cc_lines(port: UcpdPort) -> u8 {
+    match port {
+        UcpdPort::Ucpd1 => 0b11,
+        UcpdPort::Ucpd2 => 0b10,
     }
 }
 
@@ -55,10 +51,10 @@ pub const fn holder(port: UcpdPort) -> Holder {
     }
 }
 
-/// The CR fields of `role` on `port` on a board of revision `rev`, or why it is refused.
-pub fn role_fields(port: UcpdPort, role: CcRole, rev: Revision) -> Result<RoleFields, Denied> {
-    let ccenable = cc_lines(port, rev);
-    if rev == Revision::B && port == UcpdPort::Ucpd1 && role != CcRole::Rd {
+/// The CR fields of `role` on `port`, or why it is refused.
+pub fn role_fields(port: UcpdPort, role: CcRole) -> Result<RoleFields, Denied> {
+    let ccenable = cc_lines(port);
+    if port == UcpdPort::Ucpd1 && role != CcRole::Rd {
         return Err(Denied::Refused(Cause::Ucpd1RdOnly));
     }
     let fields = match role {
@@ -72,20 +68,15 @@ pub fn role_fields(port: UcpdPort, role: CcRole, rev: Revision) -> Result<RoleFi
             rp: 0,
             ccenable,
         },
-        CcRole::Rp0A9 | CcRole::Rp1A5 | CcRole::Rp3A0 => {
-            if rev == Revision::A && port == UcpdPort::Ucpd1 {
-                return Err(Denied::Refused(Cause::Ucpd1RpPresentsSource));
-            }
-            RoleFields {
-                sink: false,
-                rp: match role {
-                    CcRole::Rp0A9 => 1,
-                    CcRole::Rp1A5 => 2,
-                    _ => 3,
-                },
-                ccenable,
-            }
-        }
+        CcRole::Rp0A9 | CcRole::Rp1A5 | CcRole::Rp3A0 => RoleFields {
+            sink: false,
+            rp: match role {
+                CcRole::Rp0A9 => 1,
+                CcRole::Rp1A5 => 2,
+                _ => 3,
+            },
+            ccenable,
+        },
         #[allow(unreachable_patterns)] // a role of a newer host
         _ => {
             return Err(Denied::Invalid {
@@ -117,25 +108,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rev_a_ucpd1_is_off_or_sink() {
-        for role in [CcRole::Off, CcRole::Rd] {
-            assert!(role_fields(UcpdPort::Ucpd1, role, Revision::A).is_ok());
-        }
-        for role in [CcRole::Rp0A9, CcRole::Rp1A5, CcRole::Rp3A0] {
-            assert!(matches!(
-                role_fields(UcpdPort::Ucpd1, role, Revision::A),
-                Err(Denied::Refused(_))
-            ));
-            assert!(role_fields(UcpdPort::Ucpd2, role, Revision::A).is_ok());
-        }
-    }
-
-    #[test]
-    fn rev_b_ucpd1_stays_a_sink() {
-        assert!(role_fields(UcpdPort::Ucpd1, CcRole::Rd, Revision::B).is_ok());
+    fn ucpd1_stays_a_sink() {
+        assert!(role_fields(UcpdPort::Ucpd1, CcRole::Rd).is_ok());
         for role in [CcRole::Off, CcRole::Rp0A9, CcRole::Rp1A5, CcRole::Rp3A0] {
             assert!(matches!(
-                role_fields(UcpdPort::Ucpd1, role, Revision::B),
+                role_fields(UcpdPort::Ucpd1, role),
                 Err(Denied::Refused(_))
             ));
         }
@@ -143,44 +120,27 @@ mod tests {
 
     #[test]
     fn fields_read_back_as_the_role() {
-        for rev in [Revision::A, Revision::B] {
-            for role in [
-                CcRole::Off,
-                CcRole::Rd,
-                CcRole::Rp0A9,
-                CcRole::Rp1A5,
-                CcRole::Rp3A0,
-            ] {
-                let f = role_fields(UcpdPort::Ucpd2, role, rev).unwrap();
-                assert_eq!(f.cr() & !CR_ROLE_MASK, 0);
-                assert_eq!(role_of(f.cr()), Some(role));
-            }
+        for role in [
+            CcRole::Off,
+            CcRole::Rd,
+            CcRole::Rp0A9,
+            CcRole::Rp1A5,
+            CcRole::Rp3A0,
+        ] {
+            let f = role_fields(UcpdPort::Ucpd2, role).unwrap();
+            assert_eq!(f.cr() & !CR_ROLE_MASK, 0);
+            assert_eq!(role_of(f.cr()), Some(role));
         }
         assert_eq!(role_of(1 << 10), None);
     }
 
     #[test]
-    fn rev_b_plug_role_leaves_the_led_pin_alone() {
+    fn the_plug_role_leaves_the_led_pin_alone() {
+        let ccenable = |port, role| role_fields(port, role).unwrap().ccenable;
         for role in [CcRole::Rd, CcRole::Rp3A0] {
             // CC2 only: UCPD2's CC1 is PD0, LED_RED
-            assert_eq!(
-                role_fields(UcpdPort::Ucpd2, role, Revision::B)
-                    .unwrap()
-                    .ccenable,
-                0b10
-            );
-            assert_eq!(
-                role_fields(UcpdPort::Ucpd2, role, Revision::A)
-                    .unwrap()
-                    .ccenable,
-                0b11
-            );
+            assert_eq!(ccenable(UcpdPort::Ucpd2, role), 0b10);
         }
-        assert_eq!(
-            role_fields(UcpdPort::Ucpd1, CcRole::Rd, Revision::B)
-                .unwrap()
-                .ccenable,
-            0b11
-        );
+        assert_eq!(ccenable(UcpdPort::Ucpd1, CcRole::Rd), 0b11);
     }
 }

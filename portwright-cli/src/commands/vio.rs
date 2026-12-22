@@ -1,5 +1,5 @@
 //! `portwright vio` - VIO, the signal level of the plug SBU lines and the header lines H1..H3 (CLI-77, FW-81): show
-//! it with the range the board takes, set it. Rev B takes 1.2 to 3.3 V; rev A has a fixed 3.3 V. H0 stays at 3.3 V.
+//! it with the range the board takes, set it. The board takes 1.2 to 3.3 V; H0 stays at 3.3 V.
 
 use std::io::{self, Write};
 
@@ -21,7 +21,8 @@ pub enum Vio {
     /// Set the level of the SBU lines and H1..H3, e.g. to a 1.8 V target's
     ///
     /// It applies at once to whatever drives the lines (UART, I2C, GPIO, SWD): set it before you start one.
-    /// A level outside the board's range exits 4, as does any level but 3.3 V on rev A, whose VIO is fixed.
+    /// A level outside the board's range exits 4, as does any level but 3.3 V while the
+    /// firmware does not set VIO yet.
     ///
     /// Examples: `pw vio set 1.8`, `pw vio set 1800mV`, `pw vio set 3.3V --format json`.
     Set {
@@ -80,11 +81,11 @@ impl Render for Status {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use portwright_core::mock::{MockDevice, MockState, Revision};
+    use portwright_core::mock::{MockDevice, MockState, Supply};
 
-    /// Rev B sets VIO in its range; `sbu.level` follows it; outside the range is an invalid argument.
+    /// VIO is set in its range; `sbu.level` follows it; outside the range is an invalid argument.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn set_on_rev_b() {
+    async fn set_in_range() {
         let mock = MockDevice::start("cli/vio");
         let dongle = mock.open().await.unwrap();
         dongle.vio().set_volts(1.8).await.unwrap();
@@ -97,10 +98,14 @@ mod tests {
         dongle.close().await.unwrap();
     }
 
-    /// Rev A has a fixed 3.3 V: it takes 3.3 V and refuses anything else.
+    /// A firmware that does not drive the DAC yet (FW-81) has a fixed 3.3 V: it takes 3.3 V and refuses anything else.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn fixed_on_rev_a() {
-        let mock = MockDevice::start_with("cli/vio-rev-a", MockState::at(Revision::A));
+    async fn fixed_without_the_dac() {
+        let state = MockState {
+            vio_supply: Supply::Fixed,
+            ..MockState::default()
+        };
+        let mock = MockDevice::start_with("cli/vio-fixed", state);
         let dongle = mock.open().await.unwrap();
         dongle.vio().set_volts(3.3).await.unwrap();
         let err = dongle.vio().set_volts(1.8).await.unwrap_err();

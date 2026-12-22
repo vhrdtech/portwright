@@ -1,4 +1,4 @@
-//! The I2C buses (API-16): `i2c[0]` on the plug SBU lines (I2C1 on the level shifter's B side), `i2c[1]` on the
+//! The I2C buses (API-16): `i2c[0]` on the plug SBU lines (I2C1), `i2c[1]` on the
 //! header's H1 / H2 (I2C3). Pins, the checks a request passes before the controller is touched, the failures a bus
 //! reports and how the HAL's errors become them.
 //!
@@ -18,10 +18,6 @@ pub struct PlugPins {
     pub scl: McuPin,
     /// I2C1_SDA (AF6).
     pub sda: McuPin,
-    /// The A side pin of the SCL net (the dongle's SBU1 or SBU2), a floating input while the shifter is on.
-    pub scl_direct: McuPin,
-    /// The A side pin of the SDA net.
-    pub sda_direct: McuPin,
 }
 
 /// `i2c[0]`'s pins for `orientation` (`Auto` is taken as `Normal`: an idle I2C bus shows no cable orientation).
@@ -31,19 +27,15 @@ pub const fn plug_pins(orientation: Orientation) -> PlugPins {
         Orientation::Swapped => PlugPins {
             scl: pin(GpioPort::B, 6),
             sda: pin(GpioPort::B, 7),
-            scl_direct: crate::sbu::SBU2,
-            sda_direct: crate::sbu::SBU1,
         },
         Orientation::Normal | Orientation::Auto => PlugPins {
             scl: pin(GpioPort::B, 8),
             sda: pin(GpioPort::B, 9),
-            scl_direct: crate::sbu::SBU1,
-            sda_direct: crate::sbu::SBU2,
         },
     }
 }
 
-/// The header bus: H1 (PB3, IO7 on rev A) is SCL, H2 (PB4, IO8) is SDA (I2C3, AF6).
+/// The header bus: H1 (PB3) is SCL, H2 (PB4) is SDA (I2C3, AF6).
 pub const HEADER_SCL: McuPin = crate::header::H1;
 /// See [`HEADER_SCL`].
 pub const HEADER_SDA: McuPin = crate::header::H2;
@@ -302,16 +294,13 @@ pub fn classify(fault: Fault, op: u8, after: Lines) -> Failure {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Revision;
 
     #[test]
     fn the_plug_pins_follow_the_orientation() {
         let n = plug_pins(Orientation::Normal);
         assert_eq!((n.scl.pin, n.sda.pin), (8, 9));
-        assert_eq!(n.scl_direct, crate::sbu::SBU1);
         let s = plug_pins(Orientation::Swapped);
         assert_eq!((s.scl.pin, s.sda.pin), (6, 7));
-        assert_eq!(s.scl_direct, crate::sbu::SBU2);
         assert_eq!(plug_pins(Orientation::Auto), n);
     }
 
@@ -319,9 +308,9 @@ mod tests {
     fn the_plug_pins_are_held_by_the_i2c_function() {
         for o in [Orientation::Normal, Orientation::Swapped] {
             let p = plug_pins(o);
-            for m in [p.scl, p.sda, p.scl_direct, p.sda_direct] {
+            for m in [p.scl, p.sda] {
                 assert!(
-                    crate::pins::holder_pins(Holder::SbuI2c, Revision::A).contains(&m),
+                    crate::pins::holder_pins(Holder::SbuI2c).contains(&m),
                     "{m:?}"
                 );
             }
@@ -330,8 +319,8 @@ mod tests {
 
     #[test]
     fn the_header_pins_are_held_by_the_header_i2c() {
-        assert!(crate::pins::holder_pins(Holder::HeaderI2c, Revision::A).contains(&HEADER_SCL));
-        assert!(crate::pins::holder_pins(Holder::HeaderI2c, Revision::A).contains(&HEADER_SDA));
+        assert!(crate::pins::holder_pins(Holder::HeaderI2c).contains(&HEADER_SCL));
+        assert!(crate::pins::holder_pins(Holder::HeaderI2c).contains(&HEADER_SDA));
     }
 
     #[test]

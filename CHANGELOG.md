@@ -9,10 +9,13 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Changed
 
 - The default firmware build and `just fw-release` give the rev B image (FW-47).
+- `pw debug pin` and `pins` know the B153B's nets only and refuse a board of another revision (FW-47).
+- The mock's UCPD1 is a sink from boot and takes no other role, as on the firmware (FW-47).
 
 ### Removed
 
 - Rev A firmware: the cargo features `rev_a` and `swd-host`; rev A stays at tag `rev-a-final`, release 0.38.0 (FW-47).
+- Rev A in the host tools: `Revision`, its net table, `MockState::at` and the plug pins A2, B2 (FW-47).
 
 ## [0.38.0] - 2026-12-14
 

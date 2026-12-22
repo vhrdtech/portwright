@@ -2,7 +2,7 @@
 
 ```help
 VIO, the signal level of the plug SBU lines and header H1..H3: show it, set it
-(1.2 to 3.3 V on rev B)
+(1.2 to 3.3 V)
 
 Usage: portwright vio [OPTIONS] <COMMAND>
 
@@ -115,7 +115,7 @@ Set the level of the SBU lines and H1..H3, e.g. to a 1.8 V target's
 
 It applies at once to whatever drives the lines (UART, I2C, GPIO, SWD): set it
 before you start one. A level outside the board's range exits 4, as does any
-level but 3.3 V on rev A, whose VIO is fixed.
+level but 3.3 V while the firmware does not set VIO yet.
 
 Examples: `pw vio set 1.8`, `pw vio set 1800mV`, `pw vio set 3.3V --format
 json`.

@@ -70,7 +70,7 @@ pub(crate) struct Info {
     pub variant: String,
     /// `"portwright 0.20.27"`.
     pub firmware: Option<String>,
-    /// `"Portwright B153 rev A"`.
+    /// `"Portwright B153 rev B"`.
     pub board: Option<String>,
     pub uid: Option<String>,
     pub label: Option<String>,

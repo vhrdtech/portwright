@@ -1,6 +1,6 @@
 //! Hardware bench of the header UART's receive path at full line rate (FW-42): the dongle replays a text capture
 //! from its flash out of `uart[1]`'s TX (`debug.uart_replay`, firmware feature `uart-replay`) into its own RX (a
-//! jumper between header pins 1 and 2, IO7 and IO8), and this program receives `uart[1].rx` with and without
+//! jumper between header pins 1 and 2, H1 and H2), and this program receives `uart[1].rx` with and without
 //! WireWeaver's stream compression (API-55).
 //!
 //! Per capture and mode it prints the UART bytes delivered per second, what crossed USB and the ratio, the bytes

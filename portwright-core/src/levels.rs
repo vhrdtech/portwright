@@ -141,15 +141,15 @@ impl<'a> Device<'a> {
         read("BoardInfo::BOARD", self.c.device().board().read_BOARD()).await
     }
 
-    /// The board revision, from [Self::board]: which pin each net is on ([crate::nets]).
-    pub async fn revision(&self) -> Result<crate::nets::Revision> {
+    /// Refuses a board whose nets [crate::nets] does not name: any revision but B, from [Self::board].
+    pub async fn check_revision(&self) -> Result<()> {
         let board = self.board().await?;
-        let reported = board.revision.as_str();
-        crate::nets::revision(reported).ok_or_else(|| {
-            Error::Incompatible(format!(
-                "board revision {reported:?} is not one this host knows (A, B)"
-            ))
-        })
+        match board.revision.as_str().trim() {
+            "B" => Ok(()),
+            other => Err(Error::Incompatible(format!(
+                "board revision {other:?} is not one this host knows (B)"
+            ))),
+        }
     }
 
     /// The device's clock now, full width (`clock.now`): the device time of every stream event and observe update
@@ -874,7 +874,7 @@ impl Vio<'_> {
     }
 
     /// Sets VIO; it applies at once to every function on SBU and to H1..H3. `VioError::Range` outside
-    /// [Vio::range], `VioError::Fixed` on a board with a fixed VIO (rev A).
+    /// [Vio::range], `VioError::Fixed` from a firmware that does not set VIO yet (FW-81).
     pub async fn set_level(&self, level: Volt) -> Result<()> {
         write::<VioError>("Vio::level", self.c.vio().write_level(level)).await
     }

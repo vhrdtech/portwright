@@ -51,7 +51,7 @@ A dongle as `list()` sees it on USB, before it is opened.
 
 - `variant: str` (attribute): Board variant from the hub: `"Main"`, `"Plus"` or `"Unknown"`.
 - `firmware: str | None` (attribute): `"portwright 0.20.27"`.
-- `board: str | None` (attribute): `"Portwright B153 rev A"`.
+- `board: str | None` (attribute): `"Portwright B153 rev B"`.
 - `uid: str | None` (attribute)
 - `label: str | None` (attribute)
 - `last_reset: str | None` (attribute): Cause of the last reset, `"PowerOn"`, `"Watchdog"`, ...
@@ -190,9 +190,9 @@ Header J101: its switched VBUS_SW and relay U101, as `pw header` drives them.
 
 ### `Vio`
 
-VIO, the signal level of the plug SBU lines and header H1..H3 (H0 stays 3.3 V), as `pw vio` sets it: 1.2 to 3.3 V on rev B, 3.3 V only on rev A.
+VIO, the signal level of the plug SBU lines and header H1..H3 (H0 stays 3.3 V), as `pw vio` sets it: 1.2 to 3.3 V.
 
-- `level: float` (attribute): The level in V. Setting it applies at once to every function on SBU and to H1..H3; a level outside `range`, or any but 3.3 V on rev A, raises `DeviceError`.
+- `level: float` (attribute): The level in V. Setting it applies at once to every function on SBU and to H1..H3; a level outside `range`, or any but 3.3 V while the firmware does not set VIO yet, raises `DeviceError`.
 - `range: tuple[float, float]` (property): The lowest and highest level this board takes, in V.
 
 ### `UartPort`

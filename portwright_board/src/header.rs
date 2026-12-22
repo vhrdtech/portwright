@@ -1,4 +1,4 @@
-//! The header's H1 / H2 (PB3 / PB4, IO7 / IO8 on rev A; API-16, API-15): `uart[1]` has them from boot. `i2c[1]`
+//! The header's H1 / H2 (PB3 / PB4; API-16, API-15): `uart[1]` has them from boot. `i2c[1]`
 //! takes them when it becomes a master, the GPIO bank `gpio[1]` when H1 or H2 leaves analog mode; each gives them
 //! back when it is done, `header.release_io` is called, or the dongle resets.
 //!
@@ -9,12 +9,12 @@
 use crate::pins::{Claims, Holder};
 use portwright_api::{GpioPort, HeaderFunction, McuPin};
 
-/// H1 (IO7, header pin 1 on rev A): USART5_TX, I2C3_SCL, SPI1_SCK.
+/// H1: USART5_TX, I2C3_SCL, SPI1_SCK.
 pub const H1: McuPin = McuPin {
     port: GpioPort::B,
     pin: 3,
 };
-/// H2 (IO8, header pin 2 on rev A): USART5_RX, I2C3_SDA, SPI1_MISO.
+/// H2: USART5_RX, I2C3_SDA, SPI1_MISO.
 pub const H2: McuPin = McuPin {
     port: GpioPort::B,
     pin: 4,
@@ -96,7 +96,6 @@ pub fn let_go(claims: &mut Claims, holder: Holder) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Revision;
 
     const PB1: McuPin = McuPin {
         port: GpioPort::B,
@@ -105,26 +104,22 @@ mod tests {
 
     #[test]
     fn uart_has_the_pins_at_boot() {
-        for rev in [Revision::A, Revision::B] {
-            assert_eq!(function(&Claims::boot(rev)), HeaderFunction::Uart);
-        }
+        assert_eq!(function(&Claims::boot()), HeaderFunction::Uart);
     }
 
     #[test]
     fn i2c_takes_them_from_the_uart_and_gives_them_back() {
-        let mut c = Claims::boot(Revision::A);
+        let mut c = Claims::boot();
         assert_eq!(take(&mut c, Holder::HeaderI2c), Ok(Taken::FromUart));
         assert_eq!(function(&c), HeaderFunction::I2c);
         assert_eq!(c.holder(H2), Some(Holder::HeaderI2c));
-        // rev A: PB1 is tied to IO7 and goes with them
-        assert_eq!(c.holder(PB1), Some(Holder::HeaderI2c));
         assert!(give_back(&mut c));
-        assert_eq!(c, Claims::boot(Revision::A));
+        assert_eq!(c, Claims::boot());
     }
 
     #[test]
-    fn rev_b_leaves_pb1_to_h0() {
-        let mut c = Claims::boot(Revision::B);
+    fn the_bus_leaves_pb1_to_h0() {
+        let mut c = Claims::boot();
         assert_eq!(c.holder(PB1), None);
         assert_eq!(take(&mut c, Holder::HeaderGpioH1H2), Ok(Taken::FromUart));
         assert_eq!(c.holder(PB1), None);
@@ -134,34 +129,32 @@ mod tests {
 
     #[test]
     fn the_gpio_bank_takes_them_and_lets_go() {
-        for rev in [Revision::A, Revision::B] {
-            let mut c = Claims::boot(rev);
-            assert_eq!(take(&mut c, Holder::HeaderGpioH1H2), Ok(Taken::FromUart));
-            assert_eq!(function(&c), HeaderFunction::Gpio);
-            // i2c[1] can't have them while the bank does
-            assert_eq!(take(&mut c, Holder::HeaderI2c), Err(Holder::HeaderGpioH1H2));
-            assert!(let_go(&mut c, Holder::HeaderGpioH1H2));
-            assert_eq!(c, Claims::boot(rev));
-            // the other bank pins are free once let go
-            c.claim(Holder::HeaderGpioH3).unwrap();
-            assert!(!let_go(&mut c, Holder::HeaderGpioH3));
-            assert_eq!(c, Claims::boot(rev));
-        }
+        let mut c = Claims::boot();
+        assert_eq!(take(&mut c, Holder::HeaderGpioH1H2), Ok(Taken::FromUart));
+        assert_eq!(function(&c), HeaderFunction::Gpio);
+        // i2c[1] can't have them while the bank does
+        assert_eq!(take(&mut c, Holder::HeaderI2c), Err(Holder::HeaderGpioH1H2));
+        assert!(let_go(&mut c, Holder::HeaderGpioH1H2));
+        assert_eq!(c, Claims::boot());
+        // the other bank pins are free once let go
+        c.claim(Holder::HeaderGpioH3).unwrap();
+        assert!(!let_go(&mut c, Holder::HeaderGpioH3));
+        assert_eq!(c, Claims::boot());
     }
 
     #[test]
     fn only_bus_functions_take_the_bus() {
-        let mut c = Claims::boot(Revision::B);
+        let mut c = Claims::boot();
         assert_eq!(
             take(&mut c, Holder::HeaderGpioH0),
             Err(Holder::HeaderGpioH0)
         );
-        assert_eq!(c, Claims::boot(Revision::B));
+        assert_eq!(c, Claims::boot());
     }
 
     #[test]
     fn a_second_take_changes_nothing() {
-        let mut c = Claims::boot(Revision::A);
+        let mut c = Claims::boot();
         take(&mut c, Holder::HeaderI2c).unwrap();
         let held = c;
         assert_eq!(take(&mut c, Holder::HeaderI2c), Ok(Taken::AlreadyHeld));
@@ -170,9 +163,9 @@ mod tests {
 
     #[test]
     fn giving_back_without_holding_is_reported() {
-        let mut c = Claims::boot(Revision::A);
+        let mut c = Claims::boot();
         assert!(!give_back(&mut c));
         assert!(!let_go(&mut c, Holder::HeaderGpioH1H2));
-        assert_eq!(c, Claims::boot(Revision::A));
+        assert_eq!(c, Claims::boot());
     }
 }

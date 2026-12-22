@@ -3,23 +3,20 @@
 //!
 //! Three rules decide a `pin_set` / `pin_af` before the firmware touches a register ([`check`]):
 //!
-//! 1. **Refused, always** ([`refused`]): NRST, the pins tied to a supply, our own USB and SWD, `CC_DA_EN` (rev A
-//!    bug), the VBUS enables (`plug` / `header` with their guard) and the hub's reset and I2C (`hub_read` /
-//!    `hub_write`), from hw_b153a.md §14; on rev B also its CC, VIO and SBU control pins the firmware does not drive
-//!    yet. Pins not on the LQFP48 are an invalid argument.
+//! 1. **Refused, always** ([`refused`]): NRST, the pins tied to a supply, the MCU's own USB and SWD, the hub's reset
+//!    and I2C, `PWR_EN` (`plug` has its guard), and the CC, VIO and SBU control pins (notes_b153b.md N4, N7, N9, N12,
+//!    N13). Pins not on the LQFP48 are an invalid argument.
 //! 2. **In use** ([`Claims`]): a pin a running function holds, the MCU pin -> holder table. The firmware fills it at
-//!    boot ([`Claims::boot`]: LEDs, meter, button, header UART, V_SBU select) and as functions start and stop (an
-//!    SWD session, a UCPD role). The SBU owner (API-14) builds on the same table.
-//! 3. **Electrical** ([`Violations`]): no change may leave the pins in a state that fights itself on this board:
-//!    two MCU pins on one net both driving (PB1 / PB3 on rev A, PB6 / PB9 / PB11, PB7 / PB8), the level shifter's OE high
-//!    while PA0 / PA1 drive the same SBU lines, PA0 / PA1 push-pull while V_SBU isn't selected to 3.3 V (PD3), or
-//!    `~PWR_FLT` (U601's open-drain FLTB) driven push-pull. Only new violations refuse a change: one already there
-//!    doesn't block fixing it.
+//!    boot ([`Claims::boot`]: LEDs, meter, button, header UART) and as functions start and stop (an SWD session, a
+//!    UCPD role). The SBU owner (API-14) builds on the same table. A function changes the pins it holds
+//!    ([`check_by`]), the ones refused to `debug` too.
+//! 3. **Electrical** ([`Violations`]): no change may leave two MCU pins on one SBU net both driving (PB7 / PB8 / PB10
+//!    on SBU1, PB6 / PB9 / PB11 on SBU2). Only new violations refuse a change: one already there doesn't block
+//!    fixing it.
 //!
 //! No embassy and no GPIO in here: the firmware reads the registers into [`Ports`], asks [`check`], and writes the
 //! [`PinWrite`] it gets; the mock in `portwright-core` does the same on its register model.
 
-use crate::Revision;
 pub use portwright_api::Holder;
 use portwright_api::{Cause, GpioPort, McuPin, PinMode};
 
@@ -98,29 +95,6 @@ impl Port {
     const fn drives(&self, pin: u8) -> bool {
         matches!(self.mode(pin), MODE_OUTPUT | MODE_ALTERNATE)
     }
-
-    /// Driven high, or on an AF that may drive it high.
-    const fn drives_high(&self, pin: u8) -> bool {
-        match self.mode(pin) {
-            MODE_OUTPUT => self.output(pin),
-            MODE_ALTERNATE => true,
-            _ => false,
-        }
-    }
-
-    /// Push-pull output or AF: drives both levels.
-    const fn push_pull(&self, pin: u8) -> bool {
-        match self.mode(pin) {
-            MODE_OUTPUT => !self.open_drain(pin),
-            MODE_ALTERNATE => true,
-            _ => false,
-        }
-    }
-
-    /// Output high, push-pull or open drain (the pin itself, not what a pull makes of it).
-    const fn output_high(&self, pin: u8) -> bool {
-        self.mode(pin) == MODE_OUTPUT && self.output(pin)
-    }
 }
 
 /// GPIOA..F, indexed by [port_index].
@@ -159,55 +133,45 @@ pub const fn bonded(p: McuPin) -> bool {
     }
 }
 
-/// Why a pin is never changed by `debug` on a board of revision `rev`, `None` for a pin it may change (subject to
-/// [Claims] and [Violations]). The pins of a [supported] holder are never refused.
-pub const fn refused(p: McuPin, rev: Revision) -> Option<Cause> {
+/// Why a pin is never changed by `debug`, `None` for a pin it may change (subject to [Claims] and [Violations]). From
+/// notes_b153b.md N4, N7, N9, N12, N13 and the B153B schematic.
+pub const fn refused(p: McuPin) -> Option<Cause> {
     use GpioPort::*;
-    Some(match (rev, p.port, p.pin) {
-        (_, F, 2) => Cause::Nrst,
-        (_, C, 6) => Cause::TiedToGnd,
-        (_, C, 7) => Cause::TiedTo3v3,
-        (_, A, 11) | (_, A, 12) => Cause::OwnUsb,
-        (_, A, 13) | (_, A, 14) => Cause::OwnSwdBoot0,
-        (_, C, 13) => Cause::HubReset,
-        // hw_b153a.md §14; PD1 is the green LED on rev B, held by the LEDs
-        (Revision::A, D, 1) => Cause::Pin5vEn,
-        (Revision::A, A, 15) => Cause::CcDaEn,
-        (Revision::A, A, 6) => Cause::PwrEn,
-        (Revision::A, A, 4) | (Revision::A, B, 10) | (Revision::A, B, 14) => Cause::HubI2cPins,
-        // rev B, notes_b153b.md N4, N7, N9, N12, N13 and the B153B schematic
-        (Revision::B, F, 0) => Cause::HubI2cEn,
-        (Revision::B, F, 1) => Cause::PlugCc2RdEn,
-        (Revision::B, B, 13) => Cause::PwrEn,
-        (Revision::B, C, 14) | (Revision::B, C, 15) => Cause::HubExpanderBus,
-        (Revision::B, A, 4) => Cause::VioSp,
-        (Revision::B, A, 6) => Cause::CpPwm,
-        (Revision::B, A, 9) | (Revision::B, A, 10) => Cause::Ucpd1DeadBattery,
-        (Revision::B, A, 15) => Cause::PlugRpDaEn,
-        (Revision::B, B, 2) => Cause::PlugCc2,
-        (Revision::B, B, 12) => Cause::McuPuEn,
-        (Revision::B, A, 2) | (Revision::B, B, 14) => Cause::SbuDir,
-        (Revision::B, B, 6..=11) => Cause::SbuShifter,
+    Some(match (p.port, p.pin) {
+        (F, 2) => Cause::Nrst,
+        (C, 6) => Cause::TiedToGnd,
+        (C, 7) => Cause::TiedTo3v3,
+        (A, 11) | (A, 12) => Cause::OwnUsb,
+        (A, 13) | (A, 14) => Cause::OwnSwdBoot0,
+        (C, 13) => Cause::HubReset,
+        (F, 0) => Cause::HubI2cEn,
+        (F, 1) => Cause::PlugCc2RdEn,
+        (B, 13) => Cause::PwrEn,
+        (C, 14) | (C, 15) => Cause::HubExpanderBus,
+        (A, 4) => Cause::VioSp,
+        (A, 6) => Cause::CpPwm,
+        (A, 9) | (A, 10) => Cause::Ucpd1DeadBattery,
+        (A, 15) => Cause::PlugRpDaEn,
+        (B, 2) => Cause::PlugCc2,
+        (B, 12) => Cause::McuPuEn,
+        (A, 2) | (B, 14) => Cause::SbuDir,
+        (B, 6..=11) => Cause::SbuShifter,
         _ => return None,
     })
 }
 
-/// Whether a board of revision `rev` has `holder`'s function in this firmware. Rev B's SBU path (LSF and LXC level
-/// shifters, the TCA6408 expander) is not built yet (FW-96, FW-97): the SWD host, `uart[0]`, `i2c[0]`, `sbu.route_usb` and
-/// SBU1 / SBU2 of `gpio[0]` are rev A's, on rev A's pins. The firmware answers `Unsupported` for them; the mock
-/// serves its rev B scene with rev A's SBU path.
-pub const fn supported(holder: Holder, rev: Revision) -> bool {
+/// Whether this firmware has `holder`'s function. The SBU path (LSF and LXC level shifters, the TCA6408 expander) is
+/// not built yet (FW-96, FW-97): the firmware answers `Unsupported` for the SWD host, `uart[0]`, `i2c[0]`,
+/// `sbu.route_usb` and SBU1 / SBU2 of `gpio[0]`. The mock serves them.
+pub const fn supported(holder: Holder) -> bool {
     !matches!(
-        (rev, holder),
-        (
-            Revision::B,
-            Holder::Swd
-                | Holder::SwdCc
-                | Holder::SbuUart
-                | Holder::SbuUsb
-                | Holder::SbuI2c
-                | Holder::PlugSbu
-        )
+        holder,
+        Holder::Swd
+            | Holder::SwdCc
+            | Holder::SbuUart
+            | Holder::SbuUsb
+            | Holder::SbuI2c
+            | Holder::PlugSbu
     )
 }
 
@@ -247,128 +211,79 @@ pub const fn from_claim_byte(byte: u8) -> Option<Holder> {
     }
 }
 
-/// The pins `holder` holds while it runs, on a board of revision `rev`.
-pub const fn holder_pins(holder: Holder, rev: Revision) -> &'static [McuPin] {
+/// The pins `holder` holds while it runs.
+pub const fn holder_pins(holder: Holder) -> &'static [McuPin] {
     use GpioPort::*;
-    // red and green: TIM14 / TIM15 on rev A, TIM16 / TIM17 on rev B (notes_b153b.md N12)
-    const LEDS_A: &[McuPin] = &[pin(F, 0), pin(F, 1)];
-    const LEDS_B: &[McuPin] = &[pin(D, 0), pin(D, 1)];
+    // red and green: TIM16 / TIM17 (notes_b153b.md N12)
+    const LEDS: &[McuPin] = &[pin(D, 0), pin(D, 1)];
     const METER: &[McuPin] = &[pin(A, 3), pin(B, 0)];
     const BUTTON: &[McuPin] = &[pin(A, 7)];
-    const HEADER_BUS_A: &[McuPin] = &[pin(B, 3), pin(B, 4), pin(B, 1)];
-    const HEADER_BUS_B: &[McuPin] = &[pin(B, 3), pin(B, 4)];
-    let header_bus = match rev {
-        Revision::A => HEADER_BUS_A,
-        Revision::B => HEADER_BUS_B,
-    };
-    // VSBU_SEL on rev A; rev B's PD3 is the plug CC's DBCC2 (UCPD2 below)
-    const VSBU_A: &[McuPin] = &[pin(D, 3)];
-    const SWD: &[McuPin] = &[
-        pin(A, 0),
-        pin(A, 1),
-        pin(B, 2),
-        pin(B, 6),
-        pin(B, 8),
-        pin(B, 11),
-        pin(C, 15),
-    ];
-    // the plug CC drive of an SWD session is rev A's only (FW-17); rev B has none yet (FW-89)
-    const SWD_CC_A: &[McuPin] = &[pin(D, 0), pin(D, 2)];
+    const HEADER_BUS: &[McuPin] = &[pin(B, 3), pin(B, 4)];
     const UCPD1: &[McuPin] = &[pin(A, 8), pin(B, 15)];
-    // rev A: CC1 / CC2 on A5 / B5; rev B: CC2 and DBCC2 on A5 (`PLUG_CC1`), B5 on resistors (notes_b153b.md N4)
-    const UCPD2_A: &[McuPin] = &[pin(D, 0), pin(D, 2)];
-    const UCPD2_B: &[McuPin] = &[pin(D, 2), pin(D, 3)];
-    const PLUG_SBU: &[McuPin] = &[pin(A, 1), pin(A, 0)];
-    const PLUG_IO_A: &[McuPin] = &[pin(B, 13), pin(B, 5)];
-    const H0_A: &[McuPin] = &[pin(A, 2)];
-    const H0_B: &[McuPin] = &[pin(B, 1)];
-    const H3_A: &[McuPin] = &[pin(B, 12)];
-    const H3_B: &[McuPin] = &[pin(B, 5)];
-    const SBU_UART: &[McuPin] = &[
-        pin(A, 0),
-        pin(A, 1),
-        pin(B, 2),
+    // CC2 and DBCC2 on A5 (`PLUG_CC1`), B5 on resistors (notes_b153b.md N4)
+    const UCPD2: &[McuPin] = &[pin(D, 2), pin(D, 3)];
+    // the open-drain side only: the bank's two pins
+    const PLUG_SBU: &[McuPin] = &[pin(B, 10), pin(B, 11)];
+    const H0: &[McuPin] = &[pin(B, 1)];
+    const H3: &[McuPin] = &[pin(B, 5)];
+    // both level shifters' MCU side and the push-pull one's directions (notes_b153b.md N12): every function that
+    // drives SBU sets the whole path
+    const SBU_PATH: &[McuPin] = &[
+        pin(A, 2),
         pin(B, 6),
         pin(B, 7),
         pin(B, 8),
         pin(B, 9),
+        pin(B, 10),
         pin(B, 11),
+        pin(B, 14),
     ];
     match holder {
-        Holder::Leds => match rev {
-            Revision::A => LEDS_A,
-            Revision::B => LEDS_B,
-        },
+        Holder::Leds => LEDS,
         Holder::Meter => METER,
         Holder::Button => BUTTON,
-        Holder::HeaderUart | Holder::HeaderI2c | Holder::HeaderGpioH1H2 => header_bus,
-        Holder::VSbu => match rev {
-            Revision::A => VSBU_A,
-            Revision::B => &[],
-        },
-        Holder::Swd => SWD,
-        Holder::SwdCc => match rev {
-            Revision::A => SWD_CC_A,
-            Revision::B => &[],
-        },
+        Holder::HeaderUart | Holder::HeaderI2c | Holder::HeaderGpioH1H2 => HEADER_BUS,
         Holder::Ucpd1 => UCPD1,
-        Holder::Ucpd2 | Holder::PdSource => match rev {
-            Revision::A => UCPD2_A,
-            Revision::B => UCPD2_B,
-        },
+        Holder::Ucpd2 | Holder::PdSource => UCPD2,
         Holder::PlugSbu => PLUG_SBU,
-        Holder::PlugIo => match rev {
-            Revision::A => PLUG_IO_A,
-            Revision::B => &[],
-        },
-        Holder::HeaderGpioH0 => match rev {
-            Revision::A => H0_A,
-            Revision::B => H0_B,
-        },
-        Holder::HeaderGpioH3 => match rev {
-            Revision::A => H3_A,
-            Revision::B => H3_B,
-        },
-        Holder::SbuUart | Holder::SbuUsb | Holder::SbuI2c => SBU_UART,
+        Holder::HeaderGpioH0 => H0,
+        Holder::HeaderGpioH3 => H3,
+        Holder::Swd | Holder::SbuUart | Holder::SbuUsb | Holder::SbuI2c => SBU_PATH,
+        // no pins on this board: V_SBU select, A2 / B2, and the plug CC drive of an SWD session (FW-89)
+        Holder::VSbu | Holder::PlugIo | Holder::SwdCc => &[],
     }
 }
 
-/// The MCU pin -> holding function table: one byte per pin of GPIOA..F, 0 for a free pin, on a board of one
-/// [`Revision`], which says the pins of each holder.
+/// The MCU pin -> holding function table: one byte per pin of GPIOA..F, 0 for a free pin.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Claims {
     held: [[u8; 16]; 6],
-    rev: Revision,
+}
+
+impl Default for Claims {
+    fn default() -> Self {
+        Claims::new()
+    }
 }
 
 impl Claims {
     /// Every pin free.
-    pub const fn new(rev: Revision) -> Self {
-        Claims {
-            held: [[0; 16]; 6],
-            rev,
-        }
+    pub const fn new() -> Self {
+        Claims { held: [[0; 16]; 6] }
     }
 
-    /// The board revision the table is for.
-    pub const fn revision(&self) -> Revision {
-        self.rev
-    }
-
-    /// What runs from boot on and holds its pins for good: the LEDs, the meter and button ADC pins, the header
-    /// UART, the V_SBU select.
-    pub const fn boot(rev: Revision) -> Self {
-        let mut c = Claims::new(rev);
+    /// What runs from boot on and holds its pins for good: the LEDs, the meter and button ADC pins, the header UART.
+    pub const fn boot() -> Self {
+        let mut c = Claims::new();
         let boot = [
             Holder::Leds,
             Holder::Meter,
             Holder::Button,
             Holder::HeaderUart,
-            Holder::VSbu,
         ];
         let mut i = 0;
         while i < boot.len() {
-            let pins = holder_pins(boot[i], rev);
+            let pins = holder_pins(boot[i]);
             let mut j = 0;
             while j < pins.len() {
                 c.held[port_index(pins[j].port)][pins[j].pin as usize & 15] = claim_byte(boot[i]);
@@ -393,13 +308,13 @@ impl Claims {
     /// `holder` takes all of its [pins](Holder::pins), or none of them when another function holds one: that one's
     /// holder is the error. Taking pins it already holds is fine.
     pub fn claim(&mut self, holder: Holder) -> Result<(), Holder> {
-        for p in holder_pins(holder, self.rev) {
+        for p in holder_pins(holder) {
             match self.holder(*p) {
                 Some(other) if other != holder => return Err(other),
                 _ => {}
             }
         }
-        for p in holder_pins(holder, self.rev) {
+        for p in holder_pins(holder) {
             self.held[port_index(p.port)][p.pin as usize & 15] = claim_byte(holder);
         }
         Ok(())
@@ -419,18 +334,10 @@ impl Claims {
 
 /// Bits of [Violations]: a pin state that fights itself on this board.
 pub mod violation {
-    /// PB1 and PB3 (IO7) both drive: NT201 ties them on rev A.
-    pub const TIED_IO7: u8 = 1 << 0;
-    /// Two of PB6, PB9, PB11 drive: all three are SBU2_VT.
-    pub const TIED_SBU2_VT: u8 = 1 << 1;
-    /// PB7 and PB8 both drive: both are SBU1_VT.
-    pub const TIED_SBU1_VT: u8 = 1 << 2;
-    /// The level shifter's OE (PB2) high while PA0 / PA1 drive the SBU lines it drives too.
-    pub const OE_WITH_DIRECT: u8 = 1 << 3;
-    /// PA0 / PA1 push-pull while V_SBU isn't selected to 3.3 V (PD3 low): they would back-feed the shifter's A side.
-    pub const DIRECT_WITHOUT_VSBU: u8 = 1 << 4;
-    /// `~PWR_FLT` (PC14) push-pull: U601's FLTB is open drain and pulls it low on a fault.
-    pub const PWR_FLT_PUSH_PULL: u8 = 1 << 5;
+    /// Two of PB6, PB9, PB11 drive: all three reach the plug's SBU2.
+    pub const TIED_SBU2: u8 = 1 << 0;
+    /// Two of PB7, PB8, PB10 drive: all three reach the plug's SBU1.
+    pub const TIED_SBU1: u8 = 1 << 1;
 }
 
 /// A set of [violation] bits.
@@ -438,54 +345,29 @@ pub mod violation {
 pub struct Violations(pub u8);
 
 impl Violations {
-    /// Every rule `ports` breaks on a board of revision `rev`.
-    pub fn of(ports: &Ports, rev: Revision) -> Violations {
-        let a = &ports[port_index(GpioPort::A)];
+    /// Every rule `ports` breaks.
+    pub fn of(ports: &Ports) -> Violations {
         let b = &ports[port_index(GpioPort::B)];
-        let c = &ports[port_index(GpioPort::C)];
-        let d = &ports[port_index(GpioPort::D)];
-        let drivers = |port: &Port, pins: &[u8]| pins.iter().filter(|p| port.drives(**p)).count();
+        let drivers = |pins: &[u8]| pins.iter().filter(|p| b.drives(**p)).count();
         let mut v = 0;
-        if rev == Revision::A && drivers(b, &[1, 3]) > 1 {
-            v |= violation::TIED_IO7;
+        if drivers(&[6, 9, 11]) > 1 {
+            v |= violation::TIED_SBU2;
         }
-        if drivers(b, &[6, 9, 11]) > 1 {
-            v |= violation::TIED_SBU2_VT;
-        }
-        if drivers(b, &[7, 8]) > 1 {
-            v |= violation::TIED_SBU1_VT;
-        }
-        let direct = a.drives(0) || a.drives(1);
-        if direct && b.drives_high(2) {
-            v |= violation::OE_WITH_DIRECT;
-        }
-        if (a.push_pull(0) || a.push_pull(1)) && !d.output_high(3) {
-            v |= violation::DIRECT_WITHOUT_VSBU;
-        }
-        if c.push_pull(14) {
-            v |= violation::PWR_FLT_PUSH_PULL;
+        if drivers(&[7, 8, 10]) > 1 {
+            v |= violation::TIED_SBU1;
         }
         Violations(v)
     }
 
     /// The reason of the lowest rule in the set, for `Refused { reason }`; `None` for no violation.
     pub fn reason(self) -> Option<Cause> {
-        let v = self.0;
-        Some(if v & violation::TIED_IO7 != 0 {
-            Cause::TiedIo7
-        } else if v & violation::TIED_SBU2_VT != 0 {
-            Cause::TiedSbu2Vt
-        } else if v & violation::TIED_SBU1_VT != 0 {
-            Cause::TiedSbu1Vt
-        } else if v & violation::OE_WITH_DIRECT != 0 {
-            Cause::OeWithDirect
-        } else if v & violation::DIRECT_WITHOUT_VSBU != 0 {
-            Cause::DirectWithoutVsbu
-        } else if v & violation::PWR_FLT_PUSH_PULL != 0 {
-            Cause::PwrFltPushPull
+        if self.0 & violation::TIED_SBU2 != 0 {
+            Some(Cause::TiedSbu2Vt)
+        } else if self.0 & violation::TIED_SBU1 != 0 {
+            Some(Cause::TiedSbu1Vt)
         } else {
-            return None;
-        })
+            None
+        }
     }
 }
 
@@ -605,7 +487,7 @@ pub fn check(p: McuPin, change: Change, claims: &Claims, now: &Ports) -> Result<
     check_by(p, change, claims, now, None)
 }
 
-/// [`check`] for a change `by` a function: a pin that function holds is not in use for it.
+/// [`check`] for a change `by` a function: a pin that function holds is neither refused nor in use for it.
 pub fn check_by(
     p: McuPin,
     change: Change,
@@ -625,20 +507,21 @@ pub fn check_by(
             reason: Cause::NotAPin,
         });
     }
-    if let Some(reason) = refused(p, claims.revision()) {
-        return Err(Denied::Refused(reason));
-    }
-    if let Some(holder) = claims.holder(p)
-        && Some(holder) != by
-    {
-        return Err(Denied::InUse(holder));
+    let holder = claims.holder(p);
+    if holder.is_none() || holder != by {
+        if let Some(reason) = refused(p) {
+            return Err(Denied::Refused(reason));
+        }
+        if let Some(holder) = holder {
+            return Err(Denied::InUse(holder));
+        }
     }
     let port = port_index(p.port);
     let write = plan(change, &now[port], p.pin)?;
     let mut after = *now;
     write.apply(p.pin, &mut after[port]);
-    let before = Violations::of(now, claims.revision()).0;
-    let new = Violations::of(&after, claims.revision()).0 & !before;
+    let before = Violations::of(now).0;
+    let new = Violations::of(&after).0 & !before;
     if let Some(reason) = Violations(new).reason() {
         return Err(Denied::Refused(reason));
     }
@@ -756,7 +639,7 @@ mod tests {
 
     /// Applies a change as the firmware would, after [check] allowed it.
     fn apply(ports: &mut Ports, p: McuPin, change: Change) -> Result<(), Denied> {
-        let write = check(p, change, &Claims::new(Revision::A), ports)?;
+        let write = check(p, change, &Claims::new(), ports)?;
         write.apply(p.pin, &mut ports[port_index(p.port)]);
         Ok(())
     }
@@ -772,13 +655,27 @@ mod tests {
             pin(A, 12),
             pin(A, 13),
             pin(A, 14),
-            pin(A, 15),
-            pin(A, 6),
-            pin(D, 1),
             pin(C, 13),
+            pin(F, 0),
+            pin(F, 1),
+            pin(B, 13),
+            pin(C, 14),
+            pin(C, 15),
             pin(A, 4),
-            pin(B, 10),
+            pin(A, 6),
+            pin(A, 9),
+            pin(A, 10),
+            pin(A, 15),
+            pin(B, 2),
+            pin(B, 12),
+            pin(A, 2),
             pin(B, 14),
+            pin(B, 6),
+            pin(B, 7),
+            pin(B, 8),
+            pin(B, 9),
+            pin(B, 10),
+            pin(B, 11),
         ] {
             for change in [
                 set(PinMode::Analog, None),
@@ -787,7 +684,7 @@ mod tests {
             ] {
                 assert!(
                     matches!(
-                        check(p, change, &Claims::new(Revision::A), &ports),
+                        check(p, change, &Claims::new(), &ports),
                         Err(Denied::Refused(_))
                     ),
                     "{p:?} {change:?}"
@@ -799,7 +696,6 @@ mod tests {
     #[test]
     fn free_pins_are_set() {
         let mut ports = reset_state();
-        // the relay: PA5 push-pull high
         apply(&mut ports, pin(A, 5), set(PinMode::PushPull, Some(true))).unwrap();
         let a = &ports[0];
         assert_eq!(
@@ -811,12 +707,12 @@ mod tests {
             (ports[0].mode(5), ports[0].pull(5), ports[0].output(5)),
             (MODE_INPUT, 2, true)
         );
-        apply(&mut ports, pin(B, 13), Change::Af(4)).unwrap();
-        assert_eq!((ports[1].mode(13), ports[1].af(13)), (MODE_ALTERNATE, 4));
+        apply(&mut ports, pin(B, 15), Change::Af(4)).unwrap();
+        assert_eq!((ports[1].mode(15), ports[1].af(15)), (MODE_ALTERNATE, 4));
         apply(&mut ports, pin(B, 5), Change::Af(3)).unwrap();
         assert_eq!(ports[1].af(5), 3);
         assert_eq!(ports[1].afrl, 3 << 20);
-        assert_eq!(ports[1].afrh, 4 << 20);
+        assert_eq!(ports[1].afrh, 4 << 28);
         // PA13 / PA14 untouched by all of it
         assert_eq!(
             ports[0].moder & 0x3C00_0000,
@@ -827,7 +723,7 @@ mod tests {
     #[test]
     fn invalid_arguments() {
         let ports = reset_state();
-        let c = Claims::new(Revision::A);
+        let c = Claims::new();
         let invalid = |r: Result<PinWrite, Denied>| matches!(r, Err(Denied::Invalid { .. }));
         assert!(invalid(check(
             pin(A, 16),
@@ -869,272 +765,146 @@ mod tests {
 
     #[test]
     fn claims_at_boot() {
-        let c = Claims::boot(Revision::A);
-        assert_eq!(c.holder(pin(F, 0)), Some(Holder::Leds));
-        assert_eq!(c.holder(pin(F, 1)), Some(Holder::Leds));
+        let c = Claims::boot();
+        // LED_RED / LED_GREEN (notes_b153b.md N12)
+        assert_eq!(c.holder(pin(D, 0)), Some(Holder::Leds));
+        assert_eq!(c.holder(pin(D, 1)), Some(Holder::Leds));
         assert_eq!(c.holder(pin(A, 3)), Some(Holder::Meter));
         assert_eq!(c.holder(pin(B, 0)), Some(Holder::Meter));
         assert_eq!(c.holder(pin(A, 7)), Some(Holder::Button));
         assert_eq!(c.holder(pin(B, 3)), Some(Holder::HeaderUart));
         assert_eq!(c.holder(pin(B, 4)), Some(Holder::HeaderUart));
-        assert_eq!(c.holder(pin(B, 1)), Some(Holder::HeaderUart));
-        assert_eq!(c.holder(pin(D, 3)), Some(Holder::VSbu));
+        assert_eq!(c.holder(pin(B, 1)), None, "H0 is free");
+        // PD3 is the plug CC's DBCC2
+        assert_eq!(c.holder(pin(D, 3)), None);
         assert_eq!(c.holder(pin(A, 5)), None);
         assert_eq!(
-            c.holder(pin(A, 0)),
+            c.holder(pin(B, 10)),
             None,
             "SBU is free until a session takes it"
         );
-        assert_eq!(
-            check(
-                pin(F, 1),
-                set(PinMode::PushPull, Some(true)),
-                &c,
-                &reset_state()
-            ),
-            Err(Denied::InUse(Holder::Leds))
-        );
-        assert_eq!(
-            check(pin(B, 1), set(PinMode::Input, None), &c, &reset_state()),
-            Err(Denied::InUse(Holder::HeaderUart))
-        );
+        for (p, by) in [(pin(D, 1), Holder::Leds), (pin(B, 3), Holder::HeaderUart)] {
+            assert_eq!(
+                check(p, set(PinMode::Input, None), &c, &reset_state()),
+                Err(Denied::InUse(by))
+            );
+        }
         for h in HOLDERS {
             assert_eq!(from_claim_byte(claim_byte(h)), Some(h));
-            for rev in [Revision::A, Revision::B] {
-                if !supported(h, rev) {
-                    continue;
-                }
-                for p in holder_pins(h, rev) {
-                    assert!(
-                        bonded(*p) && refused(*p, rev).is_none(),
-                        "{h:?} {p:?} {rev:?}"
-                    );
-                }
+            for p in holder_pins(h) {
+                assert!(bonded(*p), "{h:?} {p:?}");
+                assert!(
+                    !supported(h) || refused(*p).is_none(),
+                    "{h:?} {p:?} is refused to `debug`"
+                );
             }
         }
     }
 
     #[test]
     fn claims_come_and_go() {
-        let mut c = Claims::boot(Revision::A);
+        let mut c = Claims::boot();
         c.claim(Holder::Swd).unwrap();
-        c.claim(Holder::SwdCc).unwrap();
-        assert_eq!(c.holder(pin(A, 0)), Some(Holder::Swd));
-        assert_eq!(c.holder(pin(D, 2)), Some(Holder::SwdCc));
+        assert_eq!(c.holder(pin(B, 10)), Some(Holder::Swd));
         c.claim(Holder::Swd).unwrap();
-        // the plug CC pins are the session's: UCPD2 can't have them
-        assert_eq!(c.claim(Holder::Ucpd2), Err(Holder::SwdCc));
+        assert_eq!(c.claim(Holder::PlugSbu), Err(Holder::Swd));
         c.release(Holder::Swd);
-        c.release(Holder::SwdCc);
-        assert_eq!(c.holder(pin(A, 0)), None);
+        assert_eq!(c.holder(pin(B, 10)), None);
         assert_eq!(
-            c.holder(pin(D, 3)),
-            Some(Holder::VSbu),
+            c.holder(pin(B, 3)),
+            Some(Holder::HeaderUart),
             "other holders keep theirs"
         );
         c.claim(Holder::Ucpd2).unwrap();
-        // a session then runs without the CC drive
         c.claim(Holder::Swd).unwrap();
-        assert_eq!(c.claim(Holder::SwdCc), Err(Holder::Ucpd2));
-        assert_eq!(c.holder(pin(D, 0)), Some(Holder::Ucpd2));
+        assert_eq!(c.holder(pin(D, 2)), Some(Holder::Ucpd2));
         c.claim(Holder::Ucpd1).unwrap();
         assert_eq!(c.holder(pin(B, 15)), Some(Holder::Ucpd1));
     }
 
     #[test]
     fn pd_source_and_the_other_cc_users_exclude_each_other() {
-        let mut c = Claims::new(Revision::A);
+        let mut c = Claims::new();
         c.claim(Holder::PdSource).unwrap();
         assert_eq!(c.claim(Holder::Ucpd2), Err(Holder::PdSource));
-        assert_eq!(c.claim(Holder::SwdCc), Err(Holder::PdSource));
         c.release(Holder::PdSource);
         c.claim(Holder::Ucpd2).unwrap();
         assert_eq!(c.claim(Holder::PdSource), Err(Holder::Ucpd2));
     }
 
     #[test]
-    fn rev_b_keeps_the_leds_off_the_plug_cc() {
-        let mut c = Claims::boot(Revision::B);
-        // LED_RED / LED_GREEN (notes_b153b.md N12)
-        assert_eq!(c.holder(pin(D, 0)), Some(Holder::Leds));
-        assert_eq!(c.holder(pin(D, 1)), Some(Holder::Leds));
-        assert_eq!(c.holder(pin(F, 0)), None);
-        assert_eq!(c.holder(pin(F, 1)), None);
-        // PD3 is the plug CC's DBCC2, not V_SBU select
-        assert_eq!(c.holder(pin(D, 3)), None);
+    fn the_plug_cc_pins_leave_the_leds_alone() {
+        let mut c = Claims::boot();
         for h in [Holder::Ucpd2, Holder::PdSource] {
-            assert_eq!(holder_pins(h, Revision::B), &[pin(D, 2), pin(D, 3)]);
+            c.claim(h).unwrap();
+            assert_eq!(c.holder(pin(D, 2)), Some(h));
+            assert_eq!(c.holder(pin(D, 3)), Some(h));
+            assert_eq!(c.holder(pin(D, 0)), Some(Holder::Leds));
+            c.release(h);
         }
-        assert!(holder_pins(Holder::SwdCc, Revision::B).is_empty());
-        c.claim(Holder::PdSource).unwrap();
-        assert_eq!(c.holder(pin(D, 2)), Some(Holder::PdSource));
-        assert_eq!(c.holder(pin(D, 0)), Some(Holder::Leds));
-        c.release(Holder::PdSource);
-        c.claim(Holder::Ucpd2).unwrap();
-        assert_eq!(c.holder(pin(D, 1)), Some(Holder::Leds));
     }
 
     #[test]
-    fn rev_b_refuses_its_hub_and_plug_cc_enables() {
-        let c = Claims::boot(Revision::B);
-        let high = set(PinMode::PushPull, Some(true));
-        for p in [pin(F, 0), pin(F, 1)] {
-            assert!(matches!(
-                check(p, high, &c, &reset_state()),
-                Err(Denied::Refused(_))
-            ));
-        }
-        assert_eq!(
-            check(pin(D, 1), high, &c, &reset_state()),
-            Err(Denied::InUse(Holder::Leds))
-        );
-        assert!(refused(pin(D, 1), Revision::A).is_some());
-        assert_eq!(refused(pin(F, 0), Revision::A), None);
-    }
-
-    #[test]
-    fn rev_b_refuses_the_pins_rev_a_drives_for_other_nets() {
-        // rev A's PWR_EN, DATA_CUT, SBU_TO_USB, SBU_OE, SBU_PU_EN, hub I2C and ~PWR_FLT are rev B's CP_PWM, DBCC1,
-        // RCPT_CC2, PLUG_CC2, the expander bus and SBU1_DIR (notes_b153b.md N12)
-        for p in [
-            pin(A, 6),
-            pin(A, 9),
-            pin(A, 10),
-            pin(B, 2),
-            pin(C, 14),
-            pin(C, 15),
-            pin(B, 10),
-            pin(B, 14),
-            pin(B, 13),
-        ] {
-            assert!(refused(p, Revision::B).is_some(), "{p:?}");
-        }
-        // rev A keeps its own list: DATA_CUT, SBU_TO_USB and SBU_OE stay free for `debug`
-        for p in [pin(A, 9), pin(A, 10), pin(B, 2), pin(B, 13)] {
-            assert_eq!(refused(p, Revision::A), None, "{p:?}");
-        }
-        assert!(refused(pin(A, 6), Revision::A).is_some());
-    }
-
-    #[test]
-    fn rev_b_has_no_sbu_function_yet() {
+    fn the_sbu_functions_are_not_built_yet() {
         for h in HOLDERS {
-            assert!(supported(h, Revision::A), "{h:?}");
+            let sbu = crate::sbu::HOLDERS.contains(&h);
+            assert_eq!(supported(h), !sbu, "{h:?}");
         }
-        for h in [
-            Holder::Swd,
-            Holder::SwdCc,
-            Holder::SbuUart,
-            Holder::SbuUsb,
-            Holder::SbuI2c,
-            Holder::PlugSbu,
-        ] {
-            assert!(!supported(h, Revision::B), "{h:?}");
-        }
-        for h in [
-            Holder::Ucpd1,
-            Holder::Ucpd2,
-            Holder::PdSource,
-            Holder::HeaderUart,
-            Holder::HeaderGpioH0,
-            Holder::HeaderGpioH3,
-        ] {
-            assert!(supported(h, Revision::B), "{h:?}");
-        }
+    }
+
+    #[test]
+    fn a_function_changes_the_refused_pins_it_holds() {
+        let mut c = Claims::boot();
+        let sbu1 = pin(B, 10);
+        let low = set(PinMode::OpenDrain, Some(false));
+        let by = Some(Holder::PlugSbu);
+        let refused = Err(Denied::Refused(Cause::SbuShifter));
+        assert_eq!(check_by(sbu1, low, &c, &reset_state(), by), refused);
+        c.claim(Holder::PlugSbu).unwrap();
+        assert!(check_by(sbu1, low, &c, &reset_state(), by).is_ok());
+        assert_eq!(check(sbu1, low, &c, &reset_state()), refused);
     }
 
     #[test]
     fn a_claim_is_all_or_nothing() {
-        let mut c = Claims::new(Revision::A);
+        let mut c = Claims::new();
         c.claim(Holder::Ucpd2).unwrap();
         // a made-up overlap: Swd's pins are free, but take one of them first
-        c.held[0][0] = claim_byte(Holder::Leds);
+        c.held[1][11] = claim_byte(Holder::Leds);
         assert_eq!(c.claim(Holder::Swd), Err(Holder::Leds));
-        assert_eq!(c.holder(pin(A, 1)), None);
+        assert_eq!(c.holder(pin(B, 6)), None);
     }
 
     #[test]
     fn tied_pins_never_both_drive() {
         let mut ports = reset_state();
-        let mut claims = Claims::boot(Revision::A);
-        claims.release(Holder::HeaderUart); // to see the rule rather than the claim
+        let mut claims = Claims::boot();
+        claims.claim(Holder::SbuUart).unwrap();
         let try_set = |ports: &mut Ports, p: McuPin, change: Change| {
-            let w = check(p, change, &claims, ports)?;
+            let w = check_by(p, change, &claims, ports, Some(Holder::SbuUart))?;
             w.apply(p.pin, &mut ports[port_index(p.port)]);
             Ok::<_, Denied>(())
         };
-        try_set(&mut ports, pin(B, 3), set(PinMode::PushPull, Some(false))).unwrap();
-        assert!(matches!(
-            try_set(&mut ports, pin(B, 1), set(PinMode::PushPull, Some(true))),
-            Err(Denied::Refused(Cause::TiedIo7))
-        ));
-        assert!(matches!(
-            try_set(&mut ports, pin(B, 1), Change::Af(0)),
-            Err(Denied::Refused(_))
-        ));
-        try_set(&mut ports, pin(B, 1), set(PinMode::InputPullUp, None)).unwrap();
-        try_set(&mut ports, pin(B, 9), Change::Af(4)).unwrap();
-        for p in [pin(B, 6), pin(B, 11)] {
-            assert!(matches!(
-                try_set(&mut ports, p, set(PinMode::OpenDrain, Some(false))),
-                Err(Denied::Refused(Cause::TiedSbu2Vt))
-            ));
+        for (driver, tied, cause) in [
+            (9, [6, 11], Cause::TiedSbu2Vt),
+            (8, [7, 10], Cause::TiedSbu1Vt),
+        ] {
+            try_set(&mut ports, pin(B, driver), Change::Af(4)).unwrap();
+            for p in tied {
+                for change in [
+                    set(PinMode::OpenDrain, Some(false)),
+                    set(PinMode::PushPull, Some(true)),
+                    Change::Af(0),
+                ] {
+                    assert_eq!(
+                        try_set(&mut ports, pin(B, p), change),
+                        Err(Denied::Refused(cause)),
+                        "PB{p} {change:?}"
+                    );
+                }
+                try_set(&mut ports, pin(B, p), set(PinMode::InputPullUp, None)).unwrap();
+            }
         }
-        try_set(&mut ports, pin(B, 7), set(PinMode::PushPull, Some(true))).unwrap();
-        assert!(matches!(
-            try_set(&mut ports, pin(B, 8), set(PinMode::PushPull, Some(true))),
-            Err(Denied::Refused(Cause::TiedSbu1Vt))
-        ));
-    }
-
-    #[test]
-    fn sbu_shifter_and_direct_pins_take_turns() {
-        // V_SBU at 3.3 V as the firmware holds it
-        let mut ports = reset_state();
-        apply_raw(&mut ports, pin(D, 3), set(PinMode::PushPull, Some(true)));
-        apply(&mut ports, pin(A, 1), set(PinMode::PushPull, Some(true))).unwrap();
-        // OE high now would let the shifter drive against PA1
-        assert!(matches!(
-            apply(&mut ports, pin(B, 2), set(PinMode::PushPull, Some(true))),
-            Err(Denied::Refused(Cause::OeWithDirect))
-        ));
-        // OE as an output, low, is fine
-        apply(&mut ports, pin(B, 2), set(PinMode::PushPull, Some(false))).unwrap();
-        apply(&mut ports, pin(A, 1), set(PinMode::Input, None)).unwrap();
-        apply(&mut ports, pin(B, 2), set(PinMode::PushPull, Some(true))).unwrap();
-        assert!(matches!(
-            apply(&mut ports, pin(A, 0), set(PinMode::OpenDrain, Some(false))),
-            Err(Denied::Refused(_))
-        ));
-        assert!(matches!(
-            apply(&mut ports, pin(A, 0), Change::Af(0)),
-            Err(Denied::Refused(_))
-        ));
-        apply(&mut ports, pin(A, 0), set(PinMode::InputPullUp, None)).unwrap();
-    }
-
-    #[test]
-    fn direct_push_pull_needs_vsbu() {
-        let mut ports = reset_state();
-        assert!(matches!(
-            apply(&mut ports, pin(A, 0), set(PinMode::PushPull, Some(false))),
-            Err(Denied::Refused(Cause::DirectWithoutVsbu))
-        ));
-        // open drain is fine: it never drives V_SBU's side high
-        apply(&mut ports, pin(A, 0), set(PinMode::OpenDrain, Some(false))).unwrap();
-        apply_raw(&mut ports, pin(D, 3), set(PinMode::PushPull, Some(true)));
-        apply(&mut ports, pin(A, 0), set(PinMode::PushPull, Some(true))).unwrap();
-    }
-
-    #[test]
-    fn pwr_flt_is_open_drain_only() {
-        let mut ports = reset_state();
-        apply(&mut ports, pin(C, 14), set(PinMode::InputPullUp, None)).unwrap();
-        apply(&mut ports, pin(C, 14), set(PinMode::OpenDrain, Some(false))).unwrap();
-        assert!(matches!(
-            apply(&mut ports, pin(C, 14), set(PinMode::PushPull, Some(true))),
-            Err(Denied::Refused(Cause::PwrFltPushPull))
-        ));
     }
 
     #[test]
@@ -1145,8 +915,13 @@ mod tests {
         apply_raw(&mut ports, pin(B, 8), set(PinMode::PushPull, Some(false)));
         apply(&mut ports, pin(A, 5), set(PinMode::PushPull, Some(true))).unwrap();
         // and fixing it is allowed
-        apply(&mut ports, pin(B, 8), set(PinMode::Input, None)).unwrap();
-        assert_eq!(Violations::of(&ports, Revision::A), Violations(0));
+        let mut claims = Claims::new();
+        claims.claim(Holder::SbuUart).unwrap();
+        let input = set(PinMode::Input, None);
+        check_by(pin(B, 8), input, &claims, &ports, Some(Holder::SbuUart))
+            .unwrap()
+            .apply(8, &mut ports[port_index(B)]);
+        assert_eq!(Violations::of(&ports), Violations(0));
     }
 
     /// A write past every rule, as a running function does it.
@@ -1157,7 +932,7 @@ mod tests {
 
     #[test]
     fn every_violation_has_a_reason() {
-        for bit in 0..6 {
+        for bit in 0..2 {
             assert!(Violations(1 << bit).reason().is_some());
         }
         assert_eq!(Violations(0).reason(), None);

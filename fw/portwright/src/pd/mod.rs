@@ -277,10 +277,7 @@ async fn pd_task(r: PdResources) {
 async fn run_attach(port: &mut PdPort<'_>, offer: &Offer) {
     let p = port.port();
     // the CC pins are claimed (`set`), so nothing else drives them
-    pins::set_analog(portwright_board::pins::holder_pins(
-        Holder::PdSource,
-        crate::pins::REV,
-    ));
+    pins::set_analog(portwright_board::pins::holder_pins(Holder::PdSource));
     let (ucpd, rx, tx) = port.on();
     // A5 only: B5 is the plug's VCONN contact (a sink's Rd on its other receptacle pin would otherwise read as a
     // debug accessory). A5 is UCPD2's CC2 (src/board.rs).

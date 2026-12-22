@@ -1,17 +1,14 @@
-//! The GPIO banks (API-15): `gpio[0]`, the plug's contacts, and `gpio[1]`, the header lines H0..H3, as MCU pins per
-//! board [`Revision`]; the pin change a host's mode asks for, and the mode a pin's registers show.
+//! The GPIO banks (API-15): `gpio[0]`, the plug's contacts, and `gpio[1]`, the header lines H0..H3, as MCU pins; the
+//! pin change a host's mode asks for, and the mode a pin's registers show.
 //!
-//! The plug pins are the plug's own contacts: `plug.orientation` does not move them. SBU1 / SBU2 are PA1 / PA0 on the
-//! V_SBU side of the level shifter, which the firmware holds at 3.3 V. Rev A also has A2 / B2, PB13 / PB5 straight on
-//! the plug (hw_b153a.md §5, §8); rev B has them on test pads only and PB5 is H3.
+//! The plug pins are the plug's own contacts: `plug.orientation` does not move them. SBU1 / SBU2 are PB10 / PB11 on
+//! the MCU side of the LSF0102 level shifter (notes_b153b.md N12).
 //!
-//! The header lines are named as rev B's datasheet names them (J701 H0..H3: PB1, PB3, PB4, PB5). Rev A maps the names
-//! to its header pins: H0 is IO9 (PA2, pin 3), H1 IO7 (PB3, pin 1), H2 IO8 (PB4, pin 2), H3 IO10 (PB12, pin 4).
+//! The header lines are named as the datasheet names them (J701 H0..H3: PB1, PB3, PB4, PB5).
 //!
 //! A pin out of analog mode is held by its [`BankPin::holder`], so an SWD session and the plug bank never drive the
 //! same SBU line. H1 / H2 are `uart[1]`'s from boot: the bank takes them as `i2c[1]` does ([`crate::header`]).
 
-use crate::Revision;
 use crate::pins::{Holder, MODE_ALTERNATE, MODE_ANALOG, MODE_INPUT, MODE_OUTPUT, Port, port_index};
 use portwright_api::{GpioPort, McuPin, PinMode};
 use ww_gpio::{Mode, Pull, Speed};
@@ -42,23 +39,21 @@ impl Bank {
         }
     }
 
-    /// The bank's pins on a board of revision `rev`, by pin index.
-    pub const fn pins(self, rev: Revision) -> &'static [BankPin] {
-        match (self, rev) {
-            (Bank::Plug, Revision::A) => &PLUG_A,
-            (Bank::Plug, Revision::B) => &PLUG_B,
-            (Bank::Header, Revision::A) => &HEADER_A,
-            (Bank::Header, Revision::B) => &HEADER_B,
+    /// The bank's pins, by pin index.
+    pub const fn pins(self) -> &'static [BankPin] {
+        match self {
+            Bank::Plug => &PLUG,
+            Bank::Header => &HEADER,
         }
     }
 
     /// Pin `index` of the bank, `None` past its end.
-    pub fn pin(self, rev: Revision, index: u32) -> Option<&'static BankPin> {
-        self.pins(rev).get(usize::try_from(index).ok()?)
+    pub fn pin(self, index: u32) -> Option<&'static BankPin> {
+        self.pins().get(usize::try_from(index).ok()?)
     }
 
     /// The bank's IO level in mV, the `io_level` of `gpio[]`: VIO (`vio_mv`), the level of SBU1 / SBU2 and H1..H3.
-    /// The bank's other pins (H0; A2 / B2 on rev A) stay at the MCU's 3.3 V, see [`BankPin::on_vio`].
+    /// H0 stays at the MCU's 3.3 V, see [`BankPin::on_vio`].
     pub const fn io_level_mv(self, vio_mv: u16) -> u16 {
         vio_mv
     }
@@ -67,54 +62,43 @@ impl Bank {
 /// One pin of a bank.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct BankPin {
-    /// The plug contact (`SBU1`, `SBU2`, `A2`, `B2`) or the header line (`H0`..`H3`).
+    /// The plug contact (`SBU1`, `SBU2`) or the header line (`H0`..`H3`).
     pub name: &'static str,
     pub mcu: McuPin,
     /// The function that holds the pin while it is out of analog mode.
     pub holder: Holder,
-    /// The pin is at VIO (SBU1 / SBU2, H1..H3), else at the MCU's 3.3 V (H0, A2 / B2).
+    /// The pin is at VIO (SBU1 / SBU2, H1..H3), else at the MCU's 3.3 V (H0).
     pub on_vio: bool,
 }
 
-const fn bank_pin(name: &'static str, port: GpioPort, pin: u8, holder: Holder) -> BankPin {
+const fn bank_pin(name: &'static str, mcu: McuPin, holder: Holder) -> BankPin {
     BankPin {
         name,
-        mcu: McuPin { port, pin },
+        mcu,
         holder,
         on_vio: true,
     }
 }
 
-/// A pin at the MCU's 3.3 V, whatever VIO is.
-const fn mcu_pin(name: &'static str, port: GpioPort, pin: u8, holder: Holder) -> BankPin {
-    BankPin {
-        on_vio: false,
-        ..bank_pin(name, port, pin, holder)
+const fn pb(pin: u8) -> McuPin {
+    McuPin {
+        port: GpioPort::B,
+        pin,
     }
 }
 
-const SBU1: BankPin = bank_pin("SBU1", GpioPort::A, 1, Holder::PlugSbu);
-const SBU2: BankPin = bank_pin("SBU2", GpioPort::A, 0, Holder::PlugSbu);
-const PLUG_A: [BankPin; 4] = [
-    SBU1,
-    SBU2,
-    mcu_pin("A2", GpioPort::B, 13, Holder::PlugIo),
-    mcu_pin("B2", GpioPort::B, 5, Holder::PlugIo),
+const PLUG: [BankPin; 2] = [
+    bank_pin("SBU1", crate::sbu::SBU1, Holder::PlugSbu),
+    bank_pin("SBU2", crate::sbu::SBU2, Holder::PlugSbu),
 ];
-const PLUG_B: [BankPin; 2] = [SBU1, SBU2];
-const H1: BankPin = bank_pin("H1", GpioPort::B, 3, Holder::HeaderGpioH1H2);
-const H2: BankPin = bank_pin("H2", GpioPort::B, 4, Holder::HeaderGpioH1H2);
-const HEADER_A: [BankPin; 4] = [
-    mcu_pin("H0", GpioPort::A, 2, Holder::HeaderGpioH0),
-    H1,
-    H2,
-    bank_pin("H3", GpioPort::B, 12, Holder::HeaderGpioH3),
-];
-const HEADER_B: [BankPin; 4] = [
-    mcu_pin("H0", GpioPort::B, 1, Holder::HeaderGpioH0),
-    H1,
-    H2,
-    bank_pin("H3", GpioPort::B, 5, Holder::HeaderGpioH3),
+const HEADER: [BankPin; 4] = [
+    BankPin {
+        on_vio: false,
+        ..bank_pin("H0", pb(1), Holder::HeaderGpioH0)
+    },
+    bank_pin("H1", crate::header::H1, Holder::HeaderGpioH1H2),
+    bank_pin("H2", crate::header::H2, Holder::HeaderGpioH1H2),
+    bank_pin("H3", pb(5), Holder::HeaderGpioH3),
 ];
 
 /// The `debug` pin mode of a host's mode and pull; `None` where the pin has no such combination: a custom mode or
@@ -174,8 +158,8 @@ pub fn speed_bits(speed: Speed) -> Option<u8> {
 }
 
 /// Whether the holder of `holder`'s pins may let go of them: every one of them is analog in `ports`.
-pub fn idle(holder: Holder, ports: &crate::pins::Ports, rev: Revision) -> bool {
-    crate::pins::holder_pins(holder, rev)
+pub fn idle(holder: Holder, ports: &crate::pins::Ports) -> bool {
+    crate::pins::holder_pins(holder)
         .iter()
         .all(|p| ports[port_index(p.port)].mode(p.pin) == MODE_ANALOG)
 }
@@ -198,13 +182,9 @@ mod tests {
         }
     }
 
-    /// Every pin analog, V_SBU selected to 3.3 V (PD3 output high), as the firmware runs.
+    /// Every pin analog.
     fn running() -> Ports {
-        let mut ports = [analog(); 6];
-        let d = &mut ports[port_index(GpioPort::D)];
-        d.moder = (d.moder & !(3 << 6)) | (1 << 6);
-        d.odr |= 1 << 3;
-        ports
+        [analog(); 6]
     }
 
     fn set(
@@ -219,52 +199,31 @@ mod tests {
         Ok(())
     }
 
-    /// Whether `bank` has exactly the pins `want` on `rev`.
-    fn pins(bank: Bank, rev: Revision, want: &[(&str, GpioPort, u8)]) -> bool {
-        bank.pins(rev)
-            .iter()
-            .map(|p| (p.name, p.mcu.port, p.mcu.pin))
-            .eq(want.iter().copied())
-    }
-
     #[test]
     fn banks_are_the_documented_mcu_pins() {
-        use GpioPort::*;
-        assert!(pins(
-            Bank::Plug,
-            Revision::A,
-            &[("SBU1", A, 1), ("SBU2", A, 0), ("A2", B, 13), ("B2", B, 5)]
-        ));
-        assert!(pins(
-            Bank::Plug,
-            Revision::B,
-            &[("SBU1", A, 1), ("SBU2", A, 0)]
-        ));
-        // rev B: notes_b153b.md, MCU pin table; rev A: IO9, IO7, IO8, IO10
+        let pins = |bank: Bank, want: &[(&str, u8)]| {
+            bank.pins()
+                .iter()
+                .map(|p| (p.name, p.mcu))
+                .eq(want.iter().map(|(name, n)| (*name, pb(*n))))
+        };
+        // notes_b153b.md, MCU pin table
+        assert!(pins(Bank::Plug, &[("SBU1", 10), ("SBU2", 11)]));
         assert!(pins(
             Bank::Header,
-            Revision::B,
-            &[("H0", B, 1), ("H1", B, 3), ("H2", B, 4), ("H3", B, 5)]
+            &[("H0", 1), ("H1", 3), ("H2", 4), ("H3", 5)]
         ));
-        assert!(pins(
-            Bank::Header,
-            Revision::A,
-            &[("H0", A, 2), ("H1", B, 3), ("H2", B, 4), ("H3", B, 12)]
-        ));
-        for rev in [Revision::A, Revision::B] {
-            for bank in [Bank::Plug, Bank::Header] {
-                for p in bank.pins(rev) {
-                    assert!(
-                        crate::pins::holder_pins(p.holder, rev).contains(&p.mcu),
-                        "{} not in its holder on {rev:?}",
-                        p.name
-                    );
-                    assert_eq!(crate::pins::refused(p.mcu, rev), None, "{}", p.name);
-                }
+        for bank in [Bank::Plug, Bank::Header] {
+            for p in bank.pins() {
+                assert!(
+                    crate::pins::holder_pins(p.holder).contains(&p.mcu),
+                    "{} not in its holder",
+                    p.name
+                );
             }
-            assert_eq!(Bank::Header.pin(rev, 4), None);
-            assert_eq!(Bank::Plug.pin(rev, u32::MAX), None);
         }
+        assert_eq!(Bank::Header.pin(4), None);
+        assert_eq!(Bank::Plug.pin(u32::MAX), None);
         assert_eq!(Bank::at(1), Some(Bank::Header));
         assert_eq!(Bank::at(2), None);
     }
@@ -275,33 +234,19 @@ mod tests {
             mode: PinMode::PushPull,
             level: Some(true),
         };
-        for rev in [Revision::A, Revision::B] {
-            let mut claims = Claims::boot(rev);
-            let mut ports = running();
-            for i in [0, 3] {
-                let p = Bank::Header.pin(rev, i).unwrap();
-                claims.claim(p.holder).unwrap();
-                set(&mut ports, p.mcu, change, &claims, p.holder).unwrap();
-            }
-            // H1 is uart[1]'s until the bank takes it
-            let h1 = Bank::Header.pin(rev, 1).unwrap();
-            assert_eq!(claims.claim(h1.holder), Err(Holder::HeaderUart), "{rev:?}");
-            crate::header::take(&mut claims, h1.holder).unwrap();
-            set(&mut ports, h1.mcu, change, &claims, h1.holder).unwrap();
-            assert!(!idle(h1.holder, &ports, rev));
+        let mut claims = Claims::boot();
+        let mut ports = running();
+        for i in [0, 3] {
+            let p = Bank::Header.pin(i).unwrap();
+            claims.claim(p.holder).unwrap();
+            set(&mut ports, p.mcu, change, &claims, p.holder).unwrap();
         }
-    }
-
-    #[test]
-    fn rev_a_keeps_pb1_quiet_while_h1_drives() {
-        // PB1 is tied to IO7 on rev A: the bank's H1 holds it, and debug can't drive it either
-        let mut claims = Claims::boot(Revision::A);
-        crate::header::take(&mut claims, Holder::HeaderGpioH1H2).unwrap();
-        let pb1 = McuPin {
-            port: GpioPort::B,
-            pin: 1,
-        };
-        assert_eq!(claims.holder(pb1), Some(Holder::HeaderGpioH1H2));
+        // H1 is uart[1]'s until the bank takes it
+        let h1 = Bank::Header.pin(1).unwrap();
+        assert_eq!(claims.claim(h1.holder), Err(Holder::HeaderUart));
+        crate::header::take(&mut claims, h1.holder).unwrap();
+        set(&mut ports, h1.mcu, change, &claims, h1.holder).unwrap();
+        assert!(!idle(h1.holder, &ports));
     }
 
     #[test]
@@ -330,10 +275,10 @@ mod tests {
 
     #[test]
     fn registers_read_back_as_the_mode_set() {
-        let mut claims = Claims::boot(Revision::A);
+        let mut claims = Claims::boot();
         claims.claim(Holder::PlugSbu).unwrap();
         let mut ports = running();
-        let sbu1 = SBU1.mcu;
+        let sbu1 = crate::sbu::SBU1;
         for (m, p) in [
             (Mode::PushPullOutput, Pull::None),
             (Mode::OpenDrainOutput, Pull::Up),
@@ -348,12 +293,12 @@ mod tests {
             let port = &ports[port_index(sbu1.port)];
             assert_eq!((mode(port, sbu1.pin), pull(port, sbu1.pin)), (m, p));
         }
-        assert!(idle(Holder::PlugSbu, &ports, Revision::A));
+        assert!(idle(Holder::PlugSbu, &ports));
     }
 
     #[test]
     fn sbu_pins_are_refused_while_an_swd_session_holds_them() {
-        let mut claims = Claims::boot(Revision::A);
+        let mut claims = Claims::boot();
         claims.claim(Holder::Swd).unwrap();
         let mut ports = running();
         let change = Change::Mode {
@@ -362,62 +307,58 @@ mod tests {
         };
         assert_eq!(claims.claim(Holder::PlugSbu), Err(Holder::Swd));
         assert_eq!(
-            set(&mut ports, SBU1.mcu, change, &claims, Holder::PlugSbu),
-            Err(Denied::InUse(Holder::Swd))
+            set(
+                &mut ports,
+                crate::sbu::SBU1,
+                change,
+                &claims,
+                Holder::PlugSbu
+            ),
+            Err(Denied::Refused(Cause::SbuShifter))
         );
         // and the other way round: a session can't start while the bank holds SBU
-        let mut claims = Claims::boot(Revision::A);
+        let mut claims = Claims::boot();
         claims.claim(Holder::PlugSbu).unwrap();
         assert_eq!(claims.claim(Holder::Swd), Err(Holder::PlugSbu));
-        // A2 / B2 don't touch SBU
-        assert_eq!(claims.claim(Holder::PlugIo), Ok(()));
+        // the header doesn't touch SBU
+        assert_eq!(claims.claim(Holder::HeaderGpioH0), Ok(()));
     }
 
     #[test]
     fn the_bank_holder_passes_where_debug_is_refused() {
-        let mut claims = Claims::boot(Revision::A);
-        claims.claim(Holder::PlugIo).unwrap();
+        let mut claims = Claims::boot();
+        claims.claim(Holder::HeaderGpioH0).unwrap();
         let ports = running();
         let change = Change::Mode {
             mode: PinMode::PushPull,
             level: Some(true),
         };
-        let a2 = PLUG_A[2].mcu;
+        let h0 = HEADER[0].mcu;
         assert_eq!(
-            check(a2, change, &claims, &ports),
-            Err(Denied::InUse(Holder::PlugIo))
+            check(h0, change, &claims, &ports),
+            Err(Denied::InUse(Holder::HeaderGpioH0))
         );
-        assert!(check_by(a2, change, &claims, &ports, Some(Holder::PlugIo)).is_ok());
-    }
-
-    #[test]
-    fn sbu_push_pull_needs_v_sbu_at_3v3() {
-        let mut claims = Claims::boot(Revision::A);
-        claims.claim(Holder::PlugSbu).unwrap();
-        let mut ports = running();
-        let d = &mut ports[port_index(GpioPort::D)];
-        d.odr &= !(1 << 3);
-        let change = Change::Mode {
-            mode: PinMode::PushPull,
-            level: Some(true),
-        };
-        assert!(matches!(
-            set(&mut ports, SBU2.mcu, change, &claims, Holder::PlugSbu),
-            Err(Denied::Refused(Cause::DirectWithoutVsbu))
-        ));
+        assert!(check_by(h0, change, &claims, &ports, Some(Holder::HeaderGpioH0)).is_ok());
     }
 
     #[test]
     fn idle_only_when_both_pins_are_analog() {
-        let mut claims = Claims::boot(Revision::A);
+        let mut claims = Claims::boot();
         claims.claim(Holder::PlugSbu).unwrap();
         let mut ports = running();
         let input = Change::Mode {
             mode: PinMode::Input,
             level: None,
         };
-        set(&mut ports, SBU2.mcu, input, &claims, Holder::PlugSbu).unwrap();
-        assert!(!idle(Holder::PlugSbu, &ports, Revision::A));
-        assert!(idle(Holder::PlugIo, &ports, Revision::A));
+        set(
+            &mut ports,
+            crate::sbu::SBU2,
+            input,
+            &claims,
+            Holder::PlugSbu,
+        )
+        .unwrap();
+        assert!(!idle(Holder::PlugSbu, &ports));
+        assert!(idle(Holder::HeaderGpioH0, &ports));
     }
 }

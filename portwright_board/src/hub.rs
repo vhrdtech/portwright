@@ -1,14 +1,6 @@
 //! USB hub (U301) per-variant configuration for the portwright firmware (`fw/portwright/src/hub.rs`, FW-6).
 //!
-//! Two board variants share this hub bring-up: Main (2-port USB2512B) and Plus (4-port USB2514B,
-//! not decided/built yet). Which one is fitted was first going to be read from the hub's own power-on-default
-//! PID register (HUB-5), but on the one board tested that register reads back as zero regardless of delay (see
-//! `fw/portwright/src/hub.rs`'s `Hub::read_power_on_defaults` doc) — in this hub's SMBus-slave strap, the register
-//! holds whatever was last written over SMBus, not a factory default. The board-variant signal that does exist
-//! is a strap on PA10 (SBU_TO_USB, U901's S): R902, a 10K pull-down, is fitted only on Plus (hw_b153a.md §9),
-//! so the net reads low there and high (the MCU's own pull-up) on Main. [`board_variant_from_strap`] is that
-//! mapping; the firmware does the PA10 read (dead-battery strobe, pull-up, settle, sample) and calls through
-//! here with the result.
+//! Two board variants share this hub bring-up: Main (2-port USB2512B) and Plus (4-port USB2514B).
 //!
 //! [`hub_config`] builds the `usb251xb::Config` for a given [`BoardVariant`]: port count and the VID/PID
 //! written back come from the `usb251xb::Variant` passed to its builder, and the D+/D- port swap mask
@@ -19,28 +11,15 @@
 //! reconfigures it otherwise.
 //!
 //! No embassy and no GPIO/I2C in here — just the mapping and the `usb251xb` crate's pure config builder — so
-//! this is unit-tested on the host (`fw/portwright/src/hub.rs` only reads the strap and calls through here), the
+//! this is unit-tested on the host (`fw/portwright/src/hub.rs` calls through here), the
 //! same way `portwright_dap` keeps the CMSIS-DAP framing apart from the firmware's USB plumbing.
 
 use portwright_api::{BoardVariant, HubLoss, HubPhase, HubState};
 use usb251xb::register::{ConfigByte3, REG_STATUS_COMMAND, StatusCommand};
 use usb251xb::{Config, CurrentSensing, Milliamps, Port, PowerSwitching, Variant};
 
-/// Maps the PA10 board-variant strap read (hw_b153a.md §9/§11) to the board variant it identifies: R902 (10K
-/// pull-down to GND) is fitted only on Plus, so the net reads low there against the MCU's own ~40k pull-up
-/// winning on Main, where nothing else is on the net.
-pub fn board_variant_from_strap(pa10_high: bool) -> BoardVariant {
-    if pa10_high {
-        BoardVariant::Main
-    } else {
-        BoardVariant::Plus
-    }
-}
-
-/// `usb251xb` variant to build the config for. [`BoardVariant::Unknown`] and [`BoardVariant::Other`] (a newer
-/// board, as a host reads it) are not reachable results of [`board_variant_from_strap`] (the strap always reads
-/// high or low), but [`hub_config`] still needs a definite answer for them: falls back to the smaller Main part,
-/// same as a genuine detection failure would.
+/// `usb251xb` variant to build the config for. [`BoardVariant::Unknown`] and [`BoardVariant::Other`] (a newer board, as
+/// a host reads it) fall back to the smaller Main part.
 fn usb251xb_variant(variant: BoardVariant) -> Variant {
     match variant {
         BoardVariant::Main | BoardVariant::Unknown | BoardVariant::Other(_) => Variant::Usb2512b,
@@ -350,16 +329,6 @@ mod tests {
     #[test]
     fn no_answer_recovers_once_retries_are_exhausted() {
         assert_eq!(recovery_step(Check::NoAnswer, 0), RecoveryStep::Recover);
-    }
-
-    #[test]
-    fn strap_high_is_main() {
-        assert_eq!(board_variant_from_strap(true), BoardVariant::Main);
-    }
-
-    #[test]
-    fn strap_low_is_plus() {
-        assert_eq!(board_variant_from_strap(false), BoardVariant::Plus);
     }
 
     #[test]

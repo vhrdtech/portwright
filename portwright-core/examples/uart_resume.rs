@@ -1,6 +1,6 @@
 //! Hardware check of credit sink resume (WireWeaver TEST-26, API-34) on the header UART, `uart[1]`: sends numbered
 //! lines on its `tx` credit sink while receiving them back on its `rx` stream (a jumper between header pins 1 and 2,
-//! IO7 and IO8), drops the link in the middle of the transfer, and checks that every byte went out on the line
+//! H1 and H2), drops the link in the middle of the transfer, and checks that every byte went out on the line
 //! exactly once and in order.
 //!
 //! The line is a stream of 32-byte lines (`0000042 <hash>...\n`), so the byte at any offset is known. Everything the

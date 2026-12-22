@@ -126,8 +126,7 @@ Usage: portwright debug pin get [OPTIONS] <PIN>
 
 Arguments:
   <PIN>
-          Net name of the dongle's board (`RELAY_EN` on a B153A) or port pin
-          (`PA5`)
+          Net name (`VBUS_PLUG_S`) or port pin (`PA5`)
 
 Options:
   -d, --device <SELECTOR>
@@ -179,19 +178,16 @@ Options:
 Set a pin up: `high` / `low` (push-pull output), or a mode with an optional
 level
 
-Refused always: NRST, supply pins, our own USB and SWD, CC_DA_EN, the VBUS
-enables (use `pw power` / `pw header`), the hub's reset and I2C (use `pw debug
-hub`). Refused while a function runs on them: the LEDs, the meter and button
-inputs, the header UART, V_SBU select, an SWD session, a UCPD role. Refused when
-the change would make two pins fight on the board (tied nets, SBU_OE with PA0 /
-PA1).
+Refused always: NRST, supply pins, the dongle's own USB and SWD, the plug's VBUS
+enable (use `pw power`), the hub's reset and I2C (use `pw debug hub`), the CC,
+VIO and SBU control pins. Refused while a function runs on them: the LEDs, the
+meter and button inputs, the header UART, a UCPD role.
 
 Usage: portwright debug pin set [OPTIONS] <PIN> <SETTING> [LEVEL]
 
 Arguments:
   <PIN>
-          Net name of the dongle's board (`RELAY_EN` on a B153A) or port pin
-          (`PA5`)
+          Net name (`VBUS_PLUG_S`) or port pin (`PA5`)
 
   <SETTING>
           `high`, `low`, or a mode
@@ -268,8 +264,7 @@ Usage: portwright debug pin af [OPTIONS] <PIN> <AF>
 
 Arguments:
   <PIN>
-          Net name of the dongle's board (`RELAY_EN` on a B153A) or port pin
-          (`PA5`)
+          Net name (`VBUS_PLUG_S`) or port pin (`PA5`)
 
   <AF>
           Alternate function, 0..=7 (STM32G0B1 datasheet, tables 15-20)
@@ -580,9 +575,9 @@ Options:
           Possible values:
           - off:   CC PHY off, the CC pins released
           - rd:    Sink: Rd on both CC lines
-          - rp0a9: Source: Rp for default USB current (not on UCPD1 of rev A)
-          - rp1a5: Source: Rp for 1.5 A (not on UCPD1 of rev A)
-          - rp3a0: Source: Rp for 3.0 A (not on UCPD1 of rev A)
+          - rp0a9: Source: Rp for default USB current (not on UCPD1)
+          - rp1a5: Source: Rp for 1.5 A (not on UCPD1)
+          - rp3a0: Source: Rp for 3.0 A (not on UCPD1)
 
   -f, --format <FORMAT>
           Output format

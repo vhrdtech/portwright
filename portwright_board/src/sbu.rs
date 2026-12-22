@@ -12,12 +12,10 @@
 //! 10 kΩ, plus the MCU's own) and SWDIO a pull-up (the MCU's own). With the dongle's weak pull-ups on both SBU nets
 //! the SWCLK net reads low and the SWDIO net high, so the net that reads low tells where SWCLK is.
 //!
-//! **UART.** `uart[0]` runs on the B side of the TXS0102 level shifter (hw_b153a.md §8): USART3 with TX on PB8
-//! (SBU1 net) and RX on PB9 (SBU2 net), and its CR2.SWAP for a swapped cable. The monitor receives both lines at
-//! once: USART1_RX on PB7 (SBU1 net) and USART3_RX on PB9 (SBU2 net). While the shifter is on (OE high), PA0 / PA1
-//! on its A side stay inputs.
+//! **UART.** `uart[0]` runs on USART3 through the push-pull shifters (SN74LXC1T45, notes_b153b.md N12): TX on PB8
+//! (SBU1) and RX on PB9 (SBU2), and its CR2.SWAP for a swapped cable. The monitor receives both lines at once:
+//! USART1_RX on PB7 (tied to SBU1's open-drain side) and USART3_RX on PB9 (SBU2).
 
-use crate::Revision;
 use crate::pins::{Claims, Holder};
 use portwright_api::{McuPin, Orientation, SbuFunction};
 
@@ -25,20 +23,16 @@ const fn pin(port: portwright_api::GpioPort, pin: u8) -> McuPin {
     McuPin { port, pin }
 }
 
-/// SBU1 net, A side of the level shifter, straight to the plug.
-pub const SBU1: McuPin = pin(portwright_api::GpioPort::A, 1);
-/// SBU2 net, A side of the level shifter.
-pub const SBU2: McuPin = pin(portwright_api::GpioPort::A, 0);
-/// SBU1 net, B side: USART3_TX (AF4), or its RX with CR2.SWAP.
+/// SBU1 through the LSF0102 level shifter (SBU1_GPIO_OD, notes_b153b.md N12): passes levels up to about VIO.
+pub const SBU1: McuPin = pin(portwright_api::GpioPort::B, 10);
+/// SBU2 through the LSF0102 (SBU2_GPIO_OD).
+pub const SBU2: McuPin = pin(portwright_api::GpioPort::B, 11);
+/// SBU1 through its push-pull shifter: USART3_TX (AF4), or its RX with CR2.SWAP.
 pub const SBU1_VT_USART3: McuPin = pin(portwright_api::GpioPort::B, 8);
-/// SBU2 net, B side: USART3_RX (AF4), or its TX with CR2.SWAP.
+/// SBU2 through its push-pull shifter: USART3_RX (AF4), or its TX with CR2.SWAP.
 pub const SBU2_VT_USART3: McuPin = pin(portwright_api::GpioPort::B, 9);
-/// SBU1 net, B side: USART1_RX (AF0), the monitor's line A.
+/// Tied to [`SBU1`]: USART1_RX (AF0), the monitor's line A.
 pub const SBU1_VT_USART1: McuPin = pin(portwright_api::GpioPort::B, 7);
-/// The level shifter's output enable (SBU_OE).
-pub const SBU_OE: McuPin = pin(portwright_api::GpioPort::B, 2);
-/// The switched 3K3 pull-ups to V_SBU (SBU_PU_EN).
-pub const SBU_PU_EN: McuPin = pin(portwright_api::GpioPort::C, 15);
 
 /// The functions that sit on the SBU lines, what [`release`] frees.
 pub const HOLDERS: [Holder; 6] = [
@@ -50,44 +44,29 @@ pub const HOLDERS: [Holder; 6] = [
     Holder::SbuUsb,
 ];
 
-/// Who has the SBU lines now (`sbu.function`), from the holder of the SBU nets' pins.
+/// Who has the SBU lines now (`sbu.function`).
 pub fn function(claims: &Claims) -> SbuFunction {
-    for p in [SBU1, SBU2, SBU1_VT_USART3, SBU2_VT_USART3] {
-        match claims.holder(p) {
-            Some(Holder::Swd) => return SbuFunction::Swd,
-            Some(Holder::PlugSbu) => return SbuFunction::Gpio,
-            Some(Holder::SbuUart) => {
-                return SbuFunction::Uart {
-                    owner: portwright_api::UartOwner::WireWeaver,
-                };
-            }
-            Some(Holder::SbuI2c) => return SbuFunction::I2c,
-            Some(Holder::SbuUsb) => return SbuFunction::Usb,
-            _ => {}
-        }
+    match holder(claims) {
+        Some(Holder::Swd | Holder::SwdCc) => SbuFunction::Swd,
+        Some(Holder::PlugSbu) => SbuFunction::Gpio,
+        Some(Holder::SbuUart) => SbuFunction::Uart {
+            owner: portwright_api::UartOwner::WireWeaver,
+        },
+        Some(Holder::SbuI2c) => SbuFunction::I2c,
+        Some(Holder::SbuUsb) => SbuFunction::Usb,
+        _ => SbuFunction::Off,
     }
-    SbuFunction::Off
 }
 
-/// The function that has the SBU lines, `None` while they are free. It goes by the holders, so it is right on rev B
-/// too, whose SBU nets are on other pins.
+/// The function that has the SBU lines, `None` while they are free.
 pub fn holder(claims: &Claims) -> Option<Holder> {
     HOLDERS.into_iter().find(|h| claims.holds_any(*h))
 }
 
-/// The pins that sense the plug's SBU1 and SBU2 nets as analog inputs: rev A's are straight on the plug, rev B's
-/// (SBU1_GPIO_OD, SBU2_GPIO_OD) behind the LSF0102, which passes a level up to about VIO (notes_b153b.md N12).
-pub const fn sense_pins(rev: Revision) -> [McuPin; 2] {
-    match rev {
-        Revision::A => [SBU1, SBU2],
-        Revision::B => [
-            pin(portwright_api::GpioPort::B, 10),
-            pin(portwright_api::GpioPort::B, 11),
-        ],
-    }
-}
+/// The pins that sense the plug's SBU1 and SBU2 nets as analog inputs.
+pub const SENSE_PINS: [McuPin; 2] = [SBU1, SBU2];
 
-/// Lowest VIO, in mV, at which rev B's SBU levels are read: below it the LSF0102 isolates the lines, and the
+/// Lowest VIO, in mV, at which the SBU levels are read: below it the LSF0102 isolates the lines, and the
 /// converter would read 0 V whatever the plug carries. The VIO range starts at 1.2 V.
 pub const SENSE_VIO_MIN_MV: u16 = 1_000;
 
@@ -105,15 +84,15 @@ pub fn release(claims: &mut Claims) {
     }
 }
 
-/// Whether `sbu.pullups` may change now: `Err` names the holder of SBU_PU_EN (an SWD session keeps it low).
+/// Whether `sbu.pullups` may change now: `Err` names an SWD session, which keeps them off.
 pub fn pullups_free(claims: &Claims) -> Result<(), Holder> {
-    match claims.holder(SBU_PU_EN) {
-        Some(h) => Err(h),
-        None => Ok(()),
+    match holder(claims) {
+        Some(Holder::Swd) => Err(Holder::Swd),
+        _ => Ok(()),
     }
 }
 
-/// The orientation from the levels of the dongle's SBU1 net (PA1) and SBU2 net (PA0), read with pull-ups while
+/// The orientation from the levels of the dongle's SBU1 net and SBU2 net, read with pull-ups while
 /// the plug CC is driven. `None` when both read alike: no target, a target without power or without the SWCLK
 /// pull-down, or a mux that did not switch.
 pub fn orientation_from_levels(sbu1_high: bool, sbu2_high: bool) -> Option<Orientation> {
@@ -126,8 +105,8 @@ pub fn orientation_from_levels(sbu1_high: bool, sbu2_high: bool) -> Option<Orien
     }
 }
 
-/// The orientation of a UART on SBU from the idle levels of the SBU1 and SBU2 nets, read on PA1 / PA0 with
-/// pull-downs and the level shifter off. A powered DUT holds its TX high when idle, and that is the dongle's RX:
+/// The orientation of a UART on SBU from the idle levels of the SBU1 and SBU2 nets, read with pull-downs
+/// and the push-pull shifters not driving. A powered DUT holds its TX high when idle, and that is the dongle's RX:
 /// SBU2 in [`Orientation::Normal`], SBU1 swapped. `None` when both read alike: no DUT, an unpowered one, a DUT that
 /// pulls its RX up as hard, or one sending at that moment.
 pub fn uart_orientation_from_idle(sbu1_high: bool, sbu2_high: bool) -> Option<Orientation> {
@@ -160,8 +139,6 @@ pub struct UartPins {
     /// The pin that receives: USART3_RX on the SBU2 net, USART1_RX on SBU1 (swapped). The receiver of each net is
     /// the same in every session, so `Auto` can listen on both and keep the one that decodes ([`Drive::Listen`]).
     pub rx: McuPin,
-    /// The A side pin of the RX net: what reads the DUT's TX idle level while the shifter is off.
-    pub rx_direct: McuPin,
 }
 
 /// The pins for `orientation` (resolved first, see [`resolve`]; `Auto` is taken as `Normal` here).
@@ -171,13 +148,11 @@ pub const fn uart_pins(orientation: Orientation) -> UartPins {
             swap: true,
             tx: SBU2_VT_USART3,
             rx: SBU1_VT_USART1,
-            rx_direct: SBU1,
         },
         Orientation::Normal | Orientation::Auto => UartPins {
             swap: false,
             tx: SBU1_VT_USART3,
             rx: SBU2_VT_USART3,
-            rx_direct: SBU2,
         },
     }
 }
@@ -220,7 +195,7 @@ pub const LISTEN_LOOK_MS: u32 = 250;
 /// What the level shifter of `uart[0]` does after a look of the guard ([`UartGuard::poll`]).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Drive {
-    /// Off: nothing on SBU is driven, PA0 / PA1 read the idle levels with pull-downs.
+    /// Off: nothing on SBU is driven, the idle levels are read with pull-downs.
     Park,
     /// On with no TX driven: `Auto` is not resolved, the DUT may be driven. The SBU1 net's receiver (USART1) and the
     /// SBU2 net's (USART3) both listen, and the first that decodes a chunk resolves it ([`UartGuard::decoded`]).
@@ -381,7 +356,7 @@ mod tests {
     #[test]
     fn free_lines_are_off_and_taken_by_any_function() {
         for (holder, f) in FUNCTIONS {
-            let mut c = Claims::boot(Revision::A);
+            let mut c = Claims::boot();
             assert_eq!(function(&c), SbuFunction::Off);
             assert_eq!(super::holder(&c), None);
             assert_eq!(take(&mut c, holder), Ok(()));
@@ -397,7 +372,7 @@ mod tests {
     fn a_held_line_is_in_use_for_every_other_function() {
         for (holder, f) in FUNCTIONS {
             for (other, _) in FUNCTIONS.iter().filter(|(o, _)| *o != holder) {
-                let mut c = Claims::boot(Revision::A);
+                let mut c = Claims::boot();
                 take(&mut c, holder).unwrap();
                 assert_eq!(
                     take(&mut c, *other),
@@ -410,14 +385,10 @@ mod tests {
         }
     }
 
-    /// Neither revision senses SBU on a pin that the boot functions hold.
     #[test]
     fn sense_pins_are_free_at_boot() {
-        for rev in [Revision::A, Revision::B] {
-            let c = Claims::boot(rev);
-            for p in sense_pins(rev) {
-                assert_eq!(c.holder(p), None, "{p:?} on {rev:?}");
-            }
+        for p in SENSE_PINS {
+            assert_eq!(Claims::boot().holder(p), None, "{p:?}");
         }
     }
 
@@ -428,17 +399,13 @@ mod tests {
             states[i] = Some(*h);
         }
         for state in states {
-            let mut c = Claims::boot(Revision::A);
+            let mut c = Claims::boot();
             if let Some(h) = state {
                 take(&mut c, h).unwrap();
             }
             release(&mut c);
             assert_eq!(function(&c), SbuFunction::Off);
-            assert_eq!(
-                c,
-                Claims::boot(Revision::A),
-                "only the boot functions keep pins"
-            );
+            assert_eq!(c, Claims::boot(), "only the boot functions keep pins");
             // and every function can start from there
             for (h, f) in FUNCTIONS {
                 let mut next = c;
@@ -449,17 +416,8 @@ mod tests {
     }
 
     #[test]
-    fn release_frees_the_swd_cc_drive_too() {
-        let mut c = Claims::boot(Revision::A);
-        c.claim(Holder::Swd).unwrap();
-        c.claim(Holder::SwdCc).unwrap();
-        release(&mut c);
-        assert_eq!(c, Claims::boot(Revision::A));
-    }
-
-    #[test]
     fn pullups_are_kept_by_an_swd_session_only() {
-        let mut c = Claims::boot(Revision::A);
+        let mut c = Claims::boot();
         assert_eq!(pullups_free(&c), Ok(()));
         take(&mut c, Holder::SbuUart).unwrap();
         assert_eq!(pullups_free(&c), Ok(()));
@@ -658,33 +616,21 @@ mod tests {
     fn swapped_uart_sends_on_sbu2() {
         let n = uart_pins(Orientation::Normal);
         assert_eq!(
-            (n.swap, n.tx, n.rx, n.rx_direct),
-            (false, SBU1_VT_USART3, SBU2_VT_USART3, SBU2)
+            (n.swap, n.tx, n.rx),
+            (false, SBU1_VT_USART3, SBU2_VT_USART3)
         );
         let s = uart_pins(Orientation::Swapped);
-        assert_eq!(
-            (s.swap, s.tx, s.rx, s.rx_direct),
-            (true, SBU2_VT_USART3, SBU1_VT_USART1, SBU1)
-        );
+        assert_eq!((s.swap, s.tx, s.rx), (true, SBU2_VT_USART3, SBU1_VT_USART1));
     }
 
     #[test]
     fn uart_pins_are_held_by_the_uart() {
-        for p in [
-            SBU1,
-            SBU2,
-            SBU_OE,
-            SBU1_VT_USART3,
-            SBU2_VT_USART3,
-            SBU1_VT_USART1,
-        ] {
+        for p in [SBU1, SBU2, SBU1_VT_USART3, SBU2_VT_USART3, SBU1_VT_USART1] {
             assert!(
-                crate::pins::holder_pins(Holder::SbuUart, Revision::A).contains(&p),
+                crate::pins::holder_pins(Holder::SbuUart).contains(&p),
                 "{p:?}"
             );
         }
-        // the pull-ups are `sbu.pullups`' own
-        assert!(!crate::pins::holder_pins(Holder::SbuUart, Revision::A).contains(&SBU_PU_EN));
     }
 
     #[test]

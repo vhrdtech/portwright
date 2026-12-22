@@ -1,5 +1,5 @@
 ---
 source: portwright-cli/src/commands/debug.rs
-expression: "text(|o| print_pin(Format::Text, relay, &set, o))"
+expression: "text(|o| print_pin(Format::Text, free, &set, o))"
 ---
-PA5 RELAY_EN: output high, reads high
+PA5 VBUS_PLUG_S: output high, reads high

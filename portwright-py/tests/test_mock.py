@@ -1,4 +1,4 @@
-"""The `portwright` package against portwright-core's in-process mock dongle (a B153A Main at boot)."""
+"""The `portwright` package against portwright-core's in-process mock dongle (a B153B Main at boot)."""
 
 import gc
 

@@ -6,7 +6,7 @@ use std::time::Duration;
 use portwright_core::api::*;
 use portwright_core::client::observe::{BatchedOwned, PlugObserve, PowerMeterObserve, on_change};
 use portwright_core::levels::{Measurement, Side};
-use portwright_core::mock::{MockDevice, MockState, Revision};
+use portwright_core::mock::{MockDevice, MockState};
 use portwright_core::{DeviceErrorKind, Dongle, Error};
 use ww_si::Prefix;
 
@@ -22,7 +22,6 @@ async fn start(path: &str) -> (MockDevice, Dongle) {
     start_at(path, MockState::default()).await
 }
 
-/// A mock of the board revision of `state`: the pin rules of the `debug` level differ between revisions.
 async fn start_at(path: &str, state: MockState) -> (MockDevice, Dongle) {
     // a device answering with an error outside an item's #[errors(..)] fails the test
     wire_weaver_client::set_strict_error_lists(true);
@@ -514,68 +513,45 @@ async fn hub_in_default_mode_on_rev_b() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn debug() {
-    // the rev A pin table: RELAY_EN on PA5, PB1 tied to IO7, V_SBU selected by PD3
-    let (mock, dongle) = start_at("core/debug", MockState::at(Revision::A)).await;
+    let state = MockState {
+        // a hub that answers on SMBus, which the board's does not in its default mode (FW-52)
+        hub_regs: (0..=255).collect(),
+        ..MockState::default()
+    };
+    let (mock, dongle) = start_at("core/debug", state).await;
     let debug = dongle.debug();
-    let relay_en =
-        portwright_core::nets::pin(Revision::A, "RELAY_EN").expect("RELAY_EN in the table");
+    let net = |name: &str| {
+        portwright_core::nets::pin(name).unwrap_or_else(|| panic!("{name} in the table"))
+    };
+    let free = net("VBUS_PLUG_S");
     let state = debug
-        .pin_set(relay_en, PinMode::PushPull, Some(Level::High))
+        .pin_set(free, PinMode::PushPull, Some(Level::High))
         .await
         .unwrap();
     assert_eq!((state.moder, state.output), (1, true));
-    assert_eq!(debug.pin_get(relay_en).await.unwrap(), state);
-    let state = debug.pin_af(relay_en, 4).await.unwrap();
+    assert_eq!(debug.pin_get(free).await.unwrap(), state);
+    let state = debug.pin_af(free, 4).await.unwrap();
     assert_eq!((state.moder, state.af), (2, 4));
 
-    let e = debug.pin_af(relay_en, 8).await.unwrap_err();
+    let e = debug.pin_af(free, 8).await.unwrap_err();
     assert!(
         e.to_string().ends_with(": Invalid argument: AF 0..=7"),
         "{e}"
     );
     assert_eq!(device_kind(e), DeviceErrorKind::InvalidArgument, "AF 0..=7");
-    let led = portwright_core::nets::pin(Revision::A, "LED_RED").expect("LED_RED in the table");
-    let e = debug.pin_set(led, PinMode::Input, None).await.unwrap_err();
-    assert_eq!(device_kind(e), DeviceErrorKind::InUse, "the LEDs hold PF0");
-    // PB1 and PB3 are both IO7 (H1) on rev A: PB3 belongs to the header UART, PB1 is held with it
-    let e = debug
-        .pin_set(
-            McuPin {
-                port: GpioPort::B,
-                pin: 1,
-            },
-            PinMode::PushPull,
-            None,
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(device_kind(e), DeviceErrorKind::InUse);
-    let sbu = McuPin {
-        port: GpioPort::A,
-        pin: 0,
-    };
-    // V_SBU at 3.3 V (PD3 output high), as the firmware runs: PA0 may push-pull
-    debug
-        .pin_set(sbu, PinMode::PushPull, Some(Level::Low))
-        .await
-        .unwrap();
-    debug.pin_set(sbu, PinMode::Analog, None).await.unwrap();
-    mock.with(|s| s.pins[3][3].moder = 3).await;
-    let e = debug
-        .pin_set(sbu, PinMode::PushPull, None)
-        .await
-        .unwrap_err();
-    assert_eq!(
-        device_kind(e),
-        DeviceErrorKind::Refused,
-        "PA0 push-pull needs V_SBU at 3.3 V"
-    );
-    debug.pin_set(sbu, PinMode::OpenDrain, None).await.unwrap();
+    for held in ["LED_RED", "GPIO_H1", "RCPT_CC1"] {
+        let e = debug
+            .pin_set(net(held), PinMode::Input, None)
+            .await
+            .unwrap_err();
+        assert_eq!(device_kind(e), DeviceErrorKind::InUse, "{held}");
+    }
 
-    for refused in ["NRST", "USB_DP", "SWDIO", "PWR_EN"] {
-        let pin = portwright_core::nets::pin(Revision::A, refused)
-            .unwrap_or_else(|| panic!("{refused} in the table"));
-        let e = debug.pin_set(pin, PinMode::Input, None).await.unwrap_err();
+    for refused in ["NRST", "USB_DP", "SWDIO", "PWR_EN", "SBU1_GPIO_PP"] {
+        let e = debug
+            .pin_set(net(refused), PinMode::Input, None)
+            .await
+            .unwrap_err();
         assert_eq!(device_kind(e), DeviceErrorKind::Refused, "{refused}");
     }
     let bad = McuPin {
@@ -631,8 +607,8 @@ async fn debug() {
             .await
             .unwrap()
             .cr,
-        3 << 10 | 1 << 9,
-        "CCENABLE both, ANAMODE sink"
+        2 << 10 | 1 << 9,
+        "CCENABLE CC2 only, ANAMODE sink"
     );
     let cr = debug.ucpd(UcpdPort::Ucpd2).await.unwrap().cr;
     assert_eq!(portwright_core::debug::role_of(cr), Some(CcRole::Rd));

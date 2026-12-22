@@ -563,10 +563,10 @@ fn reset_cause_clear_says_so_on_stderr() {
     );
 }
 
-/// `pw debug pin` names a net on the pin of the dongle's own board revision (FW-92): PWR_EN is PB13 on a B153B and
-/// PA6 on a B153A, and a net only the other revision has is refused before anything is sent.
+/// `pw debug pin` names the nets of a B153B (FW-92): one without an MCU pin is a usage error, and a board of another
+/// revision, whose nets are on other pins, is refused.
 #[test]
-fn debug_pin_names_follow_the_board_revision() {
+fn debug_pin_names_are_the_b153bs() {
     let bench = Bench::new(Scene::Phone);
     let b = bench.run("pw debug pin get PWR_EN");
     assert_eq!(b.code, ExitCode::Success, "{b:?}");
@@ -583,12 +583,12 @@ fn debug_pin_names_follow_the_board_revision() {
     let pins = bench.run("pw debug pins --format jsonl");
     assert!(pins.stdout.contains(r#""net":"CP_PWM""#), "{pins:?}");
 
-    bench.with_state(|s| s.revision = portwright_core::debug::Revision::A);
-    let a = bench.run("pw debug pin get PWR_EN");
-    assert_eq!(a.code, ExitCode::Success, "{a:?}");
-    assert!(a.stdout.starts_with("PA6 PWR_EN: "), "{a:?}");
-    let relay = bench.run("pw debug pin get RELAY_EN");
-    assert!(relay.stdout.starts_with("PA5 RELAY_EN: "), "{relay:?}");
+    bench.with_state(|s| s.revision = "A".to_owned());
+    for line in ["pw debug pin set PWR_EN high", "pw debug pins"] {
+        let a = bench.run(line);
+        assert_ne!(a.code, ExitCode::Success, "{a:?}");
+        assert!(a.stderr.contains("board revision \"A\""), "{a:?}");
+    }
     let typo = bench.run("pw debug pin get NOPE");
     assert_eq!(typo.code, ExitCode::BadArgs, "{typo:?}");
 }

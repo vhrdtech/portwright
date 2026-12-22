@@ -11,8 +11,7 @@
 //! # Ok(()) }
 //! ```
 //!
-//! The mock is a B153B Main by default (rev B, [MockState::default]); [MockState::at] gives rev A, with its pin table
-//! and its fixed VIO. What it models ([MockState]), with the rules the firmware keeps:
+//! The mock is a B153B Main ([MockState::default]). What it models ([MockState]), with the rules the firmware keeps:
 //! - `device`: variant, board, UID, label with notes, settings (in RAM; `settings_fault` makes the next write or
 //!   `reset` answer `Fault { code }`, as the real flash store does, CLI-47); last reset (cause, message, boot
 //!   count, `clear`); counters and the log report their `INFO`/`DEFMT` (zero used words, no build id, no session),
@@ -25,15 +24,16 @@
 //!   `max_current` above 3.3 A, the 3 A rating with a margin, is `CurrentAbove`, FW-90), `vbus_cycle`
 //!   (`WrongState` in `ForceOff`, `OverVoltage` above the limit), data, `usb_cycle` (the same rules with
 //!   `with_vbus`; in a [scene::Scene] the device under test attaches anew), orientation, relay. A reboot opens the
-//!   relay and switches the header's VBUS_SW off: rev B's I/O expander resets with the MCU.
+//!   relay and switches the header's VBUS_SW off: the I/O expander resets with the MCU.
 //! - `sbu`: function, release, pull-ups (`InUse` while SWD holds SBU), `route_usb` (`Unsupported` on Main).
-//! - `vio` (FW-81): the level of SBU and H1..H3, 1.2 to 3.3 V on rev B, 3.3 V only on rev A (`VioError::Fixed`);
-//!   `sbu.level`, the header bank and the UART and I2C levels follow it, H0 and A2/B2 stay 3.3 V.
-//! - `inputs`, `hub`, `swd`: state, button action, recover, mode. Rev B's hub runs in its default mode (FW-52): it
-//!   attaches by itself and its SMBus registers answer `Nack`.
+//! - `vio` (FW-81): the level of SBU and H1..H3, 1.2 to 3.3 V, or 3.3 V only as from a firmware that does
+//!   not drive the DAC yet (`vio_supply`, `VioError::Fixed`);
+//!   `sbu.level`, the header bank and the UART and I2C levels follow it, H0 stays 3.3 V.
+//! - `inputs`, `hub`, `swd`: state, button action, recover, mode. The hub runs in its default mode (FW-52): it
+//!   attaches by itself and its SMBus registers answer `Nack` unless a test fills `hub_regs`.
 //! - `debug`: a register model of the pins under the firmware's own rules (`portwright_board::pins`: refused pins,
 //!   the claim table with what runs at boot and an SWD session, the electrical rules), hub registers (`hub_write`
-//!   refuses STATUS/COMMAND), UCPD roles with the real UCPD_CR bits (`Rp` on UCPD1 refused, rev A), `reg_read` in
+//!   refuses STATUS/COMMAND), UCPD roles with the real UCPD_CR bits (UCPD1 stays `Rd`), `reg_read` in
 //!   the firmware's peripheral blocks (GPIO from the model, other words answer their address).
 //! - `uart[0]` (the plug, SBU, [PlugUart]): `configure` takes SBU (`InUse` while another function has it) with the
 //!   firmware's modes and back-feed guard: with `prevent_back_feed` and plug VBUS not on the port is parked, sent
@@ -58,6 +58,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use portwright_api::*;
+/// How the mock makes VIO ([MockState::vio_supply]).
+pub use portwright_board::vio::Supply;
 use tokio::sync::{mpsc, oneshot};
 use wire_weaver::CommonError;
 use wire_weaver::WireWeaverAsyncApiBackend;
@@ -67,8 +69,6 @@ use wire_weaver_client::in_process::{self, TokioClock};
 pub use ww_firmware_info::ResetCause;
 use ww_si::{Ampere, Baud, Coulomb, Fixed, Joule, Point, Prefix, Second, Volt};
 
-/// The board revision a mock presents ([MockState::at]).
-pub use portwright_board::Revision;
 use portwright_board::gpio::Bank;
 use portwright_board::pins::{
     Change, Claims, Denied, Holder, MODE_ALTERNATE, MODE_ANALOG, MODE_INPUT, MODE_OUTPUT, PORTS,
@@ -144,9 +144,8 @@ pub struct MockState {
     /// The chip UID; [serial](MockState::serial) is its hex.
     pub uid: [u8; 12],
     pub serial: String,
-    /// `device.board`'s revision: `B` unless a test asks [MockState::at] for `A`. It decides the pin tables, as the
-    /// firmware's build does: [MockState::at] starts the claim table for it.
-    pub revision: Revision,
+    /// `device.board`'s revision: only what the mock reports, its pins are always a B153B's.
+    pub revision: String,
     /// `device.firmware`: the mock's own name at boot, a release `portwright` in a [scene::Scene].
     pub firmware_name: String,
     /// `device.firmware`'s version: major, minor, patch.
@@ -191,8 +190,8 @@ pub struct MockState {
     pub header_vbus_mode: VbusMode,
     pub relay: bool,
     pub sbu_function: SbuFunction,
-    /// How the board makes VIO: the DAC on rev B, fixed 3.3 V on rev A (FW-81).
-    pub vio_supply: portwright_board::vio::Supply,
+    /// How VIO is made: the DAC, or fixed at 3.3 V as from a firmware that does not drive it yet (FW-81).
+    pub vio_supply: Supply,
     /// VIO in mV: `vio.level`, `sbu.level` and the IO level of `uart[]`, `i2c[]` and `gpio[]`.
     pub vio_mv: u16,
     pub sbu_pullups: bool,
@@ -211,8 +210,8 @@ pub struct MockState {
     /// Functions holding pins, as the firmware's table ([Claims::boot] at start); an SWD session holds its pins
     /// on top while `swd_session` is `Connected`.
     pub claims: Claims,
-    /// The hub's SMBus registers; none on rev B, whose hub boots in its default mode and answers nothing on SMBus
-    /// (FW-52), so `debug.hub_read` / `hub_write` answer `Nack`.
+    /// The hub's SMBus registers; none at boot, as the hub runs in its default mode and answers nothing on SMBus
+    /// (FW-52): `debug.hub_read` / `hub_write` answer `Nack`. A test fills them for a hub that does answer.
     pub hub_regs: Vec<u8>,
     pub ucpd_role: [CcRole; 2],
     /// `debug.led_set`, by [Led] (power, status).
@@ -257,21 +256,17 @@ impl Default for MockState {
     /// A B153B Main at boot: everything off, data connected, SBU Hi-Z, VIO 3.3 V, 5 V on the receptacle, nothing
     /// drawn.
     fn default() -> Self {
-        MockState::at(Revision::B)
-    }
-}
-
-impl MockState {
-    /// A Main of revision `rev` at boot, as [MockState::default] is for rev B.
-    pub fn at(rev: Revision) -> Self {
         let uid = [
             0x00, 0x49, 0x00, 0x2A, 0x31, 0x33, 0x51, 0x0B, 0x37, 0x36, 0x34, 0x36,
         ];
+        let mut claims = Claims::boot();
+        // UCPD1 takes over the receptacle's dead-battery Rd at boot
+        let _free = claims.claim(Holder::Ucpd1);
         let mut state = MockState {
             variant: BoardVariant::Main,
             uid,
             serial: uid.iter().map(|b| format!("{b:02X}")).collect(),
-            revision: rev,
+            revision: "B".to_owned(),
             firmware_name: "portwright-mock".to_owned(),
             firmware_version: [0, 2, 0],
             firmware_release: false,
@@ -317,10 +312,7 @@ impl MockState {
             header_vbus_mode: VbusMode::ForceOff,
             relay: false,
             sbu_function: SbuFunction::Off,
-            vio_supply: match rev {
-                Revision::A => portwright_board::vio::Supply::Fixed,
-                Revision::B => portwright_board::vio::Supply::Dac,
-            },
+            vio_supply: Supply::Dac,
             vio_mv: portwright_board::vio::FIXED_MV,
             sbu_pullups: false,
             plug_uart: PlugUart::Closed,
@@ -339,13 +331,10 @@ impl MockState {
             },
             swd_mode: SwdMode::BitBang,
             swd_session: SwdSession::Idle,
-            pins: pins_of(&running_state()),
-            claims: Claims::boot(rev),
-            hub_regs: match rev {
-                Revision::A => (0..=255).collect(),
-                Revision::B => Vec::new(),
-            },
-            ucpd_role: [CcRole::Off, CcRole::Off],
+            pins: pins_of(&reset_state()),
+            claims,
+            hub_regs: Vec::new(),
+            ucpd_role: [CcRole::Rd, CcRole::Off],
             leds: [LedMode::Off, LedMode::Off],
             settings_fault: None,
             scene: None,
@@ -404,14 +393,11 @@ impl MockState {
         })
     }
 
-    /// The claim table the firmware has now: an SWD session holds its pins while connected, and the plug CC
-    /// pins (`SwdCc`) when UCPD2 doesn't hold them, as `SwdHost::connected` claims them.
+    /// The claim table the firmware has now: an SWD session holds its pins while connected.
     fn claims_now(&self) -> Claims {
         let mut claims = self.claims;
-        if matches!(self.swd_session, SwdSession::Connected { .. })
-            && claims.claim(Holder::Swd).is_ok()
-        {
-            let _ = claims.claim(Holder::SwdCc);
+        if matches!(self.swd_session, SwdSession::Connected { .. }) {
+            let _held = claims.claim(Holder::Swd);
         }
         claims
     }
@@ -447,7 +433,7 @@ impl MockState {
         pull: ww_gpio::Pull,
         level: Option<bool>,
     ) -> core::result::Result<PinState, CommonError<'static, Cause>> {
-        let Some(p) = bank.pin(self.revision, index) else {
+        let Some(p) = bank.pin(index) else {
             return Err(common_error(Denied::Invalid {
                 arg: 0,
                 reason: Cause::NoSuchPin,
@@ -474,7 +460,7 @@ impl MockState {
         self.claims_now().claim(p.holder).map_err(in_use)?;
         self.claims.claim(p.holder).map_err(in_use)?;
         let result = self.pin_change_by(p.mcu, Change::Mode { mode, level }, Some(p.holder));
-        if portwright_board::gpio::idle(p.holder, &self.ports(), self.revision)
+        if portwright_board::gpio::idle(p.holder, &self.ports())
             || (!held_before && result.is_err())
         {
             portwright_board::header::let_go(&mut self.claims, p.holder);
@@ -523,7 +509,7 @@ impl MockState {
 
     /// The bank pin's registers in the rules' form, `None` past the bank.
     fn bank_gpio(&self, bank: Bank, index: u32) -> Option<(Port, u8)> {
-        let p = bank.pin(self.revision, index)?;
+        let p = bank.pin(index)?;
         Some((self.ports()[port_index(p.mcu.port)], p.mcu.pin))
     }
 
@@ -622,8 +608,8 @@ impl MockState {
 
     fn ucpd(&self, port: UcpdPort) -> UcpdState {
         let role = self.ucpd_role[port as usize];
-        // the UCPD_CR bits the firmware writes; the mock's UCPD is a B153A's
-        let cr = role_fields(port, role, Revision::A).map_or(0, |f| f.cr());
+        // the UCPD_CR bits the firmware writes
+        let cr = role_fields(port, role).map_or(0, |f| f.cr());
         UcpdState {
             cr,
             sr: 0,
@@ -632,14 +618,13 @@ impl MockState {
         }
     }
 
-    /// `ucpd_role`: refused as on the firmware (rev A: no `Rp` on UCPD1), the CC pins claimed while a role is on.
+    /// `ucpd_role`: refused as on the firmware (UCPD1 stays `Rd`), the CC pins claimed while a role is on.
     fn ucpd_role(
         &mut self,
         port: UcpdPort,
         role: CcRole,
     ) -> core::result::Result<UcpdState, Denied> {
-        // the mock is a B153A
-        let fields = role_fields(port, role, Revision::A)?;
+        let fields = role_fields(port, role)?;
         let holder = ucpd::holder(port);
         if fields.enabled() {
             // against what holds pins now, an SWD session included
@@ -685,15 +670,6 @@ pub(super) fn sbu_holder(function: SbuFunction) -> Option<Holder> {
         SbuFunction::I2c => Some(Holder::SbuI2c),
         SbuFunction::Gpio | SbuFunction::Unknown(_) => Some(Holder::PlugSbu),
     }
-}
-
-/// The pins as the firmware runs them: the reset state with V_SBU selected to 3.3 V (PD3 output high).
-fn running_state() -> Ports {
-    let mut ports = reset_state();
-    let d = &mut ports[port_index(GpioPort::D)];
-    d.moder = (d.moder & !(3 << 6)) | (1 << 6);
-    d.odr |= 1 << 3;
-    ports
 }
 
 /// Pins of the rules' register view, IDR 0.

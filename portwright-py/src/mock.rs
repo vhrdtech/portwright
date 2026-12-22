@@ -41,7 +41,7 @@ impl MockDevice {
 #[pymethods]
 impl MockDevice {
     /// Starts a mock dongle in its state at boot, or with `scene` on its receptacle (`MockDevice.scenes()`: a
-    /// charging phone, a booting board, an I2C sensor) as a rev B board with a release firmware. `path` names it
+    /// charging phone, a booting board, an I2C sensor) as a board with a release firmware. `path` names it
     /// (each mock needs its own, one is made up).
     #[new]
     #[pyo3(signature = (path=None, scene=None))]

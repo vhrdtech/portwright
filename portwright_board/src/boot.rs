@@ -12,11 +12,6 @@
 //! counts ([BootWord::count_boot]), a healthy one (USB configured, or [HEALTHY_AFTER_S] up) clears it, and after
 //! [BOOT_LOOP_LIMIT] boots without that mark the next one is a [Start::Rescue]: it brings the hub up and resets into
 //! the ROM bootloader, so the board can still be updated over USB.
-//!
-//! The MCU's USB sits behind hub U301. On rev A its RESET_N (PC13 after the rework) has a 10K pull-down, so every
-//! MCU reset would hold the hub in reset and the ROM would sit on a dead USB path: the firmware drives RESET_N from
-//! RTC_OUT1 instead ([rtc_cr_hub]), which the backup domain keeps through a system reset. Rev B gets a pull-up there
-//! (`hw/b153_portwright/change/change_b153b.md`) and needs none of it.
 
 /// TAMP_BKP4R, the last of the five TAMP backup registers (RM0444 §31.6.12): the [BootWord]. `bkp_cnt!` counters
 /// get the four below it (`BKPSRAM` in `fw/portwright/memory.x`).
@@ -192,33 +187,6 @@ impl Entered {
             && self.nvic_iser == 0
             && (self.vtor == 0 || self.vtor == own_vectors)
     }
-}
-
-/// RTC_CR bits that route an output to RTC_OUT1 (PC13) and shape it (RM0444 §30.6.3): OUT2EN, TAMPALRM_TYPE,
-/// TAMPALRM_PU, COE, OSEL, POL.
-const RTC_CR_OUT: u32 = 1 << 31 | 1 << 30 | 1 << 29 | 1 << 23 | 0b11 << 21 | 1 << 20;
-/// RTC_CR.OSEL = alarm A: TAMPALRM on RTC_OUT1, push-pull (TAMPALRM_TYPE 0), alarm A never armed.
-const OSEL_ALARM_A: u32 = 0b01 << 21;
-/// RTC_CR.POL: TAMPALRM low while the alarm flag is set, so high while it never is.
-const POL: u32 = 1 << 20;
-
-/// RTC_CR with RTC_OUT1 (PC13) holding the hub's RESET_N (rev A): high (`run`) or low (hub in reset), from the RTC
-/// in the backup domain, which keeps the level through a system reset (not a power cycle: the backup domain resets,
-/// PC13 goes Hi-Z and R304 holds the hub in reset). The other bits of `cr` stay. B153A on a dev PC, 21 Oct 2026:
-/// RTC_CR 0x0030_0000 kept the hub enumerated through two resets.
-pub fn rtc_cr_hub(cr: u32, run: bool) -> u32 {
-    (cr & !RTC_CR_OUT) | OSEL_ALARM_A | if run { POL } else { 0 }
-}
-
-/// RTC_CR drives the hub's RESET_N from RTC_OUT1 ([rtc_cr_hub]), high or low.
-pub fn rtc_holds_hub(cr: u32) -> bool {
-    cr & (0b11 << 21 | 1 << 31) == OSEL_ALARM_A
-}
-
-/// RTC_CR holds the hub's RESET_N high ([rtc_cr_hub] with `run`): the hub kept running through the last reset
-/// (FW-46). False after a power cycle, which clears RTC_CR.
-pub fn rtc_runs_hub(cr: u32) -> bool {
-    rtc_holds_hub(cr) && cr & POL != 0
 }
 
 /// Length of [rom_serial] in ASCII.
@@ -433,22 +401,6 @@ mod tests {
             }
             .from_reset(OWN)
         );
-    }
-
-    #[test]
-    fn hub_hold() {
-        // the value tested on B153A
-        assert_eq!(rtc_cr_hub(0, true), 0x0030_0000);
-        assert_eq!(rtc_cr_hub(0, false), 0x0020_0000);
-        // other bits (e.g. the wakeup timer's WUTE, bit 10) stay, other outputs go
-        assert_eq!(
-            rtc_cr_hub(1 << 10 | 1 << 31 | 1 << 23, true),
-            1 << 10 | 0x0030_0000
-        );
-        assert!(rtc_holds_hub(rtc_cr_hub(0, true)) && rtc_holds_hub(rtc_cr_hub(0, false)));
-        assert!(!rtc_holds_hub(0) && !rtc_holds_hub(0x0030_0000 | 1 << 31));
-        assert!(rtc_runs_hub(rtc_cr_hub(1 << 10, true)));
-        assert!(!rtc_runs_hub(rtc_cr_hub(0, false)) && !rtc_runs_hub(0) && !rtc_runs_hub(POL));
     }
 
     #[test]
