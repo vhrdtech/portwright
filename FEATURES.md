@@ -315,6 +315,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `Refused` (`CcHeld`), and `plug_vbus_at_boot` is skipped. No API change. Mock: `MockState::boot_from_plug` and
   `set_plug_supply`. Tested on the host: every order of the four events from every start; `__pre_init` of the release
   image on an emulated Cortex-M0+ with a register model of the ADC.
+  Depends on the boot page (page 0, if there is one): after any reset but power-on no dead-battery Rd covers the time
+  before `__pre_init`. At a warm reset the page may only check the image header and jump within microseconds; the full
+  CRC runs at power-on only. It never touches UCPD or the SYSCFG strobes.
   Connected cases:
   - One board at a computer: as before.
   - Two boards in a chain: the second has its receptacle on the first's plug and so shows no Rd on its own plug; the
