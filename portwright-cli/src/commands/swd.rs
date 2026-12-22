@@ -250,7 +250,8 @@ async fn release_on(dongle: &Dongle) -> portwright_core::Result<api::SbuFunction
 /// `sbu.release`, then reads back who owns SBU: anything but `off` is a failure.
 fn release(ctx: &Context) -> anyhow::Result<ExitCode> {
     let function = super::with_dongle(ctx, async |dongle| release_on(dongle).await)?;
-    Output::stdout(ctx).emit(&KeyValue("sbu", super::sbu::fmt_function(function)))?;
+    let name = portwright_core::names::sbu_function(function);
+    Output::stdout(ctx).emit(&KeyValue("sbu", name))?;
     Ok(if matches!(function, api::SbuFunction::Off) {
         ExitCode::Success
     } else {

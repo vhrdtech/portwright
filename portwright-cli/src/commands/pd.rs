@@ -12,8 +12,9 @@ use crate::exit::ExitCode;
 use crate::output::{Output, Render};
 use crate::theme::Theme;
 use clap::Subcommand;
-use portwright_core::api::{CcPolarity, PdEventOwned, PdRecordOwned, PdSource, PdState};
+use portwright_core::api::{PdEventOwned, PdRecordOwned, PdSource, PdState};
 use portwright_core::client::observe::StreamEvent;
+use portwright_core::names::{cc_polarity as cc, pd_state};
 use std::time::Duration;
 use ww_si::{Ampere, Second};
 
@@ -57,14 +58,6 @@ pub enum SourceCmd {
     Off,
 }
 
-fn cc(c: CcPolarity) -> &'static str {
-    match c {
-        CcPolarity::Cc1 => "CC1",
-        CcPolarity::Cc2 => "CC2",
-        _ => "unknown",
-    }
-}
-
 struct Status {
     source: PdSource,
     state: PdState,
@@ -92,28 +85,22 @@ impl Status {
     }
 
     fn state_text(&self) -> (&'static str, String) {
-        match &self.state {
-            PdState::Off => ("off", String::new()),
-            PdState::Unattached => ("unattached", "waiting for a sink".into()),
-            PdState::Attached { cc: c } => ("attached", format!("{}, negotiating", cc(*c))),
-            PdState::Contract { cc: c, contract } => (
-                "contract",
-                format!(
-                    "{}, PDO {}, {:.2} V, {:.2} A (max {:.2} A)",
-                    cc(*c),
-                    contract.object_position,
-                    contract.voltage.to_f64(),
-                    amps(&contract.operating_current),
-                    amps(&contract.max_current)
-                ),
+        let detail = match &self.state {
+            PdState::Unattached => "waiting for a sink".to_owned(),
+            PdState::Attached { cc: c } => format!("{}, negotiating", cc(*c)),
+            PdState::Contract { cc: c, contract } => format!(
+                "{}, PDO {}, {:.2} V, {:.2} A (max {:.2} A)",
+                cc(*c),
+                contract.object_position,
+                contract.voltage.to_f64(),
+                amps(&contract.operating_current),
+                amps(&contract.max_current)
             ),
-            PdState::NoPd { cc: c } => ("no-pd", format!("{}, a sink without PD, 5 V", cc(*c))),
-            PdState::Failed { cc: c } => (
-                "failed",
-                format!("{}, VBUS off until the sink detaches", cc(*c)),
-            ),
-            _ => ("unknown", String::new()),
-        }
+            PdState::NoPd { cc: c } => format!("{}, a sink without PD, 5 V", cc(*c)),
+            PdState::Failed { cc: c } => format!("{}, VBUS off until the sink detaches", cc(*c)),
+            _ => String::new(),
+        };
+        (pd_state(&self.state), detail)
     }
 }
 

@@ -16,6 +16,7 @@ use crate::theme::Theme;
 use clap::{Args, Subcommand, ValueEnum};
 use portwright_core::api::HeaderFunction;
 use portwright_core::levels::Side;
+use portwright_core::names;
 use portwright_core::ww_gpio::{Level as WwLevel, Mode as WwMode, Pull as WwPull};
 use portwright_core::{Dongle, Result};
 
@@ -221,25 +222,6 @@ fn level_name(level: WwLevel) -> &'static str {
     if level.is_high() { "high" } else { "low" }
 }
 
-fn mode_name(mode: WwMode) -> &'static str {
-    match mode {
-        WwMode::PushPullOutput => "output",
-        WwMode::OpenDrainOutput => "open-drain",
-        WwMode::Input => "input",
-        WwMode::HighZ | WwMode::Analog => "off",
-        WwMode::Custom(_) => "alternate",
-    }
-}
-
-fn pull_name(pull: WwPull) -> &'static str {
-    match pull {
-        WwPull::None => "none",
-        WwPull::Up => "up",
-        WwPull::Down => "down",
-        WwPull::Custom(_) => "custom",
-    }
-}
-
 /// One pin as `gpio status` and `gpio mode` show it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct PinReport {
@@ -289,8 +271,8 @@ impl Render for Reports {
                 out,
                 "{:<5} {:<10} {:<10} {:<12} {}",
                 th.key(r.pin.name()),
-                th.value(mode_name(r.mode)),
-                th.dim(format!("pull {}", pull_name(r.pull))),
+                th.value(names::gpio_mode(r.mode)),
+                th.dim(format!("pull {}", names::gpio_pull(r.pull))),
                 th.value(drives),
                 th.value(format!("reads {}", level_name(r.input))),
             )?;
@@ -310,8 +292,8 @@ impl Render for Reports {
 fn pin_json(r: &PinReport) -> serde_json::Value {
     let mut pin = serde_json::json!({
         "pin": r.pin.name(),
-        "mode": mode_name(r.mode),
-        "pull": pull_name(r.pull),
+        "mode": names::gpio_mode(r.mode),
+        "pull": names::gpio_pull(r.pull),
         "output": level_name(r.output),
         "input": level_name(r.input),
     });
@@ -364,16 +346,7 @@ async fn read_levels(dongle: &Dongle, pins: &[Pin]) -> Result<Vec<(Pin, WwLevel)
 /// `gpio write`: the level on an output, or a push-pull output at that level.
 async fn write_pin(dongle: &Dongle, pin: Pin, level: Level) -> Result<PinReport> {
     let (side, index) = pin.at();
-    let gpio = dongle.gpio(side);
-    match gpio.mode(index).await? {
-        WwMode::PushPullOutput | WwMode::OpenDrainOutput => {
-            gpio.set_output_level(index, level.ww()).await?;
-        }
-        _ => {
-            gpio.set_mode(index, WwMode::PushPullOutput, Some(level.ww()))
-                .await?
-        }
-    }
+    dongle.gpio(side).drive(index, level.ww()).await?;
     report(dongle, pin).await
 }
 
@@ -391,13 +364,10 @@ async fn set_mode(dongle: &Dongle, pin: Pin, mode: Mode, pull: Option<Pull>) -> 
 /// `gpio toggle`: flips an output; `Err(mode)` leaves a pin that isn't one alone, its output register included.
 async fn toggle(dongle: &Dongle, pin: Pin) -> Result<std::result::Result<PinReport, WwMode>> {
     let (side, index) = pin.at();
-    let gpio = dongle.gpio(side);
-    let mode = gpio.mode(index).await?;
-    if !matches!(mode, WwMode::PushPullOutput | WwMode::OpenDrainOutput) {
-        return Ok(Err(mode));
+    match dongle.gpio(side).flip(index).await? {
+        Ok(()) => report(dongle, pin).await.map(Ok),
+        Err(mode) => Ok(Err(mode)),
     }
-    gpio.toggle(index).await?;
-    report(dongle, pin).await.map(Ok)
 }
 
 async fn status(dongle: &Dongle) -> Result<Vec<PinReport>> {
@@ -459,7 +429,7 @@ pub fn run(ctx: &Context, cmd: Gpio) -> anyhow::Result<ExitCode> {
                 Err(mode) => anyhow::bail!(
                     "{} is {}, not an output: `pw gpio write {} high|low` makes it one",
                     pin.name(),
-                    mode_name(mode),
+                    names::gpio_mode(mode),
                     pin.name()
                 ),
             }

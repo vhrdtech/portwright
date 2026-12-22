@@ -1,0 +1,75 @@
+//! The words `pw` and the Python package use for the API's enums, so both name a state alike.
+
+use portwright_api::{CcPolarity, PdState, SbuFunction, UartOwner};
+use ww_gpio::{Mode, Pull};
+
+/// The function that owns the plug SBU lines.
+pub fn sbu_function(function: SbuFunction) -> &'static str {
+    match function {
+        SbuFunction::Off => "off",
+        SbuFunction::Swd => "swd",
+        SbuFunction::Uart { .. } => "uart",
+        SbuFunction::I2c => "i2c",
+        SbuFunction::Gpio => "gpio",
+        SbuFunction::Usb => "usb",
+        // a function of a newer firmware
+        SbuFunction::Unknown(_) => "unknown",
+    }
+}
+
+/// Who holds the plug UART, WireWeaver or the CDC-ACM tty; `None` while another function has the SBU lines.
+pub fn uart_owner(function: SbuFunction) -> Option<&'static str> {
+    match function {
+        SbuFunction::Uart {
+            owner: UartOwner::WireWeaver,
+        } => Some("wireweaver"),
+        SbuFunction::Uart {
+            owner: UartOwner::Acm,
+        } => Some("acm"),
+        SbuFunction::Uart { .. } => Some("unknown"),
+        _ => None,
+    }
+}
+
+/// A pin's mode; `off` is a pin let go of.
+pub fn gpio_mode(mode: Mode) -> &'static str {
+    match mode {
+        Mode::PushPullOutput => "output",
+        Mode::OpenDrainOutput => "open-drain",
+        Mode::Input => "input",
+        Mode::HighZ | Mode::Analog => "off",
+        Mode::Custom(_) => "alternate",
+    }
+}
+
+/// A pin's internal pull resistor.
+pub fn gpio_pull(pull: Pull) -> &'static str {
+    match pull {
+        Pull::None => "none",
+        Pull::Up => "up",
+        Pull::Down => "down",
+        Pull::Custom(_) => "custom",
+    }
+}
+
+/// Where the PD source stands.
+pub fn pd_state(state: &PdState) -> &'static str {
+    match state {
+        PdState::Off => "off",
+        PdState::Unattached => "unattached",
+        PdState::Attached { .. } => "attached",
+        PdState::Contract { .. } => "contract",
+        PdState::NoPd { .. } => "no-pd",
+        PdState::Failed { .. } => "failed",
+        _ => "unknown",
+    }
+}
+
+/// The CC line a cable connects.
+pub fn cc_polarity(cc: CcPolarity) -> &'static str {
+    match cc {
+        CcPolarity::Cc1 => "CC1",
+        CcPolarity::Cc2 => "CC2",
+        _ => "unknown",
+    }
+}

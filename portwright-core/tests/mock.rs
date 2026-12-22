@@ -495,6 +495,64 @@ async fn plug_gpio_ways_exclude_each_other() {
     assert!(e.is_vio_off(), "{e}");
 }
 
+/// `drive` keeps an output's kind and makes any other pin a push-pull output; `flip` leaves an input alone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gpio_drive_and_flip() {
+    use portwright_core::ww_gpio::{Level, Mode};
+    let (_mock, dongle) = start("core/gpio_drive").await;
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
+    let gpio = dongle.gpio(Side::Header);
+    assert_eq!(gpio.flip(3).await.unwrap(), Err(Mode::Analog));
+    gpio.drive(3, Level::High).await.unwrap();
+    assert_eq!(gpio.mode(3).await.unwrap(), Mode::PushPullOutput);
+    assert_eq!(gpio.input_level(3).await.unwrap(), Level::High);
+    assert_eq!(gpio.flip(3).await.unwrap(), Ok(()));
+    assert_eq!(gpio.input_level(3).await.unwrap(), Level::Low);
+
+    let high = Some(Level::High);
+    gpio.set_mode(0, Mode::OpenDrainOutput, high).await.unwrap();
+    gpio.drive(0, Level::Low).await.unwrap();
+    assert_eq!(gpio.mode(0).await.unwrap(), Mode::OpenDrainOutput);
+    assert_eq!(gpio.output_level(0).await.unwrap(), Level::Low);
+}
+
+/// The bus gives its pins back after a transfer, a refused one included.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn i2c_as_master_frees_the_pins() {
+    use portwright_core::mock::scene::Scene;
+    let mock = MockDevice::start_scene("core/as_master", Scene::I2cSensor);
+    let dongle = mock.open().await.unwrap();
+    dongle.vio().set_volts(3.3).await.unwrap();
+    let i2c = dongle.i2c(Side::Plug);
+    let found = i2c.as_master(100_000, i2c.scan()).await.unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(dongle.sbu().function().await.unwrap(), SbuFunction::Off);
+    let nobody = portwright_core::ww_i2c::I2cAddress::seven(0x10).unwrap();
+    i2c.as_master(100_000, i2c.read(nobody, &[], 1))
+        .await
+        .unwrap_err();
+    assert_eq!(dongle.sbu().function().await.unwrap(), SbuFunction::Off);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn adc_channels_are_found_by_name_or_index() {
+    use portwright_core::adc::{channels, find};
+    let (_mock, dongle) = start("core/adc_find").await;
+    let all = channels(&dongle).await.unwrap();
+    assert_eq!(find(&all, "VBUS_IN").unwrap().name, "vbus_in");
+    assert_eq!(find(&all, "1").unwrap().index, 1);
+    assert_eq!(find(&all, "vbus"), None);
+    assert_eq!(find(&all, "200"), None);
+}
+
+/// Every holder of a disconnected dongle gets an error, not a hang.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_disconnected_dongle_refuses_calls() {
+    let (_mock, dongle) = start("core/disconnect").await;
+    dongle.disconnect().await.unwrap();
+    dongle.device().uid().await.unwrap_err();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn inputs_hub_swd() {
     let (mock, dongle) = start("core/inputs").await;

@@ -975,7 +975,19 @@ impl<'a> Inputs<'a> {
         subscribe(self.c, "Inputs", self.c.inputs().observe(cfg)).await
     }
 
-    /// The generated client, for the `events` stream.
+    /// Button and switch edges from now on, each once; a gap says how many got lost.
+    pub async fn events(&self) -> Result<Stream<portwright_api::InputEvent>> {
+        let stream = self
+            .c
+            .inputs()
+            .events()
+            .call()
+            .await
+            .map_err(|e| Error::client("Inputs::events", e))?;
+        Ok(crate::paced::Paced::new(stream, self.c))
+    }
+
+    /// The generated client, for what the facade doesn't cover.
     pub fn raw(&self) -> generated::portwright_api_inputs::PortwrightApiInputsClient<'a> {
         self.c.inputs()
     }
@@ -1210,6 +1222,21 @@ impl<'a> I2c<'a> {
         .map(|_| ())
     }
 
+    /// Runs `transfer` (a call of this bus, made but not awaited yet) with the bus a master at `hz`, and gives the
+    /// pins back whatever it answers.
+    pub async fn as_master<T>(
+        &self,
+        hz: u32,
+        transfer: impl Future<Output = Result<T>>,
+    ) -> Result<T> {
+        self.master(hz).await?;
+        let result = transfer.await;
+        let freed = self.disable().await;
+        let value = result?;
+        freed?;
+        Ok(value)
+    }
+
     /// Writes `data` to `addr` (at least one byte: the firmware has no zero-length write).
     pub async fn write(&self, addr: ww_i2c::I2cAddress, data: &[u8]) -> Result<()> {
         let data = MaxLen::new(data.to_vec())
@@ -1256,6 +1283,14 @@ impl<'a> I2c<'a> {
     pub fn raw(&self) -> generated::ww_i2c_i_2_c::WwI2CI2CClient<'a> {
         self.c.i2c(self.side.index())
     }
+}
+
+/// A pin in `mode` drives its line.
+fn is_output(mode: ww_gpio::Mode) -> bool {
+    matches!(
+        mode,
+        ww_gpio::Mode::PushPullOutput | ww_gpio::Mode::OpenDrainOutput
+    )
 }
 
 /// `gpio[side]`: `ww_gpio::Bank`.
@@ -1315,6 +1350,26 @@ impl<'a> Gpio<'a> {
 
     pub async fn toggle(&self, pin: u32) -> Result<()> {
         call_plain("Pin::toggle", self.raw().pin(pin).toggle()).await
+    }
+
+    /// Drives `pin` to `level`: an output keeps its kind, any other pin becomes a push-pull output that starts at
+    /// `level`.
+    pub async fn drive(&self, pin: u32, level: ww_gpio::Level) -> Result<()> {
+        if is_output(self.mode(pin).await?) {
+            self.set_output_level(pin, level).await
+        } else {
+            self.set_mode(pin, ww_gpio::Mode::PushPullOutput, Some(level))
+                .await
+        }
+    }
+
+    /// Flips an output. `Err(mode)` leaves a pin in another mode alone, its output register included.
+    pub async fn flip(&self, pin: u32) -> Result<std::result::Result<(), ww_gpio::Mode>> {
+        let mode = self.mode(pin).await?;
+        if !is_output(mode) {
+            return Ok(Err(mode));
+        }
+        self.toggle(pin).await.map(Ok)
     }
 
     /// What one pin can do, with its name.

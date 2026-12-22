@@ -76,6 +76,12 @@ pub async fn channels(dongle: &Dongle) -> Result<Vec<Channel>> {
         .collect())
 }
 
+/// The channel `name` stands for: its index, or its name in any case.
+pub fn find<'a>(all: &'a [Channel], name: &str) -> Option<&'a Channel> {
+    let by_index = name.parse::<usize>().ok().and_then(|i| all.get(i));
+    by_index.or_else(|| all.iter().find(|c| c.name.eq_ignore_ascii_case(name)))
+}
+
 /// One reading of `channel`.
 pub async fn read(dongle: &Dongle, channel: &Channel) -> Result<Sample> {
     let reading = dongle.adc().read(channel.index).await?;
