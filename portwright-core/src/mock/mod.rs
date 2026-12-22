@@ -100,7 +100,7 @@ use portwright_board::pins::{
 };
 use portwright_board::plug_sink::{DEBOUNCE_UPDATES, Levels, PlugSink, Role};
 use portwright_board::power::{
-    RATING_MV, REVERSE_MARGIN_DEFAULT_MV, plug_above_receptacle, reverse_margin_mv, volt,
+    RATING_MV, REVERSE_MARGIN_DEFAULT_MV, Sample, plug_above_receptacle, reverse_margin_mv, volt,
 };
 use portwright_board::ucpd::{self, role_fields};
 
@@ -274,6 +274,8 @@ pub struct MockState {
     pub vbus_pulses: u32,
     /// `plug.usb_cycle` calls that cut data (CLI-26).
     pub usb_cycles: u32,
+    /// The worst VBUS_IN and |current| of the guard's update so far. Stays 0 without a scene.
+    pub update_worst: Sample,
     /// VBUS the device on the plug supplies, mV, 0 for none: [`MockState::set_plug_supply`].
     pub plug_supply_mv: i32,
     /// Whether the board is a sink on the plug, decided as the firmware does.
@@ -443,6 +445,7 @@ impl Default for MockState {
             vbus_cycles: 0,
             vbus_pulses: 0,
             usb_cycles: 0,
+            update_worst: scene::NO_SAMPLE,
             plug_supply_mv: 0,
             plug_sink: PlugSink::new(Role::Released),
             plug_data: DataPath::Connected,
@@ -501,13 +504,19 @@ impl MockState {
     }
 
     /// What a VBUS switch does in `mode` with the receptacle at `reading.vbus_in`, as `portwright_board::power`'s
-    /// `Switch::set_mode`: a guarded mode over its `max_voltage` is `Refused` and changes nothing.
+    /// `Switch::set_mode`: a guarded mode over its `max_voltage` is `Refused` and changes nothing. The peak of the
+    /// guard's update counts too, as in the firmware: VBUS that just fell would trip the switch at its end.
     fn apply(&self, mode: &VbusMode) -> core::result::Result<VbusState, PowerError> {
         match mode {
             VbusMode::ForceOff => Ok(VbusState::Off),
             _ if self.reading.vbus_in.to_f64() > max_voltage(mode) => {
                 Err(PowerError::OverVoltage {
                     measured: self.reading.vbus_in,
+                })
+            }
+            _ if f64::from(self.update_worst.vbus_mv) / 1e3 > max_voltage(mode) => {
+                Err(PowerError::OverVoltage {
+                    measured: volt(self.update_worst.vbus_mv),
                 })
             }
             _ if self.faults.vbus_trips => Ok(VbusState::Tripped(GuardTrip::HardwareOverCurrent)),
