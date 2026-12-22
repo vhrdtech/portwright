@@ -386,10 +386,7 @@ impl Decoder {
         message: &mut Message,
         notes: &mut Notes,
     ) -> Result<Option<Body>, Undecoded> {
-        if !matches!(
-            packet.sop,
-            Sop::Sop | Sop::SopPrime | Sop::SopDoublePrime
-        ) {
+        if !matches!(packet.sop, Sop::Sop | Sop::SopPrime | Sop::SopDoublePrime) {
             return Err(Undecoded::UndefinedSop);
         }
         let have = packet.bytes.len();
@@ -667,12 +664,10 @@ fn unchunked<'a>(
         Some((data, [])) => Ok(data),
         // the specification has no padding here; zeros up to a whole object are no doubt some
         Some((block, rest)) if rest.len() < 4 && rest.iter().all(|b| *b == 0) => {
-            notes
-                .0
-                .push(format!(
-                    "{} bytes of padding in an unchunked message",
-                    rest.len()
-                ));
+            notes.0.push(format!(
+                "{} bytes of padding in an unchunked message",
+                rest.len()
+            ));
             Ok(block)
         }
         _ => Err(length),
@@ -697,7 +692,9 @@ fn extended_body(
         ExtendedType::GetBatteryCap | ExtendedType::GetBatteryStatus => {
             let [battery] = block::<1>(data, notes)?;
             if battery > 7 {
-                notes.0.push(format!("battery reference {battery} is reserved"));
+                notes
+                    .0
+                    .push(format!("battery reference {battery} is reserved"));
             }
             Body::BatteryReference { battery }
         }

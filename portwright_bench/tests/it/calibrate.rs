@@ -66,9 +66,7 @@ fn constants_are_stored_once_and_replaced_on_request() {
     let run = bench.run(&format!("pw power calibrate write '{other}'"));
     assert_eq!(run.code, ExitCode::Failure, "another board's: {run:?}");
 
-    let run = bench.run(&format!(
-        "pw power calibrate write '{first}' --format json"
-    ));
+    let run = bench.run(&format!("pw power calibrate write '{first}' --format json"));
     assert_eq!(run.code, ExitCode::Success, "{run:?}");
     let json: serde_json::Value = serde_json::from_str(&run.stdout).expect("write prints JSON");
     assert_eq!(json["constants"]["vbus_in_offset_mv"], 20, "{json}");

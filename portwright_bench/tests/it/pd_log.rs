@@ -36,10 +36,7 @@ fn records(lines: &str) -> Vec<Value> {
 #[test]
 fn a_negotiation_is_logged_decoded() {
     let (screen, file) = negotiation();
-    let messages: Vec<&Value> = screen
-        .iter()
-        .filter(|r| r.get("event").is_none())
-        .collect();
+    let messages: Vec<&Value> = screen.iter().filter(|r| r.get("event").is_none()).collect();
     let names: Vec<&str> = messages
         .iter()
         .filter_map(|r| r["decoded"]["header"]["type"].as_str())

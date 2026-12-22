@@ -13,8 +13,8 @@ use portwright_api::{
     Ampere, BoardVariant, ButtonAction, ButtonState, CcRole, CcState, DataPath, DebugError,
     HubState, Led, LedMode, McuPin, MeterCalibration, MeterDeadband, MeterError, MeterReading,
     MeterTotals, Orientation, PdSourceError, PinDumpOwned, PinMode, PinState, PowerError,
-    SbuFunction, SwdMode, SwdSession, SwitchPosition, TargetLevel, TargetState, UcpdPort, UcpdState,
-    VbusMode, VbusPulse, VbusState, VioError, VioRange,
+    SbuFunction, SwdMode, SwdSession, SwitchPosition, TargetLevel, TargetState, UcpdPort,
+    UcpdState, VbusMode, VbusPulse, VbusState, VioError, VioRange,
 };
 use wire_weaver::prelude::DeserializeShrinkWrapOwned;
 use wire_weaver::shrink_wrap::MaxLen;

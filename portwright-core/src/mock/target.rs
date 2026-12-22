@@ -101,10 +101,7 @@ impl MockState {
             && !self.plug_uart_parked();
         let vio_mv = self.line_mv();
         // a firmware with a fixed VIO is from before the measurement
-        if !wants_to_drive
-            || vio_mv == 0
-            || self.expander_down
-            || self.vio_supply == Supply::Fixed
+        if !wants_to_drive || vio_mv == 0 || self.expander_down || self.vio_supply == Supply::Fixed
         {
             self.target.forget_uart();
             return;

@@ -113,7 +113,9 @@ pub enum CalibrationError {
     #[error("current: needs a point with a load of at least 0.5 A")]
     NoLoad,
     /// The points don't lie on a line.
-    #[error("point {point}: {quantity} is off by {error:.3} {unit} after the fit, so a value was read wrong")]
+    #[error(
+        "point {point}: {quantity} is off by {error:.3} {unit} after the fit, so a value was read wrong"
+    )]
     Outlier {
         /// Counted from 1.
         point: usize,
@@ -299,7 +301,11 @@ fn fit_voltage(points: &[Point], of: impl Fn(&Values) -> f64) -> Option<(f64, f6
     let xy: f64 = pairs.iter().map(|p| (p.0 - mean_x) * (p.1 - mean_y)).sum();
     // equal readings of different voltages: no line, and no gain the limits would take
     let slope = if xx > 0.0 { xy / xx } else { 0.0 };
-    let offset = if slope > 0.0 { mean_x - mean_y / slope } else { 0.0 };
+    let offset = if slope > 0.0 {
+        mean_x - mean_y / slope
+    } else {
+        0.0
+    };
     Some((offset, slope - 1.0))
 }
 
@@ -341,11 +347,7 @@ fn fit_current(points: &[Point]) -> Result<CurrentFit, CalibrationError> {
         .iter()
         .filter(|p| p.reference.current_a.abs() >= NO_LOAD_A)
         .map(|p| {
-            let at = offset_at(
-                offset,
-                offset_20v.unwrap_or(offset),
-                p.reference.vbus_in_v,
-            );
+            let at = offset_at(offset, offset_20v.unwrap_or(offset), p.reference.vbus_in_v);
             (p.nominal.current_a - at, p.reference.current_a)
         })
         .collect();

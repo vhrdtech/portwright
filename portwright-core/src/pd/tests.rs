@@ -56,8 +56,7 @@ fn unchunked(code: u8, data: &[u8]) -> Vec<u8> {
 }
 
 /// Source_Capabilities with a fixed, a PPS and an SPR AVS supply among others.
-const SOURCE_CAPABILITIES: &str =
-    "a161 2c910108 2cd10200 2cb10400 f4410600 6421a4c1 f4d107e0";
+const SOURCE_CAPABILITIES: &str = "a161 2c910108 2cd10200 2cb10400 f4410600 6421a4c1 f4d107e0";
 
 #[test]
 fn builds_in_milli_units() {
@@ -234,9 +233,8 @@ fn a_request_without_its_capabilities_is_not_guessed() {
     let unknown = Some(Undecoded::NoCapabilities);
 
     let mut decoder = Decoder::new();
-    let read = |decoder: &mut Decoder| {
-        decode_as(decoder, Direction::Rx, Sop::Sop, &request).undecoded
-    };
+    let read =
+        |decoder: &mut Decoder| decode_as(decoder, Direction::Rx, Sop::Sop, &request).undecoded;
     assert_eq!(read(&mut decoder), unknown);
     decode_as(&mut decoder, Direction::Rx, Sop::Sop, &capabilities);
     assert_eq!(read(&mut decoder), unknown, "its own capabilities");
@@ -257,12 +255,7 @@ fn a_request_without_its_capabilities_is_not_guessed() {
     assert_eq!(read(&mut decoder), unknown, "after a reset");
 
     decode_as(&mut decoder, Direction::Tx, Sop::Sop, &capabilities);
-    let second = decode_as(
-        &mut decoder,
-        Direction::Rx,
-        Sop::Sop,
-        &hex("8210 2cc90027"),
-    );
+    let second = decode_as(&mut decoder, Direction::Rx, Sop::Sop, &hex("8210 2cc90027"));
     assert_eq!(
         second.undecoded,
         Some(Undecoded::NoSuchSupply { position: 2 }),
@@ -393,14 +386,7 @@ fn identity_of_a_port_that_is_host_and_device() {
 fn identity_of_an_active_cable_and_a_vpd() {
     let active = vdm(
         Sop::SopPrime,
-        &[
-            0xFF00_A841,
-            0x2060_1234,
-            0,
-            0,
-            0x0008_383A,
-            0x4650_1249,
-        ],
+        &[0xFF00_A841, 0x2060_1234, 0, 0, 0x0008_383A, 0x4650_1249],
     );
     assert_eq!(
         active[4..],
@@ -647,9 +633,7 @@ fn security_examples_of_the_specification() {
     let first = hex("a9f1 1e80 000102030405060708090a0b0c0d0e0f10111213141516171819");
     let last = hex("a9a1 1e88 1a1b1c1d 0000");
     let mut decoder = Decoder::new();
-    let mut lines = |bytes: &[u8]| {
-        decode_as(&mut decoder, Direction::Rx, Sop::Sop, bytes).lines()
-    };
+    let mut lines = |bytes: &[u8]| decode_as(&mut decoder, Direction::Rx, Sop::Sop, bytes).lines();
     let whole = "30 bytes: 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d";
     assert_eq!(lines(&first), ["26 of 30 bytes so far"]);
     assert_eq!(lines(&last), [whole]);

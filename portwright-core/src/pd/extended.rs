@@ -10,10 +10,7 @@ use super::data::{Capacity, battery_list, country, known_capacity};
 
 /// The first `N` bytes of a block of a fixed size. A longer block is fine, its rest is noted: the specification says
 /// to take the known fields and ignore more (6.2.1.2.4).
-pub(super) fn block<const N: usize>(
-    data: &[u8],
-    notes: &mut Notes,
-) -> Result<[u8; N], Undecoded> {
+pub(super) fn block<const N: usize>(data: &[u8], notes: &mut Notes) -> Result<[u8; N], Undecoded> {
     let Some((block, rest)) = data.split_first_chunk::<N>() else {
         return Err(Undecoded::BlockTooShort {
             have: data.len(),
@@ -62,11 +59,7 @@ impl fmt::Display for Identity {
         write!(
             f,
             "vendor {}, product {}, XID {}, firmware {}, hardware {}",
-            self.vendor_id,
-            self.product_id,
-            self.xid,
-            self.firmware_version,
-            self.hardware_version
+            self.vendor_id, self.product_id, self.xid, self.firmware_version, self.hardware_version
         )
     }
 }
@@ -312,8 +305,7 @@ impl SourceCapabilitiesExtended {
         }
         power.add(format!(
             "{} of {} %",
-            self.load_step,
-            self.load_step_percent,
+            self.load_step, self.load_step_percent,
         ));
         if let Some(ms) = self.holdup_ms {
             power.add(format!("holdup {ms} ms"));

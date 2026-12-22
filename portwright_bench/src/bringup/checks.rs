@@ -107,7 +107,11 @@ pub fn calibration(cx: &mut Cx) -> Step<'_> {
         cx.measured("current_gain", f64::from(c.current_gain.get()) / 1e6, "");
         cx.measured("current_offset_20v", c.current_offset_20v.to_f64(), "A");
         cx.measured("vbus_plug_offset", c.vbus_plug_offset.to_f64(), "V");
-        cx.measured("vbus_plug_gain", f64::from(c.vbus_plug_gain.get()) / 1e6, "");
+        cx.measured(
+            "vbus_plug_gain",
+            f64::from(c.vbus_plug_gain.get()) / 1e6,
+            "",
+        );
         Ok(())
     })
 }

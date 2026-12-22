@@ -967,11 +967,7 @@ mod tests {
             plug_mv: 9_000,
             vbus_mv: 5_000,
         });
-        for mode in [
-            force_on(5_500),
-            force_on(21_000),
-            auto(5_500, 1_000, 5_000),
-        ] {
+        for mode in [force_on(5_500), force_on(21_000), auto(5_500, 1_000, 5_000)] {
             assert_eq!(sw.set_mode(mode, reverse(5_000, 9_000)), refused);
         }
         assert_eq!(sw.mode(), &VbusMode::ForceOff, "nothing changed");

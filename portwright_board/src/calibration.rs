@@ -106,7 +106,11 @@ impl Calibration {
 
     /// Receptacle VBUS from its nominal reading, mV.
     pub fn vbus_in_mv(&self, nominal_mv: u16) -> u16 {
-        voltage(nominal_mv, self.0.vbus_in_offset_mv, self.0.vbus_in_gain_ppm)
+        voltage(
+            nominal_mv,
+            self.0.vbus_in_offset_mv,
+            self.0.vbus_in_gain_ppm,
+        )
     }
 
     /// Plug VBUS from its nominal reading, mV.
@@ -404,10 +408,7 @@ mod tests {
         assert_eq!(Calibration::from_api(&api), Some(example()));
         let nominal = Calibration::to_api(None);
         assert!(!nominal.calibrated);
-        assert_eq!(
-            Calibration::from_api(&nominal),
-            Some(Calibration::NOMINAL)
-        );
+        assert_eq!(Calibration::from_api(&nominal), Some(Calibration::NOMINAL));
     }
 
     #[test]

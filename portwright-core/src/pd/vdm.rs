@@ -327,7 +327,9 @@ impl Context {
     ) -> Vec<Vdo> {
         use Command::Standard;
         use CommandType::{Ack, Request};
-        use StandardCommand::{Attention, DiscoverIdentity, DiscoverModes, DiscoverSvids, EnterMode};
+        use StandardCommand::{
+            Attention, DiscoverIdentity, DiscoverModes, DiscoverSvids, EnterMode,
+        };
 
         let mut each = |decode: fn(&Self, u32, &mut Notes) -> Vdo| -> Vec<Vdo> {
             objects.iter().map(|o| decode(self, *o, notes)).collect()
@@ -351,9 +353,9 @@ impl Context {
             (Command::DpConfigure, Request, _) => {
                 first_only(objects, |o| Vdo::DpConfig(DpConfig::decode(o, notes)))
             }
-            (Standard(EnterMode | Attention) | Command::SvidSpecific(_), ..) => each(|c, o, _| {
-                raw(o, format!("defined by the owner of SVID {}", Id(c.svid)))
-            }),
+            (Standard(EnterMode | Attention) | Command::SvidSpecific(_), ..) => {
+                each(|c, o, _| raw(o, format!("defined by the owner of SVID {}", Id(c.svid))))
+            }
             _ => each(|_, o, _| raw(o, "this command has no object here")),
         }
     }

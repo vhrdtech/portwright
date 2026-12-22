@@ -167,8 +167,7 @@ impl PowerObject {
     pub(super) fn decode(raw: u32, side: Side, position: usize, notes: &mut Notes) -> Self {
         let b = Bits(raw);
         let mut reserved = |mask| notes.reserved(format_args!("object {position}"), raw, mask);
-        let peak_current =
-            (side == Side::Source).then(|| PeakCurrent::from_code(b.small(27, 26)));
+        let peak_current = (side == Side::Source).then(|| PeakCurrent::from_code(b.small(27, 26)));
         // on a sink the peak current bits are reserved
         let peak_mask = if side == Side::Sink { 0b11 << 26 } else { 0 };
         match (b.field(31, 30), b.field(29, 28)) {

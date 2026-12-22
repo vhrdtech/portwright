@@ -134,7 +134,10 @@ impl HostClock {
     fn observe(&mut self, device_us: u64, received: SystemTime) {
         // a record from before the last reading waited in a queue: it says nothing new, and to ClockMap a time that
         // goes back is a restart
-        if self.newest_us.is_some_and(|newest_us| device_us < newest_us) {
+        if self
+            .newest_us
+            .is_some_and(|newest_us| device_us < newest_us)
+        {
             return;
         }
         let received_us = unix_us(received);
