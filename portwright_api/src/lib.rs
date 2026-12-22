@@ -299,7 +299,7 @@ pub trait PowerMeter {
     property!(ro vbus_plug: Volt);
     /// Stores the board's calibration and uses it from the next reading on. `device.settings.reset` and updates keep
     /// it. The constants have limits, as the guard compares calibrated values; `calibrated` is ignored. A board that
-    /// has a calibration keeps it unless `replace` is set. The constants correct nominal readings, not those a
+    /// has a calibration, or a record of one that it can't use, keeps it unless `replace` is set. The constants correct nominal readings, not those a
     /// calibration already corrects.
     #[since = "w4.5"]
     #[errors(CommonError(Fault), CalibrationRange, AlreadyCalibrated)]
@@ -389,7 +389,9 @@ pub trait Plug {
     /// Off for `off`, then back to `vbus_mode`; with `release_sbu` SBU goes to Hi-Z first so nothing back-powers the
     /// DUT. `after` (up to 60 s) puts the off edge that long after the call, timed by a hardware timer, so a step the
     /// host starts right after the call meets the cut at a known point; without it VBUS goes off at once. Both edges
-    /// come from the timer. Answered when VBUS is back on. `Refused` while a cycle runs, `WrongState` in `ForceOff`.
+    /// come from the timer. The guard measures VBUS after the off edge before it switches on again, so an `off` shorter
+    /// than two ADC updates, about 28 ms, takes that long. Answered when VBUS is back on. `Refused` while a cycle runs,
+    /// `WrongState` in `ForceOff`.
     #[errors(
         OverVoltage,
         ReversePower,
@@ -426,7 +428,8 @@ pub trait Plug {
     /// (API-30).
     ww_impl!(pd: PlugPd);
     /// An unplug without touching the cable (CLI-26): data cut for `off`, then connected. With `with_vbus` SBU goes
-    /// to Hi-Z and plug VBUS goes off for the same time, then back to `vbus_mode` before data connects. Answered when
+    /// to Hi-Z and plug VBUS goes off for the same time, at least about 28 ms as in `vbus_cycle`, then back to
+    /// `vbus_mode` before data connects. Answered when
     /// data is connected again, with the plug VBUS state then. `Refused` while a cycle runs and
     /// while the I/O expander does not answer, also when it stops during the cycle; `WrongState` with `with_vbus` in
     /// `ForceOff`.
@@ -450,7 +453,8 @@ pub trait Plug {
     fn usb_cycle(off: Second, with_vbus: bool) -> Result<VbusState, PowerError>;
     /// A short dropout (FW-32): plug VBUS off for `off`, 10 us to 1 s at microsecond resolution, then back to
     /// `vbus_mode`. Both edges come from a hardware timer, the off edge `after` the call (up to 60 s; at once without
-    /// it). SBU stays as it is. What the DUT sees is longer than `off`: U601 turns on again with its soft start.
+    /// it). SBU stays as it is. What the DUT sees is longer than `off`: U601 turns on again with its soft start. The
+    /// guard decides with its last measurement, which a short `off` does not renew.
     /// Answered when VBUS is back on, with the edges as the timer saw them. `Refused` while a cycle runs,
     /// `WrongState` in `ForceOff`.
     #[errors(
@@ -523,7 +527,8 @@ pub enum PdState {
     Off,
     /// Rp on, waiting for a sink's Rd.
     Unattached,
-    /// Rd seen on `cc`: VBUS on, capabilities going out.
+    /// Rd seen on `cc`: VBUS comes on once the receptacle can carry the offer and the device does not feed the plug,
+    /// then the capabilities go out.
     Attached { cc: CcPolarity },
     /// A contract: the sink's request, accepted, and PS_RDY sent.
     Contract {
@@ -532,8 +537,8 @@ pub enum PdState {
     },
     /// The sink never answered the capabilities (nCapsCount): a Type-C sink without PD, VBUS stays at 5 V.
     NoPd { cc: CcPolarity },
-    /// The policy engine stopped (no answer after hard resets, a protocol error): VBUS off until the sink detaches
-    /// and attaches again.
+    /// The policy engine stopped (no answer after hard resets, a protocol error), or the guard cut VBUS: VBUS off
+    /// until the sink detaches and attaches again.
     Failed { cc: CcPolarity },
 }
 
@@ -680,7 +685,8 @@ pub enum HeaderFunction {
 pub enum VbusState {
     Off,
     On,
-    /// The switch latched off on its own (U601 FLTB); the next `on` re-arms it.
+    /// The switch latched off on its own (U601 FLTB), or a debugger halted the microcontroller while it was on; the
+    /// next `on` re-arms it.
     Fault,
     /// The firmware cut it.
     Tripped(GuardTrip),
@@ -840,7 +846,7 @@ pub enum MeterError {
     /// A calibration constant outside its limit, more than a working board needs.
     #[since = "w4.5"]
     CalibrationRange,
-    /// The board has a calibration, and `replace` is not set.
+    /// The board has a calibration or a record of one that it can't use, and `replace` is not set.
     #[since = "w4.5"]
     AlreadyCalibrated,
 }

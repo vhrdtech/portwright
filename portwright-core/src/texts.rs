@@ -152,7 +152,9 @@ fn meter(e: &MeterError) -> (DeviceErrorKind, String) {
             VBUS_GAIN_MAX_PPM / 10_000,
             CURRENT_GAIN_MAX_PPM / 10_000
         )),
-        MeterError::AlreadyCalibrated => refused("the board already has a calibration"),
+        MeterError::AlreadyCalibrated => {
+            refused("the board already has a calibration, or a record of one that it can't read")
+        }
         MeterError::Unknown(n) => refused(&format!("error {n} from a newer firmware")),
     }
 }

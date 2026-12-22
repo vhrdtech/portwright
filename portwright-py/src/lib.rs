@@ -252,9 +252,10 @@ impl PyDongle {
 
     /// Sets `label`: what an assignment does, as a call that asyncio can await.
     fn set_label(&self, py: Python<'_>, label: String) -> Reply {
-        self.shared.act(py, move |d| async move {
-            d.device().set_label(&label).await
-        })
+        self.shared.act(
+            py,
+            move |d| async move { d.device().set_label(&label).await },
+        )
     }
 
     #[setter(label)]
@@ -282,9 +283,8 @@ impl PyDongle {
 
     #[setter(orientation)]
     fn assign_orientation(&self, py: Python<'_>, orientation: &str) -> PyResult<()> {
-        self.shared.assign("set_orientation", || {
-            self.set_orientation(py, orientation)
-        })
+        self.shared
+            .assign("set_orientation", || self.set_orientation(py, orientation))
     }
 
     /// Plug VBUS to the DUT (switch U601).

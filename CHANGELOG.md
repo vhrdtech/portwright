@@ -89,11 +89,13 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Mock: `click_button`, `press_button`, `release_button`, `move_switch` and `hold_inputs` of `MockState` work the inputs (API-13).
 - API 0.13.1: texts of `inputs` for rev B; the wire is unchanged (API-13).
 - Tested: not compiled, not run; no rev B board (API-13).
-- Plug VBUS stays or goes off while the device's VBUS is above the computer's: trip reason `reverse_power` (FW-112).
+- Plug VBUS does not turn on while the device's VBUS is above the computer's: trip reason `reverse_power` (FW-112).
+- `power cycle` and `usb cycle` measure VBUS after the off edge; off times below 28 ms take 28 ms (FW-112).
+- PD source: the attach waits until VBUS may come on; a VBUS cut ends the contract as `failed` (FW-112, API-30).
 - Setting `plug_vbus_reverse_margin`, 0.8 V to 5 V, default 1 V, in API, `pw settings` and Python (FW-112).
 - The PD source is refused while the device's VBUS is above the computer's (FW-112).
 - API 0.13.1: `GuardTrip::ReversePower`, `PowerError::ReversePower` and `ReverseMarginRange`, `PdSourceError::ReversePower` (FW-112).
-- Mock: plug VBUS follows the same rule against `MockState::set_plug_supply` (FW-112).
+- Mock: plug VBUS follows the same rule against `MockState::set_plug_supply`; a closed switch feeds back instead (FW-112).
 - Book: the check for power toward the computer, its margin and its limits (FW-112).
 - Not tested on a rev B board: the check for power toward the computer (FW-112).
 - Firmware: the meter and the guard use a calibration per board, kept over updates and settings resets (FW-9).
@@ -101,6 +103,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw power calibrate point`, `show` and `write` calibrate a board against a reference meter (CLI-86).
 - `portwright-core`: `meter_calibration` fits the constants, `Meter::store_calibration` stores them (FW-9).
 - Mock: `meter.store_calibration` under the firmware's limits; readings are not corrected (FW-9).
+- `pw power calibrate` names every point more than 20 mV or 20 mA off, and warns what the points leave open (CLI-86).
+- A calibration record that the firmware can't use is overwritten only with `--replace` (FW-9).
 - Book: calibrating a board, and what a wrong calibration can do to the guard (FW-9).
 - Tested: calibration and die temperature not compiled, not run, no board (FW-9, FW-106).
 - `pw pd log` decodes every USB PD message of both ports: capabilities, requests, VDMs, cable and mode data (CORE-14).
@@ -126,7 +130,9 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Changed
 
-- The plug UART sends nothing while the target's level is below VIO; `pw uart` warns (FW-109).
+- The plug UART measures the target and sends nothing to one below VIO; `pw uart` warns (FW-109).
+- After plug VBUS comes on, the plug UART waits up to 2 s for a silent target before it sends (FW-109).
+- Mock: `uart[0]` with orientation `Auto` drives only once a line reads high at VIO (FW-109).
 - `pw vio status` shows the last measurement of the target; its JSON has `target`, null without one (CLI-85).
 - After `pw swd release` or `pw sbu release` a debugger must connect again before its commands reach the target (FW-89).
 - Mock: `MockState::swd_mode` is gone; the bench board's SWD link is clean up to 2 MHz, was 3 MHz (CORE-22).
@@ -139,6 +145,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw pd log` text has a new layout: both times, SOP, header, raw bytes, then the content on indented lines (CLI-55).
 - `portwright-core`: `pd::LogReader` replaces `pd::log_record`; the private `pd_log` crate is no longer needed (CORE-14).
 - `pw pd log` fails when the dongle or its stream goes away, was success (CLI-55, CLI-52).
+- `pw pd log --follow --for S` is a usage error, exit 2; it stopped after S seconds (CLI-55).
 - The firmware starts at `0x08000900`; changing over needs the boot button and `pw fw first-flash` once (FW-104).
 - `pw` refuses an image without a valid header (exit 1) or for another flash layout (exit 4) before the reboot (FW-104).
 - `pw fw first-flash` leaves an identical boot page alone and writes only the firmware (FW-104).
@@ -174,6 +181,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Fixed
 
+- `pw power on` no longer fails with `NoMeasurement` right after the ADC changed its inputs (FW-109).
+- The meter's charge and energy no longer miss the time around a change of the ADC's inputs (FW-109).
 - Labs: steps use commands `pw` has, rev B names, and VIO before SBU; missing features are marked (PKG-5, FW-97).
 - Lab `plug-voltage-mod` reads the plug's voltage on rev B instead of modding a rev A board (FW-99).
 - Book: the plug UART receives at up to 8 MBd by simulation; the lower limits were the header's (FW-97).
@@ -193,7 +202,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Lost samples, PD records and another build's ELF are `warning`, no longer `note` (CLI-52).
 - The boot button line of `pw fw` starts with `portwright:` and is JSON under `--format json` (CLI-52).
 - Tested: colour, JSON and `-q` output on the mock, not on a board; the last four fixes not run yet (CLI-51, CLI-52).
+- `pw pd log --restart` starts the PD source again on Ctrl-C, and says when the source stays off (CLI-55).
+- Tested: the `pw pd log` and PD decoder fixes after review are not compiled and not run (CLI-55, CORE-14).
 - Firmware: plug VBUS goes off while a debugger halts the microcontroller; not tested on a rev B board (FW-113).
+- Firmware: a debugger halt turns plug VBUS off, latched as `fault` afterwards; not verified on a board (FW-113).
 - Book: a halt leaves header VBUS, the relay and the data cut as they are; it said they go off (FW-113).
 
 ## [0.39.0] - 2026-12-22

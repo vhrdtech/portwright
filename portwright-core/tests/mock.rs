@@ -325,6 +325,31 @@ async fn plug_vbus_timed_cycle_and_pulse() {
     assert_eq!((state.vbus_cycles, state.vbus_pulses), (1, 1));
 }
 
+/// The comparator cuts while a cycle or pulse waits for its off edge: that ends it, VBUS stays off, and nothing counts
+/// as run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cut_ends_a_waiting_cycle() {
+    use portwright_core::mock::scene::Scene;
+    let mock = MockDevice::start_scene("core/cut-while-waiting", Scene::Phone);
+    let dongle = mock.open().await.unwrap();
+    let plug = dongle.plug();
+    let cut = VbusState::Tripped(GuardTrip::HardwareOverCurrent);
+    let on = || portwright_core::vbus::force_on(5.5);
+    // below what a host can set, so that the charging phone draws more at once
+    mock.with(|s| s.settings.plug_vbus_cut_current = Ampere::new(Prefix::Milli, 1_000))
+        .await;
+    let state = plug.vbus_cycle(ms(100), false, Some(ms(250))).await;
+    assert_eq!(state.unwrap(), cut);
+    // the phone starts anew and ramps up to 1 A after about 1.96 s
+    plug.set_vbus_mode(on()).await.unwrap();
+    mock.advance(Duration::from_millis(1_800)).await;
+    assert_eq!(plug.vbus().await.unwrap(), VbusState::On);
+    let pulse = plug.vbus_pulse(ms(1), Some(ms(400))).await.unwrap();
+    assert_eq!((pulse.state, pulse.off.to_f64()), (cut, 0.0));
+    let state = mock.state().await;
+    assert_eq!((state.vbus_cycles, state.vbus_pulses), (0, 0));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn plug_vbus_guard_and_cycle() {
     let (mock, dongle) = start("core/plug").await;
@@ -376,7 +401,9 @@ async fn plug_vbus_guard_and_cycle() {
         .unwrap_err();
     assert_eq!(device_kind(e), DeviceErrorKind::Refused);
     assert_eq!(plug.vbus_mode().await.unwrap(), before);
-    assert_eq!(plug.vbus().await.unwrap(), VbusState::On);
+    // the refused cycle left it off, as the firmware does
+    let cut = VbusState::Tripped(GuardTrip::OverVoltage);
+    assert_eq!(plug.vbus().await.unwrap(), cut);
     plug.set_vbus_mode(VbusMode::ForceOff).await.unwrap();
     let e = plug
         .set_vbus_mode(VbusMode::ForceOn {
@@ -922,8 +949,8 @@ async fn plug_vbus_refused_while_the_device_supplies() {
     plug.set_pd_source(source()).await.unwrap();
 }
 
-/// A device that holds the plug's VBUS above the computer's (FW-112): refused before the switch goes on, cut while it is
-/// on, in every way that drives plug VBUS; the header's switch is not concerned.
+/// A device that holds the plug's VBUS above the computer's (FW-112): nothing that drives plug VBUS switches it on; the
+/// header's switch is not concerned.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn plug_vbus_never_feeds_the_computer() {
     let (mock, dongle) = start("core/reverse-power").await;
@@ -951,27 +978,30 @@ async fn plug_vbus_never_feeds_the_computer() {
     header.set_vbus_sw_mode(on()).await.unwrap();
     assert_eq!(header.vbus_sw().await.unwrap(), VbusState::On);
 
-    // it starts to supply while the switch is on: the cut latches, and no cycle ends in on
-    mock.with(|s| s.set_plug_supply(0)).await;
-    plug.set_vbus_mode(on()).await.unwrap();
-    mock.with(|s| s.set_plug_supply(9_000)).await;
-    assert_eq!(plug.vbus().await.unwrap(), cut);
-    for (what, e) in [
-        (
-            "cycle",
-            plug.vbus_cycle(ms(10), false, None).await.unwrap_err(),
-        ),
-        ("pulse", plug.vbus_pulse(ms(1), None).await.unwrap_err()),
-        ("usb", plug.usb_cycle(ms(10), true).await.unwrap_err()),
-    ] {
+    // it starts to supply while the switch is on, which the closed switch hides: the off time of any cycle shows it
+    for what in ["cycle", "pulse", "usb"] {
+        mock.with(|s| s.set_plug_supply(0)).await;
+        plug.set_vbus_mode(on()).await.unwrap();
+        mock.with(|s| s.set_plug_supply(9_000)).await;
+        assert_eq!(plug.vbus().await.unwrap(), VbusState::On, "{what}");
+        let e = match what {
+            "cycle" => plug.vbus_cycle(ms(50), false, None).await.unwrap_err(),
+            "pulse" => plug.vbus_pulse(ms(50), None).await.unwrap_err(),
+            _ => plug.usb_cycle(ms(50), true).await.unwrap_err(),
+        };
         let text = e.to_string();
         assert!(text.contains("above the computer's"), "{what}: {text}");
         assert_eq!(plug.vbus().await.unwrap(), cut, "{what}");
+        assert_eq!(plug.data().await.unwrap(), DataPath::Connected, "{what}");
     }
     mock.with(|s| s.set_plug_supply(0)).await;
     assert_eq!(plug.vbus().await.unwrap(), cut, "a trip latches");
+    // a pulse shorter than two ADC updates ends before the guard can see the supply
     plug.set_vbus_mode(on()).await.unwrap();
-    assert_eq!(plug.vbus().await.unwrap(), VbusState::On);
+    mock.with(|s| s.set_plug_supply(9_000)).await;
+    let pulse = plug.vbus_pulse(ms(1), None).await.unwrap();
+    assert_eq!(pulse.state, VbusState::On, "a known limit");
+    mock.with(|s| s.set_plug_supply(0)).await;
 
     // the margin is a setting: 6.5 V passes at 2 V and not at 1 V
     plug.set_vbus_mode(VbusMode::ForceOff).await.unwrap();
@@ -2665,6 +2695,54 @@ async fn plug_uart_parks_above_the_target() {
     let target = vio.target().await.unwrap().unwrap();
     assert_eq!(target.state, TargetState::Silent);
     uart.send_break(ms(10)).await.unwrap();
+}
+
+/// A target too far below VIO to read high is measured while `Auto` listens, not only once it resolved (FW-109).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plug_uart_measures_while_auto_listens() {
+    let mut state = MockState::default();
+    state.target.lines_mv = Some([0, 1_200]);
+    let (mock, dongle) = start_at("vio/uart-auto", state).await;
+    let vio = dongle.vio();
+    vio.set_level(mv(3_300)).await.unwrap();
+    let uart = dongle.uart(Side::Plug);
+    uart.configure(plug_line(false)).await.unwrap();
+    assert_eq!(vio.below_vio().await.unwrap().state, TargetState::BelowVio);
+    let e = uart.send_break(ms(10)).await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::WrongState);
+
+    // nothing holds a line: not resolved, nothing is sent
+    mock.with(|s| s.target.lines_mv = Some([0, 0])).await;
+    let e = uart.send_break(ms(10)).await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::NoPower);
+    let target = vio.target().await.unwrap().unwrap();
+    assert_eq!(target.state, TargetState::Silent);
+
+    // the target starts
+    mock.with(|s| s.target.lines_mv = Some([0, 3_300])).await;
+    uart.send_break(ms(10)).await.unwrap();
+    assert_eq!(mock.state().await.plug_breaks, vec![10]);
+}
+
+/// A port with a fixed orientation measures a silent target again when plug VBUS comes on (FW-109).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plug_uart_measures_again_with_plug_vbus() {
+    let mut state = MockState::default();
+    state.target.lines_mv = Some([0, 0]);
+    state.orientation = Orientation::Normal;
+    let (mock, dongle) = start_at("vio/uart-vbus", state).await;
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
+    let uart = dongle.uart(Side::Plug);
+    uart.configure(plug_line(false)).await.unwrap();
+    uart.send_break(ms(10)).await.unwrap();
+
+    mock.with(|s| {
+        s.target.lines_mv = Some([0, 1_800]);
+        s.plug_vbus = VbusState::On;
+    })
+    .await;
+    let e = uart.send_break(ms(10)).await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::WrongState);
 }
 
 /// The SWD session on the path's rules (FW-89): no connect without VIO, the clock capped, and the plug CC shared with

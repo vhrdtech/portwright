@@ -77,3 +77,42 @@ fn constants_are_stored_once_and_replaced_on_request() {
     let run = bench.run(&format!("pw power calibrate write '{second}' --replace"));
     assert_eq!(run.code, ExitCode::Success, "{run:?}");
 }
+
+#[test]
+fn show_says_what_the_points_leave_open() {
+    let dir = tempfile::tempdir().expect("a folder for the points");
+    let file = dir.path().join("board.jsonl");
+    for point in &points("00", 0.02)[..2] {
+        append(&file, point).expect("the point is written");
+    }
+    let bench = Bench::new(Scene::Phone);
+    let show = format!("pw power calibrate show '{}'", file.display());
+    let text = bench.run(&show);
+    assert_eq!(text.code, ExitCode::Success, "{text:?}");
+    let json = bench.run(&format!("{show} --format json"));
+    let json: serde_json::Value = serde_json::from_str(&json.stdout).expect("show prints JSON");
+    assert_eq!(json["vbus_offset_measured"], false, "{json}");
+    let warnings = json["warnings"].as_array().expect("a list of warnings");
+    // VBUS only near 5 V, no current offset at 20 V, one load
+    assert_eq!(warnings.len(), 3, "{json}");
+    for warning in warnings {
+        let warning = warning.as_str().expect("a warning is text");
+        assert!(text.stdout.contains(warning), "{warning}: {text:?}");
+    }
+}
+
+#[test]
+fn a_wrong_point_is_named_with_the_way_to_drop_it() {
+    let dir = tempfile::tempdir().expect("a folder for the points");
+    let file = dir.path().join("board.jsonl");
+    let mut wrong = points("00", 0.02);
+    wrong[3].reference.vbus_in_v = 2.0;
+    for point in &wrong {
+        append(&file, point).expect("the point is written");
+    }
+    let run =
+        Bench::new(Scene::Phone).run(&format!("pw power calibrate show '{}'", file.display()));
+    assert_eq!(run.code, ExitCode::Failure, "{run:?}");
+    assert!(run.stderr.contains("points 3 and 4"), "{run:?}");
+    assert!(run.stderr.contains("delete the line"), "{run:?}");
+}

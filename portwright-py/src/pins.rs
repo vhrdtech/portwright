@@ -71,9 +71,10 @@ impl Sbu {
     /// What has the lines, their level and pull-ups.
     #[getter]
     fn state(&self, py: Python<'_>) -> Reply {
-        self.shared.run(py, |d| async move {
-            d.sbu().status().await.map(SbuState::from)
-        })
+        self.shared.run(
+            py,
+            |d| async move { d.sbu().status().await.map(SbuState::from) },
+        )
     }
 
     /// The pull-ups of both lines to VIO, for an I2C bus without its own.
@@ -104,9 +105,8 @@ impl Sbu {
     /// Routes port 4 of the USB hub to the lines, or with `False` takes it off (variant Plus).
     #[pyo3(signature = (enabled=true))]
     fn route_usb(&self, py: Python<'_>, enabled: bool) -> Reply {
-        self.shared.act(py, move |d| async move {
-            d.sbu().route_usb(enabled).await
-        })
+        self.shared
+            .act(py, move |d| async move { d.sbu().route_usb(enabled).await })
     }
 }
 
@@ -321,8 +321,7 @@ impl Pin {
 
     #[setter(value)]
     fn assign_value(&self, py: Python<'_>, high: bool) -> PyResult<()> {
-        self.shared
-            .assign("set_value", || self.set_value(py, high))
+        self.shared.assign("set_value", || self.set_value(py, high))
     }
 
     /// Flips an output. A pin in another mode is left alone and raises `Error`.
@@ -496,9 +495,10 @@ impl I2cBus {
         let address = i2c_address(address)?;
         check_len(data.len(), MAX_WRITE_LEN.get(), "data")?;
         let setup = self.setup;
-        self.shared.act(py, move |d| async move {
-            setup.write(&d, address, &data).await
-        })
+        self.shared.act(
+            py,
+            move |d| async move { setup.write(&d, address, &data).await },
+        )
     }
 
     /// Writes `data`, 1 to 64 bytes, then after a repeated start reads `length` bytes: with a register's number as
@@ -527,7 +527,10 @@ impl I2cBus {
     }
 
     fn __repr__(&self) -> String {
-        format!("I2cBus({:?}, speed={})", self.setup.side, self.setup.speed_hz)
+        format!(
+            "I2cBus({:?}, speed={})",
+            self.setup.side, self.setup.speed_hz
+        )
     }
 }
 

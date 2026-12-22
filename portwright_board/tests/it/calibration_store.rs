@@ -110,6 +110,24 @@ fn a_board_without_one_reads_nominal() {
     });
 }
 
+/// `meter.store_calibration` tells a board without a record from one it can't use by the store's `Ok(None)`: a longer
+/// record, a shorter one and one of another format are none.
+#[test]
+fn a_record_that_is_not_usable_is_still_a_record() {
+    block_on(async {
+        let mut format = calibration(8).encode();
+        format[0] += 1;
+        let records: [&[u8]; 3] = [&[9; RECORD_LEN + 1], &[9; 3], &format];
+        for bytes in records {
+            let mut store = boot(Flash::new(0, PAGES));
+            store.store(Key::FACTORY, bytes).await.unwrap();
+            let mut record = [0; RECORD_LEN];
+            let found = store.fetch(Key::FACTORY, &mut record).await;
+            assert!(!matches!(found, Ok(None)), "{} bytes", bytes.len());
+        }
+    });
+}
+
 /// An update writes the image and nothing past its end, where the settings start: `memory.x` agrees with the boot
 /// page about the address.
 #[test]

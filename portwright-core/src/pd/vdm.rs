@@ -468,11 +468,11 @@ impl ProductObject {
         let other_version = match self {
             ProductObject::Ufp => (port_version != UfpVdo::VERSION).then_some(port_version),
             ProductObject::Dfp => (port_version != DfpVdo::VERSION).then_some(port_version),
-            ProductObject::PassiveCable
-            | ProductObject::ActiveCable1
-            | ProductObject::VconnPoweredDevice => {
+            ProductObject::PassiveCable | ProductObject::VconnPoweredDevice => {
                 Some(cable_version(object)).filter(|version| *version != 0)
             }
+            ProductObject::ActiveCable1 => Some(cable_version(object))
+                .filter(|version| !ActiveCable1::VERSIONS.contains(version)),
             _ => None,
         };
         if let Some(code) = other_version {

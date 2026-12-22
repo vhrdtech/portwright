@@ -50,7 +50,13 @@ a reset, as [the page on limits](../intro/limits.md) promises.
 
 A debugger that halts the microcontroller is a different case, because the pins keep their levels then. `PWR_EN` is the
 output of a timer, and the firmware sets this timer to disable its outputs while the core is halted. The timer then
-drives `PWR_EN` low, and the device's VBUS goes off. It can come back when the core runs again.
+drives `PWR_EN` low, and the device's VBUS goes off. This is not verified on a board, so turn the device's VBUS off
+before you halt the microcontroller.
+
+When the core runs again, the timer can drive `PWR_EN` high. The firmware therefore compares this timer with a second
+one that runs on during a halt. When the two disagree, the firmware turns VBUS off within about 14 ms, and
+`pw power status` shows a fault until you turn VBUS on again. The firmware misses a halt when the debugger stops the
+second timer too, or when the halt lasts within 20 µs of a multiple of 65.536 ms.
 
 A transistor, Q601, also pulls `EN` low when the `INHIBIT` pin of the extension socket is high, so an add-on board can
 force VBUS off.
@@ -207,9 +213,13 @@ the VBUS of the plug and of the header, because the switch on the board is made 
 batches, that takes 3 ms to 18 ms from the rise.
 
 A second rule protects the computer. U601 blocks current from the device only while it is off, so the guard keeps it
-off while the plug's VBUS is more than 1 V above the computer's. The guard refuses to turn VBUS on in that state, and
-a power cycle that finds it stays off. While VBUS is on, the guard turns it off when the difference lasts for 3 ms.
-`pw power status` then shows `tripped (the device has VBUS above the computer's)`.
+off while the plug's VBUS is more than 1 V above the computer's. The difference counts when it lasts for 3 ms. The
+guard then refuses to turn VBUS on, and a power cycle leaves VBUS off. `pw power status` then shows
+`tripped (the device has VBUS above the computer's)`.
+
+A power cycle uses only a batch that was measured completely with the switch off. It waits for that batch, so an off
+time below about 28 ms becomes longer. `pw power pulse` keeps its exact time and uses the last batch, so a short pulse
+does not find a device that began to supply VBUS shortly before.
 
 The margin of 1 V covers the error of the comparison. Both voltages go through the same ADC, so the difference comes
 from the resistors of the two dividers. With resistors of 1 %, the two readings can differ by up to 0.18 V at 5 V and by
@@ -250,17 +260,33 @@ reference meter reads VBUS at the receptacle, VBUS at the plug, and the current 
 2. Read the reference meter and add a point to a file:
    `pw power calibrate point board.jsonl --vbus-in 5.021 --plug 5.020 --current 0`.
 3. Connect a load of 2 A to 3 A and add a second point with the new readings.
-4. Do the same at 20 V, without the load and with it. Without these points, the calibration uses the current offset
-   from 5 V at every voltage.
+4. Do the same at 20 V, without the load and with it.
 5. Run `pw power calibrate show board.jsonl`. It prints the offsets, the gains, and the error that is left at each
-   point. A point that does not fit is refused by its number: it was probably read wrong.
+   point. It also prints what your points leave open.
 6. Run `pw power calibrate write board.jsonl` to store the constants in the board.
+
+The two voltages have a purpose. The command accepts points at 5 V alone, and then it warns about these limits:
+
+- VBUS is calibrated only near 5 V. An offset looks like a gain there, and the error grows with the voltage. For
+  example, a board with an offset of 80 mV then reads 20 V as 19.76 V. Without a calibration, it reads 20.08 V.
+- The current offset from 5 V applies at every voltage. A point with a load at 20 V does not count for the current
+  unless there is a point without a load at 15 V or more.
+
+The command also warns when a voltage or the gain of the current rests on a single point. Nothing can check such a
+point, so a wrong number in it goes into the calibration. Add a second point at about the same voltage or with another
+load.
+
+When an error above 20 mV or 20 mA is left, a value was probably read or typed wrong. The command then refuses the file
+and names every point above that limit. More than one point can be named, because a wrong point pulls good ones along.
+Each line of the file is one point, in the order in which you added them. Delete the line of the wrong point and measure
+it again.
 
 The file contains the board's identifier, so its constants cannot go into another board. The aim is an error of about
 ±20 mA. Nobody has measured it on a board yet.
 
 A board keeps its calibration in its own flash. An update of the firmware and a reset of the settings leave it alone.
-The command refuses a board that has one already. To calibrate again, measure new points and add `--replace`.
+The command refuses a board that has one already, also when the firmware cannot use the stored one. To calibrate again,
+measure new points and add `--replace`.
 
 ### What a wrong calibration can do
 
@@ -268,7 +294,9 @@ The guard compares calibrated values with your limits. A calibration that is wro
 guard cuts VBUS. Four things limit this:
 
 - The firmware refuses an offset above 100 mV or 300 mA, and a gain correction above 3 % for a voltage or 5 % for the
-  current. Inside these limits, a guard set to 21 V cuts at 21.75 V at the latest, and one set to 3.3 A at 3.78 A.
+  current. If the readings without a calibration are exact, a guard set to 21 V then cuts at 21.75 V at the latest, and
+  one set to 3.3 A at 3.78 A. The error of the board itself adds to that. A board that reads 2 % low cuts at 22.19 V
+  and 3.85 A.
 - The cut at 22 V, which protects the switch, works on the converter's own numbers and ignores the calibration.
 - The cut of an over-current in hardware ignores it too.
 - The stored values carry a checksum. When they are damaged, the board uses the nominal values.

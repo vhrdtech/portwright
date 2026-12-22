@@ -71,14 +71,13 @@ impl MockState {
                     mode: ww_uart::Mode::HighZ,
                     ..
                 } => Route::Idle,
-                PlugUart::Port { .. } if !self.plug_uart_parked() && !self.target.is_low() => {
-                    Route::PushPull(match self.orientation {
-                        Orientation::Swapped => Lines {
+                PlugUart::Port { .. } if self.plug_uart_drives() => {
+                    Route::PushPull(match self.uart_orientation() {
+                        Some(Orientation::Swapped) => Lines {
                             sbu2: Direction::Transmit,
                             ..Lines::RECEIVE
                         },
-                        // the scenes' cables are in the normal way
-                        Orientation::Auto | Orientation::Normal => Lines {
+                        _ => Lines {
                             sbu1: Direction::Transmit,
                             ..Lines::RECEIVE
                         },
@@ -202,8 +201,8 @@ impl MockState {
         }
     }
 
-    /// `uart[0]` receives, and sends when it runs in line mode and the target is not below VIO: a port or the monitor
-    /// on a path that is there, not parked by the back-feed guard.
+    /// `uart[0]` receives, and sends when it runs in line mode and [`Self::plug_uart_drives`]: a port or the monitor on
+    /// a path that is there, not parked by the back-feed guard.
     pub(super) fn plug_uart_connected(&mut self) -> bool {
         self.follow_sbu() == Status::Ready && !self.plug_uart_parked()
     }

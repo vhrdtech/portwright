@@ -11,6 +11,7 @@ use wire_weaver::prelude::*;
 use ww_board_info::{BoardSummary, RevisionSource};
 use ww_firmware_info::{BuildProfile, FirmwareSummary, Version};
 
+use super::scene::GUARD_UPDATE_US;
 use super::{
     MockSettings, MockState, PlugUart, Supply, VioFault, check_mode, check_window, common_error,
     denied, sbu_holder,
@@ -333,7 +334,8 @@ impl MockServer {
         }
     }
 
-    /// Why a running `uart[0]` does not drive the lines: the back-feed guard, or the target's level.
+    /// Why a running `uart[0]` does not drive the lines: the back-feed guard, the target's level, or an `Auto`
+    /// orientation that is not resolved.
     fn check_plug_drives(&self) -> Result<(), CommonError<'static, Cause>> {
         if self.state.plug_uart_parked() {
             Err(no_power())
@@ -341,8 +343,10 @@ impl MockServer {
             Err(CommonError::WrongState {
                 reason: Detail::Typed(Cause::TargetLevel),
             })
-        } else {
+        } else if self.state.plug_uart_drives() {
             Ok(())
+        } else {
+            Err(no_power())
         }
     }
 
@@ -1066,9 +1070,8 @@ impl MockServer {
         calibration: portwright_api::MeterCalibration,
         replace: bool,
     ) -> RpcResult<Result<(), wire_weaver::Error<'_, MeterError, Cause>>> {
-        let stored = &self.state.calibration;
-        let stored = Calibration::from_api(stored).filter(|_| stored.calibrated);
-        let new = match calibration::to_store(stored, &calibration, replace) {
+        let has_record = self.state.calibration.calibrated;
+        let new = match calibration::to_store(has_record, &calibration, replace) {
             Ok(new) => new,
             Err(e) => return Ready(Err(e.into())),
         };
@@ -1144,10 +1147,12 @@ impl MockServer {
             Ok(t) => t,
             Err(e) => return Ready(Err(cycle_refused(e, CYCLE_OFF_RANGE_US))),
         };
-        if let Err(e) = self.timed_cycle(timed, release_sbu) {
-            return Ready(Err(e));
+        // a cycle is long enough for the guard to see the plug with the switch off, as the firmware makes sure
+        match self.timed_cycle(timed, release_sbu, true) {
+            Ok(Some(_)) => self.state.vbus_cycles += 1,
+            Ok(None) => {}
+            Err(e) => return Ready(Err(e)),
         }
-        self.state.vbus_cycles += 1;
         Ready(Ok(self.state.plug_vbus))
     }
 
@@ -1166,14 +1171,21 @@ impl MockServer {
             Ok(t) => t,
             Err(e) => return Ready(Err(cycle_refused(e, PULSE_OFF_RANGE_US))),
         };
-        if let Err(e) = self.timed_cycle(timed, false) {
-            return Ready(Err(e));
-        }
-        self.state.vbus_pulses += 1;
+        // a pulse is not stretched: a short one ends before an update with the switch off
+        let supply_seen =
+            self.state.plug_vbus != VbusState::On || u64::from(timed.off_us) >= 2 * GUARD_UPDATE_US;
         // the mock's timer is exact: the enable pin is low for the time asked, the off edge on time
+        let off_us = match self.timed_cycle(timed, false, supply_seen) {
+            Ok(Some(off_us)) => {
+                self.state.vbus_pulses += 1;
+                off_us
+            }
+            Ok(None) => 0,
+            Err(e) => return Ready(Err(e)),
+        };
         Ready(Ok(portwright_api::VbusPulse {
             state: self.state.plug_vbus,
-            off: portwright_board::power::second_us(timed.off_us),
+            off: portwright_board::power::second_us(off_us),
             late: portwright_board::power::second_us(0),
         }))
     }
@@ -1211,10 +1223,6 @@ impl MockServer {
                     CYCLE_OFF_RANGE_US,
                 )));
             }
-            if let Err(e) = self.state.check_cycle() {
-                self.mark_changed_plug_vbus();
-                return Ready(Err(e.into()));
-            }
             self.release_sbu();
             self.state.vbus_cycles += 1;
             self.state.plug_vbus = VbusState::Off;
@@ -1225,15 +1233,23 @@ impl MockServer {
         self.state.usb_cycles += 1;
         self.state.plug_data = portwright_api::DataPath::Cut;
         self.state.scene_advance(u64::from(off_ms) * 1_000);
-        if with_vbus {
-            self.state.plug_vbus = VbusState::On;
+        let ended = if with_vbus {
+            let ended = self.state.cycle_end(true);
             self.state.scene_power_cycled();
-        }
+            self.mark_changed_plug_vbus();
+            ended
+        } else {
+            Ok(())
+        };
+        // data comes back whatever the guard says about VBUS
         self.state.plug_data = portwright_api::DataPath::Connected;
         self.state.scene_data_cycled();
         self.scene_shown();
         self.mark_changed_plug_data();
-        Ready(Ok(self.state.plug_vbus))
+        Ready(match ended {
+            Ok(()) => Ok(self.state.plug_vbus),
+            Err(e) => Err(e.into()),
+        })
     }
 
     async fn set_plug_data(
@@ -3273,13 +3289,15 @@ static ADC_INFO: [ww_adc::ChannelInfo<'static>; ADC_CHANNELS.len()] = adc_info(f
 static ADC_INFO_CALIBRATED: [ww_adc::ChannelInfo<'static>; ADC_CHANNELS.len()] = adc_info(true);
 
 impl MockServer {
-    /// A timed cycle as the firmware runs it (FW-32): refused in ForceOff, above `max_voltage` or toward the computer,
-    /// else plug VBUS off after `t.after_us` and back on `t.off_us` later, both on the scene clock.
+    /// A timed cycle as the firmware runs it (FW-32): refused in ForceOff, else plug VBUS off after `t.after_us` and,
+    /// `t.off_us` later, back on through the guard ([`MockState::cycle_end`]), both on the scene clock. Answers the off
+    /// time, `None` when a latched trip ended the cycle before its off edge.
     fn timed_cycle(
         &mut self,
         t: portwright_board::power::Timed,
         release_sbu: bool,
-    ) -> Result<(), wire_weaver::Error<'static, portwright_api::PowerError, Cause>> {
+        supply_seen: bool,
+    ) -> Result<Option<u32>, wire_weaver::Error<'static, portwright_api::PowerError, Cause>> {
         if self.state.pd_holds_vbus() {
             return Err(PowerError::PdHoldsVbus.into());
         }
@@ -3289,21 +3307,34 @@ impl MockServer {
         if matches!(self.state.plug_vbus_mode, VbusMode::ForceOff) {
             return Err(PowerError::ForceOff.into());
         }
-        if let Err(e) = self.state.check_cycle() {
-            self.mark_changed_plug_vbus();
-            return Err(e.into());
-        }
         if release_sbu {
             self.release_sbu();
         }
+        let was_on = self.state.plug_vbus == VbusState::On;
         self.state.scene_advance(u64::from(t.after_us));
+        // these end a waiting cycle; the end of the cycle re-arms any other trip or fault
+        if was_on
+            && matches!(
+                self.state.plug_vbus,
+                VbusState::Tripped(
+                    GuardTrip::HardwareOverCurrent
+                        | GuardTrip::VbusAboveRating
+                        | GuardTrip::ReversePower
+                )
+            )
+        {
+            self.mark_changed_plug_vbus();
+            self.mark_changed_meter_reading();
+            return Ok(None);
+        }
         self.state.plug_vbus = VbusState::Off;
         self.state.scene_advance(u64::from(t.off_us));
-        self.state.plug_vbus = VbusState::On;
+        let ended = self.state.cycle_end(supply_seen);
         self.state.scene_power_cycled();
         self.mark_changed_plug_vbus();
         self.mark_changed_meter_reading();
-        Ok(())
+        ended?;
+        Ok(Some(t.off_us))
     }
 }
 

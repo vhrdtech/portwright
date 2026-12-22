@@ -27,9 +27,10 @@
 //!   relay and switches the header's VBUS_SW off: the I/O expander resets with the MCU.
 //!   While the device on the plug supplies the board ([`MockState::boot_from_plug`], FW-102) nothing switches plug
 //!   VBUS on: modes and cycles are `Refused` (`Cause::PlugVbus`), the PD source is `InUse`.
-//!   A device whose supply ([`MockState::set_plug_supply`]) is above `vbus_in` by more than
-//!   `device.settings.plug_vbus_reverse_margin` trips plug VBUS (`ReversePower`, FW-112); modes, cycles and the PD
-//!   source are refused until it stops. The header's VBUS_SW is not concerned.
+//!   While a device's supply ([`MockState::set_plug_supply`]) is above `vbus_in` by more than
+//!   `device.settings.plug_vbus_reverse_margin` (FW-112), modes and the PD source are refused, and a cycle or pulse
+//!   ends in `Tripped(ReversePower)`. A switch that is on stays on: closed, it ties both sides, and in a scene the
+//!   device feeds current back until U601's limit latches it off (`Fault`). The header's VBUS_SW is not concerned.
 //!   With `expander_down` header VBUS_SW, the relay, a data cut and `usb_cycle` are `Refused` (`Cause::ExpanderBus`).
 //! - `sbu`: function, release, pull-ups, `route_usb`, on the firmware's own rules of the SBU path (FW-97, module `sbu`).
 //!   `uart[0]`, `i2c[0]`, `gpio[0]` and the pull-ups answer `NoPower` (`Cause::Vio`) while VIO is off, and a push-pull
@@ -42,6 +43,7 @@
 //!   `vio.detect` and the measurement before `uart[0]` drives (FW-109, module `target`) read the levels of the scene's
 //!   board, or those a test sets in [`PlugTarget::lines_mv`]. A target below VIO keeps `uart[0]` from driving: sent
 //!   bytes are dropped, `send_break` / `set_pin_level` answer `WrongState` (`Cause::TargetLevel`), it still receives.
+//!   So does one that `Auto` cannot resolve, as no line reads high at VIO; the calls answer `NoPower` then.
 //! - `inputs` (API-13): the firmware's decoder reads a simulated button and slide switch, which a test moves with
 //!   [`MockState::click_button`], [`MockState::press_button`], [`MockState::release_button`] and
 //!   [`MockState::move_switch`]; the edges go out on `events` at once. `button_action` takes only `Off`.
@@ -98,7 +100,7 @@ use portwright_board::pins::{
 };
 use portwright_board::plug_sink::{DEBOUNCE_UPDATES, Levels, PlugSink, Role};
 use portwright_board::power::{
-    REVERSE_MARGIN_DEFAULT_MV, plug_above_receptacle, reverse_margin_mv, volt,
+    RATING_MV, REVERSE_MARGIN_DEFAULT_MV, plug_above_receptacle, reverse_margin_mv, volt,
 };
 use portwright_board::ucpd::{self, role_fields};
 
@@ -589,19 +591,22 @@ impl MockState {
         Ok(())
     }
 
-    /// Whether plug VBUS may come back after a cycle in its mode, as `Switch::cycle_end` of
-    /// `portwright_board::power`: a device above the receptacle leaves it tripped.
-    fn check_cycle(&mut self) -> core::result::Result<(), PowerError> {
-        if let Err(e) = self.check_reverse() {
-            self.plug_vbus = VbusState::Tripped(GuardTrip::ReversePower);
-            return Err(e);
-        }
-        if self.reading.vbus_in.to_f64() > max_voltage(&self.plug_vbus_mode) {
-            return Err(PowerError::OverVoltage {
-                measured: self.reading.vbus_in,
-            });
-        }
-        Ok(())
+    /// The on edge of a cycle: plug VBUS back in its mode, as `Switch::cycle_end` of `portwright_board::power`. A
+    /// refusal latches as a trip. `supply_seen`: an ADC update saw the plug with the switch off.
+    fn cycle_end(&mut self, supply_seen: bool) -> core::result::Result<(), PowerError> {
+        let state = if supply_seen {
+            self.apply_plug(&self.plug_vbus_mode)
+        } else {
+            self.apply(&self.plug_vbus_mode)
+        };
+        let above_rating = self.reading.vbus_in.to_f64() * 1e3 > f64::from(RATING_MV);
+        self.plug_vbus = match &state {
+            Ok(state) => *state,
+            Err(PowerError::ReversePower { .. }) => VbusState::Tripped(GuardTrip::ReversePower),
+            Err(_) if above_rating => VbusState::Tripped(GuardTrip::VbusAboveRating),
+            Err(_) => VbusState::Tripped(GuardTrip::OverVoltage),
+        };
+        state.map(|_| ())
     }
 
     /// Starts the board from the plug alone, supplied with `mv` by the device there, then connects the computer the
@@ -615,14 +620,10 @@ impl MockState {
         self.follow_supply();
     }
 
-    /// The device on the plug supplies `mv` from now on, 0 for no supply. Too far above the computer's VBUS it trips
-    /// a switch that is on.
+    /// The device on the plug supplies `mv` from now on, 0 for no supply. A switch that is on stays on.
     pub fn set_plug_supply(&mut self, mv: i32) {
         self.plug_supply_mv = mv;
-        if self.plug_vbus == VbusState::On && self.check_reverse().is_err() {
-            self.plug_vbus = VbusState::Tripped(GuardTrip::ReversePower);
-            self.scene_refresh();
-        }
+        self.scene_refresh();
         self.follow_supply();
     }
 

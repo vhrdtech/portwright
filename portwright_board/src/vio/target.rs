@@ -16,8 +16,14 @@ pub const LIVE_MIN_MV: u16 = 900;
 pub const STEADY_MV: u16 = 50;
 /// So many readings may differ from the one before until the lines count as changing.
 pub const READINGS_MAX: u8 = 8;
-/// How long a line gets to show that the target holds it, against the pull-down, ms.
-pub const HELD_MS: u32 = 32;
+/// A line that reads at least this against the MCU's pull-down is held by the target; a line that floated is near 0 V.
+pub const HELD_MIN_MV: u16 = 300;
+/// How long a target may take after plug VBUS came on until it holds a line high.
+pub const BOOT_MS: u32 = 2_000;
+/// How often a silent target is measured during [`BOOT_MS`].
+pub const BOOT_RETRY_MS: u32 = 100;
+/// How often a target below VIO is measured again, and a silent one while `Auto` listens.
+pub const LEVEL_RETRY_MS: u32 = 500;
 
 /// The standard levels and the readings that are each. The windows are the supply ranges the SN74LXC1T45 is specified
 /// for (SCES934A p. 9, 6.6). The highest is open: VIO ends there, and a 3.3 V target reads up to 5.6 % low
@@ -46,9 +52,9 @@ pub fn standard(mv: u16) -> Option<u16> {
 }
 
 impl Lines {
-    /// The higher line.
-    pub fn highest(self) -> u16 {
-        self.sbu1_mv.max(self.sbu2_mv)
+    /// Which lines the target holds, SBU1 first, by a reading against the pull-downs.
+    pub fn held(self) -> [bool; 2] {
+        [self.sbu1_mv, self.sbu2_mv].map(|mv| mv >= HELD_MIN_MV)
     }
 
     fn near(self, other: Self) -> bool {
@@ -126,6 +132,14 @@ impl Target {
         }
     }
 
+    /// What a measurement found: `Err` when the lines did not get steady.
+    pub fn measured(lines: Result<Lines, Lines>) -> Self {
+        match lines {
+            Ok(lines) => Self::of(lines),
+            Err(lines) => Self::without(TargetState::Changing, lines),
+        }
+    }
+
     /// What steady `lines` are.
     pub fn of(lines: Lines) -> Self {
         let live = |mv: u16| (mv >= LIVE_MIN_MV).then_some(mv);
@@ -148,10 +162,10 @@ impl Target {
         }
     }
 
-    /// Steady `lines` measured at `vio_mv`, before `uart[0]` drives at it.
-    pub fn at_vio(lines: Lines, vio_mv: u16) -> Self {
-        let target = Self::of(lines);
-        if fits(lines, vio_mv) {
+    /// [`Self::measured`] at `vio_mv`, before `uart[0]` drives at it. A low line counts although it is not steady.
+    pub fn at_vio(lines: Result<Lines, Lines>, vio_mv: u16) -> Self {
+        let target = Self::measured(lines);
+        if fits(target.lines, vio_mv) {
             target
         } else {
             Self {
@@ -172,12 +186,89 @@ impl Target {
     }
 }
 
-/// Whether a function may drive lines the target holds at `lines` with `vio_mv`: the higher line is not below 5/6 of
-/// VIO. So 2.8 V fits 3.3 V, 2.5 V does not, and a level that reads 5.6 % low fits its own VIO. Lines that nothing
-/// holds fit: nothing is known then.
+/// Whether a function may drive lines the target holds at `lines` with `vio_mv`: neither line has a level below 5/6 of
+/// VIO. So 2.8 V fits 3.3 V, 2.5 V does not, and a level that reads 5.6 % low fits its own VIO. A line without a level
+/// fits: nothing is known of it.
 pub fn fits(lines: Lines, vio_mv: u16) -> bool {
-    let mv = lines.highest();
-    mv < LIVE_MIN_MV || u32::from(mv) * 6 >= u32::from(vio_mv) * 5
+    [lines.sbu1_mv, lines.sbu2_mv]
+        .into_iter()
+        .all(|mv| mv < LIVE_MIN_MV || u32::from(mv) * 6 >= u32::from(vio_mv) * 5)
+}
+
+/// When `uart[0]` measures the target, and whether what it found lets the port drive. Times are ms since boot,
+/// wrapping.
+///
+/// A target that is silent soon after plug VBUS came on may still start, so the port waits [`BOOT_MS`] for it. A
+/// session does not know how long plug VBUS has been on when it starts, and takes it as just switched on.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LevelCheck {
+    /// The state found last, at which VIO in mV, and when.
+    last: Option<(TargetState, u16, u32)>,
+    plug_vbus: bool,
+    /// When plug VBUS came on, `None` once [`BOOT_MS`] passed.
+    boot_since: Option<u32>,
+}
+
+impl LevelCheck {
+    /// A look at plug VBUS, before the questions below.
+    pub fn look(&mut self, now_ms: u32, plug_vbus: bool) {
+        if !plug_vbus {
+            self.boot_since = None;
+        } else if !self.plug_vbus {
+            self.boot_since = Some(now_ms);
+        } else if self
+            .boot_since
+            .is_some_and(|since| now_ms.wrapping_sub(since) >= BOOT_MS)
+        {
+            self.boot_since = None;
+        }
+        self.plug_vbus = plug_vbus;
+    }
+
+    /// The port measured `state` at `vio_mv`.
+    pub fn measured(&mut self, now_ms: u32, vio_mv: u16, state: TargetState) {
+        self.last = Some((state, vio_mv, now_ms));
+    }
+
+    /// The target lost its power: it may come back with another level.
+    pub fn forget(&mut self) {
+        self.last = None;
+    }
+
+    fn state_at(&self, vio_mv: u16) -> Option<TargetState> {
+        let (state, mv, _) = self.last?;
+        (mv == vio_mv).then_some(state)
+    }
+
+    /// The target is below VIO.
+    pub fn is_low(&self, vio_mv: u16) -> bool {
+        self.state_at(vio_mv) == Some(TargetState::BelowVio)
+    }
+
+    /// Nothing holds a line, and the target may still start.
+    pub fn is_booting(&self, vio_mv: u16) -> bool {
+        self.boot_since.is_some() && self.state_at(vio_mv) == Some(TargetState::Silent)
+    }
+
+    /// The port may drive at `vio_mv`.
+    pub fn passed(&self, vio_mv: u16) -> bool {
+        self.state_at(vio_mv).is_some() && !self.is_low(vio_mv) && !self.is_booting(vio_mv)
+    }
+
+    /// A measurement is due. While `Auto` is `listening` nothing is driven, and a silent target is looked for on.
+    pub fn is_due(&self, now_ms: u32, vio_mv: u16, listening: bool) -> bool {
+        let Some((state, mv, at_ms)) = self.last else {
+            return vio_mv != 0;
+        };
+        let retry_ms = match state {
+            _ if mv != vio_mv => return vio_mv != 0,
+            TargetState::BelowVio => LEVEL_RETRY_MS,
+            TargetState::Silent if self.boot_since.is_some() => BOOT_RETRY_MS,
+            TargetState::Silent if listening => LEVEL_RETRY_MS,
+            _ => return false,
+        };
+        now_ms.wrapping_sub(at_ms) >= retry_ms
+    }
 }
 
 #[cfg(test)]
@@ -257,7 +348,7 @@ mod tests {
     fn a_target_fits_its_own_vio_only() {
         for target in [1200u16, 1800, 2500, 3300] {
             for vio in [1200u16, 1800, 2500, 3300] {
-                for read in [target, target - target * 56 / 1000] {
+                for read in [target, target - target / 18] {
                     // the level shifter passes no more than VIO
                     let l = lines(0, read.min(vio));
                     assert_eq!(fits(l, vio), target >= vio, "{read} mV at VIO {vio}");
@@ -269,14 +360,96 @@ mod tests {
     #[test]
     fn the_uart_drives_when_nothing_is_known() {
         assert!(fits(lines(0, 0), 3300));
-        assert_eq!(Target::at_vio(lines(0, 0), 3300).state, TargetState::Silent);
-        let low = Target::at_vio(lines(0, 1800), 3300);
+        let silent = Target::at_vio(Ok(lines(0, 0)), 3300);
+        assert_eq!(silent.state, TargetState::Silent);
+        let low = Target::at_vio(Ok(lines(0, 1800)), 3300);
         assert_eq!(low.state, TargetState::BelowVio);
         assert_eq!(low.level_mv, Some(1800));
         assert_eq!(
-            Target::at_vio(lines(0, 1500), 1500).state,
+            Target::at_vio(Ok(lines(0, 1500)), 1500).state,
             TargetState::Unusual
         );
+    }
+
+    /// A higher line or an unsteady one does not hide a line below VIO.
+    #[test]
+    fn each_line_is_judged_alone() {
+        for l in [
+            lines(1800, 3300),
+            lines(3300, 1800),
+            lines(1800, 2750),
+            lines(1200, 0),
+        ] {
+            assert!(!fits(l, 3300), "{l:?}");
+            for measured in [Ok(l), Err(l)] {
+                let target = Target::at_vio(measured, 3300);
+                assert_eq!(target.state, TargetState::BelowVio, "{measured:?}");
+            }
+        }
+        let changing = Target::at_vio(Err(lines(3300, 2900)), 3300);
+        assert_eq!(changing.state, TargetState::Changing);
+    }
+
+    #[test]
+    fn the_pull_down_tells_a_held_line_from_a_floating_one() {
+        assert_eq!(lines(0, 299).held(), [false, false]);
+        // 1.2 V through 40 kΩ against 40 kΩ
+        assert_eq!(lines(20, 600).held(), [false, true]);
+        assert_eq!(lines(3300, 1800).held(), [true, true]);
+    }
+
+    #[test]
+    fn a_silent_target_gets_its_boot_time() {
+        let mut c = LevelCheck::default();
+        // near the wrap of the ms
+        let start = u32::MAX - 50;
+        let at = |ms: u32| start.wrapping_add(ms);
+        c.look(at(0), true);
+        assert!(!c.passed(3300) && c.is_due(at(0), 3300, false));
+        c.measured(at(30), 3300, TargetState::Silent);
+        assert!(!c.passed(3300) && c.is_booting(3300));
+        assert!(!c.is_due(at(30 + BOOT_RETRY_MS - 1), 3300, false));
+        assert!(c.is_due(at(30 + BOOT_RETRY_MS), 3300, false));
+
+        // it starts: its level decides
+        let mut started = c;
+        started.measured(at(200), 3300, TargetState::BelowVio);
+        assert!(started.is_low(3300) && !started.passed(3300));
+        started.measured(at(700), 3300, TargetState::Found);
+        assert!(started.passed(3300) && !started.is_due(at(9_000), 3300, true));
+
+        // it does not: the port drives after the boot time
+        c.look(at(BOOT_MS - 1), true);
+        assert!(!c.passed(3300));
+        c.look(at(BOOT_MS), true);
+        assert!(c.passed(3300) && !c.is_due(at(BOOT_MS), 3300, false));
+    }
+
+    #[test]
+    fn plug_vbus_coming_on_starts_the_boot_time() {
+        let mut c = LevelCheck::default();
+        c.look(0, false);
+        c.measured(30, 3300, TargetState::Silent);
+        assert!(c.passed(3300), "no VBUS: nothing boots");
+        c.look(5_000, true);
+        assert!(!c.passed(3300) && c.is_due(5_000, 3300, false));
+    }
+
+    #[test]
+    fn a_measurement_is_due_again_when_it_may_say_more() {
+        let mut c = LevelCheck::default();
+        assert!(!c.is_due(0, 0, true), "VIO is off");
+        c.measured(0, 3300, TargetState::BelowVio);
+        assert!(!c.is_due(LEVEL_RETRY_MS - 1, 3300, false));
+        assert!(c.is_due(LEVEL_RETRY_MS, 3300, false));
+        // VIO changed
+        assert!(!c.is_low(1800) && c.is_due(1, 1800, false));
+        // only a listening port looks on for a silent target
+        c.measured(0, 1800, TargetState::Silent);
+        assert!(!c.is_due(LEVEL_RETRY_MS, 1800, false));
+        assert!(c.is_due(LEVEL_RETRY_MS, 1800, true));
+        c.forget();
+        assert!(!c.passed(1800) && c.is_due(1, 1800, false));
     }
 
     #[test]

@@ -22,8 +22,8 @@ covers it.
 before the switch and does not pass the meter.</figcaption>
 </figure>
 
-The switch is off at power-up and after a reset, so a device on the plug stays without power until you turn it on. The
-switch also goes off while a debugger halts Portwright's microcontroller. Three commands work the switch:
+The switch is off at power-up and after a reset, so a device on the plug stays without power until you turn it on.
+Three commands work the switch:
 
 | Command | What it does |
 |---|---|
@@ -61,7 +61,8 @@ exact even when the computer is busy. The command returns when VBUS is back on:
 After the cycle, VBUS returns to the mode it had before, with the same limits. Two options change the cycle:
 
 - `--off` sets the off time, from 0 s to 60 s; without it, the power stays off for 500 ms. An off time of 1 s or more
-  counts down on the terminal while you wait.
+  counts down on the terminal while you wait. An off time below about 28 ms takes 28 ms, because the [[power guard]]
+  measures VBUS with the switch off before it turns the power on again.
 - `--release-sbu` turns the [[plug]]'s SBU pins to high impedance before VBUS goes off.
 
 The second option is for a device that keeps running without VBUS. The SBU pins can carry a serial console or a

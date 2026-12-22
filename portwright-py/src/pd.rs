@@ -16,7 +16,13 @@ level!(
 );
 
 /// What a sink asked the source for and got.
-#[pyclass(name = "PdContract", module = "portwright", frozen, get_all, skip_from_py_object)]
+#[pyclass(
+    name = "PdContract",
+    module = "portwright",
+    frozen,
+    get_all,
+    skip_from_py_object
+)]
 #[derive(Clone)]
 pub(crate) struct PyPdContract {
     /// Which of the offers the sink chose, from 1.
@@ -52,7 +58,13 @@ impl PyPdContract {
 
 /// Where the PD source stands. `state` is `"off"`, `"unattached"` (waits for a sink), `"attached"` (negotiates),
 /// `"contract"`, `"no-pd"` (a sink without PD, at 5 V), `"failed"` (VBUS off until the sink detaches) or `"unknown"`.
-#[pyclass(name = "PdState", module = "portwright", frozen, get_all, skip_from_py_object)]
+#[pyclass(
+    name = "PdState",
+    module = "portwright",
+    frozen,
+    get_all,
+    skip_from_py_object
+)]
 #[derive(Clone)]
 pub(crate) struct PyPdState {
     pub state: &'static str,

@@ -23,7 +23,12 @@
 //!
 //! Boot state is everything off: both switches `ForceOff`, data connected, relay open, the same as the board's pulls
 //! give an MCU and an expander in reset. A core halted by a debugger is not that state: TIM1 takes PWR_EN low
-//! (`src/pwr_cut.rs`, FW-113), but the expander keeps header VBUS, the relay and the data cut as they are.
+//! (`src/pwr_cut.rs`, FW-113), but the expander keeps header VBUS, the relay and the data cut as they are. After the halt
+//! [`check_halt`] latches plug VBUS off with `Fault`, at the next ADC update or overrun.
+//!
+//! A cycle ends on a measurement made after its off edge ([`Switch::cycle_ready`]), so a device that began to supply
+//! VBUS in the off time is seen: an off time shorter than two ADC updates (~28 ms) is stretched to them. A pulse keeps
+//! its exact time and is checked against the last update.
 
 use core::cell::RefCell;
 
@@ -54,7 +59,10 @@ use crate::pwr_cut::{CutPeripherals, PwrEn};
 use crate::{PwrResources, adc, board, led, plug_sink, sbu_path};
 
 /// TIM2's count rate: one count per microsecond.
-const TIMER_HZ: u32 = 1_000_000;
+pub const TIMER_HZ: u32 = 1_000_000;
+
+/// How long [`power_task`] waits before it looks again for the ADC update that ends a USB cycle.
+const USB_END_RETRY_MS: u32 = 5;
 
 /// Which VBUS switch.
 #[derive(Clone, Copy, PartialEq, Eq, defmt::Format)]
@@ -147,6 +155,8 @@ struct TimedRun {
     off_at: u32,
     /// When PWR_EN went low, in TIM2 counts; `None` before the off edge.
     off_count: Option<u32>,
+    /// The on edge passed before the ADC update it needs: [`Power::end_deferred`] ends the cycle.
+    on_due: bool,
 }
 
 /// How a timed cycle ended, from the TIM2 interrupt to [`power_task`].
@@ -303,10 +313,47 @@ impl Power {
             self.timed = Some(run);
             return;
         }
+        if self.end_ready(run.method, run.token) {
+            self.finish_timed(run);
+        } else {
+            run.on_due = true;
+            self.timed = Some(run);
+        }
+    }
+
+    /// Whether the guard can decide now if the cycle started with `token` may switch on again. A cycle that something
+    /// else ended has nothing to wait for.
+    fn end_ready(&self, method: CycleMethod, token: u32) -> bool {
+        if !self.plug.cycling() {
+            return true;
+        }
+        sample().is_some() && (method == CycleMethod::VbusPulse || self.plug.cycle_ready(token))
+    }
+
+    /// Ends a timed cycle whose on edge waited for the ADC; called after every update.
+    fn end_deferred(&mut self) {
+        let Some(run) = self.timed.take() else {
+            return;
+        };
+        if run.on_due && self.end_ready(run.method, run.token) {
+            self.finish_timed(run);
+        } else {
+            self.timed = Some(run);
+        }
+    }
+
+    /// The on edge: VBUS on again if the guard allows it, and the answer for [`power_task`].
+    fn finish_timed(&mut self, run: TimedRun) {
+        let r = self.tim();
         let result = self.plug.cycle_end(run.token, sample());
         self.apply_plug_en();
         let on_count = r.cnt().read();
-        let on_late_us = on_count.wrapping_sub(r.ccr(1).read());
+        // one that waited for the ADC is late on purpose
+        let on_late_us = if run.on_due {
+            0
+        } else {
+            on_count.wrapping_sub(r.ccr(1).read())
+        };
         let (off_us, late_us) = match run.off_count {
             Some(off) => (on_count.wrapping_sub(off), off.wrapping_sub(run.off_at)),
             None => (0, 0),
@@ -581,6 +628,7 @@ fn follow_supply() {
 
 /// One ADC update (from the ADC task): follows the supply, runs the guard and watches U601 FLTB.
 pub fn on_adc() {
+    check_halt();
     follow_supply();
     let s = sample();
     let fault = expander::fault();
@@ -591,6 +639,7 @@ pub fn on_adc() {
             p.apply();
             p.end_timed_early();
         }
+        p.end_deferred();
         (
             plug.then_some(p.plug.state()),
             header.then_some(p.header.state()),
@@ -613,6 +662,25 @@ pub fn on_adc() {
     if let Some(st) = changed.1 {
         log_cut("header VBUS_SW cut", st, s);
         crate::ww::OBSERVE.mark_changed_header_vbus_sw();
+    }
+}
+
+/// After a debugger halted the core (FW-113): the guard did not run and TIM1 may have given PWR_EN back, so plug VBUS
+/// goes off with `Fault` until the next mode write. Called by the ADC task, at every update and after an overrun.
+pub fn check_halt() {
+    let was_on = with(|p| {
+        let running_us = p.tim().cnt().read() as u16;
+        if !p.plug_en.halted(running_us) || !p.plug.cut_by_fault() {
+            return false;
+        }
+        p.apply();
+        p.end_timed_early();
+        true
+    });
+    if was_on {
+        cnt!(plug_vbus_halts: u32, warn);
+        log_cut("plug VBUS cut after a halt", VbusState::Fault, sample());
+        crate::ww::OBSERVE.mark_changed_plug_vbus();
     }
 }
 
@@ -645,6 +713,7 @@ pub async fn start_timed(
                 reply_to,
                 off_at: 0,
                 off_count: None,
+                on_due: false,
             },
         );
         Ok(())
@@ -706,8 +775,20 @@ pub async fn power_task() {
         };
         match select3(off_time, CYCLE.wait(), TIMED.wait()).await {
             Either3::First(()) => {
-                if let Some(req) = usb.take() {
+                let Some(req) = usb.take() else {
+                    continue;
+                };
+                let ready = req
+                    .vbus
+                    .is_none_or(|token| with(|p| p.end_ready(CycleMethod::UsbCycle, token)));
+                if ready {
                     finish_usb(req);
+                } else {
+                    let elapsed_ms = req.started.elapsed().as_millis() as u32;
+                    usb = Some(CycleRequest {
+                        off_ms: elapsed_ms + USB_END_RETRY_MS,
+                        ..req
+                    });
                 }
             }
             Either3::Second(new) => {
@@ -907,14 +988,18 @@ fn log_cut(what: &str, st: VbusState, s: Option<Sample>) {
         current_ma: 0,
         plug_mv: 0,
         above_rating: false,
-        plug_above: false,
+        plug_above: None,
     });
+    // the run that tripped the guard: the peaks can come from different times
+    let (vbus_mv, plug_mv) = s
+        .plug_above
+        .map_or((s.vbus_mv, s.plug_mv), |a| (a.vbus_mv, a.plug_mv));
     warn!(
         "{}: {} at {} mV (plug {} mV), {} mA",
         what,
         state_name(st),
-        s.vbus_mv,
-        s.plug_mv,
+        vbus_mv,
+        plug_mv,
         s.current_ma
     );
 }

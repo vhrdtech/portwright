@@ -10,9 +10,12 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use portwright_board::calibration::{
+    CURRENT_GAIN_MAX_PPM, CURRENT_OFFSET_MAX_MA, OFFSET_HIGH_MV, OFFSET_LOW_MV, VBUS_GAIN_MAX_PPM,
+    VBUS_OFFSET_MAX_MV,
+};
 /// The constants as the firmware keeps them, with its limits.
 pub use portwright_board::calibration::{Calibration, Constants};
-use portwright_board::calibration::{OFFSET_HIGH_MV, OFFSET_LOW_MV};
 use serde::{Deserialize, Serialize};
 
 use crate::api::MeterCalibration;
@@ -36,7 +39,7 @@ const LOW_V: std::ops::RangeInclusive<f64> = 4.5..=5.5;
 /// VBUS from which a point counts for the current offset at 20 V, V.
 const HIGH_MIN_V: f64 = 15.0;
 /// The largest error a fitted point may keep, V and A: above it a point was read wrong.
-const ERROR_MAX: f64 = 0.05;
+const ERROR_MAX: f64 = 0.02;
 
 /// VBUS at the receptacle, VBUS at the plug and the current to the device under test.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -69,8 +72,67 @@ pub struct Fit {
     pub calibration: Calibration,
     /// Whether a point gave the current offset at 20 V; else it is the one at 5 V.
     pub offset_20v_measured: bool,
+    /// Whether the points are far enough apart for the offsets of both voltages; else an offset is part of the gain.
+    pub vbus_offset_measured: bool,
+    /// Values that nothing checks, because a single point gives them.
+    pub alone: Vec<Alone>,
+    /// Points whose current is neither used nor checked, counted from 1: the offset at their VBUS is not known.
+    pub current_left_out: Vec<usize>,
     /// Calibrated value minus reference, per point.
     pub errors: Vec<Values>,
+}
+
+/// A value that rests on one point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Alone {
+    /// What the point gives.
+    pub quantity: &'static str,
+    /// The point, counted from 1.
+    pub point: usize,
+}
+
+impl Fit {
+    /// What the points leave open, one sentence each.
+    pub fn warnings(&self) -> Vec<String> {
+        let mut warnings = Vec::new();
+        if !self.vbus_offset_measured {
+            warnings.push(format!(
+                "VBUS is calibrated only near 5 V: without points {SPAN_MIN_V} V apart an offset is taken for a gain, \
+                 and the error at 20 V can be larger than without a calibration"
+            ));
+        }
+        if !self.offset_20v_measured {
+            warnings.push(format!(
+                "no point without load at {HIGH_MIN_V} V or more: the current offset at 20 V is taken from 5 V"
+            ));
+        }
+        if !self.current_left_out.is_empty() {
+            warnings.push(format!(
+                "the current of {} is not used: it needs a point without load at {HIGH_MIN_V} V or more",
+                points_text(&self.current_left_out)
+            ));
+        }
+        for Alone { quantity, point } in &self.alone {
+            warnings.push(format!(
+                "{quantity} rests on point {point} alone, so a wrong value there is not noticed: \
+                 add a second one like it"
+            ));
+        }
+        warnings
+    }
+}
+
+/// An error above the limit that is left at a point.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Outlier {
+    /// Counted from 1.
+    pub point: usize,
+    /// Which of the three values.
+    pub quantity: &'static str,
+    /// Calibrated value minus reference.
+    pub error: f64,
+    /// Unit of the error.
+    pub unit: &'static str,
 }
 
 /// Why a file of points is no calibration.
@@ -110,25 +172,88 @@ pub enum CalibrationError {
     #[error("current: needs a point without load (0 A) at 5 V")]
     NoZero,
     /// No point for the current gain.
-    #[error("current: needs a point with a load of at least 0.5 A")]
+    #[error("current: needs a point with a load of at least 0.5 A at 5 V")]
     NoLoad,
-    /// The points don't lie on a line.
+    /// Loads only at a voltage where the current offset is not known.
     #[error(
-        "point {point}: {quantity} is off by {error:.3} {unit} after the fit, so a value was read wrong"
+        "current: the load of {} is not at 5 V, so it needs a point without load at 15 V or more as well",
+        points_text(.0)
     )]
-    Outlier {
-        /// Counted from 1.
-        point: usize,
-        /// Which of the three values.
-        quantity: &'static str,
-        /// Calibrated value minus reference.
-        error: f64,
-        /// Unit of the error.
-        unit: &'static str,
-    },
+    NoHighZero(Vec<usize>),
+    /// The points don't lie on a line. All that are off by more than the limit: the wrong one pulls good ones along.
+    #[error("{}", outliers_text(.0))]
+    Outliers(Vec<Outlier>),
     /// The constants are outside what the firmware takes.
-    #[error("constants outside the firmware's limits, so a value or the board is wrong: {0:?}")]
+    #[error(
+        "{}: more than the firmware takes, so the board is faulty or a value was read wrong; \
+         delete the line of a wrong point from the file and measure it again",
+        over_limits(.0)
+    )]
     Limits(Constants),
+}
+
+/// `point 3`, or `points 1, 2 and 4`.
+fn points_text(points: &[usize]) -> String {
+    let texts: Vec<String> = points.iter().map(usize::to_string).collect();
+    match texts.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("points {} and {last}", rest.join(", ")),
+        Some((last, _)) => format!("point {last}"),
+        None => "no point".to_owned(),
+    }
+}
+
+fn outliers_text(outliers: &[Outlier]) -> String {
+    let mut points: Vec<usize> = outliers.iter().map(|o| o.point).collect();
+    points.sort_unstable();
+    points.dedup();
+    let errors: Vec<String> = outliers
+        .iter()
+        .map(|o| {
+            format!(
+                "{} {:+.3} {} at point {}",
+                o.quantity, o.error, o.unit, o.point
+            )
+        })
+        .collect();
+    format!(
+        "{} not on one line with the rest ({}), so a value was read wrong; \
+         delete the line of the wrong point from the file and measure it again",
+        points_text(&points),
+        errors.join(", ")
+    )
+}
+
+/// The constants that are over their limits.
+fn over_limits(c: &Constants) -> String {
+    let offset = |name: &str, value: i32, max: i32, unit: &str| {
+        (value.saturating_abs() > max).then(|| format!("{name} offset {value:+} {unit}"))
+    };
+    let gain = |name: &str, ppm: i32, max: i32| {
+        (ppm.saturating_abs() > max).then(|| format!("{name} gain {:+.1} %", f64::from(ppm) / 1e4))
+    };
+    [
+        offset(
+            "receptacle VBUS",
+            c.vbus_in_offset_mv,
+            VBUS_OFFSET_MAX_MV,
+            "mV",
+        ),
+        gain("receptacle VBUS", c.vbus_in_gain_ppm, VBUS_GAIN_MAX_PPM),
+        offset("plug VBUS", c.vbus_plug_offset_mv, VBUS_OFFSET_MAX_MV, "mV"),
+        gain("plug VBUS", c.vbus_plug_gain_ppm, VBUS_GAIN_MAX_PPM),
+        offset("current", c.current_offset_ma, CURRENT_OFFSET_MAX_MA, "mA"),
+        offset(
+            "current 20 V",
+            c.current_offset_20v_ma,
+            CURRENT_OFFSET_MAX_MA,
+            "mA",
+        ),
+        gain("current", c.current_gain_ppm, CURRENT_GAIN_MAX_PPM),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(", ")
 }
 
 /// The dongle's readings now, averaged over about a second, without the calibration in use.
@@ -247,74 +372,139 @@ pub fn fit(points: &[Point]) -> Result<Fit, CalibrationError> {
             other.board.clone(),
         ));
     }
-    let (vbus_in_offset, vbus_in_gain) = fit_voltage(points, |v| v.vbus_in_v)
+    let vbus_in = fit_voltage(points, |v| v.vbus_in_v)
         .ok_or(CalibrationError::NoVoltage("receptacle VBUS"))?;
-    let (plug_offset, plug_gain) =
-        fit_voltage(points, |v| v.plug_v).ok_or(CalibrationError::NoVoltage("plug VBUS"))?;
-    let current = fit_current(points)?;
-    let constants = Constants {
-        vbus_in_offset_mv: thousandths(vbus_in_offset),
-        vbus_in_gain_ppm: ppm(vbus_in_gain),
-        vbus_plug_offset_mv: thousandths(plug_offset),
-        vbus_plug_gain_ppm: ppm(plug_gain),
-        current_offset_ma: thousandths(current.offset),
-        current_offset_20v_ma: thousandths(current.offset_20v.unwrap_or(current.offset)),
-        current_gain_ppm: ppm(current.gain),
+    let plug = fit_voltage(points, |v| v.plug_v).ok_or(CalibrationError::NoVoltage("plug VBUS"))?;
+    let mut constants = Constants {
+        vbus_in_offset_mv: thousandths(vbus_in.offset.unwrap_or(0.0)),
+        vbus_in_gain_ppm: ppm(vbus_in.gain),
+        vbus_plug_offset_mv: thousandths(plug.offset.unwrap_or(0.0)),
+        vbus_plug_gain_ppm: ppm(plug.gain),
+        ..Constants::default()
     };
-    let calibration = Calibration::new(constants).ok_or(CalibrationError::Limits(constants))?;
-    let errors: Vec<Values> = points.iter().map(|p| error_of(&constants, p)).collect();
-    for (n, e) in errors.iter().enumerate() {
-        for (quantity, error, unit) in [
-            ("receptacle VBUS", e.vbus_in_v, "V"),
-            ("plug VBUS", e.plug_v, "V"),
-            ("current", e.current_a, "A"),
-        ] {
-            if error.abs() > ERROR_MAX {
-                return Err(CalibrationError::Outlier {
-                    point: n + 1,
-                    quantity,
-                    error,
-                    unit,
-                });
-            }
-        }
+    // a voltage typed wrong also decides which points the current is fitted from, so the voltages are checked first
+    let errors = errors_of(&constants, points);
+    let mut outliers = outliers_of(&errors, "receptacle VBUS", "V", |e| e.vbus_in_v);
+    outliers.extend(outliers_of(&errors, "plug VBUS", "V", |e| e.plug_v));
+    if !outliers.is_empty() {
+        return Err(CalibrationError::Outliers(outliers));
     }
+
+    let current = fit_current(points)?;
+    constants.current_offset_ma = thousandths(current.offset);
+    constants.current_offset_20v_ma = thousandths(current.offset_20v.unwrap_or(current.offset));
+    constants.current_gain_ppm = ppm(current.gain);
+    let errors = errors_of(&constants, points);
+    let mut outliers = outliers_of(&errors, "current", "A", |e| e.current_a);
+    outliers.retain(|o| !current.left_out.contains(&o.point));
+    if !outliers.is_empty() {
+        return Err(CalibrationError::Outliers(outliers));
+    }
+
+    let calibration = Calibration::new(constants).ok_or(CalibrationError::Limits(constants))?;
+    let alone = [
+        ("receptacle VBUS", &vbus_in.alone),
+        ("plug VBUS", &plug.alone),
+        ("the current gain", &current.alone),
+    ]
+    .into_iter()
+    .flat_map(|(quantity, points)| points.iter().map(move |&point| Alone { quantity, point }))
+    .collect();
     Ok(Fit {
         board: first.board.clone(),
         calibration,
         offset_20v_measured: current.offset_20v.is_some(),
+        vbus_offset_measured: vbus_in.offset.is_some() && plug.offset.is_some(),
+        alone,
+        current_left_out: current.left_out,
         errors,
     })
 }
 
-/// Offset (V) and gain of one voltage by least squares; the gain alone from points close together.
-fn fit_voltage(points: &[Point], of: impl Fn(&Values) -> f64) -> Option<(f64, f64)> {
+fn errors_of(constants: &Constants, points: &[Point]) -> Vec<Values> {
+    points.iter().map(|p| error_of(constants, p)).collect()
+}
+
+/// The points where one value is off by more than [ERROR_MAX].
+fn outliers_of(
+    errors: &[Values],
+    quantity: &'static str,
+    unit: &'static str,
+    of: impl Fn(&Values) -> f64,
+) -> Vec<Outlier> {
+    (1..)
+        .zip(errors.iter().map(of))
+        .filter(|(_, error)| error.abs() > ERROR_MAX)
+        .map(|(point, error)| Outlier {
+            point,
+            quantity,
+            error,
+            unit,
+        })
+        .collect()
+}
+
+/// The constants of one voltage.
+struct VoltageFit {
+    /// V; `None` when the points are too close together for it.
+    offset: Option<f64>,
+    gain: f64,
+    /// Points without which the others would not give the same constants, counted from 1: nothing checks them.
+    alone: Vec<usize>,
+}
+
+/// Offset and gain of one voltage by least squares; the gain alone from points close together.
+fn fit_voltage(points: &[Point], of: impl Fn(&Values) -> f64) -> Option<VoltageFit> {
     let pairs: Vec<(f64, f64)> = points
         .iter()
         .map(|p| (of(&p.nominal), of(&p.reference)))
         .collect();
-    let highest = pairs.iter().map(|p| p.1).fold(f64::MIN, f64::max);
-    let lowest = pairs.iter().map(|p| p.1).fold(f64::MAX, f64::min);
-    let far_enough = pairs.iter().any(|p| p.0 >= GAIN_MIN_V) && highest >= GAIN_MIN_V;
-    if !far_enough {
+    if !pairs.iter().any(|p| p.0 >= GAIN_MIN_V && p.1 >= GAIN_MIN_V) {
         return None;
     }
-    if highest - lowest < SPAN_MIN_V {
-        return Some((0.0, gain_through_zero(&pairs)));
+    // reference voltages of all points but the one at `left_out`
+    let span = |left_out: Option<usize>| {
+        let (lowest, highest) = pairs
+            .iter()
+            .enumerate()
+            .filter(|(n, _)| Some(*n) != left_out)
+            .fold((f64::MAX, f64::MIN), |(low, high), (_, p)| {
+                (low.min(p.1), high.max(p.1))
+            });
+        highest - lowest
+    };
+    if span(None) < SPAN_MIN_V {
+        return Some(VoltageFit {
+            offset: None,
+            gain: gain_through_zero(&pairs),
+            alone: if pairs.len() == 1 {
+                vec![1]
+            } else {
+                Vec::new()
+            },
+        });
     }
+    let alone = (0..pairs.len())
+        .filter(|&n| span(Some(n)) < SPAN_MIN_V)
+        .map(|n| n + 1)
+        .collect();
     let n = pairs.len() as f64;
     let mean_x = pairs.iter().map(|p| p.0).sum::<f64>() / n;
     let mean_y = pairs.iter().map(|p| p.1).sum::<f64>() / n;
     let xx: f64 = pairs.iter().map(|p| (p.0 - mean_x).powi(2)).sum();
     let xy: f64 = pairs.iter().map(|p| (p.0 - mean_x) * (p.1 - mean_y)).sum();
-    // equal readings of different voltages: no line, and no gain the limits would take
+    // equal readings of different voltages: no line, and errors that name the points
     let slope = if xx > 0.0 { xy / xx } else { 0.0 };
     let offset = if slope > 0.0 {
         mean_x - mean_y / slope
     } else {
         0.0
     };
-    Some((offset, slope - 1.0))
+    Some(VoltageFit {
+        offset: Some(offset),
+        gain: slope - 1.0,
+        alone,
+    })
 }
 
 /// The gain of `(nominal, reference)` pairs without an offset; not all nominal values are 0.
@@ -329,6 +519,10 @@ struct CurrentFit {
     offset: f64,
     offset_20v: Option<f64>,
     gain: f64,
+    /// The one load the gain is from, counted from 1; empty when there are more.
+    alone: Vec<usize>,
+    /// Points away from 5 V while the offset is known only there, counted from 1.
+    left_out: Vec<usize>,
 }
 
 fn fit_current(points: &[Point]) -> Result<CurrentFit, CalibrationError> {
@@ -351,24 +545,48 @@ fn fit_current(points: &[Point]) -> Result<CurrentFit, CalibrationError> {
     let offset_20v = zeros(&|v| v >= HIGH_MIN_V).map(|(high_v, high)| {
         offset + (high - offset) * (f64::from(OFFSET_HIGH_MV) / 1e3 - low_v) / (high_v - low_v)
     });
-    let loads: Vec<(f64, f64)> = points
-        .iter()
-        .filter(|p| p.reference.current_a.abs() >= NO_LOAD_A)
-        .map(|p| {
+    let left_out: Vec<usize> = (1..)
+        .zip(points)
+        .filter(|(_, p)| offset_20v.is_none() && !LOW_V.contains(&p.reference.vbus_in_v))
+        .map(|(n, _)| n)
+        .collect();
+    // number, nominal current without the offset, reference
+    let loads: Vec<(usize, f64, f64)> = (1..)
+        .zip(points)
+        .filter(|(_, p)| p.reference.current_a.abs() >= NO_LOAD_A)
+        .map(|(n, p)| {
             let at = offset_at(offset, offset_20v.unwrap_or(offset), p.reference.vbus_in_v);
-            (p.nominal.current_a - at, p.reference.current_a)
+            (n, p.nominal.current_a - at, p.reference.current_a)
         })
         .collect();
-    let loaded = loads
-        .iter()
-        .any(|l| l.0.abs() >= LOAD_MIN_A / 2.0 && l.1.abs() >= LOAD_MIN_A);
-    if !loaded {
-        return Err(CalibrationError::NoLoad);
+    // the numbers of the loads that are large enough for a gain
+    let large = |used: bool| -> Vec<usize> {
+        loads
+            .iter()
+            .filter(|l| left_out.contains(&l.0) != used)
+            .filter(|l| l.1.abs() >= LOAD_MIN_A / 2.0 && l.2.abs() >= LOAD_MIN_A)
+            .map(|l| l.0)
+            .collect()
+    };
+    let (used, unused) = (large(true), large(false));
+    if used.is_empty() {
+        return Err(if unused.is_empty() {
+            CalibrationError::NoLoad
+        } else {
+            CalibrationError::NoHighZero(unused)
+        });
     }
+    let pairs: Vec<(f64, f64)> = loads
+        .iter()
+        .filter(|l| !left_out.contains(&l.0))
+        .map(|l| (l.1, l.2))
+        .collect();
     Ok(CurrentFit {
         offset,
         offset_20v,
-        gain: gain_through_zero(&loads),
+        gain: gain_through_zero(&pairs),
+        alone: if used.len() == 1 { used } else { Vec::new() },
+        left_out,
     })
 }
 
@@ -480,7 +698,8 @@ mod tests {
     fn finds_the_constants_of_a_board() {
         let fit = fit(&bench()).unwrap();
         assert_near(fit.calibration.constants(), &truth());
-        assert!(fit.offset_20v_measured);
+        assert!(fit.offset_20v_measured && fit.vbus_offset_measured);
+        assert_eq!(fit.warnings(), Vec::<String>::new());
         assert!(fit.errors.iter().all(|e| e.vbus_in_v.abs() < 0.002
             && e.plug_v.abs() < 0.002
             && e.current_a.abs() < 0.002));
@@ -498,7 +717,47 @@ mod tests {
         let c = fit.calibration.constants();
         assert_eq!((c.vbus_in_offset_mv, c.vbus_plug_offset_mv), (0, 0));
         assert_eq!(c.current_offset_20v_ma, c.current_offset_ma);
-        assert!(!fit.offset_20v_measured);
+        assert!(!fit.offset_20v_measured && !fit.vbus_offset_measured);
+        let warnings = fit.warnings();
+        assert!(
+            warnings[0].starts_with("VBUS is calibrated only near 5 V"),
+            "{warnings:?}"
+        );
+    }
+
+    #[test]
+    fn a_load_at_20_v_counts_only_with_the_offset_there() {
+        let with_5v = [point(5.0, 0.0), point(5.0, 2.0), point(20.0, 3.0)];
+        let fitted = fit(&with_5v).unwrap();
+        let c = fitted.calibration.constants();
+        assert!((c.current_gain_ppm - 12_000).abs() <= 100, "{c:?}");
+        assert_eq!(fitted.current_left_out, [3]);
+        assert!(!fitted.offset_20v_measured);
+        let e = fit(&[point(5.0, 0.0), point(20.0, 3.0)]).unwrap_err();
+        assert!(
+            matches!(&e, CalibrationError::NoHighZero(points) if points[..] == [2]),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn a_value_from_one_point_is_said() {
+        let alone = |points: &[Point]| -> Vec<(&'static str, usize)> {
+            let fit = fit(points).unwrap();
+            fit.alone.iter().map(|a| (a.quantity, a.point)).collect()
+        };
+        assert_eq!(alone(&bench()), []);
+        // 20 V read as 20.2 V: no other point tells
+        let mut lone = [point(5.0, 0.0), point(5.0, 2.0), point(20.0, 0.0)];
+        lone[2].reference.vbus_in_v = 20.2;
+        assert_eq!(
+            alone(&lone),
+            [
+                ("receptacle VBUS", 3),
+                ("plug VBUS", 3),
+                ("the current gain", 2)
+            ]
+        );
     }
 
     #[test]
@@ -528,19 +787,43 @@ mod tests {
             fit(&two_boards),
             Err(CalibrationError::TwoBoards(..))
         ));
-        // one voltage read 0.2 V off
-        let mut outlier = bench();
-        outlier[3].reference.vbus_in_v += 0.2;
-        assert!(matches!(
-            fit(&outlier),
-            Err(CalibrationError::Outlier { .. })
-        ));
         // 6 % off in every point: a line, but not of a working board
         let mut limits = bench();
         for p in &mut limits {
             p.reference.vbus_in_v *= 1.06;
         }
-        assert!(matches!(fit(&limits), Err(CalibrationError::Limits(_))));
+        let e = fit(&limits).unwrap_err();
+        assert!(matches!(e, CalibrationError::Limits(_)), "{e}");
+        assert!(e.to_string().starts_with("receptacle VBUS gain +"), "{e}");
+    }
+
+    #[test]
+    fn every_point_over_the_limit_is_named() {
+        let named = |change: fn(&mut Vec<Point>)| -> (Vec<(&'static str, usize)>, String) {
+            let mut points = bench();
+            change(&mut points);
+            match fit(&points) {
+                Err(e @ CalibrationError::Outliers(_)) => {
+                    let text = e.to_string();
+                    let CalibrationError::Outliers(o) = e else {
+                        unreachable!()
+                    };
+                    (o.iter().map(|o| (o.quantity, o.point)).collect(), text)
+                }
+                other => panic!("{other:?}"),
+            }
+        };
+        // point 4 is wrong and pulls point 3 along
+        let (points, text) = named(|p| p[3].reference.vbus_in_v += 0.2);
+        assert_eq!(points, [("receptacle VBUS", 3), ("receptacle VBUS", 4)]);
+        assert!(text.starts_with("points 3 and 4 not on one line"), "{text}");
+        assert!(text.contains("delete the line"), "{text}");
+        // 20 V typed as 2.0: the points are named, not the gain it gives
+        let (points, _) = named(|p| p[3].reference.vbus_in_v = 2.0);
+        assert_eq!(points, [("receptacle VBUS", 3), ("receptacle VBUS", 4)]);
+        // 3 A typed as 3.1
+        let (points, _) = named(|p| p[3].reference.current_a = 3.1);
+        assert_eq!(points, [("current", 2), ("current", 4)]);
     }
 
     #[test]

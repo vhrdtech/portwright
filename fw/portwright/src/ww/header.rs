@@ -18,11 +18,13 @@ impl ServerState {
         Value(power::state(Which::Header))
     }
 
-    pub(super) fn set_header_vbus_sw_mode(
+    pub(super) async fn set_header_vbus_sw_mode(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::VbusMode,
     ) -> SetResult<wire_weaver::Error<'_, PowerError, Cause>> {
+        // the guard refuses without a reading
+        let _ = super::meter::readings().await;
         match power::set_header_mode(value) {
             Ok(()) => {
                 crate::ww::OBSERVE.mark_changed_header_vbus_sw_mode();
@@ -33,7 +35,7 @@ impl ServerState {
         }
     }
 
-    pub(super) fn get_header_vbus_sw_mode(
+    pub(super) async fn get_header_vbus_sw_mode(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<portwright_api::VbusMode, wire_weaver::Error<'_, PowerError, Cause>> {
