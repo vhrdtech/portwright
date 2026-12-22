@@ -172,8 +172,8 @@ pin carries the device's TX. It can also watch both sides of a link between two 
 Programs such as picocom, minicom, PuTTY, or pyserial want a serial port. Portwright is one: the computer lists the plug
 UART as an ordinary USB serial port, next to the port that `pw` uses. It needs no `pw` on the computer. On Linux the port
 is `/dev/ttyACM0` or a higher number, on macOS its name starts with `/dev/cu.usbmodem`, and on Windows it is a COM port.
-If Linux answers `Permission denied`, add your user to the group that owns the port, which is `dialout` on Debian and
-Ubuntu and `uucp` on Arch Linux, and log in again.
+On Linux, the [udev rule](../reference/installation.md#give-your-user-access-to-the-dongle) gives your user access to the
+port and keeps ModemManager, which looks for modems on serial ports, from sending commands to your device.
 
 Set [[VIO]] and switch the device's power on first, then open the port:
 

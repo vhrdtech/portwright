@@ -1370,6 +1370,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 
   Not run, check on rev B:
   - Linux: `lsusb -v` shows the function, `/dev/ttyACM*` appears, `pw-bringup` check `serial-port` passes.
+  - With the rule of `pw udev generate` installed, `picocom` opens the port without `dialout` or `uucp`, and `udevadm info`
+    on the dongle shows `ID_MM_DEVICE_IGNORE=1`. ModemManager running: SBU stays free after plugging in.
   - Windows 11 and macOS list the port without a driver, beside WireWeaver, CMSIS-DAP and the network interface.
   - SBU1 to SBU2 on a breakout, `pw vio set 3.3`, `pw power on`, `picocom -b 115200 /dev/ttyACM0`: typed text comes
     back. Again at 1 MBd, 7E1 and 8N2, and with `pw sbu orientation swapped`.
@@ -1776,6 +1778,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `BadArgs` (2).
 - ✅ **CLI-8 `udev`** (`portwright-cli/src/commands/udev.rs`, logic in `portwright-core/src/udev.rs`): `generate` prints
   the rule (uaccess / group / all; the dongle `c0de:cafe` and the STM32 ROM bootloader `0483:df11` for `fw update`).
+  Since API-20 it also covers the dongle's serial port (tty) and sets `ID_MM_DEVICE_IGNORE`: ModemManager's default
+  filter skips the port's interface (protocol 0), but older or changed policies probe it. `status` calls an older rule
+  out of date. The new lines pass `udevadm verify`; not run with a board.
   `pw` never calls `sudo` or `pkexec` and has no install or uninstall command: the person pipes the rule into
   `sudo tee` and runs `udevadm`. `status` reports the installed rules (also in the vendor dirs) and each connected
   dongle's node, mode, owner and whether this user can open it (exit 1 if not; text / json). Tested: core against

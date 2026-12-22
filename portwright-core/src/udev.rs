@@ -3,7 +3,9 @@
 //!
 //! Without a rule the device node is owned by `root` and every command that talks to the hardware fails with a
 //! permission error. The rule covers the dongle (`c0de:cafe`) and the STM32 ROM bootloader it reboots into for
-//! `fw update` (`0483:df11`, same USB serial).
+//! `fw update` (`0483:df11`, same USB serial). It also covers the dongle's serial port (API-20), and tells ModemManager
+//! to leave the dongle alone: its probe raises DTR and sends AT commands, which would take the plug UART and reach the
+//! target.
 //!
 //! Nothing here writes to the system or needs root. The filesystem roots of [status] are parameters so it is tested
 //! against a fake sysfs.
@@ -59,17 +61,22 @@ pub fn generate(access: &Access) -> String {
         Access::Group(group) => format!("GROUP=\"{group}\", MODE=\"0660\""),
         Access::All => "MODE=\"0666\"".to_string(),
     };
-    let line = |UsbId { vid, pid }: UsbId| {
+    let line = |UsbId { vid, pid }: UsbId, more: &str| {
         format!(
-            "SUBSYSTEM==\"usb\", ENV{{DEVTYPE}}==\"usb_device\", ATTR{{idVendor}}==\"{vid:04x}\", ATTR{{idProduct}}==\"{pid:04x}\", {action}\n"
+            "SUBSYSTEM==\"usb\", ENV{{DEVTYPE}}==\"usb_device\", ATTR{{idVendor}}==\"{vid:04x}\", ATTR{{idProduct}}==\"{pid:04x}\", {action}{more}\n"
         )
     };
+    let UsbId { vid, pid } = USB_ID;
+    let tty = format!(
+        "SUBSYSTEM==\"tty\", ATTRS{{idVendor}}==\"{vid:04x}\", ATTRS{{idProduct}}==\"{pid:04x}\", {action}\n"
+    );
     format!(
         "# Portwright USB-C dongle ({USB_ID}) and the STM32 ROM bootloader it reboots into for `portwright fw update` ({DFU_ID}).\n\
-         # Written by `portwright udev generate` (access: {name}).\n{dongle}{dfu}",
+         # Written by `portwright udev generate` (access: {name}).\n{dongle}{tty}{dfu}",
         name = access.name(),
-        dongle = line(USB_ID),
-        dfu = line(DFU_ID),
+        // ModemManager looks for the flag on the USB device, not on the port
+        dongle = line(USB_ID, ", ENV{ID_MM_DEVICE_IGNORE}=\"1\""),
+        dfu = line(DFU_ID, ""),
     )
 }
 
@@ -250,10 +257,38 @@ mod tests {
             generate(&Access::Uaccess),
             r#"# Portwright USB-C dongle (c0de:cafe) and the STM32 ROM bootloader it reboots into for `portwright fw update` (0483:df11).
 # Written by `portwright udev generate` (access: uaccess).
-SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="c0de", ATTR{idProduct}=="cafe", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="c0de", ATTR{idProduct}=="cafe", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="c0de", ATTRS{idProduct}=="cafe", TAG+="uaccess"
 SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0483", ATTR{idProduct}=="df11", TAG+="uaccess"
 "#
         );
+    }
+
+    /// The rule of a version before the serial port (API-20) is still known, and out of date.
+    #[test]
+    fn an_older_rule_is_out_of_date() {
+        let text = r#"# Portwright USB-C dongle (c0de:cafe) and the STM32 ROM bootloader it reboots into for `portwright fw update` (0483:df11).
+# Written by `portwright udev generate` (access: uaccess).
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="c0de", ATTR{idProduct}=="cafe", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0483", ATTR{idProduct}=="df11", TAG+="uaccess"
+"#;
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("60-portwright.rules");
+        fs::write(&path, text).unwrap();
+        let file = rule_file(&path).unwrap();
+        assert_eq!(file.access, Some(Access::Uaccess));
+        assert!(!file.current);
+    }
+
+    #[test]
+    fn the_serial_port_follows_the_policy() {
+        let tty = |access| {
+            let text = generate(&access);
+            let line = text.lines().find(|l| l.starts_with("SUBSYSTEM==\"tty\""));
+            line.unwrap().to_owned()
+        };
+        assert!(tty(Access::Group("lab".into())).ends_with("GROUP=\"lab\", MODE=\"0660\""));
+        assert!(tty(Access::All).ends_with("MODE=\"0666\""));
     }
 
     #[test]

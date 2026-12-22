@@ -7,5 +7,5 @@ ln -sf portwright /usr/bin/pw
 
 if command -v udevadm >/dev/null 2>&1; then
     udevadm control --reload-rules || true
-    udevadm trigger --subsystem-match=usb || true
+    udevadm trigger --subsystem-match=usb --subsystem-match=tty || true
 fi
