@@ -6,6 +6,7 @@
 //! - [`gpio`]: the GPIO banks, plug and header: their MCU pins, host modes as pin changes and back.
 //! - [`boot`]: the early boot: ROM bootloader request, boot-loop count, start after a jump, the USB serial
 //!   number the ROM reports.
+//! - [`button`]: the push button and the slide switch on one ADC input.
 //! - [`clients`]: which of the clients served side by side has a stream.
 //! - [`header`]: who has the header's H1 / H2 (`uart[1]`, `i2c[1]` or the GPIO bank) and the handover between them.
 //! - [`hub`]: the USB hub U301: the hub configuration per board variant.
@@ -23,6 +24,7 @@
 #![no_std]
 
 pub mod boot;
+pub mod button;
 pub mod clients;
 pub mod expander;
 pub mod gpio;

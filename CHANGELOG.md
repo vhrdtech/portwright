@@ -26,6 +26,11 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - Default firmware: 415.0 KiB of flash and 127.6 KiB of RAM, before 320.4 and 105.7 (API-21, FW-96).
 - Header UART compression uses 14 KiB less RAM; recorded logs shrink 2.8 to 4.0 times, before 2.9 to 4.8 (FW-42).
+- The slide switch is read only while the button is released, and is unknown when started with the button held (FW-4).
+
+### Fixed
+
+- The button and the slide switch are decoded with rev B's levels: the switch read invalid when on (FW-4).
 
 ## [0.39.0] - 2026-12-22
 

@@ -49,8 +49,13 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   VDDA, die temperature, input voltage, input current, button / switch input, optionally P0 / P2 / P3
   (`src/adc.rs`, `adc::latest()`). B153A. Current sign: positive = charging the DUT (computer to DUT), negative =
   the DUT feeds the computer (0.1.1, from the schematic; check on the bench).
-- ✅ **FW-4 Button and boot switch**: decoded from one ADC input (PA7) with debounce, edges and press duration
-  (`src/button.rs`). B153A.
+- 🧪 **FW-4 Button and slide switch**: decoded from one ADC input (PA7) with debounce, edges and press duration
+  (`portwright_board::button`, fed by `src/button.rs`), with rev B's levels (notes_b153b.md N18). The switch is read
+  only while the button is released (70 mV between on and off, 17 mV while pressed), from the mean of 4 readings; held
+  since boot it is unknown until the release. Unit tests: 2 % resistors, 5 mV offset, VDDA 3.0 to 3.6 V, sweeps and
+  bounce. Rev A's levels ran on B153A. Not run on a rev B board; to check: `pw adc read button` in all four states
+  against 3.30 / 3.23 / 1.65 / 1.63 V at VDDA 3.3 V, then 20 presses with the switch on and 20 with it off log no
+  switch edge.
 - ✅ **FW-5 USB hub bring-up**: hub works after I2C init (B153A, 29 Sep 2026; `examples/usb_serial.rs`). PF2 is
   NRST on this MCU, hub reset moved to PC13 for rev B.
 - 🧪 **FW-6 Hub configuration**: bring-up moved from raw SMBus bytes to the `usb251xb` crate (`src/hub.rs`,

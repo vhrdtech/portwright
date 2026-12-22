@@ -56,15 +56,12 @@ The brightness levels set the peak of the LED's duty cycle, out of 255 for full 
 ## The button and the slide switch
 
 The push button and the slide switch share one analog input of the microcontroller. The firmware reads its voltage
-every 10 ms and matches it to one of four states:
+about every 15 ms. A button state counts only after it has stayed the same for 40 ms, which hides contact bounce. A
+voltage that matches no state for 500 ms makes both inputs unknown.
 
-- Neither the switch nor the button
-- The switch on
-- The button pressed
-- Both
-
-A new state counts only after it has stayed the same for 40 ms, which hides contact bounce. The firmware reports a
-voltage that matches no state for 500 ms as invalid.
+The switch can only be read while the button is released. Hold the button, and the firmware keeps the last position. If
+you move the switch meanwhile, the firmware sees the change after you release the button. If the button is already held
+when the dongle starts, the switch position stays unknown until you release it.
 
 The firmware reports a press when the button is released, with the time it was held. Today it logs each press, counts
 it, and does nothing else. The [[dongle]]'s flash stores the setting `button_action`, with the values `off`,
