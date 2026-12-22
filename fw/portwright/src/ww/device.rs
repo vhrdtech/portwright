@@ -222,7 +222,7 @@ impl ServerState {
         Value(self.user.get().plug_vbus_at_boot.clone())
     }
 
-    // stored only: the button does nothing on its own until FW-4 / API-13
+    // stored only: the button has no action of its own (API-13)
     pub(super) async fn set_device_settings_button_action(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,

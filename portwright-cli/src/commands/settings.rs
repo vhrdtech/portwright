@@ -25,7 +25,7 @@ use super::power;
 pub enum SettingKey {
     /// `plug.vbus_mode` at boot: `off`, `on [--max-voltage V]`, `auto --trip A [--max-voltage V]`
     PlugVbusAtBoot,
-    /// Boot value of `inputs.button_action`: `off`, `toggle-vbus`, `cycle-vbus` or `toggle-data`
+    /// Action of the button, stored but without effect so far: `off`, `toggle-vbus`, `cycle-vbus` or `toggle-data`
     ButtonAction,
     /// Boot value of `meter.window`: a duration, 0.8 ms..=14.3 ms (one ADC buffer), e.g. `10ms`
     MeterWindow,

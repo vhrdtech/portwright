@@ -40,7 +40,7 @@ pub struct MockServer {
     pub device_counters_watch_stream: ww_stream::tx::Counted,
     /// State of the reliable stream `device_log_frames` (never opened: `Unimplemented`)
     pub device_log_frames_stream: ww_stream::tx::Reliable<ww_stream::store::RamRing<4096>>,
-    /// State of the counted stream `inputs_events` (never opened: `Unimplemented`)
+    /// `inputs.events`
     pub inputs_events_stream: ww_stream::tx::Counted,
     /// Counted streams of `uart[]` and `gpio[].pin[]`, never opened (`Unimplemented`)
     pub unopened: ww_stream::tx::Counted,
@@ -486,6 +486,9 @@ impl MockServer {
         if self.state.plug_is_sink() && self.state.set_plug_role(Role::Released) {
             self.state.plug_sink = PlugSink::new(Role::Released);
         }
+        self.state.inputs.restart();
+        self.mark_changed_inputs_button();
+        self.mark_changed_inputs_switch();
         self.mark_changed_header_relay();
         self.mark_changed_header_vbus_sw_mode();
         self.mark_changed_header_vbus_sw();
@@ -664,7 +667,6 @@ impl MockServer {
             return SetError(CommonError::Fault { code });
         }
         self.state.settings.button_action = value;
-        self.state.button_action = value;
         Set
     }
 
@@ -1460,14 +1462,20 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<portwright_api::ButtonState, CommonError<'_, Cause>> {
-        Value(self.state.button.clone())
+        match self.state.button() {
+            Some(state) => Value(state),
+            None => GetError(CommonError::Timeout),
+        }
     }
 
     async fn get_inputs_switch(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<portwright_api::SwitchPosition, CommonError<'_, Cause>> {
-        Value(self.state.switch)
+        match self.state.switch() {
+            Some(position) => Value(position),
+            None => GetError(CommonError::Timeout),
+        }
     }
 
     async fn inputs_events(&mut self, _cx: &mut Context<'_, impl EventOut>) -> RpcResult<()> {
@@ -1485,7 +1493,12 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::ButtonAction,
     ) -> SetResult<wire_weaver::CommonError<'_, Cause>> {
-        self.state.button_action = value;
+        if value != ButtonAction::Off {
+            return SetError(CommonError::InvalidArgument {
+                arg: ww_si::Index::new(0),
+                reason: Detail::text("the button has no actions, only `Off`"),
+            });
+        }
         Set
     }
 
@@ -1493,7 +1506,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<portwright_api::ButtonAction, wire_weaver::CommonError<'_, Cause>> {
-        Value(self.state.button_action)
+        Value(ButtonAction::Off)
     }
 
     // ---- portwright_api::Hub at hub ----
@@ -2487,9 +2500,9 @@ impl MockServer {
             "current" => ((s.reading.current.to_f64() * 1e3).round() as i32, 7_200),
             "vdda" => (s.faults.vdda_mv.unwrap_or(3_300), 3_600),
             "temperature" => (s.temperature.coord.value + 273_150, 398_150),
-            // PA7 with its pull-up: low while the button is held
+            // PA7: the button and the slide switch on one input
             "button" => {
-                let level = if s.button.pressed { 0 } else { 3_300 };
+                let level = i32::from(s.inputs.pin_mv());
                 (s.faults.button_mv.unwrap_or(level), 3_600)
             }
             "sbu1" => ((sbu1_v * 1e3).round() as i32, 3_600),

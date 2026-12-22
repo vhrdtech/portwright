@@ -4,9 +4,9 @@
 //! - requests are served one at a time, whichever client they come from; the last write of a property wins, and a
 //!   change is told to every client observing it, whoever made it ([ServerState::take_marks]);
 //! - each client has its own observe table;
-//! - a stream (`uart[].rx`, `uart[].tx`, `uart[].monitor`, `pd_log`, `device.log.frames`) belongs to the client that
-//!   opened it, until it closes it or its link goes down ([StreamOwners]). Another client opening it is refused
-//!   (`InUse`), and its other requests on the stream reach a closed stand-in, so they can't disturb the owner.
+//! - a stream (`uart[].rx`, `uart[].tx`, `uart[].monitor`, `pd_log`, `inputs.events`, `device.log.frames`) belongs to
+//!   the client that opened it, until it closes it or its link goes down ([StreamOwners]). Another client opening it is
+//!   refused (`InUse`), and its other requests on the stream reach a closed stand-in, so they can't disturb the owner.
 
 use super::{ServerState, UsbServer};
 use portwright_api::Cause;
@@ -170,6 +170,7 @@ pub(super) struct StreamOwners {
     pub(super) uart_tx: [Owner<Client>; super::uart::COUNT],
     pub(super) uart_monitor: Owner<Client>,
     pub(super) pd_log: Owner<Client>,
+    pub(super) inputs_events: Owner<Client>,
 }
 
 impl StreamOwners {
@@ -180,6 +181,7 @@ impl StreamOwners {
             uart_tx: [const { Owner::new() }; super::uart::COUNT],
             uart_monitor: Owner::new(),
             pd_log: Owner::new(),
+            inputs_events: Owner::new(),
         }
     }
 }
@@ -230,6 +232,9 @@ impl ServerState {
             .uart_monitor
             .settle(client, self.uart_monitor.is_attached());
         owners.pd_log.settle(client, self.pd_log.is_attached());
+        owners
+            .inputs_events
+            .settle(client, self.inputs_events.is_attached());
     }
 
     /// The link of `client` went down: it observes nothing and its streams are closed, those of the other client go
@@ -258,6 +263,9 @@ impl ServerState {
         }
         if owners.pd_log.release(client) {
             self.pd_log.detach();
+        }
+        if owners.inputs_events.release(client) {
+            self.inputs_events.detach();
         }
     }
 

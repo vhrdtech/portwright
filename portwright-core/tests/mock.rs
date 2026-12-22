@@ -95,9 +95,13 @@ async fn settings() {
         .await
         .unwrap();
     assert_eq!(
+        settings.button_action().await.unwrap(),
+        ButtonAction::CycleVbus
+    );
+    assert_eq!(
         dongle.inputs().button_action().await.unwrap(),
-        ButtonAction::CycleVbus,
-        "applied live"
+        ButtonAction::Off,
+        "stored only"
     );
     settings.set_meter_window(ms(100)).await.unwrap();
     assert_eq!(
@@ -495,25 +499,144 @@ async fn plug_gpio_ways_exclude_each_other() {
     assert!(e.is_vio_off(), "{e}");
 }
 
+/// What `inputs.events` brings next: an event with its device time in ms, or the units of a gap.
+async fn next_input(
+    events: &mut portwright_core::client::observe::Stream<InputEvent>,
+) -> (Option<InputEvent>, u64) {
+    use wire_weaver_client::StreamEvent;
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(10), events.recv_event())
+            .await
+            .expect("an event is on its way")
+            .unwrap();
+        match event {
+            StreamEvent::Item { value, t, .. } => {
+                let t = t.expect("the device stamps its events").to_f64();
+                return (Some(value), (t * 1e3).round() as u64);
+            }
+            StreamEvent::Gap { units, .. } => return (None, units),
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn input_events_carry_every_edge() {
+    let (mock, dongle) = start("core/input-events").await;
+    // before the open: not for this host
+    mock.with(|s| s.click_button(150)).await;
+    let mut events = dongle.inputs().events().await.unwrap();
+    mock.with(|s| s.click_button(300)).await;
+    let (pressed, pressed_ms) = next_input(&mut events).await;
+    assert_eq!(pressed, Some(InputEvent::Pressed));
+    let (released, released_ms) = next_input(&mut events).await;
+    assert_eq!(released, Some(InputEvent::Released { held: ms(300) }));
+    assert_eq!(released_ms - pressed_ms, 300);
+
+    // moved with the button held: seen after the release
+    mock.with(|s| {
+        s.press_button();
+        s.move_switch(SwitchPosition::B);
+    })
+    .await;
+    assert_eq!(next_input(&mut events).await.0, Some(InputEvent::Pressed));
+    assert_eq!(dongle.inputs().switch().await.unwrap(), SwitchPosition::A);
+    assert!(dongle.inputs().button().await.unwrap().pressed);
+    mock.with(|s| s.release_button()).await;
+    let (released, _) = next_input(&mut events).await;
+    assert!(matches!(released, Some(InputEvent::Released { .. })));
+    let to = SwitchPosition::B;
+    assert_eq!(
+        next_input(&mut events).await.0,
+        Some(InputEvent::Switched { to })
+    );
+    assert_eq!(dongle.inputs().switch().await.unwrap(), to);
+}
+
+/// The firmware keeps 8 edges for a busy link: the oldest go and the stream tells how many.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn input_events_that_do_not_fit_are_a_gap() {
+    let (mock, dongle) = start("core/input-gap").await;
+    let mut events = dongle.inputs().events().await.unwrap();
+    mock.with(|s| {
+        for _ in 0..6 {
+            s.click_button(150);
+        }
+    })
+    .await;
+    assert_eq!(next_input(&mut events).await, (None, 4));
+    for _ in 0..4 {
+        assert_eq!(next_input(&mut events).await.0, Some(InputEvent::Pressed));
+        let (released, _) = next_input(&mut events).await;
+        assert_eq!(released, Some(InputEvent::Released { held: ms(150) }));
+    }
+    assert_eq!(dongle.inputs().button().await.unwrap().presses, 6);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn inputs_unknown_and_after_a_restart() {
+    let (mock, dongle) = start("core/input-unknown").await;
+    let inputs = dongle.inputs();
+    mock.with(|s| {
+        s.click_button(150);
+        s.move_switch(SwitchPosition::B);
+        s.faults.button_mv = Some(1_000);
+        s.hold_inputs(600);
+    })
+    .await;
+    let e = inputs.button().await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::Timeout);
+    let e = inputs.switch().await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::Timeout);
+    mock.with(|s| {
+        s.faults.button_mv = None;
+        s.press_button();
+    })
+    .await;
+    assert_eq!(inputs.button().await.unwrap().presses, 2);
+
+    // held through a restart: no press, and no switch until the release
+    dongle
+        .device()
+        .reboot(ww_dfu::BootTarget::App)
+        .await
+        .unwrap();
+    let (button, switch) = mock.with(|s| (s.button(), s.switch())).await;
+    let button = button.expect("the button is read while held");
+    assert_eq!((button.pressed, button.presses), (true, 0));
+    assert_eq!(switch, None);
+    let (button, switch) = mock
+        .with(|s| {
+            s.release_button();
+            (s.button(), s.switch())
+        })
+        .await;
+    assert_eq!(button.expect("released").presses, 0);
+    assert_eq!(switch, Some(SwitchPosition::B));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn inputs_hub_swd() {
     let (mock, dongle) = start("core/inputs").await;
     let inputs = dongle.inputs();
     mock.with(|s| {
-        s.button.presses = 3;
-        s.switch = SwitchPosition::B;
+        for _ in 0..3 {
+            s.click_button(150);
+        }
+        s.move_switch(SwitchPosition::B);
     })
     .await;
-    assert_eq!(inputs.button().await.unwrap().presses, 3);
+    let button = inputs.button().await.unwrap();
+    assert_eq!((button.pressed, button.presses), (false, 3));
+    assert_eq!(button.last_held, ms(150));
     assert_eq!(inputs.switch().await.unwrap(), SwitchPosition::B);
-    inputs
+    let e = inputs
         .set_button_action(ButtonAction::ToggleData)
         .await
-        .unwrap();
-    assert_eq!(
-        inputs.button_action().await.unwrap(),
-        ButtonAction::ToggleData
-    );
+        .unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::InvalidArgument);
+    inputs.set_button_action(ButtonAction::Off).await.unwrap();
+    assert_eq!(inputs.button_action().await.unwrap(), ButtonAction::Off);
 
     let hub = dongle.hub();
     assert_eq!(hub.state().await.unwrap().phase, HubPhase::Attached);
