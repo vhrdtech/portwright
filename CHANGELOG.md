@@ -6,6 +6,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-22
+
 ### Changed
 
 - The default firmware build and `just fw-release` give the rev B image (FW-47).
