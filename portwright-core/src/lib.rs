@@ -13,6 +13,7 @@ pub mod debug;
 pub mod device;
 pub mod error;
 pub mod first_flash;
+pub mod image;
 pub mod levels;
 pub mod lock;
 pub mod log;

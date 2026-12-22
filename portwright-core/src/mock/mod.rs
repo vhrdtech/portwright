@@ -50,6 +50,7 @@
 //!   pieces land; the arrays have their shape (`uart[0..2]`, `gpio[0..2].pin[0..4]`).
 
 pub mod blank;
+pub(crate) mod boot_page;
 mod old_line;
 pub(crate) mod pace;
 mod pd_sink;
@@ -59,6 +60,7 @@ pub mod scene;
 mod server;
 pub mod swd_target;
 
+use portwright_board::boot::image::PageInfo;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -180,6 +182,8 @@ pub struct MockState {
     pub last_reset_boots_since_crash: u32,
     /// Boots since `clear()`.
     pub boot_count: u32,
+    /// `device.boot_page`, `None` as from a firmware of the flash layout before it (FW-104).
+    pub boot_page: Option<PageInfo>,
     /// Targets of the `device.boot.reboot` calls, in call order (API-58); the mock does not reset.
     pub reboots: Vec<ww_dfu::BootTarget>,
     pub settings: MockSettings,
@@ -325,6 +329,7 @@ impl Default for MockState {
             firmware_name: "portwright-mock".to_owned(),
             firmware_version: [0, 2, 0],
             firmware_release: false,
+            boot_page: Some(boot_page::this_page()),
             label: String::new(),
             label_notes: String::new(),
             last_reset_cause: ResetCause::PowerOn,

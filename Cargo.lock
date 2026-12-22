@@ -2125,6 +2125,7 @@ dependencies = [
  "portwright_api",
  "portwright_api_w2",
  "portwright_board",
+ "portwright_boot",
  "probe-rs",
  "regex",
  "rustix",

@@ -18,6 +18,7 @@ use embassy_stm32::pac;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::Timer;
+use portwright_board::boot::image::{PAGE_INFO_START, PageInfo};
 use portwright_board::boot::{
     BOOT_LOOP_LIMIT, BootWord, HEALTHY_AFTER_S, SERIAL_LEN, TAMP_BKP_BOOT, rom_serial,
 };
@@ -71,6 +72,14 @@ pub fn keep_word(word: BootWord) {
             word.unhealthy_boots, BOOT_LOOP_LIMIT
         );
     }
+}
+
+/// What the boot page in the flash says about itself: an update never writes it, so it can be another than the one
+/// this firmware was built with. `None` when none is there.
+pub fn page_info() -> Option<PageInfo> {
+    let info = PAGE_INFO_START as *const [u32; 2];
+    // SAFETY: aligned main flash, always mapped, written by no firmware
+    PageInfo::from_words(unsafe { info.read_volatile() })
 }
 
 /// Set by `src/ww/mod.rs`'s USB handler when the device is configured: a healthy boot.

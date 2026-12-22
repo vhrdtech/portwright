@@ -5,6 +5,6 @@ portwright: error: no matching device: 2 boards are in the ROM bootloader, pick 
 [exit 3]
 $ pw --device path:3-2.2 fw first-flash
 release v0.25.0: portwright-fw-0.25.0.elf, SHA-256 matches
-61346B380A51: portwright 0.25.0 (release), 6164 bytes in 3.6 s
+61346B380A51: portwright 0.25.0 (release), 8248 bytes in 3.8 s
 61346B380A51: boot button set (FLASH_OPTR 0xfefffeaa)
 setting the boot button option: keep the board plugged in, with nothing on its plug, until this command ends

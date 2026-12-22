@@ -1,8 +1,11 @@
 //! The STM32 ROM bootloader of a mock dongle (CLI-60): a firmware update of an in-process dongle runs the same
 //! [update_with] as over USB, with a simulated ROM that shows up after `device.boot.reboot(Updater)`. When the ROM
-//! leaves, the mock boots what was written: an image of [super::release::mock_firmware_elf] makes it report that
-//! image's version as a release build; any other image leaves the version as it was.
+//! leaves, the boot page decides ([super::boot_page]) and the mock boots what was written: an image of
+//! [super::release::mock_firmware_elf] makes it report that image's version as a release build; any other image leaves
+//! the version as it was.
 
+use portwright_board::boot::image::FLASH_START;
+use portwright_board::boot::{BootWord, Entry};
 use wire_weaver_client::follow::Bus;
 use wire_weaver_client::{DeviceInfo, UsbLocation};
 use ww_boot_rom::Timeouts;
@@ -10,13 +13,11 @@ use ww_stm32_dfu::proto::{ROM_DFU_PID, ST_VID};
 use ww_stm32_dfu::sim::SimStm32Dfu;
 
 use super::MockHandle;
-use super::release::mock_firmware_version;
+use super::boot_page::{self, Outcome};
 use crate::any_line::AnyLine;
 use crate::device::DeviceEntry;
 use crate::first_flash::Site;
-use crate::update::{
-    FLASH_START, FirmwareImage, UpdateReport, UpdateStep, rom_serial, update_with,
-};
+use crate::update::{FirmwareImage, UpdateReport, UpdateStep, rom_serial, update_with};
 use crate::{Error, Result};
 
 /// The STM32G0B1CE's ROM DFU alternate setting 0: 256 pages of 2 KiB.
@@ -24,8 +25,6 @@ const G0B1_FLASH_LAYOUT: &str = "@Internal Flash  /0x08000000/256*002Kg";
 /// The G0 ROM's transfer size and flash word.
 const TRANSFER_SIZE_BYTES: usize = 1024;
 const FLASH_WORD_BYTES: usize = 8;
-/// Bytes of the mock image header read back after the ROM leaves.
-pub(super) const HEADER_BYTES: usize = 20;
 
 /// Updates the in-process dongle `dongle` reaches under `path` through a simulated ROM bootloader.
 pub(crate) async fn update(
@@ -36,7 +35,7 @@ pub(crate) async fn update(
 ) -> Result<UpdateReport> {
     let mock = super::running(path)
         .ok_or_else(|| Error::NoDevice(format!("no mock dongle runs under {path}")))?;
-    let (uid, reboots) = mock.with(|s| (s.uid, s.reboots.len())).await;
+    let (uid, reboots, page) = mock.with(|s| (s.uid, s.reboots.len(), s.boot_page)).await;
     let uid_hex = dongle.uid().await.ok();
     let entry = dongle.entry().clone();
     let serial = rom_serial(&entry, uid_hex.as_deref());
@@ -46,6 +45,9 @@ pub(crate) async fn update(
         TRANSFER_SIZE_BYTES,
         FLASH_WORD_BYTES,
     );
+    if let Some(page) = page {
+        sim.preload(FLASH_START, &boot_page::page_as(page));
+    }
     let mut bus = RomBus {
         mock,
         sim,
@@ -67,7 +69,8 @@ pub(crate) async fn update(
 pub(crate) fn rom_seconds(bytes: usize) -> f64 {
     const REBOOTS_S: f64 = 3.0;
     const BYTES_PER_S: f64 = 10_000.0;
-    REBOOTS_S + bytes as f64 / BYTES_PER_S
+    // one division: 3.8248, not 3.8247999999999998
+    (REBOOTS_S * BYTES_PER_S + bytes as f64) / BYTES_PER_S
 }
 
 /// The mock's UID as the three words the ROM builds its serial number from.
@@ -91,15 +94,19 @@ struct RomBus {
 }
 
 impl RomBus {
-    /// The mock starts what the ROM wrote.
+    /// The mock starts what the ROM wrote, or the ROM again.
     async fn boot(&mut self) {
         if self.booted {
             return;
         }
-        self.booted = true;
-        let header = self.sim.memory(FLASH_START, HEADER_BYTES);
-        if let Some(version) = mock_firmware_version(&header) {
-            self.mock.boot(version).await;
+        match boot_page::start(&self.sim, Entry::Jump, &mut BootWord::default()) {
+            Outcome::Rom => self.sim.reset(),
+            Outcome::Firmware(version) => {
+                self.booted = true;
+                if let Some(version) = version {
+                    self.mock.boot(version).await;
+                }
+            }
         }
     }
 }
@@ -112,6 +119,8 @@ impl Bus for RomBus {
         }
         if self.sim.left().is_some() {
             self.boot().await;
+        }
+        if self.booted {
             return Ok(vec![DeviceInfo {
                 location: "in_process".into(),
                 manufacturer: "vhrd.tech".into(),
@@ -190,7 +199,7 @@ mod tests {
             Some("portwright-mock 0.2.0 (debug)")
         );
         assert_eq!(report.new.to_string(), "portwright-mock 0.25.0 (release)");
-        assert_eq!(report.bytes, image.len());
+        assert_eq!(report.bytes, image.update_bytes());
         assert_eq!(steps.first(), Some(&UpdateStep::Reboot));
         assert!(steps.contains(&UpdateStep::Write), "{steps:?}");
         let state = mock.state().await;
@@ -211,7 +220,7 @@ mod tests {
     /// Skew test of CLI-66: a firmware on the previous wire line (portwright 0.29.0, API 0.9.0 on w2.2) is refused
     /// by this host's client and updated all the same.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn mock_on_an_older_line_is_updated_to_this_line() {
+    async fn mock_on_an_older_line_without_a_boot_page_is_refused() {
         let mock = MockDevice::start_old_line("core/rom/old-line", Default::default());
         // without the descriptors' API version, link setup refuses the typed client, as wire_weaver_client does
         // with a dongle: a connect error, text only
@@ -231,33 +240,18 @@ mod tests {
         let dongle = AnyLine::open_entry(listed).await.unwrap();
         assert_eq!(dongle.api().line, Line::Older);
         let image = FirmwareImage::from_elf(&mock_firmware_elf([0, 30, 0])).unwrap();
-        let report = dongle
+        // the firmware of that line is older than the boot page (FW-104), so the way over is a first flash
+        assert_eq!(dongle.boot_page().await.unwrap(), None);
+        let refused = dongle
             .update_firmware(&Boards::None, &image, |_, _, _| {})
             .await
-            .unwrap();
-        assert_eq!(
-            (
-                report.old_api.version.as_str(),
-                report.old_api.wire.as_deref()
-            ),
-            ("0.9.0", Some("w2.2"))
+            .expect_err("a board without a boot page is refused");
+        assert!(matches!(refused, Error::Incompatible(_)), "{refused:?}");
+        assert!(
+            refused.to_string().contains("pw fw first-flash"),
+            "{refused}"
         );
-        assert_eq!(report.old_api.line, Line::Older);
-        assert_eq!(
-            report.old.map(|o| o.to_string()).as_deref(),
-            Some("portwright-mock 0.2.0 (debug)")
-        );
-        assert_eq!(report.new_api.line, Line::ThisHost);
-        assert_eq!(report.new.to_string(), "portwright-mock 0.30.0 (release)");
-        assert_eq!(mock.state().await.reboots, [ww_dfu::BootTarget::Updater]);
-        assert_eq!(mock.bench_entry().await.api_line(), Some(Line::ThisHost));
-
-        let typed = mock.open().await.unwrap();
-        assert_eq!(
-            typed.device().firmware_version().await.unwrap().version,
-            "0.30.0"
-        );
-        typed.close().await.unwrap();
+        assert_eq!(mock.state().await.reboots, []);
     }
 
     /// A dongle that comes back on another line than this host's tells its version, as an update's result.

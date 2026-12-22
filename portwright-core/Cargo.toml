@@ -17,6 +17,8 @@ portwright_api.workspace = true
 portwright_api_w2 = { workspace = true, optional = true }
 # the firmware's own debug rules (refused pins, claim table, UCPD roles), modelled by the mock
 portwright_board = { path = "../portwright_board" }
+# the built boot page, which a mock image carries (FW-104)
+portwright_boot = { path = "../portwright_boot", features = ["page"], optional = true }
 tokio = { version = "1", features = ["rt", "time", "sync", "macros", "io-util", "net"] }
 # local checkout next to this repo (~/git/wire_weaver), like portwright_api
 wire_weaver = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"] }
@@ -84,6 +86,7 @@ probe-rs = ["dep:probe-rs"]
 mock = [
   "wire_weaver_client/in_process",
   "dep:portwright_api_w2",
+  "dep:portwright_boot",
   "dep:ww_device",
   "dep:ww_stream",
   "dep:ww_stm32_dfu",

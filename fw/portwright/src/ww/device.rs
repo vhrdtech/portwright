@@ -34,6 +34,20 @@ impl ServerState {
         Value(hub::board_variant())
     }
 
+    pub(super) fn get_device_boot_page(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> GetResult<portwright_api::BootPage, CommonError<'_, Cause>> {
+        match crate::boot::page_info() {
+            Some(info) => Value(portwright_api::BootPage {
+                layout: info.layout,
+                version: info.version,
+            }),
+            // flashed without a boot page, by a tool of its own
+            None => GetResult::Unimplemented,
+        }
+    }
+
     // ww_firmware_info::FirmwareInfo at device.firmware
 
     // ww_firmware_info::LastReset at device.last_reset

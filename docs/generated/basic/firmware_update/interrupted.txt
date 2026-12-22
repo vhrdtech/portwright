@@ -5,5 +5,5 @@ in the ROM bootloader, as an interrupted update leaves a board; `pw fw first-fla
 [exit 3]
 $ pw fw first-flash
 release v0.25.0: portwright-fw-0.25.0.elf, SHA-256 matches
-61346B370A51: portwright 0.25.0 (release), 6164 bytes in 3.6 s
+61346B370A51: portwright 0.25.0 (release), 6200 bytes in 3.6 s
 61346B370A51: boot button already set (FLASH_OPTR 0xfefffeaa)

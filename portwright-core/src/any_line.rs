@@ -19,6 +19,7 @@ use crate::error::{WireLine, version_triplet};
 use crate::lock::{DongleLock, LockOptions};
 use crate::update::FirmwareVersion;
 use crate::{Error, Result};
+use portwright_board::boot::image::PageInfo;
 
 /// The first `portwright_api` version of this host's wire line: a firmware that says an older version in its USB
 /// descriptors is on an older line, before anything connects.
@@ -233,6 +234,24 @@ impl AnyLine {
             .and_then(text)
             .map(Some)
             .ok_or_else(|| unexpected(PATH, &value))
+    }
+
+    /// The boot page of the board (`device.boot_page`), `None` when it has none: a firmware of a release before it.
+    pub async fn boot_page(&self) -> Result<Option<PageInfo>> {
+        const PATH: &str = "device.boot_page";
+        let value = match self.read(PATH).await {
+            Ok(value) => value,
+            Err(Error::Unimplemented { .. }) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let part = |name| {
+            let n = field(&value, name).and_then(number)?;
+            u16::try_from(n).ok()
+        };
+        match (part("layout"), part("version")) {
+            (Some(layout), Some(version)) => Ok(Some(PageInfo { layout, version })),
+            _ => Err(unexpected(PATH, &value)),
+        }
     }
 
     /// `device.boot.reboot(target)`: [ww_dfu::BootTarget::Updater] starts the STM32 ROM bootloader.

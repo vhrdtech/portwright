@@ -1,6 +1,6 @@
 // portwright_api 0.13.0 traits and types, saved by `ww api save`.
 // Do not edit, bump the crate version and save a new snapshot instead.
-// shrink_wrap sha256: 30a571df63f53a1c856484ba6eeacc0318136fa5a1bf4151e0989d9f94d71f81
+// shrink_wrap sha256: 94c437ffd95d52afc14e074ba3d3e7c89982d6625f8ce43e2f7ef972200c68af
 (magic: 2837124336, ww_self_version: (major: 0, minor: 11, patch: 0), root: (docs: [
     "WireWeaver API of the portwright firmware (`portwright_api/` in the repo root), served by `fw/portwright/src/ww/`.",
     "",
@@ -77,7 +77,8 @@
     "0.13.0 adds the trip reason [`GuardTrip::VbusAboveRating`] and `meter.vbus_plug` (FW-98), and the hardware cut of",
     "plug VBUS: [`GuardTrip::HardwareOverCurrent`] and `device.settings.plug_vbus_cut_current` (FW-76).",
     "[`GuardTrip::VbusChanged`] is the header\'s cut on a new PD voltage (FW-77). Wire `w4.5`: older hosts and devices keep",
-    "connecting; an older host reads a new reason as `Unknown`.",
+    "connecting; an older host reads a new reason as `Unknown`. `device.boot_page` says which boot page the board has",
+    "(FW-104); a firmware without the item has none, and its flash layout is the old one.",
 ], crate_idx: 0, trait_name: "portwright_api", items: [
     (id: 0, kind: Trait(trait_idx: 0, omitted: None), multiplicity: Flat, since: None, ident: "Bringup", docs: [], optional: None, meta: None, identity: None),
     (id: 1, kind: Trait(trait_idx: 1, omitted: None), multiplicity: Flat, since: None, ident: "Device", docs: [], optional: None, meta: None, identity: None),
@@ -97,7 +98,7 @@
     InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
         "An MCU pin: port and number.",
     ], ident: "McuPin", generics: [], fields: Named([
-        (ident: Some("port"), default: None, since: None, ty: OutOfLine(type_idx: 53), docs: [], slot: None, series_opaque: false),
+        (ident: Some("port"), default: None, since: None, ty: OutOfLine(type_idx: 54), docs: [], slot: None, series_opaque: false),
         (ident: Some("pin"), default: None, since: None, ty: NumericAny(Base(U8)), docs: [
             "0..=15",
         ], slot: None, series_opaque: false),
@@ -166,7 +167,7 @@
     InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
         "GPIOA..F registers.",
     ], ident: "PinDump", generics: [], fields: Named([
-        (ident: Some("ports"), default: None, since: None, ty: MaxLen(max_len: Fixed(6), ty: Vec(OutOfLine(type_idx: 54))), docs: [], slot: None, series_opaque: false),
+        (ident: Some("ports"), default: None, since: None, ty: MaxLen(max_len: Fixed(6), ty: Vec(OutOfLine(type_idx: 55))), docs: [], slot: None, series_opaque: false),
     ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
     SkippedFullVersion(crate_idx: 2, type_name: "Fixed", signature: [
         39,
@@ -280,22 +281,22 @@
         (docs: [], ident: "On", fields: Unit, discriminant: 1, since: None),
         (docs: [], ident: "Blink", fields: Named([
             (ident: Some("on"), default: None, since: None, ty: Instance(type_idx: 6, args: [
-                Type(OutOfLine(type_idx: 27)),
-                Type(OutOfLine(type_idx: 40)),
+                Type(OutOfLine(type_idx: 28)),
+                Type(OutOfLine(type_idx: 41)),
                 Type(NumericAny(Base(U16))),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
             (ident: Some("off"), default: None, since: None, ty: Instance(type_idx: 6, args: [
-                Type(OutOfLine(type_idx: 27)),
-                Type(OutOfLine(type_idx: 40)),
+                Type(OutOfLine(type_idx: 28)),
+                Type(OutOfLine(type_idx: 41)),
                 Type(NumericAny(Base(U16))),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 2, since: None),
         (docs: [], ident: "Breath", fields: Named([
             (ident: Some("period"), default: None, since: None, ty: Instance(type_idx: 6, args: [
-                Type(OutOfLine(type_idx: 27)),
-                Type(OutOfLine(type_idx: 40)),
+                Type(OutOfLine(type_idx: 28)),
+                Type(OutOfLine(type_idx: 41)),
                 Type(NumericAny(Base(U16))),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
@@ -332,6 +333,16 @@
             "[`Plus`](BoardVariant::Plus).",
         ], ident: "Unknown", fields: Unit, discriminant: 2, since: None),
     ], path: None, instance_of: None, future_version: Some(Variant(ident: "Other", bits: None)))), crate_idx: 0),
+    InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
+        "What the boot page says about itself, see [`Device::boot_page`].",
+    ], ident: "BootPage", generics: [], fields: Named([
+        (ident: Some("layout"), default: None, since: None, ty: NumericAny(Base(U16)), docs: [
+            "The flash layout it starts images of. An image of another layout is refused.",
+        ], slot: None, series_opaque: false),
+        (ident: Some("version"), default: None, since: None, ty: NumericAny(Base(U16)), docs: [
+            "Counted up with every change of the boot page program.",
+        ], slot: None, series_opaque: false),
+    ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
     InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
         "State of a VBUS switch.",
     ], ident: "VbusState", generics: [], variants: [
@@ -343,7 +354,7 @@
         (docs: [
             "The firmware cut it.",
         ], ident: "Tripped", fields: Unnamed([
-            (ident: None, default: None, since: None, ty: OutOfLine(type_idx: 55), docs: [], slot: None, series_opaque: false),
+            (ident: None, default: None, since: None, ty: OutOfLine(type_idx: 56), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 3, since: None),
     ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
     InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
@@ -357,8 +368,8 @@
             "On while VBUS stays under `max_voltage`; above it off, reported as `Tripped(OverVoltage)`. Hosts default to",
             "5.5 V.",
         ], ident: "ForceOn", fields: Named([
-            (ident: Some("max_voltage"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-                Type(OutOfLine(type_idx: 45)),
+            (ident: Some("max_voltage"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+                Type(OutOfLine(type_idx: 46)),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 1, since: None),
@@ -366,16 +377,16 @@
             "On, and off when any limit is exceeded, reported as `Tripped(..)`. The hardware cut on the computer -> DUT",
             "path is separate from these limits and higher (`device.settings.plug_vbus_cut_current`).",
         ], ident: "Auto", fields: Named([
-            (ident: Some("max_voltage"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-                Type(OutOfLine(type_idx: 45)),
+            (ident: Some("max_voltage"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+                Type(OutOfLine(type_idx: 46)),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
-            (ident: Some("max_current"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-                Type(OutOfLine(type_idx: 48)),
+            (ident: Some("max_current"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+                Type(OutOfLine(type_idx: 49)),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
-            (ident: Some("max_power"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-                Type(OutOfLine(type_idx: 56)),
+            (ident: Some("max_power"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+                Type(OutOfLine(type_idx: 57)),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 2, since: None),
@@ -386,8 +397,8 @@
         (docs: [
             "VBUS_IN is above the mode\'s maximum.",
         ], ident: "OverVoltage", fields: Named([
-            (ident: Some("measured"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-                Type(OutOfLine(type_idx: 45)),
+            (ident: Some("measured"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+                Type(OutOfLine(type_idx: 46)),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 0, since: None),
@@ -403,8 +414,8 @@
         (docs: [
             "`max_voltage` is above `max`, the highest limit a USB source gives.",
         ], ident: "VoltageAbove", fields: Named([
-            (ident: Some("max"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-                Type(OutOfLine(type_idx: 45)),
+            (ident: Some("max"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+                Type(OutOfLine(type_idx: 46)),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 4, since: Some((line: 4, revision: 0))),
@@ -421,14 +432,14 @@
             "The off time is outside `min..=max`.",
         ], ident: "OffRange", fields: Named([
             (ident: Some("min"), default: None, since: None, ty: Instance(type_idx: 6, args: [
-                Type(OutOfLine(type_idx: 27)),
-                Type(OutOfLine(type_idx: 57)),
+                Type(OutOfLine(type_idx: 28)),
+                Type(OutOfLine(type_idx: 58)),
                 Type(NumericAny(Base(U32))),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
             (ident: Some("max"), default: None, since: None, ty: Instance(type_idx: 6, args: [
-                Type(OutOfLine(type_idx: 27)),
-                Type(OutOfLine(type_idx: 57)),
+                Type(OutOfLine(type_idx: 28)),
+                Type(OutOfLine(type_idx: 58)),
                 Type(NumericAny(Base(U32))),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
@@ -437,8 +448,8 @@
             "`after` is above `max`.",
         ], ident: "AfterRange", fields: Named([
             (ident: Some("max"), default: None, since: None, ty: Instance(type_idx: 6, args: [
-                Type(OutOfLine(type_idx: 27)),
-                Type(OutOfLine(type_idx: 57)),
+                Type(OutOfLine(type_idx: 28)),
+                Type(OutOfLine(type_idx: 58)),
                 Type(NumericAny(Base(U32))),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
@@ -446,20 +457,20 @@
         (docs: [
             "`max_current` is above `max`, the dongle\'s rating with a margin.",
         ], ident: "CurrentAbove", fields: Named([
-            (ident: Some("max"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-                Type(OutOfLine(type_idx: 48)),
+            (ident: Some("max"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+                Type(OutOfLine(type_idx: 49)),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 10, since: Some((line: 4, revision: 1))),
         (docs: [
             "`device.settings.plug_vbus_cut_current` is outside `min..=max`.",
         ], ident: "CutCurrentRange", fields: Named([
-            (ident: Some("min"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-                Type(OutOfLine(type_idx: 48)),
+            (ident: Some("min"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+                Type(OutOfLine(type_idx: 49)),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
-            (ident: Some("max"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-                Type(OutOfLine(type_idx: 48)),
+            (ident: Some("max"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+                Type(OutOfLine(type_idx: 49)),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 11, since: Some((line: 4, revision: 5))),
@@ -480,11 +491,11 @@
     InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
         "Hub state.",
     ], ident: "HubState", generics: [], fields: Named([
-        (ident: Some("phase"), default: None, since: None, ty: OutOfLine(type_idx: 58), docs: [], slot: None, series_opaque: false),
+        (ident: Some("phase"), default: None, since: None, ty: OutOfLine(type_idx: 59), docs: [], slot: None, series_opaque: false),
         (ident: Some("recoveries"), default: None, since: None, ty: NumericAny(Base(U32)), docs: [
             "Recoveries since boot.",
         ], slot: None, series_opaque: false),
-        (ident: Some("last_cause"), default: None, since: None, ty: Option(some_ty: OutOfLine(type_idx: 59)), docs: [
+        (ident: Some("last_cause"), default: None, since: None, ty: Option(some_ty: OutOfLine(type_idx: 60)), docs: [
             "Why the hub was last lost, `None` if never.",
         ], slot: None, series_opaque: false),
     ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
@@ -495,8 +506,8 @@
         (ident: Some("presses"), default: None, since: None, ty: NumericAny(Base(U32)), docs: [
             "Presses since boot.",
         ], slot: None, series_opaque: false),
-        (ident: Some("last_held"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-            Type(OutOfLine(type_idx: 27)),
+        (ident: Some("last_held"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+            Type(OutOfLine(type_idx: 28)),
             Type(OutOfLine(type_idx: 9)),
         ]), docs: [
             "How long the last press was held.",
@@ -513,13 +524,13 @@
     ], ident: "InputEvent", generics: [], variants: [
         (docs: [], ident: "Pressed", fields: Unit, discriminant: 0, since: None),
         (docs: [], ident: "Released", fields: Named([
-            (ident: Some("held"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-                Type(OutOfLine(type_idx: 27)),
+            (ident: Some("held"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+                Type(OutOfLine(type_idx: 28)),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 1, since: None),
         (docs: [], ident: "Switched", fields: Named([
-            (ident: Some("to"), default: None, since: None, ty: OutOfLine(type_idx: 23), docs: [], slot: None, series_opaque: false),
+            (ident: Some("to"), default: None, since: None, ty: OutOfLine(type_idx: 24), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 2, since: None),
     ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
     InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
@@ -590,23 +601,23 @@
     InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
         "What the plug\'s CC lines show.",
     ], ident: "CcState", generics: [], fields: Named([
-        (ident: Some("polarity"), default: None, since: None, ty: OutOfLine(type_idx: 60), docs: [], slot: None, series_opaque: false),
-        (ident: Some("pull"), default: None, since: None, ty: OutOfLine(type_idx: 61), docs: [], slot: None, series_opaque: false),
+        (ident: Some("polarity"), default: None, since: None, ty: OutOfLine(type_idx: 61), docs: [], slot: None, series_opaque: false),
+        (ident: Some("pull"), default: None, since: None, ty: OutOfLine(type_idx: 62), docs: [], slot: None, series_opaque: false),
     ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
     InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
         "The answer of [`Plug::vbus_pulse`]: the state after the pulse and its edges as the timer saw them.",
     ], ident: "VbusPulse", generics: [], fields: Named([
-        (ident: Some("state"), default: None, since: None, ty: OutOfLine(type_idx: 17), docs: [
+        (ident: Some("state"), default: None, since: None, ty: OutOfLine(type_idx: 18), docs: [
             "Plug VBUS after the pulse, as `plug.vbus` reports it.",
         ], slot: None, series_opaque: false),
-        (ident: Some("off"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-            Type(OutOfLine(type_idx: 27)),
+        (ident: Some("off"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+            Type(OutOfLine(type_idx: 28)),
             Type(OutOfLine(type_idx: 9)),
         ]), docs: [
             "How long the enable pin stayed low: the timer\'s count between the two pin writes, in microseconds.",
         ], slot: None, series_opaque: false),
-        (ident: Some("late"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-            Type(OutOfLine(type_idx: 27)),
+        (ident: Some("late"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+            Type(OutOfLine(type_idx: 28)),
             Type(OutOfLine(type_idx: 9)),
         ]), docs: [
             "How much later than asked the off edge came (interrupt latency), in microseconds.",
@@ -622,12 +633,12 @@
             "Rp on the CC lines and PD towards the DUT. One fixed PDO: 5 V at `max_current`, which also picks the Rp",
             "(default USB up to 0.9 A, 1.5 A, 3.0 A above).",
         ], ident: "Source", fields: Named([
-            (ident: Some("max_current"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-                Type(OutOfLine(type_idx: 48)),
+            (ident: Some("max_current"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+                Type(OutOfLine(type_idx: 49)),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
-            (ident: Some("sender_response"), default: None, since: None, ty: Option(some_ty: Instance(type_idx: 26, args: [
-                Type(OutOfLine(type_idx: 27)),
+            (ident: Some("sender_response"), default: None, since: None, ty: Option(some_ty: Instance(type_idx: 27, args: [
+                Type(OutOfLine(type_idx: 28)),
                 Type(OutOfLine(type_idx: 9)),
             ])), docs: [
                 "SenderResponseTimer, `None` for the spec\'s (usbpd\'s 30 ms). A longer one is a test knob, out of spec: it",
@@ -642,7 +653,7 @@
         (docs: [
             "A function holds the plug CC pins.",
         ], ident: "InUse", fields: Named([
-            (ident: Some("by"), default: None, since: None, ty: OutOfLine(type_idx: 62), docs: [], slot: None, series_opaque: false),
+            (ident: Some("by"), default: None, since: None, ty: OutOfLine(type_idx: 63), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 0, since: None),
         (docs: [
             "`max_current` is outside `min_ma..=max_ma`.",
@@ -654,14 +665,14 @@
             "`sender_response` is outside `min..=max`.",
         ], ident: "SenderResponseRange", fields: Named([
             (ident: Some("min"), default: None, since: None, ty: Instance(type_idx: 6, args: [
-                Type(OutOfLine(type_idx: 27)),
-                Type(OutOfLine(type_idx: 40)),
+                Type(OutOfLine(type_idx: 28)),
+                Type(OutOfLine(type_idx: 41)),
                 Type(NumericAny(Base(U32))),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
             (ident: Some("max"), default: None, since: None, ty: Instance(type_idx: 6, args: [
-                Type(OutOfLine(type_idx: 27)),
-                Type(OutOfLine(type_idx: 40)),
+                Type(OutOfLine(type_idx: 28)),
+                Type(OutOfLine(type_idx: 41)),
                 Type(NumericAny(Base(U32))),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
@@ -697,52 +708,52 @@
         (docs: [
             "Rd seen on `cc`: VBUS on, capabilities going out.",
         ], ident: "Attached", fields: Named([
-            (ident: Some("cc"), default: None, since: None, ty: OutOfLine(type_idx: 60), docs: [], slot: None, series_opaque: false),
+            (ident: Some("cc"), default: None, since: None, ty: OutOfLine(type_idx: 61), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 2, since: None),
         (docs: [
             "A contract: the sink\'s request, accepted, and PS_RDY sent.",
         ], ident: "Contract", fields: Named([
-            (ident: Some("cc"), default: None, since: None, ty: OutOfLine(type_idx: 60), docs: [], slot: None, series_opaque: false),
-            (ident: Some("contract"), default: None, since: None, ty: OutOfLine(type_idx: 63), docs: [], slot: None, series_opaque: false),
+            (ident: Some("cc"), default: None, since: None, ty: OutOfLine(type_idx: 61), docs: [], slot: None, series_opaque: false),
+            (ident: Some("contract"), default: None, since: None, ty: OutOfLine(type_idx: 64), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 3, since: None),
         (docs: [
             "The sink never answered the capabilities (nCapsCount): a Type-C sink without PD, VBUS stays at 5 V.",
         ], ident: "NoPd", fields: Named([
-            (ident: Some("cc"), default: None, since: None, ty: OutOfLine(type_idx: 60), docs: [], slot: None, series_opaque: false),
+            (ident: Some("cc"), default: None, since: None, ty: OutOfLine(type_idx: 61), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 4, since: None),
         (docs: [
             "The policy engine stopped (no answer after hard resets, a protocol error): VBUS off until the sink detaches",
             "and attaches again.",
         ], ident: "Failed", fields: Named([
-            (ident: Some("cc"), default: None, since: None, ty: OutOfLine(type_idx: 60), docs: [], slot: None, series_opaque: false),
+            (ident: Some("cc"), default: None, since: None, ty: OutOfLine(type_idx: 61), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 5, since: None),
     ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
     InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
         "One record of `pd_log`.",
     ], ident: "PdRecord", generics: [], fields: Named([
-        (ident: Some("time"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-            Type(OutOfLine(type_idx: 27)),
+        (ident: Some("time"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+            Type(OutOfLine(type_idx: 28)),
             Type(OutOfLine(type_idx: 9)),
         ]), docs: [
             "Device time (`clock`) in µs, 32 bits: when a message was received or its transmission ended, when an event",
             "happened. Wraps every 71.6 min: a host unwraps it against when it received the record.",
         ], slot: None, series_opaque: false),
-        (ident: Some("port"), default: None, since: Some((line: 3, revision: 0)), ty: OutOfLine(type_idx: 64), docs: [
+        (ident: Some("port"), default: None, since: Some((line: 3, revision: 0)), ty: OutOfLine(type_idx: 65), docs: [
             "The port the record belongs to.",
         ], slot: None, series_opaque: false),
-        (ident: Some("event"), default: None, since: None, ty: OutOfLine(type_idx: 65), docs: [], slot: None, series_opaque: false),
+        (ident: Some("event"), default: None, since: None, ty: OutOfLine(type_idx: 66), docs: [], slot: None, series_opaque: false),
     ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
     InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
         "One meter reading, all from the same ADC window (or sequence, for samples).",
     ], ident: "MeterReading", generics: [], fields: Named([
-        (ident: Some("vbus_in"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-            Type(OutOfLine(type_idx: 45)),
+        (ident: Some("vbus_in"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+            Type(OutOfLine(type_idx: 46)),
             Type(OutOfLine(type_idx: 9)),
         ]), docs: [
             "Receptacle VBUS (PA3).",
         ], slot: None, series_opaque: false),
-        (ident: Some("current"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-            Type(OutOfLine(type_idx: 48)),
+        (ident: Some("current"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+            Type(OutOfLine(type_idx: 49)),
             Type(OutOfLine(type_idx: 9)),
         ]), docs: [
             "Current from the computer to the DUT (INA181, PB0), positive towards the DUT.",
@@ -823,20 +834,20 @@
     InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
         "Totals since boot or [`PowerMeter::reset_totals`].",
     ], ident: "MeterTotals", generics: [], fields: Named([
-        (ident: Some("charge"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-            Type(OutOfLine(type_idx: 66)),
-            Type(OutOfLine(type_idx: 9)),
-        ]), docs: [], slot: None, series_opaque: false),
-        (ident: Some("energy"), default: None, since: None, ty: Instance(type_idx: 26, args: [
+        (ident: Some("charge"), default: None, since: None, ty: Instance(type_idx: 27, args: [
             Type(OutOfLine(type_idx: 67)),
             Type(OutOfLine(type_idx: 9)),
         ]), docs: [], slot: None, series_opaque: false),
-        (ident: Some("peak_current"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-            Type(OutOfLine(type_idx: 48)),
+        (ident: Some("energy"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+            Type(OutOfLine(type_idx: 68)),
             Type(OutOfLine(type_idx: 9)),
         ]), docs: [], slot: None, series_opaque: false),
-        (ident: Some("since"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-            Type(OutOfLine(type_idx: 27)),
+        (ident: Some("peak_current"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+            Type(OutOfLine(type_idx: 49)),
+            Type(OutOfLine(type_idx: 9)),
+        ]), docs: [], slot: None, series_opaque: false),
+        (ident: Some("since"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+            Type(OutOfLine(type_idx: 28)),
             Type(OutOfLine(type_idx: 9)),
         ]), docs: [
             "Time since the totals started.",
@@ -849,14 +860,14 @@
             "The window is outside `min..=max`.",
         ], ident: "WindowRange", fields: Named([
             (ident: Some("min"), default: None, since: None, ty: Instance(type_idx: 6, args: [
-                Type(OutOfLine(type_idx: 27)),
-                Type(OutOfLine(type_idx: 57)),
+                Type(OutOfLine(type_idx: 28)),
+                Type(OutOfLine(type_idx: 58)),
                 Type(NumericAny(Base(U32))),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
             (ident: Some("max"), default: None, since: None, ty: Instance(type_idx: 6, args: [
-                Type(OutOfLine(type_idx: 27)),
-                Type(OutOfLine(type_idx: 57)),
+                Type(OutOfLine(type_idx: 28)),
+                Type(OutOfLine(type_idx: 58)),
                 Type(NumericAny(Base(U32))),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
@@ -868,12 +879,12 @@
     InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
         "What counts as a change for `OnChange` observers of [`PowerMeter::reading`].",
     ], ident: "MeterDeadband", generics: [], fields: Named([
-        (ident: Some("voltage"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-            Type(OutOfLine(type_idx: 45)),
+        (ident: Some("voltage"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+            Type(OutOfLine(type_idx: 46)),
             Type(OutOfLine(type_idx: 9)),
         ]), docs: [], slot: None, series_opaque: false),
-        (ident: Some("current"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-            Type(OutOfLine(type_idx: 48)),
+        (ident: Some("current"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+            Type(OutOfLine(type_idx: 49)),
             Type(OutOfLine(type_idx: 9)),
         ]), docs: [], slot: None, series_opaque: false),
     ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
@@ -883,25 +894,25 @@
         (ident: Some("calibrated"), default: None, since: None, ty: Bool, docs: [
             "From factory data (FW-9); false: nominal values.",
         ], slot: None, series_opaque: false),
-        (ident: Some("vbus_in_offset"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-            Type(OutOfLine(type_idx: 45)),
+        (ident: Some("vbus_in_offset"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+            Type(OutOfLine(type_idx: 46)),
             Type(OutOfLine(type_idx: 9)),
         ]), docs: [], slot: None, series_opaque: false),
         (ident: Some("vbus_in_gain"), default: None, since: None, ty: Instance(type_idx: 6, args: [
-            Type(OutOfLine(type_idx: 68)),
-            Type(OutOfLine(type_idx: 57)),
+            Type(OutOfLine(type_idx: 69)),
+            Type(OutOfLine(type_idx: 58)),
             Type(NumericAny(Base(I32))),
             Type(OutOfLine(type_idx: 9)),
         ]), docs: [
             "Gain correction, 0 = nominal.",
         ], slot: None, series_opaque: false),
-        (ident: Some("current_offset"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-            Type(OutOfLine(type_idx: 48)),
+        (ident: Some("current_offset"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+            Type(OutOfLine(type_idx: 49)),
             Type(OutOfLine(type_idx: 9)),
         ]), docs: [], slot: None, series_opaque: false),
         (ident: Some("current_gain"), default: None, since: None, ty: Instance(type_idx: 6, args: [
-            Type(OutOfLine(type_idx: 68)),
-            Type(OutOfLine(type_idx: 57)),
+            Type(OutOfLine(type_idx: 69)),
+            Type(OutOfLine(type_idx: 58)),
             Type(NumericAny(Base(I32))),
             Type(OutOfLine(type_idx: 9)),
         ]), docs: [], slot: None, series_opaque: false),
@@ -932,7 +943,7 @@
         ], ident: "Off", fields: Unit, discriminant: 0, since: None),
         (docs: [], ident: "Swd", fields: Unit, discriminant: 1, since: None),
         (docs: [], ident: "Uart", fields: Named([
-            (ident: Some("owner"), default: None, since: None, ty: OutOfLine(type_idx: 69), docs: [], slot: None, series_opaque: false),
+            (ident: Some("owner"), default: None, since: None, ty: OutOfLine(type_idx: 70), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 2, since: None),
         (docs: [], ident: "I2c", fields: Unit, discriminant: 3, since: None),
         (docs: [], ident: "Gpio", fields: Unit, discriminant: 4, since: None),
@@ -994,11 +1005,11 @@
         (docs: [
             "`orientation` is the one in use, never `Auto`.",
         ], ident: "Connected", fields: Named([
-            (ident: Some("clock"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-                Type(OutOfLine(type_idx: 70)),
+            (ident: Some("clock"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+                Type(OutOfLine(type_idx: 71)),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
-            (ident: Some("orientation"), default: None, since: None, ty: OutOfLine(type_idx: 29), docs: [], slot: None, series_opaque: false),
+            (ident: Some("orientation"), default: None, since: None, ty: OutOfLine(type_idx: 30), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 1, since: None),
     ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
     InLine(ty: Enum((size: Unsized, repr: UNib32, crate_idx: 0, docs: [
@@ -1007,20 +1018,20 @@
         (docs: [
             "The level is outside `min..=max`, the range of this board.",
         ], ident: "Range", fields: Named([
-            (ident: Some("min"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-                Type(OutOfLine(type_idx: 45)),
+            (ident: Some("min"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+                Type(OutOfLine(type_idx: 46)),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
-            (ident: Some("max"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-                Type(OutOfLine(type_idx: 45)),
+            (ident: Some("max"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+                Type(OutOfLine(type_idx: 46)),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 0, since: None),
         (docs: [
             "VIO is fixed at `level` on this board: rev A, or a rev B firmware without the DAC drive.",
         ], ident: "Fixed", fields: Named([
-            (ident: Some("level"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-                Type(OutOfLine(type_idx: 45)),
+            (ident: Some("level"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+                Type(OutOfLine(type_idx: 46)),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 1, since: None),
@@ -1028,12 +1039,12 @@
     InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
         "The levels VIO takes on a board.",
     ], ident: "VioRange", generics: [], fields: Named([
-        (ident: Some("min"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-            Type(OutOfLine(type_idx: 45)),
+        (ident: Some("min"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+            Type(OutOfLine(type_idx: 46)),
             Type(OutOfLine(type_idx: 9)),
         ]), docs: [], slot: None, series_opaque: false),
-        (ident: Some("max"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-            Type(OutOfLine(type_idx: 45)),
+        (ident: Some("max"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+            Type(OutOfLine(type_idx: 46)),
             Type(OutOfLine(type_idx: 9)),
         ]), docs: [], slot: None, series_opaque: false),
     ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
@@ -1050,7 +1061,7 @@
     InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
         "One GPIO port\'s registers.",
     ], ident: "PortRegs", generics: [], fields: Named([
-        (ident: Some("port"), default: None, since: None, ty: OutOfLine(type_idx: 53), docs: [], slot: None, series_opaque: false),
+        (ident: Some("port"), default: None, since: None, ty: OutOfLine(type_idx: 54), docs: [], slot: None, series_opaque: false),
         (ident: Some("moder"), default: None, since: None, ty: NumericAny(Base(U32)), docs: [], slot: None, series_opaque: false),
         (ident: Some("otyper"), default: None, since: None, ty: NumericAny(Base(U32)), docs: [], slot: None, series_opaque: false),
         (ident: Some("ospeedr"), default: None, since: None, ty: NumericAny(Base(U32)), docs: [], slot: None, series_opaque: false),
@@ -1220,16 +1231,16 @@
         (ident: Some("object_position"), default: None, since: None, ty: NumericAny(Base(U8)), docs: [
             "The PDO the sink chose, 1-based.",
         ], slot: None, series_opaque: false),
-        (ident: Some("voltage"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-            Type(OutOfLine(type_idx: 45)),
+        (ident: Some("voltage"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+            Type(OutOfLine(type_idx: 46)),
             Type(OutOfLine(type_idx: 9)),
         ]), docs: [], slot: None, series_opaque: false),
-        (ident: Some("operating_current"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-            Type(OutOfLine(type_idx: 48)),
+        (ident: Some("operating_current"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+            Type(OutOfLine(type_idx: 49)),
             Type(OutOfLine(type_idx: 9)),
         ]), docs: [], slot: None, series_opaque: false),
-        (ident: Some("max_current"), default: None, since: None, ty: Instance(type_idx: 26, args: [
-            Type(OutOfLine(type_idx: 48)),
+        (ident: Some("max_current"), default: None, since: None, ty: Instance(type_idx: 27, args: [
+            Type(OutOfLine(type_idx: 49)),
             Type(OutOfLine(type_idx: 9)),
         ]), docs: [], slot: None, series_opaque: false),
     ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
@@ -1249,7 +1260,7 @@
         (docs: [
             "The partner on `cc`, debounced: a sink\'s Rd when Portwright is the source.",
         ], ident: "Attached", fields: Named([
-            (ident: Some("cc"), default: None, since: None, ty: OutOfLine(type_idx: 60), docs: [], slot: None, series_opaque: false),
+            (ident: Some("cc"), default: None, since: None, ty: OutOfLine(type_idx: 61), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 0, since: None),
         (docs: [
             "Both CC lines open again.",
@@ -1262,14 +1273,14 @@
         (docs: [
             "A message received with a good CRC: header and data objects as on the wire (little endian), GoodCRC included.",
         ], ident: "Rx", fields: Named([
-            (ident: Some("sop"), default: None, since: None, ty: OutOfLine(type_idx: 71), docs: [], slot: None, series_opaque: false),
+            (ident: Some("sop"), default: None, since: None, ty: OutOfLine(type_idx: 72), docs: [], slot: None, series_opaque: false),
             (ident: Some("bytes"), default: None, since: None, ty: MaxLen(max_len: Fixed(30), ty: Vec(NumericAny(Base(U8)))), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 3, since: None),
         (docs: [
             "A message sent, as on the wire, and how the transmission ended.",
         ], ident: "Tx", fields: Named([
-            (ident: Some("sop"), default: None, since: None, ty: OutOfLine(type_idx: 71), docs: [], slot: None, series_opaque: false),
-            (ident: Some("outcome"), default: None, since: None, ty: OutOfLine(type_idx: 72), docs: [], slot: None, series_opaque: false),
+            (ident: Some("sop"), default: None, since: None, ty: OutOfLine(type_idx: 72), docs: [], slot: None, series_opaque: false),
+            (ident: Some("outcome"), default: None, since: None, ty: OutOfLine(type_idx: 73), docs: [], slot: None, series_opaque: false),
             (ident: Some("bytes"), default: None, since: None, ty: MaxLen(max_len: Fixed(30), ty: Vec(NumericAny(Base(U8)))), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 4, since: None),
         (docs: [
@@ -1404,7 +1415,7 @@
         (docs: [
             "A function of the firmware holds the pins or the port: its name.",
         ], ident: "Holder", fields: Unnamed([
-            (ident: None, default: None, since: None, ty: OutOfLine(type_idx: 62), docs: [], slot: None, series_opaque: false),
+            (ident: None, default: None, since: None, ty: OutOfLine(type_idx: 63), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 0, since: None),
         (docs: [
             "NRST",
@@ -1769,6 +1780,10 @@
             "The update node: the firmware in place, written by the ROM bootloader (`Profile::InPlace`, `device.boot`",
             "only), API-58.",
         ], optional: None, meta: None, identity: None),
+        (id: 11, kind: Property(ty: OutOfLine(type_idx: 17), access: ReadOnly(observe: false), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: Some((line: 4, revision: 5)), ident: "boot_page", docs: [
+            "The boot page in the first flash page (FW-104): it checks the firmware at every start. An update never writes",
+            "it, so its version can differ from the one the firmware was built with.",
+        ], optional: None, meta: None, identity: None),
     ], compact_id: None, meta: None), crate_idx: 0),
     InLine(level: (docs: [
         "Firmware update over the API (`ww_dfu`): here only who the node is. Updates go through the STM32 ROM bootloader",
@@ -1781,11 +1796,11 @@
     InLine(level: (docs: [
         "Header J701: the VBUS_SW output and the photo-MOS relay.",
     ], crate_idx: 0, trait_name: "Header", items: [
-        (id: 0, kind: Property(ty: OutOfLine(type_idx: 17), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "vbus_sw", docs: [
+        (id: 0, kind: Property(ty: OutOfLine(type_idx: 18), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "vbus_sw", docs: [
             "VBUS_SW switch (J701 pin 10) state, with the trip reason. `Fault`: the I/O expander that switches it stopped",
             "answering, and the firmware switched it off.",
         ], optional: None, meta: None, identity: None),
-        (id: 1, kind: Property(ty: OutOfLine(type_idx: 18), access: ReadWrite(observe: true), write_err_ty: Some(OutOfLine(type_idx: 19)), errors: Some([
+        (id: 1, kind: Property(ty: OutOfLine(type_idx: 19), access: ReadWrite(observe: true), write_err_ty: Some(OutOfLine(type_idx: 20)), errors: Some([
             (ident: "OverVoltage", nested: None),
             (ident: "PdHoldsVbus", nested: None),
             (ident: "NoMeasurement", nested: None),
@@ -1808,7 +1823,7 @@
             "Relay closed. Closing it is `Refused` while the I/O expander does not answer, and it opens when the expander",
             "stops answering.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None)), identity: None),
-        (id: 3, kind: Property(ty: OutOfLine(type_idx: 20), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: Some((line: 3, revision: 1)), ident: "io_function", docs: [
+        (id: 3, kind: Property(ty: OutOfLine(type_idx: 21), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: Some((line: 3, revision: 1)), ident: "io_function", docs: [
             "Who has H1 / H2 (PB3 / PB4, IO7 / IO8 on rev A) now: `uart[1]` from boot, `i2c[1]` while it is a master, the",
             "GPIO bank while H1 or H2 is out of analog mode. `uart[1]` waits and restarts with its last line setting when",
             "the other lets go.",
@@ -1820,7 +1835,7 @@
     InLine(level: (docs: [
         "The USB hub U301; the MCU\'s own USB is on its port 1.",
     ], crate_idx: 0, trait_name: "Hub", items: [
-        (id: 0, kind: Property(ty: OutOfLine(type_idx: 21), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "state", docs: [
+        (id: 0, kind: Property(ty: OutOfLine(type_idx: 22), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "state", docs: [
             "Hub state and recoveries (FW-18).",
         ], optional: None, meta: None, identity: None),
         (id: 1, kind: Method(args: [], return_ty: None, errors: None), multiplicity: Flat, since: None, ident: "recover", docs: [
@@ -1830,16 +1845,16 @@
     InLine(level: (docs: [
         "The button and the slide switch SW101.",
     ], crate_idx: 0, trait_name: "Inputs", items: [
-        (id: 0, kind: Property(ty: OutOfLine(type_idx: 22), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "button", docs: [
+        (id: 0, kind: Property(ty: OutOfLine(type_idx: 23), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "button", docs: [
             "Button state, with a press count so no click is lost between updates.",
         ], optional: None, meta: None, identity: None),
-        (id: 1, kind: Property(ty: OutOfLine(type_idx: 23), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "switch", docs: [
+        (id: 1, kind: Property(ty: OutOfLine(type_idx: 24), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "switch", docs: [
             "Slide switch position.",
         ], optional: None, meta: None, identity: None),
-        (id: 2, kind: StreamFn(ty: OutOfLine(type_idx: 24), delivery: Counted, args: [], return_ty: None, errors: None, batched: None, batch_item_ty: None), multiplicity: Flat, since: None, ident: "events", docs: [
+        (id: 2, kind: StreamFn(ty: OutOfLine(type_idx: 25), delivery: Counted, args: [], return_ty: None, errors: None, batched: None, batch_item_ty: None), multiplicity: Flat, since: None, ident: "events", docs: [
             "Exact edges. Unit: one event.",
         ], optional: None, meta: None, identity: None),
-        (id: 3, kind: Property(ty: OutOfLine(type_idx: 25), access: ReadWrite(observe: false), write_err_ty: None, errors: Some([
+        (id: 3, kind: Property(ty: OutOfLine(type_idx: 26), access: ReadWrite(observe: false), write_err_ty: None, errors: Some([
             (ident: "CommonError", nested: Some([
                 "InvalidArgument",
             ])),
@@ -1850,10 +1865,10 @@
     InLine(level: (docs: [
         "DUT side of the dongle: plug VBUS (U601), data switch, orientation of everything on SBU, CC.",
     ], crate_idx: 0, trait_name: "Plug", items: [
-        (id: 0, kind: Property(ty: OutOfLine(type_idx: 17), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "vbus", docs: [
+        (id: 0, kind: Property(ty: OutOfLine(type_idx: 18), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "vbus", docs: [
             "Plug VBUS switch state, with the trip reason when the firmware cut it.",
         ], optional: None, meta: None, identity: None),
-        (id: 1, kind: Property(ty: OutOfLine(type_idx: 18), access: ReadWrite(observe: true), write_err_ty: Some(OutOfLine(type_idx: 19)), errors: Some([
+        (id: 1, kind: Property(ty: OutOfLine(type_idx: 19), access: ReadWrite(observe: true), write_err_ty: Some(OutOfLine(type_idx: 20)), errors: Some([
             (ident: "OverVoltage", nested: None),
             (ident: "PdHoldsVbus", nested: None),
             (ident: "NoMeasurement", nested: None),
@@ -1866,16 +1881,16 @@
             "milliseconds, it is no fuse. A mode from a newer host is refused.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None)), identity: None),
         (id: 2, kind: Method(args: [
-            (ident: "off", ty: Instance(type_idx: 26, args: [
-                Type(OutOfLine(type_idx: 27)),
+            (ident: "off", ty: Instance(type_idx: 27, args: [
+                Type(OutOfLine(type_idx: 28)),
                 Type(OutOfLine(type_idx: 9)),
             ]), default: None, flatten: false),
             (ident: "release_sbu", ty: Bool, default: None, flatten: false),
-            (ident: "after", ty: Option(some_ty: Instance(type_idx: 26, args: [
-                Type(OutOfLine(type_idx: 27)),
+            (ident: "after", ty: Option(some_ty: Instance(type_idx: 27, args: [
+                Type(OutOfLine(type_idx: 28)),
                 Type(OutOfLine(type_idx: 9)),
             ])), default: Some("None"), flatten: false),
-        ], return_ty: Some(Result(ok_ty: OutOfLine(type_idx: 17), err_ty: OutOfLine(type_idx: 19))), errors: Some([
+        ], return_ty: Some(Result(ok_ty: OutOfLine(type_idx: 18), err_ty: OutOfLine(type_idx: 20))), errors: Some([
             (ident: "OverVoltage", nested: None),
             (ident: "PdHoldsVbus", nested: None),
             (ident: "NoMeasurement", nested: None),
@@ -1893,7 +1908,7 @@
             "host starts right after the call meets the cut at a known point; without it VBUS goes off at once. Both edges",
             "come from the timer. Answered when VBUS is back on. `Refused` while a cycle runs, `WrongState` in `ForceOff`.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None)), identity: None),
-        (id: 3, kind: Property(ty: OutOfLine(type_idx: 28), access: ReadWrite(observe: true), write_err_ty: None, errors: Some([
+        (id: 3, kind: Property(ty: OutOfLine(type_idx: 29), access: ReadWrite(observe: true), write_err_ty: None, errors: Some([
             (ident: "CommonError", nested: Some([
                 "Refused",
             ])),
@@ -1901,12 +1916,12 @@
             "USB data to the DUT (DATA_CUT). A write ends the data part of a running `usb_cycle`. A cut is `Refused` while",
             "the I/O expander does not answer, and data is connected again when it stops answering.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None)), identity: None),
-        (id: 4, kind: Property(ty: OutOfLine(type_idx: 29), access: ReadWrite(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "orientation", docs: [
+        (id: 4, kind: Property(ty: OutOfLine(type_idx: 30), access: ReadWrite(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "orientation", docs: [
             "Cable orientation for everything on SBU (SWD, UART, I2C, GPIO). Takes effect on the next connect or",
             "configure. `Auto` is resolved at each SWD connect from the SBU levels (`swd.session` shows the result) and",
             "acts as `Normal` everywhere else.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (2), track: None)), identity: None),
-        (id: 5, kind: Property(ty: OutOfLine(type_idx: 30), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "cc", docs: [
+        (id: 5, kind: Property(ty: OutOfLine(type_idx: 31), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "cc", docs: [
             "Detected CC polarity and pull, `Unknown` until UCPD2 is used.",
         ], optional: None, meta: None, identity: None),
         (id: 6, kind: Trait(trait_idx: 7, omitted: None), multiplicity: Flat, since: None, ident: "pd", docs: [
@@ -1914,12 +1929,12 @@
             "(API-30).",
         ], optional: None, meta: None, identity: None),
         (id: 7, kind: Method(args: [
-            (ident: "off", ty: Instance(type_idx: 26, args: [
-                Type(OutOfLine(type_idx: 27)),
+            (ident: "off", ty: Instance(type_idx: 27, args: [
+                Type(OutOfLine(type_idx: 28)),
                 Type(OutOfLine(type_idx: 9)),
             ]), default: None, flatten: false),
             (ident: "with_vbus", ty: Bool, default: None, flatten: false),
-        ], return_ty: Some(Result(ok_ty: OutOfLine(type_idx: 17), err_ty: OutOfLine(type_idx: 19))), errors: Some([
+        ], return_ty: Some(Result(ok_ty: OutOfLine(type_idx: 18), err_ty: OutOfLine(type_idx: 20))), errors: Some([
             (ident: "OverVoltage", nested: None),
             (ident: "PdHoldsVbus", nested: None),
             (ident: "NoMeasurement", nested: None),
@@ -1942,15 +1957,15 @@
             "`ForceOff`.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None)), identity: None),
         (id: 8, kind: Method(args: [
-            (ident: "off", ty: Instance(type_idx: 26, args: [
-                Type(OutOfLine(type_idx: 27)),
+            (ident: "off", ty: Instance(type_idx: 27, args: [
+                Type(OutOfLine(type_idx: 28)),
                 Type(OutOfLine(type_idx: 9)),
             ]), default: None, flatten: false),
-            (ident: "after", ty: Option(some_ty: Instance(type_idx: 26, args: [
-                Type(OutOfLine(type_idx: 27)),
+            (ident: "after", ty: Option(some_ty: Instance(type_idx: 27, args: [
+                Type(OutOfLine(type_idx: 28)),
                 Type(OutOfLine(type_idx: 9)),
             ])), default: Some("None"), flatten: false),
-        ], return_ty: Some(Result(ok_ty: OutOfLine(type_idx: 31), err_ty: OutOfLine(type_idx: 19))), errors: Some([
+        ], return_ty: Some(Result(ok_ty: OutOfLine(type_idx: 32), err_ty: OutOfLine(type_idx: 20))), errors: Some([
             (ident: "OverVoltage", nested: None),
             (ident: "PdHoldsVbus", nested: None),
             (ident: "NoMeasurement", nested: None),
@@ -1975,7 +1990,7 @@
         "receptacle VBUS, and runs the usbpd source policy engine; `messages` carries every message both ways, raw, with",
         "the device time, for logs that are merged with the sink\'s side.",
     ], crate_idx: 0, trait_name: "PlugPd", items: [
-        (id: 0, kind: Property(ty: OutOfLine(type_idx: 32), access: ReadWrite(observe: true), write_err_ty: Some(OutOfLine(type_idx: 33)), errors: Some([
+        (id: 0, kind: Property(ty: OutOfLine(type_idx: 33), access: ReadWrite(observe: true), write_err_ty: Some(OutOfLine(type_idx: 34)), errors: Some([
             (ident: "InUse", nested: None),
             (ident: "CurrentRange", nested: None),
             (ident: "SenderResponseRange", nested: None),
@@ -1992,7 +2007,7 @@
             "lines open. A current above what the receptacle side can give, or a sender-response time out of range, is",
             "`CurrentRange` or `SenderResponseRange`.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None)), identity: None),
-        (id: 1, kind: Property(ty: OutOfLine(type_idx: 34), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "state", docs: [
+        (id: 1, kind: Property(ty: OutOfLine(type_idx: 35), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "state", docs: [
             "Where the source stands: attach, contract, a sink without PD.",
         ], optional: None, meta: None, identity: None),
     ], compact_id: None, meta: None), crate_idx: 0),
@@ -2047,7 +2062,7 @@
             "Bring-up and production test: raw pins, hub registers, UCPD, LEDs (API-18). `Unimplemented` in a firmware",
             "built without the `debug-api` feature.",
         ], optional: None, meta: None, identity: None),
-        (id: 15, kind: StreamFn(ty: OutOfLine(type_idx: 35), delivery: Counted, args: [], return_ty: None, errors: None, batched: None, batch_item_ty: None), multiplicity: Flat, since: Some((line: 3, revision: 0)), ident: "pd_log", docs: [
+        (id: 15, kind: StreamFn(ty: OutOfLine(type_idx: 36), delivery: Counted, args: [], return_ty: None, errors: None, batched: None, batch_item_ty: None), multiplicity: Flat, since: Some((line: 3, revision: 0)), ident: "pd_log", docs: [
             "Every USB PD message sent and received on both ports, raw, with the attach, VBUS and reset events between",
             "them and the device time: one log for the plug (UCPD2) and the receptacle (UCPD1), so a host lines up both",
             "sides (FW-58). Unit: one record.",
@@ -2059,47 +2074,47 @@
     InLine(level: (docs: [
         "Power meter on the receptacle side: VBUS_IN and the current to the DUT, from one ADC window.",
     ], crate_idx: 0, trait_name: "PowerMeter", items: [
-        (id: 0, kind: Property(ty: OutOfLine(type_idx: 36), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: Some(SharedClock)), multiplicity: Flat, since: None, ident: "reading", docs: [
+        (id: 0, kind: Property(ty: OutOfLine(type_idx: 37), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: Some(SharedClock)), multiplicity: Flat, since: None, ident: "reading", docs: [
             "The latest reading, averaged over `window`. `OnChange` means a move beyond `deadband`. Observed in",
             "`Samples` mode: every ADC sequence (714 µs, ~1.4 kHz; longer while `adc` samples more inputs: with H0",
             "806 µs, with the SBU lines and VIO too 1082 µs), each 32x oversampled in hardware but not averaged over",
             "`window`, with its own time. With an `every`, one row per interval: the mean of every sequence since the row before, at the time of its last one.",
         ], optional: None, meta: None, identity: None),
-        (id: 1, kind: Property(ty: Instance(type_idx: 37, args: [
-            Type(OutOfLine(type_idx: 38)),
+        (id: 1, kind: Property(ty: Instance(type_idx: 38, args: [
+            Type(OutOfLine(type_idx: 39)),
             Type(Instance(type_idx: 6, args: [
-                Type(OutOfLine(type_idx: 39)),
                 Type(OutOfLine(type_idx: 40)),
+                Type(OutOfLine(type_idx: 41)),
                 Type(NumericAny(Base(I32))),
                 Type(OutOfLine(type_idx: 9)),
             ])),
         ]), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "temperature", docs: [
             "MCU die temperature.",
         ], optional: None, meta: None, identity: None),
-        (id: 2, kind: Property(ty: OutOfLine(type_idx: 41), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "totals", docs: [
+        (id: 2, kind: Property(ty: OutOfLine(type_idx: 42), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "totals", docs: [
             "Charge and energy since boot or `reset_totals`.",
         ], optional: None, meta: None, identity: None),
         (id: 3, kind: Method(args: [], return_ty: None, errors: None), multiplicity: Flat, since: None, ident: "reset_totals", docs: [
             "Restarts `totals` from zero.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (8), track: None)), identity: None),
-        (id: 4, kind: Property(ty: Instance(type_idx: 26, args: [
-            Type(OutOfLine(type_idx: 27)),
+        (id: 4, kind: Property(ty: Instance(type_idx: 27, args: [
+            Type(OutOfLine(type_idx: 28)),
             Type(OutOfLine(type_idx: 9)),
-        ]), access: ReadWrite(observe: false), write_err_ty: Some(OutOfLine(type_idx: 42)), errors: Some([
+        ]), access: ReadWrite(observe: false), write_err_ty: Some(OutOfLine(type_idx: 43)), errors: Some([
             (ident: "WindowRange", nested: None),
         ]), batched: None), multiplicity: Flat, since: None, ident: "window", docs: [
             "Averaging window behind `reading`, default 10 ms.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (2), track: None)), identity: None),
-        (id: 5, kind: Property(ty: OutOfLine(type_idx: 43), access: ReadWrite(observe: false), write_err_ty: Some(OutOfLine(type_idx: 42)), errors: Some([
+        (id: 5, kind: Property(ty: OutOfLine(type_idx: 44), access: ReadWrite(observe: false), write_err_ty: Some(OutOfLine(type_idx: 43)), errors: Some([
             (ident: "DeadbandInvalid", nested: None),
         ]), batched: None), multiplicity: Flat, since: None, ident: "deadband", docs: [
             "The change that counts for `OnChange` observers, default 20 mV and 10 mA.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (2), track: None)), identity: None),
-        (id: 6, kind: Property(ty: OutOfLine(type_idx: 44), access: ReadOnly(observe: false), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "calibration", docs: [
+        (id: 6, kind: Property(ty: OutOfLine(type_idx: 45), access: ReadOnly(observe: false), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "calibration", docs: [
             "Calibration in use: offset and gain per channel, defaults until FW-9.",
         ], optional: None, meta: None, identity: None),
-        (id: 7, kind: Property(ty: Instance(type_idx: 26, args: [
-            Type(OutOfLine(type_idx: 45)),
+        (id: 7, kind: Property(ty: Instance(type_idx: 27, args: [
+            Type(OutOfLine(type_idx: 46)),
             Type(OutOfLine(type_idx: 9)),
         ]), access: ReadOnly(observe: false), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: Some((line: 4, revision: 5)), ident: "vbus_plug", docs: [
             "VBUS at the plug (PA5), behind the switch, averaged over `window` as `reading` is. Above the receptacle\'s when",
@@ -2110,15 +2125,15 @@
         "The plug SBU lines: one function owns them at a time. A function\'s `configure` takes them when they are free and",
         "answers `InUse` while another one holds them.",
     ], crate_idx: 0, trait_name: "Sbu", items: [
-        (id: 0, kind: Property(ty: OutOfLine(type_idx: 46), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "function", docs: [
+        (id: 0, kind: Property(ty: OutOfLine(type_idx: 47), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "function", docs: [
             "Who has SBU now.",
         ], optional: None, meta: None, identity: None),
         (id: 1, kind: Method(args: [], return_ty: None, errors: None), multiplicity: Flat, since: None, ident: "release", docs: [
             "All SBU pins Hi-Z, level shifter off, pull-ups off, CC drive off; ends a CMSIS-DAP session and either UART",
             "owner.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None)), identity: None),
-        (id: 2, kind: Property(ty: Instance(type_idx: 26, args: [
-            Type(OutOfLine(type_idx: 45)),
+        (id: 2, kind: Property(ty: Instance(type_idx: 27, args: [
+            Type(OutOfLine(type_idx: 46)),
             Type(OutOfLine(type_idx: 9)),
         ]), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "level", docs: [
             "V_SBU as selected (PD3), set through `io_level` of a function.",
@@ -2146,7 +2161,7 @@
         "counterpart (`inputs.button_action`, `meter.window`, `meter.deadband`, the hardware cut) and persists it;",
         "writing a live property does not persist it. The label is `device.label`, persisted the same way.",
     ], crate_idx: 0, trait_name: "Settings", items: [
-        (id: 0, kind: Property(ty: OutOfLine(type_idx: 18), access: ReadWrite(observe: false), write_err_ty: Some(OutOfLine(type_idx: 19)), errors: Some([
+        (id: 0, kind: Property(ty: OutOfLine(type_idx: 19), access: ReadWrite(observe: false), write_err_ty: Some(OutOfLine(type_idx: 20)), errors: Some([
             (ident: "CommonError", nested: Some([
                 "Fault",
             ])),
@@ -2156,7 +2171,7 @@
         ]), batched: None), multiplicity: Flat, since: None, ident: "plug_vbus_at_boot", docs: [
             "`plug.vbus_mode` at boot, default `ForceOff`.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (4), track: None)), identity: None),
-        (id: 1, kind: Property(ty: OutOfLine(type_idx: 25), access: ReadWrite(observe: false), write_err_ty: None, errors: Some([
+        (id: 1, kind: Property(ty: OutOfLine(type_idx: 26), access: ReadWrite(observe: false), write_err_ty: None, errors: Some([
             (ident: "CommonError", nested: Some([
                 "InvalidArgument",
                 "Fault",
@@ -2164,10 +2179,10 @@
         ]), batched: None), multiplicity: Flat, since: None, ident: "button_action", docs: [
             "Boot value of `inputs.button_action`.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (4), track: None)), identity: None),
-        (id: 2, kind: Property(ty: Instance(type_idx: 26, args: [
-            Type(OutOfLine(type_idx: 27)),
+        (id: 2, kind: Property(ty: Instance(type_idx: 27, args: [
+            Type(OutOfLine(type_idx: 28)),
             Type(OutOfLine(type_idx: 9)),
-        ]), access: ReadWrite(observe: false), write_err_ty: Some(OutOfLine(type_idx: 42)), errors: Some([
+        ]), access: ReadWrite(observe: false), write_err_ty: Some(OutOfLine(type_idx: 43)), errors: Some([
             (ident: "CommonError", nested: Some([
                 "Fault",
             ])),
@@ -2175,7 +2190,7 @@
         ]), batched: None), multiplicity: Flat, since: None, ident: "meter_window", docs: [
             "Boot value of `meter.window`.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (4), track: None)), identity: None),
-        (id: 3, kind: Property(ty: OutOfLine(type_idx: 43), access: ReadWrite(observe: false), write_err_ty: Some(OutOfLine(type_idx: 42)), errors: Some([
+        (id: 3, kind: Property(ty: OutOfLine(type_idx: 44), access: ReadWrite(observe: false), write_err_ty: Some(OutOfLine(type_idx: 43)), errors: Some([
             (ident: "CommonError", nested: Some([
                 "Fault",
             ])),
@@ -2183,7 +2198,7 @@
         ]), batched: None), multiplicity: Flat, since: None, ident: "meter_deadband", docs: [
             "Boot value of `meter.deadband`.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (4), track: None)), identity: None),
-        (id: 4, kind: Property(ty: OutOfLine(type_idx: 47), access: ReadWrite(observe: false), write_err_ty: None, errors: Some([
+        (id: 4, kind: Property(ty: OutOfLine(type_idx: 48), access: ReadWrite(observe: false), write_err_ty: None, errors: Some([
             (ident: "CommonError", nested: Some([
                 "InvalidArgument",
                 "Fault",
@@ -2198,10 +2213,10 @@
         ])), multiplicity: Flat, since: None, ident: "reset", docs: [
             "Every setting back to its default, the label too. Factory data (calibration) stays.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (12), track: None)), identity: None),
-        (id: 6, kind: Property(ty: Instance(type_idx: 26, args: [
-            Type(OutOfLine(type_idx: 48)),
+        (id: 6, kind: Property(ty: Instance(type_idx: 27, args: [
+            Type(OutOfLine(type_idx: 49)),
             Type(OutOfLine(type_idx: 9)),
-        ]), access: ReadWrite(observe: false), write_err_ty: Some(OutOfLine(type_idx: 19)), errors: Some([
+        ]), access: ReadWrite(observe: false), write_err_ty: Some(OutOfLine(type_idx: 20)), errors: Some([
             (ident: "CommonError", nested: Some([
                 "Fault",
             ])),
@@ -2215,7 +2230,7 @@
     InLine(level: (docs: [
         "SWD-host settings and session; the transfers go through the CMSIS-DAP v2 interface.",
     ], crate_idx: 0, trait_name: "Swd", items: [
-        (id: 0, kind: Property(ty: OutOfLine(type_idx: 49), access: ReadWrite(observe: false), write_err_ty: None, errors: Some([
+        (id: 0, kind: Property(ty: OutOfLine(type_idx: 50), access: ReadWrite(observe: false), write_err_ty: None, errors: Some([
             (ident: "CommonError", nested: Some([
                 "InvalidArgument",
             ])),
@@ -2223,7 +2238,7 @@
             "How the SWD-host drives the plug SBU lines (FW-21), from the next transfer on. A mode from a newer host",
             "is refused.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None)), identity: None),
-        (id: 1, kind: Property(ty: OutOfLine(type_idx: 50), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "session", docs: [
+        (id: 1, kind: Property(ty: OutOfLine(type_idx: 51), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "session", docs: [
             "CMSIS-DAP session.",
         ], optional: None, meta: None, identity: None),
     ], compact_id: None, meta: None), crate_idx: 0),
@@ -2232,10 +2247,10 @@
         "op-amp follower, 1.2 to 3.3 V; rev A has a fixed 3.3 V. H0 is a 3.3 V line on both. `sbu.level` and the IO level",
         "of `uart[]`, `i2c[]` and `gpio[]` report it.",
     ], crate_idx: 0, trait_name: "Vio", items: [
-        (id: 0, kind: Property(ty: Instance(type_idx: 26, args: [
-            Type(OutOfLine(type_idx: 45)),
+        (id: 0, kind: Property(ty: Instance(type_idx: 27, args: [
+            Type(OutOfLine(type_idx: 46)),
             Type(OutOfLine(type_idx: 9)),
-        ]), access: ReadWrite(observe: true), write_err_ty: Some(OutOfLine(type_idx: 51)), errors: Some([
+        ]), access: ReadWrite(observe: true), write_err_ty: Some(OutOfLine(type_idx: 52)), errors: Some([
             (ident: "Range", nested: None),
             (ident: "Fixed", nested: None),
         ]), batched: None), multiplicity: Flat, since: None, ident: "level", docs: [
@@ -2247,7 +2262,7 @@
             "and a read answers `NoPower` or `Refused` until the next write. Observers get no update for such an error, only a",
             "`missed` count.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None)), identity: None),
-        (id: 1, kind: Property(ty: OutOfLine(type_idx: 52), access: ReadOnly(observe: false), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "range", docs: [
+        (id: 1, kind: Property(ty: OutOfLine(type_idx: 53), access: ReadOnly(observe: false), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "range", docs: [
             "The lowest and highest level `level` takes on this board.",
         ], optional: None, meta: None, identity: None),
     ], compact_id: None, meta: None), crate_idx: 0),
@@ -2555,4 +2570,4 @@
     Some((line: 2, revision: 0)),
     Some((line: 3, revision: 0)),
     Some((line: 4, revision: 0)),
-]), settings: None, moved_types: None, detail: Some(OutOfLine(type_idx: 73)))
+]), settings: None, moved_types: None, detail: Some(OutOfLine(type_idx: 74)))

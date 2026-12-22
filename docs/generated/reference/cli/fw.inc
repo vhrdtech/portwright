@@ -131,7 +131,9 @@ seconds. The USB hub in the dongle stays up, so devices behind it are not
 disturbed until the new firmware starts.
 
 Interrupted, the board waits in the bootloader and `pw fw first-flash` writes it
-from there.
+from there. The boot page, the small program at the start of the flash that
+checks the firmware at every start, is never written by an update. A board that
+has none yet, or an ELF without one, is refused before anything is written.
 
 Usage: portwright fw update [OPTIONS] [ELF]
 
@@ -211,8 +213,9 @@ the version that came up. With several boards in the bootloader, pick one with
 Once the image is verified, sets the chip's option that makes the boot button
 work (nBOOT_SEL = 0) and reads it back. Keep the board plugged in during that
 step: losing power inside it can lock the chip for good. Interrupted anywhere
-else, the board can be flashed again. The bootloader does not tell the board's
-revision: flash revision B boards only.
+else, the board can be flashed again. The boot page is written too, unless the
+board has the same one. The bootloader does not tell the board's revision: flash
+revision B boards only.
 
 Usage: portwright fw first-flash [OPTIONS] [ELF]
 

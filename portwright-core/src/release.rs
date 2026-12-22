@@ -18,7 +18,8 @@ use std::time::Duration;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use crate::update::{FirmwareImage, FirmwareVersion};
+use crate::image::FirmwareImage;
+use crate::update::FirmwareVersion;
 
 /// The repository whose releases carry the firmware.
 pub const GITHUB_REPO: &str = "vhrdtech/portwright";

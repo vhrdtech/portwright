@@ -73,7 +73,8 @@
 //! 0.13.0 adds the trip reason [`GuardTrip::VbusAboveRating`] and `meter.vbus_plug` (FW-98), and the hardware cut of
 //! plug VBUS: [`GuardTrip::HardwareOverCurrent`] and `device.settings.plug_vbus_cut_current` (FW-76).
 //! [`GuardTrip::VbusChanged`] is the header's cut on a new PD voltage (FW-77). Wire `w4.5`: older hosts and devices keep
-//! connecting; an older host reads a new reason as `Unknown`.
+//! connecting; an older host reads a new reason as `Unknown`. `device.boot_page` says which boot page the board has
+//! (FW-104); a firmware without the item has none, and its flash layout is the old one.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -170,6 +171,23 @@ pub trait Device {
     /// The update node: the firmware in place, written by the ROM bootloader (`Profile::InPlace`, `device.boot`
     /// only), API-58.
     ww_impl!(dfu: Dfu);
+    /// The boot page in the first flash page (FW-104): it checks the firmware at every start. An update never writes
+    /// it, so its version can differ from the one the firmware was built with.
+    #[since = "w4.5"]
+    property!(ro boot_page: BootPage);
+}
+
+/// What the boot page says about itself, see [`Device::boot_page`].
+#[derive_shrink_wrap(
+    borrowed,
+    owned(feature = "std"),
+    derive(Copy, Clone, Debug, PartialEq, Eq)
+)]
+pub struct BootPage {
+    /// The flash layout it starts images of. An image of another layout is refused.
+    pub layout: u16,
+    /// Counted up with every change of the boot page program.
+    pub version: u16,
 }
 
 /// Firmware update over the API (`ww_dfu`): here only who the node is. Updates go through the STM32 ROM bootloader

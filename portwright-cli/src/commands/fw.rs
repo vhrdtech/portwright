@@ -13,6 +13,7 @@ use portwright_core::any_line::{AnyLine, ApiLine, Line};
 use portwright_core::first_flash::{
     self, BootButton, BootButtonChoice, BootButtonReport, FirstFlashReport,
 };
+use portwright_core::image::PageInfo;
 use portwright_core::release::{self, FirmwareRelease, Freshness, ReleaseError};
 use portwright_core::update::{FirmwareImage, FirmwareVersion, UpdateReport, UpdateStep};
 
@@ -40,7 +41,9 @@ pub enum Fw {
     /// the old and the new version. Takes about 45 seconds. The USB hub in the dongle stays
     /// up, so devices behind it are not disturbed until the new firmware starts.
     ///
-    /// Interrupted, the board waits in the bootloader and `pw fw first-flash` writes it from there.
+    /// Interrupted, the board waits in the bootloader and `pw fw first-flash` writes it from there. The boot page, the
+    /// small program at the start of the flash that checks the firmware at every start, is never written by an update. A
+    /// board that has none yet, or an ELF without one, is refused before anything is written.
     #[command(after_help = "Examples:
   pw fw update                 the latest release on the selected dongle
   pw fw update --all           the latest release on every connected dongle, one after another
@@ -54,7 +57,8 @@ pub enum Fw {
     ///
     /// Once the image is verified, sets the chip's option that makes the boot button work (nBOOT_SEL = 0) and reads
     /// it back. Keep the board plugged in during that step: losing power inside it can lock the chip for good.
-    /// Interrupted anywhere else, the board can be flashed again. The bootloader does not tell the board's revision:
+    /// Interrupted anywhere else, the board can be flashed again. The boot page is written too, unless the board has the
+    /// same one. The bootloader does not tell the board's revision:
     /// flash revision B boards only.
     #[command(after_help = "Examples:
   pw fw first-flash                   the latest release on the only board in the bootloader
@@ -269,17 +273,19 @@ fn latest(ctx: &Context) -> Result<FirmwareRelease, ReleaseError> {
 /// Through the dynamic client: a firmware on another wire line tells its version too, with what to do about it.
 fn version(ctx: &Context) -> anyhow::Result<ExitCode> {
     let selector = super::selector(ctx)?;
-    let (api, fw) = super::runtime()?.block_on(async {
+    let (api, fw, boot_page) = super::runtime()?.block_on(async {
         let dongle = super::open_any_line(ctx, selector.as_ref()).await?;
         let fw = dongle.firmware_version().await;
+        let boot_page = dongle.boot_page().await;
         let api = dongle.api().clone();
         dongle.close().await?;
-        portwright_core::Result::Ok((api, fw?))
+        portwright_core::Result::Ok((api, fw?, boot_page?))
     })?;
     let latest = latest(ctx);
     Output::stdout(ctx).emit(&Version {
         api: &api,
         fw: &fw,
+        boot_page,
         latest: &latest,
     })?;
     Ok(ExitCode::Success)
@@ -297,10 +303,11 @@ fn chain(e: &dyn std::error::Error) -> String {
     text
 }
 
-/// The running firmware, the API version it answers with and the latest release.
+/// The running firmware, the API version it answers with, the boot page and the latest release.
 struct Version<'a> {
     api: &'a ApiLine,
     fw: &'a FirmwareVersion,
+    boot_page: Option<PageInfo>,
     latest: &'a Result<FirmwareRelease, ReleaseError>,
 }
 
@@ -314,12 +321,24 @@ impl Render for Version<'_> {
             th.value(&self.api.version),
             line_note(self.api, th)
         )?;
+        let page = th.key("boot page");
+        match self.boot_page {
+            Some(p) => writeln!(out, "{page} {}", th.value(p.version))?,
+            None => writeln!(
+                out,
+                "{page} {}, hold the boot button while plugging the board in, then `pw fw first-flash`",
+                th.warn("none")
+            )?,
+        }
         match self.latest {
             Ok(r) => {
                 let freshness = Freshness::of(self.fw, r);
                 let state = match freshness {
                     Freshness::UpToDate => th.ok(freshness.to_string()),
-                    Freshness::UpdateAvailable => th.warn(format!("{freshness}: pw fw update")),
+                    // without a boot page the way to it is the line above
+                    Freshness::UpdateAvailable if self.boot_page.is_some() => {
+                        th.warn(format!("{freshness}: pw fw update"))
+                    }
                     _ => th.dim(freshness.to_string()),
                 };
                 writeln!(
@@ -344,6 +363,10 @@ impl Render for Version<'_> {
         v["api_version"] = self.api.version.as_str().into();
         v["api_wire"] = self.api.wire.as_deref().into();
         v["api_line"] = self.api.line.as_str().into();
+        v["boot_page"] = self.boot_page.map_or(
+            serde_json::Value::Null,
+            |p| serde_json::json!({ "layout": p.layout, "version": p.version }),
+        );
         match self.latest {
             Ok(r) => {
                 v["latest"] = serde_json::json!({
@@ -371,7 +394,7 @@ fn line_note(api: &ApiLine, th: &Theme) -> String {
         Line::ThisHost => String::new(),
         Line::Older => format!(
             " ({wire}), {}",
-            th.warn("an older line than this pw's: `pw fw update` brings it to this line")
+            th.warn("an older line than this pw's: a firmware update brings it to this line")
         ),
         Line::Newer => format!(
             " ({wire}), {}",
@@ -706,6 +729,16 @@ impl Render for Report<'_> {
                 line_note(&r.new_api, th)
             )?;
         }
+        if r.boot_page_version != r.image_boot_page_version {
+            writeln!(
+                out,
+                "{}: {} {} stays, the image has {}: `pw fw first-flash` writes it, an update does not",
+                th.key(&r.serial),
+                th.key("boot page"),
+                th.value(r.boot_page_version),
+                th.value(r.image_boot_page_version)
+            )?;
+        }
         Ok(())
     }
 
@@ -818,17 +851,22 @@ mod tests {
         let v = Version {
             api: &api,
             fw: &fw,
+            boot_page: Some(PageInfo {
+                layout: 1,
+                version: 1,
+            }),
             latest: &latest,
         };
         assert_eq!(
             render(Format::Text, &v),
-            "portwright 0.20.18 (841ef1f-dirty, release)\nportwright_api 0.5.1\nlatest 0.20.19 (v0.20.19), update available: pw fw update\n"
+            "portwright 0.20.18 (841ef1f-dirty, release)\nportwright_api 0.5.1\nboot page 1\nlatest 0.20.19 (v0.20.19), update available: pw fw update\n"
         );
         let v: serde_json::Value = serde_json::from_str(&render(Format::Json, &v)).unwrap();
         assert_eq!(v["version"], "0.20.18");
         assert_eq!(v["git"], "841ef1f");
         assert_eq!(v["api_version"], "0.5.1");
         assert_eq!(v["api_line"], "this_host");
+        assert_eq!(v["boot_page"]["version"], 1);
         assert_eq!(v["latest"]["version"], "0.20.19");
         assert_eq!(v["latest"]["freshness"], "update_available");
     }
@@ -841,14 +879,22 @@ mod tests {
         let v = Version {
             api: &api,
             fw: &fw,
+            boot_page: None,
             latest: &latest,
         };
         let text = render(Format::Text, &v);
+        assert!(
+            text.contains(
+                "\nboot page none, hold the boot button while plugging the board in, then `pw fw first-flash`\n"
+            ),
+            "{text}"
+        );
         assert!(
             text.ends_with("latest could not check: this host has no release source\n"),
             "{text}"
         );
         let v: serde_json::Value = serde_json::from_str(&render(Format::Json, &v)).unwrap();
+        assert_eq!(v["boot_page"], serde_json::Value::Null);
         assert_eq!(v["latest"], serde_json::Value::Null);
         assert!(v["latest_error"].is_string(), "{v}");
     }
@@ -861,11 +907,15 @@ mod tests {
         let v = Version {
             api: &api,
             fw: &fw,
+            boot_page: Some(PageInfo {
+                layout: 1,
+                version: 1,
+            }),
             latest: &latest,
         };
         let text = render(Format::Text, &v);
         assert!(
-            text.contains("portwright_api 0.9.0 (wire w2.2), an older line than this pw's: `pw fw update` brings it to this line\n"),
+            text.contains("portwright_api 0.9.0 (wire w2.2), an older line than this pw's: a firmware update brings it to this line\n"),
             "{text}"
         );
         let v: serde_json::Value = serde_json::from_str(&render(Format::Json, &v)).unwrap();
@@ -903,6 +953,8 @@ mod tests {
             },
             new_api: api("0.10.0", "w3.0", Line::ThisHost),
             bytes: 415_000,
+            boot_page_version: 1,
+            image_boot_page_version: 1,
             seconds: 43.21,
         };
         assert_eq!(
@@ -917,14 +969,26 @@ mod tests {
         assert_eq!(v["old_api"]["line"], "older");
         assert_eq!(v["new_api"]["line"], "this_host");
 
+        // another boot page than the image's is no error
+        let older_page = UpdateReport {
+            boot_page_version: 0,
+            ..r
+        };
+        let text = render(Format::Text, &Report(&older_page));
+        assert!(
+            text.ends_with("\n204B319B5431: boot page 0 stays, the image has 1: `pw fw first-flash` writes it, an update does not\n"),
+            "{text}"
+        );
+
         // an image of another line is written all the same: the second line says so
         let other = UpdateReport {
             new_api: api("0.9.0", "w2.2", Line::Older),
-            ..r
+            boot_page_version: 1,
+            ..older_page
         };
         let text = render(Format::Text, &Report(&other));
         assert!(
-            text.ends_with("\n204B319B5431: portwright_api 0.9.0 (wire w2.2), an older line than this pw's: `pw fw update` brings it to this line\n"),
+            text.ends_with("\n204B319B5431: portwright_api 0.9.0 (wire w2.2), an older line than this pw's: a firmware update brings it to this line\n"),
             "{text}"
         );
     }

@@ -4,22 +4,41 @@
 use crate::release::{
     Asset, FirmwareRelease, GITHUB_REPO, ReleaseError, ReleaseSource, asset_names, checksum_file,
 };
-use crate::update::FLASH_START;
+use portwright_board::boot::image::{FLASH_START, Header, IMAGE_START};
+use portwright_boot::BOOT_PAGE;
 
-/// The first bytes of a mock firmware image; the version follows as three little-endian `u32`.
-pub(crate) const MOCK_FIRMWARE_MARKER: &[u8; 8] = b"PWMOCKFW";
+/// The first bytes of a mock firmware; the version follows as three little-endian `u32`.
+const MOCK_FIRMWARE_MARKER: &[u8; 8] = b"PWMOCKFW";
+/// The first bytes of one that crashes at every start.
+const CRASHING_FIRMWARE_MARKER: &[u8; 8] = b"PWMOCKCR";
+/// Bytes of the marker and the version.
+pub(super) const MOCK_HEADER_BYTES: usize = 20;
 
-/// Bytes of a mock image after its header: enough for the progress bar to move.
-const MOCK_IMAGE_FILL_BYTES: usize = 6 * 1024;
+/// Bytes of a mock firmware after marker and version: enough for the progress bar to move, and whole doublewords.
+const MOCK_IMAGE_FILL_BYTES: usize = 6 * 1024 + 4;
 
-/// A firmware ELF a mock dongle boots as `version`: one load segment at the start of the flash, the marker and the
-/// version first.
+/// A firmware ELF a mock dongle boots as `version`: one load segment at the start of the flash with the boot page, the
+/// image header and the firmware, which starts with the marker and the version.
 pub fn mock_firmware_elf(version: [u32; 3]) -> Vec<u8> {
-    let mut payload = MOCK_FIRMWARE_MARKER.to_vec();
+    elf_of(MOCK_FIRMWARE_MARKER, version)
+}
+
+/// The same for a firmware that crashes at every start, so that the boot page gives up on it.
+pub fn crashing_firmware_elf(version: [u32; 3]) -> Vec<u8> {
+    elf_of(CRASHING_FIRMWARE_MARKER, version)
+}
+
+fn elf_of(marker: &[u8; 8], version: [u32; 3]) -> Vec<u8> {
+    let mut firmware = marker.to_vec();
     for part in version {
-        payload.extend_from_slice(&part.to_le_bytes());
+        firmware.extend_from_slice(&part.to_le_bytes());
     }
-    payload.extend((0..MOCK_IMAGE_FILL_BYTES).map(|i| (i % 251) as u8));
+    firmware.extend((0..MOCK_IMAGE_FILL_BYTES).map(|i| (i % 251) as u8));
+    let header = Header::of(&firmware).expect("a mock firmware is a few KiB of whole doublewords");
+    let mut payload = BOOT_PAGE.to_vec();
+    payload.extend_from_slice(&header.to_bytes());
+    payload.resize((IMAGE_START - FLASH_START) as usize, 0xFF);
+    payload.extend_from_slice(&firmware);
     let len = u32::try_from(payload.len()).expect("a mock image is a few KiB");
     const EHSIZE: u16 = 52;
     const PHENTSIZE: u16 = 32;
@@ -52,14 +71,29 @@ pub fn mock_firmware_elf(version: [u32; 3]) -> Vec<u8> {
     elf
 }
 
-/// The version a mock image at the start of the flash says, `None` for any other image.
-pub(crate) fn mock_firmware_version(flash: &[u8]) -> Option<[u32; 3]> {
-    let rest = flash.strip_prefix(MOCK_FIRMWARE_MARKER.as_slice())?;
-    let word = |i: usize| {
-        let bytes = rest.get(i * 4..i * 4 + 4)?;
-        Some(u32::from_le_bytes(bytes.try_into().ok()?))
-    };
-    Some([word(0)?, word(1)?, word(2)?])
+/// What a mock firmware says at its start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct MockFirmware {
+    pub(super) version: [u32; 3],
+    pub(super) crashes: bool,
+}
+
+impl MockFirmware {
+    /// `None` for any other firmware.
+    pub(super) fn read(image: &[u8]) -> Option<Self> {
+        let (marker, rest) = image.split_first_chunk::<8>()?;
+        let crashes = match marker {
+            MOCK_FIRMWARE_MARKER => false,
+            CRASHING_FIRMWARE_MARKER => true,
+            _ => return None,
+        };
+        let word = |i: usize| {
+            let bytes = rest.get(i * 4..i * 4 + 4)?;
+            Some(u32::from_le_bytes(bytes.try_into().ok()?))
+        };
+        let version = [word(0)?, word(1)?, word(2)?];
+        Some(MockFirmware { version, crashes })
+    }
 }
 
 /// What a [MockReleases] does when asked.
@@ -194,15 +228,19 @@ mod tests {
     use super::*;
     use crate::release::{ReleaseSource, download};
     use crate::update::FirmwareImage;
+    use portwright_board::boot::image::HEADER_BYTES;
+
+    const UPDATE_BYTES: usize = HEADER_BYTES + MOCK_HEADER_BYTES + MOCK_IMAGE_FILL_BYTES;
 
     #[test]
     fn mock_image_is_a_firmware_elf_with_its_version() {
         let elf = mock_firmware_elf([0, 25, 0]);
         let image = FirmwareImage::from_elf(&elf).unwrap();
-        assert_eq!(image.len(), 8 + 12 + MOCK_IMAGE_FILL_BYTES);
-        let payload = &elf[84..];
-        assert_eq!(mock_firmware_version(payload), Some([0, 25, 0]));
-        assert_eq!(mock_firmware_version(&[0xFF; 32]), None);
+        assert_eq!(image.update_bytes(), UPDATE_BYTES);
+        let firmware = &elf[84 + (IMAGE_START - FLASH_START) as usize..];
+        let read = MockFirmware::read(firmware).unwrap();
+        assert_eq!((read.version, read.crashes), ([0, 25, 0], false));
+        assert_eq!(MockFirmware::read(&[0xFF; 32]), None);
     }
 
     #[test]
@@ -211,7 +249,7 @@ mod tests {
         let latest = releases.latest().unwrap();
         assert_eq!(latest.tag, "v0.25.0");
         let image = download(&releases, &latest, &mut |_, _| {}).unwrap();
-        assert_eq!(image.len(), 8 + 12 + MOCK_IMAGE_FILL_BYTES);
+        assert_eq!(image.update_bytes(), UPDATE_BYTES);
 
         let corrupt = releases.clone().with_corrupt_image();
         let e = download(&corrupt, &latest, &mut |_, _| {}).unwrap_err();

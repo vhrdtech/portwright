@@ -4,7 +4,8 @@ expression: "serde_json::to_string_pretty(&json).unwrap()"
 ---
 {
   "boot_button": "set",
-  "bytes": 6164,
+  "boot_page_version": 1,
+  "bytes": 8248,
   "flash_optr": 4278189738,
   "new": {
     "dirty": false,
@@ -20,6 +21,6 @@ expression: "serde_json::to_string_pretty(&json).unwrap()"
   },
   "release": "v0.25.0",
   "result": "flashed",
-  "seconds": 3.6164,
+  "seconds": 3.8248,
   "serial": "61346B370A51"
 }

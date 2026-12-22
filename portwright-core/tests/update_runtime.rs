@@ -24,10 +24,10 @@ fn runtime_dropped_after_an_update_does_not_panic() {
     let latest = releases.latest().unwrap();
     let image = download(&releases, &latest, &mut |_, _| {}).unwrap();
     assert_eq!(
-        image.len(),
+        image.update_bytes(),
         FirmwareImage::from_elf(&mock_firmware_elf([0, 28, 0]))
             .unwrap()
-            .len()
+            .update_bytes()
     );
 
     let mock = MockDevice::start("core/update-runtime");

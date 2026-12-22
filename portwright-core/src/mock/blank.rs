@@ -1,9 +1,10 @@
 //! Boards as they come from assembly (CLI-82): each has a simulated STM32G0B1 with an empty flash in its ROM
 //! bootloader ([SimG0Board]) and a mock dongle that shows up once the chip runs what was written.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
+use portwright_board::boot::{BootWord, Entry};
 use wire_weaver_client::follow::Bus;
 use wire_weaver_client::{DeviceInfo, UsbLocation};
 /// What cuts a request of a board's chip short ([SimG0Board::fail_at]).
@@ -11,12 +12,11 @@ pub use ww_boot_rom::sim::Fault;
 use ww_boot_rom::sim::{Running, SimG0Board};
 use ww_stm32_dfu::proto::{ROM_DFU_PID, ST_VID};
 
-use super::release::mock_firmware_version;
-use super::rom::{HEADER_BYTES, uid_words};
+use super::boot_page::{self, Outcome};
+use super::rom::uid_words;
 use super::{MockDevice, MockState};
 use crate::device::DeviceEntry;
 use crate::first_flash::Site;
-use crate::update::FLASH_START;
 use crate::{Error, Result};
 
 /// The bus the simulated boards are on, as in [super::BENCH_USB_PATH].
@@ -33,6 +33,16 @@ struct SimBoard {
     port_chain: Vec<u8>,
     /// Reboot requests of the firmware the chip has followed.
     reboots: AtomicUsize,
+    boot: Mutex<Boot>,
+}
+
+/// What the boot page of a simulated chip has done.
+#[derive(Default)]
+struct Boot {
+    word: BootWord,
+    /// The firmware runs since the chip was looked at last. A power cycle in between goes unseen: the flash is the same,
+    /// and so is the decision.
+    is_running: bool,
 }
 
 impl std::fmt::Debug for SimBoard {
@@ -57,6 +67,7 @@ impl SimBoards {
                 mock: Arc::new(MockDevice::start_with(&path, state)),
                 port_chain: vec![2, port],
                 reboots: AtomicUsize::new(0),
+                boot: Mutex::default(),
             }
         });
         SimBoards(Arc::new(boards.collect()))
@@ -70,6 +81,11 @@ impl SimBoards {
     /// The chip of board `nth`: its option bytes, power cuts, lost links.
     pub fn chip(&self, nth: usize) -> Option<&SimG0Board> {
         self.0.get(nth).map(|b| &b.chip)
+    }
+
+    /// What board `nth` does now, its boot page asked.
+    pub async fn running(&self, nth: usize) -> Option<Running> {
+        Some(self.0.get(nth)?.now().await)
     }
 
     /// The boards that run a firmware, as a listing shows dongles.
@@ -91,20 +107,38 @@ impl SimBoard {
         crate::device::usb_path(BUS_ID, &self.port_chain)
     }
 
-    /// What the chip does now, after the firmware's reboot requests; a firmware it runs tells the version written.
+    /// What the chip does now, after the firmware's reboot requests and the boot page's decision; a firmware it runs
+    /// tells the version and the boot page written.
     async fn now(&self) -> Running {
         let reboots = self.mock.with(|s| s.reboots.len()).await;
         if self.reboots.swap(reboots, Ordering::Relaxed) < reboots {
             self.chip.enter_bootloader();
         }
         let running = self.chip.running();
-        if running == Running::Flash {
-            let header = self.chip.rom().memory(FLASH_START, HEADER_BYTES);
-            if let Some(version) = mock_firmware_version(&header)
-                && let Some(mock) = super::running(&self.mock.path)
-            {
-                mock.boot(version).await;
+        let started = {
+            // Poison is ignored: a test that panicked with the lock held has failed already
+            let mut boot = self.boot.lock().unwrap_or_else(PoisonError::into_inner);
+            if running != Running::Flash {
+                boot.is_running = false;
+                return running;
             }
+            if boot.is_running {
+                return running;
+            }
+            let outcome = boot_page::start(self.chip.rom(), Entry::Jump, &mut boot.word);
+            boot.is_running = outcome != Outcome::Rom;
+            outcome
+        };
+        let Outcome::Firmware(version) = started else {
+            self.chip.enter_bootloader();
+            return Running::Bootloader;
+        };
+        let page = boot_page::page_in(self.chip.rom());
+        self.mock.with(move |s| s.boot_page = page).await;
+        if let Some(version) = version
+            && let Some(mock) = super::running(&self.mock.path)
+        {
+            mock.boot(version).await;
         }
         running
     }

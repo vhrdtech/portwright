@@ -5,6 +5,9 @@
 //! [set_boot_button] does the button part later, on a dongle that runs a firmware. The rules of the chip, the order of
 //! the writes and the refusals are `ww_boot_rom::stm32g0`'s.
 //!
+//! It is also what writes the boot page (FW-104). A board that has the image's boot page already keeps it and gets the
+//! rest as from an update; any other board gets the whole image.
+//!
 //! The option bytes are written at most once per run, after the image is verified and only when the bit is not right
 //! yet. Losing power in those milliseconds can lock the chip for good (RM0444 3.4.2, ES0548 2.2.9): the caller hears
 //! [UpdateStep::BootButton] right before and tells the person to leave the board plugged in.
@@ -12,15 +15,17 @@
 use std::fmt;
 use std::time::{Duration, Instant};
 
+use portwright_board::boot::image::FLASH_START;
 use serde::Serialize;
 use wire_weaver_client::follow::{Bus, Follow, UsbBus, is_wire_weaver};
 use ww_boot_rom::stm32g0::{self, Boot0Pin, OptionBytes};
-use ww_boot_rom::ww_stm32_dfu::{self, DfuIo, Dfuse, Stage};
+use ww_boot_rom::ww_stm32_dfu::{self, DfuIo, Dfuse, Progress, Stage};
 use ww_boot_rom::{Timeouts, back_in_stm32_dfu, is_stm32_dfu, open_retrying};
 
 use crate::any_line::{AnyLine, ApiLine};
 use crate::device::{DeviceEntry, Selector, usb_path};
-use crate::update::{FLASH_START, FirmwareImage, FirmwareVersion, UpdateStep, answered, came_back};
+use crate::image::{FirmwareImage, read_page};
+use crate::update::{FirmwareVersion, UpdateStep, answered, came_back};
 use crate::{Error, Result};
 
 /// How long the bootloader may stay on USB after the option bytes were written: a chip that loads them resets at
@@ -188,6 +193,8 @@ pub struct FirstFlashReport {
     pub new_api: ApiLine,
     /// Bytes written.
     pub bytes: usize,
+    /// Version of the boot page the board has now.
+    pub boot_page_version: u16,
     #[serde(flatten)]
     pub button: BootButtonReport,
     pub seconds: f64,
@@ -309,7 +316,7 @@ async fn flash_with(
     let options = stm32g0::check_chip(&mut dfu)
         .await
         .map_err(|e| rom_error(serial, e))?;
-    write_image(&mut dfu, image, on_step).await.map_err(|e| {
+    let bytes = write_image(&mut dfu, image, on_step).await.map_err(|e| {
         Error::Link(format!(
             "first flash of {serial}: {e}; flash it again, after a power cycle if it is no longer listed"
         ))
@@ -329,28 +336,39 @@ async fn flash_with(
         serial: serial.to_owned(),
         new,
         new_api,
-        bytes: image.len(),
+        bytes,
+        boot_page_version: image.page().version,
         button,
         seconds: started.elapsed().as_secs_f64(),
     })
 }
 
-/// Erases, writes and verifies `image`, its first doubleword last: until then the chip starts its ROM bootloader at
-/// power-on.
-pub(crate) async fn write_image<I: DfuIo>(
+/// Erases, writes and verifies `image`, and its boot page unless the chip has that one. Until the last doubleword is in
+/// place the chip starts its ROM bootloader at power-on. Returns the bytes written.
+async fn write_image<I: DfuIo>(
     dfu: &mut Dfuse<I>,
     image: &FirmwareImage,
     on_step: &mut impl FnMut(UpdateStep, u64, u64),
-) -> std::result::Result<(), stm32g0::Error> {
-    let mut progress = |stage: Stage, done: u64, total: u64| {
+) -> std::result::Result<usize, stm32g0::Error> {
+    let page = read_page(dfu).await?;
+    let mut progress = dfu_progress(on_step);
+    if image.has_page(&page) {
+        image.write_behind_page(dfu, &mut progress).await
+    } else {
+        image.write_whole(dfu, &mut progress).await
+    }
+}
+
+/// The stages of a write as steps for `on_step`.
+pub(crate) fn dfu_progress(on_step: &mut impl FnMut(UpdateStep, u64, u64)) -> impl Progress {
+    |stage: Stage, done: u64, total: u64| {
         let step = match stage {
             Stage::Erase => UpdateStep::Erase,
             Stage::Write => UpdateStep::Write,
             Stage::Verify => UpdateStep::Verify,
         };
         on_step(step, done, total);
-    };
-    stm32g0::write_image(dfu, &image.image, &mut progress).await
+    }
 }
 
 async fn set_button_with(
@@ -518,7 +536,10 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::mock::MockState;
+    use portwright_board::boot::image::PageInfo;
+
     use crate::mock::blank::SimBoards;
+    use crate::mock::boot_page::page_as;
     use crate::mock::release::mock_firmware_elf;
 
     /// `FLASH_OPTR` with `nBOOT_SEL` = 0, every other bit as from the factory.
@@ -566,6 +587,11 @@ pub(crate) mod tests {
         sim.chip(0).unwrap()
     }
 
+    /// What the board does now, its boot page asked.
+    pub(crate) async fn state(sim: &SimBoards) -> Running {
+        sim.running(0).await.unwrap()
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_blank_board_ends_in_the_firmware_with_a_working_button() {
         let sim = blank(&["blank"]);
@@ -584,7 +610,8 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(report.serial, board.serial);
         assert_eq!(report.new.to_string(), "portwright-mock 0.25.0 (release)");
-        assert_eq!(report.bytes, image().len());
+        // page 0, the header and the firmware
+        assert_eq!(report.bytes, 2048 + image().update_bytes());
         let button = BootButtonReport {
             boot_button: BootButton::Set,
             flash_optr: BUTTON_OPTR,
@@ -603,13 +630,13 @@ pub(crate) mod tests {
             ]
         );
         assert_eq!(
-            (chip(&sim).running(), chip(&sim).option_writes()),
+            (state(&sim).await, chip(&sim).option_writes()),
             (Running::Flash, 1)
         );
         // the button held at power-on starts the bootloader, released the firmware
         chip(&sim).press_boot0(true);
         chip(&sim).power_cycle();
-        assert_eq!(chip(&sim).running(), Running::Bootloader);
+        assert_eq!(state(&sim).await, Running::Bootloader);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -642,7 +669,7 @@ pub(crate) mod tests {
             assert_eq!(button.boot_button, expected);
             assert_eq!(button.flash_optr, BUTTON_OPTR);
             assert_eq!(chip(&sim).option_writes(), 1);
-            assert_eq!(chip(&sim).running(), Running::Flash);
+            assert_eq!(state(&sim).await, Running::Flash);
         }
     }
 
@@ -657,7 +684,7 @@ pub(crate) mod tests {
         let refused = set_button(&sim).await.unwrap_err();
         assert!(matches!(refused, Error::Incompatible(_)), "{refused:?}");
         assert_eq!(chip(&sim).option_writes(), 0);
-        assert_eq!(chip(&sim).running(), Running::Flash);
+        assert_eq!(state(&sim).await, Running::Flash);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -740,6 +767,110 @@ pub(crate) mod tests {
         });
     }
 
+    /// What is in the flash before a first flash.
+    #[derive(Clone, Copy, Debug)]
+    enum Before {
+        Blank,
+        /// The same boot page with an older firmware: page 0 is not written.
+        SamePage,
+        /// Another version of the boot page with an older firmware.
+        OlderPage,
+        /// A firmware of the flash layout without a boot page.
+        NoPage,
+    }
+
+    /// A board with `before` in its flash, in its bootloader by the boot button.
+    async fn board_with(before: Before, name: &str) -> SimBoards {
+        let sim = blank(&[name]);
+        chip(&sim).set_optr(BUTTON_OPTR);
+        let old = image_of(24);
+        match before {
+            Before::Blank => return sim,
+            Before::SamePage => {}
+            Before::OlderPage => {
+                let page = page_as(PageInfo {
+                    version: 0,
+                    ..old.page()
+                });
+                flash_image(&sim, &old, BootButtonChoice::Skip)
+                    .await
+                    .unwrap();
+                chip(&sim).rom().preload(FLASH_START, &page);
+            }
+            Before::NoPage => chip(&sim).rom().preload(FLASH_START, &[1; 8192]),
+        }
+        if matches!(before, Before::SamePage) {
+            flash_image(&sim, &old, BootButtonChoice::Skip)
+                .await
+                .unwrap();
+        }
+        chip(&sim).press_boot0(true);
+        chip(&sim).power_cycle();
+        chip(&sim).press_boot0(false);
+        sim
+    }
+
+    fn image_of(minor: u32) -> FirmwareImage {
+        FirmwareImage::from_elf(&mock_firmware_elf([0, minor, 0])).unwrap()
+    }
+
+    /// The start of the flash that holds something in these tests.
+    pub(crate) fn content(sim: &SimBoards) -> Vec<u8> {
+        chip(sim).rom().memory(FLASH_START, 16 * 1024)
+    }
+
+    /// Power cut or link lost at every request of a first flash over `before` (FW-104): after a power cycle the board is
+    /// in its bootloader, or runs the whole image or what it held, never a part of one.
+    async fn cut_a_first_flash_over(before: Before) {
+        let sim = board_with(before, &format!("cut/{before:?}")).await;
+        let start = chip(&sim).requests();
+        flash(&sim, BootButtonChoice::Skip).await.unwrap();
+        let requests = chip(&sim).requests() - start;
+        assert!(requests > 20, "{requests} requests are no whole run");
+        let cases: Vec<(usize, Fault)> = (0..requests)
+            .flat_map(|at| [(at, Fault::PowerCut), (at, Fault::LinkLost)])
+            .collect();
+        on_threads(&cases, async |cases| {
+            for &(at, fault) in cases {
+                let name = format!("cut/{before:?}/{fault:?}/{at}");
+                let sim = board_with(before, &name).await;
+                let held = content(&sim);
+                chip(&sim).fail_at(at, fault);
+                let cut = flash(&sim, BootButtonChoice::Skip).await;
+                assert!(cut.is_err(), "{name}");
+                chip(&sim).power_cycle();
+                let holds = content(&sim);
+                match state(&sim).await {
+                    Running::Bootloader => {}
+                    Running::Flash => {
+                        assert!(holds == held || image().is_in(&holds), "{name}: {cut:?}");
+                    }
+                    other => panic!("{name}: {other:?} after {cut:?}"),
+                }
+            }
+        });
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_first_flash_cut_over_a_blank_chip() {
+        cut_a_first_flash_over(Before::Blank).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_first_flash_cut_over_the_same_boot_page() {
+        cut_a_first_flash_over(Before::SamePage).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_first_flash_cut_over_an_older_boot_page() {
+        cut_a_first_flash_over(Before::OlderPage).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_first_flash_cut_over_the_layout_without_one() {
+        cut_a_first_flash_over(Before::NoPage).await;
+    }
+
     /// Runs `run` on `cases` in a few parts at once, each on a thread and a runtime of its own.
     pub(crate) fn on_threads<C: Sync>(cases: &[C], run: impl AsyncFn(&[C]) + Sync) {
         const THREADS: usize = 4;
@@ -763,7 +894,7 @@ pub(crate) mod tests {
         chip(&sim).fail_at(at, fault);
         let first = flash(&sim, BootButtonChoice::Set).await;
         chip(&sim).power_cycle();
-        match chip(&sim).running() {
+        match state(&sim).await {
             Running::Bootloader => {
                 flash(&sim, BootButtonChoice::Set)
                     .await
@@ -778,7 +909,7 @@ pub(crate) mod tests {
         }
         assert_eq!(chip(&sim).optr(), BUTTON_OPTR, "{name}");
         assert_eq!(chip(&sim).option_writes(), 1, "{name}");
-        assert_eq!(chip(&sim).running(), Running::Flash, "{name}");
+        assert_eq!(state(&sim).await, Running::Flash, "{name}");
         assert_eq!(sim.dongles().await.len(), 1, "{name}");
     }
 }

@@ -217,17 +217,12 @@ hooks-all:
 hooks-update:
     prek update
 
-# The WireWeaver CLI, with `ww dfu stm32` (wire_weaver master since 21 Oct 2026); `just ww=PATH update ...` for another
-ww := "ww"
-
-# Update the firmware over USB without a probe (FW-12): build, reboot into the STM32 ROM bootloader, write, back.
-# SERIAL is the full USB serial (`ww list`), the same in the firmware and in the ROM.
+# Update the firmware over USB without a probe (FW-12): build, then `pw fw update` with the built ELF. SERIAL as in
+# `pw device list`.
 [group: 'fw']
-[working-directory('fw/portwright')]
 update SERIAL:
-    cargo build --release
-    {{ ww }} dfu -s {{ SERIAL }} reboot
-    {{ ww }} dfu stm32 -s {{ SERIAL }} flash target/thumbv6m-none-eabi/release/portwright --wait 10 --follow
+    cd fw/portwright && cargo build --release
+    cargo run -p portwright-cli --bin portwright -- --device {{ SERIAL }} fw update fw/portwright/target/thumbv6m-none-eabi/release/portwright
 
 # Firmware assets of the GitHub release TAG (PKG-14): release build, then `portwright-fw-X.Y.Z.elf` and its
 # `.sha256` in target/dist/fw/, the files `pw fw update` downloads (CLI-60)

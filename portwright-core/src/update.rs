@@ -4,21 +4,22 @@
 //! follows the dongle by its USB serial number (the same in the firmware and in the ROM, FW-12) while the image is
 //! written and verified over DFU, and connects to the firmware that came back to tell the new version. It talks to
 //! the old firmware through [AnyLine], so a firmware on an older wire line of `portwright_api` is updated as well
-//! (CLI-66).
+//! (CLI-66). The boot page in page 0 is never written here, only by a first flash (FW-104).
 
 use std::fmt;
-use std::path::Path;
 use std::time::{Duration, Instant};
 
+use portwright_board::boot::image::{LAYOUT, PageInfo};
 use serde::Serialize;
 use wire_weaver_client::follow::UsbBus;
 use ww_boot_rom::Timeouts;
-use ww_boot_rom::stm32g0::DOUBLEWORD_BYTES;
-use ww_boot_rom::ww_stm32_dfu::Image;
+use ww_boot_rom::ww_stm32_dfu::{DfuIo, Dfuse};
 
 use crate::any_line::{AnyLine, ApiLine, Line};
 use crate::device::{DeviceEntry, Dongle};
-use crate::first_flash::{Boards, Site, no_boards, reboot_to_rom, start, write_image};
+use crate::first_flash::{Boards, Site, dfu_progress, no_boards, reboot_to_rom, start};
+pub use crate::image::FirmwareImage;
+use crate::image::read_page;
 use crate::{Error, Result};
 
 /// What a firmware says about itself (`device.firmware`).
@@ -73,79 +74,6 @@ impl fmt::Display for FirmwareVersion {
     }
 }
 
-/// A firmware image to write: an ELF file, as `cargo build` makes it.
-pub struct FirmwareImage {
-    pub(crate) image: Image,
-}
-
-impl fmt::Debug for FirmwareImage {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("FirmwareImage")
-            .field("bytes", &self.image.len())
-            .field("segments", &self.image.segments.len())
-            .finish()
-    }
-}
-
-/// Main flash of the STM32G0B1CE: an image writes only here, never the option bytes or the system memory.
-pub const FLASH_START: u32 = 0x0800_0000;
-/// Size of the main flash.
-pub const FLASH_SIZE_BYTES: u32 = 512 * 1024;
-
-impl FirmwareImage {
-    /// The load segments of a firmware ELF, refused when one lies outside the main flash ([FLASH_START],
-    /// [FLASH_SIZE_BYTES]) or none starts the flash: checked before the dongle reboots into its bootloader.
-    pub fn from_elf(bytes: &[u8]) -> Result<Self> {
-        let image = Image::from_elf(bytes)
-            .map_err(|e| Error::Link(format!("reading the firmware ELF: {e}")))?;
-        Self::in_flash(image)
-    }
-
-    fn in_flash(image: Image) -> Result<Self> {
-        let end = u64::from(FLASH_START) + u64::from(FLASH_SIZE_BYTES);
-        for s in &image.segments {
-            let s_end = u64::from(s.addr) + s.data.len() as u64;
-            if s.addr < FLASH_START || s_end > end {
-                return Err(Error::Link(format!(
-                    "the firmware ELF writes {} bytes at {:#010x}, outside the flash {FLASH_START:#010x}..{end:#010x}",
-                    s.data.len(),
-                    s.addr
-                )));
-            }
-        }
-        let refuse = |why: String| Err(Error::Link(format!("the firmware ELF {why}")));
-        // what the write needs, told while the old firmware still runs
-        let aligned = match image.aligned(DOUBLEWORD_BYTES as u32) {
-            Ok(aligned) => aligned,
-            Err(e) => return refuse(format!("cannot be written: {e}")),
-        };
-        let head = aligned
-            .segments
-            .iter()
-            .find(|s| s.addr == FLASH_START)
-            .and_then(|s| s.data.get(..DOUBLEWORD_BYTES));
-        if head.is_none_or(|head| head.iter().all(|b| *b == 0xFF)) {
-            return refuse(format!("has no firmware at {FLASH_START:#010x}"));
-        }
-        Ok(FirmwareImage { image })
-    }
-
-    pub fn from_elf_file(path: &Path) -> Result<Self> {
-        let bytes = std::fs::read(path)
-            .map_err(|e| Error::Link(format!("reading {}: {e}", path.display())))?;
-        Self::from_elf(&bytes)
-    }
-
-    /// Bytes to write.
-    pub fn len(&self) -> usize {
-        self.image.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.image.is_empty()
-    }
-}
-
 /// Where an update is, for a progress bar.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum UpdateStep {
@@ -191,6 +119,10 @@ pub struct UpdateReport {
     pub new_api: ApiLine,
     /// Bytes written.
     pub bytes: usize,
+    /// Version of the board's boot page, which an update leaves as it is.
+    pub boot_page_version: u16,
+    /// Version of the boot page in the image. Another one than the board's works the same way for the firmware.
+    pub image_boot_page_version: u16,
     pub seconds: f64,
 }
 
@@ -204,9 +136,10 @@ impl crate::levels::Device<'_> {
 impl AnyLine {
     /// Updates the firmware of this dongle and connects to the new one.
     ///
-    /// The old firmware reboots into the ROM bootloader, which erases, writes and verifies `image`. The first
-    /// doubleword is erased first and written last: a board that loses power in between starts its ROM bootloader
-    /// again, and [crate::first_flash] writes it from there. A rev A board is refused before it reboots.
+    /// The old firmware reboots into the ROM bootloader, which erases, writes and verifies `image` behind the boot page.
+    /// The image's header is erased first and written last: a board that loses power in between starts its ROM
+    /// bootloader again, and [crate::first_flash] writes it from there. A rev A board and one whose boot page is missing
+    /// or of another flash layout are refused before they reboot.
     ///
     /// `boards` is where the bootloader is looked for; an in-process mock dongle that is none of them has its own.
     pub async fn update_firmware(
@@ -275,10 +208,13 @@ pub(crate) async fn update_with(
     let serial = rom_serial(dongle.entry(), uid.as_deref());
 
     refuse_rev_a(&dongle).await?;
+    check_page(dongle.boot_page().await?)?;
     let mut dfu = reboot_to_rom(site, dongle, &serial, timeouts, on_step)
         .await
         .map_err(|e| interrupted(e, WRITE_AGAIN))?;
-    write_image(&mut dfu, image, on_step)
+    let page = page_in_flash(&mut dfu).await?;
+    let bytes = image
+        .write_behind_page(&mut dfu, &mut dfu_progress(on_step))
         .await
         .map_err(|e| interrupted(Error::Link(e.to_string()), WRITE_AGAIN))?;
     let (new, new_api) = start(site, dfu, &serial, timeouts, on_step)
@@ -290,9 +226,36 @@ pub(crate) async fn update_with(
         old_api,
         new,
         new_api,
-        bytes: image.len(),
+        bytes,
+        boot_page_version: page.version,
+        image_boot_page_version: image.page().version,
         seconds: started.elapsed().as_secs_f64(),
     })
+}
+
+/// Refuses a board that has no boot page, or one that starts images of another flash layout: what an update writes would
+/// not start there.
+fn check_page(page: Option<PageInfo>) -> Result<PageInfo> {
+    let has = match page {
+        Some(page) if page.layout == LAYOUT => return Ok(page),
+        Some(page) => format!(
+            "the boot page of this board is for flash layout {}, and this pw writes layout {LAYOUT}",
+            page.layout
+        ),
+        None => "this board has no boot page, its firmware is of a release before it".to_owned(),
+    };
+    Err(Error::Incompatible(format!(
+        "{has}; nothing was written; to change over, hold the boot button while plugging the board in, then \
+         `pw fw first-flash`"
+    )))
+}
+
+/// The boot page as it is in the flash, right before the first erase: the firmware's word for it is not enough.
+async fn page_in_flash<I: DfuIo>(dfu: &mut Dfuse<I>) -> Result<PageInfo> {
+    let page = read_page(dfu)
+        .await
+        .map_err(|e| interrupted(Error::Link(e.to_string()), WRITE_AGAIN))?;
+    check_page(PageInfo::of_page(&page))
 }
 
 /// `e` of an update that stopped on the way, with `next`: how to go on from there.
@@ -369,10 +332,13 @@ mod tests {
     use super::*;
     use crate::first_flash::BootButtonChoice;
     use crate::first_flash::tests::{
-        BUTTON_OPTR, QUICK, blank, chip, flash, flash_image, on_threads,
+        BUTTON_OPTR, QUICK, blank, chip, content, flash, flash_image, on_threads, state,
     };
     use crate::mock::blank::SimBoards;
-    use crate::mock::release::mock_firmware_elf;
+    use crate::mock::boot_page::page_as;
+    use crate::mock::release::{crashing_firmware_elf, mock_firmware_elf};
+    use portwright_board::boot::image::{FLASH_START, HEADER_START, IMAGE_START};
+    use portwright_boot::BOOT_PAGE;
     use ww_boot_rom::sim::{Fault, Running};
 
     /// A firmware that just enumerated and doesn't answer yet is asked again until it does.
@@ -429,11 +395,11 @@ mod tests {
     }
 
     fn flashed(sim: &SimBoards, image: &FirmwareImage) -> bool {
-        image
-            .image
-            .segments
-            .iter()
-            .all(|s| chip(sim).rom().memory(s.addr, s.data.len()) == s.data)
+        image.is_in(&content(sim))
+    }
+
+    fn is_page_0_as_before(sim: &SimBoards) -> bool {
+        chip(sim).rom().memory(FLASH_START, BOOT_PAGE.len()) == BOOT_PAGE
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -449,7 +415,7 @@ mod tests {
         .unwrap();
         assert!(flashed(&sim, &image(26)), "the image is in the flash");
         assert_eq!(report.serial, chip(&sim).rom().serial());
-        assert_eq!(report.bytes, image(26).len());
+        assert_eq!(report.bytes, image(26).update_bytes());
         assert_eq!(
             report.old.map(|v| v.to_string()).as_deref(),
             Some("portwright-mock 0.25.0 (release)")
@@ -512,7 +478,7 @@ mod tests {
             Fault::PowerCut => chip(sim).power_cycle(),
             Fault::LinkLost => chip(sim).link_back(),
         }
-        match chip(sim).running() {
+        match state(sim).await {
             Running::Bootloader => {
                 assert!(
                     stopped.to_string().contains("`pw fw first-flash`"),
@@ -520,7 +486,7 @@ mod tests {
                 );
                 if let Err(e) = flash_image(sim, new, BootButtonChoice::Set).await {
                     // the ROM had taken the request to start the new firmware and does so when it is asked next
-                    let started = chip(sim).running() == Running::Flash;
+                    let started = state(sim).await == Running::Flash;
                     assert!(
                         started && stopped.to_string().contains("written and verified"),
                         "{name}: first flash after {stopped}: {e}"
@@ -539,30 +505,127 @@ mod tests {
             other => panic!("{name}: {other:?} after {stopped}"),
         }
         assert!(flashed(sim, new), "{name}");
-        assert_eq!(chip(sim).running(), Running::Flash, "{name}");
+        assert_eq!(state(sim).await, Running::Flash, "{name}");
+        assert!(is_page_0_as_before(sim), "{name}");
         assert_eq!(chip(sim).option_writes(), 0, "{name}");
         assert_eq!(sim.dongles().await.len(), 1, "{name}");
     }
 
-    #[test]
-    fn image_outside_the_flash_is_refused() {
-        let at = |addr, len| FirmwareImage::in_flash(Image::from_bin(addr, vec![0; len]).unwrap());
-        assert!(at(FLASH_START, 512 * 1024).is_ok());
-        let e = at(0x1FFF_7800, 16).err().unwrap();
-        assert!(e.to_string().contains("outside the flash"), "{e}");
-        assert!(at(FLASH_START + 1024, 512 * 1024).is_err());
+    /// A board whose boot page is missing or of another layout is refused while its firmware still runs.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_board_of_another_layout_is_refused_before_it_reboots() {
+        let other = page_as(PageInfo {
+            layout: 2,
+            version: 1,
+        });
+        for (name, page_0, names) in [
+            ("none", vec![1; 2048], "has no boot page"),
+            ("other", other, "for flash layout 2"),
+        ] {
+            let sim = in_use(&format!("update/page-{name}")).await;
+            chip(&sim).rom().preload(FLASH_START, &page_0);
+            // the chip starts again from what is there now
+            chip(&sim).enter_bootloader();
+            assert_eq!(state(&sim).await, Running::Bootloader);
+            chip(&sim).power_cycle();
+            let before = chip(&sim).requests();
+            let refused = update(&sim, &image(26), &mut |_, _, _| {}).await;
+            let refused = refused.unwrap_err();
+            assert!(matches!(refused, Error::Incompatible(_)), "{refused:?}");
+            let text = refused.to_string();
+            assert!(text.contains(names), "{text}");
+            assert!(text.contains("nothing was written"), "{text}");
+            assert_eq!(
+                chip(&sim).requests(),
+                before,
+                "{name}: the ROM was not asked"
+            );
+            assert_eq!(state(&sim).await, Running::Flash);
+
+            // the way over: the whole image, by a first flash
+            chip(&sim).press_boot0(true);
+            chip(&sim).power_cycle();
+            chip(&sim).press_boot0(false);
+            let new = image(26);
+            flash_image(&sim, &new, BootButtonChoice::Set)
+                .await
+                .unwrap();
+            assert!(flashed(&sim, &new) && is_page_0_as_before(&sim), "{name}");
+            assert_eq!(state(&sim).await, Running::Flash);
+        }
     }
 
-    /// Such an image cannot be written first doubleword last: refused while the old firmware still runs.
-    #[test]
-    fn image_that_does_not_start_the_flash_is_refused() {
-        for (addr, data) in [
-            (FLASH_START + 2048, vec![1; 64]),
-            (FLASH_START, vec![0xFF; 64]),
-        ] {
-            let e = FirmwareImage::in_flash(Image::from_bin(addr, data).unwrap()).unwrap_err();
-            assert!(e.to_string().contains("has no firmware at"), "{e}");
-        }
+    /// What the firmware says about its boot page is checked against the flash before anything is erased.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_page_the_flash_does_not_have_stops_the_update() {
+        let sim = in_use("update/page-gone").await;
+        let rom = chip(&sim).rom().clone();
+        let erased = rom.erased().len();
+        let refused = update(&sim, &image(26), &mut |step, _, _| {
+            if step == UpdateStep::Reboot {
+                rom.preload(FLASH_START, &[1; 2048]);
+            }
+        })
+        .await
+        .unwrap_err();
+        assert!(refused.to_string().contains("no boot page"), "{refused}");
+        assert_eq!(rom.erased().len(), erased);
+    }
+
+    /// An older boot page stays through an update, which tells both versions.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_older_boot_page_is_left_alone() {
+        let sim = in_use("update/page-older").await;
+        let ours = image(26).page();
+        let older = page_as(PageInfo { version: 0, ..ours });
+        chip(&sim).rom().preload(FLASH_START, &older);
+        let report = update(&sim, &image(26), &mut |_, _, _| {}).await.unwrap();
+        assert_eq!(report.boot_page_version, 0);
+        assert_eq!(report.image_boot_page_version, ours.version);
+        assert!(flashed(&sim, &image(26)));
+        assert_eq!(chip(&sim).rom().memory(FLASH_START, 2048), older);
+    }
+
+    /// A header that reads back wrong is erased again: the boot page starts nothing.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_header_that_reads_back_wrong_is_erased() {
+        let sim = in_use("update/header").await;
+        chip(&sim).rom().corrupt_on_write(HEADER_START + 5);
+        let failed = update(&sim, &image(26), &mut |_, _, _| {}).await;
+        let failed = failed.unwrap_err().to_string();
+        assert!(failed.contains("`pw fw first-flash`"), "{failed}");
+        assert_eq!(chip(&sim).rom().memory(HEADER_START, 32), [0xFF; 32]);
+        chip(&sim).power_cycle();
+        assert_eq!(state(&sim).await, Running::Bootloader);
+    }
+
+    /// A firmware that crashes at every start ends in the ROM bootloader, and a first flash gets the board back.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_firmware_that_crashes_ends_in_the_bootloader() {
+        let sim = in_use("update/crash").await;
+        let crashing = FirmwareImage::from_elf(&crashing_firmware_elf([0, 26, 0])).unwrap();
+        let failed = update(&sim, &crashing, &mut |_, _, _| {}).await;
+        assert!(failed.is_err(), "{failed:?}");
+        assert!(flashed(&sim, &crashing));
+        assert_eq!(state(&sim).await, Running::Bootloader);
+        flash_image(&sim, &image(27), BootButtonChoice::Set)
+            .await
+            .unwrap();
+        assert_eq!(state(&sim).await, Running::Flash);
+        assert!(flashed(&sim, &image(27)));
+    }
+
+    /// One flipped bit anywhere in the image, and the boot page starts the ROM bootloader instead.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_damaged_image_does_not_start() {
+        let sim = in_use("update/damaged").await;
+        let rom = chip(&sim).rom();
+        let at = IMAGE_START + 3000;
+        rom.preload(at, &[rom.memory(at, 1)[0] ^ 1]);
+        chip(&sim).enter_bootloader();
+        assert_eq!(state(&sim).await, Running::Bootloader);
+        chip(&sim).power_cycle();
+        assert_eq!(state(&sim).await, Running::Bootloader);
     }
 
     #[test]
