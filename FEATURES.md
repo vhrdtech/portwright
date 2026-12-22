@@ -281,10 +281,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `fw/portwright/src/target.rs`.
   - **How a level is found.** The ADC sees the lines only through the LSF0102, which passes up to about VIO, so a low
     VIO hides a higher level. VIO goes to 3.3 V, the SBU path to the quiet route the UART starts on (open-drain side,
-    both translators receive), the pull-ups off, PB10 / PB11 analog. In analog mode the MCU's pulls are off (RM0444
-    Rev 6 p. 236, 7.3.13), so nothing drives or pulls. Each reading is the highest voltage of its 14 ms, so a talking
-    line reads its idle level; two readings in a row have to agree within 50 mV. Then VIO goes to the level and the
-    MCU's 40 kΩ pull-downs come on: a line that still reads high within 32 ms is held by the target, any other floated.
+    both translators receive), the pull-ups off. Each reading is the highest voltage of its 14 ms, so a talking line
+    reads its idle level. The first one is against the MCU's 40 kΩ pull-downs: a line at 0.3 V or more is held by the
+    target. Only held lines go analog then, where the MCU's pulls are off (RM0444 Rev 6 p. 236, 7.3.13), and two
+    readings in a row have to agree within 50 mV. The other line keeps its pull-down, so it cannot float.
   - **Is 3.3 V on the shifter safe for a 1.2 V target?** LSF0102, SDLS972B: 3.3 V on VREF_A is inside the ratings
     (p. 5, 5.1 and 5.3: up to 5.5 V on every pin). The switch has no driver of its own (p. 11), so with nothing pulled
     on the MCU's side it is a closed switch into an analog pin. It is outside the translation guideline, which wants
@@ -293,16 +293,19 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     feeds up to 69 µA into the board and reads 2.7 to 5.6 % low (io_protection s28).
   - **Levels.** 1.2 V for 1.1 to 1.3 V, 1.8 V for 1.65 to 1.95 V, 2.5 V for 2.3 to 2.7 V (the ranges of SCES934A p. 9,
     6.6), 3.3 V from 3.0 V up. Below 0.9 V a line has no level.
-  - **No level is said, never guessed.** No power, a silent target and a pull-up too weak for the pull-down give
-    `Silent`; no steady reading in 8 `Changing`; a voltage between the windows `Unusual`; two different levels `Differ`.
-    VIO then goes back to what it was. A pull-up of some 10 kΩ counts as a level.
-  - **`uart[0]`.** Before it drives, and again when VIO changed, it measures at the VIO that is set, about 50 ms; it
-    receives meanwhile, and bytes to send wait. A level below 5/6 of VIO parks the port: nothing is driven, a break or a
-    pin level answers `WrongState` (`Cause::TargetLevel`), `pw uart` warns (CLI-85), and it measures again every 500 ms
-    or when VIO changes. When nothing holds a line, or it does not get steady, the level is unknown: the port drives and
-    `vio.target` says why. It cannot see a level above VIO, or one that appears while it drives.
+  - **No level is said, never guessed.** No power and a silent target give `Silent`; no steady reading in 8 `Changing`; a voltage between the windows `Unusual`; two different levels `Differ`.
+    VIO then goes back to what it was. A pull-up counts as a level. No reading of the ADC is `NotMeasured`.
+  - **`uart[0]`.** Before it drives, and again when VIO changed, it measures at the VIO that is set, about 70 ms; it
+    receives meanwhile, and bytes to send wait. A line below 5/6 of VIO parks the port, whatever the other line does and
+    also when it is not steady: nothing is driven, a break or a pin level answers `WrongState` (`Cause::TargetLevel`),
+    `pw uart` warns (CLI-85), and it measures again every 500 ms or when VIO changes. It measures too while orientation
+    `Auto` listens: a 1.2 V line never reads high at VIO 3.3 V, so `Auto` alone would listen for ever. Without a reading
+    of the ADC the port stays parked and tries again.
+  - **A silent target.** For 2 s after plug VBUS came on, or after the port opened with VBUS on, a target that holds no
+    line may still start: the port does not drive, measures every 100 ms, and bytes to send wait. After that, or
+    without plug VBUS, the level is unknown: the port drives, and `vio.target` says why. It cannot see a level above
+    VIO, or one that appears later while it drives. `LevelCheck` in `portwright_board::vio::target` decides this.
   - H1..H3 are on VIO too: `detect` is refused while `gpio[1]` or `i2c[1]` has them, and `uart[1]` stops meanwhile.
-  - Known limit: a line that floats between 0.9 V and 5/6 of VIO by leakage would park the port without need.
   Not compiled for or run on a board yet. To check there, with a bench supply through 1 kΩ on SBU2:
   - `pw vio detect` at 1.2, 1.8, 2.5 and 3.3 V: the level is found; `sbu2_v` within 20 mV of a DMM, at 3.3 V up to 5.6 %
     low.
@@ -311,8 +314,14 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   - A 1.8 V board that logs at 115200 Bd: found. The same without power, and nothing plugged in: `silent`, VIO as before.
   - The supply at 1.8 V, `pw vio set 3.3`, `pw uart open`: refused with a warning, SBU1 stays Hi-Z (scope). `pw vio set
     1.8` from a second terminal: it drives within 200 ms.
-  - Nothing plugged in for a minute with `pw adc read sbu1 sbu2` repeated: below 0.9 V, else the known limit above bites.
-  - A send right after opening arrives whole.
+  - First: the ADC converts right with PB10 / PB11 as inputs with the pull-down on, not analog; no document confirms it.
+    The supply at 1.8 V through 1 kΩ, `pw vio detect`: `found`. Nothing plugged in: `silent`, both lines below 0.1 V.
+  - The supply at 1.8 V on SBU2, SBU1 open with a hand on the wire, VIO 3.3 V, `pw uart open`: refused with a warning.
+    The same at 1.2 V with orientation `Auto`.
+  - `pw uart open --power-cycle` on a 1.8 V board at VIO 3.3 V with a fixed orientation: a warning, SBU1 stays Hi-Z from
+    VBUS on (scope).
+  - `pw power on` ten times while a port is parked by the level: no `NoMeasurement`.
+  - A send right after opening arrives whole, also with plug VBUS on and nothing that holds a line: after 2 s.
 - 🚧 **FW-8 Power switch and USB data switches** per downstream port, with safe defaults at boot: plug VBUS (U601),
   plug data (U701) and the relay through API-11 (`fw/portwright/src/power.rs`), all off / connected / open at boot.
   Tested 15 Oct 2026 on B153A (API-11). Open: the Plus variant's hub port 3 / 4 (no per-port hub control in v1). ^revB

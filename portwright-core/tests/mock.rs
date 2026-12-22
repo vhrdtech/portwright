@@ -2607,6 +2607,54 @@ async fn plug_uart_parks_above_the_target() {
     uart.send_break(ms(10)).await.unwrap();
 }
 
+/// A target too far below VIO to read high is measured while `Auto` listens, not only once it resolved (FW-109).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plug_uart_measures_while_auto_listens() {
+    let mut state = MockState::default();
+    state.target.lines_mv = Some([0, 1_200]);
+    let (mock, dongle) = start_at("vio/uart-auto", state).await;
+    let vio = dongle.vio();
+    vio.set_level(mv(3_300)).await.unwrap();
+    let uart = dongle.uart(Side::Plug);
+    uart.configure(plug_line(false)).await.unwrap();
+    assert_eq!(vio.below_vio().await.unwrap().state, TargetState::BelowVio);
+    let e = uart.send_break(ms(10)).await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::WrongState);
+
+    // nothing holds a line: not resolved, nothing is sent
+    mock.with(|s| s.target.lines_mv = Some([0, 0])).await;
+    let e = uart.send_break(ms(10)).await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::NoPower);
+    let target = vio.target().await.unwrap().unwrap();
+    assert_eq!(target.state, TargetState::Silent);
+
+    // the target starts
+    mock.with(|s| s.target.lines_mv = Some([0, 3_300])).await;
+    uart.send_break(ms(10)).await.unwrap();
+    assert_eq!(mock.state().await.plug_breaks, vec![10]);
+}
+
+/// A port with a fixed orientation measures a silent target again when plug VBUS comes on (FW-109).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plug_uart_measures_again_with_plug_vbus() {
+    let mut state = MockState::default();
+    state.target.lines_mv = Some([0, 0]);
+    state.orientation = Orientation::Normal;
+    let (mock, dongle) = start_at("vio/uart-vbus", state).await;
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
+    let uart = dongle.uart(Side::Plug);
+    uart.configure(plug_line(false)).await.unwrap();
+    uart.send_break(ms(10)).await.unwrap();
+
+    mock.with(|s| {
+        s.target.lines_mv = Some([0, 1_800]);
+        s.plug_vbus = VbusState::On;
+    })
+    .await;
+    let e = uart.send_break(ms(10)).await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::WrongState);
+}
+
 /// The SWD session on the path's rules (FW-89): no connect without VIO, the clock capped, and the plug CC shared with
 /// the UCPD2 roles and the PD source.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

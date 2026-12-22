@@ -22,11 +22,13 @@ impl ServerState {
         Value(power::state(Which::Plug))
     }
 
-    pub(super) fn set_plug_vbus_mode(
+    pub(super) async fn set_plug_vbus_mode(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::VbusMode,
     ) -> SetResult<wire_weaver::Error<'_, PowerError, Cause>> {
+        // the guard refuses without a reading
+        let _ = super::meter::readings().await;
         if pd::holds_vbus() {
             return SetError(PowerError::PdHoldsVbus.into());
         }
@@ -42,7 +44,7 @@ impl ServerState {
         }
     }
 
-    pub(super) fn get_plug_vbus_mode(
+    pub(super) async fn get_plug_vbus_mode(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<portwright_api::VbusMode, wire_weaver::Error<'_, PowerError, Cause>> {
@@ -169,11 +171,12 @@ impl ServerState {
 impl ServerState {
     // portwright_api::PlugPd at plug.pd
 
-    pub(super) fn set_plug_pd_source(
+    pub(super) async fn set_plug_pd_source(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::PdSource,
     ) -> SetResult<wire_weaver::Error<'_, PdSourceError, Cause>> {
+        let _ = super::meter::readings().await;
         match pd::set(&value) {
             Ok(()) => Set,
             Err(pd::SetError::InUse(by)) => SetError(PdSourceError::InUse { by }.into()),
@@ -186,7 +189,7 @@ impl ServerState {
         }
     }
 
-    pub(super) fn get_plug_pd_source(
+    pub(super) async fn get_plug_pd_source(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<portwright_api::PdSource, wire_weaver::Error<'_, PdSourceError, Cause>> {

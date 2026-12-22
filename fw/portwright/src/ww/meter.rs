@@ -49,6 +49,7 @@ pub struct MeterMarks {
     marked_ma: i32,
     marked_cdeg: i32,
     marked_totals_at: Instant,
+    updated_at: Option<Instant>,
 }
 
 impl MeterMarks {
@@ -58,11 +59,12 @@ impl MeterMarks {
             marked_ma: 0,
             marked_cdeg: 0,
             marked_totals_at: Instant::MIN,
+            updated_at: None,
         }
     }
 
-    /// The ADC task's new readings `r`, taken at `now`.
-    pub fn update(&mut self, r: &Readings, now: Instant) {
+    /// The ADC task's new readings `r`, taken at `now`. The time since the ones before, `None` for the first.
+    pub fn update(&mut self, r: &Readings, now: Instant) -> Option<Duration> {
         let signal = &super::OBSERVE;
         let mv = r.input_voltage_mv as i32;
         let ma = r.input_current_ma as i32;
@@ -82,10 +84,12 @@ impl MeterMarks {
             self.marked_totals_at = now;
             signal.mark_changed_meter_totals();
         }
+        let last = self.updated_at.replace(now)?;
+        Some(now.duration_since(last))
     }
 }
 
-/// The latest ADC update, waiting for the first one after boot or a channel set switch.
+/// The latest ADC update, waiting for the first one after boot or a change of the inputs.
 pub(super) async fn readings() -> Option<Readings> {
     let deadline = Instant::now() + FIRST_READING_WAIT;
     loop {

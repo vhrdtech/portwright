@@ -577,7 +577,6 @@ async fn run(
     let mut samples = [0u16; HALF_LEN_MAX];
     let samples = &mut samples[..half_len];
     let sequence_us = sequence_us(order);
-    let mut last_update: Option<Instant> = None;
     let mut rating = HoldWatch::new();
     let mut reverse = HoldWatch::new();
     #[cfg(feature = "debug-adc")]
@@ -722,7 +721,7 @@ async fn run(
         LATEST.lock(|l| l.set(Some(readings)));
         crate::power::on_adc();
         crate::vio::poll();
-        meter_marks.update(&readings, now);
+        let since_last = meter_marks.update(&readings, now);
 
         // meter.reading samples (API-39): every sequence of the half buffer, not averaged over `window` (rows of a
         // host's `every` are the mean of their interval, API-71), the newest one taken about now (the task's wake-up
@@ -743,9 +742,9 @@ async fn run(
             }
         }
 
-        // totals: this update's value over the time since the last one (the first one after a (re)start has no dt)
-        if let Some(last) = last_update.replace(now) {
-            let dt_us = now.duration_since(last).as_micros().min(100_000) as u32;
+        // totals: this update's value over the time since the last one, also across a change of the inputs
+        if let Some(dt) = since_last {
+            let dt_us = dt.as_micros().min(100_000) as u32;
             let current_ma = input_current_ma as i32;
             // mV x mA = uW
             let power_uw = input_voltage_mv as i32 * current_ma;

@@ -119,7 +119,9 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Changed
 
-- The plug UART sends nothing while the target's level is below VIO; `pw uart` warns (FW-109).
+- The plug UART measures the target and sends nothing to one below VIO; `pw uart` warns (FW-109).
+- After plug VBUS comes on, the plug UART waits up to 2 s for a silent target before it sends (FW-109).
+- Mock: `uart[0]` with orientation `Auto` drives only once a line reads high at VIO (FW-109).
 - `pw vio status` shows the last measurement of the target; its JSON has `target`, null without one (CLI-85).
 - After `pw swd release` or `pw sbu release` a debugger must connect again before its commands reach the target (FW-89).
 - Mock: `MockState::swd_mode` is gone; the bench board's SWD link is clean up to 2 MHz, was 3 MHz (CORE-22).
@@ -167,6 +169,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Fixed
 
+- `pw power on` no longer fails with `NoMeasurement` right after the ADC changed its inputs (FW-109).
+- The meter's charge and energy no longer miss the time around a change of the ADC's inputs (FW-109).
 - Labs: steps use commands `pw` has, rev B names, and VIO before SBU; missing features are marked (PKG-5, FW-97).
 - Lab `plug-voltage-mod` reads the plug's voltage on rev B instead of modding a rev A board (FW-99).
 - Book: the plug UART receives at up to 8 MBd by simulation; the lower limits were the header's (FW-97).

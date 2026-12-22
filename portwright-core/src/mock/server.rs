@@ -334,7 +334,8 @@ impl MockServer {
         }
     }
 
-    /// Why a running `uart[0]` does not drive the lines: the back-feed guard, or the target's level.
+    /// Why a running `uart[0]` does not drive the lines: the back-feed guard, the target's level, or an `Auto`
+    /// orientation that is not resolved.
     fn check_plug_drives(&self) -> Result<(), CommonError<'static, Cause>> {
         if self.state.plug_uart_parked() {
             Err(no_power())
@@ -342,8 +343,10 @@ impl MockServer {
             Err(CommonError::WrongState {
                 reason: Detail::Typed(Cause::TargetLevel),
             })
-        } else {
+        } else if self.state.plug_uart_drives() {
             Ok(())
+        } else {
+            Err(no_power())
         }
     }
 

@@ -42,6 +42,7 @@
 //!   `vio.detect` and the measurement before `uart[0]` drives (FW-109, module `target`) read the levels of the scene's
 //!   board, or those a test sets in [`PlugTarget::lines_mv`]. A target below VIO keeps `uart[0]` from driving: sent
 //!   bytes are dropped, `send_break` / `set_pin_level` answer `WrongState` (`Cause::TargetLevel`), it still receives.
+//!   So does one that `Auto` cannot resolve, as no line reads high at VIO; the calls answer `NoPower` then.
 //! - `inputs` (API-13): the firmware's decoder reads a simulated button and slide switch, which a test moves with
 //!   [`MockState::click_button`], [`MockState::press_button`], [`MockState::release_button`] and
 //!   [`MockState::move_switch`]; the edges go out on `events` at once. `button_action` takes only `Off`.
