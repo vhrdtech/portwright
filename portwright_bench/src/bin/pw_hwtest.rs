@@ -1,5 +1,8 @@
 //! `pw-hwtest`: see [portwright_bench::hwtest].
 
+// the futures of a whole board test nest deeper than the default 128
+#![recursion_limit = "256"]
+
 use std::io;
 use std::process::ExitCode;
 
