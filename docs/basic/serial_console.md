@@ -52,6 +52,22 @@ The command `pw vio set` also takes millivolts, as in `pw vio set 1800mV`. A lev
 code]] 4 and leaves VIO as it was. The I2C buses and the GPIO pins on the same lines run at the same level, so one
 setting covers all of them. The header pin H0 always works at 3.3 V.
 
+When you do not know the device's I/O voltage, the command `pw vio detect` measures it and sets VIO to it. The device
+must be powered and hold one of the SBU pins high, as the TX of an idle UART or a pull-up resistor on an I2C bus does.
+Portwright drives nothing during the measurement:
+
+```console
+--8<-- "docs/generated/basic/serial_console/vio_detect.txt"
+```
+
+The command finds 1.2 V, 1.8 V, 2.5 V, and 3.3 V. In any other case it says what it measured, leaves VIO as it was, and
+ends with [[exit code]] 1. It never guesses. It is refused while the SBU pins are in use, so run `pw sbu release` first.
+
+The plug UART makes the same measurement before it sends. When the device's level is below VIO, sending at VIO would
+exceed the supply of the device's pins. Portwright then sends nothing, and `pw uart` prints a warning that names
+`pw vio detect`. The check has limits: it does not see a level above VIO, and it does not see a device whose pins are
+all low.
+
 When VIO does not get to the level, or leaves it later, Portwright switches it off. A short to ground does this, and so
 does a device that feeds more than 20 mA into the lines. The commands `pw vio set` and `pw vio status` then fail until
 you set VIO again.

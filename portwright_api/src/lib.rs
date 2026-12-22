@@ -76,8 +76,10 @@
 //! connecting; an older host reads a new reason as `Unknown`. `device.boot_page` says which boot page the board has
 //! (FW-104); a firmware without the item has none, and its flash layout is the old one.
 //!
-//! 0.13.1 is the same API in the model of WireWeaver 0.17. Its protocol is `w3.0`: a host built with WireWeaver 0.7 or
-//! older does not connect to it, and a host built with this version does not connect to a firmware older than 0.40.
+//! 0.13.1 keeps every item of 0.13.0, in the model of WireWeaver 0.17. Its protocol is `w3.0`: a host built with
+//! WireWeaver 0.7 or older does not connect to it, and a host built with this version does not connect to a firmware
+//! older than 0.40. It adds `vio.detect` and `vio.target`, the signal level of the target on the plug SBU lines (API-79),
+//! and [`Cause::TargetLevel`]: `uart[0]` does not drive a target whose level is below VIO (FW-109).
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -1003,6 +1005,9 @@ pub enum Cause {
     /// the I/O expander does not answer
     #[since = "w4.4"]
     ExpanderBus,
+    /// the target's level is below VIO, see `vio.target`
+    #[since = "w4.5"]
+    TargetLevel,
 }
 
 /// The answer of [`Plug::vbus_pulse`]: the state after the pulse and its edges as the timer saw them.
@@ -1132,6 +1137,51 @@ pub trait Vio {
     property!(rw+observe level: Volt, VioError);
     /// The lowest and highest level `level` takes on this board.
     property!(ro range: VioRange);
+    /// Measures the level the target holds the plug's SBU lines at and sets VIO to it. The measurement runs at VIO
+    /// 3.3 V: a lower VIO hides a higher level. The lines only receive meanwhile, and the pull-ups go off and stay off.
+    ///
+    /// Without a [`TargetState::Found`] no level is guessed: VIO goes back to what it was, and `state` says why. The
+    /// answer takes up to 1 s. `InUse` while a function has the SBU lines or the header's H1..H3, which are on VIO too.
+    #[errors(CommonError(InUse, Busy, NoPower, Refused))]
+    #[since = "w4.5"]
+    #[effect(actuate)]
+    fn detect() -> Result<TargetLevel, VioError>;
+    /// The last measurement of the target's level: by `detect`, or by `uart[0]`, which measures before it drives the
+    /// lines and does not drive them at [`TargetState::BelowVio`]. `uart[0]` measures at the VIO that is set, so a
+    /// higher level reads as VIO there.
+    #[since = "w4.5"]
+    property!(ro+observe target: TargetLevel);
+}
+
+/// The target's signal level on the plug's SBU lines.
+#[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Clone, Debug, PartialEq))]
+pub struct TargetLevel {
+    pub state: TargetState,
+    /// The standard level the lines are at: 1.2, 1.8, 2.5 or 3.3 V. `None` when they are at none of them.
+    pub level: Option<Volt>,
+    /// The highest voltage measured on SBU1.
+    pub sbu1: Volt,
+    /// The highest voltage measured on SBU2.
+    pub sbu2: Volt,
+}
+
+/// What a measurement of the target's level found.
+#[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Copy, Clone, Debug, PartialEq, Eq), ww_repr = nib, future_version = Other)]
+pub enum TargetState {
+    /// Nothing was measured since the start, or since `uart[0]` was configured.
+    NotMeasured,
+    /// The target holds a line at `level`.
+    Found,
+    /// Nothing holds a line high: the target has no power, or it is silent.
+    Silent,
+    /// The lines did not get steady.
+    Changing,
+    /// A line is held at a voltage that is no standard level.
+    Unusual,
+    /// The two lines are at different standard levels.
+    Differ,
+    /// The target's level is below VIO: `uart[0]` does not drive the lines.
+    BelowVio,
 }
 
 /// The levels VIO takes on a board.

@@ -18,7 +18,7 @@ use ww_si::Second;
 
 use crate::errors::LinkError;
 use crate::values::{
-    Deadband, PyVbusMode, Reading, Totals, UartConfig, VbusPulse, VbusStatus, milli,
+    Deadband, PyVbusMode, Reading, TargetLevel, Totals, UartConfig, VbusPulse, VbusStatus, milli,
 };
 use crate::{Shared, runtime};
 
@@ -649,6 +649,23 @@ impl Vio {
                 .range()
                 .await
                 .map(|r| (r.min.to_f64(), r.max.to_f64()))
+        })
+    }
+
+    /// Measures the level the target holds the plug SBU lines at and sets VIO to it. Without a clear level `level` of
+    /// the result is `None`, `state` says why, and VIO stays as it was. The target has to be powered. Raises
+    /// `DeviceError` while a function uses the SBU lines, or I2C or GPIO the header lines H1..H3.
+    fn detect(&self, py: Python<'_>) -> PyResult<TargetLevel> {
+        self.shared
+            .run(py, async |d| d.vio().detect().await.map(TargetLevel::from))
+    }
+
+    /// The last measurement, by `detect()` or by the plug UART before it sends; `None` when there is none.
+    #[getter]
+    fn target(&self, py: Python<'_>) -> PyResult<Option<TargetLevel>> {
+        self.shared.run(py, async |d| {
+            let target = d.vio().target().await?;
+            Ok(target.and_then(TargetLevel::measured))
         })
     }
 }

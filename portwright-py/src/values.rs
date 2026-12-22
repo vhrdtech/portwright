@@ -2,10 +2,10 @@
 //! API's enums.
 
 use portwright_core::api::{
-    GuardTrip, MeterDeadband, MeterReading, MeterTotals, VbusMode, VbusState,
+    GuardTrip, MeterDeadband, MeterReading, MeterTotals, TargetState, VbusMode, VbusState,
 };
 use portwright_core::levels::{DeviceSummary, Measurement};
-use portwright_core::{DeviceEntry, vbus};
+use portwright_core::{DeviceEntry, target, vbus};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -280,6 +280,56 @@ impl VbusPulse {
         format!(
             "VbusPulse(status={}, off={:.6}, late={:.6})",
             self.status.state, self.off, self.late
+        )
+    }
+}
+
+/// The target's signal level on the plug SBU lines, as `vio.detect()` or the plug UART measured it (FW-109).
+#[pyclass(module = "portwright", frozen, get_all, skip_from_py_object)]
+#[derive(Clone)]
+pub(crate) struct TargetLevel {
+    /// `"found"`, `"silent"` (nothing holds a line high: no power, or no pull-up), `"changing"` (not steady),
+    /// `"unusual"` (no standard level), `"differ"` (two levels), `"below_vio"` (the plug UART does not send) or
+    /// `"unknown"` (a newer firmware's).
+    pub state: &'static str,
+    /// 1.2, 1.8, 2.5 or 3.3 V; `None` when the lines are at none of them.
+    pub level: Option<f64>,
+    /// The highest voltage measured on SBU1, V.
+    pub sbu1: f64,
+    /// The highest voltage measured on SBU2, V.
+    pub sbu2: f64,
+    /// The result as one sentence.
+    pub text: String,
+}
+
+impl TargetLevel {
+    /// `None` before anything was measured.
+    pub fn measured(t: portwright_core::api::TargetLevel) -> Option<Self> {
+        (t.state != TargetState::NotMeasured).then(|| t.into())
+    }
+}
+
+impl From<portwright_core::api::TargetLevel> for TargetLevel {
+    fn from(t: portwright_core::api::TargetLevel) -> Self {
+        TargetLevel {
+            state: target::state_name(t.state),
+            level: t.level.as_ref().map(Volt::to_f64),
+            sbu1: t.sbu1.to_f64(),
+            sbu2: t.sbu2.to_f64(),
+            text: target::describe(&t),
+        }
+    }
+}
+
+#[pymethods]
+impl TargetLevel {
+    fn __repr__(&self) -> String {
+        let level = self
+            .level
+            .map_or_else(|| "None".to_owned(), |v| format!("{v:.1}"));
+        format!(
+            "TargetLevel(state={}, level={level}, sbu1={:.3}, sbu2={:.3})",
+            self.state, self.sbu1, self.sbu2
         )
     }
 }
@@ -645,6 +695,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Totals>()?;
     m.add_class::<VbusStatus>()?;
     m.add_class::<VbusPulse>()?;
+    m.add_class::<TargetLevel>()?;
     m.add_class::<PyVbusMode>()?;
     m.add_class::<Deadband>()?;
     m.add_class::<UartConfig>()?;

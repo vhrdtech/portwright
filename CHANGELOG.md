@@ -62,9 +62,15 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - API 0.13.1: texts of `swd.mode` and `swd.session` for rev B (FW-89).
 - Book: SWD on revision B, the CC lines, and recovering a second Portwright over its receptacle (FW-89).
 - Tested: CMSIS-DAP and SWDIO turn-round on the host, firmware built dev and release; not run on a rev B board (FW-89).
+- `pw vio detect` and Python `pw.vio.detect()` measure the target's level on SBU and set VIO to it (CLI-85, FW-109).
+- API 0.13.1: `vio.detect`, `vio.target` and `Cause::TargetLevel`; older hosts still connect (API-79).
+- Mock: `MockState::target` sets the target's level on the SBU lines (FW-109).
+- Not tested: the target's level measurement was not run on a rev B board (FW-109).
 
 ### Changed
 
+- The plug UART sends nothing while the target's level is below VIO; `pw uart` warns (FW-109).
+- `pw vio status` shows the last measurement of the target; its JSON has `target`, null without one (CLI-85).
 - After `pw swd release` or `pw sbu release` a debugger must connect again before its commands reach the target (FW-89).
 - Mock: `MockState::swd_mode` is gone; the bench board's SWD link is clean up to 2 MHz, was 3 MHz (CORE-22).
 - `swd.mode` refuses `Spi`: SWD is always bit-banged (FW-89).

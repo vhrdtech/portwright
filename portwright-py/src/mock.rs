@@ -151,6 +151,16 @@ impl MockDevice {
         self.with(py, move |s| s.settings_fault = code)
     }
 
+    /// The voltages in V the target holds SBU1 and SBU2 at, over what the scene's board does.
+    fn set_target_level(&self, py: Python<'_>, sbu1: f64, sbu2: f64) -> PyResult<()> {
+        let mv = |volts: f64, what: &str| {
+            u16::try_from(milli(volts, what)?)
+                .map_err(|_| PyValueError::new_err(format!("{what} out of range: {volts}")))
+        };
+        let lines_mv = [mv(sbu1, "sbu1")?, mv(sbu2, "sbu2")?];
+        self.with(py, move |s| s.target.lines_mv = Some(lines_mv))
+    }
+
     /// The plug VBUS mode the mock holds.
     #[getter]
     fn plug_vbus_mode(&self, py: Python<'_>) -> PyResult<PyVbusMode> {

@@ -38,6 +38,7 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::{Duration, Instant, block_for};
 use portwright_board::power::{RATING_MV, RatingWatch, divider_code_x16};
+use portwright_board::vio::target::Lines;
 use static_cell::StaticCell;
 
 use crate::board::AdcBoardInputs;
@@ -128,6 +129,8 @@ pub struct Readings {
     /// The plug's SBU1 and SBU2 nets (FW-99), `None` unless [`ChannelSet::Full`] runs.
     pub sbu1_mv: Option<u16>,
     pub sbu2_mv: Option<u16>,
+    /// The highest voltages of both SBU nets in the half buffer: the idle level of a line that talks (FW-109).
+    pub sbu_peak: Option<Lines>,
     /// VIO, `None` unless it is on ([`sample_vio`]) or [`ChannelSet::Full`] runs.
     pub vio_mv: Option<u16>,
     /// The converter codes the values above come from (12 bit, averaged), for `adc.read`'s `raw`.
@@ -403,12 +406,13 @@ pub fn sample_vio(on: bool) {
 
 /// Switch the sampled channel set. The ADC is reinitialized and recalibrated, so [`latest`] returns `None`
 /// for one DMA half buffer (~15 ms) after the switch, which follows the next update. No effect if `set` is already active.
-#[cfg_attr(
-    not(feature = "adc-api"),
-    expect(dead_code, reason = "adc.read is the only user")
-)]
 pub fn set_channels(set: ChannelSet) {
     want(|w| w.set = set);
+}
+
+/// The channel set asked for last.
+pub fn channels() -> ChannelSet {
+    WANTED.lock(Cell::get).set
 }
 
 #[embassy_executor::task]
@@ -574,7 +578,9 @@ async fn run(
         let vref_x16 = avg_x16(unwrap!(pos(Input::Vrefint))).max(1);
         let vdda_mv =
             ((VREF_CALIB_MV * vrefint_cal * 16 + vref_x16 / 2) / vref_x16).min(VDDA_MAX_MV);
-        let to_mv = |p: usize| ((vdda_mv * avg_x16(p) + FULL_SCALE * 8) / (FULL_SCALE * 16)) as u16;
+        let code_mv =
+            |code_x16: u32| ((vdda_mv * code_x16 + FULL_SCALE * 8) / (FULL_SCALE * 16)) as u16;
+        let to_mv = |p: usize| code_mv(avg_x16(p));
         let mv = |input: Input| pos(input).map(to_mv);
         // Scaled back through the divider from the 1/16 mV pin voltage to keep resolution
         let input_mv = |code_x16: u32| {
@@ -609,6 +615,13 @@ async fn run(
             pb0_min = pb0_min.min(seq[pb0]);
             pb0_max = pb0_max.max(seq[pb0]);
         }
+        let peak_mv = |input: Input| {
+            let codes = samples.iter().skip(pos(input)?).step_by(order.len());
+            codes.max().map(|&code| code_mv(code as u32))
+        };
+        let sbu_peak = peak_mv(Input::Sbu1)
+            .zip(peak_mv(Input::Sbu2))
+            .map(|(sbu1_mv, sbu2_mv)| Lines { sbu1_mv, sbu2_mv });
         let rating_code = divider_code_x16(RATING_MV as u32, vdda_mv, PA3_R_TOP_OHM, PA3_R_BOT_OHM);
         let above_rating = rating.update(
             samples
@@ -659,6 +672,7 @@ async fn run(
             h0_mv: mv(Input::H0),
             sbu1_mv: mv(Input::Sbu1),
             sbu2_mv: mv(Input::Sbu2),
+            sbu_peak,
             vio_mv: mv(Input::Vio),
         };
         LATEST.lock(|l| l.set(Some(readings)));
@@ -697,7 +711,10 @@ async fn run(
             });
         }
 
-        if wanted.set == ChannelSet::Full && crate::pins::sbu_holder().is_some() {
+        if wanted.set == ChannelSet::Full
+            && crate::pins::sbu_holder().is_some()
+            && !crate::target::measuring()
+        {
             crate::expander::sense_sbu(false);
             want(|w| w.set = ChannelSet::Extended);
         }

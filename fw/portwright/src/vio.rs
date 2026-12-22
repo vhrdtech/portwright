@@ -31,7 +31,9 @@ use embassy_sync::signal::Signal;
 use embassy_time::{Instant, Timer};
 use portwright_api::Cause;
 use portwright_board::vio::dac::Code;
-use portwright_board::vio::sequence::{Drive, Fault, Inputs, Reading, Sequence, Status};
+use portwright_board::vio::sequence::{
+    DEADLINE_MS, Drive, Fault, Inputs, Reading, Sequence, Status,
+};
 use wire_weaver::prelude::*;
 
 use crate::expander::{self, ExpanderDown};
@@ -39,6 +41,10 @@ use crate::{adc, board, sbu_path};
 
 /// The charge pump's clock: io_protection s27 simulated 100 kHz to 1 MHz and names 500 kHz at 50 %.
 const PUMP_KHZ: u32 = 500;
+
+/// The longest [`settled`] waits, ms. The sequence is there or gives up before: it has a deadline for the discharge
+/// and one for a reading.
+const SETTLED_MS: u32 = 2 * DEADLINE_MS + 100;
 
 const VIO_SP: usize = 4;
 const CP_PWM: usize = 6;
@@ -235,6 +241,17 @@ pub fn level() -> Result<u16, CommonError<'static, Cause>> {
         }),
         Status::Failed(_) => Err(no_power()),
     }
+}
+
+/// [`level`] once VIO does not change any more: at its level, off, or given up.
+pub async fn settled() -> Result<u16, CommonError<'static, Cause>> {
+    for _ in 0..SETTLED_MS {
+        match level() {
+            Err(CommonError::Busy) => Timer::after_millis(1).await,
+            done => return done,
+        }
+    }
+    Err(CommonError::Busy)
 }
 
 /// The level the lines on VIO have, mV: 0 unless VIO is on and settled.

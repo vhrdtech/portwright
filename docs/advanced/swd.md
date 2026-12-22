@@ -41,9 +41,9 @@ flash, starts it, and prints its log. The other commands of probe-rs, such as `a
 
 Before you connect, set [[VIO]] to the target's I/O voltage with `pw vio set` and switch the [[target]] on with
 `pw power on`. VIO supplies Portwright's side of the SBU pins and is off after a start, and without it the debugger
-only reports that it cannot connect. A target without power does not answer, and the probe needs its supply to detect
-the [[plug]] orientation. The probe also has limits that a separate debug probe may not
-have:
+only reports that it cannot connect. The command `pw vio detect` finds the voltage only when the target holds an SBU
+pin high. A target without power does not answer, and the probe needs its supply to detect the [[plug]] orientation.
+The probe also has limits that a separate debug probe may not have:
 
 - SWD only: no JTAG and no SWO.
 - No reset line, so a connection under reset is not possible. For firmware that turns its SWD pins off early, cut the

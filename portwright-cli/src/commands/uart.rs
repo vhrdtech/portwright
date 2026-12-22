@@ -12,6 +12,7 @@ use portwright_core::console::expect::{ExpectOptions, ExpectOutcome, Pattern};
 use portwright_core::console::line::parse_framing;
 use portwright_core::console::{self, ConsoleOptions, End, RxErrors};
 use portwright_core::levels::Side;
+use portwright_core::{Dongle, target};
 use ww_si::{Baud, Prefix};
 use ww_uart::{Mode, MonitorConfig, UartConfig};
 
@@ -294,6 +295,33 @@ pub(crate) fn warn_rx(ctx: &Context, lost: u64, errors: &RxErrors) -> io::Result
     Ok(())
 }
 
+/// Runs `session` on `side` of `dongle`, with a warning on stderr when the target's level keeps the plug UART from
+/// driving (FW-109).
+async fn warn_below_vio<T>(
+    ctx: &Context,
+    dongle: &Dongle,
+    side: Side,
+    session: impl Future<Output = T>,
+) -> T {
+    let warning = async {
+        if side == Side::Plug
+            && let Ok(target) = dongle.vio().below_vio().await
+        {
+            _ = writeln!(
+                ctx.host.stderr.writer(),
+                "portwright: warning: nothing is sent: {}; `pw sbu release`, then `pw vio detect` sets VIO to it",
+                target::describe(&target)
+            );
+        }
+    };
+    tokio::pin!(session);
+    tokio::select! {
+        done = &mut session => return done,
+        () = warning => {}
+    }
+    session.await
+}
+
 fn open(ctx: &Context, args: Open) -> anyhow::Result<ExitCode> {
     if ctx.format == crate::cli::Format::Json {
         anyhow::bail!("`uart open` streams data: use `--format text` or `--format jsonl`");
@@ -326,7 +354,8 @@ fn open(ctx: &Context, args: Open) -> anyhow::Result<ExitCode> {
             // raw bytes: what the device sent, as it sent it
             crate::cli::Format::Text => {
                 let mut out = ctx.host.stdout.writer();
-                console::run(&mut port, input, &mut out, &options, stop_on(None)).await?
+                let run = console::run(&mut port, input, &mut out, &options, stop_on(None));
+                warn_below_vio(ctx, &dongle, side, run).await?
             }
             // one record per received text line
             _ => {
@@ -335,8 +364,8 @@ fn open(ctx: &Context, args: Open) -> anyhow::Result<ExitCode> {
                     out.record(&RxLine(text.to_owned()))
                         .map_err(|e| portwright_core::Error::Link(e.to_string()))
                 });
-                let summary =
-                    console::run(&mut port, input, &mut lines, &options, stop_on(None)).await?;
+                let run = console::run(&mut port, input, &mut lines, &options, stop_on(None));
+                let summary = warn_below_vio(ctx, &dongle, side, run).await?;
                 lines.finish()?;
                 summary
             }
@@ -393,7 +422,8 @@ fn expect(ctx: &Context, args: Expect) -> anyhow::Result<ExitCode> {
                 .vbus_cycle(ww_si::Second::milli(off_ms), false, None)
                 .await?;
         }
-        let summary = console::expect::expect(&mut port, &options, &mut log, stop_on(None)).await?;
+        let run = console::expect::expect(&mut port, &options, &mut log, stop_on(None));
+        let summary = warn_below_vio(ctx, &dongle, side, run).await?;
         drop(port);
         dongle.close().await?;
         anyhow::Ok(summary)
@@ -523,7 +553,8 @@ fn pty(ctx: &Context, args: Pty) -> anyhow::Result<ExitCode> {
                 term.path().display()
             )?;
         }
-        let summary = console::pty::run(&mut port, &term, stop_on(args.for_)).await?;
+        let run = console::pty::run(&mut port, &term, stop_on(args.for_));
+        let summary = warn_below_vio(ctx, &dongle, side, run).await?;
         drop(port);
         drop(term);
         dongle.close().await?;

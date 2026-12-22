@@ -707,11 +707,19 @@ impl MockState {
     pub(crate) fn sbu_levels_v(&self) -> [f64; 2] {
         let vio = f64::from(self.vio_mv) / 1e3;
         let pulled = if self.sbu_pulled_up() { vio } else { 0.0 };
-        let driven = self
-            .scene
-            .as_ref()
-            .map_or([0.0; 2], SceneState::sbu_driven_v);
-        driven.map(|v| v.max(pulled).min(vio))
+        self.sbu_target_v().map(|v| v.max(pulled))
+    }
+
+    /// What the target alone holds SBU1 and SBU2 at, V, up to VIO: the levels a test set
+    /// ([`super::PlugTarget::lines_mv`]) or the scene's.
+    pub(super) fn sbu_target_v(&self) -> [f64; 2] {
+        let vio = f64::from(self.vio_mv) / 1e3;
+        let driven = match (self.target.lines_mv, &self.scene) {
+            (Some(lines), _) => lines.map(|mv| f64::from(mv) / 1e3),
+            (None, Some(scene)) => scene.sbu_driven_v(),
+            (None, None) => [0.0; 2],
+        };
+        driven.map(|v| v.min(vio))
     }
 
     /// Follows plug data: the device under test attaches at the moment data connects.

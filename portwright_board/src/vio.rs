@@ -2,10 +2,12 @@
 //! check of a level a host asks for (`vio.level`).
 //!
 //! The board makes VIO with the MCU's DAC (PA4) and an op-amp follower, 1.2 to 3.3 V (notes_b153b.md N13): [`dac`] has
-//! the conversion and the limits, [`sequence`] the order of switching and the supervision.
+//! the conversion and the limits, [`sequence`] the order of switching and the supervision, [`target`] the level a
+//! target has on the SBU lines.
 
 pub mod dac;
 pub mod sequence;
+pub mod target;
 
 use crate::power::{milli, volt};
 use portwright_api::{VioError, VioRange};

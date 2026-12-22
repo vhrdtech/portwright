@@ -191,6 +191,23 @@ def test_vio(pw):
     assert pw.vio.level == 0.0
 
 
+def test_vio_detect(pw, mock):
+    assert pw.vio.target is None
+    mock.set_target_level(sbu1=0.0, sbu2=1.81)
+    found = pw.vio.detect()
+    assert (found.state, found.level) == ("found", 1.8)
+    assert found.sbu2 == pytest.approx(1.81)
+    assert pw.vio.level == 1.8
+    mock.set_target_level(sbu1=0.0, sbu2=0.0)
+    silent = pw.vio.detect()
+    assert (silent.state, silent.level) == ("silent", None)
+    assert "no power" in silent.text
+    assert pw.vio.level == 1.8
+    assert pw.vio.target.state == "silent"
+    with pytest.raises(ValueError):
+        mock.set_target_level(sbu1=-1.0, sbu2=0.0)
+
+
 def test_header(pw, mock):
     assert not pw.header.relay
     pw.header.relay = True

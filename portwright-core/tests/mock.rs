@@ -6,7 +6,7 @@ use std::time::Duration;
 use portwright_core::api::*;
 use portwright_core::client::observe::{BatchedOwned, PlugObserve, PowerMeterObserve, on_change};
 use portwright_core::levels::{Measurement, Side};
-use portwright_core::mock::{MockDevice, MockState, VioFault};
+use portwright_core::mock::{MockDevice, MockState, Supply, VioFault};
 use portwright_core::{DeviceErrorKind, Dongle, Error};
 use ww_si::Prefix;
 
@@ -2136,6 +2136,96 @@ async fn vio_short() {
     mock.with(|s| s.vio_fault_on_set = None).await;
     vio.set_level(mv(3300)).await.unwrap();
     assert_eq!(vio.level().await.unwrap(), mv(3300));
+}
+
+/// `vio.detect` leaves VIO at the level the target holds a line at (FW-109).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn vio_detect_finds_each_level() {
+    let (mock, dongle) = start("vio/detect").await;
+    let vio = dongle.vio();
+    let before = vio.target().await.unwrap().unwrap();
+    assert_eq!(before.state, TargetState::NotMeasured);
+    for (line_mv, level_mv) in [
+        (1_200, 1_200),
+        (1_810, 1_800),
+        (2_480, 2_500),
+        (3_250, 3_300),
+    ] {
+        mock.with(move |s| s.target.lines_mv = Some([20, line_mv]))
+            .await;
+        let found = vio.detect().await.unwrap();
+        assert_eq!(found.state, TargetState::Found);
+        assert_eq!(found.level.as_ref(), Some(&mv(level_mv)));
+        assert!((found.sbu2.to_f64() * 1e3 - f64::from(line_mv)).abs() < 1.0);
+        assert_eq!(vio.level().await.unwrap(), mv(level_mv));
+        assert_eq!(vio.target().await.unwrap(), Some(found));
+    }
+}
+
+/// Without a clear level `vio.detect` says why and VIO stays; it does not disturb a function on the lines.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn vio_detect_never_guesses() {
+    let (mock, dongle) = start("vio/detect-none").await;
+    let vio = dongle.vio();
+    vio.set_level(mv(1_800)).await.unwrap();
+    for (lines_mv, state) in [
+        ([0, 0], TargetState::Silent),
+        ([0, 1_500], TargetState::Unusual),
+        ([1_200, 3_300], TargetState::Differ),
+    ] {
+        mock.with(move |s| s.target.lines_mv = Some(lines_mv)).await;
+        let none = vio.detect().await.unwrap();
+        assert_eq!((none.state, none.level), (state, None));
+        assert_eq!(vio.level().await.unwrap(), mv(1_800));
+    }
+    dongle
+        .uart(Side::Plug)
+        .configure(plug_line(false))
+        .await
+        .unwrap();
+    let e = vio.detect().await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::InUse);
+}
+
+/// A firmware with a fixed VIO does not measure the target.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn vio_target_needs_the_dac() {
+    let state = MockState {
+        vio_supply: Supply::Fixed,
+        ..MockState::default()
+    };
+    let (_mock, dongle) = start_at("vio/target-fixed", state).await;
+    assert_eq!(dongle.vio().target().await.unwrap(), None);
+}
+
+/// The plug UART does not drive a target below VIO, and drives once VIO fits (FW-109).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plug_uart_parks_above_the_target() {
+    let mut state = MockState::default();
+    state.target.lines_mv = Some([0, 1_800]);
+    let (mock, dongle) = start_at("vio/uart-level", state).await;
+    let vio = dongle.vio();
+    vio.set_level(mv(3_300)).await.unwrap();
+    let uart = dongle.uart(Side::Plug);
+    uart.configure(plug_line(false)).await.unwrap();
+    let low = vio.below_vio().await.unwrap();
+    assert_eq!(low.state, TargetState::BelowVio);
+    let e = uart.send_break(ms(10)).await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::WrongState);
+    assert!(mock.state().await.plug_breaks.is_empty());
+
+    vio.set_level(mv(1_800)).await.unwrap();
+    uart.send_break(ms(10)).await.unwrap();
+    assert_eq!(mock.state().await.plug_breaks, vec![10]);
+    let target = vio.target().await.unwrap().unwrap();
+    assert_eq!(target.state, TargetState::Found);
+
+    // a new session says nothing of the old one: no target holds a line now
+    mock.with(|s| s.target.lines_mv = None).await;
+    uart.configure(plug_line(false)).await.unwrap();
+    let target = vio.target().await.unwrap().unwrap();
+    assert_eq!(target.state, TargetState::Silent);
+    uart.send_break(ms(10)).await.unwrap();
 }
 
 /// The SWD session on the path's rules (FW-89): no connect without VIO, the clock capped, and the plug CC shared with

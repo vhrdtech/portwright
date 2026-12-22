@@ -28,6 +28,7 @@ mod sbu_uart;
 mod settings;
 mod swd;
 mod sync;
+mod target;
 mod uart;
 mod ucpd;
 mod vio;

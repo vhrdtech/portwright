@@ -62,7 +62,7 @@ The [[dongle]] has four connectors. The [[receptacle]] J401 goes to the computer
 | 12 | RL2 | Isolated photo-MOS relay contact. |
 
 [[VIO]] is the signal level of the SBU pins and the header lines H1 to H3. It is off when Portwright starts, and
-`pw vio set` sets it from 1.2 V to 3.3 V.
+`pw vio set` sets it from 1.2 V to 3.3 V. `pw vio detect` sets it to the level of the device on the SBU pins.
 
 ### Extension socket J702, 2×3, 2.54 mm
 

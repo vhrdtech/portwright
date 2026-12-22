@@ -273,6 +273,44 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `h0` 0.007 V, `sbu1` 0.064 V, `sbu2` 0.043 V (H0 and SBU undriven); `vbus_plug` refused plainly. Rev B not run.
   On B153A check: `pw adc read` lists every channel; `sbu1` / `sbu2` follow a wire and answer `InUse` while
   `pw gpio` has SBU; `vbus_plug` is refused and names `vbus_in`.
+- 🧪 **FW-109 The target's signal level on the plug's SBU lines**: `vio.detect` (API-79) finds an unknown level and sets
+  VIO to it, and `uart[0]` measures the lines before it drives them. The decisions are `portwright_board::vio::target`,
+  unit-tested; the mock runs the same (`portwright-core/src/mock/target.rs`), the firmware part is
+  `fw/portwright/src/target.rs`.
+  - **How a level is found.** The ADC sees the lines only through the LSF0102, which passes up to about VIO, so a low
+    VIO hides a higher level. VIO goes to 3.3 V, the SBU path to the quiet route the UART starts on (open-drain side,
+    both translators receive), the pull-ups off, PB10 / PB11 analog. In analog mode the MCU's pulls are off (RM0444
+    Rev 6 p. 236, 7.3.13), so nothing drives or pulls. Each reading is the highest voltage of its 14 ms, so a talking
+    line reads its idle level; two readings in a row have to agree within 50 mV. Then VIO goes to the level and the
+    MCU's 40 kΩ pull-downs come on: a line that still reads high within 32 ms is held by the target, any other floated.
+  - **Is 3.3 V on the shifter safe for a 1.2 V target?** LSF0102, SDLS972B: 3.3 V on VREF_A is inside the ratings
+    (p. 5, 5.1 and 5.3: up to 5.5 V on every pin). The switch has no driver of its own (p. 11), so with nothing pulled
+    on the MCU's side it is a closed switch into an analog pin. It is outside the translation guideline, which wants
+    VREF_A to be the lowest level (p. 13, Table 8-2, note 1): a 1.2 V line is measured then, not translated. Into the
+    target flows leakage only: LSF0102 up to 5 µA (p. 6, 5.5), SN74LXC1T45 up to 2 µA (SCES934A p. 7). A 3.3 V target
+    feeds up to 69 µA into the board and reads 2.7 to 5.6 % low (io_protection s28).
+  - **Levels.** 1.2 V for 1.1 to 1.3 V, 1.8 V for 1.65 to 1.95 V, 2.5 V for 2.3 to 2.7 V (the ranges of SCES934A p. 9,
+    6.6), 3.3 V from 3.0 V up. Below 0.9 V a line has no level.
+  - **No level is said, never guessed.** No power, a silent target and a pull-up too weak for the pull-down give
+    `Silent`; no steady reading in 8 `Changing`; a voltage between the windows `Unusual`; two different levels `Differ`.
+    VIO then goes back to what it was. A pull-up of some 10 kΩ counts as a level.
+  - **`uart[0]`.** Before it drives, and again when VIO changed, it measures at the VIO that is set, about 50 ms; it
+    receives meanwhile, and bytes to send wait. A level below 5/6 of VIO parks the port: nothing is driven, a break or a
+    pin level answers `WrongState` (`Cause::TargetLevel`), `pw uart` warns (CLI-85), and it measures again every 500 ms
+    or when VIO changes. When nothing holds a line, or it does not get steady, the level is unknown: the port drives and
+    `vio.target` says why. It cannot see a level above VIO, or one that appears while it drives.
+  - H1..H3 are on VIO too: `detect` is refused while `gpio[1]` or `i2c[1]` has them, and `uart[1]` stops meanwhile.
+  - Known limit: a line that floats between 0.9 V and 5/6 of VIO by leakage would park the port without need.
+  Not compiled for or run on a board yet. To check there, with a bench supply through 1 kΩ on SBU2:
+  - `pw vio detect` at 1.2, 1.8, 2.5 and 3.3 V: the level is found; `sbu2_v` within 20 mV of a DMM, at 3.3 V up to 5.6 %
+    low.
+  - 1.2 V, with an ammeter in series, during `pw vio detect`: under 10 µA either way, and the line stays below 1.3 V
+    (scope).
+  - A 1.8 V board that logs at 115200 Bd: found. The same without power, and nothing plugged in: `silent`, VIO as before.
+  - The supply at 1.8 V, `pw vio set 3.3`, `pw uart open`: refused with a warning, SBU1 stays Hi-Z (scope). `pw vio set
+    1.8` from a second terminal: it drives within 200 ms.
+  - Nothing plugged in for a minute with `pw adc read sbu1 sbu2` repeated: below 0.9 V, else the known limit above bites.
+  - A send right after opening arrives whole.
 - 🚧 **FW-8 Power switch and USB data switches** per downstream port, with safe defaults at boot: plug VBUS (U601),
   plug data (U701) and the relay through API-11 (`fw/portwright/src/power.rs`), all off / connected / open at boot.
   Tested 15 Oct 2026 on B153A (API-11). Open: the Plus variant's hub port 3 / 4 (no per-port hub control in v1). ^revB
@@ -1302,6 +1340,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   burst shorter than the interval keeps its charge. A firmware without the feature `meter-samples` gets the
   periodic reading, with a warning. Tests: `trace_record_every_10ms_keeps_every_reading` (bench, 300 of 300),
   `decimated_meter_samples_are_the_mean_of_their_interval` (mock). Built, not tested on a board.
+- 🧪 **API-79 the target's level** (`portwright_api` 0.13.1, wire w4.5): `vio.detect` measures the target on the plug SBU
+  lines and sets VIO to its level, `vio.target` (observable) is the last measurement, `Cause::TargetLevel` the reason
+  why `uart[0]` does not drive (FW-109). `TargetState` says why there is no level. `Vio::detect`, `target` and
+  `below_vio` in `portwright-core/src/levels.rs`, the texts in `portwright-core/src/target.rs`; Python
+  `pw.vio.detect()` and `pw.vio.target`. A firmware without the items answers `Unimplemented`, `target` is `None` then.
+  Mock tests written; not run against a board.
 - 📋 **API-76 error lists of ww_stdlib**: `ww_i2c` `i2c_configure` and `i2c_set_pullups`, `ww_gpio` `Pin::pull` and
   `ww_uart` `monitor` and `set_pin_level` answer `NoPower`, `InUse` or `Refused` of the SBU path (FW-97) that their
   `#[errors(..)]` lists do not name, so the host logs a warning. Needs the lists in ww_stdlib.
@@ -1741,6 +1785,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `--format json` with `level_v`, `min_v`, `max_v`). Outside the range, or any level but 3.3 V while the firmware does not
   set VIO, exits 4. A command on the SBU lines that meets VIO off
   names `pw vio set 3.3` (`exit.rs`). Snapshot tests on the mock; not run against a board.
+- 🧪 **CLI-85 `pw vio detect`**: measures the target's level and sets VIO to it (FW-109, API-79); prints the level or why
+  there is none, and VIO after it; exit 1 without a level (`portwright-cli/src/commands/vio.rs`). `--format json` has
+  `target.state`, `level_v`, `sbu1_v`, `sbu2_v`. `pw vio status` shows the last measurement. `pw uart open`, `expect`
+  and `pty` warn on stderr while the target is below VIO and nothing is sent. Not run against a board: the steps are
+  at FW-109.
 - 💡 **CLI-39 `pw call PATH ARGS`**: dynamic call of any firmware item (CORE-11), json in and out. Lab
   `own-api-method`.
 - 💡 **CLI-40 `pw probe pins` and `pw uart detect`**: measure each plug pin floating / with a weak pull-up / with a
