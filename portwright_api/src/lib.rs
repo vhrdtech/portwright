@@ -1259,22 +1259,20 @@ pub enum HubLoss {
 /// SWD-host settings and session; the transfers go through the CMSIS-DAP v2 interface.
 #[ww_trait]
 pub trait Swd {
-    /// How the SWD-host drives the plug SBU lines (FW-21), from the next transfer on. A mode from a newer host
-    /// is refused.
+    /// How the SWD-host drives the plug SBU lines (FW-89): always `BitBang` on rev B, any other mode is refused.
     #[errors(CommonError(InvalidArgument))]
     #[effect(actuate)]
     property!(rw mode: SwdMode);
-    /// CMSIS-DAP session.
+    /// CMSIS-DAP session, with the SWCLK in use: a request above the limit is lowered.
     property!(ro+observe session: SwdSession);
 }
 
 /// How the SWD-host drives the plug SBU lines, see [`Swd::mode`]. A mode from a newer host arrives as `Unknown`.
 #[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Copy, Clone, Debug, PartialEq, Eq), ww_repr = nib)]
 pub enum SwdMode {
-    /// GPIO bit-bang on PA1/PA0, straight on the SBU lines, level shifter off: up to about 3.7 MHz.
+    /// GPIO bit-bang, 10 kHz to about 3 MHz.
     BitBang,
-    /// SPI2 through the TXS0102 level shifter, up to 4 MHz. Experimental (FW-21): `Normal` orientation only,
-    /// weak highs through the shifter's 10K pull-ups; not with the R211/R212 bypass fitted.
+    /// SPI-driven, on rev A only (FW-21).
     Spi,
 }
 

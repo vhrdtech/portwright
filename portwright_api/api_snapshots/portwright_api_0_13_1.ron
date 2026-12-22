@@ -1,6 +1,6 @@
 // portwright_api 0.13.1 traits and types, saved by `ww api save`.
 // Do not edit, bump the crate version and save a new snapshot instead.
-// shrink_wrap sha256: 3c2a84ba20cd8c7cb715f0a74cf3d45e5acb0efb54a2ca9cea86e005a552b068
+// shrink_wrap sha256: afaa833c0828c43160dd506711ff30703f759ff30b9fad27ce1e97d2e242a468
 (magic: 2837124336, ww_self_version: (major: 0, minor: 16, patch: 0), root: (docs: [
     "WireWeaver API of the portwright firmware (`portwright_api/` in the repo root), served by `fw/portwright/src/ww/`.",
     "",
@@ -994,11 +994,10 @@
         "How the SWD-host drives the plug SBU lines, see [`Swd::mode`]. A mode from a newer host arrives as `Unknown`.",
     ], ident: "SwdMode", generics: [], variants: [
         (docs: [
-            "GPIO bit-bang on PA1/PA0, straight on the SBU lines, level shifter off: up to about 3.7 MHz.",
+            "GPIO bit-bang, 10 kHz to about 3 MHz.",
         ], ident: "BitBang", fields: Unit, discriminant: 0, since: None),
         (docs: [
-            "SPI2 through the TXS0102 level shifter, up to 4 MHz. Experimental (FW-21): `Normal` orientation only,",
-            "weak highs through the shifter\'s 10K pull-ups; not with the R211/R212 bypass fitted.",
+            "SPI-driven, on rev A only (FW-21).",
         ], ident: "Spi", fields: Unit, discriminant: 1, since: None),
     ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
     InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
@@ -2242,11 +2241,10 @@
                 "InvalidArgument",
             ])),
         ]), batched: None), multiplicity: Flat, since: None, ident: "mode", docs: [
-            "How the SWD-host drives the plug SBU lines (FW-21), from the next transfer on. A mode from a newer host",
-            "is refused.",
+            "How the SWD-host drives the plug SBU lines (FW-89): always `BitBang` on rev B, any other mode is refused.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false)), identity: None),
         (id: 1, kind: Property(ty: OutOfLine(type_idx: 51), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "session", docs: [
-            "CMSIS-DAP session.",
+            "CMSIS-DAP session, with the SWCLK in use: a request above the limit is lowered.",
         ], optional: None, meta: None, identity: None),
     ], compact_id: None, meta: None), crate_idx: 0),
     InLine(level: (docs: [
