@@ -9,6 +9,7 @@ mod book_debugging;
 mod book_nomicon;
 mod book_scripting;
 mod bringup;
+mod calibrate;
 mod lock;
 mod one_output;
 

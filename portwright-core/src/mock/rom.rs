@@ -168,6 +168,8 @@ impl Site for RomBus {
 mod tests {
     use std::time::Duration;
 
+    use portwright_board::calibration::{Calibration, Constants};
+
     use crate::Error;
     use crate::any_line::{AnyLine, Line};
     use crate::device::Dongle;
@@ -180,6 +182,12 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn mock_dongle_updates_to_a_mock_image() {
         let mock = MockDevice::start("core/rom/update");
+        let calibration = Calibration::to_api(Calibration::new(Constants {
+            vbus_in_offset_mv: 12,
+            ..Default::default()
+        }));
+        let stored = calibration.clone();
+        mock.with(move |s| s.calibration = stored).await;
         let image = FirmwareImage::from_elf(&mock_firmware_elf([0, 25, 0])).unwrap();
         let mut steps = vec![];
         let report = AnyLine::open_entry(mock.entry())
@@ -203,6 +211,7 @@ mod tests {
         let state = mock.state().await;
         assert_eq!(state.firmware_version, [0, 25, 0]);
         assert_eq!(state.reboots, [ww_dfu::BootTarget::Updater]);
+        assert_eq!(state.calibration, calibration);
 
         // a second update finds the ROM again
         let again = mock_firmware_elf([0, 26, 0]);

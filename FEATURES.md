@@ -276,7 +276,16 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🚧 **FW-8 Power switch and USB data switches** per downstream port, with safe defaults at boot: plug VBUS (U601),
   plug data (U701) and the relay through API-11 (`fw/portwright/src/power.rs`), all off / connected / open at boot.
   Tested 15 Oct 2026 on B153A (API-11). Open: the Plus variant's hub port 3 / 4 (no per-port hub control in v1). ^revB
-- 📋 **FW-9 Power meter calibration**: offsets and gain per board, stored in the config page. ^v1.0
+- 🧪 **FW-9 Power meter calibration**: offset and gain of VBUS_IN, plug VBUS and current per board, with the current
+  offset at 5 V and 20 V (`portwright_board/src/calibration.rs`). A record under the settings store's factory key, so
+  an update and `device.settings.reset` keep it; damaged or outside the limits it is no calibration
+  (`meter_calibration_bad`). `meter.store_calibration` writes it, again only with `replace`; the guard uses calibrated
+  values, the 22 V rating cut and the hardware cut do not. Not run on a rev B board. To check there:
+  1. `pw power calibrate point` without a load and at 2 A to 3 A, at 5 V and at 20 V, then `show` and `write`; compare
+     `pw power meter` with the reference meter at 1 A: within 20 mA.
+  2. `pw settings reset`, `pw fw update --force`, a power cycle: `pw adc list` still says `calibrated`.
+  3. `write` again: refused, exit 4; with `--replace`: stored.
+  4. `pw power on --trip 1A` with a rising load: VBUS goes off at 1 A by the reference meter. ^v1.0
 - 🧪 **FW-10 GPIO and I2C** on the external pins. ^v1.0 GPIO on the plug's SBU1, SBU2 (FW-97) and on
   the header's H0..H3 is served (API-15); I2C on the plug and the header is built (API-16, 🧪). The pin map is
   `portwright_board::gpio::Bank::pins`.
@@ -942,10 +951,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     stream command yet). Meter samples measured 9 Dec 2026 on B153A: 1575/s at z, 1587/s at opt 3, same. Loopback 9 Dec 2026 on B153A, default z image: 1 KB 258 round trips/s, 652 / 539 kB/s; 64 B 664/s, 299 / 499 kB/s. At opt 3 (`rev_a`, `header-uart`, `meter-samples`): 289/s, 817 / 559 kB/s and 699/s, 414 / 547 kB/s. z costs 20-28 % host to device, 0-9 % device to host. Open: header UART LZ4 at both levels (needs the IO7/IO8 jumper; opt 3 with `debug-api`, `header-uart`, `uart-replay` is 493,844 B text and fits). FW-53 features are back on.
   Against WireWeaver 512f59e (3 Nov 2026): text+data 314,088 B, −2,796 B against c440491 after SRV-55; see CHANGELOG [Unreleased].
 - 🚧 **FW-58 One PD runtime for both UCPDs**: a port-erased PHY so usbpd's engines and the DPMs are compiled once for UCPD1 and UCPD2; the driver splits SOP (to the engine) from SOP' / SOP'' (cable role) and taps every message and event into one two-port log of raw records (decoded on the host, CORE-14); the PD safety rules in `portwright_board` (never request above 20 V, U601 open while both sides may source, offers never above the receptacle's). The API-30 source moves onto it. Done: `portwright_api` 0.10.0 (wire line `w3.0`) has the root `pd_log` stream, each `PdRecord` naming its `PdPort`, the debug SOPs and a received Cable Reset; `plug.pd.messages` is gone. `portwright_board::pd` has the two-port record, the SOP route (`route`) and the rules in `pd::safety` (`check_request`, `u601_may_close`, `check_offer`), host-tested. `pw pd log` labels records `portwright.plug` / `portwright.host`, since `pd_log` has no port field. Firmware: `src/pd/phy.rs` is the UCPD driver of both ports (`PdPort`, the port a value), with its own handler on the shared `USB_UCPD1_2` vector, which it never disables; it receives every SOP* and tells a Cable Reset from a Hard Reset. The API-30 source runs on it: SOP to usbpd, SOP' / SOP'' logged only (no GoodCRC, counter `pd_rx_cable`). `plug.pd.source` is refused while the receptacle cannot carry the offer, and VBUS stays off when it sags (`pd_offer_unsafe`). Release FLASH 379.57 to 383.42 KiB, dev 481.59 to 485.25 KiB of 504. Tested 9 Dec 2026 on B153A (m1-omarchy, release build of c8b6e82 flashed by `pw fw update`, nothing on the plug, then back to 0.29.0): boots with API 0.10.0, `power on` / `off` / `cycle` / `cycle --after` / `pulse` and the meter as before, both UCPDs off at rest; `pd source on --current 0.5` stays `unattached` with plug VBUS off, UCPD2 CR 0x480 (default-USB Rp on CC1, CC2 PHY off), `pd log` streams with no records, `pd source off` turns UCPD2 off again. The PD partner part is 🧪: no sink was attached. Open: the ZY12PDN re-test (owner, later); `u601_may_close` wired once a port can be a sink (API-23).
-- 📋 **FW-106 Die temperature from two factory points**: DS13560 rev 6 table 5 has TS_CAL2 at 130 °C (`0x1FFF75CA`) beside
-  TS_CAL1 at 30 °C, each ±5 °C. The line between them replaces the typical slope and takes the worst case at 70 °C
-  from about ±10 °C to about ±7 °C. The comment in `fw/portwright/src/adc.rs` that only TS_CAL1 exists is wrong.
-  Then adjust the accuracy text of `pw-bringup` (CORE-28).
+- 🧪 **FW-106 Die temperature from two factory points** (`portwright_board/src/die_temperature.rs`): DS13560 rev 6
+  table 5 has TS_CAL2 at 130 °C (`0x1FFF75CA`) beside TS_CAL1 at 30 °C, each ±5 °C. The line between them replaces the
+  typical slope and takes the worst case at 70 °C from about ±10 °C to about ±7 °C; a blank TS_CAL2, or one with a slope
+  the sensor can't have, keeps the typical slope. Not run on a chip. To check: the boot log line `ADC: ... TS_CAL2 N
+  (used: true)`, and `pw adc read temperature` near room temperature after a minute unpowered.
 - 🧪 **FW-110 VIO at start**: the setting `vio_at_boot` (API-19, 0 V = off by default, else 1.2 to 3.3 V) brings VIO to
   a level at every start, also after a crash or a watchdog reset. `ServerState::apply_boot_settings` calls `vio::start`
   (`fw/portwright/src/vio.rs`), which waits up to 200 ms for the I/O expander and then runs the sequence of FW-81: a
@@ -1071,7 +1081,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   5.5 V with a PD charger, observe pushes (read back instead: the Python bindings don't observe yet). With FW-8,
   FW-14. ^revB
 - 🧪 **API-12 power-meter**: `meter.reading` (V / I / P from one ADC window), `temperature`, `totals` +
-  `reset_totals`, `window`, `deadband` (observers marked changed only beyond it), `calibration` (nominal until FW-9);
+  `reset_totals`, `window`, `deadband` (observers marked changed only beyond it), `calibration` (FW-9);
   `adc` as `ww_adc::Adc` with the named channels, raw code and value (`fw/portwright/src/ww/meter.rs`, `ww/adc.rs`,
   integration in `src/adc.rs`). Tested 15 Oct 2026 on B153A (no DUT power: plug VBUS needs API-11): reading 5.217 V / 6 mA
   idle, temperature 33.6 °C, totals grow (1.2 C and 6.2 J in 217 s, matches 5.5 mA at 5.2 V), observe `OnChange`
@@ -1221,7 +1231,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   after the answer (~25 ms). Code: `fw/portwright/src/settings.rs`, handlers in `ww/device.rs`. +2.3 KiB RAM, +38 KiB
   flash (half of it the served properties' serdes, linked now that they answer; FLASH 351 of 504 KiB). The label
   at boot also goes into the WireWeaver interface's USB string descriptor (`ww list` LABEL column, a new label
-  shows after the next boot). Factory key (FW-9 calibration) not used yet. CLI: `pw settings` (CLI-47).
+  shows after the next boot). The factory key has the meter's calibration (FW-9). CLI: `pw settings` (CLI-47).
   Tested 19 Oct 2026 on B153A + B129A (Python bindings, J-Link on a dev PC): a store left by an earlier bench test
   (label "bench-1") loaded as is; every setting and the label written (3-6 ms per write, the record programmed
   before the answer), out-of-range `meter_window` and a 0 V `plug_vbus_at_boot` refused with `InvalidArgument` and
@@ -2017,6 +2027,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `0483:df11`, the slide switch alone does not. `fw boot-button` refuses a rev A board: its
   slide switch puts Q204 near its threshold (`hw_b153a.md`), so the option could start the ROM. `fw first-flash`
   cannot: the ROM does not know the revision.
+- 🧪 **CLI-86 `pw power calibrate point | show | write`** (`portwright-cli/src/commands/power_calibrate.rs`, the fit in
+  `portwright-core/src/meter_calibration.rs`): points of a board against a reference meter in a JSON lines file, the
+  constants that fit them with the error left per point, stored in the board they are from (FW-9). A calibrated board
+  can be measured again: the constants in use are taken out of its readings. Not run on a board: steps at FW-9.
 - 🧪 **CLI-61 Signed firmware releases** (`portwright-core/src/signature.rs`, `release.rs`, `xtask fw-sign`,
   `just fw-sign TAG KEY`; threats, reasons and the maintainer's steps in `design/packaging/index.md`): `fw update` and
   `fw first-flash` write a downloaded image only with a minisign signature of a key in `RELEASE_KEYS`, whose signed

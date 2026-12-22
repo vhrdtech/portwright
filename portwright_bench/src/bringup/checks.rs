@@ -102,9 +102,12 @@ pub fn calibration(cx: &mut Cx) -> Step<'_> {
         let c = cx.first()?.meter().calibration().await?;
         cx.noted("calibrated", yes_no(c.calibrated));
         cx.measured("vbus_in_offset", c.vbus_in_offset.to_f64(), "V");
-        cx.measured("vbus_in_gain", f64::from(c.vbus_in_gain.value) / 1e6, "");
+        cx.measured("vbus_in_gain", f64::from(c.vbus_in_gain.get()) / 1e6, "");
         cx.measured("current_offset", c.current_offset.to_f64(), "A");
-        cx.measured("current_gain", f64::from(c.current_gain.value) / 1e6, "");
+        cx.measured("current_gain", f64::from(c.current_gain.get()) / 1e6, "");
+        cx.measured("current_offset_20v", c.current_offset_20v.to_f64(), "A");
+        cx.measured("vbus_plug_offset", c.vbus_plug_offset.to_f64(), "V");
+        cx.measured("vbus_plug_gain", f64::from(c.vbus_plug_gain.get()) / 1e6, "");
         Ok(())
     })
 }

@@ -387,6 +387,12 @@ pub enum Power {
         reset: bool,
     },
     // --8<-- [end:totals_args]
+    /// Calibrate the meter against a reference meter: measure points, check the constants, store them
+    ///
+    /// Put a reference meter at the receptacle, at the plug and in the load's path, add a `point` per load and
+    /// voltage, look at `show`, then `write`.
+    #[command(subcommand)]
+    Calibrate(super::power_calibrate::Calibrate),
 }
 
 pub fn run(ctx: &Context, command: Power) -> anyhow::Result<ExitCode> {
@@ -419,6 +425,7 @@ pub fn run(ctx: &Context, command: Power) -> anyhow::Result<ExitCode> {
             command,
         } => measure(ctx, span, repeat, &command),
         Power::Totals { reset } => totals(ctx, reset),
+        Power::Calibrate(command) => super::power_calibrate::run(ctx, command),
     }
 }
 

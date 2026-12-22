@@ -230,6 +230,57 @@ async fn meter() {
     assert_eq!(meter.deadband().await.unwrap(), deadband);
 }
 
+/// A calibration (FW-9) is stored once, replaced only when asked, inside its limits, and a settings reset keeps it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn meter_calibration() {
+    let (mock, dongle) = start("core/calibration").await;
+    let meter = dongle.meter();
+    let constants = |offset: i32| MeterCalibration {
+        // what is stored is calibrated, whatever the host says here
+        calibrated: false,
+        vbus_in_offset: mv(offset),
+        vbus_in_gain: ww_si::Fixed::new(-4_000),
+        current_offset: Ampere::new(Prefix::Milli, 30),
+        current_gain: ww_si::Fixed::new(20_000),
+        current_offset_20v: Ampere::new(Prefix::Milli, -60),
+        vbus_plug_offset: mv(-7),
+        vbus_plug_gain: ww_si::Fixed::new(10_000),
+    };
+    let stored = |offset: i32| MeterCalibration {
+        calibrated: true,
+        ..constants(offset)
+    };
+
+    // a write that fails stores nothing
+    mock.with(|s| s.settings_fault = Some(1)).await;
+    let e = meter
+        .store_calibration(constants(12), false)
+        .await
+        .unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::Fault);
+    assert!(!meter.calibration().await.unwrap().calibrated);
+    mock.with(|s| s.settings_fault = None).await;
+
+    meter.store_calibration(constants(12), false).await.unwrap();
+    assert_eq!(meter.calibration().await.unwrap(), stored(12));
+
+    let e = meter
+        .store_calibration(constants(13), false)
+        .await
+        .unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::Refused);
+    let e = meter
+        .store_calibration(constants(101), true)
+        .await
+        .unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::InvalidArgument);
+    assert_eq!(meter.calibration().await.unwrap(), stored(12));
+
+    meter.store_calibration(constants(13), true).await.unwrap();
+    dongle.device().settings().reset().await.unwrap();
+    assert_eq!(meter.calibration().await.unwrap(), stored(13));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn plug_vbus_timed_cycle_and_pulse() {
     let (mock, dongle) = start("core/plug-timed").await;

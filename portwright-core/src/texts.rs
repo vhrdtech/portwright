@@ -8,6 +8,9 @@ use std::any::Any;
 use std::fmt::Write as _;
 
 use portwright_api::{MeterError, PdSourceError, PowerError, VioError};
+use portwright_board::calibration::{
+    CURRENT_GAIN_MAX_PPM, CURRENT_OFFSET_MAX_MA, VBUS_GAIN_MAX_PPM, VBUS_OFFSET_MAX_MV,
+};
 
 use crate::error::DeviceErrorKind;
 
@@ -143,6 +146,13 @@ fn meter(e: &MeterError) -> (DeviceErrorKind, String) {
         MeterError::DeadbandInvalid => {
             invalid("deadband must be a non-negative integer number of mV / mA")
         }
+        MeterError::CalibrationRange => invalid(&format!(
+            "calibration offsets must be up to {VBUS_OFFSET_MAX_MV} mV and {CURRENT_OFFSET_MAX_MA} mA, gains up to {} % \
+             (voltage) and {} % (current)",
+            VBUS_GAIN_MAX_PPM / 10_000,
+            CURRENT_GAIN_MAX_PPM / 10_000
+        )),
+        MeterError::AlreadyCalibrated => refused("the board already has a calibration"),
         MeterError::Unknown(n) => refused(&format!("error {n} from a newer firmware")),
     }
 }
@@ -201,6 +211,12 @@ mod tests {
             max: Micros::new(1_000_000),
         });
         assert_eq!(text, "meter window must be 1 ms to 1 s");
+        let (kind, text) = meter(&MeterError::CalibrationRange);
+        assert_eq!(kind, DeviceErrorKind::InvalidArgument);
+        assert_eq!(
+            text,
+            "calibration offsets must be up to 100 mV and 300 mA, gains up to 3 % (voltage) and 5 % (current)"
+        );
     }
 
     #[test]
