@@ -385,6 +385,22 @@ impl Settings<'_> {
         write::<PowerError>("Settings::plug_vbus_cut_current", p).await
     }
 
+    /// VIO after a start, 0 V: it stays off (FW-110).
+    pub async fn vio_at_boot(&self) -> Result<Volt> {
+        read(
+            "Settings::vio_at_boot",
+            self.c.device().settings().read_vio_at_boot(),
+        )
+        .await
+    }
+
+    /// Stores the level VIO comes to at every start, 0 V for off; VIO itself does not change now. The levels are those
+    /// of [Vio::set_level].
+    pub async fn set_vio_at_boot(&self, level: Volt) -> Result<()> {
+        let p = self.c.device().settings().write_vio_at_boot(level);
+        write::<VioError>("Settings::vio_at_boot", p).await
+    }
+
     /// Every setting and the label back to defaults; factory data stays.
     pub async fn reset(&self) -> Result<()> {
         call_plain("Settings::reset", self.c.device().settings().reset()).await
@@ -878,7 +894,7 @@ level!(
     Vio
 );
 
-/// How long [Vio::set_level] waits for VIO. The firmware is done or gives up in about 0.25 s
+/// How long [Vio::settled] waits for VIO. The firmware is done or gives up in about 0.25 s
 /// (`portwright_board::vio::sequence`).
 const VIO_SETTLE: Duration = Duration::from_millis(500);
 const VIO_POLL: Duration = Duration::from_millis(10);
@@ -909,6 +925,11 @@ impl Vio<'_> {
     /// [Vio::level] when VIO does not get to the level: it is off then.
     pub async fn set_level(&self, level: Volt) -> Result<()> {
         write::<VioError>("Vio::level", self.c.vio().write_level(level)).await?;
+        self.settled().await.map(|_| ())
+    }
+
+    /// [Vio::level] once VIO is on or off, also right after a start with the setting `vio_at_boot`.
+    pub async fn settled(&self) -> Result<Volt> {
         let deadline = tokio::time::Instant::now() + VIO_SETTLE;
         loop {
             match self.level().await {
@@ -918,7 +939,7 @@ impl Vio<'_> {
                 {
                     tokio::time::sleep(VIO_POLL).await;
                 }
-                read => return read.map(|_| ()),
+                read => return read,
             }
         }
     }
@@ -975,7 +996,19 @@ impl<'a> Inputs<'a> {
         subscribe(self.c, "Inputs", self.c.inputs().observe(cfg)).await
     }
 
-    /// The generated client, for the `events` stream.
+    /// The exact edges of the button and the slide switch, from now on.
+    pub async fn events(&self) -> Result<Stream<portwright_api::InputEvent>> {
+        let stream = self
+            .c
+            .inputs()
+            .events()
+            .call()
+            .await
+            .map_err(|e| Error::client("Inputs::events", e))?;
+        Ok(crate::paced::Paced::new(stream, self.c))
+    }
+
+    /// The generated client of the level.
     pub fn raw(&self) -> generated::portwright_api_inputs::PortwrightApiInputsClient<'a> {
         self.c.inputs()
     }
@@ -1013,6 +1046,16 @@ impl Swd<'_> {
 
     pub async fn set_mode(&self, mode: SwdMode) -> Result<()> {
         write_plain("Swd::mode", self.c.swd().write_mode(mode)).await
+    }
+
+    /// Whether the lines have their supply: `NoPower` with `Cause::Vio` while VIO is off. A debugger only sees that
+    /// its connect failed.
+    pub async fn check_supply(&self) -> Result<()> {
+        let vio = Vio { c: self.c };
+        if vio.level().await?.to_f64() == 0.0 {
+            return Err(crate::Error::vio_off("Swd::session"));
+        }
+        Ok(())
     }
 
     pub async fn session(&self) -> Result<SwdSession> {

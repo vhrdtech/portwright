@@ -4,7 +4,7 @@
   title: [A night of power],
   time: "10 min + a night",
   needs: ([Portwright], [a device to charge or run overnight: phone, earbuds case, a board on a test]),
-  features: ("API-12", "FW-29", "CLI-29", "CORE-4"),
+  features: ("API-12", "CLI-11", "FW-29", "CLI-29"),
 )
 
 == Goal
@@ -14,31 +14,31 @@ charger slows down (constant current, then constant voltage) and how much energy
 
 == Setup
 
-#photo[Phone charging through Portwright on the nightstand, laptop closed next to it]
+Keep the computer awake for the night and on its charger: `pw` can only log while the computer runs.
+
+#photo[Phone charging through Portwright on the nightstand, laptop next to it]
 
 == Steps
 
 #steps(cli: [
   ```sh
   pw power on
-  pw power log night.csv --interval 1s --for 10h     # appends; survives the laptop sleeping (see below)
+  pw power totals --reset
+  pw power watch --interval 1s --count 36000 -f jsonl > night.jsonl     # 10 hours, one reading a second
   # morning:
-  pw power log --summary night.csv     # duration, energy, charge, peak, time above 1 A
-  pw power plot night.csv -o night.png # V / I / P over time
+  pw power totals                      # charge, energy, and peak current since the reset
   ```
 ], python: [
   ```python
-  import portwright, pandas as pd
-  pw = portwright.open()
-  df = pw.meter.history()             # the dongle's own record: one point a second for the last 24 h
-  df.set_index("time")["power"].plot()
-  print(f"{df.energy.iloc[-1]:.2f} Wh")
+  import matplotlib.pyplot as plt      # uv add matplotlib pandas
+  import pandas as pd
+  df = pd.read_json("night.jsonl", lines=True)      # t_s, vbus_in_v, current_ma, power_mw
+  df.plot(x="t_s", y="power_mw"); plt.show()
   ```
 ])
 
-#tip[A laptop that goes to sleep stops reading the dongle. Portwright keeps its own history (one averaged point a
-  second, 24 hours) in RAM, and `pw power log` fills the gap when the computer wakes up, so the night has no holes.
-  The dongle needs power for that: a laptop that cuts USB power in sleep loses it too, so keep it on a charger.]
+#todo[Portwright does not keep a history of its own yet, so a computer that goes to sleep leaves a hole in the log
+  (`FW-29`). `pw` cannot summarise or draw a log file either (`CLI-29`).]
 
 == What you should see
 
@@ -48,5 +48,5 @@ charging loss.
 
 == What next
 
-- Lab "Standby current": what the phone draws once it's full.
+- Lab "Is it really asleep?": what the phone draws once it's full.
 - Lab "Energy per operation": the same totals around a single action in a test.

@@ -20,6 +20,7 @@
 
 pub mod gpio;
 pub mod path;
+pub mod turn;
 
 use crate::pins::{Claims, Holder};
 use portwright_api::{McuPin, Orientation, SbuFunction};
@@ -42,9 +43,8 @@ pub const SBU1_DIR: McuPin = pin(portwright_api::GpioPort::B, 14);
 pub const SBU2_DIR: McuPin = pin(portwright_api::GpioPort::A, 2);
 
 /// The functions that sit on the SBU lines, what [`release`] frees.
-pub const HOLDERS: [Holder; 6] = [
+pub const HOLDERS: [Holder; 5] = [
     Holder::Swd,
-    Holder::SwdCc,
     Holder::PlugSbu,
     Holder::SbuUart,
     Holder::SbuI2c,
@@ -54,7 +54,7 @@ pub const HOLDERS: [Holder; 6] = [
 /// Who has the SBU lines now (`sbu.function`).
 pub fn function(claims: &Claims) -> SbuFunction {
     match holder(claims) {
-        Some(Holder::Swd | Holder::SwdCc) => SbuFunction::Swd,
+        Some(Holder::Swd) => SbuFunction::Swd,
         Some(Holder::PlugSbu) => SbuFunction::Gpio,
         Some(Holder::SbuUart) => SbuFunction::Uart {
             owner: portwright_api::UartOwner::WireWeaver,

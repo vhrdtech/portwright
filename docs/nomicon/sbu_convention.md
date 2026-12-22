@@ -55,21 +55,20 @@ Every USB-C device has a pull-down resistor of 5.1 kΩ, called Rd, on each CC li
 CC line up, the one that the cable connects. It never pulls up both, so a switch that needs both CC lines high stays
 off.
 
-While an SWD session runs, Portwright drives both CC lines of its [[plug]] high. The CANnify Micro board (B129A) shows
-the circuit. It has a comparator on each CC line, and an AND gate turns the switch on when both comparators see a high
-level. Portwright releases the CC lines when the session ends. A driven CC line would otherwise feed an unpowered board
-through its comparator inputs.
+While an SWD session runs, Portwright pulls both CC lines of its [[plug]] up, as the source of a USB-C debug accessory
+does. The stronger pull-up is on the line A5 of the plug and the weaker one on B5. The CANnify Micro board (B129A)
+shows the circuit. It has a comparator on each CC line, and an AND gate turns the switch on when both comparators see a
+high level. Against the 5.1 kΩ resistors of the board, A5 reaches about 1.7 V and B5 about 1.0 V, so choose a threshold
+below both. The comparators of the CANnify Micro board switch at 0.7 V.
 
-!!! warning "Not in the firmware yet"
-    The firmware does not run SWD sessions on the current board yet, and it leaves the CC lines of the plug open. Until
-    it drives them, a board that follows the convention keeps its switch off.
+Portwright releases the CC lines when the session ends, and also when its own firmware fails or restarts. A driven CC
+line would otherwise feed an unpowered board through its comparator inputs.
 
-Two limits will remain once SWD sessions run:
+Two limits remain:
 
 - Only an SWD session drives the CC lines. The plug UART does not, so a board that opens its UART over CC gets no
   console yet.
-- Both CC lines high is the only way to ask. The USB-C debug accessory modes, and a choice per board, are planned
-  but not built.
+- Pulling both CC lines up is the only way to ask. A choice per board is planned but not built.
 
 ## Letting Portwright find the orientation
 
@@ -78,7 +77,7 @@ function:
 
 | Function | What the board needs | What Portwright does |
 |---|---|---|
-| SWD | A pull-down of 10 kΩ on SWCLK, and the microcontroller's pull-up on SWDIO | Pulls both SBU pins up briefly and reads them back. The line that reads low is SWCLK. |
+| SWD | A pull-down of 10 kΩ on SWCLK, and the microcontroller's pull-up on SWDIO | Reads both SBU pins before it drives them. The line that reads low is SWCLK. |
 | UART | A TX that idles high | Listens first. The SBU pin that is high is the board's TX. |
 
 The pull-down on SWCLK costs nothing in normal use, since the switch is off. Without it, set the orientation by

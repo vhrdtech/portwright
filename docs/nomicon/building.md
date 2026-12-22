@@ -76,8 +76,7 @@ The firmware is for revision B of the board. Cargo features turn parts on and of
 | `debug-api` | off | The `debug` level of the API, for bring-up and production tests. |
 | `api-docs` | off | The API's documentation texts, as `ww introspect` shows them. |
 
-The firmware has not run on a revision B board yet, and the SWD probe is not in it yet. The probe's functions answer
-that the board does not support them, so the `pw` tool exits with an error instead of switching a wrong line.
+The firmware has not run on a revision B board yet.
 
 Revision A boards have their last firmware and tools at the tag `rev-a-final`, which is release v0.38.0.
 
@@ -91,7 +90,8 @@ $ pw fw update fw/portwright/target/thumbv6m-none-eabi/release/portwright
 
 The `pw` tool restarts the [[dongle]] into the bootloader in its ROM, writes the file, and waits for
 the new firmware. [Updating the firmware](../basic/firmware_update.md) explains each step, and what to do when one
-fails. The recipe `just update SERIAL` builds the release image and runs this command for you.
+fails. It also says on standard error that the file is not signed, which is right for your own build. The recipe
+`just update SERIAL` builds the release image and runs this command for you.
 
 The ELF file holds three parts: the boot page from the crate `portwright_boot`, a header, and the firmware. The linker
 script `fw/portwright/scripts/flip-link-stamp.sh` writes the header at the end of every build, with the firmware's

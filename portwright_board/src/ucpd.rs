@@ -5,7 +5,7 @@
 //! hands it to UCPD1 as a sink at boot (notes_b153b.md N7). UCPD1 stays a sink: any other role takes the Rd away and
 //! the computer drops VBUS within 20 us.
 
-use crate::pins::{Denied, Holder};
+use crate::pins::{Claims, Denied, Holder};
 use portwright_api::{Cause, CcRole, UcpdPort};
 
 /// UCPD_CR fields of a CC role.
@@ -41,6 +41,22 @@ pub const PLUG_SINK_CR: u32 = RoleFields {
     ccenable: cc_lines(UcpdPort::Ucpd2),
 }
 .cr();
+
+/// UCPD_CR of the plug as the source of a debug accessory (USB Type-C 2.3, annex B): Rp at 3 A on A5. The 12K on B5
+/// gives the lower level that tells the target the orientation (notes_b153b.md N4).
+pub const DEBUG_ACCESSORY_CR: u32 = RoleFields {
+    sink: false,
+    rp: 3,
+    ccenable: cc_lines(UcpdPort::Ucpd2),
+}
+.cr();
+
+/// Why UCPD2 takes no role now, not even `Off`: the functions that drive it by themselves.
+pub fn ucpd2_driver(claims: &Claims) -> Option<Holder> {
+    [Holder::PdSource, Holder::SwdCc]
+        .into_iter()
+        .find(|h| claims.holds_any(*h))
+}
 
 /// The CC lines of `port` that reach a connector, as CCENABLE bits. UCPD2's CC1 is PD0, the red LED: the plug's A5 is
 /// on CC2 (notes_b153b.md N4).
@@ -120,6 +136,25 @@ mod tests {
         let rd = role_fields(UcpdPort::Ucpd2, CcRole::Rd).unwrap();
         assert_eq!(PLUG_SINK_CR, rd.cr());
         assert_eq!(PLUG_SINK_CR, 0xA00);
+    }
+
+    #[test]
+    fn a_debug_accessory_sees_the_strongest_rp() {
+        let rp = role_fields(UcpdPort::Ucpd2, CcRole::Rp3A0).unwrap();
+        assert_eq!(DEBUG_ACCESSORY_CR, rp.cr());
+    }
+
+    #[test]
+    fn no_role_goes_on_top_of_a_function_that_drives_ucpd2() {
+        for h in [Holder::PdSource, Holder::SwdCc] {
+            let mut c = Claims::boot();
+            assert_eq!(ucpd2_driver(&c), None);
+            c.claim(h).unwrap();
+            assert_eq!(ucpd2_driver(&c), Some(h));
+        }
+        let mut c = Claims::boot();
+        c.claim(Holder::Ucpd2).unwrap();
+        assert_eq!(ucpd2_driver(&c), None, "a role follows a role");
     }
 
     #[test]

@@ -90,6 +90,8 @@ impl MockState {
             Some(Holder::SbuI2c) => Route::OpenDrain,
             Some(Holder::PlugSbu) => self.sbu_path.bank.route(),
             Some(Holder::SbuUsb) => Route::Usb,
+            // between two accesses the host drives both lines
+            Some(Holder::Swd) => Route::PushPull(Lines::TRANSMIT),
             _ => Route::Idle,
         };
         (holder, route)
@@ -252,6 +254,7 @@ impl MockState {
         self.swd_session = portwright_api::SwdSession::Idle;
         self.sbu_path.bank = PlugBank::new();
         self.claims.release(Holder::PlugSbu);
+        self.claims.release(Holder::SwdCc);
         if let Err(e) = self.set_sbu_pull_ups(false) {
             debug_assert!(false, "refused only for switching on: {e:?}");
         }

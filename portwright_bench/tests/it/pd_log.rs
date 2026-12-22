@@ -71,3 +71,19 @@ fn both_clocks_are_on_every_message() {
     assert_eq!(offsets, [offsets[0]; NEGOTIATION.len()]);
     assert_eq!(negotiation().1, file);
 }
+
+#[test]
+fn a_log_without_an_end_or_as_one_json_value_is_refused() {
+    let bench = Bench::new(Scene::Phone);
+    for (line, reason) in [
+        ("pw pd log", "`--for SECONDS`"),
+        ("pw pd log --for 1 --format json", "`--format jsonl`"),
+        ("pw pd log --for=-1", "--for: "),
+        ("pw pd log --for 1 --restart", "the PD source is off"),
+    ] {
+        let run = bench.run(line);
+        assert_eq!(run.code, ExitCode::Failure, "{run:?}");
+        assert!(run.stderr.contains(reason), "{run:?}");
+        assert!(run.stdout.is_empty(), "{run:?}");
+    }
+}

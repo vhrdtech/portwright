@@ -298,6 +298,7 @@ class Settings:
     meter_deadband: Deadband
     uart_plug: UartConfig
     plug_vbus_cut_current: float
+    vio_at_boot: float
     def reset(self) -> None: ...
 
 class Leds:

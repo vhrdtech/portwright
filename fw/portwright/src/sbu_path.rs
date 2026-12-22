@@ -16,6 +16,7 @@
 //! there first ([`safe_state`]).
 
 use core::cell::RefCell;
+use core::marker::PhantomData;
 
 use cnt::cnt;
 use embassy_stm32::pac::gpio::{Gpio, vals};
@@ -28,6 +29,7 @@ use portwright_board::i2c::Bus;
 use portwright_board::pins::{Denied, Holder, PinWrite};
 use portwright_board::sbu;
 use portwright_board::sbu::path::{DEADLINE_MS, Direction, Drive, Inputs, Lines, Path, Status};
+use portwright_board::sbu::turn;
 use wire_weaver::prelude::*;
 
 pub use portwright_board::sbu::path::Route;
@@ -37,11 +39,10 @@ use crate::{board, expander, i2c, pins, plug_gpio, sbu_uart, swd, vio, ww};
 
 /// MCU_PU_EN, PB12: driven high the MCU-side pull-ups are on, high-Z they are off.
 const MCU_PU_EN: usize = 12;
-/// HCLK cycles between a translator's change of direction and the MCU driving its side: 125 ns, the SN74LXC1T45
-/// disables its output within 100 ns (SCES917, `tdis`).
-const TURN_ROUND_CYCLES: u32 = crate::HCLK_HZ / 8_000_000;
-/// OSPEEDR of a pin on its peripheral: 15 MHz (DS13560), for up to 8 Mbaud.
-const ALTERNATE_SPEED: u8 = 1;
+/// HCLK cycles between a translator's change of direction and the MCU driving its side ([`turn::TURN_ROUND_NS`]).
+const TURN_ROUND_CYCLES: u32 = (crate::HCLK_HZ / 1_000_000 * turn::TURN_ROUND_NS).div_ceil(1_000);
+/// OSPEEDR of a transmitting pin: 15 MHz (DS13560), for up to 8 Mbaud and SWCLK.
+const TRANSMIT_SPEED: vals::Ospeedr = vals::Ospeedr::from_bits(1);
 
 /// What a transmitting line sends.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -72,6 +73,7 @@ static STATE: Mutex<CriticalSectionRawMutex, RefCell<State>> = Mutex::new(RefCel
 }));
 
 /// One line's translator.
+#[derive(Clone, Copy)]
 struct Translator {
     /// The MCU's side.
     pin: McuPin,
@@ -120,15 +122,17 @@ fn set_pull(p: McuPin, pull: vals::Pupdr) {
 }
 
 impl Translator {
-    /// The MCU lets go of its side, then the translator drives it.
-    fn receive(&self) {
-        set_mode(self.pin, vals::Moder::Input);
-        set_pull(self.pin, vals::Pupdr::Floating);
-        write_level(self.dir, true);
+    /// The line receives: [`turn::receive`], the pull off.
+    fn receive(self) {
+        turn::receive(&mut Turn {
+            line: self,
+            source: Source::Output,
+            held_low: false,
+        });
     }
 
-    /// The translator lets go of the MCU's side, a pull keeps it at its level, then the MCU drives it.
-    fn transmit(&self, source: Source, held_low: bool) {
+    /// The line transmits from `source`: [`turn::transmit`], a pull keeping the MCU's side at its level meanwhile.
+    fn transmit(self, source: Source, held_low: bool) {
         let n = self.pin.pin as usize;
         let high = match source {
             Source::Output => port(self.pin).odr().read().odr(n) == vals::Odr::High,
@@ -143,13 +147,19 @@ impl Translator {
         port(self.pin)
             .otyper()
             .modify(|w| w.set_ot(n, vals::Ot::PushPull));
-        write_level(self.dir, false);
-        cortex_m::asm::delay(TURN_ROUND_CYCLES);
-        self.drive(source, held_low);
+        turn::transmit(&mut Turn {
+            line: self,
+            source,
+            held_low,
+        });
     }
 
     /// The MCU's side of a transmitting line on its source.
-    fn drive(&self, source: Source, held_low: bool) {
+    fn drive(self, source: Source, held_low: bool) {
+        let n = self.pin.pin as usize;
+        port(self.pin)
+            .ospeedr()
+            .modify(|w| w.set_ospeedr(n, TRANSMIT_SPEED));
         match source {
             Source::Output => set_mode(self.pin, vals::Moder::Output),
             Source::Alternate(_) if held_low => {
@@ -157,14 +167,101 @@ impl Translator {
                 set_mode(self.pin, vals::Moder::Output);
             }
             Source::Alternate(af) => {
-                let n = self.pin.pin as usize;
-                port(self.pin)
-                    .ospeedr()
-                    .modify(|w| w.set_ospeedr(n, vals::Ospeedr::from_bits(ALTERNATE_SPEED)));
                 port(self.pin).afr(n / 8).modify(|w| w.set_afr(n % 8, af));
                 set_mode(self.pin, vals::Moder::Alternate);
             }
         }
+    }
+}
+
+/// A line that turns round for the path's step.
+struct Turn {
+    line: Translator,
+    source: Source,
+    held_low: bool,
+}
+
+impl turn::Translator for Turn {
+    fn mcu_lets_go(&mut self) {
+        set_mode(self.line.pin, vals::Moder::Input);
+        set_pull(self.line.pin, vals::Pupdr::Floating);
+    }
+
+    fn mcu_drives(&mut self) {
+        self.line.drive(self.source, self.held_low);
+    }
+
+    fn set_direction(&mut self, to: Direction) {
+        write_level(self.line.dir, to == Direction::Receive);
+    }
+
+    fn wait_disabled(&mut self) {
+        cortex_m::asm::delay(TURN_ROUND_CYCLES);
+    }
+}
+
+/// SWDIO of a running SWD session, which turns round inside a transfer. It exists only while the path allows that
+/// ([`Path::swd_may_turn`]) and transmits again when it is dropped. Everything that moves the path runs in thread
+/// mode, as its owner does, so nothing changes the path while it lives: never hold it across an await.
+pub struct Swdio {
+    line: Translator,
+    receives: bool,
+    /// Not `Send`: it stays on the thread that asked.
+    _thread: PhantomData<*const ()>,
+}
+
+/// SWDIO on SBU1 (`on_sbu1`, a swapped cable) or SBU2, `None` while the path is not a ready SWD session's.
+pub fn swdio(on_sbu1: bool) -> Option<Swdio> {
+    // built only then: a drop drives the pin
+    with(|s| s.path.swd_may_turn()).then(|| Swdio {
+        line: if on_sbu1 { SBU1 } else { SBU2 },
+        receives: false,
+        _thread: PhantomData,
+    })
+}
+
+impl Swdio {
+    /// The target may drive SWDIO.
+    #[inline]
+    pub fn receive(&mut self) {
+        if !self.receives {
+            turn::receive(self);
+            self.receives = true;
+        }
+    }
+
+    /// The host drives SWDIO, starting at `high`.
+    #[inline]
+    pub fn transmit(&mut self, high: bool) {
+        write_level(self.line.pin, high);
+        if self.receives {
+            turn::transmit(self);
+            self.receives = false;
+        }
+    }
+}
+
+impl Drop for Swdio {
+    fn drop(&mut self) {
+        self.transmit(false);
+    }
+}
+
+impl turn::Translator for Swdio {
+    fn mcu_lets_go(&mut self) {
+        critical_section::with(|_| set_mode(self.line.pin, vals::Moder::Input));
+    }
+
+    fn mcu_drives(&mut self) {
+        critical_section::with(|_| set_mode(self.line.pin, vals::Moder::Output));
+    }
+
+    fn set_direction(&mut self, to: Direction) {
+        write_level(self.line.dir, to == Direction::Receive);
+    }
+
+    fn wait_disabled(&mut self) {
+        cortex_m::asm::delay(TURN_ROUND_CYCLES);
     }
 }
 

@@ -31,6 +31,9 @@ serde_json = "1"
 # firmware releases (CLI-60): HTTPS through rustls with the webpki roots, the same ureq wire_weaver_client links
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 sha2 = { version = "0.11", default-features = false }
+# signed firmware releases (CLI-61): pw only checks signatures, xtask and the mock make them
+minisign-verify = "0.3.2"
+minisign = "0.11"
 semver = { version = "1", features = ["serde"] }
 # splits a test's `pw` command line as a shell would (portwright_bench)
 shlex = "1"

@@ -1,20 +1,44 @@
 //! Push button and slide switch sharing one ADC input (PA7, [`adc::Readings::button_switch_mv`]): feeds the readings to
-//! [`portwright_board::button`], which has the levels and the debounce, and logs the edges.
+//! [`portwright_board::button`], which has the levels, the debounce and the counts, tells the API server what changed
+//! and logs the edges.
+
+use core::cell::RefCell;
 
 use cnt::cnt;
 use defmt::info;
+use embassy_sync::blocking_mutex::Mutex;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::{Duration, Instant, Ticker};
-use portwright_board::button::{ButtonEvent, Decoder, Reading};
+use portwright_api::{ButtonState, SwitchPosition};
+use portwright_board::button::{ButtonEvent, Edge, Inputs, Reading};
 
 use crate::adc;
 
 /// Shorter than an ADC update (~15 ms), so none is missed.
 const POLL_PERIOD: Duration = Duration::from_millis(10);
 
+/// The inputs, their counts and the edges not sent yet (API-13).
+static INPUTS: Mutex<CriticalSectionRawMutex, RefCell<Inputs>> =
+    Mutex::new(RefCell::new(Inputs::new()));
+
+/// `inputs.button`, `None` while it is unknown.
+pub fn button() -> Option<ButtonState> {
+    INPUTS.lock(|i| i.borrow().button())
+}
+
+/// `inputs.switch`, `None` while it is unknown.
+pub fn switch() -> Option<SwitchPosition> {
+    INPUTS.lock(|i| i.borrow().switch())
+}
+
+/// The oldest edge not sent yet, with how many were dropped before it.
+pub fn take_edge() -> Option<(Edge, u32)> {
+    INPUTS.lock(|i| i.borrow_mut().take_edge())
+}
+
 #[embassy_executor::task]
 pub async fn button_task() {
     let mut ticker = Ticker::every(POLL_PERIOD);
-    let mut decoder = Decoder::new();
     loop {
         ticker.next().await;
         let reading = adc::latest().map(|r| Reading {
@@ -22,22 +46,28 @@ pub async fn button_task() {
             vdda_mv: r.vdda_mv,
             t_ms: r.t_ms,
         });
+        let now_ms = Instant::now().as_millis() as u32;
+        let update = INPUTS.lock(|i| i.borrow_mut().on_reading(reading, now_ms));
+        // a mark also wakes the server, which sends the edges: none comes without a change
+        if update.button {
+            crate::ww::OBSERVE.mark_changed_inputs_button();
+        }
+        if update.switch {
+            crate::ww::OBSERVE.mark_changed_inputs_switch();
+        }
         #[cfg(feature = "debug-button")]
-        let before = decoder.state();
-        let events = decoder.on_reading(reading, Instant::now().as_millis() as u32);
-        #[cfg(feature = "debug-button")]
-        if decoder.state() != before {
+        if update.button || update.switch {
             defmt::debug!(
                 "inputs {} ({} mV, VDDA {} mV)",
-                decoder.state(),
+                INPUTS.lock(|i| i.borrow().state()),
                 reading.map(|r| r.pin_mv),
                 reading.map(|r| r.vdda_mv)
             );
         }
-        if let Some(switch) = events.switch {
+        if let Some(switch) = update.events.switch {
             info!("switch {}", switch);
         }
-        match events.button {
+        match update.events.button {
             Some(ButtonEvent::Pressed) => info!("button pressed"),
             Some(ButtonEvent::Released { held_ms: Some(ms) }) => {
                 info!("button released after {} ms", ms);

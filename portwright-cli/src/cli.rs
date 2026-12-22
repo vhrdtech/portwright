@@ -204,6 +204,10 @@ pub enum Command {
     #[command(subcommand, display_order = 12)]
     Hub(crate::commands::hub::Hub),
 
+    /// The push button and the slide switch: their state, and each edge as it happens
+    #[command(subcommand, display_order = 13)]
+    Input(crate::commands::input::Input),
+
     /// Read and drive general-purpose I/O pins
     #[command(subcommand)]
     Gpio(crate::commands::gpio::Gpio),

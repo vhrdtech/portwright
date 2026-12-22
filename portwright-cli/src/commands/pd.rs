@@ -346,11 +346,6 @@ impl LogOutput {
     }
 }
 
-/// A note on stderr. A closed stderr is no reason to stop the capture, so its error is dropped.
-fn note(ctx: &Context, text: std::fmt::Arguments<'_>) {
-    let _ = writeln!(ctx.host.stderr.writer(), "portwright: {text}");
-}
-
 /// Stops the running source and starts it again.
 async fn restart(dongle: &Dongle, source: &PdSource) -> anyhow::Result<()> {
     if matches!(source, PdSource::Off) {
@@ -362,7 +357,7 @@ async fn restart(dongle: &Dongle, source: &PdSource) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Logs until `span` is over, Ctrl-C, or the dongle goes away.
+/// Logs until `span` is over or Ctrl-C; a dongle that goes away is an error.
 async fn capture(
     ctx: &Context,
     dongle: &Dongle,
@@ -382,13 +377,10 @@ async fn capture(
         ..
     } = &source
     {
-        note(
-            ctx,
-            format_args!(
-                "SenderResponseTimer overridden to {:.0} ms (out of spec)",
-                t.to_f64() * 1000.0
-            ),
-        );
+        ctx.note(format!(
+            "SenderResponseTimer overridden to {:.0} ms (out of spec)",
+            t.to_f64() * 1000.0
+        ));
     }
     let start = tokio::time::Instant::now();
     let end = span.and_then(|span| start.checked_add(span));
@@ -410,15 +402,18 @@ async fn capture(
                 }
                 Some(Ok(StreamEvent::Gap { units, .. })) => {
                     reader.gap();
-                    note(ctx, format_args!("{units} record(s) lost"));
+                    ctx.warn_loss(format!("{units} record(s) lost"));
                 }
-                Some(Ok(StreamEvent::Closed | StreamEvent::Disconnected)) => break,
+                Some(Ok(StreamEvent::Disconnected)) => {
+                    anyhow::bail!("the link to the dongle went down");
+                }
+                Some(Ok(StreamEvent::Closed)) => anyhow::bail!("the dongle closed the PD log"),
                 Some(Ok(_)) => {}
                 Some(Err(e)) => anyhow::bail!("PD log stream: {e}"),
             },
             _ = clock_sync.tick() => {
                 if let Err(e) = sync_clock(ctx, dongle, &mut reader).await {
-                    note(ctx, format_args!("the dongle's clock was not read: {e}"));
+                    ctx.warn(format!("the dongle's clock was not read: {e}"));
                 }
             }
             _ = tokio::signal::ctrl_c() => break,

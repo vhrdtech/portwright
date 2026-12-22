@@ -106,20 +106,10 @@ impl Render for VbusStatus {
 /// CLI-16: the present VBUS, and a warning that the header's VBUS_SW is not a regulated 5 V supply, before
 /// switching it on.
 fn warn_not_regulated(ctx: &Context, present_v: Option<f64>) {
-    if ctx.quiet {
-        return;
-    }
-    let mut stderr = ctx.host.stderr.writer();
-    _ = match present_v {
-        Some(v) => writeln!(
-            stderr,
-            "portwright: warning: header VBUS_SW is the computer's own VBUS, not a regulated 5 V supply (measured {v:.2} V)"
-        ),
-        None => writeln!(
-            stderr,
-            "portwright: warning: header VBUS_SW is the computer's own VBUS, not a regulated 5 V supply"
-        ),
-    };
+    let measured = present_v.map_or_else(String::new, |v| format!(" (measured {v:.2} V)"));
+    ctx.warn(format!(
+        "header VBUS_SW is the computer's own VBUS, not a regulated 5 V supply{measured}"
+    ));
 }
 
 fn vbus_on(ctx: &Context, args: VbusSwOnArgs) -> anyhow::Result<ExitCode> {

@@ -344,5 +344,12 @@ people, not parsed), `kind` the dongle's own error kind (`DeviceErrorKind::name`
 Why stderr and not stdout: "stdout is data, stderr is diagnostics" holds for errors too. A script reading a `jsonl`
 stream then never has to tell a record from an error, a stream that fails halfway leaves only whole records on
 stdout, and `pw ... -f json | jq` fails on the exit code instead of feeding jq an object of another shape. A script
-that wants the error captures stderr (`2>err.json`). Usage errors from clap stay clap's text, before the format is
-known to apply. The user-facing description is `docs/basic/output_and_exit_codes.md`.
+that wants the error captures stderr (`2>err.json`) and picks the line with the key `error`: notes and warnings may
+come before it, also with `-q`. Two exceptions are not JSON: usage errors from clap stay clap's text, before the format
+is known to apply, and the command of `power measure -- CMD` writes its own output to stderr. The user-facing description is `docs/basic/output_and_exit_codes.md`.
+
+Every other message on stderr goes through `portwright-cli/src/messages.rs` (`Context::note`, `next_step`, `warn`,
+`warn_loss`, `explain`, `fail`, `report`), the one place that knows the format, the colour and `-q`. In text it is a line that
+starts with `portwright:`; under `json` and `jsonl` it is one object on one line, `{"note": ...}`, `{"next": ...}` or
+`{"warning": ...}`. `-q` silences these three, never an error, a warning that data is lost (`warn_loss`), or a note that
+belongs to an error or to a step that must not be cut (`explain`).

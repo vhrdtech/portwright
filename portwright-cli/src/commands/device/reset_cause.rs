@@ -6,12 +6,10 @@ use std::path::PathBuf;
 
 use clap::Args;
 use clap_complete::engine::ArgValueCompleter;
-use portwright_core::crash::Decoded;
 use ww_firmware_info::ResetRecordOwned;
 
 use crate::completion;
 
-use crate::cli::Format;
 use crate::context::Context;
 use crate::exit::ExitCode;
 use crate::output::{Output, Render};
@@ -40,12 +38,10 @@ pub fn run(ctx: &Context, args: ResetCause) -> anyhow::Result<ExitCode> {
         let boot_count = device.boot_count().await?;
         let call_chain = portwright_core::crash::frames(&record, args.elf.as_deref(), args.force)
             .map_err(|e| e.to_string());
-        if let Ok(Some(Decoded {
-            warning: Some(w), ..
-        })) = &call_chain
-            && !ctx.quiet
+        if let Ok(Some(decoded)) = &call_chain
+            && let Some(w) = &decoded.warning
         {
-            writeln!(ctx.host.stderr.writer(), "portwright: {w}")?;
+            ctx.warn(w);
         }
         Output::stdout(ctx).emit(&Shown {
             record: &record,
@@ -54,12 +50,7 @@ pub fn run(ctx: &Context, args: ResetCause) -> anyhow::Result<ExitCode> {
         })?;
         if args.clear {
             device.clear_last_reset().await?;
-            if ctx.format == Format::Text && !ctx.quiet {
-                writeln!(
-                    ctx.host.stderr.writer(),
-                    "portwright: crash record and boot counter cleared"
-                )?;
-            }
+            ctx.note("crash record and boot counter cleared");
         }
         dongle.close().await?;
         Ok::<_, anyhow::Error>(ExitCode::Success)
@@ -157,7 +148,7 @@ impl Render for Shown<'_> {
                 }
                 writeln!(out, "{}", th.key("call chain"))?;
                 for line in frames.render_lines() {
-                    writeln!(out, "  {line}")?;
+                    writeln!(out, "  {}", th.value(line))?;
                 }
             }
             Err(e) => writeln!(
@@ -192,6 +183,7 @@ impl Render for Shown<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cli::Format;
     use crate::output::render;
     use wire_weaver::shrink_wrap::MaxLen;
     use ww_firmware_info::ResetCause as Cause;

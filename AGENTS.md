@@ -54,7 +54,7 @@ Our internal tooling reads this file to log progress, so a missing entry means w
   - `portwright-core/` — host library: device enumeration and selection, the typed API used by the CLI and future
     GUI / Python bindings, `thiserror` errors.
   - `portwright_api/` — `#![no_std]` WireWeaver API crate (`PortwrightApi`); its name and version identify the API.
-  - `portwright_dap/` — `#![no_std]` CMSIS-DAP request framing of the firmware, here so `just test` runs its tests.
+  - `portwright_dap/` — `#![no_std]` CMSIS-DAP commands and request framing of the firmware, here so `just test` runs its tests.
   - `portwright_board/` — `#![no_std]` board logic of the firmware, unit-tested the same way: `hub` (U301 variant
     and config), `power` (VBUS modes and the guard).
   - `portwright_boot/` — `#![no_std]` boot word, image header, start decision (FW-104); `portwright_stamp/` stamps ELFs.

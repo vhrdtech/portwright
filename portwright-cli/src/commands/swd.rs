@@ -10,9 +10,9 @@ use crate::output::{KeyValue, Output, Render, Spinner};
 use crate::theme::Theme;
 use clap::{Args, Subcommand, ValueEnum};
 use portwright_core::swd_memtest::{
-    MemtestTarget, PORTWRIGHT_PROBE, Pattern, PatternResult, Region,
+    MemtestTarget, PORTWRIGHT_PROBE, Pattern, PatternResult, ProbeSource, Region,
 };
-use portwright_core::{Dongle, api};
+use portwright_core::{Dongle, Selector, api};
 use std::io::{self, Write};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -258,6 +258,62 @@ fn release(ctx: &Context) -> anyhow::Result<ExitCode> {
     })
 }
 
+/// The dongle whose probe `probe` names, or `None` for another debug probe.
+fn dongle_of(ctx: &Context, probe: &str) -> anyhow::Result<Option<Option<Selector>>> {
+    let id = probe.get(..PORTWRIGHT_PROBE.len()).unwrap_or(probe);
+    if !id.eq_ignore_ascii_case(PORTWRIGHT_PROBE) {
+        return Ok(None);
+    }
+    Ok(Some(
+        match probe[id.len()..]
+            .strip_prefix(':')
+            .filter(|s| !s.is_empty())
+        {
+            Some(serial) => Some(Selector::Serial(serial.to_owned())),
+            None => super::selector(ctx)?,
+        },
+    ))
+}
+
+/// Attaches to the target at `khz`; the answer has the SWCLK in use. CMSIS-DAP says neither why a connect failed nor
+/// that a clock was capped, so a Portwright is asked for both; one that does not answer changes nothing.
+fn attach(
+    ctx: &Context,
+    probes: &dyn ProbeSource,
+    args: &MemtestArgs,
+    khz: u32,
+) -> anyhow::Result<(Box<dyn MemtestTarget>, u32)> {
+    let dongle = dongle_of(ctx, &args.probe)?;
+    match probes.attach(&args.probe, &args.chip, khz) {
+        Ok(target) => {
+            let session = dongle.and_then(|d| {
+                super::with_selected(ctx, d.as_ref(), async |d| d.swd().session().await).ok()
+            });
+            let khz = match session {
+                Some(api::SwdSession::Connected { clock, .. }) => {
+                    (clock.to_f64() / 1e3).round() as u32
+                }
+                _ => target.speed_khz(),
+            };
+            Ok((target, khz))
+        }
+        Err(failed) => {
+            let supply = dongle.map(|d| {
+                super::with_selected(ctx, d.as_ref(), async |d| d.swd().check_supply().await)
+            });
+            Err(match supply {
+                Some(Err(e))
+                    if e.downcast_ref::<portwright_core::Error>()
+                        .is_some_and(|e| e.device_kind().is_some()) =>
+                {
+                    e
+                }
+                _ => failed,
+            })
+        }
+    }
+}
+
 fn memtest(ctx: &Context, args: MemtestArgs) -> anyhow::Result<ExitCode> {
     let patterns: Vec<Pattern> = if args.pattern.is_empty() {
         Pattern::ALL.to_vec()
@@ -279,9 +335,8 @@ fn memtest(ctx: &Context, args: MemtestArgs) -> anyhow::Result<ExitCode> {
 
     for pass in 1..=args.passes {
         for &speed in &args.speed {
-            let mut target = probes.attach(&args.probe, &args.chip, speed)?;
+            let (mut target, speed_khz) = attach(ctx, probes, &args, speed)?;
             let region = region(target.as_ref(), &args)?;
-            let speed_khz = target.speed_khz();
             let spinner = Spinner::new(ctx, patterns[0].name());
             let mut out = Output::stdout(ctx).with_spinner(&spinner);
             if out.format() == Format::Text {
@@ -341,15 +396,15 @@ impl Render for PassHeader {
         let r = &self.region;
         writeln!(
             out,
-            "{} pass {}/{}  {} kHz  {:#x}..{:#x} ({} KiB)  seed {}",
+            "{} pass {}/{}  {} kHz  {}..{} ({} KiB)  seed {}",
             th.heading("▶"),
-            self.pass,
-            self.passes,
-            self.khz,
-            r.base,
-            r.base + 4 * r.words as u64,
-            r.words * 4 / 1024,
-            self.seed,
+            th.value(self.pass),
+            th.value(self.passes),
+            th.value(self.khz),
+            th.value(format!("{:#x}", r.base)),
+            th.value(format!("{:#x}", r.base + 4 * r.words as u64)),
+            th.value(r.words * 4 / 1024),
+            th.value(self.seed),
         )
     }
 
@@ -379,10 +434,10 @@ impl Render for Run<'_> {
         writeln!(
             out,
             "  {status} {:<19} {:>8} words  {:>6.1} s  {:>5.1} KiB/s{}",
-            r.pattern.name(),
-            words,
-            r.elapsed.as_secs_f64(),
-            rate,
+            th.key(r.pattern.name()),
+            th.value(words),
+            th.value(r.elapsed.as_secs_f64()),
+            th.value(rate),
             if r.passed() {
                 String::new()
             } else {
@@ -397,11 +452,11 @@ impl Render for Run<'_> {
         for m in &r.first_mismatches {
             writeln!(
                 out,
-                "       {:#010x}: expected {:#010x}, read {:#010x}, bits {:#010x}",
-                m.addr,
-                m.expected,
-                m.actual,
-                m.xor()
+                "       {}: expected {}, read {}, bits {}",
+                th.key(format!("{:#010x}", m.addr)),
+                th.value(format!("{:#010x}", m.expected)),
+                th.bad(format!("{:#010x}", m.actual)),
+                th.bad(format!("{:#010x}", m.xor()))
             )?;
         }
         Ok(())
@@ -435,9 +490,9 @@ impl Render for Summary<'_> {
         writeln!(
             out,
             "{verdict}: {} runs, {} KiB over the link, seed {}",
-            self.all.len(),
-            bytes / 1024,
-            self.seed
+            th.value(self.all.len()),
+            th.value(bytes / 1024),
+            th.value(self.seed)
         )
     }
 

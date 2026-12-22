@@ -45,6 +45,7 @@ use embassy_stm32::pac;
 use embassy_stm32::usart::{self, OutputConfig, RingBufferedUartRx, Uart, UartRx, UartTx};
 use embassy_stm32::{Peri, peripherals};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::mutex::MutexGuard;
 use embassy_sync::pipe::Pipe;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
@@ -53,8 +54,8 @@ use portwright_api::{Orientation, VbusState};
 use portwright_board::pins::{Holder, MODE_ALTERNATE, MODE_INPUT, PinWrite};
 use portwright_board::sbu;
 use portwright_board::sbu::path::{Direction, Lines, Status};
-use static_cell::StaticCell;
 
+use crate::sbu_buffers::{BUFFERS, Buffers};
 use crate::sbu_path::{self, Route, Source};
 use crate::uart::{CHUNK_MAX, RX_FRAMING, RX_OVERRUN, RX_PARITY, RxSlot, RxSlots};
 use crate::{Irqs, pins, power};
@@ -65,8 +66,6 @@ pub const TX_BUF: usize = 1024;
 const RX_SLOTS: usize = 4;
 /// Received bytes held for the server task, at most.
 pub const RX_BUF: usize = RX_SLOTS * CHUNK_MAX;
-/// Each receiver's DMA ring: 7 ms at 1 Mbaud; a read ends at every half of it.
-const RX_RING: usize = 768;
 /// Bytes taken out of [TX] for one DMA transfer.
 const TX_CHUNK: usize = 128;
 /// The first bytes of a received chunk, read before it gets a slot of [RX].
@@ -146,8 +145,6 @@ static TX_DONE: AtomicU32 = AtomicU32::new(0);
 /// Bytes taken out of [TX] and not sent yet.
 static IN_FLIGHT: AtomicU32 = AtomicU32::new(0);
 static RX: RxSlots<RX_SLOTS> = RxSlots::new();
-static RING_USART3: StaticCell<[u8; RX_RING]> = StaticCell::new();
-static RING_USART6: StaticCell<[u8; RX_RING]> = StaticCell::new();
 
 /// The controllers of the plug UART. Its pins, PB8 and PB9, are the claim table's.
 struct Usarts {
@@ -156,8 +153,8 @@ struct Usarts {
     tx_dma: Peri<'static, peripherals::DMA1_CH6>,
     rx3_dma: Peri<'static, peripherals::DMA1_CH7>,
     rx6_dma: Peri<'static, peripherals::DMA2_CH1>,
-    ring3: &'static mut [u8; RX_RING],
-    ring6: &'static mut [u8; RX_RING],
+    /// The receive rings, there while a session runs.
+    rings: Option<MutexGuard<'static, CriticalSectionRawMutex, Buffers>>,
 }
 
 /// Why a request to the port is refused.
@@ -315,8 +312,7 @@ pub async fn plug_uart_task(r: crate::PlugUartResources) {
         tx_dma: r.tx_dma,
         rx3_dma: r.rx3_dma,
         rx6_dma: r.rx6_dma,
-        ring3: RING_USART3.init([0; RX_RING]),
-        ring6: RING_USART6.init([0; RX_RING]),
+        rings: None,
     };
     let mut next = COMMAND.wait().await;
     loop {
@@ -330,6 +326,7 @@ pub async fn plug_uart_task(r: crate::PlugUartResources) {
             Command::Port(p) => port(&mut usarts, p).await,
             Command::Monitor(line) => run_monitor(&mut usarts, line).await,
         };
+        usarts.rings = None;
         // what was not sent is lost
         let left = TX.len() as u32;
         TX.clear();
@@ -523,6 +520,7 @@ async fn port(r: &mut Usarts, p: Port) -> Command {
         set_route(Route::Idle, Source::Output);
         return COMMAND.wait().await;
     }
+    r.rings = Some(BUFFERS.lock().await);
     // why the last session ended, for the next one that starts at once without a settled look
     let mut found = None;
     loop {
@@ -591,6 +589,7 @@ struct Link<'a> {
 impl<'a> Link<'a> {
     /// `None` when a USART refused the setting, which the handler checked (`ww/uart.rs`).
     fn new(r: &'a mut Usarts, mut config: usart::Config, tags: (u8, u8)) -> Option<Self> {
+        let rings = r.rings.as_deref_mut()?;
         config.rx_pull = Pull::Up;
         // embassy puts a TX pin on the USART at once, while the translator still drives it: open drain, an idle TX lets
         // go of the line. The path makes the pin push-pull once it sends.
@@ -630,8 +629,8 @@ impl<'a> Link<'a> {
         let (tx, rx3) = uart3.split();
         Some(Self {
             tx,
-            rx6: Receiver::new(rx6.into_ring_buffered(&mut r.ring6[..]), tags.0),
-            rx3: Receiver::new(rx3.into_ring_buffered(&mut r.ring3[..]), tags.1),
+            rx6: Receiver::new(rx6.into_ring_buffered(&mut rings.second[..]), tags.0),
+            rx3: Receiver::new(rx3.into_ring_buffered(&mut rings.first[..]), tags.1),
         })
     }
 
@@ -855,6 +854,7 @@ fn error_flag(e: usart::Error) -> u8 {
 
 /// Runs the monitor until the next command: USART6 on SBU1 (line A) and USART3 on SBU2 (line B).
 async fn run_monitor(r: &mut Usarts, line: usart::Config) -> Command {
+    r.rings = Some(BUFFERS.lock().await);
     quiet_route();
     defmt::info!("uart[0] monitor at {} Bd", line.baudrate);
     let Some(mut link) = Link::new(r, line, (TAG_LINE_A, TAG_LINE_B)) else {

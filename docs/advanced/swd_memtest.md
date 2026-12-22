@@ -20,7 +20,7 @@ a clock that is too fast for them.
 ## Running the test
 
 The command needs the chip's name as probe-rs knows it, such as `STM32G0B1CETx`. With that name, it finds the RAM in the
-chip's memory map. Like a debugger, it needs a powered [[target]]:
+chip's memory map. Like a debugger, it needs [[VIO]] at the target's I/O voltage and a powered [[target]]:
 
 ```console
 --8<-- "docs/generated/advanced/swd_memtest/no_power.txt"
@@ -76,7 +76,7 @@ certain clock, when the edges on the cable become too slow for it:
 --8<-- "docs/generated/advanced/swd_memtest/speeds.txt"
 ```
 
-Here the board passes at 2000 kHz and 3000 kHz, and at 4000 kHz one word comes back with one bit flipped. A mismatch
+Here the board passes at 1000 kHz and 2000 kHz, and at 3000 kHz one word comes back with one bit flipped. A mismatch
 line gives the address, the value written, the value read, and the bits that differ. The command exits with code 1
 when any pattern fails, so a script can use it as a check before a long test.
 
@@ -86,9 +86,9 @@ The pattern of the errors tells their cause apart:
 - The same bit at the same address on every run means a fault that stays, such as a faulty RAM cell.
 - Errors in almost every word mean a broken line.
 
-Use a clock with some margin below the first one that fails, for example 2000 kHz in this case. Give it to your
-debugger in kHz: `probe-rs run --speed 2000`. Portwright's clock reaches about 3 MHz at most, so a higher setting brings
-no more speed. On a real board, the result depends on the cable, the board, and the supply voltage of the [[target]].
+Use a clock with some margin below the first one that fails, for example 1500 kHz in this case. Give it to your
+debugger in kHz: `probe-rs run --speed 1500`. Portwright's clock reaches about 3 MHz at most. The test prints the clock
+in use, so a higher request shows up as the lower one. On a real board, the result depends on the cable, the board, and the supply voltage of the [[target]].
 Run the test again when one of them changes.
 
 ## Leaving the test data in RAM

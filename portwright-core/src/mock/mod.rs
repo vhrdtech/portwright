@@ -31,11 +31,15 @@
 //! - `sbu`: function, release, pull-ups, `route_usb`, on the firmware's own rules of the SBU path (FW-97, module `sbu`).
 //!   `uart[0]`, `i2c[0]`, `gpio[0]` and the pull-ups answer `NoPower` (`Cause::Vio`) while VIO is off, and a push-pull
 //!   output beside an open-drain or pulled line is `Refused` (`Cause::SbuShifter`).
-//! - `vio` (FW-81): the level of SBU and H1..H3, off (0 V) after a start, 1.2 to 3.3 V, or 3.3 V only as from a firmware
-//!   that does not drive the DAC (`vio_supply`, `VioError::Fixed`). `sbu.level`, the header bank and the UART and I2C
-//!   levels follow it. After a write `vio_settle_reads` reads answer `Busy`; [`MockState::fail_vio`] and
+//! - `vio` (FW-81): the level of SBU and H1..H3, 1.2 to 3.3 V, or 3.3 V only as from a firmware that does not drive the
+//!   DAC (`vio_supply`, `VioError::Fixed`). After a start it is off (0 V) or at the level of the setting `vio_at_boot`
+//!   (FW-110), with `expander_down` off with the fault. `sbu.level`, the header bank and the UART and I2C levels follow
+//!   it. After a write `vio_settle_reads` reads answer `Busy`; [`MockState::fail_vio`] and
 //!   `vio_fault_on_set` switch it off. `adc.read` of SBU is `NoPower` (`Cause::Vio`) while it is off.
-//! - `inputs`, `hub`, `swd`: state, button action, recover, mode. The hub runs in its default mode (FW-52): it
+//! - `inputs` (API-13): the firmware's decoder reads a simulated button and slide switch, which a test moves with
+//!   [`MockState::click_button`], [`MockState::press_button`], [`MockState::release_button`] and
+//!   [`MockState::move_switch`]; the edges go out on `events` at once. `button_action` takes only `Off`.
+//! - `hub`, `swd`: state, recover, mode. The hub runs in its default mode (FW-52): it
 //!   attaches by itself and its SMBus registers answer `Nack` unless a test fills `hub_regs`.
 //! - `debug`: a register model of the pins under the firmware's own rules (`portwright_board::pins`: refused pins,
 //!   the claim table with what runs at boot and an SWD session, the electrical rules), hub registers (`hub_write`
@@ -52,6 +56,7 @@
 
 pub mod blank;
 pub(crate) mod boot_page;
+mod inputs;
 mod other_line;
 pub(crate) mod pace;
 mod pd_sink;
@@ -89,6 +94,7 @@ use portwright_board::ucpd::{self, role_fields};
 use crate::device::DeviceEntry;
 use crate::{Dongle, Result};
 
+pub use inputs::MockInputs;
 pub use other_line::OtherLine;
 pub use sbu::SbuPath;
 pub use server::MockServer;
@@ -126,7 +132,8 @@ pub const BENCH_USB_PATH: &str = "3-2.1";
 pub struct BoardFaults {
     /// The ADC channel `vdda` in mV, where it is not 3300.
     pub vdda_mv: Option<i32>,
-    /// The ADC channel `button` in mV, whatever the button does.
+    /// The ADC channel `button` in mV, whatever the button does; `inputs` see it with
+    /// [`MockState::hold_inputs`].
     pub button_mv: Option<i32>,
     /// A write of `device.settings.meter_window` is answered and not kept.
     pub setting_lost: bool,
@@ -147,6 +154,7 @@ pub struct MockSettings {
     pub meter_deadband: MeterDeadband,
     pub uart_plug: ww_uart::UartConfig,
     pub plug_vbus_cut_current: Ampere,
+    pub vio_at_boot: Volt,
 }
 
 impl Default for MockSettings {
@@ -170,6 +178,7 @@ impl Default for MockSettings {
                 Prefix::Milli,
                 portwright_board::power::CUT_CURRENT_DEFAULT_MA,
             ),
+            vio_at_boot: Volt::new(Prefix::Milli, 0i32),
         }
     }
 }
@@ -260,11 +269,9 @@ pub struct MockState {
     pub plug_uart: PlugUart,
     /// `uart[0].send_break` durations in ms, in call order.
     pub plug_breaks: Vec<u32>,
-    pub button: ButtonState,
-    pub switch: SwitchPosition,
-    pub button_action: ButtonAction,
+    /// The button and the slide switch: [`MockState::click_button`], [`MockState::move_switch`].
+    pub inputs: MockInputs,
     pub hub: HubState,
-    pub swd_mode: SwdMode,
     pub swd_session: SwdSession,
     /// GPIOA..F, 16 pins each; `input` (IDR) is what the pin reads.
     pub pins: [[PinState; 16]; 6],
@@ -324,6 +331,22 @@ impl MockState {
         }
         if self.vio_mv != 0 && self.vio_supply == Supply::Dac {
             self.fail_vio(VioFault::Expander);
+        }
+    }
+
+    /// VIO goes to a level, or off (`None`), for `vio.level` and at a start.
+    pub(crate) fn set_vio(&mut self, level_mv: Option<u16>) {
+        self.vio_mv = level_mv.unwrap_or(0);
+        self.vio_fault = None;
+        self.vio_busy_reads = 0;
+        if level_mv.is_none() {
+            return;
+        }
+        self.vio_busy_reads = self.vio_settle_reads;
+        if self.expander_down {
+            self.fail_vio(VioFault::Expander);
+        } else if let Some(fault) = self.vio_fault_on_set {
+            self.fail_vio(fault);
         }
     }
 
@@ -408,19 +431,12 @@ impl Default for MockState {
             sbu_path: SbuPath::default(),
             plug_uart: PlugUart::Closed,
             plug_breaks: Vec::new(),
-            button: ButtonState {
-                pressed: false,
-                presses: 0,
-                last_held: Second::new(Prefix::Milli, 0i32),
-            },
-            switch: SwitchPosition::A,
-            button_action: ButtonAction::Off,
+            inputs: MockInputs::new(),
             hub: HubState {
                 phase: HubPhase::Attached,
                 recoveries: 0,
                 last_cause: None,
             },
-            swd_mode: SwdMode::BitBang,
             swd_session: SwdSession::Idle,
             pins: pins_of(&reset_state()),
             claims,
@@ -506,7 +522,7 @@ impl MockState {
             Role::Sink => CcRole::Rd,
             Role::Released => CcRole::Off,
         };
-        !self.pd_holds_vbus() && self.ucpd_role(UcpdPort::Ucpd2, cc).is_ok()
+        self.ucpd_role(UcpdPort::Ucpd2, cc).is_ok()
     }
 
     fn pin(&self, pin: McuPin) -> PinState {
@@ -534,11 +550,14 @@ impl MockState {
         })
     }
 
-    /// The claim table the firmware has now: an SWD session holds its pins while connected.
+    /// The claim table the firmware has now: an SWD session and the PD source hold their pins while they run.
     fn claims_now(&self) -> Claims {
         let mut claims = self.claims;
         if matches!(self.swd_session, SwdSession::Connected { .. }) {
             let _held = claims.claim(Holder::Swd);
+        }
+        if self.pd_holds_vbus() {
+            let _held = claims.claim(Holder::PdSource);
         }
         claims
     }
@@ -744,6 +763,11 @@ impl MockState {
     ) -> core::result::Result<UcpdState, Denied> {
         let fields = role_fields(port, role)?;
         let holder = ucpd::holder(port);
+        if port == UcpdPort::Ucpd2
+            && let Some(by) = ucpd::ucpd2_driver(&self.claims_now())
+        {
+            return Err(Denied::InUse(by));
+        }
         if fields.enabled() {
             // against what holds pins now, an SWD session included
             self.claims_now().claim(holder).map_err(Denied::InUse)?;
@@ -774,7 +798,6 @@ pub(super) fn common_error(d: Denied) -> CommonError<'static, Cause> {
         Denied::InUse(holder) => CommonError::InUse {
             by: Detail::Typed(Cause::Holder(holder)),
         },
-        Denied::Unsupported => CommonError::Unsupported,
     }
 }
 
@@ -952,12 +975,12 @@ async fn run_server_job<R: Send + 'static>(
         .expect("the mock's thread runs while MockDevice lives")
 }
 
-/// Waits in the scene of the mock at `path` until the host would list the USB device `(vid, pid)`, at most
+/// Waits in the scene of the mock at `path` until the host would list the USB device `device`, at most
 /// `timeout`, on the scene clock (CLI-26): `Some(None)` when it isn't listed by then, `None` when no mock runs at
 /// `path`.
 pub(crate) async fn wait_listed(
     path: &str,
-    device: (u16, u16),
+    device: wire_weaver_client::UsbId,
     timeout: std::time::Duration,
 ) -> Option<Option<std::time::Duration>> {
     let jobs = RUNNING
@@ -1217,7 +1240,11 @@ async fn serve(
         tokio::select! {
             biased;
             job = job_rx.recv() => match job {
-                Some(job) => job(&mut backend.server),
+                Some(job) => {
+                    job(&mut backend.server);
+                    let mut sink = server.sink();
+                    backend.server.send_input_events(&mut sink, &backend.sent).await;
+                }
                 None => break, // MockDevice dropped
             },
             ready = server.wait() => {
@@ -1226,6 +1253,7 @@ async fn serve(
                     backend.server.observe.reset();
                     backend.server.uart_rx.detach();
                     backend.server.pd_log.detach();
+                    backend.server.inputs_events_stream.detach();
                     backend.server.plug_rx.detach();
                     backend.server.plug_monitor.detach();
                 }

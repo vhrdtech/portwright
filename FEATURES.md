@@ -134,15 +134,47 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `fw/portwright/src/board.rs`. Rev B drives `LED_RED` on PD0 (TIM16_CH1) and `LED_GREEN`
   on PD1 (TIM17_CH1), active high; it holds PF0 `HUB_I2C_EN` low (hub bus pull-ups off, the hub in its default mode,
   FW-52) and PF1 `PLUG_CC2_RD_EN` released, open drain (B5 open, `hw/b153_portwright/doc/notes_b153b.md` N4, N9,
-  N12). PD0 is `LED_RED`, not a plug CC pin: the SWD-host CC drive is FW-89.
+  N12). PD0 is `LED_RED`, not a plug CC pin.
   UCPD2 on rev B enables CC2 only, the plug's A5 (PD2 / PD3); `debug` refuses PF0 / PF1 there. Built,
   not tested on a rev B board; the rest of rev B's pin map is FW-92. The book says so
   (`docs/reference/led_and_button.md`).
-- 📋 **FW-89 SWD-host plug CC drive on rev B**: PD0 is `LED_RED` and the plug CC is A5 on UCPD2's CC2 (PD2, DBCC2 PD3) and B5 on resistors: 12K Rp through Q202
-  (`PLUG_RP_DA_EN`, PA15), 4K7 Rd through PF1 (`PLUG_CC2_RD_EN`), PB2 (notes_b153b.md N4). The SWD host
-  asks for the drive through `SwdTarget::drive_cc` (`fw/portwright/src/swd.rs`), which has no rev B implementation, so a target that gates SWD on CC (B129A) is not reached and
-  `Auto` orientation is not resolved. Needs the level per the debug-accessory table of N4 (UCPD2 Rp 3 A on A5, Q202
-  on B5). With JP201 bridged, `LED_RED` also switches Ra on B5 (N16): the LED animation must then stay off.
+- 🧪 **FW-89 SWD host on rev B**: bit-banged SWD on the plug's SBU lines in both orientations, as CMSIS-DAP v2
+  (`src/cmsis_dap.rs`, `src/swd.rs`), on the push-pull way of the SBU path (FW-97) under `Holder::Swd`. The commands run
+  in `portwright_dap::dap`, host-tested against a simulated target; `dap-rs` and the SPI mode are gone.
+  - **Turn-round**: `sbu_path::swdio()` turns SWDIO inside each access while the path is ready. To the target: the MCU
+    pin becomes an input, then the translator turns. Back: the translator turns, 125 ns pass (33 ns worst disable time),
+    then the MCU drives. `portwright_board::sbu::turn`, tested on a simulated net for contention.
+  - **SWCLK**: 10 kHz to 3 MHz. The bit loop is the limit (about 21 cycles a bit, measured on rev A). The translators
+    would allow 4.1 MHz at VIO 1.2 V, 5.1 at 1.5 V and 5.3 or more from 1.8 V up. `swd.session` reports the rate in use.
+  - **Plug CC**: a session makes the plug the source of a debug accessory: Rp 3 A on A5 (UCPD2), 12K to 3.3 V on B5
+    (Q202, PA15). It ends with the session, a panic, a HardFault and any reset. No VCONN, no VBUS of its own.
+  - **Who has the CC lines**: plug VBUS on or off changes nothing. While the PD source, a `debug.ucpd_role` or the plug
+    sink's Rd (FW-102) has them, the session runs without the drive (`swd_cc_held`). While a session has them, the PD
+    source and `debug.ucpd_role` on UCPD2, `off` too, are refused with `CcHeldBySwd`; the plug sink asks again.
+  - **Orientation**: `Auto` reads the levels at each connect while both lines receive: the target pulls SWCLK low and
+    SWDIO high. Levels that tell nothing leave `Normal` (`swd_orientation_unknown`).
+  - **Power**: without VIO or the I/O expander the connect fails (`swd_no_supply`); the path lets go when VIO goes.
+    CMSIS-DAP cannot say why, so `Swd::check_supply` in core does: `NoPower` with `Cause::Vio`, as `pw swd memtest` prints.
+  - **Not there**: SWO, JTAG and the target's reset have no pins. Their commands get the CMSIS-DAP answer for unsupported,
+    `swd.mode` = `Spi` is refused. After `sbu.release` the debugger must connect again.
+  - **A second Portwright through its receptacle**: SBU1 is SWCLK, SBU2 is SWDIO there, by fixed 100R. It needs only its
+    own 3.3 V: the port protection (U401) then passes the lines without its firmware or CC. A firmware that hangs,
+    panics or resets in a loop can be halted and flashed. NRST does not reach the receptacle, so there is no connect
+    under reset. A firmware that takes PA13 or PA14, or stops the debug clock, is out of reach once it runs; U401
+    connects up to 9.5 ms after power-up, so a power cycle does not surely catch it. SWCLK is also BOOT0 (10K down):
+    it is low between accesses, so a power cycle starts the second board from its flash.
+  - Built dev and release; not run on a rev B board. To check there (`hw/b153_portwright/test/verify_b153b.md` step in
+    brackets):
+    - IDCODE and a memtest of B129A at 100 kHz, 1 MHz and 3 MHz, VIO 1.8 and 3.3 V, both orientations by hand and
+      `Auto`; at 1.2 V the IDCODE of a 1.2 V target (SBU-7).
+    - SWDIO, the MCU pin PB9 and `SBU2_DIR` on a scope at the turn-round: no step from two drivers, MCU drive starts
+      over 33 ns after DIR falls (SBU-7).
+    - SWCLK on a scope against `pw swd` at 10 kHz, 400 kHz and 3 MHz; within 10 % (SBU-7).
+    - Plug A5 and B5 against a B129A (5K1): over 0.7 V in a session, A5 the higher; 0 V after disconnect, an unplugged
+      USB cable, a panic and a reset (PLUG-2).
+    - VIO off in a session: both lines Hi-Z, probe-rs reports an error, a new connect works after VIO is on again.
+    - A second B153B on the plug, blank and with a firmware in an endless loop: IDCODE, halt and flash (RCPT-3).
+    - 24 h of connect, memtest, disconnect; no missed watchdog feed, API answers during a memtest (SYS-2).
 - 🧪 **FW-92 Rev B pin map beyond the LEDs**: every pin of the board's own circuits is in
   `fw/portwright/src/board.rs` (LEDs, hub, VBUS switch, ADC inputs, held pins), from the B153B netlist and
   notes_b153b.md N4, N7, N8, N9, N12, N15. A rev B build drives PB13 `PWR_EN` (R601 down), PC13 `~HUB_RESET` open
@@ -198,7 +230,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   orientation. In `gpio[0]` a push-pull output on one line excludes open drain and pulls on the other
   (`Cause::SbuShifter`, `sbu::gpio::PlugBank`). Without VIO they answer `NoPower` with `Cause::Vio`, except USB, which
   needs none; `pw` then says to run `pw vio set 3.3`. The mock runs the same `Path` and `PlugBank`
-  (`portwright-core/src/mock/sbu.rs`). The SWD host (FW-89) asks for `Route::PushPull` with a direction per line.
+  (`portwright-core/src/mock/sbu.rs`). The SWD host (FW-89) uses `Route::PushPull` with a direction per line.
   Speed limits, from the datasheets and notes_b153b.md N14, not measured: UART at 3.3 V 8 MBd out and 4 MBd in, at
   1.8 V 4 MBd, at 2.5 V below 3 MBd in; I2C 400 kHz. Built dev and release; not run on a rev B board. To check there
   (`hw/b153_portwright/test/verify_b153b.md` step in brackets):
@@ -304,16 +336,17 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   SWCLK has a 10 kΩ pull-down (R28) and its SWDIO the MCU's pull-up, so no hardware change is needed there. Levels
   that tell nothing count `swd_orientation_unknown` and leave `Normal`. `swd.session` (API-17) now reports
   `Connected { clock, orientation }` with the orientation in use, and `pw swd orientation` prints it as `in use`.
+  On rev B the MCU has no pull-ups there: both lines receive and the target's own pulls tell (FW-89).
   Needs a powered target: its mux and pull-up run from its 3.3 V. Tested on B153A + B129A (1 Dec 2026, m1-omarchy):
   `Normal` detected and SWD works in it; plug turned over, `Swapped` detected and `cnt run` flashed 135 KB (erase
   2.5 s, program 5.7 s at SWCLK 970 kHz) and showed the defmt log and counters.
 - 🐛 **FW-71 A killed CMSIS-DAP host leaves the session and the plug CC drive on**: `probe-rs gdb` ended by SIGTERM
-  sends no `DAP_Disconnect`, and the CMSIS-DAP endpoints stay enabled, so `swd.session` stays `Connected` and PD0/PD2
-  stay driven high until the next connect or `sbu.release` (B153A, 1 Dec 2026). A driven CC can back-feed an
+  sends no `DAP_Disconnect`, and the CMSIS-DAP endpoints stay enabled, so `swd.session` stays `Connected` and the plug CC
+  (PD0/PD2 on rev A, the Rp of FW-89 on rev B) stays driven until the next connect or `sbu.release` (B153A, 1 Dec 2026). A driven CC can back-feed an
   unpowered DUT (FW-17). A clean exit (`probe-rs read`) ends the session. Fix: end the session after a host
   silence timeout, or when the host closes the interface.
-- 📋 **FW-73 SWD connect sets up the plug CC the target needs**: today a `DAP_Connect` only drives PD0/PD2 high
-  (FW-17) when nothing else holds the plug CC. While a UCPD2 role (`debug.ucpd_role`) or the PD source (API-30)
+- 📋 **FW-73 SWD connect sets up the plug CC the target needs**: today a `DAP_Connect` only drives the CC as a
+  debug accessory's source (FW-17, FW-89 on rev B) when nothing else holds the plug CC. While a UCPD2 role (`debug.ucpd_role`) or the PD source (API-30)
   holds them, it counts `swd_cc_held` and goes on: the target never routes SWD to SBU and every DPIDR read fails
   with a protocol error, no hint why (B153A + B129A, 2 Dec 2026, UCPD2 left at `rp0a9`). Instead the session puts
   the CC into the state the target's debug mode asks for: debug accessory Rp or Rd, CC driven hard high or low, or
@@ -330,8 +363,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `portwright_board::plug_sink::PlugSink` follows both supplies from the ADC updates (on from 3.6 V, off below 3.0 V, 3
   updates, about 45 ms): only one side on takes that side's role, both on or both off keep it. As a sink, plug VBUS modes
   and cycles answer `Refused` (`Cause::PlugVbus`), the PD source `InUse` (`Holder::Ucpd2`), `debug.ucpd_role` on UCPD2
-  `Refused` (`CcHeld`), and `plug_vbus_at_boot` is skipped. No API change. Mock: `MockState::boot_from_plug` and
-  `set_plug_supply`. Tested on the host: every order of the four events from every start; `__pre_init` of the release
+  `Refused` (`CcHeld`), and `plug_vbus_at_boot` is skipped; `vio_at_boot` applies (FW-110).
+  No API change. Mock: `MockState::boot_from_plug` and `set_plug_supply`. Tested on the host: every order of the four events from every start; `__pre_init` of the release
   image on an emulated Cortex-M0+ with a register model of the ADC.
   Depends on the boot page (page 0, if there is one): after any reset but power-on no dead-battery Rd covers the time
   before `__pre_init`. At a warm reset of a healthy firmware the page may only check the image header and jump within
@@ -422,8 +455,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   H0 stays 3.3 V. API-74 `vio.level` / `vio.range` set and read it; the header bank `gpio[1]`, the UARTs and I2C report
   and accept the current VIO, 0 V while it is off (`gpio::BankPin::on_vio`). The order and the supervision are
   `portwright_board::vio::sequence`, the conversion and the 3.4 V clamp `vio::dac`, unit-tested at the range ends over
-  VDDA and resistor tolerance; `fw/portwright/src/vio.rs` drives the pins. VIO is off after a start; no setting changes
-  that. On: `VIO_DISCH` released and confirmed by the expander, then the DAC. Off: the DAC, then the discharge. A write
+  VDDA and resistor tolerance; `fw/portwright/src/vio.rs` drives the pins. VIO is off after a start unless
+  `vio_at_boot` gives a level (FW-110). On: `VIO_DISCH` released and confirmed by the expander, then the DAC. Off: the
+  DAC, then the discharge. A write
   returns at once, a read is `Busy` until VIO is there (portwright-core waits), 0 V switches it off. Every ADC update
   checks it to 3 % and 20 mV (PA0): out of tolerance, not settled after 26 ms, no reading or a silent expander switch it
   off with `NoPower` (`Cause::Vio`) or `Refused` (`Cause::ExpanderBus`) until the next write. A fault marks
@@ -478,8 +512,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (API-9). The `hard_faults` backup-register counter still counts. Tested 15 Oct 2026 on B153A with a forced fault
   (PC set to 0xFFFFFFF0 through gdb): reset, `Fault` with pc and a symbolized stack in `ww report`. A panic is not
   tested on hardware; `exc_return` reads 0 on the M0+ (bedrock_crash's best effort, the frame is still right).
-- 🚧 **FW-15 SWD-host over the plug SBU lines**: not served on rev B until it runs on the SBU path (FW-89); the
-  protocol logic stays compiled. As built and tested on B153A (tag `rev-a-final`):
+- ✅ **FW-15 SWD-host over the plug SBU lines**: on rev B it is FW-89, with its own state. As built and tested on B153A (tag `rev-a-final`):
   CMSIS-DAP v2 (bulk, `src/cmsis_dap.rs`) on a composite USB device alongside WireWeaver (`src/ww/`), carrying `dap_rs`'s command processor over a GPIO bit-bang SWD driver
   (`src/swd.rs`: SWCLK/SWDIO on PA1/PA0, the SBU side of the TXS0102 level shifter, orientation-swappable, SWCLK
   clamped 10 kHz..4 MHz since FW-20, default 400 kHz). R211/R212 (the shifter bypass to PB8/PB6) are not fitted on B153A, so
@@ -720,7 +753,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 💡 **FW-36 FDCAN on the plug**: FDCAN1 on SBU (PB8 / PB9) and FDCAN2 on A2 / B2 (PB13 / PB5), classic CAN and CAN
   FD, logic level (a transceiver on the DUT side for a real bus); A2/B2 have no over-voltage protection. Lab
   `can-on-the-plug`.
-- 💡 **FW-37 Logic analyzer on the header**: timer-paced DMA sampling of IO7..IO10 into a RAM buffer with a trigger and
+- 💡 **FW-37 Logic analyzer on the header**: timer-paced DMA sampling of H0..H3 into a RAM buffer with a trigger and
   pre-trigger, streamed to the host; a few MS/s buffered, less continuous (USB FS). Lab `logic-analyzer`.
 - 🐛 **FW-40 Small-message throughput down with event-driven observe** (WireWeaver SRV-25, branch server-size):
   `ww usb-loopback` 64 B host -> device 361-366 kB/s before SRV-25 and on 0.20.6, 301-303 kB/s with it (-17%); 1 KB
@@ -875,6 +908,27 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   TS_CAL1 at 30 °C, each ±5 °C. The line between them replaces the typical slope and takes the worst case at 70 °C
   from about ±10 °C to about ±7 °C. The comment in `fw/portwright/src/adc.rs` that only TS_CAL1 exists is wrong.
   Then adjust the accuracy text of `pw-bringup` (CORE-28).
+- 🧪 **FW-110 VIO at start**: the setting `vio_at_boot` (API-19, 0 V = off by default, else 1.2 to 3.3 V) brings VIO to
+  a level at every start, also after a crash or a watchdog reset. `ServerState::apply_boot_settings` calls `vio::start`
+  (`fw/portwright/src/vio.rs`), which waits up to 200 ms for the I/O expander and then runs the sequence of FW-81: a
+  fault leaves VIO off with its usual error until the next write. After the reset that a lost expander forces (FW-96)
+  VIO stays off with `Refused` (`Cause::ExpanderBus`), so a bus that fails under load cannot reset the board again and
+  again. A stored level that the firmware refuses leaves VIO off, `vio_at_boot_refused` counts it.
+  On the plug alone (FW-102) the setting applies: VIO adds about 30 mA to about 200 mA of the board. This is an
+  estimate, nothing is measured, and a source may offer less. Possible loop, reasoned and not seen: a weak source drops
+  under the extra load, the board powers on again and VIO comes up again. The count of failed starts (FW-45) does not
+  stop it, since a power cycle clears it, and the expander's forced reset is not involved. The way out: start the board
+  from the computer and run `pw settings set vio_at_boot off`.
+  `pw settings` (CLI-47), Python `pw.settings.vio_at_boot`, the mock and `pw-bringup` (CORE-28) follow it.
+  Not run on a rev B board. Checks:
+  - `pw settings set vio_at_boot 1.8V`, then a power cycle: `pw vio status` shows 1.8 V, TP903 within 2 %. The same
+    after `pw fw update`, a panic and a watchdog reset. With `off`, TP903 stays below 0.1 V.
+  - Scope on TP903 over a start at 1.2 V and at 3.3 V: no overshoot above 3.5 V, VIO low until the expander answered.
+  - TP903 shorted to GND at a start: `pw vio status` fails, the board runs on, `pw vio set 1.8` works after the short.
+  - SDA to GND while the board runs with VIO on, until the expander's forced reset: VIO is off after it, one reset only.
+  - Plug-only start from a phone with 3.3 V saved: `boot_count` up by one, plug VBUS steady, and its current.
+  - The same from a supply on the plug whose current limit goes down in steps: at which limit the start loops, and the
+    way out above.
 - ✅ **FW-59 usbpd fork of our own**: private romixlab/usbpd through `[patch.crates-io]` like embassy, pinned by
   git rev (`fw/portwright/Cargo.toml`), with no regard for upstream (Roman, 3 Nov 2026): its API changes freely, and if
   it drifts too far it becomes our own crate. The fork has the SOP type in the driver trait and a MessageID per SOP,
@@ -1004,8 +1058,16 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   first run after another one left 18 rows from 88 s before: WireWeaver's `ObserveState::reset` kept the cells'
   rows, fixed upstream (wire_weaver s/19oct2026-uart-config-eq, test `reset_drops_waiting_rows`), not yet rechecked
   on the board. CPU load of the encoding not measured (no cycle counter on the M0+).
-- 📋 **API-13 Button and switch**: observable button (with a press counter) and slide switch, counted event stream.
+- 🧪 **API-13 Button and switch**: observable button (with a press counter) and slide switch, counted event stream.
   With FW-4. ^revB
+  `inputs.button`, `inputs.switch` and `inputs.events` from `portwright_board::button::Inputs`, which the mock runs too;
+  firmware `src/button.rs`, `ww/inputs.rs`. A press counts as the button goes down; `last_held` is set at the
+  release. Unknown inputs answer `Timeout`. Up to 8 edges wait for the link, older ones become the stream's `lost`.
+  One client has `events` open at a time. `button_action` takes only `Off`: no action runs on the device yet.
+  Not run on a rev B board. To check there: (1) `pw input status` with the switch in both positions names `A` (off) and
+  `B` (on); (2) `pw input watch` prints 20 clicks as 20 `pressed` / `released` pairs and no `switched`, with the switch
+  on and off; (3) a press of about 2 s by a stopwatch reads 2.0 s within 0.2 s; (4) the switch moved while the button is
+  held prints `switched` after `released`; (5) `pw input status` counts those clicks, and shows 0 after a power cycle.
 - 🧪 **API-14 SBU owner and UART on SBU**: one function at a time on the plug SBU lines, `sbu.release`; `uart[0]` as
   `ww_uart::Uart` with the TX/RX flip from `plug.orientation` and a two-line monitor. With FW-7. ^revB
   Built, not tested on a board. `sbu` (`fw/portwright/src/ww/sbu.rs`): `function` from the pin claim table
@@ -1114,7 +1176,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   read through `ww_ecc_flash` (SRV-19: a word cut by a power loss reads as zeros, not an NMI on every boot). Fields:
   label name and notes, `plug_vbus_at_boot` (applied through the guard once the ADC has a reading, refused above its
   `max_voltage`: VBUS stays off, `plug_vbus_at_boot_refused` counted), `meter_window` / `meter_deadband` (applied
-  live and at boot), `button_action` and `uart_plug` (stored only until FW-4 / API-14 use them); `reset` puts every
+  live and at boot), `vio_at_boot` (FW-110), `button_action` and `uart_plug` (stored only: the button has no action
+  yet, API-13, and `uart[0]` waits for API-14); `reset` puts every
   field and the label back to the default. Every write answers once the record is in flash (`Fault` code 1 flash,
   2 a newer firmware's record kept until `reset`, 3 record too big); the page erase ahead runs in the server task
   after the answer (~25 ms). Code: `fw/portwright/src/settings.rs`, handlers in `ww/device.rs`. +2.3 KiB RAM, +38 KiB
@@ -1272,7 +1335,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `decimated_meter_samples_are_the_mean_of_their_interval` (mock). Built, not tested on a board.
 - 📋 **API-76 error lists of ww_stdlib**: `ww_i2c` `i2c_configure` and `i2c_set_pullups`, `ww_gpio` `Pin::pull` and
   `ww_uart` `monitor` and `set_pin_level` answer `NoPower`, `InUse` or `Refused` of the SBU path (FW-97) that their
-  `#[errors(..)]` lists do not name, so the host logs a warning. Needs the lists in ww_stdlib.
+  `#[errors(..)]` lists do not name, so the host logs a warning. The lists are extended
+  in ww_stdlib after 0.18.0; left: take that release and run `sbu_functions_need_vio` with strict lists.
 - 🧪 **API-73 typed-refusals**: refusals of the power, PD source and meter items are typed variants (`PowerError`,
   `PdSourceError`, `MeterError`, limits as numbers), the English text is `portwright-core`'s `texts`, so scripts keep
   their `kind`. API 0.11.0, wire w4.0 (error types added to existing items). Firmware refuses `max_voltage` above 21 V (`VoltageAbove`), not yet tested on a board. Done: `plug.vbus_mode`,
@@ -1397,8 +1461,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - ✅ **CORE-22 Mock SWD target and a board that faults** (`portwright-core/src/mock/swd_target.rs`, `scene.rs`):
   the booting-board scene has an STM32G0B1 with 144 KiB of RAM behind the mock's probe, so `pw swd memtest` runs on
   a bench. The CLI takes probes from `Host::probes` (`ProbeSource`): probe-rs for the process, the mock's on a
-  bench. The target answers only with plug VBUS on and SBU free; it holds an SWD session (`pw swd orientation` shows
-  it) while attached. Reads flip one bit in about 20000 words above 3000 kHz; link time is counted per word, 54 kB/s
+  bench. The probe connects under the firmware's rules (`MockState::swd_connect`, FW-89): VIO on, SBU free, the clock capped,
+  the plug CC driven unless a UCPD2 role or the PD source has it. The target answers only with plug VBUS on; it holds an
+  SWD session (`pw swd orientation` shows it) while attached. Reads flip one bit in about 20000 words above 2000 kHz; link time is counted per word, 54 kB/s
   at 3 MHz as the datasheet states. The board's shell has `selftest`: it prints a HardFault report and boots again
   with the reset cause in its log. Unit tests in `swd_target.rs` and `scene.rs`; mock only, no board needed.
 - ✅ **CORE-24 Mock GPIO on SBU takes SBU**: GPIO on `sbu1` / `sbu2` holds the SBU lines in the mock as the firmware's
@@ -1417,6 +1482,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `measured`. A board's own reading has an id of its own and does not count as the test of `verify_b153b.md`.
   Mock: `BoardFaults` for boards that fail a check. Tests run every check: pass, out of limit, cut in the middle.
   `just bringup-build` builds the static x86_64 Linux binary. Book: `docs/advanced/bring_up.md`. Not run on a board.
+  `restart` expects VIO at the setting `vio_at_boot` (FW-110) and off without it.
+  In setup `device`, `restart` and `firmware-update` are not run while that setting is not off: VIO stays off there.
   Open: the SWD check of the second board waits for FW-89.
 - 🧪 **CORE-8 Dongle lock** (`portwright-core/src/lock.rs`): an advisory file lock per dongle serial in the system's
   temporary folder (`PORTWRIGHT_LOCK_DIR`), shared by all users of the PC, so two CI jobs don't drive the same dongle.
@@ -1618,7 +1685,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   is FW-99. On B153A check: `vbus_in` and
   `current` match a bench meter, `vdda` is about 3.3 V, `temperature` is near room temperature, `h0`
   follows a wire to 3.3 V (the first read takes a few ms longer), `sbu1` follows a wire and exits 4 in use while
-  `pw gpio` has SBU1. Rev B parts not tested on hardware. `pw hub status` / `recover` (`portwright-cli/src/commands/hub.rs`, insta snapshots against the mock, book transcript `docs/generated/basic/hub/status.txt`, check list under API-17). Still to do: `input`.
+  `pw gpio` has SBU1. Rev B parts not tested on hardware. `pw hub status` / `recover` (`portwright-cli/src/commands/hub.rs`, insta snapshots against the mock, book transcript `docs/generated/basic/hub/status.txt`, check list under API-17). `pw input status` / `watch` (`portwright-cli/src/commands/input.rs`, tests on the mock): check list under API-13.
 - 🧪 **CLI-23 `debug`**: pins by net name or port pin, boot-state diff, hub registers, UCPD, register reads (API-18).
   ^revB Done: `pw debug pin get|set|af PIN`, `pins [--boot] [--diff]`, `hub read|write`, `ucpd [1|2] [--role]`,
   `reg ADDR [N]` (`portwright-cli/src/commands/debug.rs`, net-name completion), decode and reset diff in
@@ -1637,7 +1704,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   device (`1209:0001`) after its boot and enumeration; book page `docs/basic/usb_data.md` with generated
   transcripts. Not run on a board. Check on B153A with a USB device on the plug (Linux): `--wait` reports a
   plausible time, `--with-power` restarts the device, a wrong VID:PID exits 5, Windows and macOS hotplug events.
-  Lab `usb-unplug` still to write.
+  Lab `usb-unplug`.
 - 💡 **CLI-27 `pw input on press|release|long-press|switch -- CMD`**: runs a host command on a button or switch
   event while it runs, prints each event and the command's exit code (API-13). Lab `button-shortcut`.
 - 💡 **CLI-28 Power direction**: `pw power meter` / `watch` show `→ DUT` / `← DUT` next to the signed current, json
@@ -1737,7 +1804,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   V]|auto --trip A [--max-voltage V]` (reuses `portwright_core::vbus`, as `pw power on`), `button_action
   off|toggle-vbus|cycle-vbus|toggle-data`, `meter_window DURATION` (0.8 ms..=14.3 ms, one ADC DMA half buffer, FW-3; e.g. `10ms`), `meter_deadband
   VOLT,AMPERE` (e.g. `20mV,10mA`) or `--voltage`/`--current`, `uart_plug "BAUD BITSPARITYSTOP"` (e.g. `"115200
-  8N1"`, read-modify-write: only baud/bits/parity/stop change, the rest of `UartConfig` stays); `reset` calls
+  8N1"`, read-modify-write: only baud/bits/parity/stop change, the rest of `UartConfig` stays),
+  `vio_at_boot off|LEVEL` (e.g. `1.8V`, FW-110; mock only); `reset` calls
   `settings.reset` with no confirmation, printing what it resets first (every setting and the label; factory data
   stays). `KEY` is a `ValueEnum` (snake_case, one line of help each) for live shell completion (CLI quality rule).
   A write's `CommonError::Fault` (the flash write failed / a newer firmware's record / a record too big) reads as
@@ -1762,11 +1830,16 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   dim; `Painted` pads the visible text): every text renderer takes the theme, coloured per `--color`, `NO_COLOR`,
   `TERM=dumb` and whether stdout is a terminal, 24-bit or 16 colours per the terminal; json / jsonl stay plain.
   `swd memtest`'s private `Paint` is gone. Checked in the snapshot tests (plain) and by the unit test of `Painted`;
-  the colours themselves on a terminal not looked at yet.
+  the colours themselves on a terminal not looked at yet. Every command's text and stderr messages have roles, and no
+  command writes escape codes of its own: `portwright_bench/tests/it/one_output.rs` checks that colour only adds codes
+  to the plain text, `portwright-cli/tests/it/one_output.rs` that nothing writes past the host.
 - ✅ **CLI-52 Errors under `--format json`** (`portwright-cli/src/output.rs`, `report_error` / `error_json`): text keeps
   `portwright: error: ...`; json and jsonl write `{"error":{"exit","code","message","kind?"}}` as one line on stderr
   (stdout stays data), `exit` the exit code's name (CLI-13), `kind` the dongle's error kind. Documented in
   `docs/basic/output_and_exit_codes.md` and `design/cli/index.md` ("Errors under json"). Unit-tested; no hardware involved.
+  Notes and warnings go the same way (`portwright-cli/src/messages.rs`): `portwright: ...` in text,
+  `{"note"|"next"|"warning": ...}` in json, silenced by `-q` except for lost data (`warn_loss`). `print!` and
+  `eprintln!` in the library are lint errors.
 - 🧪 **CLI-53 Progress for the other slow commands** (`output::Spinner`, on stderr, hidden with `-q` or when stderr
   is not a terminal; `Output::with_spinner` clears it around each record and counts them): `power cycle --off` of
   1 s or more counts down ("plug VBUS off, back on in 3.2 s"), `device log --follow` ("following the device log, 12
@@ -1880,7 +1953,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   failure's code. `fw version` adds a `latest` line (json `latest`, or `null` and `latest_error`); offline it says
   it could not check and exits 0. Every ELF, also a local one, must lie inside the 512 KiB flash. Trust: TLS to
   GitHub (rustls, webpki roots, HTTPS only, redirects included) and a repository pinned in the code, plus the
-  checksum, which catches a corrupt or truncated download but not a forged release; signatures are CLI-61. The
+  checksum, which catches a corrupt or truncated download but not a forged release; the signature does (CLI-61). The
   firmware reports the repository's version (`fw/portwright/build.rs`), so it compares with the release tag. Mock:
   the in-process dongle updates through a simulated ROM (`portwright_core::mock::rom`), `MockReleases` serves
   releases, offline and a corrupt image; bench tests and book transcripts (`docs/basic/firmware_update.md`, trust in
@@ -1910,9 +1983,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `0483:df11`, the slide switch alone does not. `fw boot-button` refuses a rev A board: its
   slide switch puts Q204 near its threshold (`hw_b153a.md`), so the option could start the ROM. `fw first-flash`
   cannot: the ROM does not know the revision.
-- 📋 **CLI-61 Signed firmware releases**: the release workflow signs the image (minisign or Sigstore); `fw update`
-  checks the signature against a key built into the CLI before writing, so a compromised GitHub account or release
-  cannot ship firmware. Until then the trust is the CLI-60 one.
+- 🧪 **CLI-61 Signed firmware releases** (`portwright-core/src/signature.rs`, `release.rs`, `xtask fw-sign`,
+  `just fw-sign TAG KEY`; threats, reasons and the maintainer's steps in `design/packaging/index.md`): `fw update` and
+  `fw first-flash` write a downloaded image only with a minisign signature of a key in `RELEASE_KEYS`, whose signed
+  comment names file, version, board and revision. Several keys are accepted, so a key can be changed. The secret key
+  is never on GitHub: the maintainer builds and signs, CI does not. A local ELF is written unsigned, stderr says so. A
+  dongle newer than the latest release is left alone without `--force`. **`RELEASE_KEYS` is empty: this `pw` refuses
+  every release until the owner makes a key.** Tests make a key for each run. Not compiled, not run. To do: make the
+  keys (steps in the design note); sign and publish a release, check it with stock `minisign -V`; on a rev B board:
+  `pw fw update` takes it, and refuses it with nothing written after its `.minisig` was replaced by an older release's.
 - 💡 **CLI-71 Commands register themselves**: each command group registers its clap subcommand and its dispatch in its
   own module (inventory, clap's builder API) instead of the central `Command` enum in `cli.rs` and the match in
   `commands/mod.rs`; help, completion, and the reference pages read the same registry, and a test checks the
@@ -1969,8 +2048,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   installed by the package (`design/packaging/`, `docs/reference/installation.md`). `just package` builds both:
   `xtask` (man pages via `clap_mangen`, completions via `portwright_cli::completion` directly, no shelling out to the
   built binary) feeds `cargo-deb` / `cargo-generate-rpm`, driven by `[package.metadata.deb]` /
-  `[package.metadata.generate-rpm]` in `portwright-cli/Cargo.toml`; `packaging/` holds the udev rule and deb
-  maintainer scripts (rpm scriptlets are inline in Cargo.toml). CI builds both as `upload-artifact`s
+  `[package.metadata.generate-rpm]` in `portwright-cli/Cargo.toml`; the udev rule is what `pw udev generate`
+  prints, written by `xtask udev-rule`; `packaging/` holds the deb maintainer scripts (rpm scriptlets are inline in
+  Cargo.toml). CI builds both as `upload-artifact`s
   (`.github/workflows/ci.yml` `package` job), no publish step. Verified by content: `dpkg-deb -c`/`-I` and
   `rpm -qlpv`/`--scripts` (via rootless `podman` containers, no `dpkg-deb`/`rpm` on this box) confirm both packages
   carry the binary at 755, every other asset at 644, the `pw` symlink and udev reload in postinst/postrm (rpm:
@@ -1984,7 +2064,16 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   experimental). Labs describe Portwright as it should be: each lists the feature IDs it relies on, the header shows
   their status read from FEATURES.md, and the book ends with a feature map, missing first. Most features they use
   are 💡 items added for them. Missing: photos, real output from a rev B board, publishing (docs CI needs Typst and
-  the vhrd package). Catalog and findings in our internal design notes.
+  the vhrd package). Catalog and findings in our internal design notes. The labs' `pw` and Python lines were checked
+  against the clap definitions and the Python stubs, with rev B names; none was run on a rev B board. To check there:
+  - `serial-console`, `power-cut-test`: with a 3.3 V UART on SBU, the console shows text in both plug orientations, and
+    a cut 0 to 200 ms after "writing" is followed by "boot ok".
+  - `i2c-on-the-plug`: with a BME280 (SBU1 = SCL, SBU2 = SDA), `pw i2c scan` lists it, and after turning the plug, again
+    after `pw sbu orientation swapped`.
+  - `header-gpio-adc`: the LED on H3 follows `pw gpio write`, `pw gpio watch h2` prints each press, and `pw adc read h0`
+    is half of the cell's voltage.
+  - `inrush`: two `pw` processes share the dongle, and `inrush.jsonl` has the samples from before and after switch-on.
+  - `swd-over-usb-c`, `swd-memtest`, `portwright-debugs-portwright`: the `probe-rs` and `pw swd` lines as written.
 - ✅ **PKG-4 License**: `MIT OR Apache-2.0` for the firmware, the libraries, the Python module and the CLI: the
   workspace's `license`, `fw/portwright/Cargo.toml`, `LICENSE-MIT` and `LICENSE-APACHE` at the root. The packages of
   PKG-3 read it from the workspace. The hardware is licensed separately (CERN-OHL-S-2.0).
@@ -2017,8 +2106,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 
 - ✅ **PKG-13 Reference pages**: `docs/reference/` holds `python_api.md` (generated by `portwright-py/tests/api_reference.py` from the type stub and the runtime docstrings, `test_book_output_python_api`), `exit_codes.md` (table from `ExitCode::ALL` in `portwright-cli/src/exit.rs`, transcript of three failures, `book_output_exit_codes`), `led_and_button.md`, `pinout.md` (from datasheet preview 0.4, nothing measured on rev B) and `installation.md`. The button page says `button_action` is stored but not acted on (API-13). Glossary terms added at the end of `docs/glossary.toml`.
 - 🧪 **PKG-14 Firmware in every GitHub release** (`.github/workflows/release.yml`, `just fw-release TAG`, `xtask
-  fw-release`): a pushed tag `vX.Y.Z` builds the firmware in release and attaches `portwright-fw-X.Y.Z.elf` and its
-  `.sha256` (`sha256sum` format) to the release, creating it when missing. The tag must equal the workspace
+  fw-release`): a pushed tag `vX.Y.Z` builds the firmware in release as a check and creates a draft release. The
+  maintainer attaches the signed `portwright-fw-X.Y.Z.elf`, its `.sha256` (`sha256sum` format) and its `.minisig`, and
+  publishes the draft (CLI-61). The tag must equal the workspace
   version, and the ELF must pass the checks `pw fw update` makes. The firmware reports the workspace version
   (`fw/portwright/build.rs`), so firmware and CLI share one version. Run locally for v0.24.0 (`sha256sum -c` OK);
   the workflow has not run on GitHub yet.
