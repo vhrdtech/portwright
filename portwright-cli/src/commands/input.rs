@@ -173,7 +173,7 @@ fn watch(ctx: &Context, count: Option<u64>) -> anyhow::Result<ExitCode> {
                         left -= 1;
                     }
                     Ok(StreamEvent::Gap { units, .. }) => {
-                        eprintln!("portwright: {units} event(s) lost");
+                        ctx.warn_loss(format!("{units} event(s) lost"));
                     }
                     Ok(StreamEvent::Disconnected) => {
                         anyhow::bail!("the link to the dongle went down");
