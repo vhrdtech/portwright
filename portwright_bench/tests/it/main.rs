@@ -9,6 +9,7 @@ mod book_debugging;
 mod book_nomicon;
 mod book_scripting;
 mod bringup;
+mod hwtest;
 mod lock;
 
 use portwright_bench::{Bench, LATEST_RELEASE, MockReleases, Scene, Slot};

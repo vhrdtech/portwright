@@ -15,8 +15,8 @@ use portwright_core::{Dongle, Error, adc, vbus};
 use ww_si::{Prefix, Second};
 
 use super::record::Record;
-use super::site::{HttpAsk, Mbps};
-use super::{Cx, Halt, VBUS_MAX_V, Which, vbus_text};
+use super::site::HttpAsk;
+use super::{Cx, Halt, VBUS_MAX_V, Which, speed_at, vbus_text};
 
 /// The future of one check.
 pub type Step<'c> = Pin<Box<dyn Future<Output = Result<(), Halt>> + 'c>>;
@@ -31,7 +31,7 @@ fn yes_no(b: bool) -> &'static str {
 }
 
 /// One channel of the board's ADC by name.
-async fn channel(d: &Dongle, name: &str) -> portwright_core::Result<f64> {
+pub(crate) async fn channel(d: &Dongle, name: &str) -> portwright_core::Result<f64> {
     let channels = adc::channels(d).await?;
     let c = channels
         .iter()
@@ -140,21 +140,9 @@ pub fn hub_configured(cx: &mut Cx) -> Step<'_> {
         let state = cx.first()?.hub().state().await?;
         cx.expect("phase", format!("{:?}", state.phase), "Attached", HUB_1);
         cx.measured("recoveries", f64::from(state.recoveries), "");
-        let hub = cx.hub_path()?;
-        let listed = cx.site.usb().await?;
-        let speed = listed.iter().find(|d| d.path == hub).and_then(|d| d.speed);
-        match speed {
-            Some(Mbps(s)) => {
-                let want = Some(480.0);
-                cx.within("hub_speed", f64::from(s), "Mbit/s", (want, want), HUB_1);
-            }
-            None => {
-                return Err(Error::Link(
-                    "the computer does not list the board's hub with a speed".to_owned(),
-                )
-                .into());
-            }
-        }
+        let speed = speed_at(&cx.site.usb().await?, &cx.hub_path()?)?;
+        let want = Some(480.0);
+        cx.within("hub_speed", speed, "Mbit/s", (want, want), HUB_1);
         Ok(())
     })
 }

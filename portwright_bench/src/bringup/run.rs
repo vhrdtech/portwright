@@ -299,15 +299,7 @@ impl Runner<'_> {
 }
 
 fn result(check: &Check, verdict: Verdict, reason: Option<String>) -> CheckResult {
-    CheckResult {
-        id: check.id.to_owned(),
-        covers: check.covers.to_owned(),
-        verdict,
-        reason,
-        started: None,
-        seconds: None,
-        values: Vec::new(),
-    }
+    CheckResult::new(check.id, check.covers, verdict, reason)
 }
 
 /// About how long the checks that run take together.

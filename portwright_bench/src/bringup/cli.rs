@@ -23,8 +23,8 @@ use super::run::{self, Ask, Stop};
 use super::site::Site;
 use super::{Event, OnEvent, Setup, TEMPERATURE_NOTE};
 
-/// The environment variable that switches the binary into completion mode, as for `pw`.
-const COMPLETE_VAR: &str = "COMPLETE";
+/// The environment variable that switches a binary into completion mode, as for `pw`.
+pub(crate) const COMPLETE_VAR: &str = "COMPLETE";
 const BIN: &str = "pw-bringup";
 
 /// Checks a Portwright board that needs no jig and no hands, into one result file.
@@ -59,7 +59,7 @@ enum Command {
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
-enum Format {
+pub(crate) enum Format {
     Text,
     Json,
 }
@@ -121,7 +121,7 @@ pub async fn main(args: Vec<OsString>, bench: Bench, out: &mut (dyn Write + Send
     let went = match cli.command {
         Command::List { setup, format } => list(setup, format, out).map(|()| ExitCode::Success),
         Command::Run(args) => run_checks(args, bench, out).await,
-        Command::Completions { shell } => completions(&shell, out).map(|()| ExitCode::Success),
+        Command::Completions { shell } => completions(BIN, &shell, out).map(|()| ExitCode::Success),
     };
     match went {
         Ok(code) => code,
@@ -141,12 +141,13 @@ fn exit_code(e: &anyhow::Error) -> ExitCode {
     }
 }
 
-fn completions(shell: &str, out: &mut dyn Write) -> anyhow::Result<()> {
+/// The completion script of `bin` for `shell`.
+pub(crate) fn completions(bin: &str, shell: &str, out: &mut dyn Write) -> anyhow::Result<()> {
     let shells = Shells::builtins();
     let completer = shells
         .completer(shell)
         .with_context(|| format!("no completions for shell {shell:?}"))?;
-    completer.write_registration(COMPLETE_VAR, BIN, BIN, BIN, out)?;
+    completer.write_registration(COMPLETE_VAR, bin, bin, bin, out)?;
     Ok(())
 }
 

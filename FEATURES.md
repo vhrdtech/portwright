@@ -1451,6 +1451,24 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   Mock: `BoardFaults` for boards that fail a check. Tests run every check: pass, out of limit, cut in the middle.
   `just bringup-build` builds the static x86_64 Linux binary. Book: `docs/advanced/bring_up.md`. Not run on a board.
   Open: the SWD check of the second board waits for FW-89.
+- 🧪 **CORE-30 Production test runner `pw-hwtest`** (`portwright_bench/src/hwtest/`): tests rev B boards one after another
+  on the test jig, with the values, limits and files of CORE-28. The steps are the production tests of
+  `verify_b153b.md`: PLUG-7, PWR-1 and PWR-2 first, where a failure ends the test with everything off. A limit names
+  its source; one nobody has decided is listed as open and measured. What waits for the firmware or the jig is listed
+  with its reason (`pw-hwtest list`). A fault of the jig never fails a board. The person at the jig sees a big PASS or
+  FAIL, the step and what to do with the board, and hears one beep or three. Files: one per test of a board, and
+  `batch.json` with its summary. The jig is a trait (`jig.rs`) with a simulated one (`sim.rs`).
+  Tests (`tests/it/hwtest.rs`): a good board, a fault for every step with a limit, stop, jig faults, a batch gone on with.
+  Not run on a jig or a board. To check once CORE-31 is there:
+  1. `pw-hwtest run --batch check --firmware portwright.elf --boards 1` with no board in the jig: PLUG-7 fails and no
+     supply comes on (meter on both VBUS).
+  2. The same with a board known to be good: PASS, and both VBUS below 0.5 V before the lever opens.
+  3. The same board ten times: each value's spread against its limit, and the time per board, which no document limits.
+  4. A board with 3V3 shorted to ground through 10 ohm: PWR-1 or PWR-2 fails, and everything is off after it.
+  5. Ctrl-C in VB-3, and the jig's USB cable pulled in VB-3: everything is off both times.
+- 📋 **CORE-31 Driver of the test jig**: implements `Jig` and `Rig` of CORE-30 over the API of the jig's firmware, which
+  does not exist yet. `OPERATIONS` in `portwright_bench/src/hwtest/jig.rs` is the request to it. The driver also keeps a
+  second `pw-hwtest` off the same jig. Until then `pw-hwtest run` answers that there is no driver.
 - 🧪 **CORE-8 Dongle lock** (`portwright-core/src/lock.rs`): an advisory file lock per dongle serial in the system's
   temporary folder (`PORTWRIGHT_LOCK_DIR`), shared by all users of the PC, so two CI jobs don't drive the same dongle.
   A job takes it exclusively: `pw device lock -- CMD` (`portwright-cli/src/commands/device/lock.rs`) or Python

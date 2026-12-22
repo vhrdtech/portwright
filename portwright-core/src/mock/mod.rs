@@ -485,6 +485,41 @@ impl MockState {
         }
     }
 
+    /// The microcontroller resets and starts the firmware again, as the reset line or a power cut does it from outside
+    /// (CORE-30). The link of a host that has the dongle open stays.
+    pub fn reset(&mut self, cause: ResetCause) {
+        self.start_again(cause);
+        self.drop_outputs();
+        self.release_sbu();
+    }
+
+    /// What the firmware does at its start: it counts the boot and applies the plug's mode at boot.
+    fn start_again(&mut self, cause: ResetCause) {
+        self.boot_count += 1;
+        self.last_reset_cause = cause;
+        let at_boot = self.settings.plug_vbus_at_boot.clone();
+        // refused at boot as at any other time: the switch stays off then
+        self.plug_vbus = self.apply(&at_boot).unwrap_or(VbusState::Off);
+        self.plug_vbus_mode = at_boot;
+    }
+
+    /// The I/O expander resets with the MCU and the enables have pull-downs: the relay opens, the header's VBUS_SW and
+    /// VIO go off whatever the firmware held.
+    fn drop_outputs(&mut self) {
+        self.relay = false;
+        self.header_vbus = VbusState::Off;
+        self.header_vbus_mode = VbusMode::ForceOff;
+        // the reset finds the computer's VBUS on the receptacle: no Rd on the plug, whoever supplied before
+        if self.plug_is_sink() && self.set_plug_role(Role::Released) {
+            self.plug_sink = PlugSink::new(Role::Released);
+        }
+        if self.vio_supply == Supply::Dac {
+            self.vio_mv = 0;
+            self.vio_fault = None;
+            self.vio_busy_reads = 0;
+        }
+    }
+
     /// Starts the board from the plug alone, supplied with `mv` by the device there, then connects the computer the
     /// mock is always reached through: the board stays a sink on the plug until the device stops supplying.
     pub fn boot_from_plug(&mut self, mv: i32) {

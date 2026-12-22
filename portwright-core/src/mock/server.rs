@@ -18,7 +18,6 @@ use super::{
 use portwright_board::gpio::Bank;
 use portwright_board::i2c::{self as i2c_rules, Bus as I2cBus, Reject as I2cReject};
 use portwright_board::pins::{Change, Denied, HUB_REG_STATUS_COMMAND, Holder, check_reg_read};
-use portwright_board::plug_sink::{PlugSink, Role};
 use portwright_board::power::{
     CYCLE_OFF_RANGE_US, CycleError, ModeError, PULSE_OFF_RANGE_US, Refusal,
 };
@@ -466,34 +465,18 @@ impl MockServer {
     ) -> RpcResult<Result<(), wire_weaver::Error<'_, ww_dfu::Error, Cause>>> {
         self.state.reboots.push(into);
         if into == ww_dfu::BootTarget::App {
-            self.state.boot_count += 1;
-            self.state.last_reset_cause = ww_firmware_info::ResetCause::Software;
-            let at_boot = self.state.settings.plug_vbus_at_boot.clone();
-            // refused at boot as at any other time: the switch stays off then
-            self.state.plug_vbus = self.state.apply(&at_boot).unwrap_or(VbusState::Off);
-            self.state.plug_vbus_mode = at_boot;
+            self.state.start_again(ww_firmware_info::ResetCause::Software);
             self.state.scene_refresh();
             self.mark_changed_plug_vbus_mode();
             self.mark_changed_plug_vbus();
             self.mark_changed_meter_reading();
         }
-        // the I/O expander resets with the MCU and the enables have pull-downs: the relay opens and the
-        // header's VBUS_SW goes off whatever the firmware held
-        self.state.relay = false;
-        self.state.header_vbus = VbusState::Off;
-        self.state.header_vbus_mode = VbusMode::ForceOff;
-        // the reset finds the computer's VBUS on the receptacle: no Rd on the plug, whoever supplied before
-        if self.state.plug_is_sink() && self.state.set_plug_role(Role::Released) {
-            self.state.plug_sink = PlugSink::new(Role::Released);
-        }
+        self.state.drop_outputs();
         self.mark_changed_header_relay();
         self.mark_changed_header_vbus_sw_mode();
         self.mark_changed_header_vbus_sw();
         self.release_sbu();
         if self.state.vio_supply == Supply::Dac {
-            self.state.vio_mv = 0;
-            self.state.vio_fault = None;
-            self.state.vio_busy_reads = 0;
             self.mark_changed_vio_level();
             self.mark_changed_sbu_level();
         }
@@ -2864,9 +2847,9 @@ impl MockServer {
             .filter(|t| bus == I2cBus::Plug && t.address == addr && t.is_swapped == swapped)
     }
 
-    /// Runs `steps` against the device at `addr`: the jig's target, the scene's sensor, or nobody (`Nack` on the address, as the
-    /// firmware reports it: operation 0, the byte not known). Answers the transfer's time on the mock's clock and
-    /// the bytes read.
+    /// Runs `steps` against the device at `addr`: the jig's target, the scene's sensor, or nobody (`Nack` on
+    /// the address, as the firmware reports it: operation 0, the byte not known). Answers the transfer's time on the
+    /// mock's clock and the bytes read.
     fn i2c_run(
         &mut self,
         bus: I2cBus,

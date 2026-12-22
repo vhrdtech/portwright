@@ -266,6 +266,19 @@ pub struct CheckResult {
 }
 
 impl CheckResult {
+    /// The result of a check that has no values yet.
+    pub(crate) fn new(id: &str, covers: &str, verdict: Verdict, reason: Option<String>) -> Self {
+        CheckResult {
+            id: id.to_owned(),
+            covers: covers.to_owned(),
+            verdict,
+            reason,
+            started: None,
+            seconds: None,
+            values: Vec::new(),
+        }
+    }
+
     /// The verdict of the values: fail when any is out of its limit, pass when one was within and none out, else
     /// measured.
     pub(crate) fn verdict_of_values(&self) -> Verdict {

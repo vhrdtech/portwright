@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 
 use record::Record;
 use report::Value;
-use site::Site;
+use site::{Mbps, Site, UsbSeen};
 
 /// How the board is set up on the bench.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
@@ -221,16 +221,7 @@ impl Cx {
 
     /// USB path of the first board's own hub.
     pub(crate) fn hub_path(&self) -> Result<String> {
-        self.entry
-            .path
-            .rsplit_once('.')
-            .map(|(hub, _)| hub.to_owned())
-            .ok_or_else(|| {
-                Error::Link(format!(
-                    "USB path {:?} is not behind the board's hub",
-                    self.entry.path
-                ))
-            })
+        hub_of(&self.entry.path)
     }
 
     /// Path every USB device on the plug is at or behind.
@@ -335,6 +326,23 @@ const VBUS_SOURCE: &str = "portwright_api Plug::vbus_mode, Header::vbus_sw_mode"
 
 fn gone() -> Error {
     Error::Link("the board does not answer".to_owned())
+}
+
+/// USB path of the hub a board has its microcontroller on, from the microcontroller's own.
+pub(crate) fn hub_of(path: &str) -> Result<String> {
+    path.rsplit_once('.')
+        .map(|(hub, _)| hub.to_owned())
+        .ok_or_else(|| Error::Link(format!("USB path {path:?} is not behind the board's hub")))
+}
+
+/// Speed in Mbit/s of the device at USB path `path`.
+pub(crate) fn speed_at(listed: &[UsbSeen], path: &str) -> Result<f64> {
+    let speed = listed.iter().find(|d| d.path == path).and_then(|d| d.speed);
+    let Some(Mbps(speed)) = speed else {
+        let what = format!("the computer lists no USB device with a speed at {path}");
+        return Err(Error::Link(what));
+    };
+    Ok(f64::from(speed))
 }
 
 /// Whether the device at USB path `path` is at `port` or behind it.
