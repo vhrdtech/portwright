@@ -306,7 +306,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     without plug VBUS, the level is unknown: the port drives, and `vio.target` says why. It cannot see a level above
     VIO, or one that appears later while it drives. `LevelCheck` in `portwright_board::vio::target` decides this.
   - H1..H3 are on VIO too: `detect` is refused while `gpio[1]` or `i2c[1]` has them, and `uart[1]` stops meanwhile.
-  Not compiled for or run on a board yet. To check there, with a bench supply through 1 kΩ on SBU2:
+  Host tests and the mock only; not run on a board yet. To check there, with a bench supply through 1 kΩ on SBU2:
   - `pw vio detect` at 1.2, 1.8, 2.5 and 3.3 V: the level is found; `sbu2_v` within 20 mV of a DMM, at 3.3 V up to 5.6 %
     low.
   - 1.2 V, with an ammeter in series, during `pw vio detect`: under 10 µA either way, and the line stays below 1.3 V
@@ -2147,7 +2147,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   is downloaded. A release is refused on a board that reports another revision than the signed one, or none, also with
   `--force`; today's firmware reports a constant. `pw` warns when the latest release is older than itself. `just
   fw-check TAG` checks the uploaded files before the release is published. **`RELEASE_KEYS` is empty: this `pw` refuses
-  every release until the owner makes a key.** Tests make a key for each run. Not compiled, not run. To do: make the
+  every release until the owner makes a key.** Tests make a key for each run. Tested with those keys and the mock; no release signed yet. To do: make the
   keys (steps in the design note); sign and publish a release, check it with stock `minisign -V -H`; on a rev B board:
   `pw fw update` takes it, and refuses it with nothing written after its `.minisig` was replaced by an older release's.
 - 💡 **CLI-71 Commands register themselves**: each command group registers its clap subcommand and its dispatch in its

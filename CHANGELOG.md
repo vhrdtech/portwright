@@ -61,7 +61,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw-hwtest` calibrates the power meter of each board against the jig and checks its readings after it (CORE-30, FW-9).
 - `portwright-core`: `meter_calibration::measure_with` takes the bench's own clock (CORE-30).
 - Mock: `MockState::outside` is what a jig puts on the contacts; `MockState::reset` resets from outside (CORE-30).
-- Tested: nothing yet; `pw-hwtest` is neither compiled nor run on a jig or board (CORE-30).
+- Tested: `pw-hwtest` on simulated boards only; not run on a jig or board (CORE-30).
 - Firmware: the SWD host runs on the plug's SBU lines of rev B, 10 kHz to 3 MHz, both orientations (FW-89).
 - Firmware: an SWD session drives the plug CC as a debug accessory's source, until it ends or the firmware fails (FW-89).
 - `pw swd memtest` names VIO when it is off (exit 4) and prints the SWCLK in use (FW-89).
@@ -76,7 +76,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `just fw-check TAG` checks the uploaded firmware files of a release before it is published (CLI-61).
 - `pw` warns when the latest release is older than itself, or another version came up after an update (CLI-61).
 - Book: the signature check of a firmware update, and what an unsigned file means (CLI-61).
-- Tested: not compiled, not run; no release signed yet (CLI-61).
+- Tested: signing and its checks with test keys; no release signed yet (CLI-61).
 - Setting `vio_at_boot` brings VIO to 1.2 to 3.3 V at every start; default off; API, `pw settings`, Python (FW-110).
 - VIO stays off after a start when it faults or a lost I/O expander caused the reset (FW-110).
 - `pw-bringup`: the check `restart` expects VIO at the setting `vio_at_boot` (FW-110, CORE-28).
@@ -88,7 +88,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `portwright-core`: `Inputs::events` streams the edges of the button and the switch (API-13).
 - Mock: `click_button`, `press_button`, `release_button`, `move_switch` and `hold_inputs` of `MockState` work the inputs (API-13).
 - API 0.13.1: texts of `inputs` for rev B; the wire is unchanged (API-13).
-- Tested: not compiled, not run; no rev B board (API-13).
+- Tested: inputs on the host and the mock; not run on a rev B board (API-13).
 - Plug VBUS does not turn on while the device's VBUS is above the computer's: trip reason `reverse_power` (FW-112).
 - `power cycle` and `usb cycle` measure VBUS after the off edge; off times below 28 ms take 28 ms (FW-112).
 - PD source: the attach waits until VBUS may come on; a VBUS cut ends the contract as `failed` (FW-112, API-30).
@@ -106,7 +106,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw power calibrate` names every point more than 20 mV or 20 mA off, and warns what the points leave open (CLI-86).
 - A calibration record that the firmware can't use is overwritten only with `--replace` (FW-9).
 - Book: calibrating a board, and what a wrong calibration can do to the guard (FW-9).
-- Tested: calibration and die temperature not compiled, not run, no board (FW-9, FW-106).
+- Tested: calibration and die temperature on the host; not run on a rev B board (FW-9, FW-106).
 - `pw pd log` decodes every USB PD message of both ports: capabilities, requests, VDMs, cable and mode data (CORE-14).
 - `pw pd log` shows the computer's time (UTC) beside the dongle's, from a sync of both clocks (CLI-55).
 - `portwright-core`: `pd::Decoder` and `pd::LogReader` decode USB PD messages after specification R3.2 (CORE-14).
@@ -117,12 +117,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Python: `meter.record(seconds)` answers a pandas DataFrame, with the extra `portwright[pandas]` (CORE-13).
 - Python mock: `click_button`, `press_button`, `release_button`, `move_switch` and `open_async` (CORE-13).
 - `portwright-core`: `Meter::record` and `MeterReadings`, meter readings one at a time with their device times (CORE-13).
-- Tested: not compiled, not run; no rev B board (CORE-13).
-
-### Changed
-
-- Firmware: the die temperature uses both factory points, about ±7 °C at 70 °C, was ±10 °C (FW-106).
-- `pw adc list` says `calibrated` for the meter's channels on a calibrated board (FW-9).
+- Tested: the Python package on the mock; not run on a rev B board (CORE-13).
 - `pw vio detect` and Python `pw.vio.detect()` measure the target's level on SBU and set VIO to it (CLI-85, FW-109).
 - API 0.13.1: `vio.detect`, `vio.target` and `Cause::TargetLevel`; older hosts still connect (API-79).
 - Mock: `MockState::target` sets the target's level on the SBU lines (FW-109).
@@ -130,6 +125,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Changed
 
+- Firmware: the die temperature uses both factory points, about ±7 °C at 70 °C, was ±10 °C (FW-106).
+- `pw adc list` says `calibrated` for the meter's channels on a calibrated board (FW-9).
 - The plug UART measures the target and sends nothing to one below VIO; `pw uart` warns (FW-109).
 - After plug VBUS comes on, the plug UART waits up to 2 s for a silent target before it sends (FW-109).
 - Mock: `uart[0]` with orientation `Auto` drives only once a line reads high at VIO (FW-109).
@@ -201,10 +198,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw each` shows the error of a failed run, not the note before it (CLI-36).
 - Lost samples, PD records and another build's ELF are `warning`, no longer `note` (CLI-52).
 - The boot button line of `pw fw` starts with `portwright:` and is JSON under `--format json` (CLI-52).
-- Tested: colour, JSON and `-q` output on the mock, not on a board; the last four fixes not run yet (CLI-51, CLI-52).
+- Tested: colour, JSON and `-q` output on the mock, not on a board (CLI-51, CLI-52).
 - `pw pd log --restart` starts the PD source again on Ctrl-C, and says when the source stays off (CLI-55).
-- Tested: the `pw pd log` and PD decoder fixes after review are not compiled and not run (CLI-55, CORE-14).
-- Firmware: plug VBUS goes off while a debugger halts the microcontroller; not tested on a rev B board (FW-113).
 - Firmware: a debugger halt turns plug VBUS off, latched as `fault` afterwards; not verified on a board (FW-113).
 - Book: a halt leaves header VBUS, the relay and the data cut as they are; it said they go off (FW-113).
 
