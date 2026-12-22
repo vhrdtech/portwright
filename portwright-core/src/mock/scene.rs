@@ -52,7 +52,7 @@ pub(crate) const U601_LIMIT_TO_COMPUTER_A: f64 = 6.2;
 /// limits once per update, against the worst voltage and current of the update, as the firmware's does.
 pub(crate) const GUARD_UPDATE_US: u64 = 15_000;
 /// What an update's worst values start from. No scene has a source above the board's rating, so its rule never acts.
-const NO_SAMPLE: Sample = Sample {
+pub(super) const NO_SAMPLE: Sample = Sample {
     vbus_mv: 0,
     current_ma: 0,
     plug_mv: 0,
@@ -210,8 +210,6 @@ pub struct SceneState {
     console_line: Vec<u8>,
     /// The sensor's register pointer, set by a write.
     pub(crate) sensor_pointer: u8,
-    /// The worst VBUS_IN and |current| of the guard's update so far.
-    update_worst: Sample,
     /// The computer's VBUS at no load, V: [SOURCE_V] unless a test sets another ([super::MockDevice::set_host_vbus]).
     pub(crate) source_v: f64,
     /// The PD source on the plug and what it logged.
@@ -237,7 +235,6 @@ impl SceneState {
             log_sent: 0,
             console_line: Vec::new(),
             sensor_pointer: 0,
-            update_worst: NO_SAMPLE,
             source_v: SOURCE_V,
             pd: super::pd_sink::PdPlug::default(),
             back_feed_a: 0.0,
@@ -658,7 +655,7 @@ impl MockState {
             current_ma: milli(current_a),
             ..NO_SAMPLE
         };
-        let worst = &mut scene.update_worst;
+        let worst = &mut self.update_worst;
         worst.vbus_mv = worst.vbus_mv.max(now.vbus_mv);
         if now.current_ma.saturating_abs() > worst.current_ma.saturating_abs() {
             worst.current_ma = now.current_ma;
@@ -674,7 +671,7 @@ impl MockState {
         if !scene.now_us.is_multiple_of(GUARD_UPDATE_US) {
             return;
         }
-        let sample = std::mem::replace(&mut scene.update_worst, NO_SAMPLE);
+        let sample = std::mem::replace(&mut self.update_worst, NO_SAMPLE);
         if self.plug_vbus != VbusState::On {
             return;
         }
@@ -871,6 +868,24 @@ mod tests {
         assert_eq!(state.plug_vbus, VbusState::Tripped(GuardTrip::OverVoltage));
         assert!(state.apply(&crate::vbus::force_on(5.5)).is_err());
         assert_eq!(state.apply(&crate::vbus::force_on(12.0)), Ok(VbusState::On));
+    }
+
+    /// An update that still holds the old VBUS refuses the switch, which would trip at the end of that update.
+    #[test]
+    fn a_falling_host_vbus_refuses_until_the_update_is_over() {
+        let mut state = Scene::BootingBoard.state();
+        let mode = crate::vbus::force_on(5.5);
+        state.scene.as_mut().unwrap().source_v = 9.0;
+        state.scene_advance(GUARD_UPDATE_US + STEP_US);
+        state.scene.as_mut().unwrap().source_v = 5.0;
+        state.scene_refresh();
+        assert!(state.apply(&mode).is_err(), "9 V in this update");
+        state.scene_advance(GUARD_UPDATE_US - STEP_US);
+        assert_eq!(state.apply(&mode), Ok(VbusState::On), "a new update");
+        state.plug_vbus_mode = mode;
+        state.plug_vbus = VbusState::On;
+        state.scene_advance(2 * GUARD_UPDATE_US);
+        assert_eq!(state.plug_vbus, VbusState::On, "no trip on the old VBUS");
     }
 
     /// The computer's VBUS sinks under a device that supplies its own 5 V: the closed switch ties both sides, so
