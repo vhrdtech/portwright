@@ -162,7 +162,7 @@ pw swd status | mode | release(-> sbu release) | memtest   (CLI-17, CLI-18)
 pw pd source on [--current A] [--sender-response-ms N]
 pw pd source off
 pw pd status
-pw pd log [--follow] [--for SECONDS] [--restart] [-o FILE]   # both ports, decoded (CLI-55, CORE-14)
+pw pd log --follow|--for SECONDS [--restart] [-o FILE]   # both ports, decoded (CLI-55, CORE-14)
 pw fw version | update                    # CLI-10
 pw fw first-flash [ELF] [--no-boot-button]  # a board in the ROM bootloader, no firmware yet (CLI-82)
 pw fw boot-button                         # nBOOT_SEL = 0 on a running dongle (CLI-82)

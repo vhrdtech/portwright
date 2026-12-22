@@ -74,6 +74,8 @@ pub struct DpCapabilities {
     pub pins_high: String,
     /// Its cable.
     pub cable: CableElectronics,
+    /// The bit named `DP_CAP_DPAM_VERSION`: the version of DisplayPort Alt Mode, 0 or 1.
+    pub dpam_version: u8,
 }
 
 impl DpCapabilities {
@@ -93,6 +95,7 @@ impl DpCapabilities {
             pins_low: pins(b.field(15, 8)),
             pins_high: pins(b.field(23, 16)),
             cable: CableElectronics::from_code(b.small(29, 28)),
+            dpam_version: b.small(30, 30),
         }
     }
 }
@@ -117,6 +120,7 @@ impl fmt::Display for DpCapabilities {
         parts.flag(self.uhbr13_5, "UHBR13.5");
         parts.flag(self.usb2_not_used, "USB 2.0 not used");
         parts.add(format!("cable {}", self.cable));
+        parts.flag(self.dpam_version != 0, "DPAM version bit set");
         write!(f, "{parts}")
     }
 }
@@ -206,6 +210,8 @@ pub struct DpConfig {
     pub uhbr13_5: bool,
     /// The cable.
     pub cable: CableElectronics,
+    /// The bit named `DP_CONF_DPAM_VERSION`: the version of DisplayPort Alt Mode, 0 or 1.
+    pub dpam_version: u8,
 }
 
 impl DpConfig {
@@ -222,6 +228,7 @@ impl DpConfig {
             signalling: DpSignalling::from_code(b.small(5, 2)),
             uhbr13_5: b.flag(26),
             cable: CableElectronics::from_code(b.small(29, 28)),
+            dpam_version: b.small(30, 30),
         }
     }
 }
@@ -236,6 +243,7 @@ impl fmt::Display for DpConfig {
         parts.add(self.signalling.to_string());
         parts.flag(self.uhbr13_5, "UHBR13.5");
         parts.add(format!("cable {}", self.cable));
+        parts.flag(self.dpam_version != 0, "DPAM version bit set");
         write!(f, "{parts}")
     }
 }
