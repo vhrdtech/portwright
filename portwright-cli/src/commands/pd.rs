@@ -359,7 +359,7 @@ fn log(
                         }
                     }
                     Some(Ok(StreamEvent::Gap { units, .. })) => {
-                        ctx.note(format!("{units} record(s) lost"));
+                        ctx.warn_loss(format!("{units} record(s) lost"));
                     }
                     Some(Ok(StreamEvent::Closed | StreamEvent::Disconnected)) => break,
                     Some(Ok(_)) => {}

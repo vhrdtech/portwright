@@ -1831,7 +1831,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (stdout stays data), `exit` the exit code's name (CLI-13), `kind` the dongle's error kind. Documented in
   `docs/basic/output_and_exit_codes.md` and `design/cli/index.md` ("Errors under json"). Unit-tested; no hardware involved.
   Notes and warnings go the same way (`portwright-cli/src/messages.rs`): `portwright: ...` in text,
-  `{"note"|"next"|"warning": ...}` in json, silenced by `-q`. `print!` and `eprintln!` in the library are lint errors.
+  `{"note"|"next"|"warning": ...}` in json, silenced by `-q` except for lost data (`warn_loss`). `print!` and
+  `eprintln!` in the library are lint errors.
 - 🧪 **CLI-53 Progress for the other slow commands** (`output::Spinner`, on stderr, hidden with `-q` or when stderr
   is not a terminal; `Output::with_spinner` clears it around each record and counts them): `power cycle --off` of
   1 s or more counts down ("plug VBUS off, back on in 3.2 s"), `device log --follow` ("following the device log, 12

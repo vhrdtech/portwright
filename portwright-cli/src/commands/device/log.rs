@@ -49,13 +49,13 @@ pub fn run(ctx: &Context, args: Log) -> anyhow::Result<ExitCode> {
                     |line| {
                         let _ = out.record(&Line(line));
                     },
-                    |warning| spinner.suspend(|| ctx.note(warning)),
+                    |warning| spinner.suspend(|| ctx.warn(warning)),
                 )
                 .await?;
         } else {
             let report = device.log_dump(args.elf.as_deref(), args.force).await?;
             if let Some(w) = &report.warning {
-                ctx.note(w);
+                ctx.warn(w);
             }
             Output::stdout(ctx).emit(&report)?;
         }

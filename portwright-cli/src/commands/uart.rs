@@ -275,16 +275,22 @@ pub(crate) fn port_name(side: Side) -> &'static str {
     }
 }
 
-/// What the receiver flagged and the dongle lost, as warnings on stderr.
+/// What the receiver flagged and the dongle lost, as warnings on stderr. Lost bytes are told also with `-q`.
 pub(crate) fn warn_rx(ctx: &Context, lost: u64, errors: &RxErrors) {
     if lost > 0 {
-        ctx.warn(format!("{lost} byte(s) lost: the dongle's buffer was full"));
+        ctx.warn_loss(format!("{lost} byte(s) lost: the dongle's buffer was full"));
     }
     if !errors.is_empty() {
-        ctx.warn(format!(
+        let text = format!(
             "line errors: {} framing, {} parity, {} overrun, {} break(s)",
             errors.framing, errors.parity, errors.overrun, errors.breaks
-        ));
+        );
+        // an overrun is a byte the receiver dropped
+        if errors.overrun > 0 {
+            ctx.warn_loss(text);
+        } else {
+            ctx.warn(text);
+        }
     }
 }
 
@@ -516,7 +522,7 @@ fn pty(ctx: &Context, args: Pty) -> anyhow::Result<ExitCode> {
     })?;
     warn_rx(ctx, summary.lost, &summary.errors);
     if summary.discarded > 0 {
-        ctx.warn(format!(
+        ctx.warn_loss(format!(
             "{} byte(s) dropped: nothing read the pty",
             summary.discarded
         ));

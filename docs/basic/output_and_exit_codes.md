@@ -66,9 +66,15 @@ code.</figcaption>
 
 A redirect such as `> readings.jsonl` or a pipe such as `| jq` therefore gets clean data, and you still see the
 messages in your terminal. The `-q` option silences the messages that are not errors, and `-v` adds detail to them.
+Two kinds of message appear even with `-q`: a warning that data was lost, and a note that belongs to an error or to a
+step that must not be interrupted.
 
 With `--format json` or `jsonl`, each message on standard error is a JSON object on a line of its own. Its key says what
-it is: `note`, `next` for the command to run next, `warning`, or `error`.
+it is: `note`, `next` for the command to run next, `warning`, or `error`. A failed command can write several objects,
+for example a note and then the error, so a script picks the line that has the key `error`.
+
+Two things on standard error are not JSON. A mistake in the command line itself, such as an unknown option, is reported
+as text with exit code 2. The command that `power measure` runs after `--` writes its own output there, unchanged.
 
 The text format uses colour only when it prints to a terminal. Output into a file or a pipe has no colour codes,
 and JSON never has them. The `--color always` option forces colour, and `--color never` turns it off.

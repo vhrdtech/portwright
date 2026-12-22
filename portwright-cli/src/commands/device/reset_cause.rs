@@ -41,7 +41,7 @@ pub fn run(ctx: &Context, args: ResetCause) -> anyhow::Result<ExitCode> {
         if let Ok(Some(decoded)) = &call_chain
             && let Some(w) = &decoded.warning
         {
-            ctx.note(w);
+            ctx.warn(w);
         }
         Output::stdout(ctx).emit(&Shown {
             record: &record,

@@ -185,10 +185,8 @@ fn warn_before_options(ctx: &Context, bar: &Bar, step: UpdateStep) {
         return;
     }
     bar.bar.suspend(|| {
-        // a closed stderr is no reason to stop between the image and the option
-        _ = writeln!(
-            ctx.host.stderr.writer(),
-            "setting the boot button option: keep the board plugged in, with nothing on its plug, until this command ends"
+        ctx.explain(
+            "setting the boot button option: keep the board plugged in, with nothing on its plug, until this command ends",
         );
     });
 }
@@ -658,17 +656,14 @@ impl Render for Checked<'_> {
 /// The firmware ELF the person named, `-` for stdin. Nothing says who made it, so stderr does.
 fn local_image(ctx: &Context, elf: &Path) -> anyhow::Result<FirmwareImage> {
     let image = read_image(elf)?;
-    if !ctx.quiet {
-        let name = if elf.as_os_str() == "-" {
-            "the firmware from stdin".to_owned()
-        } else {
-            elf.display().to_string()
-        };
-        writeln!(
-            ctx.host.stderr.writer(),
-            "portwright: {name} is not a signed release: no signature is checked"
-        )?;
-    }
+    let name = if elf.as_os_str() == "-" {
+        "the firmware from stdin".to_owned()
+    } else {
+        elf.display().to_string()
+    };
+    ctx.warn(format!(
+        "{name} is not a signed release: no signature is checked"
+    ));
     Ok(image)
 }
 
