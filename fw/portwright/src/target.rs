@@ -1,9 +1,11 @@
 //! The target's signal level on the plug's SBU lines (FW-109): `vio.detect` ([detect]), and the look `uart[0]` takes
-//! before it drives ([fits]). What a reading means is `portwright_board::vio::target`, unit-tested on the host.
+//! before it drives ([at_vio]). What a reading means is `portwright_board::vio::target`, unit-tested on the host.
 //!
 //! The ADC reads the lines on the open-drain side of the SBU path (`src/sbu_path.rs`), which passes up to about VIO.
 //! The path is on the plug UART's quiet route ([sbu_uart::quiet_route]): both translators receive, the pull-ups are
-//! off. For a reading PB10 and PB11 are analog, where the MCU's pulls are off too (RM0444 Rev 6 p. 236, 7.3.13).
+//! off. The first reading is against the MCU's pull-downs and tells which lines the target holds. Only those go
+//! analog for the readings of their level, where the pulls are off (RM0444 Rev 6 p. 236, 7.3.13): the others would
+//! float.
 
 use core::cell::Cell;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -16,7 +18,7 @@ use portwright_api::{Cause, TargetState};
 use portwright_board::pins::{Denied, Holder, MODE_ANALOG, PinWrite};
 use portwright_board::sbu;
 use portwright_board::vio::sequence::READING_MS;
-use portwright_board::vio::target::{DETECT_VIO_MV, HELD_MS, Lines, Progress, Steady, Target};
+use portwright_board::vio::target::{DETECT_VIO_MV, Lines, Progress, Steady, Target};
 use wire_weaver::prelude::*;
 
 use crate::adc::{self, ChannelSet};
@@ -60,31 +62,31 @@ pub fn forget() {
     publish(Target::NOT_MEASURED);
 }
 
-fn now_ms() -> u32 {
+/// Ms since boot.
+pub fn now_ms() -> u32 {
     Instant::now().as_millis() as u32 // wraps, only differences are used
 }
 
-/// The ADC on the SBU lines and their pins analog; both go back when it is dropped.
+/// The ADC on the SBU lines; it and the pull-downs go back when this is dropped.
 struct Sensing {
     /// The channels before, or what `adc.read` asked for since.
     back: ChannelSet,
+    start_ms: u32,
+    /// The time of the last reading taken.
+    seen_ms: u32,
 }
 
 impl Sensing {
     fn start() -> Self {
         MEASURING.store(true, Ordering::Relaxed);
-        let analog = PinWrite {
-            output: None,
-            open_drain: false,
-            pull: 0,
-            af: None,
-            mode: MODE_ANALOG,
-        };
-        sbu_path::write_pin(sbu::SBU1, analog);
-        sbu_path::write_pin(sbu::SBU2, analog);
         let back = adc::channels();
         adc::set_channels(ChannelSet::Full);
-        Self { back }
+        let start_ms = now_ms();
+        Self {
+            back,
+            start_ms,
+            seen_ms: start_ms,
+        }
     }
 
     /// `adc.read` may have asked for a smaller set, which the full one contains.
@@ -93,6 +95,25 @@ impl Sensing {
         if set != ChannelSet::Full {
             self.back = set;
             adc::set_channels(ChannelSet::Full);
+        }
+    }
+
+    /// The next reading that began after `from_ms`, `None` when the ADC gives none in time.
+    async fn reading(&mut self, from_ms: u32) -> Option<Lines> {
+        loop {
+            Timer::after_millis(2).await;
+            self.keep();
+            if now_ms().wrapping_sub(self.start_ms) >= MEASURE_MS {
+                cnt!(target_level_no_reading: u32, warn);
+                return None;
+            }
+            let Some((lines, t_ms)) = adc::latest().and_then(|r| Some((r.sbu_peak?, r.t_ms))) else {
+                continue;
+            };
+            if t_ms != self.seen_ms && t_ms.wrapping_sub(from_ms) as i32 >= READING_MS as i32 {
+                self.seen_ms = t_ms;
+                return Some(lines);
+            }
         }
     }
 }
@@ -105,52 +126,47 @@ impl Drop for Sensing {
     }
 }
 
-/// Reads both lines until they are steady, `Err` with the last reading when they do not get there. The path is ready
-/// and on the quiet route; the pull-downs hold the lines again on return.
-async fn measure() -> Result<Lines, Lines> {
+/// Reads the lines the target holds until they are steady, `Err` with the last reading when they do not get there.
+/// `None` without a reading of the ADC. The path is ready and on the quiet route with its pull-downs, which hold the
+/// lines again on return.
+async fn measure() -> Option<Result<Lines, Lines>> {
     let mut sensing = Sensing::start();
-    let start_ms = now_ms();
-    let mut seen_ms = start_ms;
+    let pulled = sensing.reading(sensing.start_ms).await?;
+    let held = pulled.held();
+    if held == [false; 2] {
+        return Some(Ok(pulled));
+    }
+    for (line, held) in [sbu::SBU1, sbu::SBU2].into_iter().zip(held) {
+        if held {
+            let analog = PinWrite {
+                output: None,
+                open_drain: false,
+                pull: 0,
+                af: None,
+                mode: MODE_ANALOG,
+            };
+            sbu_path::write_pin(line, analog);
+        }
+    }
+    let from_ms = now_ms();
     let mut steady = Steady::new();
-    let mut last = Lines::default();
-    let result = loop {
-        Timer::after_millis(2).await;
-        sensing.keep();
-        if now_ms().wrapping_sub(start_ms) >= MEASURE_MS {
-            cnt!(target_level_no_reading: u32, warn);
-            break Err(last);
-        }
-        let Some((lines, t_ms)) = adc::latest().and_then(|r| Some((r.sbu_peak?, r.t_ms))) else {
-            continue;
-        };
-        // the whole reading is from after the pins went analog
-        if t_ms == seen_ms || (t_ms.wrapping_sub(start_ms) as i32) < READING_MS as i32 {
-            continue;
-        }
-        seen_ms = t_ms;
-        last = lines;
+    loop {
+        let lines = sensing.reading(from_ms).await?;
         match steady.add(lines) {
             Progress::More => {}
-            Progress::Steady => break Ok(lines),
-            Progress::Changing => break Err(lines),
+            Progress::Steady => return Some(Ok(lines)),
+            Progress::Changing => return Some(Err(lines)),
         }
-    };
-    // what a floating line kept goes away before anyone looks at the idle levels
-    sbu_uart::pull_down();
-    Timer::after_millis(1).await;
-    result
+    }
 }
 
-/// Whether `uart[0]` may drive with VIO at `vio_mv`: not while the target's level is below it. Measures first, on the
-/// quiet route; `None` when that is not there.
-pub async fn fits(vio_mv: u16) -> Option<bool> {
+/// What the target is for `uart[0]` with VIO at `vio_mv`, measured on the quiet route: at [TargetState::BelowVio] the
+/// port must not drive. `None` when the path is not there or the ADC gives no reading: nothing is known then.
+pub async fn at_vio(vio_mv: u16) -> Option<TargetState> {
     sbu_path::ready().await.ok()?;
-    let target = match measure().await {
-        Ok(lines) => Target::at_vio(lines, vio_mv),
-        Err(lines) => Target::without(TargetState::Changing, lines),
-    };
-    publish(target);
-    Some(target.state != TargetState::BelowVio)
+    let target = measure().await.map(|lines| Target::at_vio(lines, vio_mv));
+    publish(target.unwrap_or(Target::NOT_MEASURED));
+    target.map(|t| t.state)
 }
 
 /// `vio.detect`: finds the target's level at VIO 3.3 V and leaves VIO at it; without a level VIO goes back.
@@ -196,19 +212,13 @@ async fn find() -> Result<Target, CommonError<'static, Cause>> {
         sbu_path::ready().await?;
     }
     bring_vio(DETECT_VIO_MV).await?;
-    let target = match measure().await {
-        Ok(lines) => Target::of(lines),
-        Err(lines) => Target::without(TargetState::Changing, lines),
-    };
-    let Some(level_mv) = target.level_mv else {
-        return Ok(target);
-    };
-    bring_vio(level_mv).await?;
-    if held().await {
-        Ok(target)
-    } else {
-        Ok(Target::without(TargetState::Silent, target.lines))
+    let target = measure()
+        .await
+        .map_or(Target::NOT_MEASURED, Target::measured);
+    if let Some(level_mv) = target.level_mv {
+        bring_vio(level_mv).await?;
     }
+    Ok(target)
 }
 
 /// VIO at `mv` and the path ready with it.
@@ -218,17 +228,4 @@ async fn bring_vio(mv: u16) -> Result<(), CommonError<'static, Cause>> {
         vio::settled().await?;
     }
     sbu_path::ready().await
-}
-
-/// Whether the target holds a line high against the pull-downs. A line that floated never reads high.
-async fn held() -> bool {
-    sbu_path::listen();
-    for _ in 0..HELD_MS {
-        Timer::after_millis(1).await;
-        let (sbu1, sbu2) = sbu_path::levels();
-        if sbu1 || sbu2 {
-            return true;
-        }
-    }
-    false
 }

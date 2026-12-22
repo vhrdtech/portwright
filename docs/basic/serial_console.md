@@ -66,8 +66,9 @@ ends with [[exit code]] 1. It never guesses. It is refused while the SBU pins ar
 
 The plug UART makes the same measurement before it sends. When the device's level is below VIO, sending at VIO would
 exceed the supply of the device's pins. Portwright then sends nothing, and `pw uart` prints a warning that names
-`pw vio detect`. The check has limits: it does not see a level above VIO, and it does not see a device whose pins are
-all low.
+`pw vio detect`. A device that gets power from the plug may need a moment to start. For 2 seconds after power-on, Portwright waits
+for a device that holds no pin high before it sends. The check has limits: it does not see a level above VIO, and it
+does not see a device that keeps its pins low for longer.
 
 To have VIO on at every start, save the level with `pw settings set vio_at_boot 1.8V`. It applies from the next start
 on, also after a crash. `pw settings set vio_at_boot off` goes back to VIO off. Save a level only while the lines go to
