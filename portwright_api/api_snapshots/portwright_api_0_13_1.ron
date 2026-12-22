@@ -1,6 +1,6 @@
 // portwright_api 0.13.1 traits and types, saved by `ww api save`.
 // Do not edit, bump the crate version and save a new snapshot instead.
-// shrink_wrap sha256: 47398bf61aabe0d1f23f65b14f107bbac5b13278ef50f5d9b2627f2c8d812818
+// shrink_wrap sha256: 0a61226f40fe442937a6eabb75f73d88325ffcef865e662366520d4a82d360be
 (magic: 2837124336, ww_self_version: (major: 0, minor: 16, patch: 0), root: (docs: [
     "WireWeaver API of the portwright firmware (`portwright_api/` in the repo root), served by `fw/portwright/src/ww/`.",
     "",
@@ -89,6 +89,8 @@
     "and the plug\'s VBUS (FW-9).",
     "So is the signal level of the target on the plug SBU lines: `vio.detect`, `vio.target` (API-79) and",
     "[`Cause::TargetLevel`], with which `uart[0]` refuses to drive a target whose level is below VIO (FW-109).",
+    "So is `uart[0]` as a serial port of the computer (CDC-ACM, API-20): `sbu.function` names its owner, and the other",
+    "side\'s requests answer `InUse` with [`Cause::UartAcm`].",
     "So are the button\'s actions (API-13): `inputs.button_action` takes every [`ButtonAction`], [`InputEvent::Acted`] says",
     "what came of a press, and [`PowerError::Latched`] is the refusal only a press gets.",
     "Wire `w4.6`.",
@@ -1490,7 +1492,10 @@
         "Who holds `uart[0]`: WireWeaver or the CDC-ACM tty.",
     ], ident: "UartOwner", generics: [], variants: [
         (docs: [], ident: "WireWeaver", fields: Unit, discriminant: 0, since: None),
-        (docs: [], ident: "Acm", fields: Unit, discriminant: 1, since: None),
+        (docs: [
+            "The serial port of the computer, from the open of a terminal program until its close. `uart[0].rx` gets a copy",
+            "of what it receives, and `uart[0].monitor` of both directions.",
+        ], ident: "Acm", fields: Unit, discriminant: 1, since: None),
     ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
     SkippedFullVersion(crate_idx: 2, type_name: "units::Hertz", signature: [
         95,
@@ -1741,6 +1746,9 @@
         (docs: [
             "the target\'s level is below VIO, see `vio.target`",
         ], ident: "TargetLevel", fields: Unit, discriminant: 65, since: Some((line: 4, revision: 6))),
+        (docs: [
+            "uart[0] serial port (a terminal program)",
+        ], ident: "UartAcm", fields: Unit, discriminant: 66, since: Some((line: 4, revision: 6))),
     ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
     InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
         "Which start of packet a message came with.",
@@ -2399,7 +2407,8 @@
                 "Fault",
             ])),
         ]), batched: None), multiplicity: Flat, since: None, ident: "uart_plug", docs: [
-            "Default config of `uart[0]`, also used by CDC-ACM until the tty sets its line coding.",
+            "Default config of `uart[0]`. The serial port (CDC-ACM) takes only `prevent_back_feed` from here: its terminal",
+            "always sets the line.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (4), track: None, staged: false)), identity: None),
         (id: 5, kind: Method(args: [], return_ty: None, errors: Some([
             (ident: "CommonError", nested: Some([
