@@ -8,6 +8,7 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use super::Setup;
@@ -200,7 +201,7 @@ impl Value {
     }
 
     /// `vdda 3.300 V (3.135 to 3.465 V)`
-    fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         let unit = match &self.reading {
             Reading::Number { unit, .. } if !unit.is_empty() => format!(" {unit}"),
             _ => String::new(),
@@ -264,6 +265,21 @@ pub struct CheckResult {
     pub values: Vec<Value>,
 }
 
+impl CheckResult {
+    /// The verdict of the values: fail when any is out of its limit, pass when one was within and none out, else
+    /// measured.
+    pub(crate) fn verdict_of_values(&self) -> Verdict {
+        let any = |v| self.values.iter().any(|x| x.verdict == v);
+        if any(Verdict::Fail) {
+            Verdict::Fail
+        } else if any(Verdict::Pass) {
+            Verdict::Pass
+        } else {
+            Verdict::Measured
+        }
+    }
+}
+
 /// The board a run is about, as it answered at the start.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BoardId {
@@ -316,25 +332,13 @@ pub enum FileError {
 impl Report {
     /// The report in `path`, `None` when there is no such file.
     pub fn load(path: &Path) -> Result<Option<Report>, FileError> {
-        let text = match std::fs::read(path) {
-            Ok(t) => t,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(source) => return Err(io_error(path, source)),
-        };
-        serde_json::from_slice(&text)
-            .map(Some)
-            .map_err(|source| FileError::Parse {
-                path: path.to_owned(),
-                source,
-            })
+        read_file(path)
     }
 
     /// Writes the file and its summary beside it. Each replaces the old one in one step, so a lost connection or
     /// power leaves the file of the check before.
     pub fn save(&self, path: &Path) -> Result<(), FileError> {
-        let mut json = serde_json::to_vec_pretty(self).map_err(|e| io_error(path, e.into()))?;
-        json.push(b'\n');
-        replace(path, &json)?;
+        write_file(path, self)?;
         replace(&summary_path(path), self.summary().as_bytes())
     }
 
@@ -435,7 +439,30 @@ fn io_error(path: &Path, source: io::Error) -> FileError {
     }
 }
 
-fn replace(path: &Path, bytes: &[u8]) -> Result<(), FileError> {
+/// The JSON document in `path`, `None` when there is no such file.
+pub(crate) fn read_file<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, FileError> {
+    let text = match std::fs::read(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(source) => return Err(io_error(path, source)),
+    };
+    serde_json::from_slice(&text)
+        .map(Some)
+        .map_err(|source| FileError::Parse {
+            path: path.to_owned(),
+            source,
+        })
+}
+
+/// Writes `document` as JSON to `path`, in one step as [replace] does.
+pub(crate) fn write_file<T: Serialize>(path: &Path, document: &T) -> Result<(), FileError> {
+    let mut json = serde_json::to_vec_pretty(document).map_err(|e| io_error(path, e.into()))?;
+    json.push(b'\n');
+    replace(path, &json)
+}
+
+/// Puts `bytes` in the place of the file `path` in one step: a lost connection or power leaves the old one.
+pub(crate) fn replace(path: &Path, bytes: &[u8]) -> Result<(), FileError> {
     let mut name = path.file_name().unwrap_or_default().to_owned();
     name.push(".new");
     let new = path.with_file_name(name);

@@ -7,6 +7,7 @@
 pub mod catalog;
 pub mod checks;
 pub mod cli;
+pub(crate) mod record;
 pub mod report;
 pub mod restore;
 pub mod run;
@@ -22,7 +23,8 @@ use portwright_core::image::FirmwareImage;
 use portwright_core::{DeviceEntry, Dongle, Error, Result, vbus};
 use serde::{Deserialize, Serialize};
 
-use report::{Bound, Limit, Reading, Value};
+use record::Record;
+use report::Value;
 use site::Site;
 
 /// How the board is set up on the bench.
@@ -124,6 +126,13 @@ pub struct Cx {
     pub(crate) power_stopped: Option<String>,
 }
 
+impl Record for Cx {
+    fn take(&mut self, value: Value) {
+        (self.on_event)(Event::Value(&value));
+        self.values.push(value);
+    }
+}
+
 /// The two boards of a chain; the others have the first only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Which {
@@ -141,59 +150,6 @@ impl Cx {
             Which::First => self.first(),
             Which::Second => self.second.as_ref().ok_or_else(gone),
         }
-    }
-
-    fn put(&mut self, name: &str, reading: Reading, limit: Option<Limit>) -> bool {
-        let value = Value::new(name, reading, limit);
-        let good = value.verdict != report::Verdict::Fail;
-        (self.on_event)(Event::Value(&value));
-        self.values.push(value);
-        good
-    }
-
-    /// A number without a limit.
-    pub(crate) fn measured(&mut self, name: &str, value: f64, unit: &str) {
-        self.put(name, number(value, unit), None);
-    }
-
-    /// A text without an expectation.
-    pub(crate) fn noted(&mut self, name: &str, value: impl Into<String>) {
-        let value = value.into();
-        self.put(name, Reading::Text { value }, None);
-    }
-
-    /// A number that must be from `min` to `max`, as `source` says. Whether it is.
-    pub(crate) fn within(
-        &mut self,
-        name: &str,
-        value: f64,
-        unit: &str,
-        (min, max): (Option<f64>, Option<f64>),
-        source: &str,
-    ) -> bool {
-        let limit = Limit {
-            bound: Bound::Range { min, max },
-            source: source.to_owned(),
-        };
-        self.put(name, number(value, unit), Some(limit))
-    }
-
-    /// A text that must be `expected`, as `source` says. Whether it is.
-    pub(crate) fn expect(
-        &mut self,
-        name: &str,
-        value: impl Into<String>,
-        expected: &str,
-        source: &str,
-    ) -> bool {
-        let limit = Limit {
-            bound: Bound::Expected {
-                expected: expected.to_owned(),
-            },
-            source: source.to_owned(),
-        };
-        let value = value.into();
-        self.put(name, Reading::Text { value }, Some(limit))
     }
 
     /// No later step switches power: `why`. The first reason stays.
@@ -377,25 +333,18 @@ impl Which {
 /// Where the states of a VBUS switch are promised.
 const VBUS_SOURCE: &str = "portwright_api Plug::vbus_mode, Header::vbus_sw_mode";
 
-fn number(value: f64, unit: &str) -> Reading {
-    Reading::Number {
-        value: (value * 1e6).round() / 1e6,
-        unit: unit.to_owned(),
-    }
-}
-
 fn gone() -> Error {
     Error::Link("the board does not answer".to_owned())
 }
 
 /// Whether the device at USB path `path` is at `port` or behind it.
-fn is_behind(path: &str, port: &str) -> bool {
+pub(crate) fn is_behind(path: &str, port: &str) -> bool {
     path.strip_prefix(port)
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
 }
 
 /// `on`, `off`, `fault`, `tripped: HardwareOverCurrent`
-fn vbus_text(state: &VbusState) -> String {
+pub(crate) fn vbus_text(state: &VbusState) -> String {
     match state {
         VbusState::Off => "off".to_owned(),
         VbusState::On => "on".to_owned(),

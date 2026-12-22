@@ -14,6 +14,7 @@ use portwright_core::ww_gpio::{Level, Mode};
 use portwright_core::{Dongle, Error, adc, vbus};
 use ww_si::{Prefix, Second};
 
+use super::record::Record;
 use super::site::{HttpAsk, Mbps};
 use super::{Cx, Halt, VBUS_MAX_V, Which, vbus_text};
 

@@ -223,7 +223,7 @@ impl Runner<'_> {
         result.seconds = Some(seconds_between(started, self.cx.site.now()));
         (result.verdict, result.reason) = match went {
             None => (Verdict::Interrupted, Some("the run was stopped".to_owned())),
-            Some(Ok(())) => (verdict_of(&result), None),
+            Some(Ok(())) => (result.verdict_of_values(), None),
             Some(Err(Halt::NotRun(why))) => (Verdict::NotRun, Some(why)),
             Some(Err(Halt::Error(e))) => (Verdict::Error, Some(e.to_string())),
         };
@@ -307,18 +307,6 @@ fn result(check: &Check, verdict: Verdict, reason: Option<String>) -> CheckResul
         started: None,
         seconds: None,
         values: Vec::new(),
-    }
-}
-
-/// Fail when any value is out of its limit, pass when one was within and none out, else measured.
-fn verdict_of(r: &CheckResult) -> Verdict {
-    let any = |v| r.values.iter().any(|x| x.verdict == v);
-    if any(Verdict::Fail) {
-        Verdict::Fail
-    } else if any(Verdict::Pass) {
-        Verdict::Pass
-    } else {
-        Verdict::Measured
     }
 }
 
