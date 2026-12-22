@@ -21,11 +21,18 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Firmware: USB network interface with DHCP, a start page, and the API over WebSocket and UDP; not run on hardware (API-21).
 - Firmware: one USB client and one network client at a time; the last write wins, streams belong to their opener (API-21).
 - Book: the network interface, its addresses, and who can reach the dongle over it (API-21).
+- `pw fw update` that finds no dongle lists boards in the ROM bootloader and names `pw fw first-flash` (FW-100).
 
 ### Changed
 
 - Default firmware: 415.0 KiB of flash and 127.6 KiB of RAM, before 320.4 and 105.7 (API-21, FW-96).
 - Header UART compression uses 14 KiB less RAM; recorded logs shrink 2.8 to 4.0 times, before 2.9 to 4.8 (FW-42).
+- `AnyLine::update_firmware` takes the `Boards` to look on; `update_with` and `UpdateTimeouts` are no longer public (FW-100).
+
+### Fixed
+
+- An interrupted `pw fw update` leaves the board in its bootloader, never on half an image; `pw fw first-flash` recovers it (FW-100).
+- Tested: updates cut at every request on a simulated ROM; not run on a board (FW-100).
 
 ## [0.39.0] - 2026-12-22
 

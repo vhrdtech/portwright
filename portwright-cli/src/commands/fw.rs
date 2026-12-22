@@ -39,6 +39,8 @@ pub enum Fw {
     /// Reboots the dongle into the STM32 ROM bootloader, erases, writes and verifies the image, starts it and prints
     /// the old and the new version. Takes about 45 seconds. The USB hub in the dongle stays
     /// up, so devices behind it are not disturbed until the new firmware starts.
+    ///
+    /// Interrupted, the board waits in the bootloader and `pw fw first-flash` writes it from there.
     #[command(after_help = "Examples:
   pw fw update                 the latest release on the selected dongle
   pw fw update --all           the latest release on every connected dongle, one after another
@@ -433,16 +435,40 @@ async fn targets(ctx: &Context, all: bool) -> anyhow::Result<Vec<DeviceEntry>> {
     let listed = super::list(ctx).await?;
     if !all {
         let selector = super::selector(ctx)?;
-        return Ok(vec![
-            portwright_core::device::select(&listed, selector.as_ref())?.clone(),
-        ]);
+        return match portwright_core::device::select(&listed, selector.as_ref()) {
+            Ok(one) => Ok(vec![one.clone()]),
+            // several dongles and none picked: the ones in the bootloader are not what is missing
+            Err(e) if selector.is_none() && !listed.is_empty() => Err(e.into()),
+            Err(e) => Err(or_in_bootloader(ctx, e).await.into()),
+        };
     }
     if listed.is_empty() {
-        return Err(
-            portwright_core::Error::NoDevice("no Portwright is connected".to_owned()).into(),
-        );
+        let none = portwright_core::Error::NoDevice("no Portwright is connected".to_owned());
+        return Err(or_in_bootloader(ctx, none).await.into());
     }
     Ok(listed)
+}
+
+/// `missing`, that no dongle is there to update, with the boards that wait in the ROM bootloader: an interrupted
+/// update leaves one there (FW-100).
+async fn or_in_bootloader(
+    ctx: &Context,
+    missing: portwright_core::Error,
+) -> portwright_core::Error {
+    let portwright_core::Error::NoDevice(why) = missing else {
+        return missing;
+    };
+    // the missing dongle is the error to tell, also when this listing fails
+    let boards = first_flash::rom_boards(&ctx.host.rom_boards)
+        .await
+        .unwrap_or_default();
+    if boards.is_empty() {
+        return portwright_core::Error::NoDevice(why);
+    }
+    let list: String = boards.iter().map(|b| format!("\n  {b}")).collect();
+    portwright_core::Error::NoDevice(format!(
+        "{why}\nin the ROM bootloader, as an interrupted update leaves a board; `pw fw first-flash` writes it:{list}"
+    ))
 }
 
 /// What happens to each dongle before anything is written: `None` gets the image. With a release and without
@@ -488,7 +514,9 @@ fn write(
     let report = runtime.block_on(async {
         let dongle = AnyLine::open_entry(entry.clone()).await?;
         dongle
-            .update_firmware(image, |step, done, total| bar.step(step, done, total))
+            .update_firmware(&ctx.host.rom_boards, image, |step, done, total| {
+                bar.step(step, done, total)
+            })
             .await
     });
     bar.finish();

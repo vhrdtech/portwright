@@ -11,13 +11,14 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use wire_weaver_client::DeviceInfo;
-use wire_weaver_client::follow::{self, Bus, Follow};
-use ww_boot_rom::ww_stm32_dfu::{self, Image, Stage};
-use ww_boot_rom::{Timeouts, UpdateError};
+use wire_weaver_client::follow::UsbBus;
+use ww_boot_rom::Timeouts;
+use ww_boot_rom::stm32g0::DOUBLEWORD_BYTES;
+use ww_boot_rom::ww_stm32_dfu::Image;
 
 use crate::any_line::{AnyLine, ApiLine, Line};
 use crate::device::{DeviceEntry, Dongle};
+use crate::first_flash::{Boards, Site, no_boards, reboot_to_rom, start, write_image};
 use crate::{Error, Result};
 
 /// What a firmware says about itself (`device.firmware`).
@@ -93,7 +94,7 @@ pub const FLASH_SIZE_BYTES: u32 = 512 * 1024;
 
 impl FirmwareImage {
     /// The load segments of a firmware ELF, refused when one lies outside the main flash ([FLASH_START],
-    /// [FLASH_SIZE_BYTES]): checked before the dongle reboots into its bootloader.
+    /// [FLASH_SIZE_BYTES]) or none starts the flash: checked before the dongle reboots into its bootloader.
     pub fn from_elf(bytes: &[u8]) -> Result<Self> {
         let image = Image::from_elf(bytes)
             .map_err(|e| Error::Link(format!("reading the firmware ELF: {e}")))?;
@@ -111,6 +112,20 @@ impl FirmwareImage {
                     s.addr
                 )));
             }
+        }
+        let refuse = |why: String| Err(Error::Link(format!("the firmware ELF {why}")));
+        // what the write needs, told while the old firmware still runs
+        let aligned = match image.aligned(DOUBLEWORD_BYTES as u32) {
+            Ok(aligned) => aligned,
+            Err(e) => return refuse(format!("cannot be written: {e}")),
+        };
+        let head = aligned
+            .segments
+            .iter()
+            .find(|s| s.addr == FLASH_START)
+            .and_then(|s| s.data.get(..DOUBLEWORD_BYTES));
+        if head.is_none_or(|head| head.iter().all(|b| *b == 0xFF)) {
+            return refuse(format!("has no firmware at {FLASH_START:#010x}"));
         }
         Ok(FirmwareImage { image })
     }
@@ -179,9 +194,6 @@ pub struct UpdateReport {
     pub seconds: f64,
 }
 
-/// Timeouts of the steps of an update.
-pub type UpdateTimeouts = Timeouts;
-
 impl crate::levels::Device<'_> {
     /// The running firmware's name, version and build.
     pub async fn firmware_version(&self) -> Result<FirmwareVersion> {
@@ -190,34 +202,36 @@ impl crate::levels::Device<'_> {
 }
 
 impl AnyLine {
-    /// Updates the firmware of this dongle and connects to the new one. See [update_with] for what happens.
+    /// Updates the firmware of this dongle and connects to the new one.
+    ///
+    /// The old firmware reboots into the ROM bootloader, which erases, writes and verifies `image`. The first
+    /// doubleword is erased first and written last: a board that loses power in between starts its ROM bootloader
+    /// again, and [crate::first_flash] writes it from there. A rev A board is refused before it reboots.
+    ///
+    /// `boards` is where the bootloader is looked for; an in-process mock dongle that is none of them has its own.
     pub async fn update_firmware(
         self,
+        boards: &Boards,
         image: &FirmwareImage,
         mut on_step: impl FnMut(UpdateStep, u64, u64),
     ) -> Result<UpdateReport> {
+        let timeouts = Timeouts::default();
+        #[cfg(feature = "mock")]
+        if let Boards::Sim(sim) = boards {
+            let site = &mut sim.clone();
+            let mut report = update_with(site, self, image, &timeouts, &mut on_step).await?;
+            report.seconds = crate::mock::rom::rom_seconds(report.bytes);
+            return Ok(report);
+        }
         #[cfg(feature = "mock")]
         if let crate::device::ConnectTo::InProcess(path) = &self.entry().connect {
             let path = path.clone();
             return crate::mock::rom::update(self, &path, image, &mut on_step).await;
         }
-        update_with(
-            self,
-            image,
-            &mut follow::UsbBus,
-            async |info: &DeviceInfo| {
-                let serial = info.serials.first().cloned().unwrap_or_default();
-                ww_stm32_dfu::usb::NusbIo::open_by_serial(&serial, 0).await
-            },
-            async |serial: &str| {
-                let entries = crate::device::list().await?;
-                let sel = crate::Selector::Serial(serial.to_string());
-                Ok(crate::device::select(&entries, Some(&sel))?.clone())
-            },
-            Timeouts::default(),
-            &mut on_step,
-        )
-        .await
+        match boards {
+            Boards::None => Err(no_boards()),
+            _ => update_with(&mut UsbBus, self, image, &timeouts, &mut on_step).await,
+        }
     }
 }
 
@@ -239,57 +253,37 @@ pub(crate) fn rom_serial(entry: &DeviceEntry, uid_hex: Option<&str>) -> String {
     }
 }
 
-/// The update, with the bus, the DFU interface and how to find the dongle again given (a simulation in the tests):
-/// 1. read the old firmware's version, on whatever wire line it is, and refuse a rev A board ([refuse_rev_a]),
-/// 2. `device.boot.reboot(Updater)`, close the link,
-/// 3. wait for the ROM bootloader with the same serial, erase, write and verify `image`, jump to it,
-/// 4. wait for the firmware to come back, `find` it by serial and read its version ([came_back]).
-pub async fn update_with<I: ww_stm32_dfu::DfuIo>(
+/// What follows an update that stopped before the image was whole.
+const WRITE_AGAIN: &str =
+    "go on with `pw fw first-flash`, or with `pw fw update` if the board still runs a firmware";
+/// What follows one that stopped after that.
+const START_AGAIN: &str = "the new firmware is written and verified: a power cycle starts it, or \
+                           `pw fw first-flash` if the board is still in its bootloader";
+
+/// [AnyLine::update_firmware] on `site`, USB or a simulation.
+pub(crate) async fn update_with(
+    site: &mut impl Site,
     dongle: AnyLine,
     image: &FirmwareImage,
-    bus: &mut impl Bus,
-    open: impl AsyncFn(&DeviceInfo) -> std::result::Result<I, ww_stm32_dfu::Error>,
-    find: impl AsyncFn(&str) -> Result<DeviceEntry>,
-    timeouts: Timeouts,
+    timeouts: &Timeouts,
     on_step: &mut impl FnMut(UpdateStep, u64, u64),
 ) -> Result<UpdateReport> {
     let started = Instant::now();
-    let to_app = timeouts.to_app;
-    let entry = dongle.entry().clone();
     let old = dongle.firmware_version().await.ok();
     let old_api = dongle.api().clone();
     let uid = dongle.uid().await.ok();
-    let serial = rom_serial(&entry, uid.as_deref());
+    let serial = rom_serial(dongle.entry(), uid.as_deref());
 
     refuse_rev_a(&dongle).await?;
-    on_step(UpdateStep::Reboot, 0, 1);
-    dongle.reboot(ww_dfu::BootTarget::Updater).await?;
-    // the firmware resets right away: the link is gone, closing it can fail
-    let _gone = dongle.close().await;
-    on_step(UpdateStep::WaitBootloader, 0, 1);
-
-    let mut progress = |stage: Stage, done: u64, total: u64| {
-        let step = match stage {
-            Stage::Erase => UpdateStep::Erase,
-            Stage::Write => UpdateStep::Write,
-            Stage::Verify => UpdateStep::Verify,
-        };
-        on_step(step, done, total);
-    };
-    // the wait for the firmware is the last thing `stm32_dfu_update_with` does: the bar says so from the verify end
-    ww_boot_rom::stm32_dfu_update_with(
-        &Follow::new(&serial),
-        bus,
-        open,
-        &image.image,
-        None,
-        &mut progress,
-        timeouts,
-    )
-    .await
-    .map_err(follow_error)?;
-
-    let (new, new_api) = came_back(find, &serial, to_app).await?;
+    let mut dfu = reboot_to_rom(site, dongle, &serial, timeouts, on_step)
+        .await
+        .map_err(|e| interrupted(e, WRITE_AGAIN))?;
+    write_image(&mut dfu, image, on_step)
+        .await
+        .map_err(|e| interrupted(Error::Link(e.to_string()), WRITE_AGAIN))?;
+    let (new, new_api) = start(site, dfu, &serial, timeouts, on_step)
+        .await
+        .map_err(|e| interrupted(e, START_AGAIN))?;
     Ok(UpdateReport {
         serial,
         old,
@@ -299,6 +293,16 @@ pub async fn update_with<I: ww_stm32_dfu::DfuIo>(
         bytes: image.len(),
         seconds: started.elapsed().as_secs_f64(),
     })
+}
+
+/// `e` of an update that stopped on the way, with `next`: how to go on from there.
+fn interrupted(e: Error, next: &str) -> Error {
+    let told = |why: String| format!("firmware update: {why}; {next}");
+    match e {
+        Error::Link(why) => Error::Link(told(why)),
+        Error::Timeout(why) => Error::Timeout(told(why)),
+        other => other,
+    }
 }
 
 /// Refuses a board that reports revision A. The firmware is for rev B, whose green LED is on PD1: on rev A that pin
@@ -360,22 +364,16 @@ pub(crate) async fn answered<T>(
     }
 }
 
-fn follow_error(e: UpdateError) -> Error {
-    match e {
-        UpdateError::Follow(follow::FollowError::Timeout { .. }) => {
-            Error::Timeout(format!("firmware update: {e}"))
-        }
-        e => Error::Link(format!("firmware update: {e}")),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mock::MockDevice;
-    use wire_weaver_client::UsbLocation;
-    use ww_boot_rom::ww_stm32_dfu::proto::{ROM_DFU_PID, ST_VID};
-    use ww_boot_rom::ww_stm32_dfu::sim::SimStm32Dfu;
+    use crate::first_flash::BootButtonChoice;
+    use crate::first_flash::tests::{
+        BUTTON_OPTR, QUICK, blank, chip, flash, flash_image, on_threads,
+    };
+    use crate::mock::blank::SimBoards;
+    use crate::mock::release::mock_firmware_elf;
+    use ww_boot_rom::sim::{Fault, Running};
 
     /// A firmware that just enumerated and doesn't answer yet is asked again until it does.
     #[tokio::test(start_paused = true)]
@@ -409,97 +407,54 @@ mod tests {
         assert_eq!(started.elapsed(), Duration::from_secs(1));
     }
 
-    /// The mock's UID as the three words the ROM builds its serial number from.
-    fn uid_words(uid: [u8; 12]) -> [u32; 3] {
-        let w = |i: usize| u32::from_le_bytes(uid[i * 4..i * 4 + 4].try_into().unwrap());
-        [w(0), w(1), w(2)]
+    fn image(minor: u32) -> FirmwareImage {
+        FirmwareImage::from_elf(&mock_firmware_elf([0, minor, 0])).unwrap()
     }
 
-    /// A bus with the simulated ROM on it between the reboot request and the leave.
-    struct SimBus<'m> {
-        mock: &'m MockDevice,
-        sim: SimStm32Dfu,
-        serial: String,
+    /// A board with firmware 0.25.0 and a working boot button.
+    async fn in_use(name: &str) -> SimBoards {
+        let sim = blank(&[name]);
+        chip(&sim).set_optr(BUTTON_OPTR);
+        flash(&sim, BootButtonChoice::Set).await.unwrap();
+        sim
     }
 
-    impl Bus for SimBus<'_> {
-        async fn list(&mut self) -> anyhow::Result<Vec<DeviceInfo>> {
-            let rebooted = !self.mock.state().await.reboots.is_empty();
-            if !rebooted {
-                return Ok(vec![]);
-            }
-            if self.sim.left().is_some() {
-                return Ok(vec![DeviceInfo {
-                    location: "sim c0de:cafe".into(),
-                    manufacturer: "vhrd.tech".into(),
-                    product: "portwright".into(),
-                    serials: vec![self.serial.clone()],
-                    user_label: String::new(),
-                    api: Some(wire_weaver_client::ApiInfo {
-                        gid: crate::device::API_GID.into(),
-                        version: semver::Version::new(0, 5, 1),
-                        signature: wire_weaver_client::ww_version::ApiHashOwned { hash: vec![] },
-                    }),
-                    usb: None,
-                }]);
-            }
-            Ok(vec![DeviceInfo {
-                location: format!("sim {ST_VID:04x}:{ROM_DFU_PID:04x}"),
-                manufacturer: "STMicroelectronics".into(),
-                product: "STM32  BOOTLOADER".into(),
-                serials: vec![self.serial.clone()],
-                user_label: String::new(),
-                api: None,
-                usb: Some(UsbLocation {
-                    bus_id: "1".into(),
-                    port_chain: vec![3],
-                    vid: ST_VID,
-                    pid: ROM_DFU_PID,
-                }),
-            }])
-        }
+    async fn update(
+        sim: &SimBoards,
+        image: &FirmwareImage,
+        on_step: &mut impl FnMut(UpdateStep, u64, u64),
+    ) -> Result<UpdateReport> {
+        let dongle = AnyLine::open_entry(sim.dongles().await.remove(0)).await?;
+        update_with(&mut sim.clone(), dongle, image, &QUICK, on_step).await
+    }
+
+    fn flashed(sim: &SimBoards, image: &FirmwareImage) -> bool {
+        image
+            .image
+            .segments
+            .iter()
+            .all(|s| chip(sim).rom().memory(s.addr, s.data.len()) == s.data)
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn update_reboots_writes_and_reads_the_version_back() {
-        let mock = MockDevice::start("core/update");
-        let uid = mock.state().await.uid;
-        let sim = SimStm32Dfu::h72x(uid_words(uid));
-        let serial = sim.serial();
-        let image = FirmwareImage {
-            image: Image::from_bin(0x0800_0000, vec![0xA5; 3000]).unwrap(),
-        };
-        let mut bus = SimBus {
-            mock: &mock,
-            sim: sim.clone(),
-            serial: serial.clone(),
-        };
+        let sim = in_use("update/steps").await;
         let mut steps = vec![];
-        let report = update_with(
-            AnyLine::open_entry(mock.entry()).await.unwrap(),
-            &image,
-            &mut bus,
-            async |_: &DeviceInfo| Ok(sim.clone()),
-            async |s: &str| {
-                assert_eq!(s, serial);
-                Ok(mock.entry())
-            },
-            Timeouts::default(),
-            &mut |step, _, _| {
-                if steps.last() != Some(&step) {
-                    steps.push(step);
-                }
-            },
-        )
+        let report = update(&sim, &image(26), &mut |step, _, _| {
+            if steps.last() != Some(&step) {
+                steps.push(step);
+            }
+        })
         .await
         .unwrap();
-        assert_eq!(mock.state().await.reboots, [ww_dfu::BootTarget::Updater]);
-        assert_eq!(&sim.memory(0x0800_0000, 3000), &vec![0xA5; 3000]);
-        assert_eq!(sim.left(), Some(0x0800_0000));
-        assert_eq!(report.serial, serial);
-        assert_eq!(report.bytes, 3000);
-        assert_eq!(report.old.as_ref(), Some(&report.new));
-        assert_eq!(report.new.to_string(), "portwright-mock 0.2.0 (debug)");
+        assert!(flashed(&sim, &image(26)), "the image is in the flash");
+        assert_eq!(report.serial, chip(&sim).rom().serial());
+        assert_eq!(report.bytes, image(26).len());
+        assert_eq!(
+            report.old.map(|v| v.to_string()).as_deref(),
+            Some("portwright-mock 0.25.0 (release)")
+        );
+        assert_eq!(report.new.to_string(), "portwright-mock 0.26.0 (release)");
         assert_eq!(
             (report.old_api.line, report.new_api.line),
             (Line::ThisHost, Line::ThisHost)
@@ -511,9 +466,82 @@ mod tests {
                 UpdateStep::WaitBootloader,
                 UpdateStep::Erase,
                 UpdateStep::Write,
-                UpdateStep::Verify
+                UpdateStep::Verify,
+                UpdateStep::WaitFirmware,
             ]
         );
+        assert_eq!(chip(&sim).option_writes(), 0);
+    }
+
+    /// Power cut or link lost at every request of an update (FW-100): the board always comes back by itself, in its
+    /// bootloader or with one whole firmware, and the command the error names ends in the new firmware. After a power
+    /// cut that takes a power cycle, after a lost link nothing: the board had its power all along.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn an_update_cut_at_any_request_is_repeated_from_the_host() {
+        let sim = in_use("update/count").await;
+        let before = chip(&sim).requests();
+        update(&sim, &image(26), &mut |_, _, _| {}).await.unwrap();
+        let requests = chip(&sim).requests() - before;
+        assert!(requests > 20, "{requests} requests are no whole update");
+        let cases: Vec<(usize, Fault)> = (0..requests)
+            .flat_map(|at| [(at, Fault::PowerCut), (at, Fault::LinkLost)])
+            .collect();
+        on_threads(&cases, async |cases| {
+            // one board for all of them, each updated from the version the last one left
+            let sim = in_use(&format!("update/{:?}", cases[0])).await;
+            let mut old = image(25);
+            for (minor, &(at, fault)) in (26..).zip(cases) {
+                let new = image(minor);
+                cut_at(&sim, at, fault, &old, &new).await;
+                old = new;
+            }
+        });
+    }
+
+    async fn cut_at(
+        sim: &SimBoards,
+        at: usize,
+        fault: Fault,
+        old: &FirmwareImage,
+        new: &FirmwareImage,
+    ) {
+        let name = format!("{fault:?} at {at}");
+        chip(sim).fail_at(at, fault);
+        let stopped = update(sim, new, &mut |_, _, _| {}).await.unwrap_err();
+        match fault {
+            Fault::PowerCut => chip(sim).power_cycle(),
+            Fault::LinkLost => chip(sim).link_back(),
+        }
+        match chip(sim).running() {
+            Running::Bootloader => {
+                assert!(
+                    stopped.to_string().contains("`pw fw first-flash`"),
+                    "{name}: {stopped}"
+                );
+                if let Err(e) = flash_image(sim, new, BootButtonChoice::Set).await {
+                    // the ROM had taken the request to start the new firmware and does so when it is asked next
+                    let started = chip(sim).running() == Running::Flash;
+                    assert!(
+                        started && stopped.to_string().contains("written and verified"),
+                        "{name}: first flash after {stopped}: {e}"
+                    );
+                }
+            }
+            Running::Flash => {
+                assert!(
+                    flashed(sim, old) || flashed(sim, new),
+                    "{name}: half an image runs after {stopped}"
+                );
+                update(sim, new, &mut |_, _, _| {})
+                    .await
+                    .unwrap_or_else(|e| panic!("{name}: update after {stopped}: {e}"));
+            }
+            other => panic!("{name}: {other:?} after {stopped}"),
+        }
+        assert!(flashed(sim, new), "{name}");
+        assert_eq!(chip(sim).running(), Running::Flash, "{name}");
+        assert_eq!(chip(sim).option_writes(), 0, "{name}");
+        assert_eq!(sim.dongles().await.len(), 1, "{name}");
     }
 
     #[test]
@@ -523,6 +551,18 @@ mod tests {
         let e = at(0x1FFF_7800, 16).err().unwrap();
         assert!(e.to_string().contains("outside the flash"), "{e}");
         assert!(at(FLASH_START + 1024, 512 * 1024).is_err());
+    }
+
+    /// Such an image cannot be written first doubleword last: refused while the old firmware still runs.
+    #[test]
+    fn image_that_does_not_start_the_flash_is_refused() {
+        for (addr, data) in [
+            (FLASH_START + 2048, vec![1; 64]),
+            (FLASH_START, vec![0xFF; 64]),
+        ] {
+            let e = FirmwareImage::in_flash(Image::from_bin(addr, data).unwrap()).unwrap_err();
+            assert!(e.to_string().contains("has no firmware at"), "{e}");
+        }
     }
 
     #[test]

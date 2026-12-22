@@ -233,10 +233,20 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   under 0.5 s -> `ww dfu stm32 flash --wait 10 --follow` 415 KB written and verified in 42.5-42.9 s -> firmware back,
   5 times in a row, no power cycle; `reboot --into app` too. Not covered: a firmware that does not start (FW-45),
   BOOT0 (nBOOT_SEL = 1 from the factory; `pw fw first-flash` sets it to 0, CLI-82). ^v1.0
-- 🐛 **FW-100 An interrupted `pw fw update` can leave a firmware that does not start**: the image is written from its
-  first byte on, so after a power cut the chip counts as programmed and starts half an image, which has no rescue
-  (FW-45) yet. Way out: the boot button at power-on (after CLI-82), then `pw fw first-flash`. Fix: the update writes
-  the first doubleword last, as the first flash does (`ww_boot_rom::stm32g0::write_image`).
+- 🧪 **FW-100 An interrupted `pw fw update` is repeated from the PC**: the update erases the first doubleword first and
+  writes it last, as the first flash does (`portwright_core::update::update_with`, `ww_boot_rom::stm32g0::write_image`).
+  Power cut before the erase: the old firmware starts. During the write: the flash counts as empty and the ROM starts at
+  power-on, also with `nBOOT_SEL` = 0 (RM0444 table 8 note 1, 2.5.4; AN2606 pattern 11; needs `BOOT_LOCK` = 0). After
+  the verify: the new firmware starts. Link lost with the power kept: the chip waits in the ROM, no power cycle needed.
+  `pw fw update` then finds no dongle, exits 3, lists the boards in the ROM and names `pw fw first-flash`.
+  What is left: a cut inside the erase of page 0 (at most 40 ms) or the write of the first doubleword (85 us typical)
+  can leave it neither blank nor whole, then the boot button is the way out. A reset without power loss on an empty
+  flash crashes until a power cycle, the ROM V9.2 clears the EMPTY flag (AN2606 table 113).
+  Host tests cut power and link at every request of the simulated ROM (`an_update_cut_at_any_request_*`). **Not run on
+  a board**, to do on a rev B with `nBOOT_SEL` = 0: (1) cut the power while `pw fw update` writes; `0483:df11` shows up
+  by itself when it returns, `pw fw update` exits 3 and names first-flash, `pw fw first-flash` ends in the firmware.
+  (2) The same with `pw` killed while it writes and the power kept. (3) After both, `pw fw version` answers without
+  another power cycle.
 - 🐛 **FW-55 Firmware built before 27 Oct 2026 can't be updated with today's `ww` or `pw`**: wire_weaver 129c277e put
   a priority nibble into `Request` without a link version bump. An older firmware fails to parse every request and
   answers the generic `ResponseSerFailed`, also `ww dfu reboot`, `ww info` and `portwright fw update`; introspection and
@@ -1342,10 +1352,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - ✅ **CLI-10 `fw version` / `fw update`** (`portwright-cli/src/commands/fw.rs`, `portwright-core/src/update.rs`): `fw version`
   prints name, version, git commit (`-dirty`), profile and the API version (`--format json` too). `fw update [ELF|-]`
   (no ELF: the latest release, CLI-60) reads the old version, `device.boot.reboot(Updater)`
-  (API-58), follows the dongle by its USB serial into the ROM bootloader with ww_stdlib's
-  `ww_boot_rom::stm32_dfu_update_with`, erases, writes and verifies, waits for the firmware, reconnects by serial and prints
+  (API-58), follows the dongle by its USB serial into the ROM bootloader, writes with ww_stdlib's
+  `ww_boot_rom::stm32g0::write_image` (FW-100), erases, writes and verifies, waits for the firmware, reconnects by serial and prints
   old -> new; progress bar on stderr, json report. Logic in `portwright_core::update` (typed `FirmwareImage`,
-  `AnyLine::update_firmware` on any wire line (CLI-66), `update_with` takes the bus, DFU interface and reconnect: mock + simulated ROM tests).
+  `AnyLine::update_firmware` on any wire line (CLI-66), `update_with` runs on a `Site`, USB or simulated boards).
   A board whose `device.board` reports revision A is refused before it reboots, also with `--force` or a file, and the
   message names the tag `rev-a-final` and release v0.38.0 (`refuse_rev_a`, on the mock only; bench test
   `fw_update_refuses_a_rev_a_board`).

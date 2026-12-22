@@ -6,6 +6,7 @@
 use std::sync::{Arc, Mutex};
 
 use portwright_core::any_line::AnyLine;
+use portwright_core::first_flash::Boards;
 use portwright_core::mock::MockDevice;
 use portwright_core::mock::release::{MockReleases, mock_firmware_elf};
 use portwright_core::release::{ReleaseSource, download};
@@ -37,7 +38,9 @@ fn runtime_dropped_after_an_update_does_not_panic() {
         .unwrap();
     let report = runtime.block_on(async {
         let dongle = AnyLine::open_entry(mock.entry()).await.unwrap();
-        dongle.update_firmware(&image, |_, _, _| {}).await
+        dongle
+            .update_firmware(&Boards::None, &image, |_, _, _| {})
+            .await
     });
     report.unwrap();
     // the closed links' tasks have ended: a runtime dropped now has nothing left to wind down

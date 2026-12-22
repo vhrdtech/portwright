@@ -5,6 +5,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use portwright_bench::{Bench, LATEST_RELEASE, MockReleases, Scene, Slot};
+use portwright_cli::exit::ExitCode;
+use portwright_core::mock::blank::{Fault, SimBoards};
 
 use super::book::{check_bench, check_transcript};
 
@@ -161,6 +163,34 @@ fn book_output_first_flash() {
         "basic/firmware_update/boot_button_later.txt",
         || Bench::blank_boards(1).0,
         &["pw fw first-flash --no-boot-button", "pw fw boot-button"],
+    );
+}
+
+/// A board whose firmware update lost its power halfway, plugged in again (FW-100).
+pub(super) fn interrupted_update() -> (Bench, SimBoards) {
+    let (bench, boards) = Bench::blank_boards(1);
+    let flashed = bench.run("pw fw first-flash");
+    assert_eq!(flashed.code, ExitCode::Success, "{flashed:?}");
+    let chip = boards.chip(0).expect("the bench has one board");
+    // past the erase, inside the write
+    chip.fail_at(40, Fault::PowerCut);
+    let stopped = bench.run("pw fw update --force");
+    assert_eq!(stopped.code, ExitCode::Failure, "{stopped:?}");
+    assert!(
+        stopped.stderr.contains("`pw fw first-flash`"),
+        "{stopped:?}"
+    );
+    chip.power_cycle();
+    (bench, boards)
+}
+
+/// The same page's way on after an interrupted update (FW-100).
+#[test]
+fn book_output_interrupted_update() {
+    check_bench(
+        "basic/firmware_update/interrupted.txt",
+        || interrupted_update().0,
+        &["pw fw update", "pw fw first-flash"],
     );
 }
 

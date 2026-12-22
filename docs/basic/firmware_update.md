@@ -152,7 +152,8 @@ plug's VBUS turns off.</figcaption>
 1. The `pw` tool asks the running firmware to restart into the ROM bootloader.
 2. The [[dongle]] leaves USB and comes back as the ROM bootloader, with the same serial number. The `pw` tool finds
    it by that serial number.
-3. The tool erases the flash, writes the new image, and reads it back to verify it.
+3. The tool erases the flash, writes the new image, and reads it back to verify it. It writes the first eight bytes
+   of the image last.
 4. The ROM bootloader starts the new firmware.
 5. The tool connects to the new firmware and reads its version.
 
@@ -176,16 +177,35 @@ The command exits with an [[exit code]] that says where it stopped:
 | 4 | The firmware refused to restart into the ROM bootloader, or the board is revision A. |
 | 5 | The ROM bootloader or the new firmware did not show up in time. |
 
-A failed write leaves the [[dongle]] in the ROM bootloader, where it shows up as the USB device `0483:df11`.
-Disconnect Portwright and connect it again: it then starts the firmware that is in its flash.
+An update can stop halfway, for example because the power fails, the cable comes loose, or the computer shuts down.
+You can repeat it from the computer, without a debug probe and without touching the board.
 
-If that firmware does not start, Portwright rescues itself. A start counts as healthy once the firmware has a working
+This works because of the order of the write. The first eight bytes of the image are erased first and written last.
+Without them, the microcontroller counts its flash as empty, and it starts the ROM bootloader when the power comes
+back. Half an image therefore never runs. What you do next depends on the moment the update stopped:
+
+| The update stopped | Portwright after a power failure | Portwright that kept its power | Next command |
+|---|---|---|---|
+| Before the flash was erased | Starts the old firmware | Waits in the ROM bootloader | `pw fw update`, or `pw fw first-flash` from the bootloader |
+| While the image was written | Starts the ROM bootloader | Waits in the ROM bootloader | `pw fw first-flash` |
+| After the image was verified | Starts the new firmware | Waits in the ROM bootloader, or starts the new firmware | None, or `pw fw first-flash` from the bootloader |
+
+The `pw fw update` command needs a running firmware, so it cannot write a board that waits in the ROM bootloader. It
+says so, lists the board, and names the command that can:
+
+```console
+--8<-- "docs/generated/basic/firmware_update/interrupted.txt"
+```
+
+Two moments remain in which a power failure can leave those eight bytes damaged instead of empty: the erase of the
+first flash page, which takes at most 40 ms, and the write of the eight bytes, which takes about 0.1 ms. If no
+Portwright and no bootloader shows up afterwards, hold the button while you connect the board, and run
+`pw fw first-flash`. The button works on every board whose [boot button option](#the-boot-button) is set.
+
+If a complete firmware does not start, Portwright rescues itself. A start counts as healthy once the firmware has a working
 USB connection or has run for 10 s. After three starts in a row that are not healthy, the next start goes to the ROM
 bootloader. A firmware that crashes early therefore
 cannot lock you out, because the dongle stays reachable over USB.
-
-The `pw fw update` command needs a running firmware to start the update, so it cannot write a dongle that already
-waits in the ROM bootloader. Use `pw fw first-flash` for that, as the next section explains.
 
 ## Flashing a board without firmware
 
