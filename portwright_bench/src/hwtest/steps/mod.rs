@@ -1,5 +1,5 @@
-//! What each step of [super::catalog] does, by part of the board. A step leaves its values in the [Cx] as it reads them,
-//! so one that ends early keeps those it had. The run puts the jig and the board back after it.
+//! What each step of [super::catalog] does, by part of the board. A step leaves its values in the [Cx] as it reads
+//! them, so one that ends early keeps those it had. The run puts the jig and the board back after it.
 
 mod boot;
 mod header;

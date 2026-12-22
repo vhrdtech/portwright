@@ -5,6 +5,8 @@
 //! value is measured and kept, never judged. What this version cannot test is in [Step::left_out], or the whole step
 //! waits ([How::WaitsFor]).
 
+use std::fmt;
+
 use super::Cx;
 use super::steps::{self, Work};
 
@@ -59,6 +61,12 @@ pub struct Step {
     pub left_out: &'static [Part],
     /// Limits still to be decided.
     pub open: &'static [&'static str],
+}
+
+impl fmt::Debug for Step {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Step").field(&self.id).finish()
+    }
 }
 
 impl Step {
