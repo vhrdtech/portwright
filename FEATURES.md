@@ -1445,7 +1445,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   why `uart[0]` does not drive (FW-109). `TargetState` says why there is no level. `Vio::detect`, `target` and
   `below_vio` in `portwright-core/src/levels.rs`, the texts in `portwright-core/src/target.rs`; Python
   `pw.vio.detect()` and `pw.vio.target`. A firmware without the items answers `Unimplemented`, `target` is `None` then.
-  Mock tests written; not run against a board.
+  Tested on the mock; not run against a board.
 - ✅ **API-76 error lists of ww_stdlib**: `ww_i2c` `i2c_configure` and `i2c_set_pullups`, `ww_gpio` `Pin::pull` and
   `ww_uart` `monitor` and `set_pin_level` answer `NoPower`, `InUse` or `Refused` of the SBU path (FW-97) which
   their `#[errors(..)]` lists did not name, so the host logged a warning; so did I2C transfers and `i2c_wiggle_clock` with
@@ -2215,7 +2215,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   machine (needs root, done deliberately only as a content check tonight), `dpkg-shlibdeps`'s `Depends: $auto`
   (neither this box nor the minimal `debian:stable` container used to check it had `dpkg-dev` installed; CI's
   `package` job installs `dpkg-dev` so it should resolve there — check the next CI run). Packages with the generated
-  rule (`target/dist/udev/60-portwright.rules`) are not built or installed yet. To check: `just package`, then
+  rule (`target/dist/udev/60-portwright.rules`) build in CI and are not installed yet. To check: `just package`, then
   `dpkg-deb -c` and `rpm -qlp` list `/usr/lib/udev/rules.d/60-portwright.rules`, then `pw fw update` on a board as a
   user who has only the package's rule. ^v1.0
 - 🚧 **PKG-5 Lab book**: 48 labs in six levels (first hour, bench, automation, developer, hacker, insane), one Typst
