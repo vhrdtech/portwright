@@ -15,6 +15,7 @@ use defmt::{info, warn};
 use embassy_stm32::flash::{Blocking, FLASH_BASE, Flash};
 use embassy_stm32::{Peri, peripherals};
 use portwright_api::{ButtonAction, MeterDeadband, VbusMode};
+use portwright_board::power::CUT_CURRENT_DEFAULT_MA;
 use static_cell::StaticCell;
 use wire_weaver::shrink_wrap::ArrayString;
 use ww_ecc_flash::EccSafeFlash;
@@ -61,6 +62,9 @@ pub struct UserSettings {
     /// `uart[0]` default config, also CDC-ACM's until the tty sets a line coding (API-14, API-20).
     #[setting(slot = 7, default = default_uart())]
     pub uart_plug: UartConfig,
+    /// The current at which the comparator cuts plug VBUS (`src/pwr_cut.rs`, FW-76).
+    #[setting(slot = 8, default = Ampere::milli(CUT_CURRENT_DEFAULT_MA))]
+    pub plug_vbus_cut_current: Ampere,
 }
 
 /// 20 mV and 10 mA, what `meter.deadband` starts with.

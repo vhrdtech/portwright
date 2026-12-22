@@ -1,6 +1,7 @@
 $ pw power status
 plug    vbus   tripped (over-voltage)
         mode   auto, max 12.00 V / 1.000 A / 12.00 W
+        volts  0.000 V
         data   connected
 header  vbus   off
         mode   off

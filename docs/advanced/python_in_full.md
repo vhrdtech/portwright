@@ -57,8 +57,9 @@ of 5.5 V, and `pw.power.on(trip=1.0)` adds a trip current of 1 A, as `pw power o
 
 Each of these calls returns a `VbusStatus`. Its `state` is `"off"`, `"on"`, `"fault"`, or `"tripped"`. After a trip,
 its `trip_reason` says which limit the [[power guard]] saw exceeded: `"over_voltage"`, `"over_current"`,
-`"over_power"`, or `"above_rating"` for a VBUS above 22 V. A trip is a state, not an exception, so a script checks `status.tripped` or reads `pw.power.state`
-again later.
+`"over_power"`, or `"above_rating"` for a VBUS above 22 V. The reason `"hardware_over_current"` means that the hardware
+cut a current above 5 A. A trip is a state, not an exception, so a script checks `status.tripped` or reads
+`pw.power.state` again later.
 
 <figure class="vz-figure" id="fig:vbus-states" markdown="0">
 --8<-- "docs/figures/vbus_states.svg"
@@ -113,7 +114,7 @@ The remaining parts of the [[dongle]] each have a short set of calls:
 |---|---|
 | USB data to the device | `pw.usb.disconnect()`, `pw.usb.connect()`, and `pw.usb.connected` |
 | UART on the plug or the header | `pw.uart.plug.configure(baud=115200, ...)` returns the settings in use, with the baud rate that the dongle reached |
-| Settings kept in flash | `pw.settings.plug_vbus_at_boot`, `button_action`, `meter_window`, `meter_deadband`, `uart_plug`, and `reset()` |
+| Settings kept in flash | `pw.settings.plug_vbus_at_boot`, `button_action`, `meter_window`, `meter_deadband`, `uart_plug`, `plug_vbus_cut_current`, and `reset()` |
 | LEDs | `pw.leds.identify(5.0)` blinks the LEDs for 5 s, to find a dongle on the bench |
 
 ## Errors

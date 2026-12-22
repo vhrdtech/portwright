@@ -231,7 +231,13 @@ def test_settings(pw):
         s.uart_plug.replace(speed=9600)
     with pytest.raises(ValueError):
         s.uart_plug.replace(parity="sometimes")
+    assert s.plug_vbus_cut_current == 5.0
+    s.plug_vbus_cut_current = 4.2
+    assert s.plug_vbus_cut_current == pytest.approx(4.2)
+    with pytest.raises(portwright.Error):
+        s.plug_vbus_cut_current = 3.3
     s.reset()
+    assert s.plug_vbus_cut_current == 5.0
     assert s.uart_plug.prevent_back_feed
     assert s.plug_vbus_at_boot == portwright.VbusMode.off()
 

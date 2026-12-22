@@ -673,6 +673,28 @@ impl MockServer {
         Value(self.state.settings.uart_plug.clone())
     }
 
+    async fn set_device_settings_plug_vbus_cut_current(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+        value: ww_si::Ampere,
+    ) -> SetResult<wire_weaver::Error<'_, PowerError, Cause>> {
+        if let Some(code) = self.state.settings_fault {
+            return SetError(CommonError::Fault { code }.into());
+        }
+        if portwright_board::power::cut_current_ma(&value).is_none() {
+            return SetError(portwright_board::power::cut_current_error().into());
+        }
+        self.state.settings.plug_vbus_cut_current = value;
+        Set
+    }
+
+    async fn get_device_settings_plug_vbus_cut_current(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> GetResult<ww_si::Ampere, wire_weaver::Error<'_, PowerError, Cause>> {
+        Value(self.state.settings.plug_vbus_cut_current)
+    }
+
     async fn device_settings_reset(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,

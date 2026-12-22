@@ -19,6 +19,7 @@ mod net;
 mod pd;
 mod pins;
 mod power;
+mod pwr_cut;
 mod sbu_uart;
 mod settings;
 mod swd;
@@ -63,6 +64,10 @@ assign_resources! {
     pwr: PwrResources {
         /// The microsecond clock of the timed plug VBUS edges (FW-32): 32 bits, its compare interrupts.
         tim2: TIM2,
+        /// The hardware over-current cut (`src/pwr_cut.rs`, FW-76): PWR_EN's timer, the comparator and its threshold.
+        tim1: TIM1,
+        comp3: COMP3,
+        dac1: DAC1,
     }
     uart: UartResources {
         usart5: USART5,
@@ -258,6 +263,7 @@ unsafe fn DefaultHandler(irqn: i16) {
 #[exception]
 unsafe fn HardFault(ef: &cortex_m_rt::ExceptionFrame) -> ! {
     let exc_return = bedrock_crash::exc_return!(); // first: lr still holds EXC_RETURN here
+    pwr_cut::force_off();
     // Saved for the next boot (src/last_reset.rs, served as device.last_reset), then reset instead of looping
     // (FW-13). With `probe-rs run` the debugger stops at the fault before this handler runs.
     unsafe { bedrock_crash::capture_fault(ef, exc_return, last_reset::uptime_ms()) };

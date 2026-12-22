@@ -85,7 +85,8 @@ U601 protects the device without any help from the firmware. It watches for four
   about 6.2 A.
 
 So in the usual direction, from the computer to the device, the switch has no current limit of its own. A device
-that draws too much meets the short-circuit protection and the [[power guard]] in the firmware. The datasheet of
+that draws too much meets the [[power guard]] in the firmware, the hardware cut described below, and the short-circuit
+protection. The datasheet of
 U601 rates the switch for 5 A, but Portwright is a 3 A device: the power guard refuses a trip current above 3.3 A,
 the 3 A rating with a margin. The limit of about 6.2 A acts in hardware, toward the computer only. It is not a rating.
 
@@ -100,24 +101,30 @@ The 24 V limit sits above what the switch can stand for long: U601 runs from 3.4
 most. The suppressor diodes cover the gap for short spikes. They start to conduct at 22.2 V at the least and hold a
 spike of 6.2 A at 32.4 V. This is why the [limits page](../intro/limits.md) asks you not to apply more than 22 V.
 
-## Three layers of protection
+## Four layers of protection
 
 The parts above and the firmware protect the device in layers, from slow to fast:
 
 | Layer | Reacts in | Protects against |
 |---|---|---|
 | [[power guard]] in the firmware | About 15 ms | The limits you set: voltage, current in either direction, and power. |
+| Hardware cut | About 16 µs | A current toward the device above 5 A. |
 | U601 | Microseconds to 1 ms | Overvoltage above 24 V, a short circuit, and overheating. |
 | D401, D501 | Nanoseconds | Spikes from plugging in a cable. |
 
-The [[power guard]] is the only layer that knows your limits, and the only current limit toward the device. It runs on
+The [[power guard]] is the only layer that knows your limits. It runs on
 each new measurement, about every 15 ms, and it checks the highest voltage and the largest current of all samples
 since the last measurement. So it sees a short rise between two measurements too. It still cannot stop a short
 circuit: by the time it acts, U601 has already opened.
 
-A fourth layer can sit between the two. A comparator in the microcontroller watches the amplifier's output and
-opens the switch through a timer's break input, with no software in the path. The firmware does not set it up yet;
-until then, the guard and U601 are the layers that cut.
+The hardware cut sits between the two. A comparator in the microcontroller watches the output of the current amplifier
+and compares it with a threshold. When the current toward the device stays above 5 A for about 16 µs, a timer pulls
+`PWR_EN` low, with no software in the path. The wait lets the short surge pass that a device's capacitors draw when you
+plug it in. The cut works in every mode, also in the On mode, which has no current limit. The plug then stays off until
+you set a mode again, and `pw power status` shows `tripped (over-current, cut in hardware)`.
+
+The command `pw settings set plug_vbus_cut_current 4A` moves the threshold, from 3.6 A to 6 A. It is not a rating:
+Portwright stays a 3 A device.
 
 ## How the meter measures current
 

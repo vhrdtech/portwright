@@ -3,6 +3,7 @@ plug vbus: on
 $ pw power status
 plug    vbus   on
         mode   auto, max 5.50 V / 2.000 A / 11.00 W
+        volts  4.991 V
         data   connected
 header  vbus   off
         mode   off

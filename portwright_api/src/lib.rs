@@ -70,8 +70,9 @@
 //! 0.12.2 adds [`Cause::ExpanderBus`]: the I/O expander that switches header VBUS, the relay and the plug's data does
 //! not answer (FW-96). Wire `w4.4`: older hosts and devices keep connecting.
 //!
-//! 0.13.0 adds the trip reason [`GuardTrip::VbusAboveRating`] and `meter.vbus_plug` (FW-98). Wire `w4.4`: older hosts
-//! and devices keep connecting; an older host reads the new reason as `Unknown`.
+//! 0.13.0 adds the trip reason [`GuardTrip::VbusAboveRating`] and `meter.vbus_plug` (FW-98), and the hardware cut of
+//! plug VBUS: [`GuardTrip::HardwareOverCurrent`] and `device.settings.plug_vbus_cut_current` (FW-76). Wire `w4.4`: older
+//! hosts and devices keep connecting; an older host reads a new reason as `Unknown`.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -192,8 +193,8 @@ pub enum BoardVariant {
 }
 
 /// Settings kept in flash across power cycles (API-19). A write applies the value right away where it has a live
-/// counterpart (`inputs.button_action`, `meter.window`, `meter.deadband`) and persists it; writing a live property
-/// does not persist it. The label is `device.label`, persisted the same way.
+/// counterpart (`inputs.button_action`, `meter.window`, `meter.deadband`, the hardware cut) and persists it;
+/// writing a live property does not persist it. The label is `device.label`, persisted the same way.
 #[ww_trait]
 #[effect(persist)]
 pub trait Settings {
@@ -216,6 +217,12 @@ pub trait Settings {
     #[errors(CommonError(Fault))]
     #[effect(persist, destructive)]
     fn reset();
+    /// The current from the computer to the device at which the hardware cuts plug VBUS within about 16 us, in any
+    /// mode, default 5 A. Applied at once. 3.6 A to 6 A: above the highest `max_current` of an `Auto` mode, below
+    /// what the current sense can show.
+    #[since = "w4.4"]
+    #[errors(CommonError(Fault), CutCurrentRange)]
+    property!(rw plug_vbus_cut_current: Ampere, PowerError);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -625,6 +632,10 @@ pub enum GuardTrip {
     /// The computer's or the plug's VBUS stayed above 22 V, more than the board is made for, whatever the mode allows.
     #[since = "w4.4"]
     VbusAboveRating,
+    /// The comparator cut the switch without firmware in the path: more current to the device than
+    /// `device.settings.plug_vbus_cut_current`, in any mode.
+    #[since = "w4.4"]
+    HardwareOverCurrent,
 }
 
 /// How the firmware drives a VBUS switch. The limits apply to the receptacle VBUS (`meter.reading`). More modes
@@ -636,8 +647,8 @@ pub enum VbusMode {
     /// On while VBUS stays under `max_voltage`; above it off, reported as `Tripped(OverVoltage)`. Hosts default to
     /// 5.5 V.
     ForceOn { max_voltage: Volt },
-    /// On, and off when any limit is exceeded, reported as `Tripped(..)`. The computer -> DUT path has no hardware
-    /// current limit.
+    /// On, and off when any limit is exceeded, reported as `Tripped(..)`. The hardware cut on the computer -> DUT
+    /// path is separate from these limits and higher (`device.settings.plug_vbus_cut_current`).
     Auto {
         max_voltage: Volt,
         max_current: Ampere,
@@ -689,6 +700,9 @@ pub enum PowerError {
     /// `max_current` is above `max`, the dongle's rating with a margin.
     #[since = "w4.1"]
     CurrentAbove { max: Ampere },
+    /// `device.settings.plug_vbus_cut_current` is outside `min..=max`.
+    #[since = "w4.4"]
+    CutCurrentRange { min: Ampere, max: Ampere },
 }
 
 ww_api::api_error!(PowerError);

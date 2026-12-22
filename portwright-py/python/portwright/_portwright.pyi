@@ -85,7 +85,9 @@ class Totals:
 
 class VbusStatus:
     state: Literal["off", "on", "fault", "tripped", "unknown"]
-    trip_reason: Literal["over_voltage", "over_current", "over_power", "above_rating", "unknown"] | None
+    trip_reason: (
+        Literal["over_voltage", "over_current", "over_power", "above_rating", "hardware_over_current", "unknown"] | None
+    )
     @property
     def on(self) -> bool: ...
     @property
@@ -286,6 +288,7 @@ class Settings:
     meter_window: float
     meter_deadband: Deadband
     uart_plug: UartConfig
+    plug_vbus_cut_current: float
     def reset(self) -> None: ...
 
 class Leds:

@@ -109,6 +109,7 @@ pub struct MockSettings {
     pub meter_window: Second,
     pub meter_deadband: MeterDeadband,
     pub uart_plug: ww_uart::UartConfig,
+    pub plug_vbus_cut_current: Ampere,
 }
 
 impl Default for MockSettings {
@@ -128,6 +129,10 @@ impl Default for MockSettings {
                 io_level: None,
                 idle_chars: ww_si::Fixed::new(ww_uart::IDLE_CHARS_DEFAULT),
             },
+            plug_vbus_cut_current: Ampere::new(
+                Prefix::Milli,
+                portwright_board::power::CUT_CURRENT_DEFAULT_MA,
+            ),
         }
     }
 }

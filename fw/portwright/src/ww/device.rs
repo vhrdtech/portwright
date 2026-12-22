@@ -11,7 +11,7 @@ use defmt::{info, warn};
 use embassy_time::Instant;
 use portwright_api::BoardVariant;
 use portwright_api::Cause;
-use portwright_board::power::Limits;
+use portwright_board::power::{CUT_CURRENT_DEFAULT_MA, Limits, cut_current_error, cut_current_ma};
 use wire_weaver::CommonError;
 use wire_weaver::prelude::*;
 use wire_weaver::shrink_wrap::ArrayString;
@@ -297,6 +297,29 @@ impl ServerState {
         Value(self.user.get().uart_plug.clone())
     }
 
+    pub(super) async fn set_device_settings_plug_vbus_cut_current(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+        value: ww_si::Ampere,
+    ) -> SetResult<wire_weaver::Error<'_, portwright_api::PowerError, Cause>> {
+        let Some(ma) = cut_current_ma(&value) else {
+            return SetError(cut_current_error().into());
+        };
+        crate::pwr_cut::set_threshold(ma);
+        self.user.set(now_ms(), |s| s.plug_vbus_cut_current = value);
+        match self.persist_settings().await {
+            Ok(()) => Set,
+            Err(e) => SetError(e.into()),
+        }
+    }
+
+    pub(super) async fn get_device_settings_plug_vbus_cut_current(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> GetResult<ww_si::Ampere, wire_weaver::Error<'_, portwright_api::PowerError, Cause>> {
+        Value(self.user.get().plug_vbus_cut_current)
+    }
+
     pub(super) async fn device_settings_reset(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
@@ -310,6 +333,7 @@ impl ServerState {
         if let Some((mv, ma)) = meter::deadband_of(&defaults.meter_deadband) {
             super::meter::set_deadband(mv, ma);
         }
+        crate::pwr_cut::set_threshold(CUT_CURRENT_DEFAULT_MA);
         Ready(self.persist_settings().await)
     }
 }
@@ -343,6 +367,10 @@ impl ServerState {
     pub(super) async fn apply_boot_settings(&mut self) {
         if let Some(us) = meter::window_us_of(&self.user.get().meter_window) {
             crate::adc::set_window_us(us);
+        }
+        // before VBUS can go on; a stored value out of range leaves the default threshold
+        if let Some(ma) = cut_current_ma(&self.user.get().plug_vbus_cut_current) {
+            crate::pwr_cut::set_threshold(ma);
         }
         let mode = self.user.get().plug_vbus_at_boot.clone();
         if mode != portwright_api::VbusMode::ForceOff {

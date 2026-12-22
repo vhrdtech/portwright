@@ -53,7 +53,7 @@ Portwright is a 3 A device: its VBUS path carries up to 3 A in either direction.
 
 | Direction | Protection |
 |---|---|
-| Computer to device | Only the power guard. The switch has no current limit of its own in this direction; it opens on a short circuit. |
+| Computer to device | The power guard, and in hardware a cut above 5 A. The switch itself only opens on a short circuit. |
 | Device to computer | The power guard, and in hardware the switch, which limits the current to about 6.2 A by itself and turns off. |
 
 The [[power guard]] takes a trip current of up to 3.3 A, the rating of 3 A with a margin. It refuses a higher one with
@@ -70,7 +70,7 @@ the switch's own short-circuit protection first.
 <figure class="vz-figure" id="fig:vbus-protection" markdown="0">
 --8<-- "docs/figures/vbus_path.svg"
 <figcaption>The suppressors and the switch protect the device by themselves, with no software involved. The power
-guard adds the limits that you set, and it is the only current limit toward the device.</figcaption>
+guard adds the limits that you set.</figcaption>
 </figure>
 
 ## The power guard

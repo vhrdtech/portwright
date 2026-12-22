@@ -67,6 +67,11 @@ fn power(item: &str, e: &PowerError) -> (DeviceErrorKind, String) {
         PowerError::CurrentAbove { max } => {
             invalid(&format!("trip current must be up to {} A", max.to_f64()))
         }
+        PowerError::CutCurrentRange { min, max } => invalid(&format!(
+            "cut current must be {} A to {} A",
+            min.to_f64(),
+            max.to_f64()
+        )),
         PowerError::Unknown(n) => refused(&format!("error {n} from a newer firmware")),
     }
 }

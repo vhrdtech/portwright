@@ -18,6 +18,9 @@
 //! a specific mode; here each channel is written once per cycle, with the edges at least
 //! `portwright_board::power::PULSE_OFF_US_MIN` apart.
 //!
+//! PWR_EN is a timer output that a comparator pulls low on an over-current without software (`src/pwr_cut.rs`,
+//! FW-76). Its break interrupt latches `Tripped(HardwareOverCurrent)` here; only a mode write switches on again.
+//!
 //! Boot state is everything off: both switches `ForceOff`, data connected, relay open, the same as
 //! the board's pulls give a halted MCU and an expander after a reset.
 
@@ -27,7 +30,6 @@ use crate::ww::ReplyTo;
 use cnt::cnt;
 use defmt::{info, warn};
 use embassy_futures::select::{Either3, select3};
-use embassy_stm32::gpio::{Level, Output, Speed};
 use embassy_stm32::interrupt;
 use embassy_stm32::interrupt::{InterruptExt, Priority};
 use embassy_stm32::pac::timer::TimGp32;
@@ -46,6 +48,7 @@ use portwright_board::power::{
 use ww_si::Second;
 
 use crate::expander::{self, ExpanderDown};
+use crate::pwr_cut::{CutPeripherals, PwrEn};
 use crate::{PwrResources, adc, board, led, swd};
 
 /// TIM2's count rate: one count per microsecond.
@@ -112,7 +115,7 @@ struct Power {
     /// The plug data switch: what DATA_CUT follows.
     data: DataSwitch,
     /// PWR_EN, U601 EN (R601 pull-down).
-    plug_en: Output<'static>,
+    plug_en: PwrEn,
     /// RL1-RL2 closed.
     relay: bool,
     /// The I/O expander stopped answering during the running USB cycle; [`finish_usb`] takes it.
@@ -127,6 +130,8 @@ struct Power {
     timed: Option<TimedRun>,
     /// A timed cycle that ended, for [`power_task`] to answer.
     timed_done: Option<TimedDone>,
+    /// The comparator cut plug VBUS, for [`power_task`] to log.
+    hw_cut: bool,
 }
 
 /// A timed cycle (`plug.vbus_cycle`, `plug.vbus_pulse`) between its call and its on edge.
@@ -199,7 +204,7 @@ impl Power {
 
     /// PWR_EN alone from the plug switch: what the TIM2 interrupt does at an edge.
     fn apply_plug_en(&mut self) {
-        self.plug_en.set_level(Level::from(self.plug.enabled()));
+        self.plug_en.set(self.plug.enabled());
     }
 
     /// Busy while a USB cycle runs, or while the answer of the last timed cycle waits for [`power_task`]: a new
@@ -314,6 +319,19 @@ impl Power {
     }
 }
 
+impl Power {
+    /// TIM1's break interrupt: PWR_EN is low already, the state follows.
+    fn on_break(&mut self) {
+        if !self.plug_en.take_break() || !self.plug.hardware_cut() {
+            cnt!(vbus_break_spurious: u32, warn);
+            return;
+        }
+        self.end_timed_early();
+        self.hw_cut = true;
+        TIMED.signal(());
+    }
+}
+
 /// Clears compare flag `ch` and no other: SR's flags are cleared by writing 0, a 1 leaves a flag as it is.
 fn clear_cc(r: TimGp32, ch: usize) {
     r.sr().write_value(SrGp16(!(1 << (ch + 1))));
@@ -332,6 +350,11 @@ fn TIM2() {
     with(Power::on_timer);
 }
 
+#[interrupt]
+fn TIM1_BRK_UP_TRG_COM() {
+    with(Power::on_break);
+}
+
 static POWER: Mutex<CriticalSectionRawMutex, RefCell<Option<Power>>> =
     Mutex::new(RefCell::new(None));
 /// A cycle ended: its deferred answer is in [`CYCLE_DONE`].
@@ -340,7 +363,8 @@ static EVENT: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static CYCLE: Signal<CriticalSectionRawMutex, CycleRequest> = Signal::new();
 /// Finished cycles for the server to answer.
 static CYCLE_DONE: Channel<CriticalSectionRawMutex, CycleDone, 2> = Channel::new();
-/// An edge of a timed cycle passed, or the cycle ended ([`Power::timed_done`]).
+/// An edge of a timed cycle passed, the cycle ended ([`Power::timed_done`]) or the comparator cut VBUS
+/// ([`Power::hw_cut`]).
 static TIMED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// A started `plug.usb_cycle` for [`power_task`]: data, and plug VBUS with `with_vbus`, with the tokens that end
@@ -406,7 +430,14 @@ pub fn init(r: PwrResources, b: board::PwrBoardResources) {
         // VBUS_SW comes off the receptacle before the shunt: its current isn't measured
         header: Switch::new(false),
         data: DataSwitch::new(),
-        plug_en: Output::new(b.plug_en, Level::Low, Speed::Low),
+        plug_en: PwrEn::new(
+            b.plug_en,
+            CutPeripherals {
+                tim1: r.tim1,
+                comp3: r.comp3,
+                dac1: r.dac1,
+            },
+        ),
         relay: false,
         usb_cycle_lost: false,
         signalled: PowerOutputs::default(),
@@ -414,6 +445,7 @@ pub fn init(r: PwrResources, b: board::PwrBoardResources) {
         timer,
         timed: None,
         timed_done: None,
+        hw_cut: false,
     };
     POWER.lock(|p| p.replace(Some(power)));
     interrupt::TIM2.set_priority(Priority::P0);
@@ -643,14 +675,19 @@ pub async fn power_task() {
     }
 }
 
-/// After an edge of a timed cycle: the LED and the observed state follow, and a finished cycle is logged and
-/// answered.
+/// After an edge of a timed cycle or a cut by the comparator: the LED and the observed state follow, a cut is logged,
+/// and a finished cycle is logged and answered.
 fn timed_edge() {
-    let done = with(|p| {
+    let (done, cut) = with(|p| {
         p.apply();
-        p.timed_done.take()
+        let cut = core::mem::take(&mut p.hw_cut).then(|| p.plug.state());
+        (p.timed_done.take(), cut)
     });
     crate::ww::OBSERVE.mark_changed_plug_vbus();
+    if let Some(st) = cut {
+        cnt!(vbus_hw_cuts: u32, warn);
+        log_cut("plug VBUS cut in hardware", st, sample());
+    }
     let Some(done) = done else {
         return;
     };
@@ -787,6 +824,9 @@ fn state_name(st: VbusState) -> defmt::Str {
         VbusState::Tripped(GuardTrip::OverPower) => defmt::intern!("Tripped(OverPower)"),
         VbusState::Tripped(GuardTrip::VbusAboveRating) => {
             defmt::intern!("Tripped(VbusAboveRating)")
+        }
+        VbusState::Tripped(GuardTrip::HardwareOverCurrent) => {
+            defmt::intern!("Tripped(HardwareOverCurrent)")
         }
         #[allow(unreachable_patterns)] // future variants
         _ => defmt::intern!("?"),

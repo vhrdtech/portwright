@@ -234,7 +234,8 @@ impl Totals {
 #[derive(Clone, PartialEq)]
 pub(crate) struct VbusStatus {
     pub state: &'static str,
-    /// `"over_voltage"`, `"over_current"`, `"over_power"`, `"above_rating"` (VBUS above 22 V) when tripped.
+    /// `"over_voltage"`, `"over_current"`, `"over_power"`, `"above_rating"` (VBUS above 22 V),
+    /// `"hardware_over_current"` (the comparator's cut) when tripped.
     pub trip_reason: Option<&'static str>,
 }
 
@@ -288,6 +289,7 @@ fn trip_name(reason: GuardTrip) -> &'static str {
         GuardTrip::OverCurrent => "over_current",
         GuardTrip::OverPower => "over_power",
         GuardTrip::VbusAboveRating => "above_rating",
+        GuardTrip::HardwareOverCurrent => "hardware_over_current",
         _ => "unknown",
     }
 }

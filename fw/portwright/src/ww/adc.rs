@@ -39,12 +39,9 @@ impl Ch {
     /// The set that samples the channel.
     const fn set(self) -> ChannelSet {
         match self {
-            Ch::VbusIn
-            | Ch::VbusPlug
-            | Ch::Current
-            | Ch::Vdda
-            | Ch::Temperature
-            | Ch::Button => ChannelSet::Base,
+            Ch::VbusIn | Ch::VbusPlug | Ch::Current | Ch::Vdda | Ch::Temperature | Ch::Button => {
+                ChannelSet::Base
+            }
             Ch::H0 => ChannelSet::Extended,
             Ch::Sbu1 | Ch::Sbu2 => ChannelSet::Full,
         }

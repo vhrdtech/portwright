@@ -34,6 +34,8 @@ pub enum SettingKey {
     /// Default config of `uart[0]`: `"BAUD BITSPARITYSTOP"` (quoted), e.g. `"115200 8N1"`, and/or
     /// `--back-feed-guard on|off`
     UartPlug,
+    /// Current to the device at which the hardware cuts plug VBUS in any mode: 3.6 A..=6 A, e.g. `5A`
+    PlugVbusCutCurrent,
 }
 
 /// `--back-feed-guard`: whether the plug UART keeps SBU undriven while the device has no power.
@@ -114,6 +116,7 @@ struct Values {
     meter_window: Second,
     meter_deadband: MeterDeadband,
     uart_plug: UartConfig,
+    plug_vbus_cut_current: Ampere,
 }
 
 fn show(ctx: &Context) -> anyhow::Result<ExitCode> {
@@ -125,6 +128,7 @@ fn show(ctx: &Context) -> anyhow::Result<ExitCode> {
             meter_window: s.meter_window().await?,
             meter_deadband: s.meter_deadband().await?,
             uart_plug: s.uart_plug().await?,
+            plug_vbus_cut_current: s.plug_vbus_cut_current().await?,
         })
     })?;
     Output::stdout(ctx).emit(&v)?;
@@ -145,9 +149,13 @@ impl Render for Values {
             ("meter_window", fmt_window(self.meter_window)),
             ("meter_deadband", fmt_deadband(&self.meter_deadband)),
             ("uart_plug", fmt_uart_plug(&self.uart_plug)),
+            (
+                "plug_vbus_cut_current",
+                fmt_cut_current(self.plug_vbus_cut_current),
+            ),
         ];
         for (key, value) in rows {
-            writeln!(out, "{:<20}{}", th.key(key), th.value(value))?;
+            writeln!(out, "{:<23}{}", th.key(key), th.value(value))?;
         }
         Ok(())
     }
@@ -159,6 +167,7 @@ impl Render for Values {
             "meter_window": window_json(self.meter_window),
             "meter_deadband": deadband_json(&self.meter_deadband),
             "uart_plug": uart_plug_json(&self.uart_plug),
+            "plug_vbus_cut_current": self.plug_vbus_cut_current.to_f64(),
         })
     }
 }
@@ -198,6 +207,7 @@ fn set(ctx: &Context, args: Set) -> anyhow::Result<ExitCode> {
         SettingKey::MeterWindow => set_meter_window(ctx, &args),
         SettingKey::MeterDeadband => set_meter_deadband(ctx, &args),
         SettingKey::UartPlug => set_uart_plug(ctx, &args),
+        SettingKey::PlugVbusCutCurrent => set_plug_vbus_cut_current(ctx, &args),
     }
 }
 
@@ -518,6 +528,31 @@ fn set_uart_plug(ctx: &Context, args: &Set) -> anyhow::Result<ExitCode> {
     Ok(ExitCode::Success)
 }
 
+fn fmt_cut_current(a: Ampere) -> String {
+    format!("{} A", a.to_f64())
+}
+
+fn set_plug_vbus_cut_current(ctx: &Context, args: &Set) -> anyhow::Result<ExitCode> {
+    let value = args
+        .value
+        .as_deref()
+        .ok_or_else(|| anyhow::anyhow!("plug_vbus_cut_current needs a current, e.g. 5A"))?;
+    let amps = power::parse_ampere(value).map_err(anyhow::Error::msg)?;
+    let current = Ampere::milli((amps * 1000.0).round() as i32);
+    let got = super::with_dongle(ctx, async |dongle| {
+        let s = dongle.device().settings();
+        checked(s.set_plug_vbus_cut_current(current).await)?;
+        s.plug_vbus_cut_current().await
+    })?;
+    print_one(
+        ctx,
+        "plug_vbus_cut_current",
+        &fmt_cut_current(got),
+        serde_json::json!(got.to_f64()),
+    )?;
+    Ok(ExitCode::Success)
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // reset
 
@@ -630,6 +665,7 @@ mod tests {
                 meter_window: s.meter_window().await.unwrap(),
                 meter_deadband: s.meter_deadband().await.unwrap(),
                 uart_plug: s.uart_plug().await.unwrap(),
+                plug_vbus_cut_current: s.plug_vbus_cut_current().await.unwrap(),
             };
             dongle.close().await.unwrap();
             v
@@ -669,6 +705,15 @@ mod tests {
         let got = s.uart_plug().await.unwrap();
         assert_eq!(got.baud_rate, Baud::new(Prefix::Unit, 9_600u32));
         assert!(matches!(got.data_bits, DataBits::Seven));
+
+        s.set_plug_vbus_cut_current(Ampere::milli(4_200))
+            .await
+            .unwrap();
+        let cut = s.plug_vbus_cut_current().await.unwrap();
+        assert_eq!(fmt_cut_current(cut), "4.2 A");
+        let e = s.set_plug_vbus_cut_current(Ampere::milli(3_300)).await;
+        let e = e.unwrap_err().to_string();
+        assert!(e.contains("cut current must be 3.6 A to 6 A"), "{e}");
 
         s.reset().await.unwrap();
         assert_eq!(s.plug_vbus_at_boot().await.unwrap(), VbusMode::ForceOff);

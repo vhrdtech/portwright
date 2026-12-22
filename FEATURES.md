@@ -155,7 +155,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   down. `debug` refuses them (`portwright_board::pins::refused`). Functions without rev B pins answer Unsupported
   (`portwright_board::pins::supported`): the SWD host (its CMSIS-DAP interface is not on USB), `uart[0]`, `i2c[0]`,
   `gpio[0]` (no pins), `sbu.level`, `sbu.pullups`, `sbu.route_usb` (FW-97); `vio` (FW-81). The relay, header
-  VBUS, plug data cut, `usb_cycle` and U601's fault output run through the expander (FW-96). The host's net table is `portwright-core/src/nets.rs`. Not run on a rev B board.
+  VBUS, plug data cut, `usb_cycle` and U601's fault output run through the expander (FW-96); PWR_EN is a timer output
+  that the comparator cut opens (FW-76). The host's net table is `portwright-core/src/nets.rs`. Not run on a rev B
+  board.
 - 🧪 **FW-96 TCA6408 expander on rev B**: U202 at 0x20 on the internal bus PC14 / PC15 (bit-banged, shared with the
   hub, pull-ups from PF0 `HUB_I2C_EN`, reset by NRST) has P0 `RELAY_EN`, P1 `VBUS_HDR_EN`, P2 `SBU_TO_USB`, P3
   `DATA_CUT`, P4 `~FLT` (U601 and the TPD6S300As), P5 `SBU_OD_EN`, P6 `VIO_DISCH`, P7 `SBU_PU_EN`. The logic is
@@ -294,13 +296,21 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `ObserveLimits::timestamps` on, so each `PropertyUpdate` carries the µs it was taken at and `pw power watch` stamps
   readings with it (CLI-58). The mock does the same. One varint more per update, +30 B flash; cycles not measured.
   Wire-compatible: `t` was already optional. Builds dev and release; not yet run on a board.
-- 📋 **FW-76 Comparator cut of plug VBUS** (rev B): COMP3 on the current-sense output (PB0) drives TIM1's break
-  input, which opens the load switch within a few µs with no software in the path; COMP2 on the receptacle VBUS
-  (PA3) does the same for over- and under-voltage (`hw/b153_portwright/doc/notes_b153b.md`). The datasheet lists it
-  as the middle protection layer; the firmware does not set it up yet, so only the ~15 ms guard and U601's own
-  limit cut today. Needs the trip current in comparator threshold steps (DAC channel 2 or VREFINT). The mock models
-  it on rev B (CORE-19): over the mode's current or voltage limit cuts within the 1 ms scene step
-  (`comparator_cuts_within_a_step`).
+- 🧪 **FW-76 Comparator cut of plug VBUS** (rev B): COMP3 compares the current-sense output (PB0) with DAC channel 2
+  and drives TIM1's break input; PWR_EN (PB13) is TIM1_CH1N, so too much current to the device opens the load switch
+  without software (`fw/portwright/src/pwr_cut.rs`). In any mode. Latched as `Tripped(HardwareOverCurrent)`; only a
+  mode write switches on again, a waiting cycle ends. Threshold: `device.settings.plug_vbus_cut_current`, default 5 A,
+  3.6 to 6 A (above the guard's 3.3 A, below the sense output's 6.6 A full scale), applied at once and at boot. The
+  break filter passes only what lasts 14 to 16 µs, so the cut takes about 16 µs, not the "few µs" of the datasheet
+  (`hw/b153_portwright/spec/datasheet`): in simulation a 10 µF device plugged into live VBUS stays above 5 A for 4 µs at
+  5 V and 13 µs at 20 V. PWR_EN stays low in reset and in the ROM (pin analog or pulled down, R601), from boot to the
+  first mode write (MOE clear), and a panic or a HardFault clears MOE first. Not built: over-voltage through COMP2 on
+  PA3. Its threshold needs DAC channel 1, which makes VIO (FW-81); a VREFINT step reaches 8.7 V at the receptacle at
+  most. U601's own limit (24 V) and the 22 V guard (FW-98) cover it. The mock cuts within the 1 ms scene step (CORE-19).
+  Not run on a rev B board. Check: scope on PB13, PB0 and plug VBUS; `pw power on --allow-voltage 21V`; an electronic
+  load stepped from 1 A to 6 A turns PB13 low in under 20 µs, `pw power status` shows `over-current, cut in hardware`
+  and VBUS stays off until `pw power on`; a load ramp trips at 5 A ±5 %; plugging in 10 µF at 5, 9 and 20 V does
+  not trip; PB13 stays low through reset, `pw fw update` (ROM) and `pw debug` panic.
 - 🚧 **FW-81 Header IO level on rev B**: rev B's SBU lines and H1..H3 run at VIO, 1.2 to 3.3 V from the MCU's DAC
   (PA4) through a TLV9061 and BC847 follower (`hw/b153_portwright/spec/datasheet/b153_datasheet.typ`, "Header J701";
   B153B netlist); H0 stays 3.3 V. API-74 `vio.level` / `vio.range` set and read it; the header bank `gpio[1]`, the
@@ -1234,8 +1244,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   current of the update, with `portwright_board::power::Limits`. A device over an `Auto` limit trips plug VBUS
   (`Tripped(OverCurrent)` and the others), loses power and stays off until the next mode write; observers of
   `plug.vbus` get the change. `pw power on --trip 1A` on the phone scene shows a real trip for the book. Unit tests
-  in `scene.rs`; mock only, no board needed. Rev B: the comparators cut within a scene step (FW-76), and U601 latches
-  off (`Fault`) above about 6.2 A from the device under test toward the computer, its only hardware limit
+  in `scene.rs`; mock only, no board needed. Rev B: the comparator cuts within a scene step above its own
+  threshold (FW-76), and U601 latches off (`Fault`) above about 6.2 A from the device under test toward the computer
   (`u601_latches_above_6_2_a_toward_the_computer`); the dongle's rating stays 3 A (FW-90).
 - 🐛 **CORE-21 Calls to the in-process mock time out under load**: a call on a `MockDevice` dongle has the client's
   real-time request timeout, though the mock runs in the same process. When the test machine is starved (two full

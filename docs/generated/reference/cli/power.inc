@@ -455,7 +455,7 @@ Options:
           [default: auto]
 
       --samples
-          Every ADC sequence (~1.6 kHz, not averaged over the meter window),
+          Every ADC sequence (~1.4 kHz, not averaged over the meter window),
           each with its device time
 
       --lock-wait <DURATION>
@@ -547,7 +547,7 @@ Options:
           [default: 0s]
 
       --samples
-          Every ADC sequence (~1.6 kHz, not averaged over the meter window), at
+          Every ADC sequence (~1.4 kHz, not averaged over the meter window), at
           its device time
 
   -v, --verbosity...

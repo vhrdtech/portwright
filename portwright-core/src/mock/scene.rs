@@ -16,8 +16,8 @@
 //!
 //! In a scene the plug's guard runs as the firmware's does: an `Auto` mode whose limit the device under test goes
 //! over trips plug VBUS (`Tripped`) within one ADC update, and the device loses power until the next mode write.
-//! The comparators cut sooner (FW-76): COMP3 on the current sense and COMP2 on the receptacle VBUS open the
-//! switch within the scene step in which the current or the voltage goes over the mode's limit. U601 itself limits
+//! The comparator on the current sense cuts within the scene step in which the current to the device goes over
+//! `device.settings.plug_vbus_cut_current` (`Tripped(HardwareOverCurrent)`, FW-76), in any mode. U601 itself limits
 //! only current from the device under test toward the computer: above about 6.2 A it latches off (`Fault`).
 //!
 //! A scene presents the mock as a board with a release firmware. Everything is deterministic: the scene clock
@@ -641,7 +641,7 @@ impl MockState {
 
     /// The plug's guard, as `portwright_board::power::Switch::on_sample` runs it: the worst values of each update
     /// against the mode's limits, a trip latched in the state until the next mode write. Before it, U601's own limit
-    /// toward the computer and the comparators (FW-76), both on the value of this step.
+    /// toward the computer and the comparator's toward the device (FW-76), both on the value of this step.
     fn guard(&mut self, scene: &mut SceneState, current_a: f64) {
         let now = Sample {
             vbus_mv: milli(scene.vbus_in_v(current_a)),
@@ -656,15 +656,10 @@ impl MockState {
         if self.plug_vbus == VbusState::On && -current_a > U601_LIMIT_TO_COMPUTER_A {
             self.plug_vbus = VbusState::Fault;
         }
-        let limits = match Limits::from_mode(&self.plug_vbus_mode) {
-            Ok(Some(limits)) if self.plug_vbus == VbusState::On => Some(limits),
-            _ => None,
-        };
-        if let Some(limits) = &limits
-            && let Some(trip @ (GuardTrip::OverCurrent | GuardTrip::OverVoltage)) =
-                limits.check(now)
+        if self.plug_vbus == VbusState::On
+            && current_a > self.settings.plug_vbus_cut_current.to_f64()
         {
-            self.plug_vbus = VbusState::Tripped(trip);
+            self.plug_vbus = VbusState::Tripped(GuardTrip::HardwareOverCurrent);
         }
         if !scene.now_us.is_multiple_of(GUARD_UPDATE_US) {
             return;
@@ -673,7 +668,7 @@ impl MockState {
         if self.plug_vbus != VbusState::On {
             return;
         }
-        if let Some(limits) = limits
+        if let Ok(Some(limits)) = Limits::from_mode(&self.plug_vbus_mode)
             && let Some(trip) = limits.check(sample)
         {
             self.plug_vbus = VbusState::Tripped(trip);
@@ -860,22 +855,21 @@ mod tests {
         assert_eq!(state.apply(&crate::vbus::force_on(12.0)), Ok(VbusState::On));
     }
 
-    /// COMP3 cuts in the step the phone goes over the limit, not at the end of the ADC update.
+    /// The comparator cuts in the step the current goes over its threshold, in a mode without a current limit; the
+    /// guard's own limit waits for the ADC update.
     #[test]
     fn comparator_cuts_within_a_step() {
         let mut state = Scene::Phone.state();
-        state.plug_vbus_mode = crate::vbus::auto(5.5, 0.5);
-        let mut steps = 0;
-        while state.plug_vbus == VbusState::On {
-            state.scene_advance(STEP_US);
-            steps += 1;
-        }
-        assert_eq!(state.plug_vbus, VbusState::Tripped(GuardTrip::OverCurrent));
-        assert_ne!(
-            steps % (GUARD_UPDATE_US / STEP_US),
-            0,
-            "tripped at an update: {steps}"
-        );
+        state.plug_vbus_mode = crate::vbus::force_on(5.5);
+        state.scene_advance(STEP_US);
+        assert_eq!(state.plug_vbus, VbusState::On, "1.4 A is under it");
+        // more current out of the plug than the phone takes: a negative back-feed
+        state.scene.as_mut().unwrap().back_feed_a = -4.0;
+        state.scene_advance(STEP_US);
+        let cut = VbusState::Tripped(GuardTrip::HardwareOverCurrent);
+        assert_eq!(state.plug_vbus, cut);
+        state.scene_advance(1_000_000);
+        assert_eq!(state.plug_vbus, cut, "stays off by itself");
     }
 
     /// U601 limits only the current toward the computer: 6.2 A latches it off whatever the mode, 6 A does not.

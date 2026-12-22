@@ -172,6 +172,45 @@ pub const MAX_LIMIT_MV: i32 = 21_000;
 /// the same constant.
 pub const MAX_CURRENT_MA: i32 = 3_300;
 
+/// The hardware cut's range and default, mA: the current from the computer to the device at which the comparator opens
+/// U601 (`fw/portwright/src/pwr_cut.rs`, FW-76). The range starts above [`MAX_CURRENT_MA`], so the guard acts first on
+/// a slow rise, and ends below the current sense's 6.6 A full scale. The default lets a device with 10 uF be plugged
+/// into live VBUS at 20 V.
+pub const CUT_CURRENT_MIN_MA: i32 = 3_600;
+/// See [`CUT_CURRENT_MIN_MA`].
+pub const CUT_CURRENT_MAX_MA: i32 = 6_000;
+/// See [`CUT_CURRENT_MIN_MA`].
+pub const CUT_CURRENT_DEFAULT_MA: i32 = 5_000;
+
+/// `device.settings.plug_vbus_cut_current` in mA, `None` outside its range or not a number we read.
+pub fn cut_current_ma(a: &ww_si::Ampere) -> Option<i32> {
+    milli(a.prefix, &a.value).filter(|ma| (CUT_CURRENT_MIN_MA..=CUT_CURRENT_MAX_MA).contains(ma))
+}
+
+/// The answer to a cut current outside its range.
+pub fn cut_current_error() -> portwright_api::PowerError {
+    let ma = |v| ww_si::Ampere::new(Prefix::Milli, NumericValue::I32(v));
+    portwright_api::PowerError::CutCurrentRange {
+        min: ma(CUT_CURRENT_MIN_MA),
+        max: ma(CUT_CURRENT_MAX_MA),
+    }
+}
+
+/// The DAC code (12 bit) of the comparator's threshold: the current sense output is VDDA / 2 at 0 A and falls 1 mV per
+/// 4 mA to the device (5 mOhm x 50). Ratiometric at 0 A; the slope takes VDDA as 3.3 V, so a supply 3 % off moves the
+/// threshold by 3 %. A current outside the range takes the nearest one in it.
+pub const fn cut_threshold_code(ma: i32) -> u16 {
+    let ma = if ma < CUT_CURRENT_MIN_MA {
+        CUT_CURRENT_MIN_MA
+    } else if ma > CUT_CURRENT_MAX_MA {
+        CUT_CURRENT_MAX_MA
+    } else {
+        ma
+    };
+    // 558..=930 codes below half scale: fits u16
+    (2048 - ma * 4096 / (4 * 3300)) as u16
+}
+
 /// Why a mode (or the end of a cycle) didn't switch on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModeError {
@@ -402,6 +441,16 @@ impl Switch {
             self.fault_samples = 0;
         }
         was_on
+    }
+
+    /// The comparator opened the switch (FW-76): latched as `Tripped(HardwareOverCurrent)`. `false` when the switch was
+    /// not on; nothing changes then.
+    pub fn hardware_cut(&mut self) -> bool {
+        if self.state != VbusState::On {
+            return false;
+        }
+        self.latch(GuardTrip::HardwareOverCurrent);
+        true
     }
 
     /// Off with `trip` until the next mode write: ends a waiting cycle too, so its end does not switch VBUS on again.
@@ -731,6 +780,44 @@ mod tests {
         let (_, token) = sw.cycle_start(&us(1000)).unwrap();
         assert!(sw.cycle_end(token, above_rating(5000, 22_500)).is_err());
         assert_eq!(sw.state(), VbusState::Tripped(GuardTrip::VbusAboveRating));
+    }
+
+    #[test]
+    fn cut_threshold_in_dac_codes() {
+        // 5 A pulls the sense output 1.25 V below 1.65 V: 0.4 V
+        assert_eq!(cut_threshold_code(5_000), 497);
+        assert_eq!(cut_threshold_code(CUT_CURRENT_MIN_MA), 931);
+        assert_eq!(cut_threshold_code(CUT_CURRENT_MAX_MA), 187);
+        assert_eq!(cut_threshold_code(0), 931, "clamped to the range");
+        assert_eq!(cut_threshold_code(i32::MAX), 187, "clamped to the range");
+    }
+
+    #[test]
+    fn cut_current_range_is_above_the_guard() {
+        const { assert!(CUT_CURRENT_MIN_MA > MAX_CURRENT_MA) };
+        assert_eq!(cut_current_ma(&Ampere::milli(3_600)), Some(3_600));
+        assert_eq!(cut_current_ma(&Ampere::milli(6_000)), Some(6_000));
+        for ma in [3_599, 6_001, 0, -5_000] {
+            assert_eq!(cut_current_ma(&Ampere::milli(ma)), None, "{ma} mA");
+        }
+    }
+
+    #[test]
+    fn hardware_cut_latches_until_a_mode_write() {
+        let mut sw = Switch::new(true);
+        assert!(!sw.hardware_cut(), "off: nothing to cut");
+        sw.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        let token = sw.cycle_arm().unwrap();
+        assert!(sw.hardware_cut());
+        let cut = VbusState::Tripped(GuardTrip::HardwareOverCurrent);
+        assert_eq!(sw.state(), cut);
+        assert!(!sw.enabled());
+        assert!(!sw.on_sample(s(5000, 0), false));
+        assert!(!sw.cycle_off(token), "the waiting cycle is over");
+        assert_eq!(sw.cycle_end(token, s(5000, 0)), Ok(cut));
+        assert!(!sw.enabled(), "a cycle's end does not switch on again");
+        sw.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        assert!(sw.enabled());
     }
 
     #[test]

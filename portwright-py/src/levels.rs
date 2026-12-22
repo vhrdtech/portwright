@@ -877,6 +877,29 @@ impl Settings {
         })
     }
 
+    /// The current to the device in A at which the hardware cuts plug VBUS, in any mode.
+    #[getter]
+    fn plug_vbus_cut_current(&self, py: Python<'_>) -> PyResult<f64> {
+        self.shared.run(py, async |d| {
+            d.device()
+                .settings()
+                .plug_vbus_cut_current()
+                .await
+                .map(|a| a.to_f64())
+        })
+    }
+
+    #[setter]
+    fn set_plug_vbus_cut_current(&self, py: Python<'_>, current: f64) -> PyResult<()> {
+        let current = ww_si::Ampere::milli(milli(current, "plug_vbus_cut_current")?);
+        self.shared.run(py, async move |d| {
+            d.device()
+                .settings()
+                .set_plug_vbus_cut_current(current)
+                .await
+        })
+    }
+
     /// Every setting and the label back to defaults; factory data stays.
     fn reset(&self, py: Python<'_>) -> PyResult<()> {
         self.shared

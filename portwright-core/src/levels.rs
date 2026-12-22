@@ -10,11 +10,11 @@ use std::time::Duration;
 
 use portwright_api::DieTemperature;
 use portwright_api::{
-    BoardVariant, ButtonAction, ButtonState, CcRole, CcState, DataPath, DebugError, HubState, Led,
-    LedMode, McuPin, MeterCalibration, MeterDeadband, MeterError, MeterReading, MeterTotals,
-    Orientation, PdSourceError, PinDumpOwned, PinMode, PinState, PowerError, SbuFunction, SwdMode,
-    SwdSession, SwitchPosition, UcpdPort, UcpdState, VbusMode, VbusPulse, VbusState, VioError,
-    VioRange,
+    Ampere, BoardVariant, ButtonAction, ButtonState, CcRole, CcState, DataPath, DebugError,
+    HubState, Led, LedMode, McuPin, MeterCalibration, MeterDeadband, MeterError, MeterReading,
+    MeterTotals, Orientation, PdSourceError, PinDumpOwned, PinMode, PinState, PowerError,
+    SbuFunction, SwdMode, SwdSession, SwitchPosition, UcpdPort, UcpdState, VbusMode, VbusPulse,
+    VbusState, VioError, VioRange,
 };
 use wire_weaver::prelude::DeserializeShrinkWrapOwned;
 use wire_weaver::shrink_wrap::MaxLen;
@@ -363,6 +363,21 @@ impl Settings<'_> {
     pub async fn set_uart_plug(&self, config: ww_uart::UartConfig) -> Result<()> {
         let p = self.c.device().settings().write_uart_plug(config);
         write_plain("Settings::uart_plug", p).await
+    }
+
+    /// The current to the device at which the hardware cuts plug VBUS (FW-76).
+    pub async fn plug_vbus_cut_current(&self) -> Result<Ampere> {
+        read(
+            "Settings::plug_vbus_cut_current",
+            self.c.device().settings().read_plug_vbus_cut_current(),
+        )
+        .await
+    }
+
+    pub async fn set_plug_vbus_cut_current(&self, current: Ampere) -> Result<()> {
+        let device = self.c.device();
+        let p = device.settings().write_plug_vbus_cut_current(current);
+        write::<PowerError>("Settings::plug_vbus_cut_current", p).await
     }
 
     /// Every setting and the label back to defaults; factory data stays.
