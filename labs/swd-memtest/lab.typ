@@ -4,7 +4,7 @@
   title: [Is the SWD link clean?],
   time: "10 min",
   needs: ([Portwright], [a board with SWD on SBU]),
-  features: ("CLI-18", "CORE-5"),
+  features: ("CLI-18", "CORE-5", "FW-15", "FW-89", "CLI-77"),
 )
 
 == Goal
@@ -14,21 +14,24 @@ test patterns at several SWD speeds and find the fastest clean one.
 
 == Steps
 
+Portwright's SBU lines work at the VIO level, which is off after a start, so set VIO to the I/O voltage of the board
+before you connect.
+
 #steps(cli: [
   ```sh
+  pw power on
+  pw vio set 3.3                         # the board's I/O voltage
   pw swd memtest --chip STM32G0B1CETx --speed 400,1000,2000,3000 --passes 3
-  #  400 kHz   ok   144 KiB × 3 · 10 patterns
-  #  1000 kHz  ok
-  #  2000 kHz  ok
-  #  3000 kHz  3 errors (bit 7 at 0x20004a10, ...)
-  pw swd memtest --chip STM32G0B1CETx --speed 2000 -f json | jq .errors
+  pw swd memtest --chip STM32G0B1CETx --speed 2000 -f json | jq '.runs[] | {pattern, mismatches}'
   ```
 ])
 
 == What you should see
 
-A short cable and a board with a clean SBU path pass up to 2-3 MHz. Errors that appear only at high speed point at
-the cable, the level shifter or long wires: use the highest clean speed with some margin.
+The command prints one line per pattern and speed. For a mismatch, it adds the address, the value written, the value
+read, and the bits that differ. It exits with code 1 when any pattern fails, so a script can stop there. Errors that
+appear only at high speed point at the cable, the level shifter, or long wires: use the highest clean speed with some
+margin.
 
 == What next
 

@@ -76,12 +76,6 @@ pub fn run(ctx: &Context, command: Calibrate) -> anyhow::Result<ExitCode> {
     }
 }
 
-fn note(ctx: &Context, text: &str) {
-    if !ctx.quiet {
-        _ = writeln!(ctx.host.stderr.writer(), "portwright: {text}");
-    }
-}
-
 fn point(ctx: &Context, args: PointArgs) -> anyhow::Result<ExitCode> {
     let mut points = if args.file.exists() {
         meter_calibration::load(&args.file)?
@@ -113,11 +107,11 @@ fn point(ctx: &Context, args: PointArgs) -> anyhow::Result<ExitCode> {
         point,
     })?;
     match meter_calibration::fit(&points) {
-        Ok(_) => note(
-            ctx,
-            "enough points: `pw power calibrate show` has the constants, `write` stores them",
-        ),
-        Err(e) => note(ctx, &format!("no calibration yet: {e}")),
+        Ok(_) => ctx.next_step(format_args!(
+            "pw power calibrate show {}",
+            args.file.display()
+        )),
+        Err(e) => ctx.note(format_args!("no calibration yet: {e}")),
     }
     Ok(ExitCode::Success)
 }
@@ -151,13 +145,13 @@ fn write(ctx: &Context, file: &Path, replace: bool) -> anyhow::Result<ExitCode> 
         ),
         Err(e) => {
             if refused(&e) && !replace {
-                note(ctx, "`--replace` writes over the calibration it has");
+                ctx.explain("`--replace` writes over the calibration it has");
             }
             return Err(e);
         }
     }
     Output::stdout(ctx).emit(&fitted)?;
-    note(ctx, "stored in the board and in use");
+    ctx.note("stored in the board and in use");
     Ok(ExitCode::Success)
 }
 

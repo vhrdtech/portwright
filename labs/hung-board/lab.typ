@@ -4,29 +4,33 @@
   title: [Reviving a hung board],
   time: "20 min",
   needs: ([Portwright], [a board that sometimes hangs: a single-board computer, a dev board on a long test]),
-  features: ("CLI-11", "CLI-33", "FW-31", "API-15"),
+  features: ("CLI-11", "CORE-4", "CLI-33", "FW-31"),
 )
 
 == Goal
 
-Power-cycle a device automatically when it stops answering: first from a script on the computer, then from
-Portwright alone, watching a heartbeat pin, so it works even when the computer is busy or asleep.
+Power-cycle a device automatically when it stops answering, from a script on the computer.
 
 == Steps
 
 #steps(cli: [
   ```sh
-  # host side: ping the board, cycle it after 3 missed answers in a row
-  pw watchdog --check "ping -c1 -W2 sbc.local" --every 10s --misses 3 --off 2s
-  #  12:01:10 ok · 12:01:20 ok · 12:01:30 miss 1 · ... · 12:01:50 cycled (3 misses) · 12:02:31 ok
-  # on the dongle: the board toggles a pin at least every 5 s, or Portwright cycles it
-  pw watchdog device --pin io7 --timeout 5s --off 2s --grace 60s   # grace: time to boot
-  pw watchdog device --status       # armed, last beat 1.2 s ago, 3 cycles since Monday
+  # ping the board every 10 s, cycle it after 3 missed answers in a row
+  pw power on
+  misses=0
+  while sleep 10; do
+    if ping -c1 -W2 sbc.local > /dev/null; then misses=0; else misses=$((misses + 1)); fi
+    if [ "$misses" -eq 3 ]; then
+      date; pw power cycle --off 2s
+      misses=0; sleep 60                 # time to boot
+    fi
+  done
   ```
 ], python: [
   ```python
   import portwright, subprocess, time
   pw = portwright.open()
+  pw.power.on()
   misses = 0
   while True:
       ok = subprocess.run(["ping", "-c1", "-W2", "sbc.local"]).returncode == 0
@@ -37,14 +41,14 @@ Portwright alone, watching a heartbeat pin, so it works even when the computer i
   ```
 ])
 
+#todo[A watchdog in Portwright itself, which watches a pin or a line on the board's UART and also works while the computer
+  sleeps, is not built (`CLI-33`, `FW-31`).]
+
 == What you should see
 
-`pw watchdog` prints each check and every cycle with its reason; `-f jsonl` makes it a log for later. The device
-watchdog keeps counting cycles in the dongle, so you see how often the board hung over a week.
-
-#tip[The heartbeat can also be a line on the board's UART (`--uart "alive"`), so a board without a spare pin works
-  too.]
+The shell script prints the date and time of every power cycle, so its output shows how often the board hung over a week.
+Unplug the board's network cable to test it: the power goes off after three missed answers.
 
 == What next
 
-- Lab "Test farm": a watchdog for each board in a rack.
+- Lab "A test farm": a watchdog for each board in a rack.

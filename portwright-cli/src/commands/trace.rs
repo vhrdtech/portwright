@@ -138,12 +138,11 @@ fn record(ctx: &Context, args: &Record) -> anyhow::Result<ExitCode> {
             Ok(o) => (o, args.every.map_or(Meter::Samples, Meter::Every)),
             Err(e) if e.is_unimplemented() => {
                 let fallback = args.every.unwrap_or(EVERY_FALLBACK);
-                writeln!(
-                    ctx.host.stderr.writer(),
-                    "portwright: warning: this firmware takes no meter samples (feature meter-samples): \
+                ctx.warn(format!(
+                    "this firmware takes no meter samples (feature meter-samples): \
                      a reading every {} instead",
                     format_value(fallback.as_secs_f64(), "s")
-                )?;
+                ));
                 let cfg = PowerMeterObserve::default().reading(periodic(fallback));
                 (dongle.meter().observe(cfg).await?, Meter::Every(fallback))
             }
@@ -205,8 +204,8 @@ fn record(ctx: &Context, args: &Record) -> anyhow::Result<ExitCode> {
     if let Some(mut f) = file {
         f.flush()?;
     }
-    warn_rx(ctx, summary.lost_bytes, &summary.errors)?;
-    report(ctx, &summary, meter, args.out.as_deref())?;
+    warn_rx(ctx, summary.lost_bytes, &summary.errors);
+    report(ctx, &summary, meter, args.out.as_deref());
     if summary.end == End::Closed {
         anyhow::bail!(
             "the dongle closed the uart {} stream or the meter",
@@ -221,47 +220,33 @@ fn io_error(e: io::Error) -> portwright_core::Error {
 }
 
 /// What the recording took and what it missed, on stderr.
-fn report(ctx: &Context, s: &Summary, meter: Meter, out: Option<&Path>) -> io::Result<()> {
-    let mut err = ctx.host.stderr.writer();
+fn report(ctx: &Context, s: &Summary, meter: Meter, out: Option<&Path>) {
     if s.untimed > 0 {
-        writeln!(
-            err,
-            "portwright: warning: {} event(s) came without the dongle's time and took the latest one: update the \
-             firmware (`pw fw update`)",
+        ctx.warn(format!(
+            "{} event(s) came without the dongle's time and took the latest one: update the firmware \
+             (`pw fw update`)",
             s.untimed
-        )?;
+        ));
     }
     if s.missed_readings > 0 {
         let hint = match meter {
             Meter::Samples => "; `--every 10ms` sends fewer",
             Meter::Every(_) => "; a longer `--every` sends fewer",
         };
-        writeln!(
-            err,
-            "portwright: warning: {} meter reading(s) missed: the link was full{hint}",
+        ctx.warn_loss(format!(
+            "{} meter reading(s) missed: the link was full{hint}",
             s.missed_readings
-        )?;
+        ));
     }
-    if ctx.quiet {
-        return Ok(());
-    }
-    let th = Theme::for_sink(ctx.color, &ctx.host.stderr);
-    write!(
-        err,
-        "portwright: {} of device time, {} console line(s), {} meter reading(s) ({})",
+    ctx.note(format!(
+        "{} of device time, {} console line(s), {} meter reading(s) ({})",
         format_value(s.span_s, "s"),
         s.lines,
         s.readings,
         meter.describe(),
-    )?;
-    match out {
-        Some(path) => writeln!(
-            err,
-            "\nportwright: {} {}",
-            th.dim("next:"),
-            th.key(format!("pw trace view {}", path.display()))
-        ),
-        None => writeln!(err),
+    ));
+    if let Some(path) = out {
+        ctx.next_step(format!("pw trace view {}", path.display()));
     }
 }
 
@@ -301,13 +286,7 @@ fn view(ctx: &Context, args: &View) -> anyhow::Result<ExitCode> {
             core_trace::html::render(&trace, &title),
         )
         .map_err(|e| anyhow::anyhow!("{}: {e}", html.display()))?;
-        if !ctx.quiet {
-            writeln!(
-                ctx.host.stderr.writer(),
-                "portwright: page written to {}",
-                html.display()
-            )?;
-        }
+        ctx.note(format!("page written to {}", html.display()));
         return Ok(ExitCode::Success);
     }
     Output::stdout(ctx).emit(&Spans::of(&trace))?;
@@ -367,9 +346,9 @@ impl Render for Spans {
             out,
             "{} {} of device time, {} console line(s), meter {}",
             th.heading("trace:"),
-            format_value(self.span_s, "s"),
-            self.spans.iter().filter(|s| s.text.is_some()).count(),
-            self.header.meter
+            th.value(format_value(self.span_s, "s")),
+            th.value(self.spans.iter().filter(|s| s.text.is_some()).count()),
+            th.value(&self.header.meter)
         )?;
         writeln!(
             out,
@@ -384,10 +363,10 @@ impl Render for Spans {
                 out,
                 "{}  {:>8}  {:>8}  {:>8}  {:>8}  {}",
                 th.dim(format!("{:>7.3} s", s.t_s - self.start_s)),
-                format_value(s.duration_s(), "s"),
-                or_dash(s.current.mean_a, "A"),
-                or_dash(s.current.peak_a, "A"),
-                format_value(s.current.charge_c, "C"),
+                th.value(format_value(s.duration_s(), "s")),
+                th.value(or_dash(s.current.mean_a, "A")),
+                th.value(or_dash(s.current.peak_a, "A")),
+                th.value(format_value(s.current.charge_c, "C")),
                 match &s.text {
                     Some(text) => text.clone(),
                     None => th.dim("(before the first line)").to_string(),
@@ -398,10 +377,10 @@ impl Render for Spans {
             out,
             "{}  {:>8}  {:>8}  {:>8}  {:>8}",
             th.heading(format!("{:>9}", "total")),
-            format_value(self.span_s, "s"),
-            or_dash(self.total.mean_a, "A"),
-            or_dash(self.total.peak_a, "A"),
-            format_value(self.total.charge_c, "C"),
+            th.value(format_value(self.span_s, "s")),
+            th.value(or_dash(self.total.mean_a, "A")),
+            th.value(or_dash(self.total.peak_a, "A")),
+            th.value(format_value(self.total.charge_c, "C")),
         )
     }
 

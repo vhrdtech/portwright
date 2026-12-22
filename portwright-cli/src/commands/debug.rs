@@ -4,7 +4,7 @@
 //! The firmware decides what may be changed (refused pins, pins a running function holds, pin states that fight
 //! each other on the board): a refusal comes back as the device's error with its reason, exit code 4.
 
-use std::io::Write;
+use std::io::{self, Write};
 
 use clap::{Args, Subcommand, ValueEnum};
 use clap_complete::engine::ArgValueCandidates;
@@ -12,10 +12,11 @@ use portwright_core::api::{CcRole, Level, McuPin, PinMode, PinState, PortRegs, U
 use portwright_core::debug::{self, Pin};
 use portwright_core::nets;
 
-use crate::cli::Format;
 use crate::completion;
 use crate::context::Context;
 use crate::exit::ExitCode;
+use crate::output::{Output, Render};
+use crate::theme::Theme;
 
 /// An MCU pin by net name (`VBUS_PLUG_S`, `~HUB_RESET`) or port pin (`PA5`).
 fn parse_pin(s: &str) -> Result<McuPin, String> {
@@ -34,12 +35,7 @@ enum PinOp {
 }
 
 /// Runs `op` on `pin` and prints the pin's state.
-fn pin_command(
-    ctx: &Context,
-    pin: McuPin,
-    op: PinOp,
-    out: &mut impl Write,
-) -> anyhow::Result<ExitCode> {
+fn pin_command(ctx: &Context, pin: McuPin, op: PinOp) -> anyhow::Result<ExitCode> {
     let state = super::with_dongle(ctx, async |d| {
         d.device().check_revision().await?;
         let debug = d.debug();
@@ -49,19 +45,8 @@ fn pin_command(
             PinOp::Af(af) => debug.pin_af(pin, af).await,
         }
     })?;
-    print_pin(ctx.format, pin, &state, out)?;
+    Output::stdout(ctx).emit(&PinShown { pin, state })?;
     Ok(ExitCode::Success)
-}
-
-/// Reports `message` as a usage error on `pw`'s stderr, in the output format: exit code 2.
-fn bad_args(ctx: &Context, message: String) -> anyhow::Result<ExitCode> {
-    crate::output::report_error(
-        ctx.format,
-        &anyhow::anyhow!(message),
-        ExitCode::BadArgs,
-        &mut ctx.host.stderr.writer(),
-    )?;
-    Ok(ExitCode::BadArgs)
 }
 
 /// A number in decimal or `0x` hex.
@@ -289,10 +274,9 @@ pub enum Debug {
 }
 
 pub fn run(ctx: &Context, cmd: Debug) -> anyhow::Result<ExitCode> {
-    let out = &mut ctx.host.stdout.writer();
     match cmd {
         Debug::Pin(DebugPin::Get(PinArg { pin })) => {
-            return pin_command(ctx, pin, PinOp::Get, out);
+            return pin_command(ctx, pin, PinOp::Get);
         }
         Debug::Pin(DebugPin::Set {
             pin: PinArg { pin },
@@ -301,15 +285,15 @@ pub fn run(ctx: &Context, cmd: Debug) -> anyhow::Result<ExitCode> {
         }) => {
             let (mode, level) = match mode_level(setting, level) {
                 Ok(v) => v,
-                Err(e) => return bad_args(ctx, e),
+                Err(e) => return Ok(ctx.report(&anyhow::Error::msg(e), ExitCode::BadArgs)),
             };
-            return pin_command(ctx, pin, PinOp::Set(mode, level), out);
+            return pin_command(ctx, pin, PinOp::Set(mode, level));
         }
         Debug::Pin(DebugPin::Af {
             pin: PinArg { pin },
             af,
         }) => {
-            return pin_command(ctx, pin, PinOp::Af(af), out);
+            return pin_command(ctx, pin, PinOp::Af(af));
         }
         Debug::Pins { boot, diff } => {
             let dump = super::with_dongle(ctx, async |d| {
@@ -323,20 +307,18 @@ pub fn run(ctx: &Context, cmd: Debug) -> anyhow::Result<ExitCode> {
             if boot && dump.ports.is_empty() {
                 anyhow::bail!("the firmware has no boot capture");
             }
-            print_pins(ctx.format, &dump.ports, diff, out)?;
+            Output::stdout(ctx).emit(&PinTable::of(&dump.ports, diff))?;
         }
         Debug::Hub(DebugHub::Read { reg, len }) => {
             let data = super::with_dongle(ctx, async |d| d.debug().hub_read(reg, len).await)?;
-            print_hub(ctx.format, reg, &data, out)?;
+            Output::stdout(ctx).emit(&HubBytes { reg, data })?;
         }
         Debug::Hub(DebugHub::Write { reg, data }) => {
             super::with_dongle(ctx, async |d| d.debug().hub_write(reg, &data).await)?;
-            if !ctx.quiet {
-                eprintln!(
-                    "portwright: wrote {} byte(s) at hub register 0x{reg:02X}",
-                    data.len()
-                );
-            }
+            ctx.note(format!(
+                "wrote {} byte(s) at hub register 0x{reg:02X}",
+                data.len()
+            ));
         }
         Debug::Ucpd { port, role } => {
             let ports: Vec<UcpdPort> = match port {
@@ -354,11 +336,11 @@ pub fn run(ctx: &Context, cmd: Debug) -> anyhow::Result<ExitCode> {
                 }
                 Ok(states)
             })?;
-            print_ucpd(ctx.format, &states, out)?;
+            Output::stdout(ctx).emit(&UcpdPorts(states))?;
         }
         Debug::Reg { addr, words } => {
             let data = super::with_dongle(ctx, async |d| d.debug().reg_read(addr, words).await)?;
-            print_reg(ctx.format, addr, &data, out)?;
+            Output::stdout(ctx).emit(&RegWords { addr, words: data })?;
         }
     }
     Ok(ExitCode::Success)
@@ -387,80 +369,83 @@ fn pin_json(pin: McuPin, net: Option<&nets::Net>, s: &PinState) -> serde_json::V
     })
 }
 
-fn print_pin(
-    format: Format,
+/// The state of one pin.
+struct PinShown {
     pin: McuPin,
-    s: &PinState,
-    out: &mut impl Write,
-) -> anyhow::Result<()> {
-    match format {
-        Format::Text => writeln!(
-            out,
-            "{} {}: {}, reads {}",
-            nets::port_pin_name(pin),
-            net_name(pin),
-            debug::mode_text(s),
-            level(s.input)
-        )?,
-        Format::Json | Format::Jsonl => {
-            writeln!(out, "{}", pin_json(pin, nets::net_of(pin), s))?;
-        }
-    }
-    Ok(())
+    state: PinState,
 }
 
-fn print_pins(
-    format: Format,
-    ports: &[PortRegs],
-    diff: bool,
-    out: &mut impl Write,
-) -> anyhow::Result<()> {
-    let rows: Vec<(Pin, Option<PinState>)> = if diff {
-        debug::diff_reset(ports)
-            .into_iter()
-            .map(|d| (d.pin, Some(d.reset)))
-            .collect()
-    } else {
-        debug::pins(ports).into_iter().map(|p| (p, None)).collect()
-    };
-    match format {
-        Format::Text => {
-            if diff && rows.is_empty() {
-                writeln!(out, "every pin in its reset state")?;
-            }
-            for (p, reset) in &rows {
-                let net = p.net.map(|n| n.name).unwrap_or("-");
-                let mode = debug::mode_text(&p.state);
-                match reset {
-                    Some(reset) => writeln!(
-                        out,
-                        "{:<5} {net:<14} {mode:<32} (reset: {})",
-                        p.name(),
-                        debug::mode_text(reset)
-                    )?,
-                    None => writeln!(
-                        out,
-                        "{:<5} {net:<14} {mode:<32} reads {}",
-                        p.name(),
-                        level(p.state.input)
-                    )?,
-                }
-            }
-        }
-        Format::Json => {
-            let rows: Vec<_> = rows
-                .iter()
-                .map(|(p, reset)| row_json(p, reset.as_ref()))
-                .collect();
-            writeln!(out, "{}", serde_json::Value::Array(rows))?;
-        }
-        Format::Jsonl => {
-            for (p, reset) in &rows {
-                writeln!(out, "{}", row_json(p, reset.as_ref()))?;
-            }
-        }
+impl Render for PinShown {
+    fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+        writeln!(
+            out,
+            "{} {}: {}, reads {}",
+            th.key(nets::port_pin_name(self.pin)),
+            th.key(net_name(self.pin)),
+            th.value(debug::mode_text(&self.state)),
+            th.value(level(self.state.input))
+        )
     }
-    Ok(())
+
+    fn json(&self) -> serde_json::Value {
+        pin_json(self.pin, nets::net_of(self.pin), &self.state)
+    }
+}
+
+/// Every bonded pin, or with `--diff` the pins not in their reset state, each with that state.
+struct PinTable {
+    rows: Vec<(Pin, Option<PinState>)>,
+    diff: bool,
+}
+
+impl PinTable {
+    fn of(ports: &[PortRegs], diff: bool) -> Self {
+        let rows = if diff {
+            debug::diff_reset(ports)
+                .into_iter()
+                .map(|d| (d.pin, Some(d.reset)))
+                .collect()
+        } else {
+            debug::pins(ports).into_iter().map(|p| (p, None)).collect()
+        };
+        PinTable { rows, diff }
+    }
+}
+
+impl Render for PinTable {
+    fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+        if self.diff && self.rows.is_empty() {
+            writeln!(out, "{}", th.ok("every pin in its reset state"))?;
+        }
+        for (p, reset) in &self.rows {
+            write!(
+                out,
+                "{:<5} {:<14} {:<32} ",
+                th.key(p.name()),
+                th.key(p.net.map_or("-", |n| n.name)),
+                th.value(debug::mode_text(&p.state))
+            )?;
+            match reset {
+                Some(reset) => {
+                    let reset = format!("(reset: {})", debug::mode_text(reset));
+                    writeln!(out, "{}", th.dim(reset))?;
+                }
+                None => writeln!(out, "reads {}", th.value(level(p.state.input)))?,
+            }
+        }
+        Ok(())
+    }
+
+    fn json(&self) -> serde_json::Value {
+        serde_json::Value::Array(self.jsonl())
+    }
+
+    fn jsonl(&self) -> Vec<serde_json::Value> {
+        self.rows
+            .iter()
+            .map(|(p, reset)| row_json(p, reset.as_ref()))
+            .collect()
+    }
 }
 
 fn row_json(p: &Pin, reset: Option<&PinState>) -> serde_json::Value {
@@ -471,18 +456,25 @@ fn row_json(p: &Pin, reset: Option<&PinState>) -> serde_json::Value {
     j
 }
 
-fn print_hub(format: Format, reg: u8, data: &[u8], out: &mut impl Write) -> anyhow::Result<()> {
-    match format {
-        Format::Text => {
-            for (i, b) in data.iter().enumerate() {
-                writeln!(out, "0x{:02X}  0x{b:02X}", reg as usize + i)?;
-            }
+/// Registers of the hub from `reg` on.
+struct HubBytes {
+    reg: u8,
+    data: Vec<u8>,
+}
+
+impl Render for HubBytes {
+    fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+        for (i, b) in self.data.iter().enumerate() {
+            let reg = format!("0x{:02X}", usize::from(self.reg) + i);
+            let byte = format!("0x{b:02X}");
+            writeln!(out, "{}  {}", th.key(reg), th.value(byte))?;
         }
-        Format::Json | Format::Jsonl => {
-            writeln!(out, "{}", serde_json::json!({ "reg": reg, "data": data }))?
-        }
+        Ok(())
     }
-    Ok(())
+
+    fn json(&self) -> serde_json::Value {
+        serde_json::json!({ "reg": self.reg, "data": self.data })
+    }
 }
 
 fn port_name(p: UcpdPort) -> &'static str {
@@ -492,56 +484,64 @@ fn port_name(p: UcpdPort) -> &'static str {
     }
 }
 
-fn print_ucpd(
-    format: Format,
-    states: &[(UcpdPort, debug::Ucpd)],
-    out: &mut impl Write,
-) -> anyhow::Result<()> {
-    match format {
-        Format::Text => {
-            for (port, u) in states {
-                writeln!(
-                    out,
-                    "{}  role {:<6} cc1 {:<8} cc2 {:<8} CR 0x{:08X} SR 0x{:08X}",
-                    port_name(*port),
-                    u.role.map(debug::role_name).unwrap_or("?"),
-                    u.cc1,
-                    u.cc2,
-                    u.cr,
-                    u.sr
-                )?;
-            }
+/// The UCPD ports read, each with its role and CC lines.
+struct UcpdPorts(Vec<(UcpdPort, debug::Ucpd)>);
+
+impl Render for UcpdPorts {
+    fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+        for (port, u) in &self.0 {
+            writeln!(
+                out,
+                "{}  role {:<6} cc1 {:<8} cc2 {:<8} CR {} SR {}",
+                th.key(port_name(*port)),
+                th.value(u.role.map_or("?", debug::role_name)),
+                th.value(u.cc1),
+                th.value(u.cc2),
+                th.value(format!("0x{:08X}", u.cr)),
+                th.value(format!("0x{:08X}", u.sr))
+            )?;
         }
-        Format::Json | Format::Jsonl => {
-            let j: serde_json::Map<String, serde_json::Value> = states
-                .iter()
-                .map(|(p, u)| Ok((port_name(*p).to_string(), serde_json::to_value(u)?)))
-                .collect::<serde_json::Result<_>>()?;
-            writeln!(out, "{}", serde_json::Value::Object(j))?;
-        }
+        Ok(())
     }
-    Ok(())
+
+    fn json(&self) -> serde_json::Value {
+        self.0
+            .iter()
+            .map(|(p, u)| {
+                // strings and numbers: serialising can't fail
+                let state = serde_json::to_value(u).unwrap_or_default();
+                (port_name(*p).to_owned(), state)
+            })
+            .collect()
+    }
 }
 
-fn print_reg(format: Format, addr: u32, words: &[u32], out: &mut impl Write) -> anyhow::Result<()> {
-    match format {
-        Format::Text => {
-            for (i, w) in words.iter().enumerate() {
-                writeln!(out, "0x{:08X}  0x{w:08X}", addr + 4 * i as u32)?;
-            }
+/// Words of peripheral space from `addr` on.
+struct RegWords {
+    addr: u32,
+    words: Vec<u32>,
+}
+
+impl Render for RegWords {
+    fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+        for (addr, w) in (self.addr..).step_by(4).zip(&self.words) {
+            let addr = format!("0x{addr:08X}");
+            let word = format!("0x{w:08X}");
+            writeln!(out, "{}  {}", th.key(addr), th.value(word))?;
         }
-        Format::Json | Format::Jsonl => writeln!(
-            out,
-            "{}",
-            serde_json::json!({ "addr": addr, "words": words })
-        )?,
+        Ok(())
     }
-    Ok(())
+
+    fn json(&self) -> serde_json::Value {
+        serde_json::json!({ "addr": self.addr, "words": self.words })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cli::Format;
+    use crate::output::render;
     use portwright_core::mock::{MockDevice, MockState};
 
     fn rt() -> tokio::runtime::Runtime {
@@ -550,12 +550,6 @@ mod tests {
             .enable_all()
             .build()
             .unwrap()
-    }
-
-    fn text(f: impl FnOnce(&mut Vec<u8>) -> anyhow::Result<()>) -> String {
-        let mut out = Vec::new();
-        f(&mut out).unwrap();
-        String::from_utf8(out).unwrap()
     }
 
     #[test]
@@ -625,36 +619,31 @@ mod tests {
             (set, refused, boot, now, hub, ucpd, reg)
         });
 
-        insta::assert_snapshot!("pin_set", text(|o| print_pin(Format::Text, free, &set, o)));
-        insta::assert_snapshot!(
-            "pin_set_json",
-            text(|o| print_pin(Format::Json, free, &set, o))
-        );
+        let set = PinShown {
+            pin: free,
+            state: set,
+        };
+        insta::assert_snapshot!("pin_set", render(Format::Text, &set));
+        insta::assert_snapshot!("pin_set_json", render(Format::Json, &set));
         let refused = anyhow::Error::from(refused);
         assert!(matches!(ExitCode::from(&refused), ExitCode::DeviceError));
         insta::assert_snapshot!("pin_in_use", format!("{refused:#}"));
-        insta::assert_snapshot!(
-            "boot_diff",
-            text(|o| print_pins(Format::Text, &boot.ports, true, o))
-        );
-        insta::assert_snapshot!(
-            "pins_diff",
-            text(|o| print_pins(Format::Text, &now.ports, true, o))
-        );
-        insta::assert_snapshot!(
-            "pins_diff_jsonl",
-            text(|o| print_pins(Format::Jsonl, &now.ports, true, o))
-        );
-        insta::assert_snapshot!(
-            "pins",
-            text(|o| print_pins(Format::Text, &now.ports, false, o))
-        );
-        insta::assert_snapshot!("hub_read", text(|o| print_hub(Format::Text, 0x00, &hub, o)));
-        insta::assert_snapshot!("ucpd", text(|o| print_ucpd(Format::Text, &ucpd, o)));
-        insta::assert_snapshot!("ucpd_json", text(|o| print_ucpd(Format::Json, &ucpd, o)));
-        insta::assert_snapshot!(
-            "reg",
-            text(|o| print_reg(Format::Text, 0x5000_0000, &reg, o))
-        );
+        let boot_diff = PinTable::of(&boot.ports, true);
+        insta::assert_snapshot!("boot_diff", render(Format::Text, &boot_diff));
+        let diff = PinTable::of(&now.ports, true);
+        insta::assert_snapshot!("pins_diff", render(Format::Text, &diff));
+        insta::assert_snapshot!("pins_diff_jsonl", render(Format::Jsonl, &diff));
+        let pins = PinTable::of(&now.ports, false);
+        insta::assert_snapshot!("pins", render(Format::Text, &pins));
+        let hub = HubBytes { reg: 0, data: hub };
+        insta::assert_snapshot!("hub_read", render(Format::Text, &hub));
+        let ucpd = UcpdPorts(ucpd);
+        insta::assert_snapshot!("ucpd", render(Format::Text, &ucpd));
+        insta::assert_snapshot!("ucpd_json", render(Format::Json, &ucpd));
+        let reg = RegWords {
+            addr: 0x5000_0000,
+            words: reg,
+        };
+        insta::assert_snapshot!("reg", render(Format::Text, &reg));
     }
 }

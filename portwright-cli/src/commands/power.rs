@@ -916,57 +916,62 @@ fn watch(ctx: &Context, source: Source, count: Option<u64>) -> anyhow::Result<Ex
     super::runtime()?.block_on(async {
         let dongle = super::open(ctx, selector.as_ref()).await?;
         let mut observer = observe_meter(&dongle, source).await?;
-        let mut clock = WatchClock::default();
-        let mut left = count.unwrap_or(u64::MAX);
-        while left > 0 {
-            tokio::select! {
-                event = observer.recv_event() => match event {
-                    Ok(ObserveEvent::Update(u)) => {
-                        if u.missed > 0 {
-                            eprintln!("portwright: {} sample(s) missed", u.missed);
-                        }
-                        match u.value.reading {
-                            Some(BatchedOwned::Samples(series)) => {
-                                match BatchedOwned::Samples(series)
-                                    .into_samples(u.t, u.sample_times.as_deref())
-                                {
-                                    Ok(rows) => {
-                                        for (r, t) in rows.into_iter().take(usize::try_from(left).unwrap_or(usize::MAX)) {
-                                            out.record(&SampleLine { t_s: t.as_ref().map(Second::to_f64), reading: r })?;
-                                            left -= 1;
-                                        }
-                                    }
-                                    Err(e) => eprintln!("portwright: malformed samples: {e}"),
-                                }
-                            }
-                            Some(BatchedOwned::One(r)) => {
-                                out.record(&WatchLine { elapsed: clock.elapsed(u.t.as_ref()), reading: r })?;
-                                left -= 1;
-                            }
-                            None => {}
-                        }
-                    }
-                    Ok(ObserveEvent::Disconnected) => eprintln!("portwright: link down, waiting..."),
-                    Ok(ObserveEvent::Resumed) => eprintln!("portwright: link back"),
-                    Ok(ObserveEvent::Dropped { events }) => {
-                        eprintln!("portwright: {events} update(s) dropped, the queue was full");
-                    }
-                    Ok(ObserveEvent::Ended) => {
-                        eprintln!("portwright: the device ended the observation");
-                        break;
-                    }
-                    Err(e) => {
-                        eprintln!("portwright: {e}");
-                        break;
-                    }
-                },
-                _ = tokio::signal::ctrl_c() => break,
-            }
-        }
+        print_readings(ctx, &mut observer, count, &mut out).await?;
         dongle.close().await?;
         Ok::<(), anyhow::Error>(())
     })?;
     Ok(ExitCode::Success)
+}
+
+/// Prints the readings of `observer` until `count` are out or Ctrl-C. A stream that ends before is an error.
+async fn print_readings<W: Write>(
+    ctx: &Context,
+    observer: &mut Observer<PowerMeterUpdate>,
+    count: Option<u64>,
+    out: &mut Output<W>,
+) -> anyhow::Result<()> {
+    let mut clock = WatchClock::default();
+    let mut left = count.unwrap_or(u64::MAX);
+    while left > 0 {
+        tokio::select! {
+            event = observer.recv_event() => match event {
+                Ok(ObserveEvent::Update(u)) => {
+                    if u.missed > 0 {
+                        ctx.warn_loss(format!("{} sample(s) missed", u.missed));
+                    }
+                    match u.value.reading {
+                        Some(BatchedOwned::Samples(series)) => {
+                            match BatchedOwned::Samples(series)
+                                .into_samples(u.t, u.sample_times.as_deref())
+                            {
+                                Ok(rows) => {
+                                    for (r, t) in rows.into_iter().take(usize::try_from(left).unwrap_or(usize::MAX)) {
+                                        out.record(&SampleLine { t_s: t.as_ref().map(Second::to_f64), reading: r })?;
+                                        left -= 1;
+                                    }
+                                }
+                                Err(e) => ctx.warn_loss(format!("malformed samples: {e}")),
+                            }
+                        }
+                        Some(BatchedOwned::One(r)) => {
+                            out.record(&WatchLine { elapsed: clock.elapsed(u.t.as_ref()), reading: r })?;
+                            left -= 1;
+                        }
+                        None => {}
+                    }
+                }
+                Ok(ObserveEvent::Disconnected) => ctx.note("link down, waiting..."),
+                Ok(ObserveEvent::Resumed) => ctx.note("link back"),
+                Ok(ObserveEvent::Dropped { events }) => {
+                    ctx.warn_loss(format!("{events} update(s) dropped, the queue was full"));
+                }
+                Ok(ObserveEvent::Ended) => anyhow::bail!("the device ended the observation"),
+                Err(e) => return Err(e.into()),
+            },
+            _ = tokio::signal::ctrl_c() => break,
+        }
+    }
+    Ok(())
 }
 
 /// Observe `meter.reading` as `source` asks: `power watch` and `power plot`.
@@ -1175,16 +1180,8 @@ mod tests {
         assert!(parse_volt("nope").is_err());
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn on_reports_a_trip_as_failure() {
-        let mock = MockDevice::start("cli/power_trip");
-        // a switch that tripped after it was on (the mock refuses to switch on over the limit, CORE-6)
-        mock.with(|s| s.plug_vbus = VbusState::Tripped(GuardTrip::OverVoltage))
-            .await;
-        let dongle = mock.open().await.unwrap();
-        let state = dongle.plug().vbus().await.unwrap();
-        assert_eq!(state, VbusState::Tripped(GuardTrip::OverVoltage));
-        let ctx = Context {
+    fn quiet_context() -> Context {
+        Context {
             device: None,
             format: Format::Text,
             color: crate::cli::ColorMode::Never,
@@ -1194,7 +1191,35 @@ mod tests {
             host: crate::host::Host::isolated(vec![]),
             lock_wait: std::time::Duration::ZERO,
             command_line: String::new(),
-        };
+        }
+    }
+
+    /// `power watch` whose stream ends before its count: a failure, not a short result with exit 0.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_watch_that_ends_early_fails() {
+        let mock = MockDevice::start("cli/power_watch_ends");
+        let dongle = mock.open().await.unwrap();
+        let source = Source::Every(Duration::from_millis(20));
+        let mut observer = observe_meter(&dongle, source).await.unwrap();
+        dongle.close().await.unwrap();
+        let mut out = Output::new(Format::Jsonl, Theme::plain(), Vec::new());
+        let watched = print_readings(&quiet_context(), &mut observer, None, &mut out);
+        let ended = tokio::time::timeout(Duration::from_secs(5), watched)
+            .await
+            .expect("the closed link ends the stream");
+        assert!(ended.is_err(), "{ended:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn on_reports_a_trip_as_failure() {
+        let mock = MockDevice::start("cli/power_trip");
+        // a switch that tripped after it was on (the mock refuses to switch on over the limit, CORE-6)
+        mock.with(|s| s.plug_vbus = VbusState::Tripped(GuardTrip::OverVoltage))
+            .await;
+        let dongle = mock.open().await.unwrap();
+        let state = dongle.plug().vbus().await.unwrap();
+        assert_eq!(state, VbusState::Tripped(GuardTrip::OverVoltage));
+        let ctx = quiet_context();
         let code = report_vbus_state(&ctx, "plug", state, true).unwrap();
         assert!(matches!(code, ExitCode::Failure));
         dongle.close().await.unwrap();

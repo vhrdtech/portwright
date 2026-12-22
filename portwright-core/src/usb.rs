@@ -8,13 +8,13 @@
 //! on the scene clock.
 
 use std::collections::HashSet;
-use std::fmt;
 use std::pin::Pin;
-use std::str::FromStr;
 use std::time::{Duration, Instant};
 
 use futures_core::Stream;
 use portwright_api::VbusState;
+/// A USB device's vendor and product id, written `0bda:9210` as `lsusb` does.
+pub use wire_weaver_client::UsbId;
 use ww_si::Second;
 
 use crate::device::ConnectTo;
@@ -25,48 +25,10 @@ use crate::{Dongle, Error, Result};
 pub const OFF_MAX: Duration =
     Duration::from_millis(portwright_board::power::MAX_CYCLE_OFF_MS as u64);
 
-/// A USB device's vendor and product id, written `0bda:9210` as `lsusb` does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct VidPid {
-    pub vid: u16,
-    pub pid: u16,
-}
-
-impl fmt::Display for VidPid {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{:04x}:{:04x}", self.vid, self.pid)
-    }
-}
-
-/// A string that is not `VID:PID` in hex.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("{0:?}: expected VID:PID in hex, e.g. 0bda:9210")]
-pub struct BadVidPid(pub String);
-
-impl FromStr for VidPid {
-    type Err = BadVidPid;
-
-    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
-        let bad = || BadVidPid(s.to_owned());
-        let (vid, pid) = s.trim().split_once(':').ok_or_else(bad)?;
-        let hex = |h: &str| {
-            let h = h.strip_prefix("0x").unwrap_or(h);
-            if h.is_empty() || h.len() > 4 {
-                return None;
-            }
-            u16::from_str_radix(h, 16).ok()
-        };
-        Ok(VidPid {
-            vid: hex(vid).ok_or_else(bad)?,
-            pid: hex(pid).ok_or_else(bad)?,
-        })
-    }
-}
-
 /// What to wait for after a cycle: the device, and for how long.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UsbWait {
-    pub device: VidPid,
+    pub device: UsbId,
     pub timeout: Duration,
 }
 
@@ -74,7 +36,7 @@ pub struct UsbWait {
 /// timeout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WaitResult {
-    pub device: VidPid,
+    pub device: UsbId,
     pub timeout: Duration,
     pub listed_after: Option<Duration>,
 }
@@ -116,7 +78,7 @@ impl Dongle {
             (Some(watch), _) => watch.wait(w, reconnected).await?,
             #[cfg(feature = "mock")]
             (None, ConnectTo::InProcess(path)) => {
-                crate::mock::wait_listed(path, (w.device.vid, w.device.pid), w.timeout)
+                crate::mock::wait_listed(path, w.device, w.timeout)
                     .await
                     .flatten()
             }
@@ -140,7 +102,7 @@ struct OsWatch {
 }
 
 impl OsWatch {
-    async fn start(device: VidPid) -> Result<Self> {
+    async fn start(device: UsbId) -> Result<Self> {
         // watching first: a device listed after the list below is in the events
         let events =
             nusb::watch_devices().map_err(|e| Error::Link(format!("watching USB devices: {e}")))?;
@@ -172,8 +134,8 @@ impl OsWatch {
     }
 }
 
-fn matches(device: VidPid, d: &nusb::DeviceInfo) -> bool {
-    d.vendor_id() == device.vid && d.product_id() == device.pid
+fn matches(device: UsbId, d: &nusb::DeviceInfo) -> bool {
+    UsbId::new(d.vendor_id(), d.product_id()) == device
 }
 
 #[cfg(test)]
@@ -181,26 +143,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn vid_pid_parses_as_lsusb_writes_it() {
-        let id: VidPid = "0bda:9210".parse().unwrap();
-        assert_eq!(
-            id,
-            VidPid {
-                vid: 0x0bda,
-                pid: 0x9210
-            }
-        );
-        assert_eq!(id.to_string(), "0bda:9210");
-        assert_eq!(
-            "0x1209:0x1".parse::<VidPid>().unwrap().to_string(),
-            "1209:0001"
-        );
-        assert_eq!(
-            "C0DE:CAFE".parse::<VidPid>().unwrap().to_string(),
-            "c0de:cafe"
-        );
+    fn device_to_wait_for_is_written_as_lsusb_does() {
+        for (text, written) in [
+            ("0bda:9210", "0bda:9210"),
+            ("0x1209:0x1", "1209:0001"),
+            (" C0DE:CAFE ", "c0de:cafe"),
+        ] {
+            let id: UsbId = text.parse().unwrap();
+            assert_eq!(id.to_string(), written);
+        }
         for bad in ["", "0bda", "0bda:", ":9210", "0bda:92100", "xyz:1", "1:2:3"] {
-            assert!(bad.parse::<VidPid>().is_err(), "{bad}");
+            assert!(bad.parse::<UsbId>().is_err(), "{bad}");
         }
     }
 }

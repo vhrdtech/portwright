@@ -132,8 +132,8 @@ pub fn run(ctx: &Context, args: Vec<OsString>) -> anyhow::Result<ExitCode> {
     let name = name.to_string_lossy();
     let path_var = std::env::var_os("PATH").unwrap_or_default();
     let Some(plugin) = list_plugins(&path_var).remove(name.as_ref()) else {
-        eprintln!("portwright: error: {}", not_found(&name, &path_var));
-        return Ok(ExitCode::BadArgs);
+        let err = anyhow::Error::msg(not_found(&name, &path_var));
+        return Ok(ctx.report(&err, ExitCode::BadArgs));
     };
 
     let mut command = std::process::Command::new(&plugin);

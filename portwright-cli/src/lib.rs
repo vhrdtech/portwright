@@ -4,12 +4,16 @@
 //! several command lines in-process against one mock (CLI-57). Examples (e.g. `examples/theme_preview.rs`) reuse
 //! the theme and command tree.
 
+// `pw` writes to its host's streams: results through `output`, messages through `messages`
+#![deny(clippy::print_stdout, clippy::print_stderr)]
+
 pub mod cli;
 pub mod commands;
 pub mod completion;
 pub mod context;
 pub mod exit;
 pub mod host;
+pub mod messages;
 pub mod output;
 pub mod project_config;
 pub mod reference;
@@ -39,12 +43,8 @@ pub fn run(
         Ok(code) => code,
         // `pw power status | head -2`: a reader that went away is not an error (CLI-48)
         Err(err) if exit::is_broken_pipe(&err) => exit::ExitCode::Success,
-        Err(err) => {
-            let code = exit::ExitCode::from(&err);
-            // text: one line; json / jsonl: one json object (CLI-52). Nothing more to do if stderr is gone too.
-            _ = output::report_error(ctx.format, &err, code, &mut host.stderr.writer());
-            code
-        }
+        // text: one line; json / jsonl: one json object (CLI-52)
+        Err(err) => ctx.report(&err, exit::ExitCode::from(&err)),
     }
 }
 

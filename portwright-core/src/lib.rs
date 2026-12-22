@@ -28,6 +28,7 @@ pub mod nets;
 pub mod paced;
 pub mod pd;
 pub mod release;
+pub mod signature;
 pub mod swd_memtest;
 mod texts;
 pub mod trace;

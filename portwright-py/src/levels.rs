@@ -10,7 +10,7 @@ use portwright_core::client::observe::{
     BatchedOwned, ObserveEvent, Observer, PowerMeterObserve, PowerMeterUpdate, on_change, periodic,
 };
 use portwright_core::levels::Side;
-use portwright_core::usb::{UsbWait, VidPid, WaitResult};
+use portwright_core::usb::{UsbId, UsbWait, WaitResult};
 use portwright_core::vbus;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -530,9 +530,9 @@ impl Usb {
         let timeout = duration(timeout, "timeout")?;
         let wait = wait_for
             .map(|w| {
-                w.parse::<VidPid>()
+                w.parse::<UsbId>()
                     .map(|device| UsbWait { device, timeout })
-                    .map_err(|e| PyValueError::new_err(e.to_string()))
+                    .map_err(|e| PyValueError::new_err(format!("{w:?}: {e}")))
             })
             .transpose()?;
         self.shared.run(py, async move |d| {
@@ -619,7 +619,7 @@ impl Header {
 
 level!(
     /// VIO, the signal level of the plug SBU lines and header H1..H3 (H0 stays 3.3 V), as `pw vio` sets it: 1.2 to
-    /// 3.3 V, or 0 for off, as after a start.
+    /// 3.3 V, or 0 for off, as after a start unless the setting `vio_at_boot` gives a level.
     Vio,
     "Vio"
 );
@@ -897,6 +897,26 @@ impl Settings {
                 .settings()
                 .set_plug_vbus_cut_current(current)
                 .await
+        })
+    }
+
+    /// VIO after every start in V, 1.2 to 3.3 V; 0: it stays off. `pw.vio` itself does not change now.
+    #[getter]
+    fn vio_at_boot(&self, py: Python<'_>) -> PyResult<f64> {
+        self.shared.run(py, async |d| {
+            d.device()
+                .settings()
+                .vio_at_boot()
+                .await
+                .map(|v| v.to_f64())
+        })
+    }
+
+    #[setter]
+    fn set_vio_at_boot(&self, py: Python<'_>, level: f64) -> PyResult<()> {
+        let level = ww_si::Volt::milli(milli(level, "vio_at_boot")?);
+        self.shared.run(py, async move |d| {
+            d.device().settings().set_vio_at_boot(level).await
         })
     }
 

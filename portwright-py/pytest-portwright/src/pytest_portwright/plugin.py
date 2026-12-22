@@ -49,7 +49,8 @@ def pytest_addoption(parser):
         "--portwright-vio",
         metavar="VOLTS",
         help="VIO for the session, the level of the plug SBU lines that the console needs: the device's I/O voltage, "
-        "such as 3.3 (ini: portwright_vio). Default: left as it is, and it is off after the dongle starts",
+        "such as 3.3 (ini: portwright_vio). Default: left as it is, and it is off after the dongle starts "
+        "unless its setting vio_at_boot gives a level",
     )
     group.addoption(
         "--portwright-orientation",

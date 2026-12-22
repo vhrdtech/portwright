@@ -11,6 +11,7 @@ mod book_scripting;
 mod bringup;
 mod calibrate;
 mod lock;
+mod one_output;
 
 use portwright_bench::{Bench, LATEST_RELEASE, MockReleases, Scene, Slot};
 use portwright_cli::exit::ExitCode;
@@ -407,6 +408,22 @@ fn each_fails_when_one_run_fails() {
     assert!(run.stderr.contains("2 of 2 failed"), "{}", run.stderr);
 }
 
+/// `settings reset` writes a note before it opens the dongle: the line of a failed run shows the error, whatever colour
+/// or format the run has.
+#[test]
+fn each_shows_the_error_of_a_run_not_its_note() {
+    let bench = rack();
+    let _job = bench.hold("ci job 45");
+    for options in ["", " --color always", " --format json"] {
+        let run = bench.run(&format!("pw each 'rack-1' -- settings reset{options}"));
+        assert_eq!(run.code, ExitCode::Failure, "{options}: {run:?}");
+        assert!(run.stdout.contains("ci job 45"), "{options}: {run:?}");
+        assert!(!run.stdout.contains("resetting"), "{options}: {run:?}");
+        assert!(!run.stdout.contains("portwright:"), "{options}: {run:?}");
+        assert!(!run.stdout.contains('\x1b'), "{options}: {run:?}");
+    }
+}
+
 #[test]
 fn each_without_a_match_is_no_device() {
     let bench = rack();
@@ -573,6 +590,98 @@ fn fw_update_refuses_a_checksum_mismatch() {
     let json: serde_json::Value =
         serde_json::from_str(&version.stdout).expect("version prints JSON");
     assert_eq!(json["version"], "0.24.0", "{json}");
+}
+
+/// CLI-61: a release `pw` cannot trust is refused for an update and a first flash, with nothing written.
+#[test]
+fn fw_update_refuses_a_release_it_cannot_trust() {
+    let releases = || MockReleases::new(LATEST_RELEASE);
+    let old = MockReleases::new([0, 24, 0]);
+    for (releases, named) in [
+        (releases().without_keys(), "this build has no release key"),
+        (
+            releases().unsigned(),
+            "no signature (`portwright-fw-0.25.0.elf.minisig`)",
+        ),
+        (
+            releases().with_signature_of(&old),
+            "the signature does not match the image",
+        ),
+    ] {
+        let bench = Bench::new(Scene::Phone).with_releases(releases.clone());
+        for line in ["pw fw update", "pw fw update --force", "pw fw update --all"] {
+            let refused = bench.run(line);
+            assert_eq!(refused.code, ExitCode::Failure, "{refused:?}");
+            assert!(refused.stdout.is_empty(), "{refused:?}");
+            assert!(refused.stderr.contains(named), "{named}: {refused:?}");
+        }
+        bench.with_state(|s| assert!(s.reboots.is_empty(), "{:?}", s.reboots));
+
+        let (blank, boards) = Bench::blank_boards(1);
+        let refused = blank.with_releases(releases).run("pw fw first-flash");
+        assert_eq!(refused.code, ExitCode::Failure, "{refused:?}");
+        assert!(refused.stderr.contains(named), "{named}: {refused:?}");
+        assert_eq!(boards.chip(0).unwrap().option_writes(), 0);
+    }
+}
+
+#[test]
+fn fw_version_says_that_the_latest_release_cannot_be_checked() {
+    let bench =
+        Bench::new(Scene::Phone).with_releases(MockReleases::new(LATEST_RELEASE).without_keys());
+    let version = bench.run("pw fw version");
+    assert_eq!(version.code, ExitCode::Success, "{version:?}");
+    assert!(
+        version
+            .stdout
+            .contains("not trusted: this build has no release key"),
+        "{version:?}"
+    );
+    assert!(!version.stdout.contains("pw fw update"), "{version:?}");
+}
+
+/// An old release, its signature still valid, offered as the latest: a dongle on a newer firmware keeps it.
+#[test]
+fn fw_update_does_not_go_back_to_an_older_release() {
+    let bench = Bench::new(Scene::Phone).with_releases(MockReleases::new([0, 23, 0]));
+    let kept = bench.run("pw fw update");
+    assert_eq!(kept.code, ExitCode::Success, "{kept:?}");
+    assert!(
+        kept.stdout
+            .contains("newer than the latest release v0.23.0"),
+        "{kept:?}"
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(&bench.run("pw fw update --format json").stdout).unwrap();
+    assert_eq!(json["result"], "newer", "{json}");
+    bench.with_state(|s| assert!(s.reboots.is_empty(), "{:?}", s.reboots));
+    // the person can still ask for it
+    let forced = bench.run("pw fw update --force --format json");
+    assert_eq!(forced.code, ExitCode::Success, "{forced:?}");
+    let json: serde_json::Value = serde_json::from_str(&forced.stdout).unwrap();
+    assert_eq!(json["new"]["version"], "0.23.0", "{json}");
+}
+
+/// A file the person names is written without a key and without a release, and stderr says it is not signed.
+#[test]
+fn a_local_firmware_is_written_and_named_as_not_signed() {
+    use portwright_core::mock::release::mock_firmware_elf;
+    let elf = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(elf.path(), mock_firmware_elf([0, 26, 0])).unwrap();
+    let path = elf.path().display();
+    let releases = MockReleases::new(LATEST_RELEASE).without_keys();
+    let bench = Bench::new(Scene::Phone).with_releases(releases.clone());
+    let written = bench.run(&format!("pw fw update {path}"));
+    assert_eq!(written.code, ExitCode::Success, "{written:?}");
+    let word = format!("{path} is not a signed release: no signature is checked");
+    assert!(written.stderr.contains(&word), "{written:?}");
+
+    let blank = Bench::blank_boards(1).0.with_releases(releases);
+    let flashed = blank.run(&format!("pw fw first-flash {path} --format json"));
+    assert_eq!(flashed.code, ExitCode::Success, "{flashed:?}");
+    assert!(flashed.stderr.contains(&word), "{flashed:?}");
+    let json: serde_json::Value = serde_json::from_str(&flashed.stdout).unwrap();
+    assert_eq!(json["release"], serde_json::Value::Null, "{json}");
 }
 
 #[test]

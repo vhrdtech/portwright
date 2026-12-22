@@ -41,7 +41,7 @@ pub struct MockServer {
     pub device_counters_watch_stream: ww_stream::tx::Counted,
     /// State of the reliable stream `device_log_frames` (never opened: `Unimplemented`)
     pub device_log_frames_stream: ww_stream::tx::Reliable<ww_stream::store::RamRing<4096>>,
-    /// State of the counted stream `inputs_events` (never opened: `Unimplemented`)
+    /// `inputs.events`
     pub inputs_events_stream: ww_stream::tx::Counted,
     /// Counted streams of `uart[]` and `gpio[].pin[]`, never opened (`Unimplemented`)
     pub unopened: ww_stream::tx::Counted,
@@ -487,14 +487,19 @@ impl MockServer {
         if self.state.plug_is_sink() && self.state.set_plug_role(Role::Released) {
             self.state.plug_sink = PlugSink::new(Role::Released);
         }
+        self.state.inputs.restart();
+        self.mark_changed_inputs_button();
+        self.mark_changed_inputs_switch();
         self.mark_changed_header_relay();
         self.mark_changed_header_vbus_sw_mode();
         self.mark_changed_header_vbus_sw();
         self.release_sbu();
         if self.state.vio_supply == Supply::Dac {
-            self.state.vio_mv = 0;
-            self.state.vio_fault = None;
-            self.state.vio_busy_reads = 0;
+            // a level this board does not take leaves VIO off, as do the ROM bootloader and the default 0 V
+            let at_boot = Supply::Dac.request(&self.state.settings.vio_at_boot);
+            let level_mv = at_boot.ok().flatten();
+            self.state
+                .set_vio(level_mv.filter(|_| into == ww_dfu::BootTarget::App));
             self.mark_changed_vio_level();
             self.mark_changed_sbu_level();
         }
@@ -665,7 +670,6 @@ impl MockServer {
             return SetError(CommonError::Fault { code });
         }
         self.state.settings.button_action = value;
-        self.state.button_action = value;
         Set
     }
 
@@ -760,6 +764,28 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<ww_si::Ampere, wire_weaver::Error<'_, PowerError, Cause>> {
         Value(self.state.settings.plug_vbus_cut_current)
+    }
+
+    async fn set_device_settings_vio_at_boot(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+        value: ww_si::Volt,
+    ) -> SetResult<wire_weaver::Error<'_, VioError, Cause>> {
+        if let Some(code) = self.state.settings_fault {
+            return SetError(CommonError::Fault { code }.into());
+        }
+        if let Err(e) = self.state.vio_supply.request(&value) {
+            return SetError(e.into());
+        }
+        self.state.settings.vio_at_boot = value;
+        Set
+    }
+
+    async fn get_device_settings_vio_at_boot(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> GetResult<ww_si::Volt, wire_weaver::Error<'_, VioError, Cause>> {
+        Value(self.state.settings.vio_at_boot)
     }
 
     async fn device_settings_reset(
@@ -1282,15 +1308,7 @@ impl MockServer {
                 SetError(wire_weaver::Error::Common(expander_refused()))
             }
             Ok(level_mv) => {
-                self.state.vio_mv = level_mv.unwrap_or(0);
-                self.state.vio_fault = None;
-                self.state.vio_busy_reads = 0;
-                if level_mv.is_some() {
-                    self.state.vio_busy_reads = self.state.vio_settle_reads;
-                    if let Some(fault) = self.state.vio_fault_on_set {
-                        self.state.fail_vio(fault);
-                    }
-                }
+                self.state.set_vio(level_mv);
                 self.mark_changed_vio_level();
                 self.mark_changed_sbu_level();
                 Set
@@ -1480,14 +1498,20 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<portwright_api::ButtonState, CommonError<'_, Cause>> {
-        Value(self.state.button.clone())
+        match self.state.button() {
+            Some(state) => Value(state),
+            None => GetError(CommonError::Timeout),
+        }
     }
 
     async fn get_inputs_switch(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<portwright_api::SwitchPosition, CommonError<'_, Cause>> {
-        Value(self.state.switch)
+        match self.state.switch() {
+            Some(position) => Value(position),
+            None => GetError(CommonError::Timeout),
+        }
     }
 
     async fn inputs_events(&mut self, _cx: &mut Context<'_, impl EventOut>) -> RpcResult<()> {
@@ -1505,7 +1529,12 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::ButtonAction,
     ) -> SetResult<wire_weaver::CommonError<'_, Cause>> {
-        self.state.button_action = value;
+        if value != ButtonAction::Off {
+            return SetError(CommonError::InvalidArgument {
+                arg: ww_si::Index::new(0),
+                reason: Detail::text("the button has no actions, only `Off`"),
+            });
+        }
         Set
     }
 
@@ -1513,7 +1542,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<portwright_api::ButtonAction, wire_weaver::CommonError<'_, Cause>> {
-        Value(self.state.button_action)
+        Value(ButtonAction::Off)
     }
 
     // ---- portwright_api::Hub at hub ----
@@ -2507,9 +2536,9 @@ impl MockServer {
             "current" => ((s.reading.current.to_f64() * 1e3).round() as i32, 7_200),
             "vdda" => (s.faults.vdda_mv.unwrap_or(3_300), 3_600),
             "temperature" => (s.temperature.coord.value + 273_150, 398_150),
-            // PA7 with its pull-up: low while the button is held
+            // PA7: the button and the slide switch on one input
             "button" => {
-                let level = if s.button.pressed { 0 } else { 3_300 };
+                let level = i32::from(s.inputs.pin_mv());
                 (s.faults.button_mv.unwrap_or(level), 3_600)
             }
             "sbu1" => ((sbu1_v * 1e3).round() as i32, 3_600),

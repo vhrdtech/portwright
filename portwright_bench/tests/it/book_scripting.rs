@@ -103,7 +103,7 @@ fn smoke_script_leaves_the_power_off() {
 }
 
 /// The firmware update page: the version, an update from the latest release, all dongles, offline, a checksum
-/// mismatch, and a firmware on an older API wire line (CLI-66).
+/// mismatch, a build without a release key (CLI-61), and a firmware on an older API wire line (CLI-66).
 #[test]
 fn book_output_firmware_update() {
     check_transcript(
@@ -133,6 +133,11 @@ fn book_output_firmware_update() {
                 .with_releases(MockReleases::new(LATEST_RELEASE).with_corrupt_image())
         },
         &["pw fw update"],
+    );
+    check_bench(
+        "basic/firmware_update/no_key.txt",
+        || Bench::new(Scene::Phone).with_releases(MockReleases::new(LATEST_RELEASE).without_keys()),
+        &["pw fw version", "pw fw update"],
     );
     check_bench(
         "basic/firmware_update/older_line.txt",

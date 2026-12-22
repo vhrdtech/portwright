@@ -19,9 +19,8 @@ to.
   ```sh
   pw cc plug --role sink                    # Portwright asks the power bank for power
   pw cc host --role source --pd 15V         # and offers the laptop up to 15 V (PD source on the receptacle)
-  pw cc status
-  #  plug: power bank sources 15 V 3 A · host: laptop sinks, 15 V 2.9 A contract · data: laptop is host (DR_Swap)
-  pw power watch                            # ← DUT 2.71 A, 40.7 W: the bank charges the laptop
+  pw cc status                              # the role and the contract on each side
+  pw power watch                            # a negative current: the bank charges the laptop
   ```
 ])
 
