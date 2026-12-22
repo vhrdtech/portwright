@@ -239,41 +239,62 @@ impl MockServer {
     /// `bytes` the device on the plug sent on its TX line: to `uart[0].rx` or `uart[0].monitor` (line A), whichever
     /// runs; lost otherwise.
     async fn plug_receive(&mut self, bytes: &[u8], out: &mut impl EventOut) {
-        if bytes.is_empty() {
+        if bytes.is_empty() || !self.state.plug_uart_connected() {
             return;
         }
+        self.state.serial_receive(bytes);
+        self.send_plug_copy(ww_uart::MonitorLine::A, bytes, out)
+            .await;
+    }
+
+    /// `bytes` of `line`: on `uart[0].rx` what a port in line mode received, on `uart[0].monitor` what the monitor
+    /// hears, alone or beside the serial port.
+    pub(super) async fn send_plug_copy(
+        &mut self,
+        line: ww_uart::MonitorLine,
+        bytes: &[u8],
+        out: &mut impl EventOut,
+    ) {
         let t = Some(Second::micro(self.clock_us));
-        let chunk = ww_uart::RxChunk {
+        let n = bytes.len() as u64;
+        let chunk = || ww_uart::RxChunk {
             end: None,
             flags: None,
             bytes: MaxLen::new_unchecked(RefVec::new_bytes(bytes)),
         };
-        let n = bytes.len() as u64;
-        if !self.state.plug_uart_connected() {
-            return;
-        }
-        match self.state.plug_uart {
+        let is_port = matches!(
+            self.state.plug_uart,
             PlugUart::Port {
                 mode: ww_uart::Mode::Asynchronous,
                 ..
-            } => {
-                _ = api_impl::stream_data_ser()
-                    .uart(0)
-                    .rx_send(&mut self.plug_rx, &chunk, n, t, out)
-                    .await;
             }
-            PlugUart::Monitor => {
-                let item = ww_uart::MonitorChunk {
-                    line: ww_uart::MonitorLine::A,
-                    chunk,
-                };
-                _ = api_impl::stream_data_ser()
-                    .uart(0)
-                    .monitor_send(&mut self.plug_monitor, &item, n, t, out)
-                    .await;
-            }
-            _ => {}
+        );
+        if is_port && line == ww_uart::MonitorLine::A {
+            _ = api_impl::stream_data_ser()
+                .uart(0)
+                .rx_send(&mut self.plug_rx, &chunk(), n, t, out)
+                .await;
         }
+        if self.state.plug_uart == PlugUart::Monitor || self.state.terminal.tapped {
+            let item = ww_uart::MonitorChunk {
+                line,
+                chunk: chunk(),
+            };
+            _ = api_impl::stream_data_ser()
+                .uart(0)
+                .monitor_send(&mut self.plug_monitor, &item, n, t, out)
+                .await;
+        }
+    }
+
+    /// Refuses while the serial port has `uart[0]`.
+    fn check_uart_owner(&self) -> Result<(), CommonError<'static, Cause>> {
+        if self.state.serial_owns() {
+            return Err(CommonError::InUse {
+                by: Detail::Typed(Cause::UartAcm),
+            });
+        }
+        Ok(())
     }
 
     /// [MockState::bank_gpio_change], with the change of `sbu.function` it makes on SBU1 / SBU2 marked.
@@ -1724,7 +1745,11 @@ impl MockServer {
                     ..
                 }
             );
-            if !line || !self.state.plug_uart_connected() || self.check_plug_drives().is_err() {
+            if !line
+                || self.state.serial_owns()
+                || !self.state.plug_uart_connected()
+                || self.check_plug_drives().is_err()
+            {
                 return;
             }
             let back = match &mut self.state.scene {
@@ -1799,6 +1824,9 @@ impl MockServer {
             return Ready(Err(CommonError::Unsupported));
         }
         if plug {
+            if let Err(e) = self.check_uart_owner() {
+                return Ready(Err(e));
+            }
             if self.state.plug_uart == PlugUart::Monitor {
                 return Ready(Err(CommonError::InUse {
                     by: Detail::Typed(Cause::UartMonitor),
@@ -1826,6 +1854,11 @@ impl MockServer {
         pin: ww_uart::Pin,
         _is_high: bool,
     ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
+        if index_chain[0].get().0 == 0
+            && let Err(e) = self.check_uart_owner()
+        {
+            return Ready(Err(e));
+        }
         let test = matches!(
             self.state.plug_uart,
             PlugUart::Port {
@@ -1873,6 +1906,9 @@ impl MockServer {
                 reason: Detail::Typed(Cause::BreakUpTo5s),
             }));
         };
+        if let Err(e) = self.check_uart_owner() {
+            return Ready(Err(e));
+        }
         let line = matches!(
             self.state.plug_uart,
             PlugUart::Port {
@@ -1925,6 +1961,11 @@ impl MockServer {
         ) else {
             return Ready(Err(CommonError::Unsupported));
         };
+        if self.state.serial_owns() {
+            // the serial port's line stays: the monitor follows it
+            self.state.terminal.tapped = true;
+            return Ready(Ok(self.serial_monitor_config()));
+        }
         if matches!(self.state.plug_uart, PlugUart::Port { .. }) {
             return Ready(Err(CommonError::InUse {
                 by: Detail::Typed(Cause::UartPort),
@@ -1946,8 +1987,11 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 1],
     ) {
-        if index_chain[0].get().0 == 0 && self.state.plug_uart == PlugUart::Monitor {
-            self.stop_plug_uart();
+        if index_chain[0].get().0 == 0 {
+            self.state.terminal.tapped = false;
+            if self.state.plug_uart == PlugUart::Monitor {
+                self.stop_plug_uart();
+            }
         }
     }
 

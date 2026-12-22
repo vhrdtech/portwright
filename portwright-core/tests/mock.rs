@@ -12,6 +12,9 @@ use portwright_core::mock::{MockDevice, MockState, Supply, VioFault};
 use portwright_core::{DeviceErrorKind, Dongle, Error};
 use ww_si::Prefix;
 
+#[path = "mock/serial.rs"]
+mod serial;
+
 fn mv(v: i32) -> Volt {
     Volt::new(Prefix::Milli, v)
 }

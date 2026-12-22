@@ -260,6 +260,7 @@ impl MockState {
     /// Ends every function on the SBU lines, pull-ups off (`sbu.release`, a cycle that releases SBU, a reset).
     pub(super) fn release_sbu(&mut self) {
         self.plug_uart = PlugUart::Closed;
+        self.terminal.tapped = false;
         self.sbu_function = SbuFunction::Off;
         self.swd_session = portwright_api::SwdSession::Idle;
         self.sbu_path.bank = PlugBank::new();

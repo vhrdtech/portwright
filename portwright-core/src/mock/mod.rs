@@ -58,7 +58,8 @@
 //!   firmware's modes and back-feed guard: with `prevent_back_feed` and plug VBUS not on the port is parked, sent
 //!   bytes are dropped and `send_break` / `set_pin_level` answer `NoPower`. Bytes sent go to the scene's board (its
 //!   shell echoes and answers) or, without a scene, loop back as a jumper between SBU1 and SBU2 does; `monitor`
-//!   receives the scene board's boot log on line A.
+//!   receives the scene board's boot log on line A. The serial port (API-20, [`MockState::serial_open`]) is its other
+//!   door, under the firmware's rule of who has the UART.
 //! - `uart[1]` (the header): the `tx` credit sink takes 2048 bytes ahead and loops them back to the counted `rx`
 //!   stream, as a jumper between H1 and H2 does on the firmware.
 //! - `i2c[]`, `gpio[]`, `adc`: the scene's devices and levels, under the firmware's rules of who holds a pin.
@@ -74,6 +75,7 @@ pub mod release;
 pub(crate) mod rom;
 mod sbu;
 pub mod scene;
+mod serial;
 mod server;
 pub mod swd_target;
 mod target;
@@ -316,6 +318,8 @@ pub struct MockState {
     pub target: PlugTarget,
     /// `uart[0]`: what `configure` or `monitor` started.
     pub plug_uart: PlugUart,
+    /// `uart[0]` as a serial port of the computer: [`MockState::serial_open`].
+    pub terminal: serial::MockSerial,
     /// `uart[0].send_break` durations in ms, in call order.
     pub plug_breaks: Vec<u32>,
     /// The button and the slide switch: [`MockState::click_button`], [`MockState::move_switch`].
@@ -477,6 +481,7 @@ impl Default for MockState {
             sbu_path: SbuPath::default(),
             target: PlugTarget::default(),
             plug_uart: PlugUart::Closed,
+            terminal: serial::MockSerial::new(),
             plug_breaks: Vec::new(),
             inputs: MockInputs::new(),
             hub: HubState {
@@ -536,6 +541,8 @@ impl MockState {
         self.start_again(cause);
         self.drop_outputs();
         self.release_sbu();
+        // the computer sees the device go, and the terminal with it
+        self.terminal = serial::MockSerial::new();
         self.start_vio();
         self.target.reset();
     }
@@ -1411,6 +1418,14 @@ async fn serve(
                     job(&mut backend.server);
                     let mut sink = server.sink();
                     backend.server.send_input_events(&mut sink, &backend.sent).await;
+                    let mut out = pace::Counting {
+                        inner: &mut sink,
+                        count: &backend.sent,
+                        sent: false,
+                        sent_us: &backend.sent_us,
+                        scene_us: backend.server.state.scene.as_ref().map(|scene| scene.now_us),
+                    };
+                    backend.server.send_serial_copies(&mut out).await;
                 }
                 None => break, // MockDevice dropped
             },
