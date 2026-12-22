@@ -28,18 +28,18 @@ static_cell = "2.1"
 assign-resources = "0.5.0"
 cnt = "0.5" # 0.5: used words and format version, served as device.counters (ww_counters)
 # crash capture: HardFault / panic record kept across reset, reset cause (src/last_reset.rs); the panic handler
-bedrock_crash = { git = "https://github.com/romixlab/embedded_bedrock", rev = "e1958c936c631a3ec6bc7991fbb13cdf0b7fcac8", features = ["cortex-m", "defmt"] }
+bedrock_crash = { git = "https://github.com/romixlab/embedded_bedrock", features = ["cortex-m", "defmt"] }
 # the LED animation and driver (src/led.rs) and the `leds` indication bookkeeping (src/ww/leds.rs), DEV-12; from the
 # embedded_bedrock git repository, as its ww-indication feature takes WireWeaver from git too
-bedrock_led = { git = "https://github.com/romixlab/embedded_bedrock", rev = "e1958c936c631a3ec6bc7991fbb13cdf0b7fcac8", features = ["embassy", "ww-indication", "defmt"] }
+bedrock_led = { git = "https://github.com/romixlab/embedded_bedrock", features = ["embassy", "ww-indication", "defmt"] }
 # the shared clock (DEV-13, FW-44): host steer points onto UTC, LEDs run on it (bedrock_led's `align`). No oscillator
 # backend here (HSI trim too coarse for Portwright, decided 21 Oct 2026) and no sync line, so `ww-timebase` is the only
 # feature besides `embassy`.
-bedrock_sync = { git = "https://github.com/romixlab/embedded_bedrock", rev = "e1958c936c631a3ec6bc7991fbb13cdf0b7fcac8", features = ["embassy", "ww-timebase", "defmt"] }
+bedrock_sync = { git = "https://github.com/romixlab/embedded_bedrock", features = ["embassy", "ww-timebase", "defmt"] }
 # the USB device (FW-66): the composite WireWeaver + CMSIS-DAP device as a `const`, the usb_v4 driver, the EP0 control
 # machine and the WireWeaver class (`ww`); `embassy-stm32` for the interrupt binding and `Peri<USB>`, `embassy-time`
 # for the WireWeaver write timeout. From the embedded_bedrock git repository like bedrock_led.
-bedrock_usb = { git = "https://github.com/romixlab/embedded_bedrock", rev = "e1958c936c631a3ec6bc7991fbb13cdf0b7fcac8", features = ["embassy-stm32", "ww", "embassy-time", "defmt"] }
+bedrock_usb = { git = "https://github.com/romixlab/embedded_bedrock", features = ["embassy-stm32", "ww", "embassy-time", "defmt"] }
 # the IP stack of the USB network interface (feature `net`, API-21, src/net/): static address, ICMP echo, UDP, TCP. No
 # DHCP or DNS client, no IPv6, no multicast.
 embassy-net = { version = "0.9.1", features = ["defmt", "medium-ethernet", "proto-ipv4", "udp", "tcp", "auto-icmp-echo-reply"], optional = true }

@@ -21,7 +21,7 @@ fn mv(v: i32) -> Volt {
 
 async fn start(path: &str) -> (MockDevice, Dongle) {
     // TODO(API-76): true with the ww_stdlib release that has the new lists
-    wire_weaver_client::set_strict_error_lists(false);
+    wire_weaver_client::set_strict_error_lists(true);
     let mock = MockDevice::start(path);
     let dongle = mock.open().await.expect("open the mock");
     (mock, dongle)
