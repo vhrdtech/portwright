@@ -385,6 +385,22 @@ impl Settings<'_> {
         write::<PowerError>("Settings::plug_vbus_cut_current", p).await
     }
 
+    /// How far plug VBUS may be above the computer's before plug VBUS goes off or stays off (FW-112).
+    pub async fn plug_vbus_reverse_margin(&self) -> Result<Volt> {
+        read(
+            "Settings::plug_vbus_reverse_margin",
+            self.c.device().settings().read_plug_vbus_reverse_margin(),
+        )
+        .await
+    }
+
+    /// Sets [`Self::plug_vbus_reverse_margin`].
+    pub async fn set_plug_vbus_reverse_margin(&self, margin: Volt) -> Result<()> {
+        let device = self.c.device();
+        let p = device.settings().write_plug_vbus_reverse_margin(margin);
+        write::<PowerError>("Settings::plug_vbus_reverse_margin", p).await
+    }
+
     /// Every setting and the label back to defaults; factory data stays.
     pub async fn reset(&self) -> Result<()> {
         call_plain("Settings::reset", self.c.device().settings().reset()).await

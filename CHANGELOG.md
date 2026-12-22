@@ -62,6 +62,13 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - API 0.13.1: texts of `swd.mode` and `swd.session` for rev B (FW-89).
 - Book: SWD on revision B, the CC lines, and recovering a second Portwright over its receptacle (FW-89).
 - Tested: CMSIS-DAP and SWDIO turn-round on the host, firmware built dev and release; not run on a rev B board (FW-89).
+- Plug VBUS stays or goes off while the device's VBUS is above the computer's: trip reason `reverse_power` (FW-112).
+- Setting `plug_vbus_reverse_margin`, 0.8 V to 5 V, default 1 V, in API, `pw settings` and Python (FW-112).
+- The PD source is refused while the device's VBUS is above the computer's (FW-112).
+- API 0.13.1: `GuardTrip::ReversePower`, `PowerError::ReversePower` and `ReverseMarginRange`, `PdSourceError::ReversePower` (FW-112).
+- Mock: plug VBUS follows the same rule against `MockState::set_plug_supply` (FW-112).
+- Book: the check for power toward the computer, its margin and its limits (FW-112).
+- Not tested on a rev B board: the check for power toward the computer (FW-112).
 
 ### Changed
 
@@ -69,6 +76,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Mock: `MockState::swd_mode` is gone; the bench board's SWD link is clean up to 2 MHz, was 3 MHz (CORE-22).
 - `swd.mode` refuses `Spi`: SWD is always bit-banged (FW-89).
 - Release firmware grows 12.7 KiB of flash and 0.5 KiB of RAM with the SWD host (FW-89).
+- `pw settings show` has a wider name column for the longest setting (FW-112).
 - The firmware starts at `0x08000900`; changing over needs the boot button and `pw fw first-flash` once (FW-104).
 - `pw` refuses an image without a valid header (exit 1) or for another flash layout (exit 4) before the reboot (FW-104).
 - `pw fw first-flash` leaves an identical boot page alone and writes only the firmware (FW-104).

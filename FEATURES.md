@@ -247,7 +247,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **FW-98 Rev B sense inputs**: PA5 `VBUS_PLUG_S` (plug VBUS, 10K / 1K62 as PA3) and PA0 `VIO_S` (VIO through
   1K). PA5 is in the ADC's base sequence (`src/adc.rs`): `meter.vbus_plug` serves it averaged (API 0.13.0), `pw power
   status` shows it. Above 22 V for 3 ms on PA3 or PA5 both VBUS switches go off, whatever the mode, latched as
-  `Tripped(VbusAboveRating)` (`portwright_board::power::RatingWatch`, N19). Cost of the 6th conversion: a base sequence
+  `Tripped(VbusAboveRating)` (`portwright_board::power::HoldWatch`, N19). Cost of the 6th conversion: a base sequence
   takes 714 instead of 622 µs, 20 instead of 24 of them fill one ADC update, and the update the guard runs on comes
   every 14.3 instead of 14.9 ms, so the guard is not slower; the largest `meter.window` is 14.3 ms and samples come at
   1.4 kHz. The 22 V cut comes 3 to 18 ms after the rise. VIO gates the SBU reads and is not an `adc` channel. Not run
@@ -450,6 +450,32 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   load stepped from 1 A to 6 A turns PB13 low in under 20 µs, `pw power status` shows `over-current, cut in hardware`
   and VBUS stays off until `pw power on`; a load ramp trips at 5 A ±5 %; plugging in 10 µF at 5, 9 and 20 V does
   not trip; PB13 stays low through reset, `pw fw update` (ROM) and `pw debug` panic.
+- 🧪 **FW-112 No power from the plug to the computer** (N19): U601 blocks plug to receptacle only while it is off
+  (AOZ1375DI rev 2.1 p. 12). While plug VBUS (PA5) is above receptacle VBUS (PA3) by more than
+  `device.settings.plug_vbus_reverse_margin`, PWR_EN stays low or drops (`portwright_board::power::Switch::block_reverse`,
+  `src/adc.rs`, `src/power.rs`). A mode write answers `ReversePower` with both voltages; a cut, and a cycle or pulse that
+  ends so, latch `Tripped(ReversePower)` until the next mode write.
+  Margin: default 1 V, 0.8 to 5 V. One ADC measures both sides, so the two dividers' mismatch remains: 3.5 % with 1 %
+  resistors (tolerance assumed), 0.18 V at 5 V and 0.77 V at 22 V; U601 adds under 0.12 V at 6.2 A.
+  Filter: 3 ms, five base sequences of 714 µs in a row. U601 starts to conduct 1.6 ms after EN and rises in up to 0.6 ms
+  (datasheet p. 4), its current limit opens after 1 ms (p. 13); an inrush dip of 0.6 V (simulated) is below the margin.
+  Combinations, each with a host test: the device supplies the board (FW-102) and no measurement answer first, then
+  above 22 V (FW-98), this rule, the mode's voltage limit; the comparator's cut keeps its reason (FW-76); header VBUS
+  ignores the rule and keeps `vbus_changed` (FW-77); a cycle or pulse checks before it switches on (API-11);
+  `plug.pd.source` is refused and its VBUS stays off (API-30).
+  Known limits: closed, U601 ties both sides with about 18 mΩ, so back-feed through it is not seen here; an `Auto`
+  mode limits it by current, U601 at about 6.2 A. An off time below one ADC update (about 18 ms) ends before a new
+  measurement. A plug still charged to 20 V after the computer went to 5 V is refused until it has discharged. A
+  difference below the margin is allowed. The mock follows the same rule (CORE-19).
+  Not run on a rev B board. Check, with a current-limited bench supply on the plug's VBUS and a 5 V receptacle:
+  - 9 V on the plug, `pw power on`: refused with both voltages, PB13 stays low (scope), no current out of the receptacle.
+  - 5.4 V on the plug: `pw power on` works. 5.9 V after `pw settings set plug_vbus_reverse_margin 0.8V`: refused. Never
+    raise the margin to switch on against a higher supply: the computer's port gets that voltage.
+  - VBUS on, `pw power cycle --off 1s`, 9 V on the plug while it is off: VBUS stays off, `pw power status --format json`
+    has `reverse_power`.
+  - `pw power on` 100 times into 10 µF and into a phone, at 5, 9 and 20 V: no `reverse_power`. The same while the
+    computer's VBUS sags from 5 V to 4.5 V under a 3 A load.
+  - `pw power status` with VBUS on and no load: the two VBUS readings differ by less than 3.5 %.
 - 🧪 **FW-81 Header IO level on rev B**: rev B's SBU lines and H1..H3 run at VIO, 1.2 to 3.3 V from the MCU's DAC
   (PA4, channel 1) through a TLV9061 and BC847 follower, whose supply is a charge pump (PA6, 500 kHz, always on, N15);
   H0 stays 3.3 V. API-74 `vio.level` / `vio.range` set and read it; the header bank `gpio[1]`, the UARTs and I2C report

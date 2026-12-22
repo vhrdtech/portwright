@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 
 use portwright_api::{PdSource, PdSourceError, VbusMode, VbusState};
 use portwright_board::pd::{
-    CC_DEBOUNCE_MS, Kind, Offer, Phase, Port, Record, Rp, SRC_RECOVER_MS, Sop, TxOutcome,
+    CC_DEBOUNCE_MS, Kind, Offer, Phase, Port, Record, Rp, SRC_RECOVER_MS, Sop, TxOutcome, safety,
 };
 use wire_weaver::prelude::*;
 use ww_si::Second;
@@ -212,6 +212,9 @@ impl MockState {
                 by: portwright_api::Holder::Ucpd2,
             });
         }
+        if offer.is_some() {
+            safety::check_plug(self.check_reverse().is_err()).map_err(PdSourceError::from)?;
+        }
         let was_running = !matches!(self.pd_source, PdSource::Off);
         if offer.is_some() && !was_running {
             self.claims_now()
@@ -287,7 +290,7 @@ impl MockState {
     }
 
     /// Plug VBUS on in the offer's guarded mode at the attach, as the firmware's `vbus(Some(offer))`: a receptacle
-    /// VBUS over vSafe5V's maximum keeps it off.
+    /// VBUS over vSafe5V's maximum keeps it off, a device that feeds the plug above the receptacle too.
     pub(crate) fn pd_switch_vbus(&mut self, scene: &mut SceneState) {
         let Some(n) = &mut scene.pd.negotiation else {
             return;
@@ -297,7 +300,7 @@ impl MockState {
         }
         n.vbus_switched = true;
         let mode = n.offer.vbus_mode();
-        if let Ok(state) = self.apply(&mode) {
+        if let Ok(state) = self.apply_plug(&mode) {
             self.plug_vbus_mode = mode;
             self.plug_vbus = state;
         }
@@ -484,6 +487,34 @@ mod tests {
         state.scene_advance(400_000);
         assert_eq!(state.plug_vbus, VbusState::Off);
         assert_eq!(state.plug_vbus_mode, VbusMode::ForceOff);
+    }
+
+    #[test]
+    fn a_feeding_device_gets_no_offer_and_no_vbus() {
+        let mut state = Scene::Phone.state();
+        state.set_plug_supply(9_000);
+        assert!(matches!(
+            state.pd_set(source(0.5)),
+            Err(PdSourceError::ReversePower)
+        ));
+        assert_eq!(state.pd_phase(), Phase::Off);
+        // it starts to feed between the offer and the attach
+        state.set_plug_supply(0);
+        state.pd_set(source(0.5)).unwrap();
+        state.set_plug_supply(9_000);
+        state.scene_advance(400_000);
+        assert_eq!(state.plug_vbus, VbusState::Off);
+        assert_eq!(state.plug_vbus_mode, VbusMode::ForceOff);
+        // and during a contract
+        state.set_plug_supply(0);
+        state.pd_set(source(0.5)).unwrap();
+        state.scene_advance(3_000_000);
+        assert_eq!(state.plug_vbus, VbusState::On);
+        state.set_plug_supply(9_000);
+        assert_eq!(
+            state.plug_vbus,
+            VbusState::Tripped(portwright_api::GuardTrip::ReversePower)
+        );
     }
 
     #[test]

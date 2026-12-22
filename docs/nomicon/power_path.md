@@ -201,6 +201,23 @@ One rule applies in every mode. When the computer's or the plug's VBUS stays abo
 the VBUS of the plug and of the header, because the switch on the board is made for no more than 23 V. With the
 batches, that takes 3 ms to 18 ms from the rise.
 
+A second rule protects the computer. U601 blocks current from the device only while it is off, so the guard keeps it
+off while the plug's VBUS is more than 1 V above the computer's. The guard refuses to turn VBUS on in that state, and
+a power cycle that finds it stays off. While VBUS is on, the guard turns it off when the difference lasts for 3 ms.
+`pw power status` then shows `tripped (the device has VBUS above the computer's)`.
+
+The margin of 1 V covers the error of the comparison. Both voltages go through the same ADC, so the difference comes
+from the resistors of the two dividers. With resistors of 1 %, the two readings can differ by up to 0.18 V at 5 V and by
+0.77 V at 22 V. The command `pw settings set plug_vbus_reverse_margin 2V` moves the margin, from 0.8 V to 5 V.
+
+The time of 3 ms covers the turn-on of U601. The switch needs about 1.6 ms until its output starts to rise and up to
+0.6 ms for the rise itself. During that time, the plug can still hold a charge from before.
+
+This rule has a limit. While U601 conducts, it ties both sides together with about 18 mΩ, so the two voltages are
+almost equal even when current flows back. The rule therefore works before the switch turns on, and after U601 has
+opened by itself. Against a current that flows back through a closed switch, use a trip current: `pw power on --trip 2A`
+limits both directions.
+
 ## Meter calibration
 
 Every board has small errors in its meter. They come from these parts:

@@ -429,7 +429,7 @@ pub fn init(r: PwrResources, b: board::PwrBoardResources) {
     regs.sr().write_value(SrGp16(0));
     timer.start();
     let role = plug_sink::boot_role();
-    let mut plug = Switch::new(true);
+    let mut plug = Switch::new(true).block_reverse();
     if role == Role::Sink {
         // the pins only: Rd is there since the reset
         plug_sink::set_cc(role);
@@ -480,6 +480,7 @@ fn sample() -> Option<Sample> {
         current_ma: r.peak_input_current_ma as i32,
         plug_mv: r.peak_vbus_plug_mv as i32,
         above_rating: r.above_rating,
+        plug_above: r.plug_above,
     })
 }
 
@@ -873,6 +874,7 @@ fn state_name(st: VbusState) -> defmt::Str {
             defmt::intern!("Tripped(HardwareOverCurrent)")
         }
         VbusState::Tripped(GuardTrip::VbusChanged) => defmt::intern!("Tripped(VbusChanged)"),
+        VbusState::Tripped(GuardTrip::ReversePower) => defmt::intern!("Tripped(ReversePower)"),
         #[allow(unreachable_patterns)] // future variants
         _ => defmt::intern!("?"),
     }
@@ -894,6 +896,7 @@ fn error_name(e: ModeError) -> defmt::Str {
         ModeError::NoMeasurement => defmt::intern!("no measurement yet"),
         ModeError::CurrentNotMeasured => defmt::intern!("Auto without a current measurement"),
         ModeError::DutSupplies => defmt::intern!("the device on the plug supplies VBUS"),
+        ModeError::ReversePower { .. } => defmt::intern!("plug VBUS above the receptacle's"),
     }
 }
 
@@ -903,6 +906,7 @@ fn log_cut(what: &str, st: VbusState, s: Option<Sample>) {
         current_ma: 0,
         plug_mv: 0,
         above_rating: false,
+        plug_above: false,
     });
     warn!(
         "{}: {} at {} mV (plug {} mV), {} mA",

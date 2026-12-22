@@ -662,6 +662,98 @@ async fn plug_vbus_refused_while_the_device_supplies() {
     plug.set_pd_source(source()).await.unwrap();
 }
 
+/// A device that holds the plug's VBUS above the computer's (FW-112): refused before the switch goes on, cut while it is
+/// on, in every way that drives plug VBUS; the header's switch is not concerned.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plug_vbus_never_feeds_the_computer() {
+    let (mock, dongle) = start("core/reverse-power").await;
+    let (plug, header) = (dongle.plug(), dongle.header());
+    let settings = dongle.device().settings();
+    let on = || portwright_core::vbus::force_on(5.5);
+    let cut = VbusState::Tripped(GuardTrip::ReversePower);
+
+    // the device supplies 9 V before the switch goes on
+    mock.with(|s| s.set_plug_supply(9_000)).await;
+    let e = plug.set_vbus_mode(on()).await.unwrap_err();
+    let text = e.to_string();
+    assert!(
+        text.contains("plug VBUS at 9 V, above the computer's 5 V"),
+        "{text}"
+    );
+    assert_eq!(device_kind(e), DeviceErrorKind::Refused);
+    assert_eq!(plug.vbus().await.unwrap(), VbusState::Off);
+    let source = PdSource::Source {
+        max_current: Ampere::new(Prefix::Milli, 1_000),
+        sender_response: None,
+    };
+    let e = plug.set_pd_source(source).await.unwrap_err();
+    assert!(e.to_string().contains("above the computer's"), "{e}");
+    header.set_vbus_sw_mode(on()).await.unwrap();
+    assert_eq!(header.vbus_sw().await.unwrap(), VbusState::On);
+
+    // it starts to supply while the switch is on: the cut latches, and no cycle ends in on
+    mock.with(|s| s.set_plug_supply(0)).await;
+    plug.set_vbus_mode(on()).await.unwrap();
+    mock.with(|s| s.set_plug_supply(9_000)).await;
+    assert_eq!(plug.vbus().await.unwrap(), cut);
+    for (what, e) in [
+        (
+            "cycle",
+            plug.vbus_cycle(ms(10), false, None).await.unwrap_err(),
+        ),
+        ("pulse", plug.vbus_pulse(ms(1), None).await.unwrap_err()),
+        ("usb", plug.usb_cycle(ms(10), true).await.unwrap_err()),
+    ] {
+        let text = e.to_string();
+        assert!(text.contains("above the computer's"), "{what}: {text}");
+        assert_eq!(plug.vbus().await.unwrap(), cut, "{what}");
+    }
+    mock.with(|s| s.set_plug_supply(0)).await;
+    assert_eq!(plug.vbus().await.unwrap(), cut, "a trip latches");
+    plug.set_vbus_mode(on()).await.unwrap();
+    assert_eq!(plug.vbus().await.unwrap(), VbusState::On);
+
+    // the margin is a setting: 6.5 V passes at 2 V and not at 1 V
+    plug.set_vbus_mode(VbusMode::ForceOff).await.unwrap();
+    settings
+        .set_plug_vbus_reverse_margin(mv(2_000))
+        .await
+        .unwrap();
+    mock.with(|s| s.set_plug_supply(6_500)).await;
+    plug.set_vbus_mode(on()).await.unwrap();
+    plug.set_vbus_mode(VbusMode::ForceOff).await.unwrap();
+    settings
+        .set_plug_vbus_reverse_margin(mv(1_000))
+        .await
+        .unwrap();
+    plug.set_vbus_mode(on()).await.unwrap_err();
+    for margin in [mv(799), mv(5_001)] {
+        let e = settings
+            .set_plug_vbus_reverse_margin(margin)
+            .await
+            .unwrap_err();
+        assert_eq!(device_kind(e), DeviceErrorKind::InvalidArgument);
+    }
+}
+
+/// `plug_vbus_at_boot` goes through the same check (FW-112).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plug_vbus_at_boot_never_feeds_the_computer() {
+    let (mock, dongle) = start("core/reverse-power-boot").await;
+    let settings = dongle.device().settings();
+    settings
+        .set_plug_vbus_at_boot(portwright_core::vbus::force_on(5.5))
+        .await
+        .unwrap();
+    mock.with(|s| s.set_plug_supply(9_000)).await;
+    dongle
+        .device()
+        .reboot(ww_dfu::BootTarget::App)
+        .await
+        .unwrap();
+    assert_eq!(dongle.plug().vbus().await.unwrap(), VbusState::Off);
+}
+
 /// Rev B's hub boots in its default mode (FW-52): attached, nothing on SMBus.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn hub_in_default_mode_on_rev_b() {

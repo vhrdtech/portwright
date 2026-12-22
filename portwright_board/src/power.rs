@@ -5,8 +5,8 @@
 //!
 //! A [`Switch`] is one VBUS switch (plug U601, header VBUS_SW): the [`VbusMode`] a host set, the [`VbusState`] the
 //! firmware reports, and the guard that cuts it when the receptacle VBUS, the current or the power goes over the
-//! mode's limits, or when the switch reports a fault (U601 FLTB). The firmware drives the enable pin from
-//! [`Switch::enabled`] after every call and feeds it one [`Sample`] per ADC update.
+//! mode's limits, when the plug would feed the receptacle, or when the switch reports a fault (U601 FLTB). The firmware
+//! drives the enable pin from [`Switch::enabled`] after every call and feeds it one [`Sample`] per ADC update.
 //!
 //! No embassy and no GPIO in here, so the rules are unit-tested on the host, as [`crate::hub`] and `portwright_dap` do.
 
@@ -39,17 +39,25 @@ pub struct Sample {
     pub current_ma: i32,
     /// Plug VBUS (PA5), mV.
     pub plug_mv: i32,
-    /// Either VBUS stayed above [`RATING_MV`] for [`RATING_HOLD_US`] ([`RatingWatch`]).
+    /// Either VBUS stayed above [`RATING_MV`] for [`VBUS_HOLD_US`] ([`HoldWatch`]).
     pub above_rating: bool,
+    /// Plug VBUS stayed above the receptacle's by more than the margin for [`VBUS_HOLD_US`]
+    /// ([`plug_above_receptacle`]).
+    pub plug_above: bool,
 }
 
 /// VBUS on either side above this is too much for the board, whatever the mode allows, mV: U601 operates up to 23 V
 /// and its own over-voltage protection acts at 24 V (notes_b153b.md N19).
 pub const RATING_MV: i32 = 22_000;
 
-/// How long VBUS stays above [`RATING_MV`] before the switches go off, us: a slow or misbehaving source does, the
-/// ringing of a hot plug does not (microseconds, for the TVS).
-pub const RATING_HOLD_US: u32 = 3_000;
+/// How long VBUS stays above [`RATING_MV`], or the plug's above the receptacle's, before the switches go off, us: a
+/// slow or misbehaving source does, the ringing of a hot plug does not (microseconds, for the TVS).
+///
+/// It also covers a switch-on, which could show the receptacle's dip beside a plug that is still charged: U601 is
+/// through it after 1.6 ms of delay and 0.4 ms of rise (AOZ1375DI Rev. 2.1 p. 4, 20 V and 68 uF with 1 nF at its
+/// soft-start pin), its current limiter after 1 ms (tOCP, p. 4). The base sequence is 714 us, so five in a row are
+/// needed.
+pub const VBUS_HOLD_US: u32 = 3_000;
 
 /// The ADC code, in 1/16 of a 12 bit step, a divider gives for `input_mv` at its top: a compare per sequence is
 /// cheaper than a conversion.
@@ -60,19 +68,20 @@ pub const fn divider_code_x16(input_mv: u32, vdda_mv: u32, top_ohm: u32, bottom_
     pin_mv * 4095 * 16 / vdda_mv
 }
 
-/// Counts how long VBUS has been above [`RATING_MV`], over the sequences of one ADC update and on into the next.
+/// Counts how long VBUS has been where it must not be (above [`RATING_MV`], or [`plug_above_receptacle`]), over the
+/// sequences of one ADC update and on into the next.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct RatingWatch {
+pub struct HoldWatch {
     run_us: u32,
 }
 
-impl RatingWatch {
+impl HoldWatch {
     pub const fn new() -> Self {
-        RatingWatch { run_us: 0 }
+        HoldWatch { run_us: 0 }
     }
 
-    /// The sequences of one ADC update, oldest first: whether a VBUS was above the rating in each, and how long a
-    /// sequence takes. Returns whether one run of them lasted [`RATING_HOLD_US`].
+    /// The sequences of one ADC update, oldest first: whether VBUS was above its limit in each, and how long a
+    /// sequence takes. Returns whether one run of them lasted [`VBUS_HOLD_US`].
     pub fn update(&mut self, above: impl Iterator<Item = bool>, sequence_us: u32) -> bool {
         let mut held = false;
         for above in above {
@@ -81,10 +90,43 @@ impl RatingWatch {
             } else {
                 0
             };
-            held |= self.run_us >= RATING_HOLD_US;
+            held |= self.run_us >= VBUS_HOLD_US;
         }
         held
     }
+}
+
+/// How far plug VBUS may be above the receptacle's before the plug's switch goes off or stays off: the range and
+/// default of `device.settings.plug_vbus_reverse_margin`, mV (FW-112).
+///
+/// One ADC measures both sides, so its error cancels and the mismatch of the two dividers is left. Resistors of 10 k
+/// and 1.62 k, taken as 1 %, make it 3.5 % at most: 0.18 V at 5 V and 0.77 V at [`RATING_MV`], which the range
+/// starts above. The switch adds under 0.12 V at the 6.2 A its limiter allows toward the computer (18.2 mOhm,
+/// AOZ1375DI Rev. 2.1 p. 3), so back-feed through a closed switch never reaches the margin.
+pub const REVERSE_MARGIN_MIN_MV: i32 = 800;
+/// See [`REVERSE_MARGIN_MIN_MV`].
+pub const REVERSE_MARGIN_MAX_MV: i32 = 5_000;
+/// See [`REVERSE_MARGIN_MIN_MV`].
+pub const REVERSE_MARGIN_DEFAULT_MV: i32 = 1_000;
+
+/// `device.settings.plug_vbus_reverse_margin` in mV, `None` outside its range or not a number we read.
+pub fn reverse_margin_mv(v: &Volt) -> Option<i32> {
+    milli(v.prefix, &v.value)
+        .filter(|mv| (REVERSE_MARGIN_MIN_MV..=REVERSE_MARGIN_MAX_MV).contains(mv))
+}
+
+/// The answer to a reverse margin outside its range.
+pub fn reverse_margin_error() -> PowerError {
+    PowerError::ReverseMarginRange {
+        min: volt(REVERSE_MARGIN_MIN_MV),
+        max: volt(REVERSE_MARGIN_MAX_MV),
+    }
+}
+
+/// Whether power would flow from the plug into the receptacle: `plug` is above `receptacle` by more than `margin`. All
+/// three in one unit, mV or the codes of [`divider_code_x16`].
+pub const fn plug_above_receptacle(plug: u32, receptacle: u32, margin: u32) -> bool {
+    plug > receptacle.saturating_add(margin)
 }
 
 impl Sample {
@@ -228,6 +270,8 @@ pub enum ModeError {
     CurrentNotMeasured,
     /// The board runs from the plug as a sink ([`Switch::set_dut_supplies`]).
     DutSupplies,
+    /// Plug VBUS is above the receptacle's ([`Switch::block_reverse`]).
+    ReversePower { plug_mv: i32, vbus_mv: i32 },
 }
 
 /// Why a cycle didn't start.
@@ -270,6 +314,10 @@ impl From<ModeError> for Refusal {
             ModeError::NoMeasurement => PowerError::NoMeasurement,
             ModeError::CurrentNotMeasured => PowerError::CurrentNotMeasured,
             ModeError::DutSupplies => return Self::Refused(Cause::PlugVbus),
+            ModeError::ReversePower { plug_mv, vbus_mv } => PowerError::ReversePower {
+                plug: volt(plug_mv),
+                receptacle: volt(vbus_mv),
+            },
         })
     }
 }
@@ -353,6 +401,8 @@ pub struct Switch {
     watch_level: bool,
     /// Receptacle VBUS when the mode switched on, mV.
     on_level_mv: i32,
+    /// Whether a plug VBUS above the receptacle's cuts the switch ([`Switch::block_reverse`]).
+    watch_reverse: bool,
     /// The device on the plug supplies the board ([`Switch::set_dut_supplies`]).
     dut_supplies: bool,
 }
@@ -375,6 +425,7 @@ impl Switch {
             current_measured,
             watch_level: false,
             on_level_mv: 0,
+            watch_reverse: false,
             dut_supplies: false,
         }
     }
@@ -383,6 +434,13 @@ impl Switch {
     /// (FW-77): a new PD contract must not reach what is wired to the header, even within `max_voltage`.
     pub const fn cut_on_new_level(mut self) -> Self {
         self.watch_level = true;
+        self
+    }
+
+    /// Also refuses to switch on, and cuts the switch, while plug VBUS is above the receptacle's (FW-112): U601 blocks
+    /// that direction only while it is off. For the plug's switch; the header's takes VBUS before U601.
+    pub const fn block_reverse(mut self) -> Self {
+        self.watch_reverse = true;
         self
     }
 
@@ -427,6 +485,12 @@ impl Switch {
                     measured_mv: s.vbus_mv.max(s.plug_mv),
                 });
             }
+            if self.watch_reverse && s.plug_above {
+                return Err(ModeError::ReversePower {
+                    plug_mv: s.plug_mv,
+                    vbus_mv: s.vbus_mv,
+                });
+            }
             if s.vbus_mv > limits.max_mv {
                 return Err(ModeError::OverVoltage {
                     measured_mv: s.vbus_mv,
@@ -465,6 +529,10 @@ impl Switch {
         }
         if sample.is_some_and(|s| s.above_rating) {
             self.latch(GuardTrip::VbusAboveRating);
+            return true;
+        }
+        if self.watch_reverse && sample.is_some_and(|s| s.plug_above) {
+            self.latch(GuardTrip::ReversePower);
             return true;
         }
         if let (Some(limits), Some(s)) = (self.limits, sample)
@@ -548,7 +616,8 @@ impl Switch {
 
     /// Ends the cycle started with `token`: back to the mode, through the guard as a mode write is. When the mode
     /// was written meanwhile, that write stands and the state is returned as it is. Over voltage leaves the switch
-    /// `Tripped(OverVoltage)`, or `Tripped(VbusAboveRating)` above what the board stands.
+    /// `Tripped(OverVoltage)`, or `Tripped(VbusAboveRating)` above what the board stands; a plug VBUS above the
+    /// receptacle's leaves it `Tripped(ReversePower)`.
     pub fn cycle_end(
         &mut self,
         token: u32,
@@ -561,12 +630,15 @@ impl Switch {
         match self.set_mode(self.mode.clone(), sample) {
             Ok(()) => Ok(self.state),
             Err(e) => {
-                if matches!(e, ModeError::OverVoltage { .. }) {
-                    let trip = if sample.is_some_and(|s| s.above_rating) {
-                        GuardTrip::VbusAboveRating
-                    } else {
-                        GuardTrip::OverVoltage
-                    };
+                let trip = match e {
+                    ModeError::OverVoltage { .. } if sample.is_some_and(|s| s.above_rating) => {
+                        Some(GuardTrip::VbusAboveRating)
+                    }
+                    ModeError::OverVoltage { .. } => Some(GuardTrip::OverVoltage),
+                    ModeError::ReversePower { .. } => Some(GuardTrip::ReversePower),
+                    _ => None,
+                };
+                if let Some(trip) = trip {
                     self.state = VbusState::Tripped(trip);
                 }
                 Err(e)
@@ -753,6 +825,18 @@ mod tests {
             current_ma: ma,
             plug_mv: mv,
             above_rating: false,
+            plug_above: false,
+        })
+    }
+
+    /// The device on the plug held VBUS above the receptacle's.
+    fn reverse(mv: i32, plug_mv: i32) -> Option<Sample> {
+        Some(Sample {
+            vbus_mv: mv,
+            current_ma: 0,
+            plug_mv,
+            above_rating: false,
+            plug_above: true,
         })
     }
 
@@ -763,6 +847,7 @@ mod tests {
             current_ma: 0,
             plug_mv,
             above_rating: true,
+            plug_above: false,
         })
     }
 
@@ -776,8 +861,8 @@ mod tests {
     }
 
     #[test]
-    fn rating_watch_needs_a_run() {
-        let mut w = RatingWatch::new();
+    fn hold_watch_needs_a_run() {
+        let mut w = HoldWatch::new();
         // 4 sequences of 714 us are 2.9 ms, the 5th passes 3 ms
         assert!(!w.update([true; 4].into_iter(), 714));
         assert!(
@@ -805,7 +890,7 @@ mod tests {
             assert_eq!(
                 sw.set_mode(force_on(21_000), above_rating(20_000, 22_500)),
                 Err(ModeError::OverVoltage {
-                    measured_mv: 22_500
+                    measured_mv: 22_500,
                 })
             );
             assert!(!sw.enabled());
@@ -833,6 +918,187 @@ mod tests {
         let (_, token) = sw.cycle_start(&us(1000)).unwrap();
         assert!(sw.cycle_end(token, above_rating(5000, 22_500)).is_err());
         assert_eq!(sw.state(), VbusState::Tripped(GuardTrip::VbusAboveRating));
+    }
+
+    #[test]
+    fn reverse_margin_range() {
+        // two dividers of 1 % resistors at the rating: 0.99 x 1.62 k over 1.01 x 10 k against the opposite corner
+        let (low, high) = (0.99 * 1.62 / 10.1, 1.01 * 1.62 / 9.9);
+        let (low, high): (f64, f64) = (low / (1.0 + low), high / (1.0 + high));
+        let mismatch_mv = f64::from(RATING_MV) * (high / low - 1.0);
+        assert!(
+            mismatch_mv < f64::from(REVERSE_MARGIN_MIN_MV),
+            "{mismatch_mv} mV"
+        );
+        for mv in [800, 1_000, 5_000] {
+            assert_eq!(reverse_margin_mv(&volt(mv)), Some(mv));
+        }
+        for mv in [799, 5_001, 0, -1_000] {
+            assert_eq!(reverse_margin_mv(&volt(mv)), None, "{mv} mV");
+        }
+    }
+
+    #[test]
+    fn plug_above_the_receptacle_in_adc_codes() {
+        let code = |mv| divider_code_x16(mv, 3_300, 10_000, 1_620);
+        let above =
+            |plug, receptacle| plug_above_receptacle(code(plug), code(receptacle), code(1_000));
+        assert!(!above(5_000, 5_000));
+        assert!(!above(5_900, 5_000), "within the margin");
+        assert!(above(6_100, 5_000));
+        assert!(above(9_000, 5_000), "a 9 V source on the plug");
+        assert!(above(5_000, 0), "no computer");
+        assert!(!above(5_000, 20_000), "the usual direction");
+        assert!(!plug_above_receptacle(u32::MAX, 1, u32::MAX), "saturates");
+    }
+
+    #[test]
+    fn reverse_power_ignores_a_switch_on() {
+        // 2 ms of U601's turn-on with the receptacle dipping under a charged plug: three base sequences
+        let mut w = HoldWatch::new();
+        let dip = [false, true, true, true, false, false];
+        assert!(!w.update(dip.into_iter(), 714));
+    }
+
+    #[test]
+    fn reverse_power_refuses_a_mode_write() {
+        let mut sw = Switch::new(true).block_reverse();
+        let refused = Err(ModeError::ReversePower {
+            plug_mv: 9_000,
+            vbus_mv: 5_000,
+        });
+        for mode in [
+            force_on(5_500),
+            force_on(21_000),
+            auto(5_500, 1_000, 5_000),
+        ] {
+            assert_eq!(sw.set_mode(mode, reverse(5_000, 9_000)), refused);
+        }
+        assert_eq!(sw.mode(), &VbusMode::ForceOff, "nothing changed");
+        assert_eq!(sw.state(), VbusState::Off);
+        assert_eq!(
+            sw.set_mode(VbusMode::ForceOff, reverse(5_000, 9_000)),
+            Ok(()),
+            "off is always taken"
+        );
+        sw.set_mode(force_on(5_500), s(5_000, 0)).unwrap();
+        assert!(sw.enabled(), "the source is gone");
+    }
+
+    #[test]
+    fn reverse_power_answer_names_both_voltages() {
+        let e = ModeError::ReversePower {
+            plug_mv: 9_000,
+            vbus_mv: 5_000,
+        };
+        assert_eq!(
+            Refusal::from(e),
+            Refusal::Power(PowerError::ReversePower {
+                plug: volt(9_000),
+                receptacle: volt(5_000),
+            })
+        );
+    }
+
+    #[test]
+    fn reverse_power_cuts_and_latches() {
+        for mode in [force_on(21_000), auto(21_000, 3_000, 60_000)] {
+            let mut sw = Switch::new(true).block_reverse();
+            sw.set_mode(mode.clone(), s(5_000, 0)).unwrap();
+            let token = sw.cycle_arm().unwrap();
+            assert!(sw.on_sample(reverse(5_000, 9_000), false));
+            let cut = VbusState::Tripped(GuardTrip::ReversePower);
+            assert_eq!(sw.state(), cut);
+            assert!(!sw.enabled());
+            assert!(!sw.cycle_off(token), "the waiting cycle is over");
+            assert_eq!(sw.cycle_end(token, s(5_000, 0)), Ok(cut));
+            assert!(!sw.on_sample(s(5_000, 0), false), "latched");
+            assert!(!sw.enabled());
+            sw.set_mode(mode, s(5_000, 0)).unwrap();
+            assert!(sw.enabled(), "a mode write switches on again");
+        }
+    }
+
+    #[test]
+    fn reverse_power_at_the_end_of_a_cycle() {
+        // vbus_cycle and vbus_pulse
+        let mut sw = Switch::new(true).block_reverse();
+        sw.set_mode(force_on(5_500), s(5_000, 0)).unwrap();
+        let token = sw.cycle_arm().unwrap();
+        assert!(sw.cycle_off(token));
+        assert!(!sw.on_sample(reverse(5_000, 9_000), false), "off already");
+        assert_eq!(
+            sw.cycle_end(token, reverse(5_000, 9_000)),
+            Err(ModeError::ReversePower {
+                plug_mv: 9_000,
+                vbus_mv: 5_000,
+            })
+        );
+        let cut = VbusState::Tripped(GuardTrip::ReversePower);
+        assert_eq!(sw.state(), cut);
+        // usb_cycle with VBUS: data connects again, VBUS stays off
+        let mut data = DataSwitch::new();
+        sw.set_mode(force_on(5_500), s(5_000, 0)).unwrap();
+        let c = usb_cycle_start(&mut data, &mut sw, &ms(10), true).unwrap();
+        let token = c.vbus.expect("VBUS cycles too");
+        assert!(sw.cycle_end(token, reverse(5_000, 9_000)).is_err());
+        assert_eq!(sw.state(), cut);
+        assert_eq!(data.cycle_end(c.data), DataPath::Connected);
+    }
+
+    #[test]
+    fn reverse_power_beside_the_other_guards() {
+        let both = Sample {
+            above_rating: true,
+            ..reverse(5_000, 22_500).unwrap()
+        };
+        let mut sw = Switch::new(true).block_reverse();
+        // a board that runs from the plug says so first (FW-102)
+        sw.set_dut_supplies(true);
+        assert_eq!(
+            sw.set_mode(force_on(5_500), reverse(0, 5_000)),
+            Err(ModeError::DutSupplies)
+        );
+        sw.set_dut_supplies(false);
+        // too much for the board comes before the direction (FW-98)
+        assert_eq!(
+            sw.set_mode(force_on(5_500), Some(both)),
+            Err(ModeError::OverVoltage {
+                measured_mv: 22_500,
+            })
+        );
+        sw.set_mode(force_on(5_500), s(5_000, 0)).unwrap();
+        assert!(sw.on_sample(Some(both), false));
+        assert_eq!(sw.state(), VbusState::Tripped(GuardTrip::VbusAboveRating));
+        // the comparator's cut stays the reason (FW-76)
+        sw.set_mode(force_on(5_500), s(5_000, 0)).unwrap();
+        assert!(sw.hardware_cut());
+        assert!(!sw.on_sample(reverse(5_000, 9_000), false));
+        assert_eq!(
+            sw.state(),
+            VbusState::Tripped(GuardTrip::HardwareOverCurrent)
+        );
+        assert!(
+            sw.set_mode(force_on(5_500), reverse(5_000, 9_000)).is_err(),
+            "the next write is checked"
+        );
+        // the direction comes before the mode's limits
+        sw.set_mode(force_on(5_500), s(5_000, 0)).unwrap();
+        assert!(sw.on_sample(reverse(5_800, 9_000), false));
+        assert_eq!(sw.state(), VbusState::Tripped(GuardTrip::ReversePower));
+    }
+
+    #[test]
+    fn reverse_power_leaves_the_header_alone() {
+        // VBUS_SW comes off the receptacle before U601; its own cut on a new level stays (FW-77)
+        let mut header = Switch::new(false).cut_on_new_level();
+        header
+            .set_mode(force_on(21_000), reverse(5_000, 9_000))
+            .unwrap();
+        assert!(!header.on_sample(reverse(5_000, 9_000), false));
+        assert!(header.enabled());
+        assert!(header.on_sample(reverse(9_000, 12_000), false));
+        assert_eq!(header.state(), VbusState::Tripped(GuardTrip::VbusChanged));
     }
 
     #[test]

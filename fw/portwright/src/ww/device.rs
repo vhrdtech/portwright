@@ -11,7 +11,10 @@ use defmt::{info, warn};
 use embassy_time::Instant;
 use portwright_api::BoardVariant;
 use portwright_api::Cause;
-use portwright_board::power::{CUT_CURRENT_DEFAULT_MA, Limits, cut_current_error, cut_current_ma};
+use portwright_board::power::{
+    CUT_CURRENT_DEFAULT_MA, Limits, REVERSE_MARGIN_DEFAULT_MV, cut_current_error, cut_current_ma,
+    reverse_margin_error, reverse_margin_mv,
+};
 use wire_weaver::CommonError;
 use wire_weaver::prelude::*;
 use wire_weaver::shrink_wrap::ArrayString;
@@ -334,6 +337,30 @@ impl ServerState {
         Value(self.user.get().plug_vbus_cut_current)
     }
 
+    pub(super) async fn set_device_settings_plug_vbus_reverse_margin(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+        value: ww_si::Volt,
+    ) -> SetResult<wire_weaver::Error<'_, portwright_api::PowerError, Cause>> {
+        let Some(mv) = reverse_margin_mv(&value) else {
+            return SetError(reverse_margin_error().into());
+        };
+        crate::adc::set_reverse_margin_mv(mv);
+        self.user
+            .set(now_ms(), |s| s.plug_vbus_reverse_margin = value);
+        match self.persist_settings().await {
+            Ok(()) => Set,
+            Err(e) => SetError(e.into()),
+        }
+    }
+
+    pub(super) async fn get_device_settings_plug_vbus_reverse_margin(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> GetResult<ww_si::Volt, wire_weaver::Error<'_, portwright_api::PowerError, Cause>> {
+        Value(self.user.get().plug_vbus_reverse_margin)
+    }
+
     pub(super) async fn device_settings_reset(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
@@ -348,6 +375,7 @@ impl ServerState {
             super::meter::set_deadband(mv, ma);
         }
         crate::pwr_cut::set_threshold(CUT_CURRENT_DEFAULT_MA);
+        crate::adc::set_reverse_margin_mv(REVERSE_MARGIN_DEFAULT_MV);
         Ready(self.persist_settings().await)
     }
 }
@@ -383,9 +411,12 @@ impl ServerState {
         if let Some(us) = meter::window_us_of(&self.user.get().meter_window) {
             crate::adc::set_window_us(us);
         }
-        // before VBUS can go on; a stored value out of range leaves the default threshold
+        // both before VBUS can go on; a stored value out of range leaves the default
         if let Some(ma) = cut_current_ma(&self.user.get().plug_vbus_cut_current) {
             crate::pwr_cut::set_threshold(ma);
+        }
+        if let Some(mv) = reverse_margin_mv(&self.user.get().plug_vbus_reverse_margin) {
+            crate::adc::set_reverse_margin_mv(mv);
         }
         let mode = self.user.get().plug_vbus_at_boot.clone();
         if mode == portwright_api::VbusMode::ForceOff {

@@ -36,6 +36,8 @@ pub enum SettingKey {
     UartPlug,
     /// Current to the device at which the hardware cuts plug VBUS in any mode: 3.6 A..=6 A, e.g. `5A`
     PlugVbusCutCurrent,
+    /// How far the device may have plug VBUS above the computer's before it is cut: 0.8 V..=5 V, e.g. `1V`
+    PlugVbusReverseMargin,
 }
 
 /// `--back-feed-guard`: whether the plug UART keeps SBU undriven while the device has no power.
@@ -117,6 +119,7 @@ struct Values {
     meter_deadband: MeterDeadband,
     uart_plug: UartConfig,
     plug_vbus_cut_current: Ampere,
+    plug_vbus_reverse_margin: Volt,
 }
 
 fn show(ctx: &Context) -> anyhow::Result<ExitCode> {
@@ -129,6 +132,7 @@ fn show(ctx: &Context) -> anyhow::Result<ExitCode> {
             meter_deadband: s.meter_deadband().await?,
             uart_plug: s.uart_plug().await?,
             plug_vbus_cut_current: s.plug_vbus_cut_current().await?,
+            plug_vbus_reverse_margin: s.plug_vbus_reverse_margin().await?,
         })
     })?;
     Output::stdout(ctx).emit(&v)?;
@@ -153,9 +157,13 @@ impl Render for Values {
                 "plug_vbus_cut_current",
                 fmt_cut_current(self.plug_vbus_cut_current),
             ),
+            (
+                "plug_vbus_reverse_margin",
+                fmt_reverse_margin(self.plug_vbus_reverse_margin),
+            ),
         ];
         for (key, value) in rows {
-            writeln!(out, "{:<23}{}", th.key(key), th.value(value))?;
+            writeln!(out, "{:<26}{}", th.key(key), th.value(value))?;
         }
         Ok(())
     }
@@ -168,6 +176,7 @@ impl Render for Values {
             "meter_deadband": deadband_json(&self.meter_deadband),
             "uart_plug": uart_plug_json(&self.uart_plug),
             "plug_vbus_cut_current": self.plug_vbus_cut_current.to_f64(),
+            "plug_vbus_reverse_margin": self.plug_vbus_reverse_margin.to_f64(),
         })
     }
 }
@@ -208,6 +217,7 @@ fn set(ctx: &Context, args: Set) -> anyhow::Result<ExitCode> {
         SettingKey::MeterDeadband => set_meter_deadband(ctx, &args),
         SettingKey::UartPlug => set_uart_plug(ctx, &args),
         SettingKey::PlugVbusCutCurrent => set_plug_vbus_cut_current(ctx, &args),
+        SettingKey::PlugVbusReverseMargin => set_plug_vbus_reverse_margin(ctx, &args),
     }
 }
 
@@ -553,6 +563,31 @@ fn set_plug_vbus_cut_current(ctx: &Context, args: &Set) -> anyhow::Result<ExitCo
     Ok(ExitCode::Success)
 }
 
+fn fmt_reverse_margin(v: Volt) -> String {
+    format!("{} V", v.to_f64())
+}
+
+fn set_plug_vbus_reverse_margin(ctx: &Context, args: &Set) -> anyhow::Result<ExitCode> {
+    let value = args
+        .value
+        .as_deref()
+        .ok_or_else(|| anyhow::anyhow!("plug_vbus_reverse_margin needs a voltage, e.g. 1V"))?;
+    let volts = power::parse_volt(value).map_err(anyhow::Error::msg)?;
+    let margin = Volt::milli((volts * 1000.0).round() as i32);
+    let got = super::with_dongle(ctx, async |dongle| {
+        let s = dongle.device().settings();
+        checked(s.set_plug_vbus_reverse_margin(margin).await)?;
+        s.plug_vbus_reverse_margin().await
+    })?;
+    print_one(
+        ctx,
+        "plug_vbus_reverse_margin",
+        &fmt_reverse_margin(got),
+        serde_json::json!(got.to_f64()),
+    )?;
+    Ok(ExitCode::Success)
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // reset
 
@@ -666,6 +701,7 @@ mod tests {
                 meter_deadband: s.meter_deadband().await.unwrap(),
                 uart_plug: s.uart_plug().await.unwrap(),
                 plug_vbus_cut_current: s.plug_vbus_cut_current().await.unwrap(),
+                plug_vbus_reverse_margin: s.plug_vbus_reverse_margin().await.unwrap(),
             };
             dongle.close().await.unwrap();
             v
@@ -715,9 +751,17 @@ mod tests {
         let e = e.unwrap_err().to_string();
         assert!(e.contains("cut current must be 3.6 A to 6 A"), "{e}");
 
+        s.set_plug_vbus_reverse_margin(Volt::milli(1_500))
+            .await
+            .unwrap();
+        let margin = s.plug_vbus_reverse_margin().await.unwrap();
+        assert_eq!(fmt_reverse_margin(margin), "1.5 V");
+
         s.reset().await.unwrap();
         assert_eq!(s.plug_vbus_at_boot().await.unwrap(), VbusMode::ForceOff);
         assert_eq!(s.button_action().await.unwrap(), ButtonAction::Off);
+        let margin = s.plug_vbus_reverse_margin().await.unwrap();
+        assert_eq!(fmt_reverse_margin(margin), "1 V");
 
         dongle.close().await.unwrap();
     }
