@@ -4049,7 +4049,6 @@ name = "ww_date_time"
 version = "0.1.0"
 source = "git+https://github.com/vhrdtech/ww_base#746507d35b2f6620b13aced334f4468339a03aed"
 dependencies = [
- "chrono",
  "exact_units",
  "shrink_wrap",
 ]

@@ -27,7 +27,7 @@ ww_stream = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"
 ww_adc = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 ww_board_info = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 ww_counters = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
-ww_date_time = { git = "https://github.com/vhrdtech/ww_base", features = ["std"] }
+ww_date_time = { git = "https://github.com/vhrdtech/ww_base", default-features = false, features = ["std"] }
 ww_dfu = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 ww_firmware_info = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 ww_gpio = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }

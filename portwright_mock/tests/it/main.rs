@@ -4,7 +4,8 @@ use std::process::Command;
 
 /// Crates a user of the mock alone must not get: USB, HTTP and what `portwright-core` reads files with. `toml` is not
 /// here: `wire_weaver_client` and the API's macros bring it.
-const BANNED: [&str; 12] = [
+const BANNED: [&str; 13] = [
+    "chrono",
     "cnt_core",
     "defmt-decoder",
     "minisign",
