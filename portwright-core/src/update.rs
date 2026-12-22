@@ -237,7 +237,7 @@ pub(crate) fn rom_serial(entry: &DeviceEntry, uid_hex: Option<&str>) -> String {
 }
 
 /// The update, with the bus, the DFU interface and how to find the dongle again given (a simulation in the tests):
-/// 1. read the old firmware's version, on whatever wire line it is,
+/// 1. read the old firmware's version, on whatever wire line it is, and refuse a rev A board ([refuse_rev_a]),
 /// 2. `device.boot.reboot(Updater)`, close the link,
 /// 3. wait for the ROM bootloader with the same serial, erase, write and verify `image`, jump to it,
 /// 4. wait for the firmware to come back, `find` it by serial and read its version ([came_back]).
@@ -258,6 +258,7 @@ pub async fn update_with<I: ww_stm32_dfu::DfuIo>(
     let uid = dongle.uid().await.ok();
     let serial = rom_serial(&entry, uid.as_deref());
 
+    refuse_rev_a(&dongle).await?;
     on_step(UpdateStep::Reboot, 0, 1);
     dongle.reboot(ww_dfu::BootTarget::Updater).await?;
     // the firmware resets right away: the link is gone, closing it can fail
@@ -295,6 +296,19 @@ pub async fn update_with<I: ww_stm32_dfu::DfuIo>(
         bytes: image.len(),
         seconds: started.elapsed().as_secs_f64(),
     })
+}
+
+/// Refuses a board that reports revision A. The firmware is for rev B, whose green LED is on PD1: on rev A that pin
+/// switches the header's VBUS.
+async fn refuse_rev_a(dongle: &AnyLine) -> Result<()> {
+    match dongle.board_revision().await? {
+        Some(revision) if revision.trim() == "A" => Err(Error::Incompatible(
+            "the board is revision A, and this version updates revision B only; the last firmware for revision A is \
+             release v0.38.0 (tag rev-a-final), written with portwright 0.38.0"
+                .to_owned(),
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// The firmware that came back after an update, listed by `serial` and read within `within`: a firmware that just

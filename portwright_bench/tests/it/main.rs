@@ -448,6 +448,22 @@ fn fw_update_brings_an_older_line_to_this_line() {
     assert_eq!(json["api_line"], "this_host", "{json}");
 }
 
+/// The firmware is for rev B only (FW-47): a rev A board is refused before it reboots, also with `--force`, and the
+/// message says which release it stays on.
+#[test]
+fn fw_update_refuses_a_rev_a_board() {
+    let bench = Bench::new(Scene::Phone);
+    bench.with_state(|s| s.revision = "A".to_owned());
+    for args in ["pw fw update", "pw fw update --force"] {
+        let refused = bench.run(args);
+        assert_eq!(refused.code, ExitCode::DeviceError, "{refused:?}");
+        for named in ["revision A", "rev-a-final", "v0.38.0"] {
+            assert!(refused.stderr.contains(named), "{named}: {refused:?}");
+        }
+        bench.with_state(|s| assert!(s.reboots.is_empty(), "{:?}", s.reboots));
+    }
+}
+
 #[test]
 fn fw_update_all_goes_through_every_dongle() {
     let bench = Bench::with_dongles(&book_scripting::TWO_DONGLES);

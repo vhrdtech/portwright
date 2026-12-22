@@ -221,6 +221,20 @@ impl AnyLine {
         }
     }
 
+    /// The board revision (`device.board`), `None` from a firmware whose API has no board item.
+    pub async fn board_revision(&self) -> Result<Option<String>> {
+        const PATH: &str = "device.board.BOARD";
+        let value = match self.read(PATH).await {
+            Ok(value) => value,
+            Err(Error::Unimplemented { .. }) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        field(&value, "revision")
+            .and_then(text)
+            .map(Some)
+            .ok_or_else(|| unexpected(PATH, &value))
+    }
+
     /// `device.boot.reboot(target)`: [ww_dfu::BootTarget::Updater] starts the STM32 ROM bootloader.
     pub async fn reboot(&self, target: ww_dfu::BootTarget) -> Result<()> {
         const PATH: &str = "device.boot.reboot";
@@ -403,6 +417,7 @@ mod tests {
         assert_eq!(dongle.api().line, Line::ThisHost);
         assert_eq!(dongle.firmware_version().await.unwrap(), version);
         assert_eq!(dongle.uid().await.unwrap(), uid);
+        assert_eq!(dongle.board_revision().await.unwrap().as_deref(), Some("B"));
         dongle.reboot(ww_dfu::BootTarget::Updater).await.unwrap();
         assert_eq!(
             mock.state().await.reboots,

@@ -1319,6 +1319,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `ww_boot_rom::stm32_dfu_update_with`, erases, writes and verifies, waits for the firmware, reconnects by serial and prints
   old -> new; progress bar on stderr, json report. Logic in `portwright_core::update` (typed `FirmwareImage`,
   `AnyLine::update_firmware` on any wire line (CLI-66), `update_with` takes the bus, DFU interface and reconnect: mock + simulated ROM tests).
+  A board whose `device.board` reports revision A is refused before it reboots, also with `--force` or a file, and the
+  message names the tag `rev-a-final` and release v0.38.0 (`refuse_rev_a`, on the mock only; bench test
+  `fw_update_refuses_a_rev_a_board`).
   A firmware with the 24-hex serial gets the ROM serial from its UID. Tested on B153A (a dev PC, 21 Oct 2026):
   three updates in a row, 44.1-44.7 s each, version read back. Docs: `docs/basic/firmware_update.md`. Not done: a
   firmware that does not start (FW-45), `--wait`/timeouts flags. ^v1.0

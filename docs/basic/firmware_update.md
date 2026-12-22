@@ -131,6 +131,11 @@ it, are planned.
 Every image, also a file you give, must lie entirely inside the microcontroller's flash. An image that does not is
 refused before the dongle restarts.
 
+The current firmware is for revision B of the board. The `pw` tool asks the dongle for its board revision before it
+restarts it, and refuses a revision A board, also with `--force` or with a file. The pins of the two revisions differ, so
+the new firmware would switch the wrong lines there. The last firmware for revision A is release v0.38.0, at the tag
+`rev-a-final`, and `pw` 0.38.0 writes it.
+
 ## What happens during an update
 
 The microcontroller has a bootloader in its ROM, put there by the chip maker. This ROM bootloader
@@ -168,7 +173,7 @@ The command exits with an [[exit code]] that says where it stopped:
 |---|---|
 | 1 | The file or the release could not be read, its checksum differs, or writing or verifying the flash failed. |
 | 3 | No dongle matched, or several did and you did not pick one. |
-| 4 | The firmware refused to restart into the ROM bootloader. |
+| 4 | The firmware refused to restart into the ROM bootloader, or the board is revision A. |
 | 5 | The ROM bootloader or the new firmware did not show up in time. |
 
 A failed write leaves the [[dongle]] in the ROM bootloader, where it shows up as the USB device `0483:df11`.
