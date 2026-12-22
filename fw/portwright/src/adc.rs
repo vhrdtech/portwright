@@ -21,8 +21,8 @@
 //! Conversion (RM0444 "Calculating the actual VDDA voltage using the internal reference voltage"):
 //! - VDDA = VREFINT_CAL_VREF * VREFINT_CAL / VREFINT_DATA, VREFINT_CAL from the factory (read at VDDA = 3.0 V)
 //! - Vch = VDDA * ADC_DATA / FULL_SCALE
-//! - T = (Vsense - V30) / Avg_Slope + 30 °C, V30 = VREFINT_CAL_VREF * TS_CAL1 / FULL_SCALE.
-//!   The datasheet only guarantees the single point TS_CAL1, so the slope is the typical Avg_Slope.
+//! - T: the line through the factory readings TS_CAL1 (30 °C) and TS_CAL2 (130 °C), `portwright_board::die_temperature`
+//! - VBUS_IN, the plug's VBUS and the current are corrected with the board's calibration ([`set_calibration`], FW-9)
 
 use core::cell::Cell;
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -37,6 +37,8 @@ use embassy_stm32::{Peri, pac, rcc};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::{Duration, Instant, block_for};
+use portwright_board::calibration::Calibration;
+use portwright_board::die_temperature;
 use portwright_board::power::{RATING_MV, RatingWatch, divider_code_x16};
 use static_cell::StaticCell;
 
@@ -70,11 +72,10 @@ const DMA_BUF_LEN: usize = 240;
 const HALF_LEN_MAX: usize = DMA_BUF_LEN / 2;
 /// 12 bit.
 const FULL_SCALE: u32 = 4095;
-/// TS_CAL1: Vtemp raw data at 30 °C, VDDA = VREF_CALIB_MV (DS13560, "Temperature sensor calibration values").
+/// Vtemp raw data at 30 °C and at 130 °C, VDDA = VREF_CALIB_MV (DS13560 rev 6, table 5).
 const TS_CAL1_ADDR: *const u16 = 0x1FFF_75A8 as *const u16;
-const TS_CAL1_TEMP_CDEG: i32 = 3000;
-/// Avg_Slope typ (min 2.3, max 2.7), in uV / °C.
-const AVG_SLOPE_UV_PER_C: i32 = 2500;
+const TS_CAL2_ADDR: *const u16 = 0x1FFF_75CA as *const u16;
+const _: () = assert!(VREF_CALIB_MV == die_temperature::CAL_VREF_MV);
 /// Clamp for the computed VDDA (spec max is 3.6 V). Keeps the integer math below from overflowing.
 const VDDA_MAX_MV: u32 = 5000;
 /// Bidirectional current sense on PB0: shunt in mOhm, amplifier gain, output referenced to VDDA / 2.
@@ -229,6 +230,20 @@ pub fn window_us() -> u32 {
 }
 
 static LATEST: Mutex<CriticalSectionRawMutex, Cell<Option<Readings>>> = Mutex::new(Cell::new(None));
+
+/// `meter.calibration`, `None` on a board without one and until the settings are open.
+static CALIBRATION: Mutex<CriticalSectionRawMutex, Cell<Option<Calibration>>> =
+    Mutex::new(Cell::new(None));
+
+/// The board's calibration, `None` while readings are nominal.
+pub fn calibration() -> Option<Calibration> {
+    CALIBRATION.lock(Cell::get)
+}
+
+/// Corrects the readings with `calibration` from the next update on.
+pub fn set_calibration(calibration: Calibration) {
+    CALIBRATION.lock(|c| c.set(Some(calibration)));
+}
 
 /// Most recent readings, `None` until the first DMA half buffer has been converted.
 pub fn latest() -> Option<Readings> {
@@ -489,17 +504,21 @@ async fn run(
     let mut temp = adc.enable_temperature();
     let ccr = pac::ADC1.ccr().read();
     defmt::assert!(ccr.vrefen() && ccr.tsen(), "ADC: VREFEN/TSEN not set");
-    // SAFETY: factory calibration value in system memory, always readable
-    let ts_cal1 = unsafe { TS_CAL1_ADDR.read_volatile() } as u32;
+    // SAFETY: factory calibration values in system memory, always readable
+    let (ts_cal1, ts_cal2) =
+        unsafe { (TS_CAL1_ADDR.read_volatile(), TS_CAL2_ADDR.read_volatile()) };
+    let temperature = die_temperature::Line::new(ts_cal1, ts_cal2);
     let calfact = calibrate();
     info!(
-        "ADC: {}, VIO {}, {} kHz, CALFACT {}, VREFINT_CAL {}, TS_CAL1 {}",
+        "ADC: {}, VIO {}, {} kHz, CALFACT {}, VREFINT_CAL {}, TS_CAL1 {}, TS_CAL2 {} (used: {})",
         wanted.set,
         wanted.vio,
         adc_hz / 1000,
         calfact,
         vrefint_cal,
-        ts_cal1
+        ts_cal1,
+        ts_cal2,
+        temperature.is_two_points()
     );
 
     let order = wanted.order();
@@ -577,11 +596,14 @@ async fn run(
         let to_mv = |p: usize| ((vdda_mv * avg_x16(p) + FULL_SCALE * 8) / (FULL_SCALE * 16)) as u16;
         let mv = |input: Input| pos(input).map(to_mv);
         // Scaled back through the divider from the 1/16 mV pin voltage to keep resolution
-        let input_mv = |code_x16: u32| {
+        let nominal_mv = |code_x16: u32| {
             let pin_x16 = vdda_mv * code_x16 / FULL_SCALE;
             let div = 16 * PA3_R_BOT_OHM;
             ((pin_x16 * (PA3_R_TOP_OHM + PA3_R_BOT_OHM) + div / 2) / div) as u16
         };
+        let calibration = calibration().unwrap_or(Calibration::NOMINAL);
+        let input_mv = |code_x16: u32| calibration.vbus_in_mv(nominal_mv(code_x16));
+        let plug_mv = |code_x16: u32| calibration.vbus_plug_mv(nominal_mv(code_x16));
         let pa3 = unwrap!(pos(Input::Pa3));
         let pb0 = unwrap!(pos(Input::Pb0));
         let pa5 = unwrap!(pos(Input::VbusPlug));
@@ -590,14 +612,15 @@ async fn run(
         // mA = mV * 1000 / (gain * shunt_mOhm), from the 1/16 mV voltage to keep resolution
         // REF minus output: the amplifier output drops below REF when the DUT is charged (B153A INA181 IN+ on the
         // plug side of the shunt), and charging is positive
-        let current_ma = |code_x16: u32| {
+        let current_ma = |code_x16: u32, vbus_in_mv: u16| {
             let pb0_code_x16 = (FULL_SCALE * 8) as i32 - code_x16 as i32;
             let pb0_x16 = pb0_code_x16 * vdda_mv as i32 / FULL_SCALE as i32;
             let div = 16 * CURRENT_AMP_GAIN * SHUNT_MOHM;
             let half = if pb0_x16 < 0 { -div / 2 } else { div / 2 };
-            ((pb0_x16 * 1000 + half) / div) as i16
+            let nominal_ma = ((pb0_x16 * 1000 + half) / div) as i16;
+            calibration.current_ma(nominal_ma, vbus_in_mv)
         };
-        let input_current_ma = current_ma(avg_x16(pb0));
+        let input_current_ma = current_ma(avg_x16(pb0), input_voltage_mv);
 
         // Worst case of all sequences in the half buffer, for the guard: highest PA3 and PA5 code, PB0 code furthest from
         // the VDDA / 2 reference (codes only here, one conversion each at the end)
@@ -609,6 +632,7 @@ async fn run(
             pb0_min = pb0_min.min(seq[pb0]);
             pb0_max = pb0_max.max(seq[pb0]);
         }
+        // nominal codes: no calibration moves this cut
         let rating_code = divider_code_x16(RATING_MV as u32, vdda_mv, PA3_R_TOP_OHM, PA3_R_BOT_OHM);
         let above_rating = rating.update(
             samples
@@ -617,18 +641,17 @@ async fn run(
             sequence_us,
         );
         let peak_input_voltage_mv = input_mv(pa3_max as u32);
-        let (i_low, i_high) = (current_ma(pb0_min as u32), current_ma(pb0_max as u32));
+        let (i_low, i_high) = (
+            current_ma(pb0_min as u32, input_voltage_mv),
+            current_ma(pb0_max as u32, input_voltage_mv),
+        );
         let peak_input_current_ma = if i_low.unsigned_abs() >= i_high.unsigned_abs() {
             i_low
         } else {
             i_high
         };
 
-        // Sensor voltage and V30 in 1/16 mV, then (dV / Avg_Slope) in 0.01 °C
-        let vsense_x16 = (vdda_mv * avg_x16(unwrap!(pos(Input::Temp))) / FULL_SCALE) as i32;
-        let v30_x16 = (VREF_CALIB_MV * 16 * ts_cal1 / FULL_SCALE) as i32;
-        let temp_cdeg =
-            TS_CAL1_TEMP_CDEG + (vsense_x16 - v30_x16) * (100 * 1000 / 16) / AVG_SLOPE_UV_PER_C;
+        let temp_cdeg = temperature.cdeg(avg_x16(unwrap!(pos(Input::Temp))) as u16, vdda_mv);
 
         let code = |input: Input| pos(input).map_or(0, |p| ((avg_x16(p) + 8) / 16) as u16);
         let now = Instant::now();
@@ -647,14 +670,14 @@ async fn run(
             },
             t_ms: now_ms,
             vdda_mv: vdda_mv as u16,
-            temp_cdeg: temp_cdeg as i16,
+            temp_cdeg,
             input_voltage_mv,
             button_switch_mv: unwrap!(mv(Input::Pa7)),
             input_current_ma,
             peak_input_voltage_mv,
             peak_input_current_ma,
-            vbus_plug_mv: input_mv(avg_x16(pa5)),
-            peak_vbus_plug_mv: input_mv(pa5_max as u32),
+            vbus_plug_mv: plug_mv(avg_x16(pa5)),
+            peak_vbus_plug_mv: plug_mv(pa5_max as u32),
             above_rating,
             h0_mv: mv(Input::H0),
             sbu1_mv: mv(Input::Sbu1),
@@ -676,10 +699,11 @@ async fn run(
             let count = sequences(order);
             for (k, seq) in samples.chunks_exact(order.len()).enumerate() {
                 let t_us = now_us.wrapping_sub((count - 1 - k as u32) * sequence_us);
+                let vbus_in_mv = input_mv(seq[pa3] as u32);
                 m.push(
                     t_us,
-                    input_mv(seq[pa3] as u32) as i32,
-                    current_ma(seq[pb0] as u32) as i32,
+                    vbus_in_mv as i32,
+                    current_ma(seq[pb0] as u32, vbus_in_mv) as i32,
                 );
             }
         }

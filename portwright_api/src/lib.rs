@@ -78,6 +78,8 @@
 //!
 //! 0.13.1 is the same API in the model of WireWeaver 0.17. Its protocol is `w3.0`: a host built with WireWeaver 0.7 or
 //! older does not connect to it, and a host built with this version does not connect to a firmware older than 0.40.
+//! It adds the meter's calibration: `meter.store_calibration`, and in [`MeterCalibration`] the current offset at 20 V
+//! and the plug's VBUS (FW-9).
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -274,12 +276,20 @@ pub trait PowerMeter {
     #[errors(DeadbandInvalid)]
     #[effect(edit)]
     property!(rw deadband: MeterDeadband, MeterError);
-    /// Calibration in use: offset and gain per channel, defaults until FW-9.
+    /// Calibration in use: offset and gain per channel, zeros on a board without one.
     property!(ro calibration: MeterCalibration);
     /// VBUS at the plug (PA5), behind the switch, averaged over `window` as `reading` is. Above the receptacle's when
     /// the device under test feeds it.
     #[since = "w4.5"]
     property!(ro vbus_plug: Volt);
+    /// Stores the board's calibration and uses it from the next reading on. `device.settings.reset` and updates keep
+    /// it. The constants have limits, as the guard compares calibrated values; `calibrated` is ignored. A board that
+    /// has a calibration keeps it unless `replace` is set. The constants correct nominal readings, not those a
+    /// calibration already corrects.
+    #[since = "w4.5"]
+    #[errors(CommonError(Fault), CalibrationRange, AlreadyCalibrated)]
+    #[effect(persist, destructive)]
+    fn store_calibration(calibration: MeterCalibration, replace: bool) -> Result<(), MeterError>;
 }
 // --8<-- [end:power_meter]
 
@@ -316,16 +326,27 @@ pub struct MeterDeadband {
     pub current: Ampere,
 }
 
-/// Calibration of the meter channels.
+/// Calibration of the meter channels: a value is `(nominal - offset) x (1 + gain)`.
 #[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Clone, Debug, PartialEq))]
 pub struct MeterCalibration {
-    /// From factory data (FW-9); false: nominal values.
+    /// The board has a stored calibration; false: nominal values.
     pub calibrated: bool,
+    /// Nominal reading of `vbus_in` at 0 V.
     pub vbus_in_offset: Volt,
     /// Gain correction, 0 = nominal.
     pub vbus_in_gain: GainCorrection,
+    /// Nominal reading of the current at 0 A with VBUS at 5 V. The offset moves with VBUS: between 5 V and 20 V it is
+    /// interpolated.
     pub current_offset: Ampere,
     pub current_gain: GainCorrection,
+    /// Nominal reading of the current at 0 A with VBUS at 20 V.
+    #[default = Ampere::milli(0u8)]
+    pub current_offset_20v: Ampere,
+    /// Nominal reading of `vbus_plug` at 0 V.
+    #[default = Volt::milli(0u8)]
+    pub vbus_plug_offset: Volt,
+    #[default = GainCorrection::new(0)]
+    pub vbus_plug_gain: GainCorrection,
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -783,6 +804,12 @@ pub enum MeterError {
     },
     /// A deadband that is not a non-negative integer number of mV / mA.
     DeadbandInvalid,
+    /// A calibration constant outside its limit, more than a working board needs.
+    #[since = "w4.5"]
+    CalibrationRange,
+    /// The board has a calibration, and `replace` is not set.
+    #[since = "w4.5"]
+    AlreadyCalibrated,
 }
 
 ww_api::api_error!(MeterError);
