@@ -171,11 +171,7 @@ fn fw_check(tag: &str, dir: &Path) -> anyhow::Result<()> {
 }
 
 /// The name of the key among `accepted` that signed the firmware files of release `version` in `dir`.
-fn check(
-    version: &semver::Version,
-    dir: &Path,
-    accepted: &[ReleaseKey],
-) -> anyhow::Result<String> {
+fn check(version: &semver::Version, dir: &Path, accepted: &[ReleaseKey]) -> anyhow::Result<String> {
     let (elf_name, checksum_name) = release::asset_names(version);
     let elf = read(&dir.join(&elf_name))?;
     let checksum = read(&dir.join(checksum_name))?;

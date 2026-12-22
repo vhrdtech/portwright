@@ -2299,6 +2299,7 @@ name = "portwright_api_update"
 version = "0.1.0"
 dependencies = [
  "ww_api",
+ "ww_board_info",
  "ww_dfu",
  "ww_firmware_info",
  "ww_uid",
@@ -4409,6 +4410,7 @@ dependencies = [
  "portwright-cli",
  "portwright-core",
  "semver",
+ "tempfile",
 ]
 
 [[package]]

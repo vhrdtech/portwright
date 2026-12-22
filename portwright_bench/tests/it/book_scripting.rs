@@ -183,10 +183,7 @@ pub(super) fn interrupted_update() -> (Bench, SimBoards) {
     chip.fail_at(40, Fault::PowerCut);
     let stopped = bench.run("pw fw update --force");
     assert_eq!(stopped.code, ExitCode::Failure, "{stopped:?}");
-    assert!(
-        stopped.stderr.contains(FIRST_FLASH_COMMAND),
-        "{stopped:?}"
-    );
+    assert!(stopped.stderr.contains(FIRST_FLASH_COMMAND), "{stopped:?}");
     chip.power_cycle();
     (bench, boards)
 }
