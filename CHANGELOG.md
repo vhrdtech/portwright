@@ -136,7 +136,6 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `swd.mode` refuses `Spi`: SWD is always bit-banged (FW-89).
 - Mock: `inputs.button_action` is always `off` and refuses every other action, as the firmware does (API-13).
 - Mock: `MockState::button` and `switch` are methods, `button_action` is gone from it (API-13).
-- Release firmware grows 12.7 KiB of flash and 0.5 KiB of RAM with the SWD host (FW-89).
 - `pw settings show` has a wider name column for the longest setting (FW-112).
 - `pw pd log` JSON: the decoded message is under `decoded` with new names, was `message`; events have `host_time_us` (CLI-55).
 - `pw pd log` text has a new layout: both times, SOP, header, raw bytes, then the content on indented lines (CLI-55).
@@ -149,7 +148,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `just update` runs `pw fw update`, no longer `ww dfu` (FW-104).
 - `gpio[0]`: a push-pull output on one SBU line refuses open drain and pulls on the other (FW-97).
 - Mock: SBU functions need VIO, as on the board: set `vio.level` first; `sbu.route_usb` works on every variant (FW-97).
-- Default firmware: 415.0 KiB of flash and 127.6 KiB of RAM, before 320.4 and 105.7 (API-21, FW-96).
+- Release firmware: 472.6 KiB of flash and 129.5 KiB of RAM, before 320.4 and 105.7 (FW-57).
 - Header UART compression uses 14 KiB less RAM; recorded logs shrink 2.8 to 4.0 times, before 2.9 to 4.8 (FW-42).
 - The slide switch is read only while the button is released, and is unknown when started with the button held (FW-4).
 - `meter.window` goes up to 14.3 ms, was 14.9 ms; meter samples come at 1.4 kHz, was 1.6 kHz (FW-98).
@@ -161,8 +160,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - WireWeaver 0.17: `ww` and other clients need WireWeaver 0.8 or later to connect (FW-105).
 - API 0.13.1, wire w4.6: the same API in WireWeaver's new model, with the additions above (FW-105).
 - Every command but the firmware ones names the wire line of a newer firmware too, exit 4 (CLI-66).
-- Release firmware 434.9 KiB of flash, was 422.6 (FW-105).
-- Dev firmware 457.4 KiB of flash, was about 500: no panic locations; `pw device reset-cause` names the site (FW-105).
+- Dev firmware has no panic locations; `pw device reset-cause` names the site; 498.0 KiB of flash (FW-105).
+- Firmware: the network's buffers and the PD log no longer take 16 KiB of flash for zeros (FW-64).
 - Mock: a restart counts a boot, reports a software reset and puts plug VBUS at its boot mode (CORE-28).
 - Mock: `MockDevice::start_other_line` replaces `start_old_line`, a firmware one wire line before or after (CLI-66).
 - `portwright-core`: `ww_usb_id`'s `UsbId`, as `usb::UsbId`, replaces `VidPid` and `BadVidPid` (CLI-26).
