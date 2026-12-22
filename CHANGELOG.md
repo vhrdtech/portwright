@@ -132,6 +132,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw pd log` text has a new layout: both times, SOP, header, raw bytes, then the content on indented lines (CLI-55).
 - `portwright-core`: `pd::LogReader` replaces `pd::log_record`; the private `pd_log` crate is no longer needed (CORE-14).
 - `pw pd log` fails when the dongle or its stream goes away, was success (CLI-55, CLI-52).
+- `pw pd log --follow --for S` is a usage error, exit 2; it stopped after S seconds (CLI-55).
 - The firmware starts at `0x08000900`; changing over needs the boot button and `pw fw first-flash` once (FW-104).
 - `pw` refuses an image without a valid header (exit 1) or for another flash layout (exit 4) before the reboot (FW-104).
 - `pw fw first-flash` leaves an identical boot page alone and writes only the firmware (FW-104).
@@ -186,6 +187,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Lost samples, PD records and another build's ELF are `warning`, no longer `note` (CLI-52).
 - The boot button line of `pw fw` starts with `portwright:` and is JSON under `--format json` (CLI-52).
 - Tested: colour, JSON and `-q` output on the mock, not on a board; the last four fixes not run yet (CLI-51, CLI-52).
+- `pw pd log --restart` starts the PD source again on Ctrl-C, and says when the source stays off (CLI-55).
+- Tested: the `pw pd log` and PD decoder fixes after review are not compiled and not run (CLI-55, CORE-14).
 - Firmware: plug VBUS goes off while a debugger halts the microcontroller; not tested on a rev B board (FW-113).
 - Book: a halt leaves header VBUS, the relay and the data cut as they are; it said they go off (FW-113).
 

@@ -399,6 +399,28 @@ fn identity_of_an_active_cable_and_a_vpd() {
              idle 5 to 10 mW",
         ]
     );
+    // the version codes of Table C.2 (page 1018) and of the Linux kernel's `pd_vdo.h`: the same fields, and a note
+    for (code, object) in [(2, 0x0048_383A), (3, 0x0068_383A)] {
+        let other = vdm(
+            Sop::SopPrime,
+            &[0xFF00_A841, 0x2060_1234, 0, 0, object, 0x4650_1249],
+        );
+        assert_eq!(other[..active.len()], active[..]);
+        assert_eq!(
+            other[active.len()..],
+            [format!(
+                "note: Active Cable VDO1: reserved version code {code}, read as version 1.0"
+            )]
+        );
+    }
+    let reserved = vdm(
+        Sop::SopPrime,
+        &[0xFF00_A841, 0x2060_1234, 0, 0, 0x0028_383A, 0x4650_1249],
+    );
+    assert_eq!(
+        reserved[4],
+        "0x0028383a: version code 1 has no known layout"
+    );
     let vpd = vdm(
         Sop::SopPrime,
         &[0xFF00_A841, 0x3060_1234, 0, 0, 0x1200_4C95],
@@ -460,6 +482,21 @@ fn svids_and_modes() {
         [
             "DisplayPort Configure REQ, SVID 0xff01, version 2.1, mode 1",
             "DisplayPort configuration: partner is sink (UFP_D), pins C, HBR3, cable passive",
+        ]
+    );
+    // bit 30, the version of DisplayPort Alt Mode, is named and gives no note
+    assert_eq!(
+        vdm(Sop::Sop, &[0xFF01_A843, 0x401C_0045])[1..],
+        [
+            "DisplayPort: sink (UFP_D), receptacle, sink pins CDE, HBR3, cable passive, \
+             DPAM version bit set"
+        ]
+    );
+    assert_eq!(
+        vdm(Sop::Sop, &[0xFF01_A911, 0x4000_0406])[1..],
+        [
+            "DisplayPort configuration: partner is sink (UFP_D), pins C, HBR3, cable passive, \
+             DPAM version bit set"
         ]
     );
     assert_eq!(

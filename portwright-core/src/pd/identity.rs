@@ -416,7 +416,8 @@ impl CableBase {
     }
 }
 
-/// The version field of a cable or VPD object: only version 1.0, code 0, has a layout.
+/// The version field of a cable or VPD object. Passive cables and VPDs have one layout, version 1.0 with code 0;
+/// active cables have [`ActiveCable1::VERSIONS`].
 pub(super) fn cable_version(raw: u32) -> u32 {
     Bits(raw).field(23, 21)
 }
@@ -493,8 +494,19 @@ pub struct ActiveCable1 {
 }
 
 impl ActiveCable1 {
+    /// The version codes that have this layout. Table 6.42 (page 179) allows only version 1.0, code 0. The example of
+    /// an active cable in Table C.2 (page 1018) has version 1.2, code 2, and the Linux kernel's `pd_vdo.h` also names
+    /// version 1.3, code 3; both give the fields of Table 6.42.
+    pub(super) const VERSIONS: [u32; 3] = [0, 2, 3];
+
     pub(super) fn decode(raw: u32, notes: &mut Notes) -> Self {
         let b = Bits(raw);
+        let version = cable_version(raw);
+        if version != 0 {
+            notes.0.push(format!(
+                "Active Cable VDO1: reserved version code {version}, read as version 1.0"
+            ));
+        }
         notes.reserved("Active Cable VDO1", raw, 1 << 20);
         ActiveCable1 {
             base: CableBase::decode(b),

@@ -84,3 +84,10 @@ fn a_log_without_an_end_or_as_one_json_value_is_refused() {
         assert!(run.stdout.is_empty(), "{run:?}");
     }
 }
+
+#[test]
+fn a_log_that_ends_and_never_ends_is_a_usage_error() {
+    let run = Bench::new(Scene::Phone).run("pw pd log --follow --for 5");
+    assert_eq!(run.code, ExitCode::BadArgs, "{run:?}");
+    assert!(run.stderr.contains("cannot be used with"), "{run:?}");
+}

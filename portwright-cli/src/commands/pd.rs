@@ -40,7 +40,7 @@ pub enum Pd {
 #[derive(Debug, Args)]
 pub struct LogArgs {
     /// Keep logging until interrupted (Ctrl-C), instead of stopping after `--for`
-    #[arg(long)]
+    #[arg(long, conflicts_with = "for_s")]
     follow: bool,
     /// Write the messages to this file as JSON lines as they come in, in addition to the screen
     #[arg(short = 'o', long, value_name = "FILE")]
@@ -340,8 +340,17 @@ async fn restart(dongle: &Dongle, source: &PdSource) -> anyhow::Result<()> {
     }
     let plug = dongle.plug();
     plug.set_pd_source(PdSource::Off).await?;
-    plug.set_pd_source(source.clone()).await?;
+    plug.set_pd_source(source.clone())
+        .await
+        .map_err(not_started)?;
     Ok(())
+}
+
+/// The error of a restart that stopped the source and could not start it again.
+fn not_started(e: portwright_core::Error) -> anyhow::Error {
+    anyhow::Error::new(e).context(
+        "the PD source was stopped and did not start again: `portwright pd source on` starts it",
+    )
 }
 
 /// Logs until `span` is over or Ctrl-C; a dongle that goes away is an error.
@@ -356,8 +365,22 @@ async fn capture(
     let mut reader = LogReader::new();
     sync_clock(ctx, dongle, &mut reader).await?;
     let source = dongle.plug().pd_source().await?;
+    let mut interrupt = std::pin::pin!(tokio::signal::ctrl_c());
     if args.restart {
-        restart(dongle, &source).await?;
+        let mut restart = std::pin::pin!(restart(dongle, &source));
+        let interrupted = tokio::select! {
+            // in this order, so that Ctrl-C is caught before the source stops
+            biased;
+            _ = &mut interrupt => true,
+            restarted = &mut restart => {
+                restarted?;
+                false
+            }
+        };
+        if interrupted {
+            // the source may be off right now: it is started again before the log ends
+            return restart.await;
+        }
     }
     if let PdSource::Source {
         sender_response: Some(t),
@@ -403,7 +426,7 @@ async fn capture(
                     ctx.warn(format!("the dongle's clock was not read: {e}"));
                 }
             }
-            _ = tokio::signal::ctrl_c() => break,
+            _ = &mut interrupt => break,
         }
     }
     Ok(())
@@ -480,6 +503,18 @@ mod tests {
         plug.set_pd_source(PdSource::Off).await.unwrap();
         assert_eq!(plug.pd_source().await.unwrap(), PdSource::Off);
         dongle.close().await.unwrap();
+    }
+
+    /// The message says that the source is off now, and the exit code stays the one of the cause.
+    #[test]
+    fn a_restart_that_fails_half_way_says_so() {
+        let err = not_started(portwright_core::Error::Unimplemented {
+            item: "Plug::pd_source".into(),
+        });
+        assert_eq!(ExitCode::from(&err), ExitCode::DeviceError);
+        let text = format!("{err:#}");
+        assert!(text.starts_with("the PD source was stopped"), "{text}");
+        assert!(text.contains("`portwright pd source on`"), "{text}");
     }
 
     fn text(item: &LogItem) -> String {
