@@ -254,8 +254,8 @@ pub(crate) fn rom_serial(entry: &DeviceEntry, uid_hex: Option<&str>) -> String {
 }
 
 /// What follows an update that stopped before the image was whole.
-const WRITE_AGAIN: &str =
-    "go on with `pw fw first-flash`, or with `pw fw update` if the board still runs a firmware";
+const WRITE_AGAIN: &str = "go on with `pw fw first-flash`, after a power cycle if the board is no longer listed, or with \
+     `pw fw update` if it still runs a firmware";
 /// What follows one that stopped after that.
 const START_AGAIN: &str = "the new firmware is written and verified: a power cycle starts it, or \
                            `pw fw first-flash` if the board is still in its bootloader";
