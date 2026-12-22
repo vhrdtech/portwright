@@ -640,8 +640,9 @@ impl<'a> Link<'a> {
     fn ends(&mut self, o: Orientation) -> (&mut UartTx<'a, Async>, &mut Receiver<'a>) {
         if o == Orientation::Swapped {
             self.rx3.uart.stop();
-            swap_usart3();
+            // first the pin: the translator still drives PB9, and the swap puts the TX on it
             sbu_path::write_pin(sbu::SBU2_PP, pin_input(None));
+            swap_usart3();
             (&mut self.tx, &mut self.rx6)
         } else {
             self.rx6.uart.stop();
@@ -652,6 +653,7 @@ impl<'a> Link<'a> {
 }
 
 /// Moves the TX of USART3 to PB9, its receiver off: the RX would be PB8, USART6's.
+/// PB9 must not be on the USART: its TX is push-pull.
 fn swap_usart3() {
     let u = pac::USART3;
     // CR2 is written only with UE off; nothing is sent before the orientation is known
