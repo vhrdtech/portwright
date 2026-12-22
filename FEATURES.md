@@ -1383,8 +1383,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `decimated_meter_samples_are_the_mean_of_their_interval` (mock). Built, not tested on a board.
 - 📋 **API-76 error lists of ww_stdlib**: `ww_i2c` `i2c_configure` and `i2c_set_pullups`, `ww_gpio` `Pin::pull` and
   `ww_uart` `monitor` and `set_pin_level` answer `NoPower`, `InUse` or `Refused` of the SBU path (FW-97) that their
-  `#[errors(..)]` lists do not name, so the host logs a warning. The lists are extended
-  in ww_stdlib after 0.18.0; left: take that release and run `sbu_functions_need_vio` with strict lists.
+  `#[errors(..)]` lists do not name, so the host logs a warning; so do I2C transfers and `i2c_wiggle_clock` with
+  `Refused`. The next ww_stdlib release (after 0.18.0) has the longer lists. `portwright-core/tests/error_lists.rs`
+  reaches every error those lists add on the mock, without checking the lists yet; it was not run so far. Left: take
+  that release, turn strict lists on in the test's `start` and run it.
 - 🧪 **API-73 typed-refusals**: refusals of the power, PD source and meter items are typed variants (`PowerError`,
   `PdSourceError`, `MeterError`, limits as numbers), the English text is `portwright-core`'s `texts`, so scripts keep
   their `kind`. API 0.11.0, wire w4.0 (error types added to existing items). Firmware refuses `max_voltage` above 21 V (`VoltageAbove`), not yet tested on a board. Done: `plug.vbus_mode`,
@@ -2099,13 +2101,16 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `[package.metadata.generate-rpm]` in `portwright-cli/Cargo.toml`; the udev rule is what `pw udev generate`
   prints, written by `xtask udev-rule`; `packaging/` holds the deb maintainer scripts (rpm scriptlets are inline in
   Cargo.toml). CI builds both as `upload-artifact`s
-  (`.github/workflows/ci.yml` `package` job), no publish step. Verified by content: `dpkg-deb -c`/`-I` and
-  `rpm -qlpv`/`--scripts` (via rootless `podman` containers, no `dpkg-deb`/`rpm` on this box) confirm both packages
-  carry the binary at 755, every other asset at 644, the `pw` symlink and udev reload in postinst/postrm (rpm:
+  (`.github/workflows/ci.yml` `package` job), no publish step. Verified by content, with the earlier hand-kept
+  udev rule file: `dpkg-deb -c`/`-I` and `rpm -qlpv`/`--scripts` (via rootless `podman` containers, no
+  `dpkg-deb`/`rpm` on this box) confirm both packages carry the binary at 755, every other asset at 644, the `pw` symlink and udev reload in postinst/postrm (rpm:
   inline scriptlets), and `License: TBD` from the workspace. Not yet done: an actual `apt`/`dnf` install on a real
   machine (needs root, done deliberately only as a content check tonight), `dpkg-shlibdeps`'s `Depends: $auto`
   (neither this box nor the minimal `debian:stable` container used to check it had `dpkg-dev` installed; CI's
-  `package` job installs `dpkg-dev` so it should resolve there — check the next CI run). ^v1.0
+  `package` job installs `dpkg-dev` so it should resolve there — check the next CI run). Packages with the generated
+  rule (`target/dist/udev/60-portwright.rules`) are not built or installed yet. To check: `just package`, then
+  `dpkg-deb -c` and `rpm -qlp` list `/usr/lib/udev/rules.d/60-portwright.rules`, then `pw fw update` on a board as a
+  user who has only the package's rule. ^v1.0
 - 🚧 **PKG-5 Lab book**: 48 labs in six levels (first hour, bench, automation, developer, hacker, insane), one Typst
   file each in `labs/` (goal, setup, steps in CLI / Python / GUI, what you should see, what next), built into one
   PDF (`just labs-book`) and HTML pages with per-lab PDFs (`just build-labs`, Typst 0.15 bundle export,
