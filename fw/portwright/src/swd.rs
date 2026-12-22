@@ -547,8 +547,12 @@ impl SwdHost {
                 out_bits(bus, bus.dio, out, data.count_ones() & 1, 1);
                 Ok(0)
             }
-            // no data phase
             Err(e) => {
+                if e == Fault::Protocol {
+                    // the target may have acknowledged and send its data now: SWDIO is its own until that is over
+                    out_bits(bus, 0, out, 0, 32);
+                    out_bits(bus, 0, out, 0, 1);
+                }
                 out_bits(bus, 0, out, 0, 1);
                 Err(e)
             }
