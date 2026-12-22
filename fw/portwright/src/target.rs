@@ -107,7 +107,8 @@ impl Sensing {
                 cnt!(target_level_no_reading: u32, warn);
                 return None;
             }
-            let Some((lines, t_ms)) = adc::latest().and_then(|r| Some((r.sbu_peak?, r.t_ms))) else {
+            let Some((lines, t_ms)) = adc::latest().and_then(|r| Some((r.sbu_peak?, r.t_ms)))
+            else {
                 continue;
             };
             if t_ms != self.seen_ms && t_ms.wrapping_sub(from_ms) as i32 >= READING_MS as i32 {

@@ -92,11 +92,7 @@ impl HoldWatch {
     /// The sequences of one ADC update, oldest first: whether VBUS was above its limit in each, and how long a
     /// sequence takes. Returns the newest sequence, counted from 0, at which a run of them had lasted
     /// [`VBUS_HOLD_US`].
-    pub fn update(
-        &mut self,
-        above: impl Iterator<Item = bool>,
-        sequence_us: u32,
-    ) -> Option<usize> {
+    pub fn update(&mut self, above: impl Iterator<Item = bool>, sequence_us: u32) -> Option<usize> {
         let mut held = None;
         for (i, above) in above.enumerate() {
             self.run_us = if above {

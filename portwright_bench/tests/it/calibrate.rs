@@ -110,10 +110,8 @@ fn a_wrong_point_is_named_with_the_way_to_drop_it() {
     for point in &wrong {
         append(&file, point).expect("the point is written");
     }
-    let run = Bench::new(Scene::Phone).run(&format!(
-        "pw power calibrate show '{}'",
-        file.display()
-    ));
+    let run =
+        Bench::new(Scene::Phone).run(&format!("pw power calibrate show '{}'", file.display()));
     assert_eq!(run.code, ExitCode::Failure, "{run:?}");
     assert!(run.stderr.contains("points 3 and 4"), "{run:?}");
     assert!(run.stderr.contains("delete the line"), "{run:?}");

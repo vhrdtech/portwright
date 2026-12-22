@@ -57,7 +57,13 @@ impl Button {
 
 /// An edge of the button or the slide switch. `kind` is `"pressed"`, `"released"`, `"switched"`, `"lost"` (events that
 /// did not arrive, `count` says how many) or `"unknown"` (a newer firmware's).
-#[pyclass(name = "InputEvent", module = "portwright", frozen, get_all, skip_from_py_object)]
+#[pyclass(
+    name = "InputEvent",
+    module = "portwright",
+    frozen,
+    get_all,
+    skip_from_py_object
+)]
 #[derive(Clone)]
 pub(crate) struct Edge {
     pub kind: &'static str,
@@ -167,9 +173,10 @@ impl Inputs {
     /// only with the button released.
     #[getter]
     fn switch(&self, py: Python<'_>) -> Reply {
-        self.shared.run(py, |d| async move {
-            d.inputs().switch().await.map(position)
-        })
+        self.shared.run(
+            py,
+            |d| async move { d.inputs().switch().await.map(position) },
+        )
     }
 
     /// Each press, release and move of the switch from now on, as an iterator of `InputEvent`. It runs until `close()`,

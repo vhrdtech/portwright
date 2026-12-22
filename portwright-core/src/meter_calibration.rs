@@ -10,12 +10,12 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// The constants as the firmware keeps them, with its limits.
-pub use portwright_board::calibration::{Calibration, Constants};
 use portwright_board::calibration::{
     CURRENT_GAIN_MAX_PPM, CURRENT_OFFSET_MAX_MA, OFFSET_HIGH_MV, OFFSET_LOW_MV, VBUS_GAIN_MAX_PPM,
     VBUS_OFFSET_MAX_MV,
 };
+/// The constants as the firmware keeps them, with its limits.
+pub use portwright_board::calibration::{Calibration, Constants};
 use serde::{Deserialize, Serialize};
 
 use crate::api::MeterCalibration;
@@ -229,8 +229,7 @@ fn over_limits(c: &Constants) -> String {
         (value.saturating_abs() > max).then(|| format!("{name} offset {value:+} {unit}"))
     };
     let gain = |name: &str, ppm: i32, max: i32| {
-        (ppm.saturating_abs() > max)
-            .then(|| format!("{name} gain {:+.1} %", f64::from(ppm) / 1e4))
+        (ppm.saturating_abs() > max).then(|| format!("{name} gain {:+.1} %", f64::from(ppm) / 1e4))
     };
     [
         offset(
@@ -240,12 +239,7 @@ fn over_limits(c: &Constants) -> String {
             "mV",
         ),
         gain("receptacle VBUS", c.vbus_in_gain_ppm, VBUS_GAIN_MAX_PPM),
-        offset(
-            "plug VBUS",
-            c.vbus_plug_offset_mv,
-            VBUS_OFFSET_MAX_MV,
-            "mV",
-        ),
+        offset("plug VBUS", c.vbus_plug_offset_mv, VBUS_OFFSET_MAX_MV, "mV"),
         gain("plug VBUS", c.vbus_plug_gain_ppm, VBUS_GAIN_MAX_PPM),
         offset("current", c.current_offset_ma, CURRENT_OFFSET_MAX_MA, "mA"),
         offset(
@@ -457,10 +451,7 @@ fn fit_voltage(points: &[Point], of: impl Fn(&Values) -> f64) -> Option<VoltageF
         .iter()
         .map(|p| (of(&p.nominal), of(&p.reference)))
         .collect();
-    if !pairs
-        .iter()
-        .any(|p| p.0 >= GAIN_MIN_V && p.1 >= GAIN_MIN_V)
-    {
+    if !pairs.iter().any(|p| p.0 >= GAIN_MIN_V && p.1 >= GAIN_MIN_V) {
         return None;
     }
     // reference voltages of all points but the one at `left_out`
@@ -478,7 +469,11 @@ fn fit_voltage(points: &[Point], of: impl Fn(&Values) -> f64) -> Option<VoltageF
         return Some(VoltageFit {
             offset: None,
             gain: gain_through_zero(&pairs),
-            alone: if pairs.len() == 1 { vec![1] } else { Vec::new() },
+            alone: if pairs.len() == 1 {
+                vec![1]
+            } else {
+                Vec::new()
+            },
         });
     }
     let alone = (0..pairs.len())

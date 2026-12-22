@@ -138,16 +138,18 @@ impl Power {
     /// The mode the firmware drives it in.
     #[getter]
     fn mode(&self, py: Python<'_>) -> Reply {
-        self.shared.run(py, |d| async move {
-            d.plug().vbus_mode().await.map(PyVbusMode)
-        })
+        self.shared.run(
+            py,
+            |d| async move { d.plug().vbus_mode().await.map(PyVbusMode) },
+        )
     }
 
     /// Sets `mode`: what an assignment does, as a call that asyncio can await.
     fn set_mode(&self, py: Python<'_>, mode: PyVbusMode) -> Reply {
-        self.shared.act(py, move |d| async move {
-            d.plug().set_vbus_mode(mode.0).await
-        })
+        self.shared.act(
+            py,
+            move |d| async move { d.plug().set_vbus_mode(mode.0).await },
+        )
     }
 
     #[setter(mode)]
@@ -292,9 +294,10 @@ impl Meter {
     /// Sets `window`: what an assignment does, as a call that asyncio can await.
     fn set_window(&self, py: Python<'_>, window: f64) -> Reply {
         let window = seconds(window, "window")?;
-        self.shared.act(py, move |d| async move {
-            d.meter().set_window(window).await
-        })
+        self.shared.act(
+            py,
+            move |d| async move { d.meter().set_window(window).await },
+        )
     }
 
     #[setter(window)]
@@ -543,9 +546,10 @@ impl Header {
 
     /// Sets `relay`: what an assignment does, as a call that asyncio can await.
     fn set_relay(&self, py: Python<'_>, closed: bool) -> Reply {
-        self.shared.act(py, move |d| async move {
-            d.header().set_relay(closed).await
-        })
+        self.shared.act(
+            py,
+            move |d| async move { d.header().set_relay(closed).await },
+        )
     }
 
     #[setter(relay)]
@@ -615,9 +619,10 @@ impl Vio {
     /// to H1..H3; 0 switches it off. A level outside `range`, or one VIO does not get to, raises `DeviceError`.
     #[getter]
     fn level(&self, py: Python<'_>) -> Reply {
-        self.shared.run(py, |d| async move {
-            d.vio().level().await.map(|v| v.to_f64())
-        })
+        self.shared.run(
+            py,
+            |d| async move { d.vio().level().await.map(|v| v.to_f64()) },
+        )
     }
 
     /// Sets `level`: what an assignment does, as a call that asyncio can await.
@@ -817,8 +822,9 @@ impl Settings {
 
     #[setter(plug_vbus_at_boot)]
     fn assign_plug_vbus_at_boot(&self, py: Python<'_>, mode: PyVbusMode) -> PyResult<()> {
-        self.shared
-            .assign("set_plug_vbus_at_boot", || self.set_plug_vbus_at_boot(py, mode))
+        self.shared.assign("set_plug_vbus_at_boot", || {
+            self.set_plug_vbus_at_boot(py, mode)
+        })
     }
 
     /// What the button does: `"off"`, `"toggle_vbus"`, `"cycle_vbus"`, `"toggle_data"`.
@@ -890,8 +896,9 @@ impl Settings {
 
     #[setter(meter_deadband)]
     fn assign_meter_deadband(&self, py: Python<'_>, deadband: Deadband) -> PyResult<()> {
-        self.shared
-            .assign("set_meter_deadband", || self.set_meter_deadband(py, deadband))
+        self.shared.assign("set_meter_deadband", || {
+            self.set_meter_deadband(py, deadband)
+        })
     }
 
     /// The plug UART's line settings at boot.
@@ -945,8 +952,9 @@ impl Settings {
 
     #[setter(plug_vbus_cut_current)]
     fn assign_plug_vbus_cut_current(&self, py: Python<'_>, current: f64) -> PyResult<()> {
-        self.shared
-            .assign("set_plug_vbus_cut_current", || self.set_plug_vbus_cut_current(py, current))
+        self.shared.assign("set_plug_vbus_cut_current", || {
+            self.set_plug_vbus_cut_current(py, current)
+        })
     }
 
     /// VIO after every start in V, 1.2 to 3.3 V; 0: it stays off. `pw.vio` itself does not change now.
@@ -1026,9 +1034,10 @@ impl Leds {
     #[pyo3(signature = (seconds=5.0))]
     fn identify(&self, py: Python<'_>, seconds: f64) -> Reply {
         let duration = self::seconds(seconds, "seconds")?;
-        self.shared.act(py, move |d| async move {
-            d.leds().identify(duration).await
-        })
+        self.shared.act(
+            py,
+            move |d| async move { d.leds().identify(duration).await },
+        )
     }
 }
 

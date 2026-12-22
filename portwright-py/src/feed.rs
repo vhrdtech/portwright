@@ -73,8 +73,7 @@ impl<S: Source> Feed<S> {
         self.require(Face::Asyncio)?;
         let next = self.next()?;
         self.face.wait(py, async move {
-            next.await?
-                .ok_or_else(|| PyStopAsyncIteration::new_err(()))
+            next.await?.ok_or_else(|| PyStopAsyncIteration::new_err(()))
         })
     }
 
