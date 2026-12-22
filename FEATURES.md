@@ -476,6 +476,18 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   - `pw power on` 100 times into 10 µF and into a phone, at 5, 9 and 20 V: no `reverse_power`. The same while the
     computer's VBUS sags from 5 V to 4.5 V under a 3 A load.
   - `pw power status` with VBUS on and no load: the two VBUS readings differ by less than 3.5 %.
+- 🧪 **FW-113 Plug VBUS off while a debugger halts the core**: a halt stops the guard and leaves every pin as it is, so
+  plug VBUS stayed on, and the book said the opposite. `PwrEn::new` (`fw/portwright/src/pwr_cut.rs`) sets DBG_TIM1_STOP:
+  TIM1 disables its outputs at a halt as if MOE were clear, and with OSSI = 1 and OIS1N = 0 PB13 goes low (RM0444 rev 6
+  p. 575, 596, 1366). Header VBUS, the relay and the data cut are on the I/O expander and keep their state until the core
+  runs again or resets; the boot page stops the watchdog in a halt (FW-104), so it does not reset the board either.
+  Open until measured: the manual does not say that the outputs are disabled while the counter is off (CEN = 0, as
+  here), nor that MOE is cleared, so VBUS may return when the core runs again.
+  Not run on a rev B board. Check, with a scope on PB13 and plug VBUS and a load on the plug:
+  - `pw power on`, then halt with the probe: PB13 low and plug VBUS off. If it stays high, set CR1.CEN and repeat.
+  - Continue: note whether PB13 returns by itself and whether `pw power status` agrees with it.
+  - `pw header vbus on` and `pw header relay on`, then halt: both stay on, as the book says.
+  - `probe-rs attach` while VBUS is on: note how long a brief halt interrupts VBUS.
 - 🧪 **FW-81 Header IO level on rev B**: rev B's SBU lines and H1..H3 run at VIO, 1.2 to 3.3 V from the MCU's DAC
   (PA4, channel 1) through a TLV9061 and BC847 follower, whose supply is a charge pump (PA6, 500 kHz, always on, N15);
   H0 stays 3.3 V. API-74 `vio.level` / `vio.range` set and read it; the header bank `gpio[1]`, the UARTs and I2C report

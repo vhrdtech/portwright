@@ -13,8 +13,7 @@ supply. The same goes for a charger that offers more than 5 V.
 
 ## What Portwright does at power-up
 
-Every switch that can harm a device starts off. At power-up, after a reset, and while a debugger halts the
-microcontroller, Portwright is in this state:
+Every switch that can harm a device starts off. At power-up and after a reset, Portwright is in this state:
 
 | Part | State |
 |---|---|
@@ -27,6 +26,10 @@ microcontroller, Portwright is in this state:
 Pull resistors on the board hold the switches in this state, so it does not depend on the firmware. After a crash
 or a firmware update, the device stays without power until you turn the power on again. The one exception is a
 setting that you make yourself: `plug_vbus_at_boot` turns the [[plug]]'s VBUS on at power-up, through the same guard.
+
+If you debug Portwright's own firmware, a debugger can halt the microcontroller at any time. The plug's VBUS then goes
+off. VBUS_SW, the relay, and the USB data switch stay as they were, and the [[power guard]] does not run. Turn VBUS_SW
+off and open the relay before you halt the microcontroller with a device connected.
 
 ## Voltage limits
 

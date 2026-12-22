@@ -45,9 +45,14 @@ sits between `VINT` and the plug, so the meter sees every current that reaches t
 ## Turning the switch on and off
 
 The switch conducts while its enable pin `EN` is high. The microcontroller drives `EN` through the signal `PWR_EN`, and
-a 10 kΩ pull-down, R601, holds `EN` low whenever nothing drives it. So the device's VBUS stays off at power-up, during a
-reset, and while a debugger halts the microcontroller, as [the page on limits](../intro/limits.md) promises. A
-transistor, Q601, also pulls `EN` low when the `INHIBIT` pin of the extension socket is high, so an add-on board can
+a 10 kΩ pull-down, R601, holds `EN` low whenever nothing drives it. So the device's VBUS stays off at power-up and during
+a reset, as [the page on limits](../intro/limits.md) promises.
+
+A debugger that halts the microcontroller is a different case, because the pins keep their levels then. `PWR_EN` is the
+output of a timer, and the firmware sets this timer to disable its outputs while the core is halted. The timer then
+drives `PWR_EN` low, and the device's VBUS goes off. It can come back when the core runs again.
+
+A transistor, Q601, also pulls `EN` low when the `INHIBIT` pin of the extension socket is high, so an add-on board can
 force VBUS off.
 
 The switch turns on slowly on purpose. A device's input capacitors draw a large current when VBUS appears at once,

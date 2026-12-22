@@ -109,6 +109,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Tested: updates cut at every request on a simulated ROM; not run on a board (FW-100).
 - Firmware: a UDP client that ends its session frees the network link for the next client (FW-105).
 - Tested: core, CLI and bench on the mock, firmware built dev and release; not run on a rev B board (FW-105).
+- Firmware: plug VBUS goes off while a debugger halts the microcontroller; not tested on a rev B board (FW-113).
+- Book: a halt leaves header VBUS, the relay and the data cut as they are; it said they go off (FW-113).
 
 ## [0.39.0] - 2026-12-22
 

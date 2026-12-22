@@ -21,8 +21,9 @@
 //! PWR_EN is a timer output that a comparator pulls low on an over-current without software (`src/pwr_cut.rs`,
 //! FW-76). Its break interrupt latches `Tripped(HardwareOverCurrent)` here; only a mode write switches on again.
 //!
-//! Boot state is everything off: both switches `ForceOff`, data connected, relay open, the same as
-//! the board's pulls give a halted MCU and an expander after a reset.
+//! Boot state is everything off: both switches `ForceOff`, data connected, relay open, the same as the board's pulls
+//! give an MCU and an expander in reset. A core halted by a debugger is not that state: TIM1 takes PWR_EN low
+//! (`src/pwr_cut.rs`, FW-113), but the expander keeps header VBUS, the relay and the data cut as they are.
 
 use core::cell::RefCell;
 
