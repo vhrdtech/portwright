@@ -16,6 +16,7 @@ def portwright_device():
 INI = """
 [pytest]
 portwright_off_s = 0
+portwright_vio = 3.3
 junit_family = xunit1
 """
 
@@ -183,6 +184,30 @@ def after_the_session():
     result.stdout.fnmatch_lines(["*orientation after the session: auto*"])
 
 
+def test_vio_is_set_for_the_session_and_put_back(bench):
+    bench.makeconftest(
+        CONFTEST
+        + """
+@pytest.fixture(scope="session", autouse=True)
+def after_the_session():
+    yield
+    with MOCK.open() as dongle:
+        print("VIO after the session:", dongle.vio.level)
+"""
+    )
+    bench.makepyfile("def test_one(dut):\n    assert dut.dongle.vio.level == 1.8\n")
+    result = bench.runpytest("-s", "--portwright-vio", "1.8")
+    result.assert_outcomes(passed=1)
+    result.stdout.fnmatch_lines(["*VIO after the session: 0.0*"])
+
+
+def test_a_console_without_vio_says_what_to_set(bench):
+    bench.makepyfile("def test_one(dut):\n    pass\n")
+    result = bench.runpytest("--portwright-uart", "115200", "-o", "portwright_vio=")
+    result.assert_outcomes(errors=1)
+    result.stdout.fnmatch_lines(["*set `vio.level`*"])
+
+
 @pytest.mark.parametrize(
     ("args", "message"),
     [
@@ -191,6 +216,7 @@ def after_the_session():
         (["--portwright-uart", "fast"], "*--portwright-uart 'fast': give a baud rate*"),
         (["-o", "portwright_trip_a=lots"], "*portwright_trip_a = 'lots': a current in A, or 'none'*"),
         (["-o", "portwright_off_s=-1"], "*portwright_off_s = '-1': must not be negative*"),
+        (["--portwright-vio", "high"], "*portwright_vio = 'high': a level in V*"),
         (["-o", "portwright_orientation=up"], "*portwright_orientation = 'up': one of auto, normal, swapped*"),
     ],
 )

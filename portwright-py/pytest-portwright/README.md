@@ -9,8 +9,10 @@ def test_boots(dut):
 ```
 
 ```console
-$ uv run pytest --portwright bench-1 --portwright-uart 115200 --portwright-orientation normal -v
+$ uv run pytest --portwright bench-1 --portwright-uart 115200 --portwright-vio 3.3 --portwright-orientation normal -v
 ```
+
+The console needs VIO, the signal level of the plug's SBU lines: set it to the device's I/O voltage with `--portwright-vio`.
 
 Set the cable orientation of the plug's SBU lines (`normal` or `swapped`) on a bench with a console. The default, `auto`, finds it once the board has power, from the line the board's first output arrives on.
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import time
 from dataclasses import dataclass
 
@@ -45,6 +46,12 @@ def pytest_addoption(parser):
         "(ini: portwright_uart). Default: no console.",
     )
     group.addoption(
+        "--portwright-vio",
+        metavar="VOLTS",
+        help="VIO for the session, the level of the plug SBU lines that the console needs: the device's I/O voltage, "
+        "such as 3.3 (ini: portwright_vio). Default: left as it is, and it is off after the dongle starts",
+    )
+    group.addoption(
         "--portwright-orientation",
         choices=ORIENTATIONS,
         help="the cable orientation of the plug SBU lines, which the console's TX and RX follow (ini: "
@@ -58,6 +65,7 @@ def pytest_addoption(parser):
     )
     parser.addini("portwright", "the dongle to use, like --portwright")
     parser.addini("portwright_uart", "the plug console's line, like --portwright-uart")
+    parser.addini("portwright_vio", "VIO in V for the session, like --portwright-vio")
     parser.addini(
         "portwright_orientation",
         "the plug SBU lines' orientation, like --portwright-orientation",
@@ -97,6 +105,8 @@ class Settings:
     """The plug console's baud rate; None leaves the console off."""
     framing: str | None
     """The plug console's framing, such as `8N1`; None keeps the dongle's saved setting."""
+    vio: float | None
+    """VIO for the session, in V; None leaves it as it is."""
     orientation: str
     """The plug SBU lines' orientation for the session: `auto`, `normal` or `swapped`."""
     off_s: float
@@ -120,6 +130,7 @@ class Settings:
             mock_scene=mock_scene,
             baud=baud,
             framing=framing,
+            vio=_vio(config.getoption("--portwright-vio") or config.getini("portwright_vio")),
             orientation=orientation,
             off_s=_number(config, "portwright_off_s"),
             trip_a=_trip(config.getini("portwright_trip_a")),
@@ -155,6 +166,15 @@ def _number(config: pytest.Config, name: str) -> float:
     if number < 0:
         raise pytest.UsageError(f"{name} = {value!r}: must not be negative")
     return number
+
+
+def _vio(value: str | None) -> float | None:
+    if not value:
+        return None
+    try:
+        return float(value)
+    except ValueError as e:
+        raise pytest.UsageError(f"portwright_vio = {value!r}: a level in V, such as 3.3") from e
 
 
 def _trip(value: str) -> float | None:
@@ -227,15 +247,30 @@ def portwright_device(portwright_settings):
 
 @pytest.fixture(scope="session")
 def portwright_dongle(portwright_device, portwright_settings):
-    """The dongle, locked for the whole session so that no other job switches it, and open, with the plug SBU
-    lines' orientation set for the session and put back after it."""
+    """The dongle, locked for the whole session so that no other job switches it, and open, with VIO and the
+    plug SBU lines' orientation set for the session and put back after it."""
     with portwright_device.lock(wait=portwright_settings.lock_wait_s), portwright_device.open() as dongle:
-        before = dongle.orientation
+        orientation = dongle.orientation
         dongle.orientation = portwright_settings.orientation
         try:
-            yield dongle
+            with _vio_set(dongle, portwright_settings.vio):
+                yield dongle
         finally:
-            dongle.orientation = before
+            dongle.orientation = orientation
+
+
+@contextlib.contextmanager
+def _vio_set(dongle: portwright.Dongle, volts: float | None):
+    """VIO at `volts` and back to its old level at the end; None leaves it alone."""
+    if volts is None:
+        yield
+        return
+    before = dongle.vio.level
+    dongle.vio.level = volts
+    try:
+        yield
+    finally:
+        dongle.vio.level = before
 
 
 @pytest.fixture
