@@ -17,9 +17,9 @@ SBU pins of its USB-C [[receptacle]] can therefore be debugged through the conne
 the [[target]] is the microcontroller on the [[device under test]] that the probe reaches. The examples use the bench's
 simulated board, an STM32G0B1 with 144 KiB of RAM.
 
-!!! warning "Not in the firmware yet"
-    The firmware does not drive SWD on the SBU pins of the current board yet, so Portwright does not show up as a
-    debug probe on USB. This page describes the probe as it will work.
+!!! note "Not tested on the current board yet"
+    The firmware drives SWD on revision B of the board, but it has not run on one yet. The limits below come from the
+    design and from measurements on revision A.
 
 ## Portwright as a debug probe
 
@@ -39,17 +39,20 @@ The first command lists the probes that probe-rs sees, Portwright among them. Th
 flash, starts it, and prints its log. The other commands of probe-rs, such as `attach` and `gdb`, take the same
 `--probe c0de:cafe`. With more than one Portwright connected, add the serial number: `--probe c0de:cafe:SERIAL`.
 
-Switch the [[target]] on with `pw power on` before you connect. A target without power does not answer, and the probe
-needs its supply to detect the [[plug]] orientation. The probe also has limits that a separate debug probe may not
+Before you connect, set [[VIO]] to the target's I/O voltage with `pw vio set` and switch the [[target]] on with
+`pw power on`. VIO supplies Portwright's side of the SBU pins and is off after a start, and without it the debugger
+only reports that it cannot connect. A target without power does not answer, and the probe needs its supply to detect
+the [[plug]] orientation. The probe also has limits that a separate debug probe may not
 have:
 
 - SWD only: no JTAG and no SWO.
 - No reset line, so a connection under reset is not possible. For firmware that turns its SWD pins off early, cut the
   power with `pw power cycle` and connect right after the start.
-- A clock of up to about 3 MHz, because Portwright drives SWD from its own processor, bit by bit.
+- A clock from 10 kHz to about 3 MHz, because Portwright drives SWD from its own processor, bit by bit. Portwright
+  lowers a faster request to what it can do, and `pw swd orientation` shows the clock in use.
   [Testing the debug link](swd_memtest.md) finds the fastest clock that works on your cable and board.
-- Signal levels from 1.2 V to 3.3 V only. Set [[VIO]] to the target's I/O voltage with `pw vio set`, as
-  [setting the signal level](../basic/serial_console.md#setting-the-signal-level) shows.
+- Signal levels from 1.2 V to 3.3 V only, as [setting the signal level](../basic/serial_console.md#setting-the-signal-level)
+  shows.
 
 ## The plug orientation
 
@@ -71,13 +74,11 @@ The orientation is a setting with three values:
 | `normal` | SWCLK | SWDIO | A board without the pull-down, with the plug in one way |
 | `swapped` | SWDIO | SWCLK | A board without the pull-down, with the plug turned over |
 
-With `auto`, Portwright finds the orientation each time a debugger connects. It pulls both lines up weakly for 1 ms
-and reads them. On a board made for `auto`, a pull-down resistor on SWCLK holds that line low against the weak
-pull-up, and SWDIO reads high. The line that reads low therefore leads to SWCLK. When both lines read the same,
-Portwright uses `normal`.
+With `auto`, Portwright finds the orientation each time a debugger connects. It drives neither line for 1 ms and reads
+both. On a board made for `auto`, a pull-down resistor holds SWCLK low, and the pull-up in the target's SWDIO pin holds
+SWDIO high. The line that reads low therefore leads to SWCLK. When both lines read the same, Portwright uses `normal`.
 
-The detection needs a powered [[target]]. On a target without power, the pull-ups push a small current through the
-protection diodes of its pins into its supply rail, and both lines read low. A board that connects SWD to its SBU pins
+The detection needs a powered [[target]], because the pull-up on SWDIO runs from its supply. A board that connects SWD to its SBU pins
 through a switch also needs its supply to turn that switch on.
 
 The command `pw swd orientation` shows the setting, and on the line `in use` the orientation of the session that runs:
@@ -101,6 +102,37 @@ A new setting takes effect at the next connection, and `auto` brings the detecti
 
 Everything on the SBU pins shares the setting, so `pw sbu orientation` shows and sets the same value. The
 [serial console](../basic/serial_console.md) flips its transmit and receive lines in the same way.
+
+## Asking the board for its debug port
+
+Some boards connect SWD to the SBU pins only when the CC lines ask for it, so that the debug port stays closed in
+normal use. During an SWD session, Portwright therefore presents itself on the CC lines of its [[plug]] as the source
+of a USB-C debug accessory: it pulls both CC lines up. The page [The SBU
+convention](../nomicon/sbu_convention.md#opening-the-switch-over-cc) describes the circuit on the board's side.
+
+The CC lines have one user at a time, too. While the USB PD source runs, or while Portwright itself takes its power
+from the plug, a session leaves the CC lines alone. A board that waits for them then keeps its debug port closed, and
+the debugger finds no target. In the other direction, the PD source does not start during an SWD session. Switching
+the plug's power on or off does not affect the CC lines.
+
+## Recovering a second Portwright
+
+The receptacle of a Portwright carries the SWD port of its own microcontroller on the SBU pins. A second Portwright on
+the [[plug]] of the first one is therefore a target like any other, with the chip name `STM32G0B1CETx`:
+
+```console
+$ pw vio set 3.3
+$ pw power on
+$ probe-rs run --probe c0de:cafe:SERIAL --chip STM32G0B1CETx firmware.elf
+```
+
+The second board only needs power. Its firmware takes no part, so a firmware that hangs, or that restarts again and
+again, does not prevent the recovery. Two limits remain:
+
+- The reset pin does not reach the receptacle, so a connection under reset is not possible.
+- A firmware that turns off its own SWD pins cannot be reached while it runs. The second board connects its SBU pins up
+  to 10 ms after its power comes on, which is usually too late to stop such a firmware. Hold its button at power-up to
+  start the bootloader in its ROM instead, as [Updating the firmware](../basic/firmware_update.md) explains.
 
 ## Sharing the SBU pins
 

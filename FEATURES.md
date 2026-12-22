@@ -154,6 +154,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   - **Orientation**: `Auto` reads the levels at each connect while both lines receive: the target pulls SWCLK low and
     SWDIO high. Levels that tell nothing leave `Normal` (`swd_orientation_unknown`).
   - **Power**: without VIO or the I/O expander the connect fails (`swd_no_supply`); the path lets go when VIO goes.
+    CMSIS-DAP cannot say why, so `Swd::check_supply` in core does: `NoPower` with `Cause::Vio`, as `pw swd memtest` prints.
   - **Not there**: SWO, JTAG and the target's reset have no pins. Their commands get the CMSIS-DAP answer for unsupported,
     `swd.mode` = `Spi` is refused. After `sbu.release` the debugger must connect again.
   - **A second Portwright through its receptacle**: SBU1 is SWCLK, SBU2 is SWDIO there, by fixed 100R. It needs only its
@@ -1428,8 +1429,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - ✅ **CORE-22 Mock SWD target and a board that faults** (`portwright-core/src/mock/swd_target.rs`, `scene.rs`):
   the booting-board scene has an STM32G0B1 with 144 KiB of RAM behind the mock's probe, so `pw swd memtest` runs on
   a bench. The CLI takes probes from `Host::probes` (`ProbeSource`): probe-rs for the process, the mock's on a
-  bench. The target answers only with plug VBUS on and SBU free; it holds an SWD session (`pw swd orientation` shows
-  it) while attached. Reads flip one bit in about 20000 words above 3000 kHz; link time is counted per word, 54 kB/s
+  bench. The probe connects under the firmware's rules (`MockState::swd_connect`, FW-89): VIO on, SBU free, the clock capped,
+  the plug CC driven unless a UCPD2 role or the PD source has it. The target answers only with plug VBUS on; it holds an
+  SWD session (`pw swd orientation` shows it) while attached. Reads flip one bit in about 20000 words above 2000 kHz; link time is counted per word, 54 kB/s
   at 3 MHz as the datasheet states. The board's shell has `selftest`: it prints a HardFault report and boots again
   with the reset cause in its log. Unit tests in `swd_target.rs` and `scene.rs`; mock only, no board needed.
 - ✅ **CORE-24 Mock GPIO on SBU takes SBU**: GPIO on `sbu1` / `sbu2` holds the SBU lines in the mock as the firmware's

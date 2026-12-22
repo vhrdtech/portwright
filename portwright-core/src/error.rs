@@ -7,7 +7,9 @@ use std::any::Any;
 use std::fmt;
 
 use crate::texts;
-use wire_weaver::ww_api::ww_error::{CommonErrorOwned, DetailOwned, RawCommonErrorOwned};
+use wire_weaver::ww_api::ww_error::{
+    CommonErrorOwned, DetailOwned, RawCommonErrorOwned, RawDetailOwned,
+};
 use wire_weaver::ww_version::WireVersion;
 use wire_weaver_client::CallError;
 use wire_weaver_client::CommonReply;
@@ -383,6 +385,15 @@ impl Error {
                 typed: Box::new(common),
             },
         }
+    }
+
+    /// The answer the device gives on `item` while VIO is off, for a function whose own answer cannot say it.
+    pub(crate) fn vio_off(item: &str) -> Self {
+        let rail = match RawDetailOwned::encode(&portwright_api::Cause::Vio) {
+            Ok(cause) => DetailOwned::Typed(cause),
+            Err(_) => DetailOwned::text("VIO"),
+        };
+        Error::common_raw(item, CommonErrorOwned::NoPower { rail })
     }
 
     /// From a [CallError] of `item`, an item with an error type.

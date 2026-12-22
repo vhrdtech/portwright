@@ -40,11 +40,6 @@ use portwright_dap::swclk::{Halves, KernelCost};
 use crate::sbu_path::{self, Route, Source};
 use crate::{pins, ucpd, vio};
 
-/// Floor on SWCLK: slow enough that bit-bang jitter (task scheduling, interrupts) cannot matter.
-const MIN_FREQUENCY_HZ: u32 = 10_000;
-/// Ceiling on SWCLK: about what the kernels do at their fastest with both clock halves equal (measured 13 Oct 2026:
-/// about 3 MHz). It is under what the translators allow at every VIO ([`turn::swclk_limit_hz`]).
-const MAX_FREQUENCY_HZ: u32 = 3_000_000;
 /// Default SWCLK before the host sends `DAP_SWJ_Clock`.
 const DEFAULT_FREQUENCY_HZ: u32 = 400_000;
 /// Idle cycles driven after each access at least, SWDIO low: more than the one bit the spec requires, to give the DUT
@@ -348,8 +343,7 @@ impl Calibration {
 
     /// For `asked_hz` at most, within what the kernels and the translators at `vio_mv` can do.
     fn timing(&self, asked_hz: u32, vio_mv: u16) -> Timing {
-        let top = MAX_FREQUENCY_HZ.min(turn::swclk_limit_hz(vio_mv));
-        let hz = asked_hz.clamp(MIN_FREQUENCY_HZ, top);
+        let hz = turn::swclk_hz(asked_hz, vio_mv);
         let period = crate::HCLK_HZ.div_ceil(hz);
         let (out, out_period) = self.out.halves(period);
         let (inp, _) = self.inp.halves(period);
@@ -462,7 +456,7 @@ impl SwdHost {
             out.per_spin,
             inp.base,
             inp.per_spin,
-            cal.timing(MAX_FREQUENCY_HZ, vio::line_mv()).real_hz
+            cal.timing(turn::SWCLK_LOOP_HZ, vio::line_mv()).real_hz
         );
         let now = Instant::now();
         Self {

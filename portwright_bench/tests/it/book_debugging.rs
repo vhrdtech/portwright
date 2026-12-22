@@ -9,7 +9,7 @@ use portwright_cli::exit::ExitCode;
 use portwright_core::mock::ResetCause;
 use portwright_core::swd_memtest::{PORTWRIGHT_PROBE, ProbeSource};
 
-use super::book::{check_session, check_transcript};
+use super::book::check_session;
 
 /// The chip of the scene's board, as the pages name it to probe-rs.
 const CHIP: &str = "STM32G0B1CETx";
@@ -45,18 +45,42 @@ fn book_output_swd() {
     book_outputs::check("advanced/swd/release.txt", &release);
 }
 
+/// The memtest names VIO as the missing supply, with the exit code of the other SBU functions.
+#[test]
+fn memtest_without_vio_says_so() {
+    let bench = Bench::new(Scene::BootingBoard);
+    bench.run("pw power on");
+    let run = bench.run("pw swd memtest --chip STM32G0B1CETx --size 16K --seed 1");
+    assert_eq!(run.code, ExitCode::DeviceError, "{run:?}");
+    assert!(run.stderr.contains("pw vio set 3.3"), "{run:?}");
+}
+
+/// A clock above the bit loop's is capped, and the memtest prints the one in use.
+#[test]
+fn memtest_prints_the_clock_in_use() {
+    let bench = Bench::new(Scene::BootingBoard);
+    bench.run("pw vio set 3.3");
+    bench.run("pw power on");
+    let run = bench.run("pw swd memtest --chip STM32G0B1CETx --speed 10000 --size 16K --seed 1");
+    assert!(run.stdout.contains("3000 kHz"), "{run:?}");
+    assert!(!run.stdout.contains("10000 kHz"), "{run:?}");
+}
+
 /// The memtest page: a clean run at the default clock, a target without power, and the clock at which the link
 /// starts to flip bits.
 #[test]
 fn book_output_swd_memtest() {
-    check_transcript(
-        "advanced/swd_memtest/no_power.txt",
+    check_session(
         Scene::BootingBoard,
-        &["pw swd memtest --chip STM32G0B1CETx"],
+        &["pw vio set 3.3"],
+        &[(
+            "advanced/swd_memtest/no_power.txt",
+            &["pw swd memtest --chip STM32G0B1CETx"],
+        )],
     );
     check_session(
         Scene::BootingBoard,
-        &["pw power on"],
+        &["pw vio set 3.3", "pw power on"],
         &[
             (
                 "advanced/swd_memtest/pass.txt",
@@ -65,7 +89,7 @@ fn book_output_swd_memtest() {
             (
                 "advanced/swd_memtest/speeds.txt",
                 &[
-                    "pw swd memtest --chip STM32G0B1CETx --speed 2000,3000,4000 \
+                    "pw swd memtest --chip STM32G0B1CETx --speed 1000,2000,3000 \
                      --pattern checkerboard,random --size 64K --seed 42",
                 ],
             ),
@@ -77,10 +101,11 @@ fn book_output_swd_memtest() {
 #[test]
 fn memtest_fails_only_above_the_clean_clock() {
     let bench = Bench::new(Scene::BootingBoard);
+    bench.run("pw vio set 3.3");
     bench.run("pw power on");
-    let clean = bench.run("pw swd memtest --chip STM32G0B1CETx --speed 3000 --size 64K --seed 7");
+    let clean = bench.run("pw swd memtest --chip STM32G0B1CETx --speed 2000 --size 64K --seed 7");
     assert_eq!(clean.code, ExitCode::Success, "{clean:?}");
-    let fast = bench.run("pw swd memtest --chip STM32G0B1CETx --speed 4000 --size 64K --seed 7");
+    let fast = bench.run("pw swd memtest --chip STM32G0B1CETx --speed 3000 --size 64K --seed 7");
     assert_eq!(fast.code, ExitCode::Failure, "{fast:?}");
     assert!(fast.stdout.contains("FAIL"), "{fast:?}");
     // the session ends with the command: the pins are free again

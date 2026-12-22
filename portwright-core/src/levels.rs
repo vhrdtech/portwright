@@ -1015,6 +1015,16 @@ impl Swd<'_> {
         write_plain("Swd::mode", self.c.swd().write_mode(mode)).await
     }
 
+    /// Whether the lines have their supply: `NoPower` with `Cause::Vio` while VIO is off. A debugger only sees that
+    /// its connect failed.
+    pub async fn check_supply(&self) -> Result<()> {
+        let vio = Vio { c: self.c };
+        if vio.level().await?.to_f64() == 0.0 {
+            return Err(crate::Error::vio_off("Swd::session"));
+        }
+        Ok(())
+    }
+
     pub async fn session(&self) -> Result<SwdSession> {
         read("Swd::session", self.c.swd().read_session()).await
     }

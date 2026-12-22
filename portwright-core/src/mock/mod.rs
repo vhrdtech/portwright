@@ -264,7 +264,6 @@ pub struct MockState {
     pub switch: SwitchPosition,
     pub button_action: ButtonAction,
     pub hub: HubState,
-    pub swd_mode: SwdMode,
     pub swd_session: SwdSession,
     /// GPIOA..F, 16 pins each; `input` (IDR) is what the pin reads.
     pub pins: [[PinState; 16]; 6],
@@ -420,7 +419,6 @@ impl Default for MockState {
                 recoveries: 0,
                 last_cause: None,
             },
-            swd_mode: SwdMode::BitBang,
             swd_session: SwdSession::Idle,
             pins: pins_of(&reset_state()),
             claims,
@@ -506,7 +504,7 @@ impl MockState {
             Role::Sink => CcRole::Rd,
             Role::Released => CcRole::Off,
         };
-        !self.pd_holds_vbus() && self.ucpd_role(UcpdPort::Ucpd2, cc).is_ok()
+        self.ucpd_role(UcpdPort::Ucpd2, cc).is_ok()
     }
 
     fn pin(&self, pin: McuPin) -> PinState {
@@ -534,11 +532,14 @@ impl MockState {
         })
     }
 
-    /// The claim table the firmware has now: an SWD session holds its pins while connected.
+    /// The claim table the firmware has now: an SWD session and the PD source hold their pins while they run.
     fn claims_now(&self) -> Claims {
         let mut claims = self.claims;
         if matches!(self.swd_session, SwdSession::Connected { .. }) {
             let _held = claims.claim(Holder::Swd);
+        }
+        if self.pd_holds_vbus() {
+            let _held = claims.claim(Holder::PdSource);
         }
         claims
     }
@@ -744,6 +745,11 @@ impl MockState {
     ) -> core::result::Result<UcpdState, Denied> {
         let fields = role_fields(port, role)?;
         let holder = ucpd::holder(port);
+        if port == UcpdPort::Ucpd2
+            && let Some(by) = ucpd::ucpd2_driver(&self.claims_now())
+        {
+            return Err(Denied::InUse(by));
+        }
         if fields.enabled() {
             // against what holds pins now, an SWD session included
             self.claims_now().claim(holder).map_err(Denied::InUse)?;

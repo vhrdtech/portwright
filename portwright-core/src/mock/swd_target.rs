@@ -1,8 +1,8 @@
 //! The SWD target of a bench scene (CORE-22): the board of [Scene::BootingBoard] behind the mock dongle's CMSIS-DAP
 //! probe, so `pw swd memtest` runs on a bench as it does through probe-rs on a real one.
 //!
-//! The board is an STM32G0B1 with 144 KiB of RAM. It answers only while it has power and nothing else holds SBU, and
-//! its RAM keeps what the memtest writes. Its SWD lines carry a clock up to [CLEAN_KHZ_MAX] without errors; above it,
+//! The probe connects under the firmware's rules ([MockState::swd_connect]). The board is an STM32G0B1 with 144 KiB of
+//! RAM. It answers only while it has power, and its RAM keeps what the memtest writes. Its SWD lines carry a clock up to [CLEAN_KHZ_MAX] without errors; above it,
 //! about one word in [ERROR_EVERY_WORDS] reads back with one bit flipped, as a link with slow edges does. The RAM
 //! itself is never wrong. The time a pattern takes is counted from the words it moves at the speed, so the output is
 //! the same on every run.
@@ -11,8 +11,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{bail, ensure};
-use portwright_api::{Hertz, Orientation, SbuFunction, SwdSession};
+use portwright_api::{Cause, Hertz, Orientation, SbuFunction, SwdSession};
+use portwright_board::pins::Holder;
+use portwright_board::sbu::path::Status;
+use portwright_board::sbu::turn;
 use tokio::sync::mpsc;
+use wire_weaver::CommonError;
 
 use super::scene::Scene;
 use super::{Job, MockState};
@@ -31,7 +35,7 @@ const RAM_BASE: u64 = 0x2000_0000;
 const RAM_WORDS: usize = 144 * 1024 / 4;
 
 /// The fastest SWD clock the board's lines carry without errors, in kHz.
-pub const CLEAN_KHZ_MAX: u32 = 3_000;
+pub const CLEAN_KHZ_MAX: u32 = 2_000;
 
 /// Above [CLEAN_KHZ_MAX], about one word read in this many comes back with a bit flipped.
 pub const ERROR_EVERY_WORDS: u64 = 20_000;
@@ -86,8 +90,17 @@ impl ProbeSource for MockProbes {
         speed_khz: u32,
     ) -> anyhow::Result<Box<dyn MemtestTarget>> {
         ensure!(is_portwright(probe), "no debug probe matches `{probe}`");
-        let clock_hz = speed_khz.saturating_mul(1_000);
+        let asked_hz = speed_khz.saturating_mul(1_000);
         let answer = self.with(move |s| {
+            match s.swd_connect(asked_hz) {
+                Err(CommonError::InUse { .. }) => {
+                    return Err(
+                        "the probe cannot connect: another function holds SBU (`pw sbu release`)",
+                    );
+                }
+                Err(_) => return Err("the probe cannot connect"),
+                Ok(()) => {}
+            }
             let scene = s.scene.as_ref().map(|sc| sc.scene);
             if scene != Some(Scene::BootingBoard) {
                 return Err(
@@ -97,27 +110,22 @@ impl ProbeSource for MockProbes {
             if !matches!(s.plug_vbus, portwright_api::VbusState::On) {
                 return Err("the target does not answer: it has no power (`pw power on`)");
             }
-            if !matches!(s.sbu_function, SbuFunction::Off | SbuFunction::Swd) {
-                return Err(
-                    "the probe cannot connect: another function holds SBU (`pw sbu release`)",
-                );
-            }
-            s.sbu_function = SbuFunction::Swd;
-            s.swd_session = SwdSession::Connected {
-                clock: Hertz::base(clock_hz),
-                orientation: match s.orientation {
-                    Orientation::Swapped => Orientation::Swapped,
-                    // the scene's cable is in the normal way, and its SWCLK pull-down says so
-                    Orientation::Auto | Orientation::Normal => Orientation::Normal,
-                },
-            };
-            Ok(())
+            Ok(s.swd_clock_hz().unwrap_or(asked_hz) / 1_000)
         })?;
-        if let Err(reason) = answer {
-            bail!(reason);
-        }
+        let clock_khz = match answer {
+            Ok(khz) => khz,
+            Err(reason) => {
+                // without a session of this probe there is nothing to end
+                self.with(|s| {
+                    if s.sbu_function == SbuFunction::Swd {
+                        s.swd_disconnect();
+                    }
+                })?;
+                bail!(reason);
+            }
+        };
         if !chip.to_ascii_uppercase().starts_with(CHIP_FAMILY) {
-            self.with(end_session)?;
+            self.with(MockState::swd_disconnect)?;
             bail!("the target is an {CHIP_FAMILY}, not `{chip}`");
         }
         Ok(Box::new(Target {
@@ -125,6 +133,7 @@ impl ProbeSource for MockProbes {
                 jobs: self.jobs.clone(),
             },
             speed_khz,
+            clock_khz,
             ram: (0..RAM_WORDS).map(app_word).collect(),
         }))
     }
@@ -135,23 +144,74 @@ fn app_word(index: usize) -> u32 {
     (index as u32).wrapping_mul(0x9E37_79B9).rotate_left(7)
 }
 
-/// The probe disconnects: SBU back to Hi-Z.
-fn end_session(s: &mut MockState) {
-    s.sbu_function = SbuFunction::Off;
-    s.swd_session = SwdSession::Idle;
+impl MockState {
+    /// A debugger's `DAP_Connect` at `asked_hz`, under the firmware's rules: the lines need VIO and nothing else on
+    /// them; the plug CC is driven unless another function has it; the clock is capped to what the lines carry.
+    ///
+    /// # Errors
+    ///
+    /// `NoPower` with `Cause::Vio`, `Refused` without the I/O expander, `InUse` with the holder of the lines.
+    pub fn swd_connect(&mut self, asked_hz: u32) -> Result<(), CommonError<'static, Cause>> {
+        self.check_sbu_supplies()?;
+        self.take_sbu(SbuFunction::Swd)?;
+        if let Err(e) = self.check_sbu_path() {
+            self.swd_disconnect();
+            return Err(e);
+        }
+        if self.claims_now().claim(Holder::SwdCc).is_ok() {
+            let _held = self.claims.claim(Holder::SwdCc);
+        }
+        self.swd_session = SwdSession::Connected {
+            clock: Hertz::base(turn::swclk_hz(asked_hz, self.vio_mv)),
+            orientation: match self.orientation {
+                Orientation::Swapped => Orientation::Swapped,
+                // the scenes' cables are in the normal way, and the target's SWCLK pull-down says so
+                Orientation::Auto | Orientation::Normal => Orientation::Normal,
+            },
+        };
+        Ok(())
+    }
+
+    /// `DAP_Disconnect`: the lines go Hi-Z and the plug CC is free.
+    pub fn swd_disconnect(&mut self) {
+        self.sbu_function = SbuFunction::Off;
+        self.swd_session = SwdSession::Idle;
+        self.claims.release(Holder::SwdCc);
+        self.follow_sbu();
+    }
+
+    /// The session drives the plug CC as the source of a debug accessory.
+    pub fn swd_drives_cc(&self) -> bool {
+        self.claims.holds_any(Holder::SwdCc)
+    }
+
+    fn swd_clock_hz(&self) -> Option<u32> {
+        match &self.swd_session {
+            SwdSession::Connected { clock, .. } => Some(clock.to_f64() as u32),
+            _ => None,
+        }
+    }
+
+    /// A session whose lines are connected.
+    fn swd_ready(&mut self) -> bool {
+        self.sbu_function == SbuFunction::Swd && self.follow_sbu() == Status::Ready
+    }
 }
 
 /// The scene's board, attached.
 struct Target {
     probes: MockProbes,
+    /// As the probe answers it: CMSIS-DAP does not tell the debugger that the clock was capped.
     speed_khz: u32,
+    /// The SWCLK in use.
+    clock_khz: u32,
     ram: Vec<u32>,
 }
 
 impl Drop for Target {
     fn drop(&mut self) {
         // a mock that already stopped has no session left to end
-        _ = self.probes.with(end_session);
+        _ = self.probes.with(MockState::swd_disconnect);
     }
 }
 
@@ -175,11 +235,15 @@ impl MemtestTarget for Target {
         restore: bool,
         on_result: &mut dyn FnMut(&PatternResult),
     ) -> anyhow::Result<Vec<PatternResult>> {
+        ensure!(
+            self.probes.with(MockState::swd_ready)?,
+            "the target does not answer: the probe lost the SBU lines"
+        );
         let saved = self.ram.clone();
         let mut link = Link {
             ram: &mut self.ram,
-            word_ns: WORD_OVERHEAD_NS + WORD_CYCLES * 1_000_000 / u64::from(self.speed_khz.max(1)),
-            noisy: self.speed_khz > CLEAN_KHZ_MAX,
+            word_ns: WORD_OVERHEAD_NS + WORD_CYCLES * 1_000_000 / u64::from(self.clock_khz.max(1)),
+            noisy: self.clock_khz > CLEAN_KHZ_MAX,
             words_moved: 0,
             errors: ErrorStream(ERROR_SEED),
         };

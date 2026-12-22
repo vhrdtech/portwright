@@ -137,8 +137,17 @@ pub(crate) fn with_dongle<T>(
     f: impl AsyncFnOnce(&portwright_core::Dongle) -> portwright_core::Result<T>,
 ) -> anyhow::Result<T> {
     let selector = selector(ctx)?;
+    with_selected(ctx, selector.as_ref(), f)
+}
+
+/// [with_dongle] on the dongle `selector` picks, whatever `--device` says.
+pub(crate) fn with_selected<T>(
+    ctx: &Context,
+    selector: Option<&Selector>,
+    f: impl AsyncFnOnce(&portwright_core::Dongle) -> portwright_core::Result<T>,
+) -> anyhow::Result<T> {
     let result: portwright_core::Result<T> = runtime()?.block_on(async {
-        let dongle = open(ctx, selector.as_ref()).await?;
+        let dongle = open(ctx, selector).await?;
         let result = f(&dongle).await;
         dongle.close().await?;
         result

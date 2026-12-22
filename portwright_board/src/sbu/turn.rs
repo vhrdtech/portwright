@@ -112,6 +112,17 @@ pub fn swclk_limit_hz(vio_mv: u16) -> u32 {
     1_000_000_000 / (d.out_ns + d.in_ns + CABLE_NS + SAMPLE_NS + TARGET_NS)
 }
 
+/// The slowest SWCLK, Hz: slow enough that the jitter of the bit loop cannot matter.
+pub const SWCLK_MIN_HZ: u32 = 10_000;
+/// The fastest SWCLK of the firmware's bit loop: about 21 HCLK cycles a bit with
+/// both halves of the clock equal (scope, 13 Oct 2026), Hz.
+pub const SWCLK_LOOP_HZ: u32 = 3_000_000;
+
+/// The SWCLK to run at for `asked_hz`: not above what the bit loop and the lines at VIO `vio_mv` carry, Hz.
+pub fn swclk_hz(asked_hz: u32, vio_mv: u16) -> u32 {
+    asked_hz.clamp(SWCLK_MIN_HZ, SWCLK_LOOP_HZ.min(swclk_limit_hz(vio_mv)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,6 +230,15 @@ mod tests {
         assert_eq!(delays(3_300).out_ns, 13);
         assert_eq!(delays(1_800).out_ns, 18);
         assert_eq!(delays(1_200).out_ns, 57);
+    }
+
+    #[test]
+    fn a_rate_is_kept_within_the_limits() {
+        for vio_mv in [1_200, 1_500, 1_800, 2_500, 3_300] {
+            assert_eq!(swclk_hz(0, vio_mv), SWCLK_MIN_HZ, "{vio_mv} mV");
+            assert_eq!(swclk_hz(1_000_000, vio_mv), 1_000_000, "{vio_mv} mV");
+            assert_eq!(swclk_hz(u32::MAX, vio_mv), SWCLK_LOOP_HZ, "{vio_mv} mV");
+        }
     }
 
     #[test]

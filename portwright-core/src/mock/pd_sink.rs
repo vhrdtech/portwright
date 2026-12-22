@@ -213,6 +213,11 @@ impl MockState {
             });
         }
         let was_running = !matches!(self.pd_source, PdSource::Off);
+        if offer.is_some() && !was_running {
+            self.claims_now()
+                .claim(portwright_api::Holder::PdSource)
+                .map_err(|by| PdSourceError::InUse { by })?;
+        }
         let vbus_was_on = !matches!(self.plug_vbus_mode, VbusMode::ForceOff);
         self.plug_vbus_mode = VbusMode::ForceOff;
         self.plug_vbus = VbusState::Off;

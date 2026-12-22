@@ -162,7 +162,7 @@ without power, the board is in this state:
 | Plug I2C clock | | | 400 | kHz | At every VIO. Not measured. |
 | SBU pull-ups, device side | | 2.2 | | kΩ | To VIO, switched. |
 | SBU pull-ups, MCU side | | 3.3 | | kΩ | To 3.3 V, switched. |
-| SWD clock | | | 3 | MHz | Bit-banged; up to 4 MHz SPI-driven, experimental. |
+| SWD clock | | | 3 | MHz | Bit-banged, at every VIO. Not measured on this board. |
 | Fault voltage, any header line | −20 | | 20 | V | No time limit. |
 | Fault current, H1 to H3 | 9 | 10 | 11.5 | mA | Limiter, 0 to 55 °C. |
 | Pull-ups, H1 to H3 | | 1.8 | | kΩ | Dongle side, switched. |

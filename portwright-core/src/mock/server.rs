@@ -1519,7 +1519,12 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::SwdMode,
     ) -> SetResult<wire_weaver::CommonError<'_, Cause>> {
-        self.state.swd_mode = value;
+        if value != portwright_api::SwdMode::BitBang {
+            return SetError(common_error(Denied::Invalid {
+                arg: 0,
+                reason: Cause::UnknownMode,
+            }));
+        }
         Set
     }
 
@@ -1527,7 +1532,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<portwright_api::SwdMode, wire_weaver::CommonError<'_, Cause>> {
-        Value(self.state.swd_mode)
+        Value(portwright_api::SwdMode::BitBang)
     }
 
     async fn get_swd_session(

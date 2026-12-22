@@ -526,8 +526,9 @@ async fn inputs_hub_swd() {
 
     let swd = dongle.swd();
     assert_eq!(swd.mode().await.unwrap(), SwdMode::BitBang);
-    swd.set_mode(SwdMode::Spi).await.unwrap();
-    assert_eq!(swd.mode().await.unwrap(), SwdMode::Spi);
+    let e = swd.set_mode(SwdMode::Spi).await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::InvalidArgument);
+    assert_eq!(swd.mode().await.unwrap(), SwdMode::BitBang);
     assert_eq!(swd.session().await.unwrap(), SwdSession::Idle);
 }
 
@@ -2135,4 +2136,49 @@ async fn vio_short() {
     mock.with(|s| s.vio_fault_on_set = None).await;
     vio.set_level(mv(3300)).await.unwrap();
     assert_eq!(vio.level().await.unwrap(), mv(3300));
+}
+
+/// The SWD session on the path's rules (FW-89): no connect without VIO, the clock capped, and the plug CC shared with
+/// the UCPD2 roles and the PD source.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn swd_session_rules() {
+    let (mock, dongle) = start("core/swd_rules").await;
+    let connect = async |hz: u32| {
+        mock.with(move |s| s.swd_connect(hz).map_err(|e| e.to_string()))
+            .await
+    };
+    let drives_cc = async || mock.with(|s| s.swd_drives_cc()).await;
+    let debug = dongle.debug();
+    let source = PdSource::Source {
+        max_current: Ampere::new(Prefix::Milli, 1_500),
+        sender_response: None,
+    };
+
+    assert!(connect(1_000_000).await.is_err());
+    let e = dongle.swd().check_supply().await.unwrap_err();
+    assert!(e.is_vio_off(), "{e}");
+    assert_eq!(dongle.sbu().function().await.unwrap(), SbuFunction::Off);
+
+    dongle.vio().set_level(mv(1_800)).await.unwrap();
+    dongle.swd().check_supply().await.unwrap();
+    connect(10_000_000).await.unwrap();
+    let SwdSession::Connected { clock, .. } = dongle.swd().session().await.unwrap() else {
+        panic!("connected");
+    };
+    assert_eq!(clock.to_f64(), 3e6);
+    assert!(drives_cc().await);
+    for role in [CcRole::Rd, CcRole::Off] {
+        let e = debug.ucpd_role(UcpdPort::Ucpd2, role).await.unwrap_err();
+        assert_eq!(device_kind(e), DeviceErrorKind::Refused);
+    }
+    dongle.plug().set_pd_source(source).await.unwrap_err();
+    dongle.sbu().release().await.unwrap();
+    assert!(!drives_cc().await);
+
+    // a role that has the CC keeps it, and the session runs without the drive
+    debug.ucpd_role(UcpdPort::Ucpd2, CcRole::Rd).await.unwrap();
+    connect(400_000).await.unwrap();
+    assert!(!drives_cc().await);
+    debug.ucpd_role(UcpdPort::Ucpd2, CcRole::Off).await.unwrap();
+    dongle.close().await.unwrap();
 }
