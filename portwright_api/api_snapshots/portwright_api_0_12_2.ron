@@ -1,6 +1,6 @@
 // portwright_api 0.12.2 traits and types, saved by `ww api save`.
 // Do not edit, bump the crate version and save a new snapshot instead.
-// shrink_wrap sha256: b7fefb9d5414143bb7508e3a7ec990833b1773f97429f38c8ce25c75013ad7f4
+// shrink_wrap sha256: 35cbec9130ab1180401ae9c9c29c8881788365fc74c1b576785b818b8f7aa9ce
 (magic: 2837124336, ww_self_version: (major: 0, minor: 11, patch: 0), root: (docs: [
     "WireWeaver API of the portwright firmware (`portwright_api/` in the repo root), served by `fw/portwright/src/ww/`.",
     "",
@@ -1820,7 +1820,7 @@
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (2), track: None)), identity: None),
     ], compact_id: None, meta: None), crate_idx: 0),
     InLine(level: (docs: [
-        "DUT side of the dongle: plug VBUS (U601), data switch (U701), orientation of everything on SBU, CC.",
+        "DUT side of the dongle: plug VBUS (U601), data switch, orientation of everything on SBU, CC.",
     ], crate_idx: 0, trait_name: "Plug", items: [
         (id: 0, kind: Property(ty: OutOfLine(type_idx: 17), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "vbus", docs: [
             "Plug VBUS switch state, with the trip reason when the firmware cut it.",
