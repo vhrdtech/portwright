@@ -619,7 +619,7 @@ impl Header {
 
 level!(
     /// VIO, the signal level of the plug SBU lines and header H1..H3 (H0 stays 3.3 V), as `pw vio` sets it: 1.2 to
-    /// 3.3 V, or 0 for off, as after a start.
+    /// 3.3 V, or 0 for off, as after a start unless the setting `vio_at_boot` gives a level.
     Vio,
     "Vio"
 );

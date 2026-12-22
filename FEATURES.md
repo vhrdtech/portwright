@@ -914,8 +914,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   fault leaves VIO off with its usual error until the next write. After the reset that a lost expander forces (FW-96)
   VIO stays off with `Refused` (`Cause::ExpanderBus`), so a bus that fails under load cannot reset the board again and
   again. A stored level that the firmware refuses leaves VIO off, `vio_at_boot_refused` counts it.
-  On the plug alone (FW-102) the setting applies: VIO adds at most 30 mA to about 200 mA of the board. This is an
-  estimate, nothing is measured, and a source may offer less.
+  On the plug alone (FW-102) the setting applies: VIO adds about 30 mA to about 200 mA of the board. This is an
+  estimate, nothing is measured, and a source may offer less. Possible loop, reasoned and not seen: a weak source drops
+  under the extra load, the board powers on again and VIO comes up again. The count of failed starts (FW-45) does not
+  stop it, since a power cycle clears it, and the expander's forced reset is not involved. The way out: start the board
+  from the computer and run `pw settings set vio_at_boot off`.
   `pw settings` (CLI-47), Python `pw.settings.vio_at_boot`, the mock and `pw-bringup` (CORE-28) follow it.
   Not run on a rev B board. Checks:
   - `pw settings set vio_at_boot 1.8V`, then a power cycle: `pw vio status` shows 1.8 V, TP903 within 2 %. The same
@@ -924,6 +927,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   - TP903 shorted to GND at a start: `pw vio status` fails, the board runs on, `pw vio set 1.8` works after the short.
   - SDA to GND while the board runs with VIO on, until the expander's forced reset: VIO is off after it, one reset only.
   - Plug-only start from a phone with 3.3 V saved: `boot_count` up by one, plug VBUS steady, and its current.
+  - The same from a supply on the plug whose current limit goes down in steps: at which limit the start loops, and the
+    way out above.
 - ✅ **FW-59 usbpd fork of our own**: private romixlab/usbpd through `[patch.crates-io]` like embassy, pinned by
   git rev (`fw/portwright/Cargo.toml`), with no regard for upstream (Roman, 3 Nov 2026): its API changes freely, and if
   it drifts too far it becomes our own crate. The fork has the SOP type in the driver trait and a MessageID per SOP,
@@ -1470,6 +1475,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   Mock: `BoardFaults` for boards that fail a check. Tests run every check: pass, out of limit, cut in the middle.
   `just bringup-build` builds the static x86_64 Linux binary. Book: `docs/advanced/bring_up.md`. Not run on a board.
   `restart` expects VIO at the setting `vio_at_boot` (FW-110) and off without it.
+  In setup `device`, `restart` and `firmware-update` are not run while that setting is not off: VIO stays off there.
   Open: the SWD check of the second board waits for FW-89.
 - 🧪 **CORE-8 Dongle lock** (`portwright-core/src/lock.rs`): an advisory file lock per dongle serial in the system's
   temporary folder (`PORTWRIGHT_LOCK_DIR`), shared by all users of the PC, so two CI jobs don't drive the same dongle.

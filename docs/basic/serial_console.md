@@ -36,7 +36,8 @@ section](#the-header-uart) shows the header UART.
 ## Setting the signal level
 
 Both UARTs run at [[VIO]], the signal level that Portwright sets for the SBU pins and the header pins H1 to H3. VIO is
-off when Portwright starts, and you set it from 1.2 V to 3.3 V. Until then, a command that uses the SBU pins fails with
+off when Portwright starts, unless the setting `vio_at_boot` gives a level, and you set it from 1.2 V to 3.3 V. While it
+is off, a command that uses the SBU pins fails with
 [[exit code]] 4, and its message names `pw vio set`. Set it to the I/O voltage of
 the device. A microcontroller that runs its pins from 1.8 V, for example, needs VIO at 1.8 V and no level adapter.
 

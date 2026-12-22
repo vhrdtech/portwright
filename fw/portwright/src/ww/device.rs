@@ -402,7 +402,7 @@ impl ServerState {
     /// rating, FW-90: VBUS stays off then and `plug_vbus_at_boot_refused` counts it). A stored mode above the
     /// rating (an older firmware took it) is not rewritten: it is refused again at every boot, never applied.
     /// Skipped while the board runs from the plug (FW-102).
-    /// VIO (FW-110) comes up in any case: it adds 30 mA at most to what the board draws there.
+    /// VIO (FW-110) comes up in any case: it adds about 30 mA there, estimated.
     pub(super) async fn apply_boot_settings(&mut self) {
         if let Some(us) = meter::window_us_of(&self.user.get().meter_window) {
             crate::adc::set_window_us(us);
