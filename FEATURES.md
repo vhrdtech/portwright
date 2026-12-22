@@ -316,8 +316,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `set_plug_supply`. Tested on the host: every order of the four events from every start; `__pre_init` of the release
   image on an emulated Cortex-M0+ with a register model of the ADC.
   Depends on the boot page (page 0, if there is one): after any reset but power-on no dead-battery Rd covers the time
-  before `__pre_init`. At a warm reset the page may only check the image header and jump within microseconds; the full
-  CRC runs at power-on only. It never touches UCPD or the SYSCFG strobes.
+  before `__pre_init`. At a warm reset of a healthy firmware the page may only check the image header and jump within
+  microseconds, also after a crash past the healthy mark. It never touches UCPD or the SYSCFG strobes.
+  Known limit: after a failed start or a ROM visit the page runs its full CRC, about 30 ms. A source on the plug may cut
+  VBUS then and the board powers on clean, so in plug-only mode the crash record of a failed start is lost.
   Connected cases:
   - One board at a computer: as before.
   - Two boards in a chain: the second has its receptacle on the first's plug and so shows no Rd on its own plug; the
