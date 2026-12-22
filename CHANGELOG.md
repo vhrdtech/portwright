@@ -80,6 +80,9 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Dev firmware 457.4 KiB of flash, was about 500: no panic locations; `pw device reset-cause` names the site (FW-105).
 - Mock: a restart counts a boot, reports a software reset and puts plug VBUS at its boot mode (CORE-28).
 - Mock: `MockDevice::start_other_line` replaces `start_old_line`, a firmware one wire line before or after (CLI-66).
+- Under `--format json` and `jsonl`, notes and warnings on stderr are JSON objects too: `note`, `next`, `warning` (CLI-52).
+- `pw config validate --format json` prints the files it checked, each with `path` and `ok` (CLI-52).
+- `pw` colours the text of every command on a terminal, and its messages on stderr (CLI-51).
 
 ### Fixed
 
@@ -90,6 +93,9 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Tested: updates cut at every request on a simulated ROM; not run on a board (FW-100).
 - Firmware: a UDP client that ends its session frees the network link for the next client (FW-105).
 - Tested: core, CLI and bench on the mock, firmware built dev and release; not run on a rev B board (FW-105).
+- `-q` silences every note and warning; `uart`, `trace`, `power watch`, `pd log`, `config` and `completions` ignored it (CLI-52).
+- Refusals of `config`, `uart expect` and an unknown command are JSON errors under `--format json` (CLI-52).
+- Tested: output changes neither compiled nor run yet (CLI-51, CLI-52).
 
 ## [0.39.0] - 2026-12-22
 

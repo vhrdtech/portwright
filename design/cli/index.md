@@ -346,3 +346,8 @@ stream then never has to tell a record from an error, a stream that fails halfwa
 stdout, and `pw ... -f json | jq` fails on the exit code instead of feeding jq an object of another shape. A script
 that wants the error captures stderr (`2>err.json`). Usage errors from clap stay clap's text, before the format is
 known to apply. The user-facing description is `docs/basic/output_and_exit_codes.md`.
+
+Every other message on stderr goes through `portwright-cli/src/messages.rs` (`Context::note`, `next_step`, `warn`,
+`explain`, `fail`, `report`), the one place that knows the format, the colour and `-q`. In text it is a line that
+starts with `portwright:`; under `json` and `jsonl` it is one object on one line, `{"note": ...}`, `{"next": ...}` or
+`{"warning": ...}`. `-q` silences these three, never an error or the note that explains one.

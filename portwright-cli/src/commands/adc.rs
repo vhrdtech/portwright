@@ -70,7 +70,8 @@ impl Render for Samples {
         for (s, value) in self.0.iter().zip(&values) {
             let key = format!("{:<width$}", s.channel.name);
             let shown = format!("{value:>vwidth$}");
-            writeln!(out, "{}  {}  raw {}", th.key(&key), th.value(&shown), s.raw)?;
+            let raw = th.dim(format!("raw {}", s.raw));
+            writeln!(out, "{}  {}  {raw}", th.key(&key), th.value(&shown))?;
         }
         Ok(())
     }
@@ -102,18 +103,18 @@ impl Render for Channels {
     fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
         for c in &self.0 {
             let cal = if c.calibrated {
-                "calibrated"
+                th.ok("calibrated")
             } else {
-                "nominal"
+                th.dim("nominal")
             };
             let name = format!("{:<12}", c.name);
             writeln!(
                 out,
                 "{}  {:>2}  {:<3} {} bit, {cal}",
                 th.key(&name),
-                c.index,
-                c.unit,
-                c.bits
+                th.dim(c.index),
+                th.value(&c.unit),
+                th.value(c.bits)
             )?;
         }
         Ok(())

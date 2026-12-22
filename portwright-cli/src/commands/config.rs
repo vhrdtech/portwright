@@ -7,7 +7,7 @@
 //! Because of that layering it is often hard to tell which value a command actually uses,
 //! in case of doubt use `portwright config show` answers that question.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::cli::Format;
 use crate::context::Context;
@@ -140,24 +140,21 @@ fn search_path() -> Vec<(Scope, PathBuf)> {
         .collect()
 }
 
-fn generate(output: Option<PathBuf>, force: bool) -> anyhow::Result<ExitCode> {
+fn generate(ctx: &Context, output: Option<PathBuf>, force: bool) -> anyhow::Result<ExitCode> {
     let text = config::generate();
     let Some(path) = output else {
-        print!("{text}");
+        ctx.host.stdout.writer().write_all(text.as_bytes())?;
         return Ok(ExitCode::Success);
     };
     if path.exists() && !force {
-        eprintln!(
-            "portwright: {} exists; `--force` overwrites it",
-            path.display()
-        );
-        return Ok(ExitCode::Failure);
+        let refusal = format!("{} exists; `--force` overwrites it", path.display());
+        return Ok(ctx.fail(ExitCode::Failure, refusal));
     }
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
     }
     std::fs::write(&path, text).with_context(|| format!("cannot write {}", path.display()))?;
-    eprintln!("portwright: wrote {}", path.display());
+    ctx.note(format!("wrote {}", path.display()));
     Ok(ExitCode::Success)
 }
 
@@ -219,7 +216,7 @@ impl Render for Paths<'_> {
                 out,
                 "{} {mark} {}",
                 th.key(format!("{:8}", fmt_enum(scope))),
-                p.display()
+                th.value(p.display())
             )?;
         }
         Ok(())
@@ -240,19 +237,14 @@ impl Render for Paths<'_> {
 fn show(ctx: &Context, key: Option<String>, origin: bool) -> anyhow::Result<ExitCode> {
     if let Some(name) = key {
         let Some(entry) = ctx.config.iter().find(|e| e.key.name == name) else {
-            eprintln!(
-                "portwright: unknown key `{name}` (known: {})",
-                config::KEYS
-                    .iter()
-                    .map(|k| k.name)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            );
-            return Ok(ExitCode::BadArgs);
+            let known: Vec<_> = config::KEYS.iter().map(|k| k.name).collect();
+            let refusal = format!("unknown key `{name}` (known: {})", known.join(", "));
+            return Ok(ctx.fail(ExitCode::BadArgs, refusal));
         };
         return Ok(match (&entry.value, ctx.format) {
             (Some(v), Format::Text) => {
-                writeln!(ctx.host.stdout.writer(), "{v}")?;
+                let th = Theme::for_sink(ctx.color, &ctx.host.stdout);
+                writeln!(ctx.host.stdout.writer(), "{}", th.value(v))?;
                 ExitCode::Success
             }
             (Some(v), _) => {
@@ -274,20 +266,21 @@ fn path(ctx: &Context, scope: Option<Scope>) -> anyhow::Result<ExitCode> {
     let all = search_path();
     if let Some(scope) = scope {
         if let Some((_, p)) = all.iter().find(|(s, _)| *s == scope) {
-            writeln!(ctx.host.stdout.writer(), "{}", p.display())?;
+            let th = Theme::for_sink(ctx.color, &ctx.host.stdout);
+            writeln!(ctx.host.stdout.writer(), "{}", th.value(p.display()))?;
             return Ok(ExitCode::Success);
         }
-        eprintln!(
-            "portwright: no {} configuration directory (HOME is not set)",
+        let refusal = format!(
+            "no {} configuration directory (HOME is not set)",
             fmt_enum(scope)
         );
-        return Ok(ExitCode::Failure);
+        return Ok(ctx.fail(ExitCode::Failure, refusal));
     }
     Output::stdout(ctx).emit(&Paths(&all))?;
     Ok(ExitCode::Success)
 }
 
-fn validate(path: Option<PathBuf>) -> anyhow::Result<ExitCode> {
+fn validate(ctx: &Context, path: Option<PathBuf>) -> anyhow::Result<ExitCode> {
     let files: Vec<PathBuf> = match path {
         Some(p) => vec![p],
         None => search_path()
@@ -296,32 +289,54 @@ fn validate(path: Option<PathBuf>) -> anyhow::Result<ExitCode> {
             .filter(|p| p.is_file())
             .collect(),
     };
-    let mut bad = false;
+    let mut code = ExitCode::Success;
+    let mut checked = Vec::new();
     for file in &files {
-        match std::fs::read_to_string(file)
+        let ok = match std::fs::read_to_string(file)
             .map_err(|e| config::ConfigError::Io {
                 path: file.display().to_string(),
                 source: e,
             })
             .and_then(|text| config::Settings::parse(&file.display().to_string(), &text))
         {
-            Ok(_) => println!("{}: ok", file.display()),
+            Ok(_) => true,
             Err(e) => {
-                bad = true;
-                eprintln!("portwright: {e}");
+                code = ctx.fail(ExitCode::Failure, e);
+                false
             }
-        }
+        };
+        checked.push((file.as_path(), ok));
     }
     if files.is_empty() {
-        eprintln!(
-            "portwright: no configuration file found; `portwright config path` lists where they are looked for"
+        ctx.note(
+            "no configuration file found; `portwright config path` lists where they are looked for",
         );
     }
-    Ok(if bad {
-        ExitCode::Failure
-    } else {
-        ExitCode::Success
-    })
+    Output::stdout(ctx).emit(&Checked(&checked))?;
+    Ok(code)
+}
+
+/// The files `config validate` checked and whether each is valid; what is wrong with one goes to stderr.
+struct Checked<'a>(&'a [(&'a Path, bool)]);
+
+impl Render for Checked<'_> {
+    fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+        for (path, _) in self.0.iter().filter(|(_, ok)| *ok) {
+            writeln!(out, "{}: {}", th.key(path.display()), th.ok("ok"))?;
+        }
+        Ok(())
+    }
+
+    fn json(&self) -> serde_json::Value {
+        serde_json::Value::Array(self.jsonl())
+    }
+
+    fn jsonl(&self) -> Vec<serde_json::Value> {
+        self.0
+            .iter()
+            .map(|(path, ok)| serde_json::json!({ "path": path, "ok": ok }))
+            .collect()
+    }
 }
 
 /// Lowercase name of a `ValueEnum` variant.
@@ -331,10 +346,10 @@ fn fmt_enum<T: std::fmt::Debug>(value: T) -> String {
 
 pub fn run(ctx: &Context, command: Config) -> anyhow::Result<ExitCode> {
     match command {
-        Config::Generate { output, force } => generate(output, force),
+        Config::Generate { output, force } => generate(ctx, output, force),
         Config::Show { key, origin } => show(ctx, key, origin),
         Config::Path { scope } => path(ctx, scope),
-        Config::Validate { path } => validate(path),
+        Config::Validate { path } => validate(ctx, path),
     }
 }
 
@@ -342,23 +357,50 @@ pub fn run(ctx: &Context, command: Config) -> anyhow::Result<ExitCode> {
 mod tests {
     use super::*;
 
+    fn context(format: Format) -> Context {
+        Context {
+            device: None,
+            format,
+            color: crate::cli::ColorMode::Auto,
+            verbosity: 0,
+            quiet: false,
+            config: config::resolve(&[]),
+            host: crate::host::Host::isolated(vec![]),
+            lock_wait: std::time::Duration::ZERO,
+            command_line: String::new(),
+        }
+    }
+
+    fn taken(sink: &crate::host::Sink) -> String {
+        String::from_utf8(sink.take()).unwrap()
+    }
+
     #[test]
     fn generate_refuses_to_overwrite_without_force() {
+        let ctx = context(Format::Text);
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("sub/portwright.toml");
-        assert!(matches!(
-            generate(Some(file.clone()), false).unwrap(),
-            ExitCode::Success
-        ));
+        let write = |force| generate(&ctx, Some(file.clone()), force).unwrap();
+        assert_eq!(write(false), ExitCode::Success);
         assert!(std::fs::read_to_string(&file).unwrap().contains("# output"));
-        assert!(matches!(
-            generate(Some(file.clone()), false).unwrap(),
-            ExitCode::Failure
-        ));
-        assert!(matches!(
-            generate(Some(file.clone()), true).unwrap(),
-            ExitCode::Success
-        ));
+        let wrote = format!("portwright: wrote {}\n", file.display());
+        assert_eq!(taken(&ctx.host.stderr), wrote);
+        assert_eq!(write(false), ExitCode::Failure);
+        assert_eq!(
+            taken(&ctx.host.stderr),
+            format!(
+                "portwright: {} exists; `--force` overwrites it\n",
+                file.display()
+            )
+        );
+        assert_eq!(write(true), ExitCode::Success);
+    }
+
+    #[test]
+    fn generate_prints_to_the_hosts_stdout() {
+        let ctx = context(Format::Text);
+        assert_eq!(generate(&ctx, None, false).unwrap(), ExitCode::Success);
+        assert_eq!(taken(&ctx.host.stdout), config::generate());
     }
 
     #[test]
@@ -368,7 +410,28 @@ mod tests {
         let bad = dir.path().join("bad.toml");
         std::fs::write(&good, "output = \"json\"\n").unwrap();
         std::fs::write(&bad, "nope = 1\n").unwrap();
-        assert!(matches!(validate(Some(good)).unwrap(), ExitCode::Success));
-        assert!(matches!(validate(Some(bad)).unwrap(), ExitCode::Failure));
+
+        let ctx = context(Format::Text);
+        assert_eq!(
+            validate(&ctx, Some(good.clone())).unwrap(),
+            ExitCode::Success
+        );
+        assert_eq!(taken(&ctx.host.stdout), format!("{}: ok\n", good.display()));
+        assert_eq!(
+            validate(&ctx, Some(bad.clone())).unwrap(),
+            ExitCode::Failure
+        );
+        assert!(taken(&ctx.host.stdout).is_empty());
+        assert!(taken(&ctx.host.stderr).starts_with("portwright: "));
+
+        let ctx = context(Format::Json);
+        assert_eq!(
+            validate(&ctx, Some(bad.clone())).unwrap(),
+            ExitCode::Failure
+        );
+        let files: serde_json::Value = serde_json::from_str(&taken(&ctx.host.stdout)).unwrap();
+        assert_eq!(files, serde_json::json!([{ "path": bad, "ok": false }]));
+        let error: serde_json::Value = serde_json::from_str(&taken(&ctx.host.stderr)).unwrap();
+        assert_eq!(error["error"]["exit"], "failure");
     }
 }

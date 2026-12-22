@@ -57,12 +57,10 @@ pub fn run(ctx: &Context, args: Counters) -> anyhow::Result<ExitCode> {
         };
         loop {
             let report = device.counters(args.elf.as_deref(), args.force).await?;
-            if let Some(w) = &report.warning
-                && !ctx.quiet
-            {
+            if let Some(w) = &report.warning {
                 match &spinner {
-                    Some(spinner) => spinner.suspend(|| eprintln!("portwright: {w}")),
-                    None => eprintln!("portwright: {w}"),
+                    Some(spinner) => spinner.suspend(|| ctx.note(w)),
+                    None => ctx.note(w),
                 }
             }
             if args.watch {

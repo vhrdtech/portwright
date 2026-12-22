@@ -98,11 +98,11 @@ pub fn run(ctx: &Context, command: Settings) -> anyhow::Result<ExitCode> {
 
 /// Prints the write's device error's [`portwright_core::Error::fault_note`] before letting it propagate, so a flash
 /// failure, a newer firmware's record or a too-big record read as a sentence, not just "Hardware fault 0x1".
-fn checked<T>(result: portwright_core::Result<T>) -> portwright_core::Result<T> {
+fn checked<T>(ctx: &Context, result: portwright_core::Result<T>) -> portwright_core::Result<T> {
     if let Err(e) = &result
         && let Some(note) = e.fault_note()
     {
-        eprintln!("portwright: {note}");
+        ctx.explain(note);
     }
     result
 }
@@ -244,7 +244,7 @@ fn set_plug_vbus_at_boot(ctx: &Context, args: &Set) -> anyhow::Result<ExitCode> 
     };
     let got = super::with_dongle(ctx, async |dongle| {
         let s = dongle.device().settings();
-        checked(s.set_plug_vbus_at_boot(mode).await)?;
+        checked(ctx, s.set_plug_vbus_at_boot(mode).await)?;
         s.plug_vbus_at_boot().await
     })?;
     print_one(
@@ -295,7 +295,7 @@ fn set_button_action(ctx: &Context, args: &Set) -> anyhow::Result<ExitCode> {
     let action = parse_button_action(value).map_err(anyhow::Error::msg)?;
     let got = super::with_dongle(ctx, async |dongle| {
         let s = dongle.device().settings();
-        checked(s.set_button_action(action).await)?;
+        checked(ctx, s.set_button_action(action).await)?;
         s.button_action().await
     })?;
     print_one(
@@ -327,7 +327,7 @@ fn set_meter_window(ctx: &Context, args: &Set) -> anyhow::Result<ExitCode> {
     let window = Second::micro(duration.as_micros().min(i32::MAX as u128) as i32);
     let got = super::with_dongle(ctx, async |dongle| {
         let s = dongle.device().settings();
-        checked(s.set_meter_window(window).await)?;
+        checked(ctx, s.set_meter_window(window).await)?;
         s.meter_window().await
     })?;
     print_one(ctx, "meter_window", &fmt_window(got), window_json(got))?;
@@ -407,7 +407,7 @@ fn set_meter_deadband(ctx: &Context, args: &Set) -> anyhow::Result<ExitCode> {
     };
     let got = super::with_dongle(ctx, async |dongle| {
         let s = dongle.device().settings();
-        checked(s.set_meter_deadband(deadband).await)?;
+        checked(ctx, s.set_meter_deadband(deadband).await)?;
         s.meter_deadband().await
     })?;
     print_one(
@@ -521,7 +521,7 @@ fn set_uart_plug(ctx: &Context, args: &Set) -> anyhow::Result<ExitCode> {
         if let Some(g) = guard {
             cfg.prevent_back_feed = g == Guard::On;
         }
-        checked(s.set_uart_plug(cfg).await)?;
+        checked(ctx, s.set_uart_plug(cfg).await)?;
         s.uart_plug().await
     })?;
     print_one(ctx, "uart_plug", &fmt_uart_plug(&got), uart_plug_json(&got))?;
@@ -541,7 +541,7 @@ fn set_plug_vbus_cut_current(ctx: &Context, args: &Set) -> anyhow::Result<ExitCo
     let current = Ampere::milli((amps * 1000.0).round() as i32);
     let got = super::with_dongle(ctx, async |dongle| {
         let s = dongle.device().settings();
-        checked(s.set_plug_vbus_cut_current(current).await)?;
+        checked(ctx, s.set_plug_vbus_cut_current(current).await)?;
         s.plug_vbus_cut_current().await
     })?;
     print_one(
@@ -557,13 +557,9 @@ fn set_plug_vbus_cut_current(ctx: &Context, args: &Set) -> anyhow::Result<ExitCo
 // reset
 
 fn reset(ctx: &Context) -> anyhow::Result<ExitCode> {
-    if !ctx.quiet {
-        eprintln!(
-            "portwright: resetting every setting and the label to defaults; factory data stays"
-        );
-    }
+    ctx.note("resetting every setting and the label to defaults; factory data stays");
     super::with_dongle(ctx, async |dongle| {
-        checked(dongle.device().settings().reset().await)
+        checked(ctx, dongle.device().settings().reset().await)
     })?;
     Output::stdout(ctx).emit(&Reset)?;
     Ok(ExitCode::Success)

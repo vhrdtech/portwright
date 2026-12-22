@@ -1,7 +1,7 @@
 //! One renderer for every command's result (CLI-15): a command builds a typed value that implements [Render] and
 //! hands it to [Output], which writes `--format text` (through the [Theme], CLI-51), `json` (one value) or `jsonl`
-//! (one value per line) to stdout. A failed command is reported by [report_error] on stderr in the same format
-//! (CLI-52). A command that waits shows a [Spinner] on stderr meanwhile (CLI-53).
+//! (one value per line) to stdout. What it says besides goes to stderr through [crate::messages], a failure as
+//! [report_error] words it (CLI-52). A command that waits shows a [Spinner] on stderr meanwhile (CLI-53).
 //!
 //! The JSON shape of each value is part of the CLI's contract: scripts read it, so a renderer change that alters
 //! it needs a CHANGELOG entry. The snapshot tests next to each command pin both forms.
@@ -14,6 +14,7 @@ use indicatif::{ProgressBar, ProgressStyle};
 use crate::cli::Format;
 use crate::context::Context;
 use crate::exit::ExitCode;
+use crate::messages::PREFIX;
 use crate::theme::Theme;
 
 /// A command result that can be shown in every `--format`.
@@ -158,17 +159,24 @@ impl Drop for Spinner {
     }
 }
 
-/// How `main` reports a failed command on stderr (CLI-52): under `--format text` one line, `portwright: error: ...`;
+/// How [crate::run] reports a failed command on stderr (CLI-52): under `--format text` one line, `portwright: error: ...`;
 /// under `json` / `jsonl` one json object, so a script that asked for json gets json either way. stdout stays
 /// data only: a `jsonl` stream that fails halfway has only records on stdout.
 pub fn report_error(
     format: Format,
+    theme: &Theme,
     err: &anyhow::Error,
     exit: ExitCode,
     out: &mut impl Write,
 ) -> io::Result<()> {
     match format {
-        Format::Text => writeln!(out, "portwright: error: {}", crate::exit::message(err)),
+        Format::Text => writeln!(
+            out,
+            "{} {} {}",
+            theme.dim(PREFIX),
+            theme.bad("error:"),
+            crate::exit::message(err)
+        ),
         Format::Json | Format::Jsonl => writeln!(out, "{}", error_json(err, exit)),
     }
 }
@@ -256,14 +264,15 @@ mod tests {
     fn errors_follow_the_format() {
         let err = anyhow::Error::new(portwright_core::Error::NoDevice("none connected".into()));
         let mut text = Vec::new();
-        report_error(Format::Text, &err, ExitCode::NoDevice, &mut text).unwrap();
+        let plain = Theme::plain();
+        report_error(Format::Text, &plain, &err, ExitCode::NoDevice, &mut text).unwrap();
         assert_eq!(
             String::from_utf8(text).unwrap(),
             "portwright: error: no matching device: none connected\n"
         );
 
         let mut json = Vec::new();
-        report_error(Format::Jsonl, &err, ExitCode::NoDevice, &mut json).unwrap();
+        report_error(Format::Jsonl, &plain, &err, ExitCode::NoDevice, &mut json).unwrap();
         let v: serde_json::Value = serde_json::from_slice(&json).unwrap();
         assert_eq!(
             v,
