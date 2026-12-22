@@ -975,18 +975,6 @@ impl<'a> Inputs<'a> {
         subscribe(self.c, "Inputs", self.c.inputs().observe(cfg)).await
     }
 
-    /// Button and switch edges from now on, each once; a gap says how many got lost.
-    pub async fn events(&self) -> Result<Stream<portwright_api::InputEvent>> {
-        let stream = self
-            .c
-            .inputs()
-            .events()
-            .call()
-            .await
-            .map_err(|e| Error::client("Inputs::events", e))?;
-        Ok(crate::paced::Paced::new(stream, self.c))
-    }
-
     /// The generated client, for what the facade doesn't cover.
     pub fn raw(&self) -> generated::portwright_api_inputs::PortwrightApiInputsClient<'a> {
         self.c.inputs()
