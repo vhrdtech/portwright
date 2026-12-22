@@ -45,6 +45,7 @@
 //! - the rest of `uart[]`, `i2c[]`, `gpio[]`, `adc` and the streams answer `Unimplemented`, as the firmware does until their
 //!   pieces land; the arrays have their shape (`uart[0..2]`, `gpio[0..2].pin[0..4]`).
 
+pub mod blank;
 mod old_line;
 pub(crate) mod pace;
 mod pd_sink;

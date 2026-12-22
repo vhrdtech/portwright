@@ -72,5 +72,6 @@ it, and does nothing else. The [[dongle]]'s flash stores the setting `button_act
 [FEATURES.md](https://github.com/vhrdtech/portwright/blob/main/FEATURES.md) tracks it.
 
 The button also pulls the `BOOT0` pin of the microcontroller. Held while the dongle powers up, it starts the bootloader
-in the microcontroller's ROM instead of the firmware. Nobody has tried this on a board yet, so update the firmware
-with [`pw fw update`](cli/fw.md).
+in the microcontroller's ROM instead of the firmware. The microcontroller looks at this pin only after
+[`pw fw first-flash`](cli/fw.md) or `pw fw boot-button` has set its boot option. Nobody has tried this on a board yet,
+so update the firmware with [`pw fw update`](cli/fw.md).

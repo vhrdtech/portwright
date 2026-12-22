@@ -23,6 +23,8 @@ use std::time::Duration;
 
 use portwright_cli::exit::ExitCode;
 use portwright_cli::host::{Host, Sink, Tap, TapTerminal};
+use portwright_core::first_flash::Boards;
+use portwright_core::mock::blank::SimBoards;
 pub use portwright_core::mock::release::MockReleases;
 pub use portwright_core::mock::scene::Scene;
 use portwright_core::mock::{BENCH_USB_PATH, MockDevice, MockState};
@@ -252,14 +254,28 @@ impl Bench {
         Self::build(&[slot], MockDevice::start_old_line)
     }
 
+    /// A bench with `count` boards as they come from assembly, in the STM32 ROM bootloader (CLI-82), and the boards
+    /// themselves: their option bytes, power cuts. [Scene::BootingBoard] is on the plug of each once it runs a
+    /// firmware.
+    ///
+    /// # Panics
+    ///
+    /// When `count` is 0, the thread cannot get a tokio runtime or the system has no temporary folder.
+    pub fn blank_boards(count: usize) -> (Self, SimBoards) {
+        let boards = SimBoards::blank((0..count).map(|_| {
+            let mut state = Scene::BootingBoard.state();
+            // a blank board has no label and no name of its own yet
+            state.label.clear();
+            (mock_path("blank"), state)
+        }));
+        let bench = Self::assemble(boards.mocks(), vec![]);
+        let rom_boards = Boards::Sim(boards.clone());
+        let host = bench.host.clone().with_rom_boards(rom_boards);
+        (Bench { host, ..bench }, boards)
+    }
+
     fn build(slots: &[Slot], start: impl Fn(&str, MockState) -> MockDevice) -> Self {
-        assert!(!slots.is_empty(), "a bench has at least one dongle");
-        // the in-process registry is per process: every mock needs its own path
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("a thread can build a tokio runtime");
+        let runtime = runtime();
         let mut slots: Vec<(usize, &Slot)> = slots.iter().enumerate().collect();
         slots.sort_by_key(|(_, slot)| slot.usb_path);
         let mut mocks = Vec::with_capacity(slots.len());
@@ -272,17 +288,19 @@ impl Bench {
                 "two dongles at USB path {}",
                 slot.usb_path
             );
-            let path = format!(
-                "bench/{}/{}",
-                slot.scene,
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            );
-            let mock = Arc::new(start(&path, slot.state(*nth)));
+            let mock = Arc::new(start(&mock_path(slot.scene), slot.state(*nth)));
             let mut entry = runtime.block_on(mock.bench_entry_at(slot.usb_path));
             entry.index = index;
             mocks.push(mock);
             entries.push(entry);
         }
+        Self::assemble(mocks, entries)
+    }
+
+    /// The bench around `mocks`, of which `entries` are on USB from the start.
+    fn assemble(mocks: Vec<Arc<MockDevice>>, entries: Vec<portwright_core::DeviceEntry>) -> Self {
+        assert!(!mocks.is_empty(), "a bench has at least one dongle");
+        let runtime = runtime();
         let tape = Arc::new(Tape {
             mocks: mocks.clone(),
             starts_us: Mutex::default(),
@@ -526,6 +544,19 @@ impl Bench {
             self.runtime.block_on(mock.advance(self.pause));
         }
     }
+}
+
+fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a thread can build a tokio runtime")
+}
+
+/// A path for a new mock: the in-process registry is per process, every mock needs its own.
+fn mock_path(what: impl std::fmt::Display) -> String {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    format!("bench/{what}/{}", NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
 /// One dongle of a bench with several ([Bench::with_dongles]).

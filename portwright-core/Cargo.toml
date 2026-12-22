@@ -87,6 +87,7 @@ mock = [
   "dep:ww_device",
   "dep:ww_stream",
   "dep:ww_stm32_dfu",
+  "ww_boot_rom/sim",
 ]
 
 [dev-dependencies]

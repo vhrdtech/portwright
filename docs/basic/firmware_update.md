@@ -8,7 +8,7 @@ icon: lucide/download
 Portwright's firmware is the program that runs on its microcontroller. A new firmware brings fixes and new
 features, and a new `pw` sometimes needs one. You update the firmware over the same USB cable you use every day,
 with no [[debug probe]]. This page shows how to check the version, how an update works, and what `pw` checks before it
-writes anything. It ends with what to do when an update fails.
+writes anything. It ends with what to do when an update fails, and how to flash a board that has no firmware yet.
 
 ## Checking the version
 
@@ -185,17 +185,62 @@ bootloader. A firmware that crashes early therefore
 cannot lock you out, because the dongle stays reachable over USB.
 
 The `pw fw update` command needs a running firmware to start the update, so it cannot write a dongle that already
-waits in the ROM bootloader. The WireWeaver command-line tool `ww` can. Its `dfu stm32 list` command shows the
-serial number of the waiting bootloader, and `dfu stm32 flash` writes the file to it. Put that serial number in
-place of `SERIAL`:
+waits in the ROM bootloader. Use `pw fw first-flash` for that, as the next section explains.
+
+## Flashing a board without firmware
+
+A board that comes straight from assembly has an empty flash. Its microcontroller then starts the ROM bootloader,
+so the board shows up on USB as `0483:df11` and not as a Portwright. The `pw fw first-flash` command finds such a
+board, writes the latest release, and connects to the firmware that starts. It needs no debug probe:
 
 ```console
-$ ww dfu stm32 list
-$ ww dfu stm32 -s SERIAL flash portwright.elf --wait 10 --follow
+--8<-- "docs/generated/basic/firmware_update/first_flash.txt"
 ```
 
-The `--wait` option waits up to 10 s for the bootloader to appear, and `--follow` waits for the new firmware to start
-after the write.
+Like `pw fw update`, the command takes a firmware file in place of the release. It also writes a dongle that has a
+firmware but waits in the ROM bootloader.
+
+Every STM32 microcontroller of this family shows the same USB identity in its bootloader. When several boards wait,
+`pw` lists them and writes none. Pick one with the start of its serial number or with its USB path:
+
+```console
+--8<-- "docs/generated/basic/firmware_update/first_flash_several.txt"
+```
+
+!!! warning "Flash revision B boards only"
+
+    The bootloader cannot tell which revision a board has, so `pw fw first-flash` cannot refuse a revision A board as
+    `pw fw update` does. Use the command only on a board that you know is revision B.
+
+Before it writes anything, `pw` checks that the chip is the one Portwright uses and that nobody has locked it against
+reading. It writes the first eight bytes of the image last. A board that loses its power during the write therefore
+still counts as empty, and it starts in the bootloader again. Run the command once more.
+
+### The boot button
+
+Portwright's button can also start the ROM bootloader: hold it while you connect the board. A new chip ignores the
+button until one of its option bytes, the settings a chip keeps outside its program memory, is changed. The command
+makes this change once, after the image is verified. It then restarts the board, reads the setting back, and prints it
+as `FLASH_OPTR`. Every other setting keeps its value.
+
+!!! warning "Keep the board plugged in while the option is written"
+
+    The chip erases all its option bytes and writes them again to change one bit. If it loses its power in that
+    moment, which lasts some milliseconds, it can lock itself for good. No tool can then repair it. ST describes this
+    in the reference manual RM0444, section 3.4.2, and in the errata sheet ES0548, section 2.2.9. The command prints
+    a line right before this step. From that line on, leave the board connected and connect nothing to its plug.
+    The transcripts on this page show that line last, because it goes to standard error.
+
+To leave the option bytes alone, add `--no-boot-button`. The board works as usual, except that the button cannot
+start the bootloader. You can make the change at any later time with `pw fw boot-button`, which takes the same care:
+
+```console
+--8<-- "docs/generated/basic/firmware_update/boot_button_later.txt"
+```
+
+If the board does not come back after the option was written, the command exits with code 5 and does not write
+again. Disconnect the board, connect it again, and run `pw fw boot-button`. It reads the setting first and writes only
+when the setting is still wrong.
 
 ## Try it: Update Portwright itself
 

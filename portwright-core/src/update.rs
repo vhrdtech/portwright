@@ -74,7 +74,7 @@ impl fmt::Display for FirmwareVersion {
 
 /// A firmware image to write: an ELF file, as `cargo build` makes it.
 pub struct FirmwareImage {
-    image: Image,
+    pub(crate) image: Image,
 }
 
 impl fmt::Debug for FirmwareImage {
@@ -141,6 +141,8 @@ pub enum UpdateStep {
     Erase,
     Write,
     Verify,
+    /// The first flash changes the option bytes ([crate::first_flash]): the board must keep its power from here on.
+    BootButton,
     /// Waiting for the new firmware to show up on USB.
     WaitFirmware,
 }
@@ -153,6 +155,7 @@ impl fmt::Display for UpdateStep {
             UpdateStep::Erase => "erase",
             UpdateStep::Write => "write",
             UpdateStep::Verify => "verify",
+            UpdateStep::BootButton => "set the boot button",
             UpdateStep::WaitFirmware => "wait for the firmware",
         })
     }
@@ -300,10 +303,10 @@ pub async fn update_with<I: ww_stm32_dfu::DfuIo>(
 
 /// Refuses a board that reports revision A. The firmware is for rev B, whose green LED is on PD1: on rev A that pin
 /// switches the header's VBUS.
-async fn refuse_rev_a(dongle: &AnyLine) -> Result<()> {
+pub(crate) async fn refuse_rev_a(dongle: &AnyLine) -> Result<()> {
     match dongle.board_revision().await? {
         Some(revision) if revision.trim() == "A" => Err(Error::Incompatible(
-            "the board is revision A, and this version updates revision B only; the last firmware for revision A is \
+            "the board is revision A, and this version works on revision B only; the last firmware for revision A is \
              release v0.38.0 (tag rev-a-final), written with portwright 0.38.0"
                 .to_owned(),
         )),
@@ -343,7 +346,10 @@ async fn read_back(entry: DeviceEntry) -> Result<(FirmwareVersion, ApiLine)> {
 const RETRY_PAUSE: Duration = Duration::from_millis(200);
 
 /// `attempt` until it answers `Ok`, again every [RETRY_PAUSE] while `within` lasts; its last error after that.
-async fn answered<T>(within: Duration, attempt: impl AsyncFn() -> Result<T>) -> Result<T> {
+pub(crate) async fn answered<T>(
+    within: Duration,
+    attempt: impl AsyncFn() -> Result<T>,
+) -> Result<T> {
     let deadline = tokio::time::Instant::now() + within;
     loop {
         match attempt().await {

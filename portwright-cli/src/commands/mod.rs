@@ -120,6 +120,10 @@ pub(crate) async fn list(
             for entry in devices {
                 listed.push(entry.clone().relisted().await);
             }
+            for mut dongle in ctx.host.rom_boards.sim_dongles().await {
+                dongle.index = listed.len();
+                listed.push(dongle);
+            }
             Ok(listed)
         }
         None => portwright_core::device::list().await,

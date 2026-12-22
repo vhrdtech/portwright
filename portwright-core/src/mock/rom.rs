@@ -23,7 +23,7 @@ const G0B1_FLASH_LAYOUT: &str = "@Internal Flash  /0x08000000/256*002Kg";
 const TRANSFER_SIZE_BYTES: usize = 1024;
 const FLASH_WORD_BYTES: usize = 8;
 /// Bytes of the mock image header read back after the ROM leaves.
-const HEADER_BYTES: usize = 20;
+pub(super) const HEADER_BYTES: usize = 20;
 
 /// Updates the in-process dongle `dongle` reaches under `path` through a simulated ROM bootloader.
 pub(crate) async fn update(
@@ -71,14 +71,14 @@ pub(crate) async fn update(
 /// Seconds a dongle's ROM bootloader takes for an image of `bytes`, from the updates measured on B153A (CLI-10:
 /// about 44 s for 415 KB): the mock reports this instead of its own few milliseconds, so a transcript is the same
 /// on every run.
-fn rom_seconds(bytes: usize) -> f64 {
+pub(crate) fn rom_seconds(bytes: usize) -> f64 {
     const REBOOTS_S: f64 = 3.0;
     const BYTES_PER_S: f64 = 10_000.0;
     REBOOTS_S + bytes as f64 / BYTES_PER_S
 }
 
 /// The mock's UID as the three words the ROM builds its serial number from.
-fn uid_words(uid: [u8; 12]) -> [u32; 3] {
+pub(super) fn uid_words(uid: [u8; 12]) -> [u32; 3] {
     let w =
         |i: usize| u32::from_le_bytes([uid[i * 4], uid[i * 4 + 1], uid[i * 4 + 2], uid[i * 4 + 3]]);
     [w(0), w(1), w(2)]

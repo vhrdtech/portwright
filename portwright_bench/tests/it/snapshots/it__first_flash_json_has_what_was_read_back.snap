@@ -1,0 +1,25 @@
+---
+source: portwright_bench/tests/it/main.rs
+expression: "serde_json::to_string_pretty(&json).unwrap()"
+---
+{
+  "boot_button": "set",
+  "bytes": 6164,
+  "flash_optr": 4278189738,
+  "new": {
+    "dirty": false,
+    "git": null,
+    "name": "portwright",
+    "profile": "release",
+    "version": "0.25.0"
+  },
+  "new_api": {
+    "line": "this_host",
+    "version": "0.12.1",
+    "wire": "w4.3"
+  },
+  "release": "v0.25.0",
+  "result": "flashed",
+  "seconds": 3.6164,
+  "serial": "61346B370A51"
+}

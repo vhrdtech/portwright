@@ -177,7 +177,7 @@ impl DeviceEntry {
 }
 
 /// `5-1.2`: the bus without the leading zeros nusb keeps on Linux (`005`), as sysfs and `lsusb -t` write it.
-fn usb_path(bus_id: &str, port_chain: &[u8]) -> String {
+pub(crate) fn usb_path(bus_id: &str, port_chain: &[u8]) -> String {
     let ports: Vec<String> = port_chain.iter().map(|p| p.to_string()).collect();
     format!("{}-{}", strip_zeros(bus_id), ports.join("."))
 }
@@ -190,7 +190,7 @@ fn strip_zeros(n: &str) -> &str {
 }
 
 /// A path as typed (`005-1.2`, `5-1.2`) in the form of [DeviceEntry::path].
-fn normalize_path(p: &str) -> String {
+pub(crate) fn normalize_path(p: &str) -> String {
     match p.split_once('-') {
         Some((bus, ports)) => format!("{}-{ports}", strip_zeros(bus)),
         None => p.to_string(),

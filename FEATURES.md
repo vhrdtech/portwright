@@ -212,7 +212,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `docs/basic/firmware_update.md`. Tested on B153A (a dev PC, 21 Oct 2026): reboot -> 0483:df11 behind the hub in
   under 0.5 s -> `ww dfu stm32 flash --wait 10 --follow` 415 KB written and verified in 42.5-42.9 s -> firmware back,
   5 times in a row, no power cycle; `reboot --into app` too. Not covered: a firmware that does not start (FW-45),
-  BOOT0 (nBOOT_SEL = 1 on B153A, change_b153b.md). ^v1.0
+  BOOT0 (nBOOT_SEL = 1 from the factory; `pw fw first-flash` sets it to 0, CLI-82). ^v1.0
+- 🐛 **FW-100 An interrupted `pw fw update` can leave a firmware that does not start**: the image is written from its
+  first byte on, so after a power cut the chip counts as programmed and starts half an image, which has no rescue
+  (FW-45) yet. Way out: the boot button at power-on (after CLI-82), then `pw fw first-flash`. Fix: the update writes
+  the first doubleword last, as the first flash does (`ww_boot_rom::stm32g0::write_image`).
 - 🐛 **FW-55 Firmware built before 27 Oct 2026 can't be updated with today's `ww` or `pw`**: wire_weaver 129c277e put
   a priority nibble into `Request` without a link version bump. An older firmware fails to parse every request and
   answers the generic `ResponseSerFailed`, also `ww dfu reboot`, `ww info` and `portwright fw update`; introspection and
@@ -1664,6 +1668,25 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   published v0.28.0 (281316 bytes, 30.1 s, SHA-256 matched); `fw version` online says `up to date`, with the network off
   (`unshare -rn`) says `could not check`, exit 0, json `latest: null` with `latest_error`; a second `fw update`
   says `up to date`, `--force` rewrites it. Still to do: `--all` with two dongles, an edited `.sha256`. Bugs: CLI-64.
+- 🧪 **CLI-82 `fw first-flash` and `fw boot-button`: a blank board over USB, no probe** (`portwright-cli/src/commands/fw.rs`,
+  `portwright-core/src/first_flash.rs`, chip rules in ww_stdlib's `ww_boot_rom::stm32g0`, STD-147): finds the one board
+  in the ROM bootloader (`0483:df11`; several: `--device` serial or path, never guessed), checks chip and RDP level 0,
+  writes the latest release (as CLI-60) or an ELF with its first doubleword last, verifies, sets `nBOOT_SEL` = 0
+  (`--no-boot-button` skips it), starts the firmware and connects. `fw boot-button` does the option later, on a
+  running dongle, with the same code. The option bytes are written at most once per run, after the verify, only when
+  the bit is wrong, as read but for that bit; then read back through the ROM. No answer after the write: exit 5,
+  nothing repeated.
+  Risk that stays: any option change erases and reprograms all options, and a power loss in those milliseconds "might
+  permanently lock the device" (RM0444 3.4.2, ES0548 2.2.9). A line on stderr says to keep the board plugged in. A cut
+  within the ~0.1 ms of the first doubleword's own programming can leave it torn: the boot button is not set then.
+  Tested on the simulated ROM (`ww_boot_rom::sim`): a power cut and a lost link at every request of the image and the
+  option write, then a second run; protected and foreign chips refused untouched; bench transcripts in the book.
+  Not run on any chip or board. At rev B bring-up (MCU-1, MCU-2 of `verify_b153b.md`): (1) `pw fw first-flash` on a
+  blank board; (2) the 128-byte option write at 0x1FFF7800 on a real G0B1 ROM, which does not list the option bytes
+  among its DFU settings; (3) whether the ROM resets by itself after it; (4) the button held at power-on gives
+  `0483:df11`, the slide switch alone does not. `fw boot-button` refuses a rev A board: its
+  slide switch puts Q204 near its threshold (`hw_b153a.md`), so the option could start the ROM. `fw first-flash`
+  cannot: the ROM does not know the revision.
 - 📋 **CLI-61 Signed firmware releases**: the release workflow signs the image (minisign or Sigstore); `fw update`
   checks the signature against a key built into the CLI before writing, so a compromised GitHub account or release
   cannot ship firmware. Until then the trust is the CLI-60 one.

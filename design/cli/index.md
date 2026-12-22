@@ -162,6 +162,8 @@ pw pd source off
 pw pd status
 pw pd log [--restart] [--for SECONDS]
 pw fw version | update                    # CLI-10
+pw fw first-flash [ELF] [--no-boot-button]  # a board in the ROM bootloader, no firmware yet (CLI-82)
+pw fw boot-button                         # nBOOT_SEL = 0 on a running dongle (CLI-82)
 pw debug pin get|set|af NAME              # B153B net names: pw debug pin get VBUS_PLUG_S (CLI-23)
 pw debug pins [--boot] [--diff]           # dump, diff against the expected reset state
 pw debug hub read|write REG

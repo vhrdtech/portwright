@@ -144,6 +144,26 @@ fn book_output_firmware_update() {
     );
 }
 
+/// The same page's boards without firmware (CLI-82).
+#[test]
+fn book_output_first_flash() {
+    check_bench(
+        "basic/firmware_update/first_flash.txt",
+        || Bench::blank_boards(1).0,
+        &["pw fw first-flash", "pw fw version"],
+    );
+    check_bench(
+        "basic/firmware_update/first_flash_several.txt",
+        || Bench::blank_boards(2).0,
+        &["pw fw first-flash", "pw --device path:3-2.2 fw first-flash"],
+    );
+    check_bench(
+        "basic/firmware_update/boot_button_later.txt",
+        || Bench::blank_boards(1).0,
+        &["pw fw first-flash --no-boot-button", "pw fw boot-button"],
+    );
+}
+
 /// Two dongles on one computer: a phone on one, a board on the other, both labelled.
 pub(super) const TWO_DONGLES: [Slot; 2] = [
     Slot {

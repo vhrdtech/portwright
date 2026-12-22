@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use portwright_core::DeviceEntry;
+use portwright_core::first_flash::Boards;
 use portwright_core::release::{GithubReleases, ReleaseSource};
 use portwright_core::swd_memtest::ProbeSource;
 use portwright_core::swd_memtest::probe::ProbeRs;
@@ -218,6 +219,9 @@ pub struct Host {
     /// Where debug probes come from (`swd memtest`): USB through probe-rs for the process, none or a mock's for a
     /// test.
     pub probes: Option<Arc<dyn ProbeSource>>,
+    /// Where boards in the STM32 ROM bootloader are looked for (CLI-82): USB for the process, no board or simulated
+    /// ones for a test.
+    pub rom_boards: Boards,
     /// Where the dongle lock files are (CORE-8); `None` is `PORTWRIGHT_LOCK_DIR`, else the system's temporary folder.
     pub lock_dir: Option<PathBuf>,
     /// The folder a relative file argument (`--out`, `--log`) is in; `None` is the process's working directory.
@@ -240,6 +244,7 @@ impl Host {
                 env!("CARGO_PKG_VERSION")
             )))),
             probes: Some(Arc::new(ProbeRs)),
+            rom_boards: Boards::Usb,
             lock_dir: None,
             dir: None,
             _lock_dir_guard: None,
@@ -264,6 +269,7 @@ impl Host {
             reads_config: false,
             releases: None,
             probes: None,
+            rom_boards: Boards::None,
             dir: None,
         }
     }
@@ -279,6 +285,7 @@ impl Host {
             reads_config: false,
             releases: self.releases.clone(),
             probes: self.probes.clone(),
+            rom_boards: self.rom_boards.clone(),
             lock_dir: self.lock_dir.clone(),
             dir: self.dir.clone(),
             _lock_dir_guard: self._lock_dir_guard.clone(),
@@ -297,6 +304,13 @@ impl Host {
     #[must_use]
     pub fn with_releases(mut self, releases: Arc<dyn ReleaseSource>) -> Self {
         self.releases = Some(releases);
+        self
+    }
+
+    /// The same host with the boards in the ROM bootloader from `boards`.
+    #[must_use]
+    pub fn with_rom_boards(mut self, boards: Boards) -> Self {
+        self.rom_boards = boards;
         self
     }
 

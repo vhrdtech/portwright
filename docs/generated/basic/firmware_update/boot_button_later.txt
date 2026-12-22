@@ -1,0 +1,7 @@
+$ pw fw first-flash --no-boot-button
+release v0.25.0: portwright-fw-0.25.0.elf, SHA-256 matches
+61346B370A51: portwright 0.25.0 (release), 6164 bytes in 3.6 s
+61346B370A51: boot button not set, `pw fw boot-button` does it later (FLASH_OPTR 0xfffffeaa)
+$ pw fw boot-button
+61346B370A51: boot button set (FLASH_OPTR 0xfefffeaa)
+setting the boot button option: keep the board plugged in, with nothing on its plug, until this command ends

@@ -490,6 +490,61 @@ fn fw_update_refuses_a_checksum_mismatch() {
 }
 
 #[test]
+fn first_flash_of_a_blank_board() {
+    let (bench, boards) = Bench::blank_boards(1);
+    insta::assert_snapshot!(bench.transcript(&[
+        "pw fw version",
+        "pw fw first-flash",
+        "pw fw version",
+        "pw fw first-flash",
+        "pw fw boot-button",
+    ]));
+    assert_eq!(boards.chip(0).unwrap().option_writes(), 1);
+}
+
+#[test]
+fn first_flash_json_has_what_was_read_back() {
+    let (bench, _boards) = Bench::blank_boards(1);
+    let run = bench.run("pw fw first-flash --format json");
+    assert_eq!(run.code, ExitCode::Success, "{run:?}");
+    let json: serde_json::Value = serde_json::from_str(&run.stdout).unwrap();
+    insta::assert_snapshot!(serde_json::to_string_pretty(&json).unwrap());
+}
+
+#[test]
+fn first_flash_never_picks_between_boards() {
+    let (bench, boards) = Bench::blank_boards(2);
+    insta::assert_snapshot!(bench.transcript(&["pw fw first-flash"]));
+    let serial = boards.chip(1).unwrap().rom().serial();
+    let picked = bench.run(&format!(
+        "pw --device {serial} fw first-flash --format json"
+    ));
+    assert_eq!(picked.code, ExitCode::Success, "{picked:?}");
+    let json: serde_json::Value = serde_json::from_str(&picked.stdout).unwrap();
+    assert_eq!(json["serial"], serial.as_str(), "{json}");
+}
+
+#[test]
+fn a_skipped_boot_button_is_set_later() {
+    let (bench, boards) = Bench::blank_boards(1);
+    insta::assert_snapshot!(bench.transcript(&[
+        "pw fw first-flash --no-boot-button",
+        "pw fw boot-button",
+        "pw fw boot-button --format json",
+    ]));
+    assert_eq!(boards.chip(0).unwrap().option_writes(), 1);
+}
+
+#[test]
+fn first_flash_refuses_a_protected_chip() {
+    let (bench, boards) = Bench::blank_boards(1);
+    // RDP level 1
+    boards.chip(0).unwrap().set_optr(0xFFFF_FEBB);
+    insta::assert_snapshot!(bench.transcript(&["pw fw first-flash"]));
+    assert_eq!(boards.chip(0).unwrap().option_writes(), 0);
+}
+
+#[test]
 fn fw_offline_says_it_could_not_check() {
     let bench = Bench::new(Scene::Phone).with_releases(MockReleases::new(LATEST_RELEASE).offline());
     let version = bench.run("pw fw version --format json");

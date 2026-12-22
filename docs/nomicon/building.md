@@ -94,8 +94,8 @@ the new firmware. [Updating the firmware](../basic/firmware_update.md) explains 
 fails. The recipe `just update SERIAL` builds the release image and writes it the same way, with `ww` in place of `pw`.
 
 A dongle whose firmware does not start any more goes to the ROM bootloader by itself, after three starts in a row
-that are not healthy. Write the file there with `ww dfu stm32`, as
-[When an update fails](../basic/firmware_update.md#when-an-update-fails) shows.
+that are not healthy. Write the file there with `pw fw first-flash`, as
+[Flashing a board without firmware](../basic/firmware_update.md#flashing-a-board-without-firmware) shows.
 
 During development, a [[debug probe]] on the dongle's SWD pins is faster. With a probe connected, `cargo run --release`
 in `fw/portwright` builds the firmware, writes it with `cnt run`, and shows its log and its counters. The log comes

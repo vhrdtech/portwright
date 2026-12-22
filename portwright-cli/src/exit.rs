@@ -117,7 +117,10 @@ impl From<&anyhow::Error> for ExitCode {
                 | portwright_core::Error::Incompatible(_)
                 | portwright_core::Error::WireLine(_),
             ) => ExitCode::DeviceError,
-            Some(portwright_core::Error::Timeout(_)) => ExitCode::Timeout,
+            Some(
+                portwright_core::Error::Timeout(_)
+                | portwright_core::Error::BootButtonUnread { .. },
+            ) => ExitCode::Timeout,
             Some(portwright_core::Error::Locked { .. }) => ExitCode::Locked,
             _ => ExitCode::Failure,
         }
@@ -164,6 +167,9 @@ pub fn message(err: &anyhow::Error) -> String {
         Some(portwright_core::Error::Locked { waited, .. }) if waited.is_zero() => {
             format!("{err:#}; wait for it with --lock-wait DURATION (e.g. --lock-wait 10m)")
         }
+        Some(portwright_core::Error::BootButtonUnread { .. }) => format!(
+            "{err:#}; nothing is written again by itself: unplug the board, plug it in and run `pw fw boot-button`, which reads the option first"
+        ),
         // a cycle of a port that is off: the firmware's wording names its state, not what to do
         Some(portwright_core::Error::Device { item, error })
             if item == "Plug::vbus_cycle"

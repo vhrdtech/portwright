@@ -67,6 +67,11 @@ pub enum Error {
         waited: std::time::Duration,
     },
 
+    /// The option bytes of the boot button were written, and what the chip made of it could not be read back
+    /// ([crate::first_flash]). The write is never repeated; the next run reads them before anything else.
+    #[error("{serial}: the boot button's option was written but not read back: {reason}")]
+    BootButtonUnread { serial: String, reason: String },
+
     /// The firmware's ELF wasn't found or couldn't be read, to decode what the device recorded.
     #[error("firmware ELF: {0}")]
     Elf(String),

@@ -1,0 +1,9 @@
+---
+source: portwright_bench/tests/it/main.rs
+expression: "bench.transcript(&[\"pw fw first-flash\"])"
+---
+$ pw fw first-flash
+portwright: error: no matching device: 2 boards are in the ROM bootloader, pick one with --device SERIAL:
+  61346B370A51 at 3-2.1
+  61346B380A51 at 3-2.2
+[exit 3]

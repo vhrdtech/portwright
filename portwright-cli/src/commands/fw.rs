@@ -1,5 +1,5 @@
 //! `portwright fw` - firmware version and update over USB, no debug probe (CLI-10, FW-12), from the latest release
-//! (CLI-60).
+//! (CLI-60), and the first flash of a board without firmware (CLI-82).
 
 use std::io::{self, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
@@ -10,6 +10,9 @@ use clap_complete::engine::ArgValueCompleter;
 use indicatif::{ProgressBar, ProgressStyle};
 use portwright_core::DeviceEntry;
 use portwright_core::any_line::{AnyLine, ApiLine, Line};
+use portwright_core::first_flash::{
+    self, BootButton, BootButtonChoice, BootButtonReport, FirstFlashReport,
+};
 use portwright_core::release::{self, FirmwareRelease, Freshness, ReleaseError};
 use portwright_core::update::{FirmwareImage, FirmwareVersion, UpdateReport, UpdateStep};
 
@@ -41,6 +44,38 @@ pub enum Fw {
   pw fw update --all           the latest release on every connected dongle, one after another
   pw fw update portwright.elf  an ELF built here (fw/portwright/target/thumbv6m-none-eabi/release/portwright)")]
     Update(Update),
+    /// Flash a board that has no firmware yet, over USB: it waits in the STM32 ROM bootloader
+    ///
+    /// A blank board shows up on USB as an STM32 bootloader (0483:df11), not as a Portwright. Writes and verifies the
+    /// latest release, or ELF, starts it and prints the version that came up. With several boards in the bootloader,
+    /// pick one with --device SERIAL or --device path:PATH; none is guessed.
+    ///
+    /// Once the image is verified, sets the chip's option that makes the boot button work (nBOOT_SEL = 0) and reads
+    /// it back. Keep the board plugged in during that step: losing power inside it can lock the chip for good.
+    /// Interrupted anywhere else, the board can be flashed again. The bootloader does not tell the board's revision:
+    /// flash revision B boards only.
+    #[command(after_help = "Examples:
+  pw fw first-flash                   the latest release on the only board in the bootloader
+  pw --device 2038 fw first-flash     one of several, by the start of its serial
+  pw fw first-flash portwright.elf    an ELF built here
+  pw fw first-flash --no-boot-button  leave the chip's options as they are")]
+    FirstFlash(FirstFlash),
+    /// Make the boot button of a running dongle work, when the first flash left it out
+    ///
+    /// Reboots the dongle into the STM32 ROM bootloader, reads the chip's option bytes and changes nBOOT_SEL to 0
+    /// only when it is not 0 yet, reads it back and starts the firmware again. Keep the dongle plugged in: losing
+    /// power inside the write can lock the chip for good.
+    BootButton,
+}
+
+#[derive(Debug, Args)]
+pub struct FirstFlash {
+    /// Firmware ELF, `-` for stdin [default: the latest release]
+    #[arg(value_name = "ELF", add = ArgValueCompleter::new(completion::elf_files))]
+    elf: Option<PathBuf>,
+    /// Leave the chip's option bytes alone: the boot button does nothing until `pw fw boot-button`
+    #[arg(long)]
+    no_boot_button: bool,
 }
 
 #[derive(Debug, Args)]
@@ -60,6 +95,163 @@ pub fn run(ctx: &Context, cmd: Fw) -> anyhow::Result<ExitCode> {
     match cmd {
         Fw::Version => version(ctx),
         Fw::Update(args) => update(ctx, &args),
+        Fw::FirstFlash(args) => first_flash(ctx, &args),
+        Fw::BootButton => boot_button(ctx),
+    }
+}
+
+fn first_flash(ctx: &Context, args: &FirstFlash) -> anyhow::Result<ExitCode> {
+    let selector = super::selector(ctx)?;
+    let runtime = super::runtime()?;
+    // the board first: without one nothing is downloaded
+    let boards = &ctx.host.rom_boards;
+    let board = runtime.block_on(first_flash::find_rom_board(boards, selector.as_ref()))?;
+    let mut out = Output::stdout(ctx);
+    let (image, release) = match &args.elf {
+        Some(path) => (read_image(path)?, None),
+        None => {
+            let latest = latest(ctx)?;
+            let image = download(ctx, &latest)?;
+            if ctx.format == Format::Text {
+                out.record(&Checked(&latest))?;
+            }
+            (image, Some(latest.tag))
+        }
+    };
+    let choice = if args.no_boot_button {
+        BootButtonChoice::Skip
+    } else {
+        BootButtonChoice::Set
+    };
+    let bar = Bar::new(ctx);
+    let report = runtime.block_on(first_flash::first_flash(
+        boards,
+        &board,
+        &image,
+        choice,
+        |step, done, total| {
+            warn_before_options(ctx, &bar, step);
+            bar.step(step, done, total);
+        },
+    ));
+    bar.finish();
+    out.emit(&FirstFlashed {
+        report: report?,
+        release,
+    })?;
+    Ok(ExitCode::Success)
+}
+
+fn boot_button(ctx: &Context) -> anyhow::Result<ExitCode> {
+    let selector = super::selector(ctx)?;
+    let bar = Bar::new(ctx);
+    let result = super::runtime()?.block_on(async {
+        let dongle = super::open_any_line(ctx, selector.as_ref()).await?;
+        let serial = dongle.entry().serial.clone();
+        let report =
+            first_flash::set_boot_button(&ctx.host.rom_boards, dongle, |step, done, total| {
+                warn_before_options(ctx, &bar, step);
+                bar.step(step, done, total);
+            })
+            .await?;
+        portwright_core::Result::Ok((serial, report))
+    });
+    bar.finish();
+    let (serial, report) = result?;
+    Output::stdout(ctx).emit(&ButtonSet {
+        serial: &serial,
+        report: &report,
+    })?;
+    Ok(ExitCode::Success)
+}
+
+/// Right before the option bytes are written, also with `-q`: from here on pulling the plug can cost the chip.
+fn warn_before_options(ctx: &Context, bar: &Bar, step: UpdateStep) {
+    if step != UpdateStep::BootButton {
+        return;
+    }
+    bar.bar.suspend(|| {
+        // a closed stderr is no reason to stop between the image and the option
+        _ = writeln!(
+            ctx.host.stderr.writer(),
+            "setting the boot button option: keep the board plugged in, with nothing on its plug, until this command ends"
+        );
+    });
+}
+
+/// `SERIAL: boot button ...`, one line.
+fn button_line(
+    out: &mut dyn Write,
+    th: &Theme,
+    serial: &str,
+    r: &BootButtonReport,
+) -> io::Result<()> {
+    let state = match r.boot_button {
+        BootButton::Set => th.ok("set"),
+        BootButton::AlreadySet => th.ok("already set"),
+        BootButton::Skipped => th.warn("not set, `pw fw boot-button` does it later"),
+    };
+    writeln!(
+        out,
+        "{}: boot button {state} {}",
+        th.key(serial),
+        th.dim(format!("(FLASH_OPTR {:#010x})", r.flash_optr))
+    )
+}
+
+/// What a first flash did, and the release it wrote (`None` for a file).
+struct FirstFlashed {
+    report: FirstFlashReport,
+    release: Option<String>,
+}
+
+impl Render for FirstFlashed {
+    fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+        let r = &self.report;
+        writeln!(
+            out,
+            "{}: {}, {} bytes in {:.1} s",
+            th.key(&r.serial),
+            th.ok(&r.new),
+            th.value(r.bytes),
+            r.seconds
+        )?;
+        if r.new_api.line != Line::ThisHost {
+            writeln!(
+                out,
+                "{}: {} {}{}",
+                th.key(&r.serial),
+                th.key("portwright_api"),
+                th.value(&r.new_api.version),
+                line_note(&r.new_api, th)
+            )?;
+        }
+        button_line(out, th, &r.serial, &r.button)
+    }
+
+    fn json(&self) -> serde_json::Value {
+        let mut v = serde_json::to_value(&self.report).unwrap_or_default();
+        v["result"] = "flashed".into();
+        v["release"] = self.release.as_deref().into();
+        v
+    }
+}
+
+/// What `fw boot-button` did.
+struct ButtonSet<'a> {
+    serial: &'a str,
+    report: &'a BootButtonReport,
+}
+
+impl Render for ButtonSet<'_> {
+    fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+        button_line(out, th, self.serial, self.report)
+    }
+
+    fn json(&self) -> serde_json::Value {
+        let mut v = serde_json::to_value(self.report).unwrap_or_default();
+        v["serial"] = self.serial.into();
+        v
     }
 }
 

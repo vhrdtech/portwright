@@ -1,0 +1,21 @@
+---
+source: portwright_bench/tests/it/main.rs
+expression: "bench.transcript(&[\"pw fw version\", \"pw fw first-flash\", \"pw fw version\",\n\"pw fw first-flash\", \"pw fw boot-button\",])"
+---
+$ pw fw version
+portwright: error: no matching device: no Portwright connected
+[exit 3]
+$ pw fw first-flash
+release v0.25.0: portwright-fw-0.25.0.elf, SHA-256 matches
+61346B370A51: portwright 0.25.0 (release), 6164 bytes in 3.6 s
+61346B370A51: boot button set (FLASH_OPTR 0xfefffeaa)
+setting the boot button option: keep the board plugged in, with nothing on its plug, until this command ends
+$ pw fw version
+portwright 0.25.0 (release)
+portwright_api 0.12.1
+latest 0.25.0 (v0.25.0), up to date
+$ pw fw first-flash
+portwright: error: no matching device: no board is in the ROM bootloader (0483:df11); a dongle that runs a firmware takes `pw fw update`
+[exit 3]
+$ pw fw boot-button
+61346B370A51: boot button already set (FLASH_OPTR 0xfefffeaa)
