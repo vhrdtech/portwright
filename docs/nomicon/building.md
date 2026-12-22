@@ -91,7 +91,8 @@ $ pw fw update fw/portwright/target/thumbv6m-none-eabi/release/portwright
 
 The `pw` tool restarts the [[dongle]] into the bootloader in its ROM, writes the file, and waits for
 the new firmware. [Updating the firmware](../basic/firmware_update.md) explains each step, and what to do when one
-fails. The recipe `just update SERIAL` builds the release image and runs this command for you.
+fails. It also says on standard error that the file is not signed, which is right for your own build. The recipe
+`just update SERIAL` builds the release image and runs this command for you.
 
 The ELF file holds three parts: the boot page from the crate `portwright_boot`, a header, and the firmware. The linker
 script `fw/portwright/scripts/flip-link-stamp.sh` writes the header at the end of every build, with the firmware's

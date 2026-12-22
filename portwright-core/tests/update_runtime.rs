@@ -22,7 +22,9 @@ fn runtime_dropped_after_an_update_does_not_panic() {
 
     let releases = MockReleases::new([0, 28, 0]);
     let latest = releases.latest().unwrap();
-    let image = download(&releases, &latest, &mut |_, _| {}).unwrap();
+    let image = download(&releases, &latest, &mut |_, _| {})
+        .unwrap()
+        .image;
     assert_eq!(
         image.update_bytes(),
         FirmwareImage::from_elf(&mock_firmware_elf([0, 28, 0]))

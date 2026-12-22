@@ -55,6 +55,11 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Mock: `MockState::faults` models boards that fail a check (CORE-28).
 - Book: checking a new board with `pw-bringup` (CORE-28).
 - Tested: every bring-up check on the mock; not run on a board (CORE-28).
+- `pw` writes a downloaded firmware only when a release key built into it signed that image and version (CLI-61).
+- `just fw-sign TAG KEY` signs a release's firmware on the maintainer's computer, in the minisign format (CLI-61).
+- `pw fw version` says when the latest release cannot be trusted; JSON `latest.refused` has the reason (CLI-61).
+- Book: the signature check of a firmware update, and what an unsigned file means (CLI-61).
+- Tested: not compiled, not run; no release signed yet (CLI-61).
 
 ### Changed
 
@@ -80,6 +85,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Dev firmware 457.4 KiB of flash, was about 500: no panic locations; `pw device reset-cause` names the site (FW-105).
 - Mock: a restart counts a boot, reports a software reset and puts plug VBUS at its boot mode (CORE-28).
 - Mock: `MockDevice::start_other_line` replaces `start_old_line`, a firmware one wire line before or after (CLI-66).
+- **No release key exists yet: `pw fw update` and `pw fw first-flash` refuse every release and take only files (CLI-61).**
+- `pw fw update` leaves a dongle newer than the latest release alone, JSON result `newer`; `--force` writes it (CLI-61).
+- `pw fw update FILE` and `pw fw first-flash FILE` say on stderr that the file is not signed (CLI-61).
+- A pushed tag makes a draft release without firmware; the maintainer attaches the signed files (CLI-61, PKG-14).
 
 ### Fixed
 

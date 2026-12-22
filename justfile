@@ -231,6 +231,12 @@ fw-release TAG:
     cd fw/portwright && cargo build --release --locked
     cargo run --locked -p xtask -- fw-release --tag {{ TAG }}
 
+# Sign the firmware of the release TAG (CLI-61), on the maintainer's computer only: build it here, then write its
+# `.minisig` next to it. KEY is the minisign secret key file; its password is asked. Steps: design/packaging/index.md
+[group: 'fw']
+fw-sign TAG KEY: (fw-release TAG)
+    cargo run --locked -p xtask -- fw-sign --tag {{ TAG }} --key {{ quote(KEY) }}
+
 # Build firmware in release, print FLASH/RAM usage (limits from memory.x) and top 25 symbols; extra cargo arguments
 # pick the features: just fw-size --no-default-features --features debug-button
 [group: 'fw']
