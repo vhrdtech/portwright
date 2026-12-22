@@ -79,6 +79,12 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Mock: `click_button`, `press_button`, `release_button`, `move_switch` and `hold_inputs` of `MockState` work the inputs (API-13).
 - API 0.13.1: texts of `inputs` for rev B; the wire is unchanged (API-13).
 - Tested: not compiled, not run; no rev B board (API-13).
+- Python: `pw.sbu`, `pw.gpio`, `pw.i2c`, `pw.adc`, `pw.pd` and `pw.inputs` with its `events()` iterator (CORE-13).
+- Python: `portwright.aio` has every call for asyncio; `set_...()` methods stand in for assignments (CORE-13).
+- Python: `meter.record(seconds)` answers a pandas DataFrame, with the extra `portwright[pandas]` (CORE-13).
+- Python mock: `click_button`, `press_button`, `release_button`, `move_switch` and `open_async` (CORE-13).
+- `portwright-core`: `Meter::record` and `MeterReadings`, meter readings one at a time with their device times (CORE-13).
+- Tested: not compiled, not run; no rev B board (CORE-13).
 
 ### Changed
 
