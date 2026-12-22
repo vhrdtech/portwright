@@ -1,0 +1,751 @@
+//! What each check of [super::catalog] does. A check leaves its values in the [Cx] as it reads them, so a run that is
+//! cut short keeps those it had. Outputs are put back by the run, also when a check ends early.
+
+use std::future::Future;
+use std::pin::Pin;
+use std::time::Duration;
+
+use portwright_board::vio::dac;
+use portwright_core::any_line::AnyLine;
+use portwright_core::api::{DataPath, HubPhase, Orientation, SbuFunction, VbusMode};
+use portwright_core::levels::Side;
+use portwright_core::update::FirmwareVersion;
+use portwright_core::ww_gpio::{Level, Mode};
+use portwright_core::{Dongle, Error, adc, vbus};
+use ww_si::{Prefix, Second};
+
+use super::site::{HttpAsk, Mbps};
+use super::{Cx, Halt, VBUS_MAX_V, Which, vbus_text};
+
+/// The future of one check.
+pub type Step<'c> = Pin<Box<dyn Future<Output = Result<(), Halt>> + 'c>>;
+
+const SYS_1: &str = "verify_b153b.md SYS-1, as the firmware reports it";
+
+/// Time a switched supply gets before its voltage is read, longer than one update of the ADC (15 ms).
+const SETTLE: Duration = Duration::from_millis(500);
+
+fn yes_no(b: bool) -> &'static str {
+    if b { "yes" } else { "no" }
+}
+
+/// One channel of the board's ADC by name.
+async fn channel(d: &Dongle, name: &str) -> portwright_core::Result<f64> {
+    let channels = adc::channels(d).await?;
+    let c = channels
+        .iter()
+        .find(|c| c.name == name)
+        .ok_or_else(|| Error::Unimplemented {
+            item: format!("adc channel {name}"),
+        })?;
+    Ok(adc::read(d, c).await?.value)
+}
+
+pub fn temperature(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        let c = cx.read_temperature("die_temperature").await?;
+        // a run that goes on after a pause keeps the reference of its start
+        cx.start_temperature_c.get_or_insert(c);
+        Ok(())
+    })
+}
+
+pub fn vdda(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        let v = channel(cx.first()?, "vdda").await?;
+        let limits = (
+            Some(f64::from(dac::VDDA_MIN_MV) / 1e3),
+            Some(f64::from(dac::VDDA_MAX_MV) / 1e3),
+        );
+        let source = "portwright_board/src/vio/dac.rs VDDA_MIN_MV, VDDA_MAX_MV";
+        if !cx.within("vdda_as_the_mcu_reads_it", v, "V", limits, source) {
+            cx.stop_power(format!("VDDA as the MCU reads it is {v:.3} V"));
+        }
+        Ok(())
+    })
+}
+
+pub fn identity(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        let s = cx.first()?.device().summary().await?;
+        let revision = s
+            .board
+            .map_or_else(String::new, |b| b.revision.as_str().trim().to_owned());
+        cx.expect("revision", revision, "B", "AGENTS.md: rev B only");
+        match s.firmware {
+            Some(f) => cx.noted("firmware", FirmwareVersion::from_summary(&f).to_string()),
+            None => cx.noted("firmware", "not answered"),
+        }
+        cx.noted("variant", format!("{:?}", s.variant));
+        Ok(())
+    })
+}
+
+pub fn boot_record(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        let page = cx.first()?.device().boot_page().await?;
+        let layout = f64::from(page.layout);
+        let want = Some(f64::from(portwright_boot::image::LAYOUT));
+        let source = "portwright_boot/src/image.rs LAYOUT";
+        cx.within("boot_page_layout", layout, "", (want, want), source);
+        cx.measured("boot_page_version", f64::from(page.version), "");
+        let reset = cx.first()?.device().last_reset().await?;
+        cx.noted("last_reset", format!("{:?}", reset.cause));
+        let boots = cx.first()?.device().boot_count().await?;
+        cx.measured("boot_count", f64::from(boots), "");
+        Ok(())
+    })
+}
+
+pub fn calibration(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        let c = cx.first()?.meter().calibration().await?;
+        cx.noted("calibrated", yes_no(c.calibrated));
+        cx.measured("vbus_in_offset", c.vbus_in_offset.to_f64(), "V");
+        cx.measured("vbus_in_gain", f64::from(c.vbus_in_gain.value) / 1e6, "");
+        cx.measured("current_offset", c.current_offset.to_f64(), "A");
+        cx.measured("current_gain", f64::from(c.current_gain.value) / 1e6, "");
+        Ok(())
+    })
+}
+
+pub fn sense_inputs(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        let r = cx.first()?.meter().reading().await?;
+        cx.measured("vbus_in", r.vbus_in.to_f64(), "V");
+        cx.measured("current", r.current.to_f64(), "A");
+        let plug = cx.first()?.meter().vbus_plug().await?;
+        cx.measured("vbus_plug", plug.to_f64(), "V");
+        let vbus = cx.first()?.plug().vbus().await?;
+        cx.noted("plug_vbus_as_found", vbus_text(&vbus));
+        Ok(())
+    })
+}
+
+pub fn button_level(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        /// Below it the button is pressed, above it released, in both positions of the switch.
+        const RELEASED_MIN_V: f64 = 2.4;
+        let v = channel(cx.first()?, "button").await?;
+        let source = "verify_b153b.md UI-2, button released";
+        cx.within("pa7", v, "V", (Some(RELEASED_MIN_V), None), source);
+        Ok(())
+    })
+}
+
+pub fn hub_configured(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        const HUB_1: &str = "verify_b153b.md HUB-1";
+        let state = cx.first()?.hub().state().await?;
+        cx.expect("phase", format!("{:?}", state.phase), "Attached", HUB_1);
+        cx.measured("recoveries", f64::from(state.recoveries), "");
+        let hub = cx.hub_path()?;
+        let listed = cx.site.usb().await?;
+        let speed = listed.iter().find(|d| d.path == hub).and_then(|d| d.speed);
+        match speed {
+            Some(Mbps(s)) => {
+                let want = Some(480.0);
+                cx.within("hub_speed", f64::from(s), "Mbit/s", (want, want), HUB_1);
+            }
+            None => {
+                return Err(Error::Link(
+                    "the computer does not list the board's hub with a speed".to_owned(),
+                )
+                .into());
+            }
+        }
+        Ok(())
+    })
+}
+
+/// The chip UID from its hex.
+fn uid_bytes(hex: &str) -> Option<[u8; 12]> {
+    let mut uid = [0; 12];
+    if hex.len() != 2 * uid.len() {
+        return None;
+    }
+    for (i, b) in uid.iter_mut().enumerate() {
+        *b = u8::from_str_radix(hex.get(2 * i..2 * i + 2)?, 16).ok()?;
+    }
+    Some(uid)
+}
+
+pub fn network(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        const API_21: &str = "FEATURES.md API-21";
+        let uid = cx.first()?.device().uid().await?;
+        let uid = uid_bytes(&uid).ok_or_else(|| Error::Link(format!("chip UID {uid:?}")))?;
+        let device = portwright_board::net::Addresses::from_uid(&uid).device;
+        match cx.site.default_route_through(device).await {
+            Some(through) => {
+                cx.expect(
+                    "default_route_through_the_dongle",
+                    yes_no(through),
+                    "no",
+                    API_21,
+                );
+            }
+            None => cx.noted(
+                "default_route_through_the_dongle",
+                "the computer has no interface to it",
+            ),
+        }
+        let page = cx.site.http(device, HttpAsk::Page).await?;
+        let ok = Some(200.0);
+        cx.within("page_status", f64::from(page.status), "", (ok, ok), API_21);
+        cx.measured("page_bytes", page.body_len as f64, "");
+        let foreign = cx.site.http(device, HttpAsk::ForeignWebSocket).await?;
+        let forbidden = Some(403.0);
+        cx.within(
+            "foreign_web_page_status",
+            f64::from(foreign.status),
+            "",
+            (forbidden, forbidden),
+            API_21,
+        );
+        Ok(())
+    })
+}
+
+pub fn plug_cc(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        let cc = cx.first()?.plug().cc().await?;
+        cx.noted("polarity", format!("{:?}", cc.polarity));
+        cx.noted("pull", format!("{:?}", cc.pull));
+        Ok(())
+    })
+}
+
+pub fn setting_write(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        const FW_104: &str = "FEATURES.md FW-104 (7)";
+        /// Readings taken while the flash is written.
+        const LOAD_READINGS: usize = 50;
+        let d = cx.first()?;
+        let before = d.device().boot_count().await?;
+        let settings = d.device().settings();
+        let found_ms = (settings.meter_window().await?.to_f64() * 1e3).round() as i32;
+        let test_ms = if found_ms == 20 { 10 } else { 20 };
+        let load = async {
+            for _ in 0..LOAD_READINGS {
+                d.meter().reading().await?;
+            }
+            Ok::<_, Error>(())
+        };
+        let (written, loaded) = tokio::join!(
+            settings.set_meter_window(Second::new(Prefix::Milli, test_ms)),
+            load
+        );
+        written?;
+        loaded?;
+        let read = settings.meter_window().await?.to_f64() * 1e3;
+        let after = d.device().boot_count().await?;
+        let want = Some(f64::from(test_ms));
+        cx.within(
+            "meter_window",
+            read,
+            "ms",
+            (want, want),
+            "API-19: as written",
+        );
+        let boots = Some(f64::from(before));
+        cx.within("boot_count", f64::from(after), "", (boots, boots), FW_104);
+        Ok(())
+    })
+}
+
+pub fn data_switch(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        for (path, name) in [(DataPath::Cut, "cut"), (DataPath::Connected, "connected")] {
+            cx.first()?.plug().set_data(path).await?;
+            let is = cx.first()?.plug().data().await?;
+            cx.expect(
+                name,
+                format!("{is:?}"),
+                &format!("{path:?}"),
+                "FEATURES.md FW-96",
+            );
+        }
+        Ok(())
+    })
+}
+
+/// The readings [dac::in_tolerance] takes for `level_mv`, in V.
+fn vio_limits(level_mv: u16) -> (Option<f64>, Option<f64>) {
+    let good = |mv: &u16| dac::in_tolerance(level_mv, *mv);
+    let volts = |mv: u16| f64::from(mv) / 1e3;
+    // the tolerance is far below 1 V
+    let near = level_mv.saturating_sub(1_000)..=level_mv.saturating_add(1_000);
+    (
+        near.clone().find(good).map(volts),
+        near.rev().find(good).map(volts),
+    )
+}
+
+pub fn vio_levels(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        /// The levels of SBU-2, whose own limits are for a meter on TP903.
+        const LEVELS_MV: [(u16, &str); 3] =
+            [(1_200, "vio_1v2"), (1_800, "vio_1v8"), (3_300, "vio_3v3")];
+        for (mv, name) in LEVELS_MV {
+            let set = cx.first()?.vio().set_volts(f64::from(mv) / 1e3).await;
+            let read = match set {
+                Ok(()) => cx.first()?.vio().level().await,
+                Err(e) => Err(e),
+            };
+            match read {
+                Ok(v) => {
+                    let source = "portwright_board/src/vio/dac.rs in_tolerance";
+                    if !cx.within(name, v.to_f64(), "V", vio_limits(mv), source) {
+                        cx.stop_power(format!("{name} reads {:.3} V", v.to_f64()));
+                    }
+                }
+                // the supervision switched VIO off: that is the check's answer, not a broken link
+                Err(e) if e.device_kind().is_some() => {
+                    cx.expect(
+                        name,
+                        e.to_string(),
+                        "in tolerance",
+                        "portwright_api Vio::level",
+                    );
+                    cx.stop_power(format!("{name}: {e}"));
+                    return Ok(());
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+        cx.first()?.vio().set_volts(0.0).await?;
+        let off = cx.first()?.vio().level().await?.to_f64();
+        let zero = (Some(0.0), Some(0.0));
+        cx.within(
+            "vio_off",
+            off,
+            "V",
+            zero,
+            "portwright_api Vio::level: off reads as 0 V",
+        );
+        Ok(())
+    })
+}
+
+/// The lines of `gpio[0]` in its order.
+const SBU_LINES: [(u32, &str); 2] = [(0, "sbu1"), (1, "sbu2")];
+const FW_97: &str = "FEATURES.md FW-97";
+
+fn level_name(high: bool) -> &'static str {
+    if high { "high" } else { "low" }
+}
+
+/// `1v8`
+fn vio_name(mv: u16) -> String {
+    format!("{}v{}", mv / 1_000, mv % 1_000 / 100)
+}
+
+/// Sets VIO for the SBU lines, which nothing else may have.
+async fn sbu_at(cx: &mut Cx, mv: u16) -> Result<(), Halt> {
+    let d = cx.first()?;
+    let function = d.sbu().function().await?;
+    if function != SbuFunction::Off {
+        return Err(Halt::NotRun(format!(
+            "the SBU lines are in use: {function:?}"
+        )));
+    }
+    d.vio().set_volts(f64::from(mv) / 1e3).await?;
+    Ok(())
+}
+
+/// Reads line `pin` of the bank, which must be `high`.
+async fn sbu_reads(cx: &mut Cx, pin: u32, name: &str, high: bool) -> Result<(), Halt> {
+    let read = cx.first()?.gpio(Side::Plug).input_level(pin).await?;
+    cx.expect(name, level_name(read.is_high()), level_name(high), FW_97);
+    Ok(())
+}
+
+pub fn sbu_push_pull(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        for mv in [1_200, 1_800, 3_300] {
+            sbu_at(cx, mv).await?;
+            for (pin, line) in SBU_LINES {
+                for high in [true, false] {
+                    let level = if high { Level::High } else { Level::Low };
+                    let bank = cx.first()?.gpio(Side::Plug);
+                    bank.set_mode(pin, Mode::PushPullOutput, Some(level))
+                        .await?;
+                    let name = format!("{line}_{}_{}", level_name(high), vio_name(mv));
+                    sbu_reads(cx, pin, &name, high).await?;
+                }
+                // one driven line at a time: with a short between them two drivers would work against each other
+                cx.first()?.sbu().release().await?;
+            }
+        }
+        Ok(())
+    })
+}
+
+pub fn sbu_open_drain(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        for mv in [1_800, 3_300] {
+            sbu_at(cx, mv).await?;
+            cx.first()?.sbu().set_pullups(true).await?;
+            for (pin, _) in SBU_LINES {
+                let bank = cx.first()?.gpio(Side::Plug);
+                bank.set_mode(pin, Mode::OpenDrainOutput, Some(Level::High))
+                    .await?;
+            }
+            let at = vio_name(mv);
+            for (pin, line) in SBU_LINES {
+                sbu_reads(cx, pin, &format!("{line}_released_{at}"), true).await?;
+            }
+            for ((pin, line), (other, other_line)) in
+                [(SBU_LINES[0], SBU_LINES[1]), (SBU_LINES[1], SBU_LINES[0])]
+            {
+                let bank = cx.first()?.gpio(Side::Plug);
+                bank.set_output_level(pin, Level::Low).await?;
+                sbu_reads(cx, pin, &format!("{line}_low_{at}"), false).await?;
+                let name = format!("{other_line}_while_{line}_low_{at}");
+                sbu_reads(cx, other, &name, true).await?;
+                let bank = cx.first()?.gpio(Side::Plug);
+                bank.set_output_level(pin, Level::High).await?;
+            }
+            cx.first()?.sbu().release().await?;
+        }
+        Ok(())
+    })
+}
+
+pub fn sbu_adc(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        for mv in [1_800, 3_300] {
+            sbu_at(cx, mv).await?;
+            let vio = cx.first()?.vio().level().await?.to_f64();
+            cx.measured(&format!("vio_{}", vio_name(mv)), vio, "V");
+            for (on, state) in [(true, "pulled_up"), (false, "open")] {
+                cx.first()?.sbu().set_pullups(on).await?;
+                for (_, line) in SBU_LINES {
+                    let v = channel(cx.first()?, line).await?;
+                    cx.measured(&format!("{line}_{state}_{}", vio_name(mv)), v, "V");
+                }
+            }
+        }
+        Ok(())
+    })
+}
+
+pub fn sbu_i2c_scan(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        const FAST_HZ: u32 = 400_000;
+        for mv in [1_800, 3_300] {
+            for (way, name) in [
+                (Orientation::Normal, "native"),
+                (Orientation::Swapped, "flipped"),
+            ] {
+                sbu_at(cx, mv).await?;
+                let d = cx.first()?;
+                d.sbu().set_pullups(true).await?;
+                d.plug().set_orientation(way).await?;
+                let bus = d.i2c(Side::Plug);
+                bus.master(FAST_HZ).await?;
+                let found = bus.scan().await?.len();
+                cx.measured(
+                    &format!("addresses_{name}_{}", vio_name(mv)),
+                    found as f64,
+                    "",
+                );
+                cx.first()?.sbu().release().await?;
+            }
+        }
+        Ok(())
+    })
+}
+
+pub fn relay(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        for (closed, name) in [(true, "closed"), (false, "open")] {
+            cx.first()?.header().set_relay(closed).await?;
+            let is = cx.first()?.header().relay().await?;
+            let is = if is { "closed" } else { "open" };
+            cx.expect(&format!("set_{name}"), is, name, "FEATURES.md FW-96");
+        }
+        Ok(())
+    })
+}
+
+pub fn header_vbus(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        cx.five_volts_in().await?;
+        let on = vbus::force_on(VBUS_MAX_V);
+        cx.first()?.header().set_vbus_sw_mode(on).await?;
+        let state = cx.first()?.header().vbus_sw().await?;
+        cx.vbus_is("header_vbus_on", &state, "on");
+        cx.site.wait(SETTLE).await;
+        let state = cx.first()?.header().vbus_sw().await?;
+        cx.vbus_is("header_vbus_stays_on", &state, "on");
+        let off = VbusMode::ForceOff;
+        cx.first()?.header().set_vbus_sw_mode(off).await?;
+        let state = cx.first()?.header().vbus_sw().await?;
+        cx.vbus_is("header_vbus_off", &state, "off");
+        Ok(())
+    })
+}
+
+/// Reads both voltages and their difference.
+async fn plug_voltages(cx: &mut Cx, when: &str) -> Result<(), Halt> {
+    let input = cx.first()?.meter().reading().await?.vbus_in.to_f64();
+    let plug = cx.first()?.meter().vbus_plug().await?.to_f64();
+    cx.measured(&format!("vbus_in_{when}"), input, "V");
+    cx.measured(&format!("vbus_plug_{when}"), plug, "V");
+    cx.measured(&format!("difference_{when}"), input - plug, "V");
+    Ok(())
+}
+
+pub fn plug_vbus(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        cx.plug_on().await?;
+        cx.site.wait(SETTLE).await;
+        plug_voltages(cx, "on").await?;
+        let state = cx.first()?.plug().vbus().await?;
+        cx.vbus_is("plug_vbus_stays_on", &state, "on");
+        cx.plug_off().await?;
+        cx.site.wait(SETTLE).await;
+        plug_voltages(cx, "off").await
+    })
+}
+
+pub fn plug_vbus_cycle(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        cx.plug_on().await?;
+        let off = Second::milli(200);
+        let state = cx.first()?.plug().vbus_cycle(off, true, None).await?;
+        cx.vbus_is("plug_vbus_after_cycle", &state, "on");
+        Ok(())
+    })
+}
+
+pub fn device_current(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        const READINGS: u32 = 10;
+        cx.plug_on().await?;
+        let (mut sum, mut peak) = (0.0, f64::MIN);
+        for _ in 0..READINGS {
+            cx.site.wait(SETTLE).await;
+            let a = cx.first()?.meter().reading().await?.current.to_f64();
+            sum += a;
+            peak = f64::max(peak, a);
+        }
+        cx.measured("current_mean", sum / f64::from(READINGS), "A");
+        cx.measured("current_peak", peak, "A");
+        plug_voltages(cx, "on").await?;
+        let state = cx.first()?.plug().vbus().await?;
+        cx.vbus_is("plug_vbus_stays_on", &state, "on");
+        Ok(())
+    })
+}
+
+/// Cuts the plug's data and connects it again: what is on the plug leaves the listing and comes back.
+async fn cut_and_connect(cx: &mut Cx) -> Result<(), Halt> {
+    for (path, some, name) in [
+        (DataPath::Cut, false, "leaves"),
+        (DataPath::Connected, true, "comes_back"),
+    ] {
+        cx.first()?.plug().set_data(path).await?;
+        let after = cx.wait_on_plug(some).await?;
+        cx.expect(name, yes_no(after.is_some()), "yes", "FEATURES.md FW-96");
+        if let Some(t) = after {
+            cx.measured(&format!("{name}_after"), t.as_secs_f64(), "s");
+        }
+    }
+    Ok(())
+}
+
+pub fn device_data_cut(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        cx.plug_on().await?;
+        if cx.wait_on_plug(true).await?.is_none() {
+            return Err(Halt::NotRun(
+                "the computer lists no USB device on the plug".to_owned(),
+            ));
+        }
+        cut_and_connect(cx).await
+    })
+}
+
+pub fn second_board_start(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        cx.plug_off().await?;
+        let gone = cx.wait_on_plug(false).await?;
+        cx.expect(
+            "dark_without_vbus",
+            yes_no(gone.is_some()),
+            "yes",
+            "FEATURES.md FW-102",
+        );
+        cx.plug_on().await?;
+        let after = cx.connect(Which::Second).await?;
+        cx.measured("answers_after", after.as_secs_f64(), "s");
+        let d = cx.board(Which::Second)?;
+        let serial = d.entry().serial.clone();
+        let firmware = d.device().firmware_version().await?.to_string();
+        let reset = d.device().last_reset().await?;
+        let hub = d.hub().state().await?;
+        cx.noted("serial", serial);
+        cx.noted("firmware", firmware);
+        cx.noted("last_reset", format!("{:?}", reset.cause));
+        let phase = format!("{:?}", hub.phase);
+        cx.expect("hub_phase", phase, "Attached", "verify_b153b.md HUB-1");
+        plug_voltages(cx, "on").await
+    })
+}
+
+pub fn second_board_data_cut(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        let board = cx.target().await?;
+        let before = cx.board(board)?.device().boot_count().await?;
+        cx.close(board).await;
+        cut_and_connect(cx).await?;
+        cx.connect(board).await?;
+        let after = cx.board(board)?.device().boot_count().await?;
+        let same = Some(f64::from(before));
+        let source = "FEATURES.md FW-96: VBUS stays";
+        cx.within("boot_count", f64::from(after), "", (same, same), source);
+        Ok(())
+    })
+}
+
+/// The board's outputs right after a restart, as SYS-1 lists them.
+async fn reset_state(cx: &mut Cx, board: Which) -> Result<(), Halt> {
+    let d = cx.board(board)?;
+    let at_boot = d.device().settings().plug_vbus_at_boot().await?;
+    let plug = vbus_text(&d.plug().vbus().await?);
+    let header = vbus_text(&d.header().vbus_sw().await?);
+    let relay = d.header().relay().await?;
+    let data = d.plug().data().await?;
+    let vio = d.vio().level().await?.to_f64();
+    let sbu = d.sbu().function().await?;
+    if at_boot == VbusMode::ForceOff {
+        cx.expect("plug_vbus", plug, "off", SYS_1);
+    } else {
+        // the board's own setting asks for something else
+        cx.noted("plug_vbus", plug);
+    }
+    cx.expect("header_vbus", header, "off", SYS_1);
+    cx.expect("relay_closed", yes_no(relay), "no", SYS_1);
+    cx.expect("plug_data", format!("{data:?}"), "Connected", SYS_1);
+    cx.within("vio", vio, "V", (None, Some(0.1)), SYS_1);
+    let released = matches!(sbu, SbuFunction::Off);
+    cx.noted(
+        "sbu_function",
+        if released {
+            "off".to_owned()
+        } else {
+            format!("{sbu:?}")
+        },
+    );
+    Ok(())
+}
+
+pub fn restart(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        let board = cx.target().await?;
+        let before = cx.board(board)?.device().boot_count().await?;
+        let app = ww_dfu::BootTarget::App;
+        cx.board(board)?.device().reboot(app).await?;
+        cx.close(board).await;
+        cx.site.wait(LINK_DROP).await;
+        let after = cx.connect(board).await?;
+        cx.measured("answers_after", (LINK_DROP + after).as_secs_f64(), "s");
+        let boots = cx.board(board)?.device().boot_count().await?;
+        let one_more = Some(f64::from(before.saturating_add(1)));
+        let source = "ww_firmware_info LastReset::boot_count";
+        cx.within(
+            "boot_count",
+            f64::from(boots),
+            "",
+            (one_more, one_more),
+            source,
+        );
+        let reset = cx.board(board)?.device().last_reset().await?;
+        cx.noted("last_reset", format!("{:?}", reset.cause));
+        reset_state(cx, board).await
+    })
+}
+
+/// Time a restarting board or hub gets to drop its old link before it is looked for again.
+const LINK_DROP: Duration = Duration::from_secs(2);
+
+pub fn hub_recover(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        const API_17: &str = "FEATURES.md API-17";
+        let board = cx.target().await?;
+        let before = cx.board(board)?.hub().state().await?.recoveries;
+        cx.board(board)?.hub().recover().await?;
+        cx.close(board).await;
+        cx.site.wait(LINK_DROP).await;
+        let after = cx.connect(board).await?;
+        cx.measured("answers_after", (LINK_DROP + after).as_secs_f64(), "s");
+        let state = cx.board(board)?.hub().state().await?;
+        let phase = format!("{:?}", state.phase);
+        cx.expect(
+            "phase",
+            phase,
+            format!("{:?}", HubPhase::Attached).as_str(),
+            API_17,
+        );
+        let one_more = Some(f64::from(before.saturating_add(1)));
+        cx.within(
+            "recoveries",
+            f64::from(state.recoveries),
+            "",
+            (one_more, one_more),
+            API_17,
+        );
+        Ok(())
+    })
+}
+
+/// The settings an update must keep, as one text.
+async fn settings_text(d: &Dongle) -> portwright_core::Result<String> {
+    let s = d.device().settings();
+    Ok(format!(
+        "plug_vbus_at_boot {:?}, button_action {:?}, meter_window {:?}, meter_deadband {:?}, uart_plug {:?}, \
+         plug_vbus_cut_current {:?}",
+        s.plug_vbus_at_boot().await?,
+        s.button_action().await?,
+        s.meter_window().await?,
+        s.meter_deadband().await?,
+        s.uart_plug().await?,
+        s.plug_vbus_cut_current().await?,
+    ))
+}
+
+pub fn firmware_update(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        const FW_105: &str = "FEATURES.md FW-105";
+        let Some(image) = cx.image.clone() else {
+            return Err(Halt::NotRun("no firmware given: --image FILE".to_owned()));
+        };
+        let board = cx.target().await?;
+        let before = settings_text(cx.board(board)?).await?;
+        let entry = cx.board(board)?.entry().clone();
+        cx.close(board).await;
+        let link = AnyLine::open_entry(entry).await?;
+        let report = link
+            .update_firmware(&cx.boards, &image, |_, _, _| {})
+            .await?;
+        cx.connect(board).await?;
+        if let Some(old) = &report.old {
+            cx.noted("old_firmware", old.to_string());
+        }
+        let runs = cx.board(board)?.device().firmware_version().await?;
+        cx.expect(
+            "new_firmware",
+            runs.to_string(),
+            &report.new.to_string(),
+            FW_105,
+        );
+        cx.measured("seconds", report.seconds, "s");
+        cx.measured("boot_page_version", f64::from(report.boot_page_version), "");
+        let after = settings_text(cx.board(board)?).await?;
+        cx.expect("settings_kept", yes_no(after == before), "yes", FW_105);
+        Ok(())
+    })
+}

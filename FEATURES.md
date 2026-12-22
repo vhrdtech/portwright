@@ -871,6 +871,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     stream command yet). Meter samples measured 9 Dec 2026 on B153A: 1575/s at z, 1587/s at opt 3, same. Loopback 9 Dec 2026 on B153A, default z image: 1 KB 258 round trips/s, 652 / 539 kB/s; 64 B 664/s, 299 / 499 kB/s. At opt 3 (`rev_a`, `header-uart`, `meter-samples`): 289/s, 817 / 559 kB/s and 699/s, 414 / 547 kB/s. z costs 20-28 % host to device, 0-9 % device to host. Open: header UART LZ4 at both levels (needs the IO7/IO8 jumper; opt 3 with `debug-api`, `header-uart`, `uart-replay` is 493,844 B text and fits). FW-53 features are back on.
   Against WireWeaver 512f59e (3 Nov 2026): text+data 314,088 B, −2,796 B against c440491 after SRV-55; see CHANGELOG [Unreleased].
 - 🚧 **FW-58 One PD runtime for both UCPDs**: a port-erased PHY so usbpd's engines and the DPMs are compiled once for UCPD1 and UCPD2; the driver splits SOP (to the engine) from SOP' / SOP'' (cable role) and taps every message and event into one two-port log of raw records (decoded on the host, CORE-14); the PD safety rules in `portwright_board` (never request above 20 V, U601 open while both sides may source, offers never above the receptacle's). The API-30 source moves onto it. Done: `portwright_api` 0.10.0 (wire line `w3.0`) has the root `pd_log` stream, each `PdRecord` naming its `PdPort`, the debug SOPs and a received Cable Reset; `plug.pd.messages` is gone. `portwright_board::pd` has the two-port record, the SOP route (`route`) and the rules in `pd::safety` (`check_request`, `u601_may_close`, `check_offer`), host-tested. `pw pd log` labels records `portwright.plug` / `portwright.host`, since `pd_log` has no port field. Firmware: `src/pd/phy.rs` is the UCPD driver of both ports (`PdPort`, the port a value), with its own handler on the shared `USB_UCPD1_2` vector, which it never disables; it receives every SOP* and tells a Cable Reset from a Hard Reset. The API-30 source runs on it: SOP to usbpd, SOP' / SOP'' logged only (no GoodCRC, counter `pd_rx_cable`). `plug.pd.source` is refused while the receptacle cannot carry the offer, and VBUS stays off when it sags (`pd_offer_unsafe`). Release FLASH 379.57 to 383.42 KiB, dev 481.59 to 485.25 KiB of 504. Tested 9 Dec 2026 on B153A (m1-omarchy, release build of c8b6e82 flashed by `pw fw update`, nothing on the plug, then back to 0.29.0): boots with API 0.10.0, `power on` / `off` / `cycle` / `cycle --after` / `pulse` and the meter as before, both UCPDs off at rest; `pd source on --current 0.5` stays `unattached` with plug VBUS off, UCPD2 CR 0x480 (default-USB Rp on CC1, CC2 PHY off), `pd log` streams with no records, `pd source off` turns UCPD2 off again. The PD partner part is 🧪: no sink was attached. Open: the ZY12PDN re-test (owner, later); `u601_may_close` wired once a port can be a sink (API-23).
+- 📋 **FW-106 Die temperature from two factory points**: DS13560 rev 6 table 5 has TS_CAL2 at 130 °C (`0x1FFF75CA`) beside
+  TS_CAL1 at 30 °C, each ±5 °C. The line between them replaces the typical slope and takes the worst case at 70 °C
+  from about ±10 °C to about ±7 °C. The comment in `fw/portwright/src/adc.rs` that only TS_CAL1 exists is wrong.
+  Then adjust the accuracy text of `pw-bringup` (CORE-28).
 - ✅ **FW-59 usbpd fork of our own**: private romixlab/usbpd through `[patch.crates-io]` like embassy, pinned by
   git rev (`fw/portwright/Cargo.toml`), with no regard for upstream (Roman, 3 Nov 2026): its API changes freely, and if
   it drifts too far it becomes our own crate. The fork has the SOP type in the driver trait and a MessageID per SOP,
@@ -1403,6 +1407,17 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   another SBU function runs (`MockState::bank_gpio_change`, `plug_gpio_takes_sbu` in `portwright-core/tests/mock.rs`).
   Before, `sbu status` read off while GPIO held SBU1 and `uart open` / `i2c scan` ran alongside. Found by the book's
   SBU page.
+- 🧪 **CORE-28 Bring-up runner `pw-bringup`** (`portwright_bench/src/bringup/`): one command over SSH runs every check of
+  a rev B board that needs no jig and no hands, in three setups: `alone`, `chain` (a second board on the plug) and
+  `device` (a phone on the plug). `list` prints the checks and what is not possible, with the reason. `run` writes a
+  JSON file and a text summary after each check and goes on from an unfinished file. Order: read-only, MCU, power,
+  then resets. VDDA, a VBUS switch that does not follow, or the die temperature (70 °C, or 25 °C over the start)
+  stops the power steps. After each check, on Ctrl-C and on errors the board is put back as found. `--hands-on` adds
+  the checks whose failure needs someone at the board. A limit names its source; without one the verdict is
+  `measured`. A board's own reading has an id of its own and does not count as the test of `verify_b153b.md`.
+  Mock: `BoardFaults` for boards that fail a check. Tests run every check: pass, out of limit, cut in the middle.
+  `just bringup-build` builds the static x86_64 Linux binary. Book: `docs/advanced/bring_up.md`. Not run on a board.
+  Open: the SWD check of the second board waits for FW-89.
 - 🧪 **CORE-8 Dongle lock** (`portwright-core/src/lock.rs`): an advisory file lock per dongle serial in the system's
   temporary folder (`PORTWRIGHT_LOCK_DIR`), shared by all users of the PC, so two CI jobs don't drive the same dongle.
   A job takes it exclusively: `pw device lock -- CMD` (`portwright-cli/src/commands/device/lock.rs`) or Python

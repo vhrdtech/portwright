@@ -49,6 +49,12 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw` says to run `pw vio set 3.3` when a command on the SBU lines finds VIO off, exit code 4 (FW-97).
 - API 0.13.1: texts of `sbu` for rev B; `pullups` and `route_usb` list `NoPower` and `Refused` (FW-97).
 - Tested: SBU path logic on the host, firmware built dev and release; not run on a rev B board (FW-97).
+- `pw-bringup run` checks a rev B board over SSH and writes one result file; `list` shows the checks (CORE-28).
+- `just bringup-build` builds `pw-bringup` as one static binary for x86_64 Linux (CORE-28).
+- `portwright-core`: `Device::boot_page` reads the flash layout and boot page version (CORE-28).
+- Mock: `MockState::faults` models boards that fail a check (CORE-28).
+- Book: checking a new board with `pw-bringup` (CORE-28).
+- Tested: every bring-up check on the mock; not run on a board (CORE-28).
 
 ### Changed
 
@@ -72,6 +78,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Every command but the firmware ones names the wire line of a newer firmware too, exit 4 (CLI-66).
 - Release firmware 434.9 KiB of flash, was 422.6 (FW-105).
 - Dev firmware 457.4 KiB of flash, was about 500: no panic locations; `pw device reset-cause` names the site (FW-105).
+- Mock: a restart counts a boot, reports a software reset and puts plug VBUS at its boot mode (CORE-28).
 - Mock: `MockDevice::start_other_line` replaces `start_old_line`, a firmware one wire line before or after (CLI-66).
 
 ### Fixed

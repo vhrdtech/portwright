@@ -307,6 +307,9 @@ impl MockState {
         }
         self.check_sbu_path()?;
         let output = self.sbu_path.bank.output(index);
+        if self.faults.sbu_shorted {
+            return Ok(false);
+        }
         Ok(match mode {
             PinMode::PushPull => output,
             PinMode::OpenDrain | PinMode::OpenDrainPullUp if !output => false,

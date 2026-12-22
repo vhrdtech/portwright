@@ -250,6 +250,11 @@ impl<'a> Device<'a> {
         crate::log::follow(self.c.device(), elf, force, on_line, on_warning).await
     }
 
+    /// The boot page the board runs from (FW-104).
+    pub async fn boot_page(&self) -> Result<portwright_api::BootPage> {
+        read("Device::boot_page", self.c.device().read_boot_page()).await
+    }
+
     /// Resets the dongle into `target`: `Updater` is the STM32 ROM bootloader (FW-12, API-58), `App` a plain restart.
     pub async fn reboot(&self, target: ww_dfu::BootTarget) -> Result<()> {
         match self.c.device().boot().reboot(target).call().await {

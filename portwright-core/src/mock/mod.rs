@@ -120,6 +120,24 @@ type ObserveScratch = ww_stream::batch::Scratch<
 /// of the dongle's own hub, so the path always ends in `.1`.
 pub const BENCH_USB_PATH: &str = "3-2.1";
 
+/// Hardware that does not do what the firmware asks, for tests of the checks a board goes through (CORE-28). The
+/// default is a good board.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BoardFaults {
+    /// The ADC channel `vdda` in mV, where it is not 3300.
+    pub vdda_mv: Option<i32>,
+    /// The ADC channel `button` in mV, whatever the button does.
+    pub button_mv: Option<i32>,
+    /// A write of `device.settings.meter_window` is answered and not kept.
+    pub setting_lost: bool,
+    /// The plug's data switch, the relay stay as they are.
+    pub switches_stuck: bool,
+    /// The plug's and the header's VBUS switches are cut by the comparator at switch-on.
+    pub vbus_trips: bool,
+    /// `gpio[0]` reads both SBU lines low, as shorted to ground.
+    pub sbu_shorted: bool,
+}
+
 /// Settings of `device.settings`, kept in RAM by the mock.
 #[derive(Clone, Debug)]
 pub struct MockSettings {
@@ -263,6 +281,7 @@ pub struct MockState {
     /// `CommonError::Fault { code }` instead of applying, as the real settings store does on a flash failure (1),
     /// a newer firmware's record (2) or a record too big (3).
     pub settings_fault: Option<u32>,
+    pub faults: BoardFaults,
     /// The bench scene on the receptacle, `None` for a bare dongle whose meter reads what the test puts in.
     pub scene: Option<scene::SceneState>,
 }
@@ -409,6 +428,7 @@ impl Default for MockState {
             ucpd_role: [CcRole::Rd, CcRole::Off],
             leds: [LedMode::Off, LedMode::Off],
             settings_fault: None,
+            faults: BoardFaults::default(),
             scene: None,
         };
         state.header_bus_follows(None);
@@ -437,6 +457,7 @@ impl MockState {
                     measured: self.reading.vbus_in,
                 })
             }
+            _ if self.faults.vbus_trips => Ok(VbusState::Tripped(GuardTrip::HardwareOverCurrent)),
             _ => Ok(VbusState::On),
         }
     }

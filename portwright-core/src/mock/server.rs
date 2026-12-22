@@ -465,6 +465,18 @@ impl MockServer {
         into: ww_dfu::BootTarget,
     ) -> RpcResult<Result<(), wire_weaver::Error<'_, ww_dfu::Error, Cause>>> {
         self.state.reboots.push(into);
+        if into == ww_dfu::BootTarget::App {
+            self.state.boot_count += 1;
+            self.state.last_reset_cause = ww_firmware_info::ResetCause::Software;
+            let at_boot = self.state.settings.plug_vbus_at_boot.clone();
+            // refused at boot as at any other time: the switch stays off then
+            self.state.plug_vbus = self.state.apply(&at_boot).unwrap_or(VbusState::Off);
+            self.state.plug_vbus_mode = at_boot;
+            self.state.scene_refresh();
+            self.mark_changed_plug_vbus_mode();
+            self.mark_changed_plug_vbus();
+            self.mark_changed_meter_reading();
+        }
         // the I/O expander resets with the MCU and the enables have pull-downs: the relay opens and the
         // header's VBUS_SW goes off whatever the firmware held
         self.state.relay = false;
@@ -674,8 +686,10 @@ impl MockServer {
         if let Err(e) = check_window(value) {
             return SetError(e.into());
         }
-        self.state.settings.meter_window = value;
-        self.state.meter_window = value;
+        if !self.state.faults.setting_lost {
+            self.state.settings.meter_window = value;
+            self.state.meter_window = value;
+        }
         Set
     }
 
@@ -1153,7 +1167,9 @@ impl MockServer {
         if self.state.expander_down && value != portwright_api::DataPath::Connected {
             return SetError(expander_refused());
         }
-        self.state.plug_data = value;
+        if !self.state.faults.switches_stuck {
+            self.state.plug_data = value;
+        }
         self.mark_changed_plug_data();
         Set
     }
@@ -1358,7 +1374,9 @@ impl MockServer {
         if self.state.expander_down && value {
             return SetError(expander_refused());
         }
-        self.state.relay = value;
+        if !self.state.faults.switches_stuck {
+            self.state.relay = value;
+        }
         self.mark_changed_header_relay();
         Set
     }
@@ -2462,10 +2480,13 @@ impl MockServer {
         let (milli, max): (i32, i32) = match name {
             "vbus_in" => ((s.reading.vbus_in.to_f64() * 1e3).round() as i32, 25_800),
             "current" => ((s.reading.current.to_f64() * 1e3).round() as i32, 7_200),
-            "vdda" => (3_300, 3_600),
+            "vdda" => (s.faults.vdda_mv.unwrap_or(3_300), 3_600),
             "temperature" => (s.temperature.coord.value + 273_150, 398_150),
             // PA7 with its pull-up: low while the button is held
-            "button" => (if s.button.pressed { 0 } else { 3_300 }, 3_600),
+            "button" => {
+                let level = if s.button.pressed { 0 } else { 3_300 };
+                (s.faults.button_mv.unwrap_or(level), 3_600)
+            }
             "sbu1" => ((sbu1_v * 1e3).round() as i32, 3_600),
             "sbu2" => ((sbu2_v * 1e3).round() as i32, 3_600),
             "vbus_plug" => (s.vbus_plug_mv(), 25_800),

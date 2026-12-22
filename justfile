@@ -274,6 +274,12 @@ install:
     ln -sf portwright "$bin/pw"
     "$bin/portwright" completions --install
 
+# The bring-up runner as one static binary for x86_64 Linux (CORE-28), to copy to a PC without a toolchain
+[group: 'install']
+bringup-build:
+    rustup target add x86_64-unknown-linux-musl
+    cargo build --profile deploy --locked --no-default-features -p portwright_bench --bin pw-bringup --target x86_64-unknown-linux-musl
+
 # Bring this PC up to main: pull, update the sibling checkouts, install, check the installed version is this commit
 [group: 'install']
 deploy:

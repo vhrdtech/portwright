@@ -8,6 +8,7 @@ mod book_basic_io;
 mod book_debugging;
 mod book_nomicon;
 mod book_scripting;
+mod bringup;
 mod lock;
 
 use portwright_bench::{Bench, LATEST_RELEASE, MockReleases, Scene, Slot};

@@ -1,6 +1,10 @@
 # portwright_bench
 
-Test-only harness (not published): runs `pw` command lines in-process against mock bench scenes
+Two parts, neither published: the mock bench of the tests, and `pw-bringup`, which checks real boards.
+
+## The mock bench
+
+Runs `pw` command lines in-process against mock bench scenes
 (`portwright_core::mock::scene`), so the state one line leaves is what the next line sees.
 
 ```rust
@@ -38,3 +42,16 @@ test checks `<name>.cast` beside `<name>.txt`, and a page plays it with the kit'
     transcript: docs/generated/basic/measuring_current/phone.txt
 ///
 ```
+
+## `pw-bringup`
+
+Runs the checks of a rev B board that need no jig and no hands, and writes one result file (`src/bringup/`, CORE-28).
+How to use it is in the book: `docs/advanced/bring_up.md`. `just bringup-build` builds it as one static binary, without
+the `mock` feature.
+
+- `catalog.rs`: every check with its setups, its stage, and what it switches; also those that are not possible, with
+  the reason. The order of the table is the order of a run.
+- `checks.rs`: what each check does. A limit names the file it comes from. Without a limit the verdict is `measured`.
+- `run.rs`: order, safety stop, going on from a file. `restore.rs`: the board as found, put back after each check.
+- `report.rs`: the result file and its summary.
+- `site.rs`: what the computer sees (USB listing, HTTP). Tests replace it, in `tests/it/bringup.rs`.

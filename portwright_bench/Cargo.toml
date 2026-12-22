@@ -3,20 +3,48 @@ name = "portwright_bench"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Test harness: runs pw command lines and shell scripts in-process against mock bench scenes"
+description = "Bring-up runner for rev B boards (pw-bringup), and the test harness that runs pw command lines on mock bench scenes"
 publish = false
 
+[features]
+default = ["mock"]
+# the test harness: `Bench`, `cast`, `script` and the bench_pw binary; the pw-bringup binary for a bench is built without
+mock = ["portwright-core/mock", "dep:shlex", "dep:tempfile"]
+
+# the stand-in `pw` of [script]
+[[bin]]
+name = "bench_pw"
+path = "src/bin/bench_pw.rs"
+required-features = ["mock"]
+
+[[bin]]
+name = "pw-bringup"
+path = "src/bin/pw_bringup.rs"
+
 [dependencies]
-# the mock is what this crate is for
-portwright-core = { workspace = true, features = ["mock"] }
+portwright-core.workspace = true
 portwright-cli.workspace = true
-# the text of a recording's events, as JSON strings
+# limits the firmware works to: VDDA, the tolerance of VIO, the addresses of its network interface
+portwright_board = { path = "../portwright_board" }
+# the layout number a boot page must have
+portwright_boot = { path = "../portwright_boot" }
+anyhow.workspace = true
+clap.workspace = true
+clap_complete.workspace = true
+humantime.workspace = true
+# the computer's USB listing: the hub's speed, what is on the plug
+nusb.workspace = true
+serde.workspace = true
+# the result file, and the text of a recording's events
 serde_json.workspace = true
-shlex.workspace = true
+shlex = { workspace = true, optional = true }
 # a scratch directory for each script `Bench::script` runs
-tempfile.workspace = true
-# drives the mock's async calls between command lines
-tokio = { workspace = true, features = ["rt"] }
+tempfile = { workspace = true, optional = true }
+thiserror.workspace = true
+# drives the mock's async calls between command lines; the bring-up runner's timers, signals, files and HTTP
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "time"] }
+ww_dfu = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
+ww_si = { git = "https://github.com/vhrdtech/ww_base", features = ["std", "time", "electrical"] }
 
 [dev-dependencies]
 anyhow.workspace = true
