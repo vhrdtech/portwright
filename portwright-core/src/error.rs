@@ -420,3 +420,19 @@ impl Error {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As a `pw` from before `Cause::UartAcm` reads that cause.
+    #[test]
+    fn a_cause_of_a_newer_firmware_reads_as_text() {
+        let newer = RawDetailOwned::encode(&portwright_api::Cause::Unknown(1_000)).unwrap();
+        let by = DetailOwned::Typed(newer);
+        let e = Error::common_raw("uart[0].configure", CommonErrorOwned::InUse { by });
+        assert_eq!(e.device_kind(), Some(DeviceErrorKind::InUse));
+        let text = e.to_string();
+        assert!(text.starts_with("uart[0].configure: In use by "), "{text}");
+    }
+}
