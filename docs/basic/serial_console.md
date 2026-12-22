@@ -136,10 +136,8 @@ command shows by how much:
 ```
 
 Most UARTs accept up to about 2 % of difference, so the 6 MBd line above may not work with every device. The UART on
-the [[plug]] takes 4 Bd to 8 MBd, and the header UART up to 4 MBd. The level converters on the SBU pins set a lower
-limit for some levels. At 3.3 V, Portwright sends at up to 8 MBd and receives at up to 4 MBd. At 1.8 V, both directions
-reach 4 MBd, and at 2.5 V, receiving stays below 3 MBd. These limits come from the parts' datasheets and have not been
-measured on a board. The framing takes 7 or 8 data bits, no, even, or odd parity, and 1 or 2 stop bits.
+the [[plug]] takes 4 Bd to 8 MBd, and the header UART up to 4 MBd. The level converters on the SBU pins pass 8 MBd in
+both directions in a circuit simulation at 1.2 V, 1.8 V, and 3.3 V. This has not been measured on a board. The framing takes 7 or 8 data bits, no, even, or odd parity, and 1 or 2 stop bits.
 
 When you omit `--baud` and `--framing`, the plug UART uses a saved default, which survives a reset. You set it with
 `pw settings set`. Its `--back-feed-guard off` option saves `--allow-back-feed` as the default, and `on` restores

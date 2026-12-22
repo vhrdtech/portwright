@@ -100,6 +100,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Fixed
 
+- Book: the plug UART receives at up to 8 MBd by simulation; the lower limits were the header's (FW-97).
 - The button and the slide switch are decoded with rev B's levels: the switch read invalid when on (FW-4).
 - The mock cuts at a mode's limits once per 15 ms, as the firmware does; only the hardware cut is faster (FW-76).
 - The receptacle's Rd is back within 50 µs of a warm reset; not measured on a board (FW-103).

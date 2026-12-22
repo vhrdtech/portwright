@@ -231,9 +231,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (`Cause::SbuShifter`, `sbu::gpio::PlugBank`). Without VIO they answer `NoPower` with `Cause::Vio`, except USB, which
   needs none; `pw` then says to run `pw vio set 3.3`. The mock runs the same `Path` and `PlugBank`
   (`portwright-core/src/mock/sbu.rs`). The SWD host (FW-89) uses `Route::PushPull` with a direction per line.
-  Speed limits, from the datasheets and notes_b153b.md N14, not measured: UART at 3.3 V 8 MBd out and 4 MBd in, at
-  1.8 V 4 MBd, at 2.5 V below 3 MBd in; I2C 400 kHz. Built dev and release; not run on a rev B board. To check there
-  (`hw/b153_portwright/test/verify_b153b.md` step in brackets):
+  Speed limits, not measured: UART 8 MBd both ways, I2C 400 kHz. The io_protection simulation s28 runs both at VIO 1.2,
+  1.8 and 3.3 V. The SN74LXC1T45, which the UART receives through, passes 10 Mbps or more between 3.3 V and 1.2 or
+  1.8 V (SCES934A p. 15, 6.12); 2.5 V is in neither. The limits of notes_b153b.md N14 are the header's full lines.
+  Built dev and release; not run on a rev B board. To check there (`hw/b153_portwright/test/verify_b153b.md` step in
+  brackets):
   - Push-pull at VIO 1.2, 1.8 and 3.3 V on both lines: high within 0.1 V of VIO, low below 0.2 V at 1 mA; received
     levels read back on PB8 / PB9 (SBU-3).
   - I2C read at 400 kHz, native and flipped, at 1.8 and 3.3 V (SBU-4). `sbu.pullups` on: 2.2K +-10 % to VIO (SBU-5).
