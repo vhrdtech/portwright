@@ -1,15 +1,14 @@
 //! Firmware releases (CLI-60): the latest release's firmware image, downloaded and checked before anything is written.
 //!
-//! Every release on GitHub (`vhrdtech/portwright`) carries the firmware ELF as `portwright-fw-X.Y.Z.elf` and its
-//! SHA-256 as `portwright-fw-X.Y.Z.elf.sha256`, in `sha256sum` format (PKG-14). [download] fetches both, compares the
-//! image's SHA-256 with the checksum file and only then parses the image; a mismatch is
-//! [ReleaseError::ChecksumMismatch] and nothing reaches the dongle.
+//! Every release on GitHub (`vhrdtech/portwright`) carries the firmware ELF as `portwright-fw-X.Y.Z.elf`, its SHA-256
+//! as `portwright-fw-X.Y.Z.elf.sha256`, in `sha256sum` format (PKG-14), and its signature as
+//! `portwright-fw-X.Y.Z.elf.minisig` (CLI-61). [download] fetches all three, compares the SHA-256, checks the signature
+//! and only then parses the image. After any failure nothing reaches the dongle.
 //!
-//! What is trusted: TLS to GitHub (rustls with the Mozilla roots of `webpki-roots`, HTTPS only, redirects too) and
-//! the repository [GITHUB_REPO], which is a constant of the build and not a setting, so a config file cannot point a
-//! download elsewhere. The checksum catches a corrupted or cut download and a mixed-up asset. It does not protect
-//! against a compromised release: the CLI itself comes from the same repository and releases, so the firmware gets
-//! the trust the CLI has. Signed releases (CLI-61) are planned for when the CLI comes through other channels.
+//! What is trusted: the keys in [crate::signature::RELEASE_KEYS]. The checksum tells a corrupted or cut download from a
+//! forged one. TLS to GitHub (rustls with the Mozilla roots of `webpki-roots`, HTTPS only, redirects too) and the
+//! repository [GITHUB_REPO], a constant of the build and not a setting, stand in front of that: a config file cannot
+//! point a download elsewhere.
 
 use std::fmt;
 use std::io::Read;
@@ -19,6 +18,9 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::image::FirmwareImage;
+use crate::signature::{
+    self, RELEASE_KEYS, ReleaseKey, SIGNATURE_SIZE_MAX_BYTES, SIGNATURE_SUFFIX, SignatureError,
+};
 use crate::update::FirmwareVersion;
 
 /// The repository whose releases carry the firmware.
@@ -65,7 +67,7 @@ pub enum ReleaseError {
         #[source]
         source: serde_json::Error,
     },
-    /// The release has no firmware ELF with its checksum file.
+    /// The release has no firmware ELF of the tag's version with its checksum file.
     #[error(
         "release {tag} has no firmware (`{ELF_PREFIX}X.Y.Z{ELF_SUFFIX}` and its `{CHECKSUM_SUFFIX}`)"
     )]
@@ -85,7 +87,14 @@ pub enum ReleaseError {
         expected: String,
         actual: String,
     },
-    /// The image passed the checksum but is not a firmware ELF that fits the dongle's flash.
+    /// The image is not signed by a key this build accepts, or cannot be checked (CLI-61).
+    #[error("{name}")]
+    Signature {
+        name: String,
+        #[source]
+        source: SignatureError,
+    },
+    /// The image passed the checks but is not a firmware ELF that fits the dongle's flash.
     #[error("{name}")]
     Image {
         name: String,
@@ -102,15 +111,25 @@ pub struct Asset {
     pub size_bytes: u64,
 }
 
-/// The firmware of a release: its tag, the firmware's version and the two files.
+/// The firmware of a release: its tag, the firmware's version and its files.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct FirmwareRelease {
     /// The release's tag, `v0.25.0`.
     pub tag: String,
-    /// The firmware's version, from the image's name.
+    /// The firmware's version, from the tag. The image's name has the same one.
     pub version: semver::Version,
     pub elf: Asset,
     pub checksum: Asset,
+    /// The image's signature, `None` for a release that is not signed.
+    pub signature: Option<Asset>,
+}
+
+/// A downloaded firmware that passed every check.
+#[derive(Debug)]
+pub struct Downloaded {
+    pub image: FirmwareImage,
+    /// The name of the key that signed it ([ReleaseKey::name]).
+    pub signed_by: String,
 }
 
 /// Where firmware releases come from: GitHub ([GithubReleases]), or the mock's releases in tests and the book.
@@ -133,6 +152,9 @@ pub trait ReleaseSource: Send + Sync + fmt::Debug {
         max_bytes: u64,
         on_progress: &mut dyn FnMut(u64, u64),
     ) -> Result<Vec<u8>, ReleaseError>;
+
+    /// The keys that may sign this source's releases. Empty: nothing it serves can be checked.
+    fn accepted_keys(&self) -> &[ReleaseKey];
 }
 
 /// How a firmware compares with the latest release.
@@ -167,9 +189,10 @@ impl Freshness {
         }
     }
 
-    /// An update to the latest release changes what runs.
+    /// An update to the latest release changes what runs, and does not go back to an older version: an old release,
+    /// its signature still valid, may be offered as the latest.
     pub fn wants_update(self) -> bool {
-        !matches!(self, Freshness::UpToDate)
+        !matches!(self, Freshness::UpToDate | Freshness::Newer)
     }
 }
 
@@ -185,20 +208,49 @@ impl fmt::Display for Freshness {
     }
 }
 
-/// The latest release's firmware: the checksum file, then the image, compared before the image is parsed.
-/// `on_progress(done, total)` follows the image's bytes.
+/// The signature file of `release`, when `source` has a key to check it with.
 ///
 /// # Errors
 ///
-/// [ReleaseError::ChecksumMismatch] when the image's SHA-256 differs from the checksum file, the other
-/// [ReleaseError]s when a file can't be fetched or read.
+/// [SignatureError::NoKeys] without a key, [SignatureError::Unsigned] when the release has no signature.
+pub fn signature_asset<'r>(
+    source: &dyn ReleaseSource,
+    release: &'r FirmwareRelease,
+) -> Result<&'r Asset, SignatureError> {
+    if source.accepted_keys().is_empty() {
+        return Err(SignatureError::NoKeys);
+    }
+    release
+        .signature
+        .as_ref()
+        .ok_or_else(|| SignatureError::Unsigned {
+            name: signature_name(&release.elf.name),
+        })
+}
+
+/// The latest release's firmware: the checksum file and the signature, then the image, which is parsed only after both
+/// matched. `on_progress(done, total)` follows the image's bytes.
+///
+/// # Errors
+///
+/// [ReleaseError::Signature] when the image is not signed by an accepted key as this version's firmware; without a key
+/// or a signature file nothing is fetched. [ReleaseError::ChecksumMismatch] when the image's SHA-256 differs from the
+/// checksum file, the other [ReleaseError]s when a file can't be fetched or read.
 pub fn download(
     source: &dyn ReleaseSource,
     release: &FirmwareRelease,
     on_progress: &mut dyn FnMut(u64, u64),
-) -> Result<FirmwareImage, ReleaseError> {
+) -> Result<Downloaded, ReleaseError> {
+    let untrusted = |source| ReleaseError::Signature {
+        name: release.elf.name.clone(),
+        source,
+    };
+    let signature = signature_asset(source, release).map_err(untrusted)?;
     let sums = source.fetch(&release.checksum, CHECKSUM_SIZE_MAX_BYTES, &mut |_, _| {})?;
     let expected = parse_checksum(&sums, &release.checksum.name, &release.elf.name)?;
+    let signature = source.fetch(signature, SIGNATURE_SIZE_MAX_BYTES, &mut |_, _| {})?;
+    // bytes that are not UTF-8 fail the check below as replacement characters
+    let signature = String::from_utf8_lossy(&signature);
     if release.elf.size_bytes > ELF_SIZE_MAX_BYTES {
         return Err(ReleaseError::TooBig {
             url: release.elf.url.clone(),
@@ -214,9 +266,16 @@ pub fn download(
             actual,
         });
     }
-    FirmwareImage::from_elf(&elf).map_err(|e| ReleaseError::Image {
+    let statement = signature::statement(&release.elf.name, &release.version);
+    let key = signature::verify(source.accepted_keys(), &elf, &signature, &statement)
+        .map_err(untrusted)?;
+    let image = FirmwareImage::from_elf(&elf).map_err(|e| ReleaseError::Image {
         name: release.elf.name.clone(),
         source: Box::new(e),
+    })?;
+    Ok(Downloaded {
+        image,
+        signed_by: key.name.clone().into_owned(),
     })
 }
 
@@ -225,6 +284,11 @@ pub fn asset_names(version: &semver::Version) -> (String, String) {
     let elf = format!("{ELF_PREFIX}{version}{ELF_SUFFIX}");
     let checksum = format!("{elf}{CHECKSUM_SUFFIX}");
     (elf, checksum)
+}
+
+/// The name of the signature file of the image `elf_name`.
+pub fn signature_name(elf_name: &str) -> String {
+    format!("{elf_name}{SIGNATURE_SUFFIX}")
 }
 
 /// The checksum file of the image `elf` named `name`: one `sha256sum` line, as [download] reads it.
@@ -259,12 +323,12 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The firmware of a release as the GitHub API lists it (`GET /repos/{repo}/releases/latest`): the asset
-/// `portwright-fw-X.Y.Z.elf` and its `.sha256`, both downloads of `repo` over HTTPS.
+/// The firmware of a release as the GitHub API lists it (`GET /repos/{repo}/releases/latest`): for the tag `vX.Y.Z` the
+/// asset `portwright-fw-X.Y.Z.elf`, its `.sha256` and its `.minisig` if it has one, downloads of `repo` over HTTPS.
 ///
 /// # Errors
 ///
-/// [ReleaseError::Listing] when `json` is not a release, [ReleaseError::NoFirmware] without the two assets,
+/// [ReleaseError::Listing] when `json` is not a release, [ReleaseError::NoFirmware] without image or checksum,
 /// [ReleaseError::ForeignUrl] when an asset is not a download of `repo`.
 pub fn parse_listing(json: &str, repo: &str) -> Result<FirmwareRelease, ReleaseError> {
     #[derive(serde::Deserialize)]
@@ -286,20 +350,17 @@ pub fn parse_listing(json: &str, repo: &str) -> Result<FirmwareRelease, ReleaseE
     let no_firmware = || ReleaseError::NoFirmware {
         tag: listing.tag_name.clone(),
     };
-    let (elf, version) = listing
-        .assets
-        .iter()
-        .find_map(|a| {
-            let v = a.name.strip_prefix(ELF_PREFIX)?.strip_suffix(ELF_SUFFIX)?;
-            Some((a, semver::Version::parse(v).ok()?))
-        })
+    // from the tag, so an image of another version attached to this release is not taken for this one
+    let version = listing
+        .tag_name
+        .strip_prefix('v')
+        .and_then(|v| semver::Version::parse(v).ok())
         .ok_or_else(no_firmware)?;
-    let checksum_name = format!("{}{CHECKSUM_SUFFIX}", elf.name);
-    let checksum = listing
-        .assets
-        .iter()
-        .find(|a| a.name == checksum_name)
-        .ok_or_else(no_firmware)?;
+    let (elf_name, checksum_name) = asset_names(&version);
+    let named = |name: &str| listing.assets.iter().find(|a| a.name == name);
+    let elf = named(&elf_name).ok_or_else(no_firmware)?;
+    let checksum = named(&checksum_name).ok_or_else(no_firmware)?;
+    let signature = named(&signature_name(&elf_name));
     let prefix = format!("https://github.com/{repo}/releases/download/");
     let asset = |a: &ListedAsset| {
         if a.browser_download_url.starts_with(&prefix) {
@@ -320,6 +381,7 @@ pub fn parse_listing(json: &str, repo: &str) -> Result<FirmwareRelease, ReleaseE
         version,
         elf: asset(elf)?,
         checksum: asset(checksum)?,
+        signature: signature.map(asset).transpose()?,
     })
 }
 
@@ -425,6 +487,10 @@ impl ReleaseSource for GithubReleases {
             on_progress,
         )
     }
+
+    fn accepted_keys(&self) -> &[ReleaseKey] {
+        RELEASE_KEYS
+    }
 }
 
 #[cfg(test)]
@@ -453,6 +519,8 @@ mod tests {
                  "browser_download_url": "https://github.com/vhrdtech/portwright/releases/download/v0.25.0/portwright-x86_64-linux.tar.gz"},
                 {"name": "portwright-fw-0.25.0.elf.sha256", "size": 90,
                  "browser_download_url": "https://github.com/vhrdtech/portwright/releases/download/v0.25.0/portwright-fw-0.25.0.elf.sha256"},
+                {"name": "portwright-fw-0.25.0.elf.minisig", "size": 300,
+                 "browser_download_url": "https://github.com/vhrdtech/portwright/releases/download/v0.25.0/portwright-fw-0.25.0.elf.minisig"},
                 {"name": "portwright-fw-0.25.0.elf", "size": 4_000_000, "browser_download_url": elf_url},
             ]
         })
@@ -463,13 +531,39 @@ mod tests {
         "https://github.com/vhrdtech/portwright/releases/download/v0.25.0/portwright-fw-0.25.0.elf";
 
     #[test]
-    fn listing_gives_the_firmware_and_its_checksum() {
+    fn listing_gives_the_firmware_its_checksum_and_its_signature() {
         let r = parse_listing(&listing(ELF_URL), GITHUB_REPO).unwrap();
         assert_eq!(r.tag, "v0.25.0");
         assert_eq!(r.version, semver::Version::new(0, 25, 0));
         assert_eq!(r.elf.name, "portwright-fw-0.25.0.elf");
         assert_eq!(r.elf.size_bytes, 4_000_000);
         assert_eq!(r.checksum.name, "portwright-fw-0.25.0.elf.sha256");
+        assert_eq!(
+            r.signature.unwrap().name,
+            "portwright-fw-0.25.0.elf.minisig"
+        );
+    }
+
+    #[test]
+    fn listing_without_a_signature_is_still_a_release() {
+        let json = listing(ELF_URL).replace(".elf.minisig", ".elf.asc");
+        let r = parse_listing(&json, GITHUB_REPO).unwrap();
+        assert_eq!(r.signature, None);
+    }
+
+    /// An image of another version than the tag, attached to a newer release, is not that release's firmware.
+    #[test]
+    fn listing_takes_only_the_image_of_its_tag() {
+        for tag in ["v0.26.0", "0.25.0", "nightly"] {
+            let json = listing(ELF_URL).replace("\"v0.25.0\"", &format!("\"{tag}\""));
+            let e = parse_listing(&json, GITHUB_REPO).unwrap_err();
+            assert!(matches!(e, ReleaseError::NoFirmware { .. }), "{tag}: {e}");
+        }
+    }
+
+    #[test]
+    fn github_releases_are_checked_with_the_keys_of_the_build() {
+        assert_eq!(GithubReleases::new("test").accepted_keys(), RELEASE_KEYS);
     }
 
     #[test]
@@ -542,5 +636,7 @@ mod tests {
         assert_eq!(of("x", "release", false), Freshness::Unknown);
         assert!(!Freshness::UpToDate.wants_update());
         assert!(Freshness::DevBuild.wants_update());
+        // an old release offered as the latest does not bring an old firmware back
+        assert!(!Freshness::Newer.wants_update());
     }
 }

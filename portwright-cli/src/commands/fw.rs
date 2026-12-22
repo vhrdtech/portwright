@@ -14,7 +14,8 @@ use portwright_core::first_flash::{
     self, BootButton, BootButtonChoice, BootButtonReport, FirstFlashReport,
 };
 use portwright_core::image::PageInfo;
-use portwright_core::release::{self, FirmwareRelease, Freshness, ReleaseError};
+use portwright_core::release::{self, Downloaded, FirmwareRelease, Freshness, ReleaseError};
+use portwright_core::signature::SignatureError;
 use portwright_core::update::{FirmwareImage, FirmwareVersion, UpdateReport, UpdateStep};
 
 use crate::cli::Format;
@@ -33,9 +34,12 @@ pub enum Fw {
     Version,
     /// Write the latest firmware release, or a firmware ELF, over USB and wait for it to start
     ///
-    /// Without ELF, takes the latest release from GitHub, downloads its image and SHA-256 and compares them before
-    /// anything is written: a mismatch writes nothing. A dongle that already runs the latest release is left alone
-    /// unless --force.
+    /// Without ELF, takes the latest release from GitHub and checks its SHA-256 and its signature, made with a key
+    /// built into pw, before anything is written: on a mismatch, or without a signature, nothing is. A dongle that
+    /// already runs the latest release, or a newer version, is left alone unless --force.
+    ///
+    /// An ELF given as a file is written without a signature check, and a line on stderr says so: only give one you
+    /// trust.
     ///
     /// Reboots the dongle into the STM32 ROM bootloader, erases, writes and verifies the image, starts it and prints
     /// the old and the new version. Takes about 45 seconds. The USB hub in the dongle stays
@@ -52,7 +56,8 @@ pub enum Fw {
     /// Flash a board that has no firmware yet, over USB: it waits in the STM32 ROM bootloader
     ///
     /// A blank board shows up on USB as an STM32 bootloader (0483:df11), not as a Portwright. Writes and verifies the
-    /// latest release, or ELF, starts it and prints the version that came up. With several boards in the bootloader,
+    /// latest release, or ELF, starts it and prints the version that came up. The release's signature is checked as in
+    /// `fw update`, an ELF's is not. With several boards in the bootloader,
     /// pick one with --device SERIAL or --device path:PATH; none is guessed.
     ///
     /// Once the image is verified, sets the chip's option that makes the boot button work (nBOOT_SEL = 0) and reads
@@ -92,7 +97,7 @@ pub struct Update {
     /// Update every connected dongle, one after another, a result line each; --device is not used
     #[arg(long)]
     all: bool,
-    /// Write the latest release also to a dongle that already runs it
+    /// Write the latest release also to a dongle that already runs it, or a newer version
     #[arg(long)]
     force: bool,
 }
@@ -114,14 +119,17 @@ fn first_flash(ctx: &Context, args: &FirstFlash) -> anyhow::Result<ExitCode> {
     let board = runtime.block_on(first_flash::find_rom_board(boards, selector.as_ref()))?;
     let mut out = Output::stdout(ctx);
     let (image, release) = match &args.elf {
-        Some(path) => (read_image(path)?, None),
+        Some(path) => (local_image(ctx, path)?, None),
         None => {
             let latest = latest(ctx)?;
-            let image = download(ctx, &latest)?;
+            let downloaded = download(ctx, &latest)?;
             if ctx.format == Format::Text {
-                out.record(&Checked(&latest))?;
+                out.record(&Checked {
+                    release: &latest,
+                    signed_by: &downloaded.signed_by,
+                })?;
             }
-            (image, Some(latest.tag))
+            (downloaded.image, Some(latest.tag))
         }
     };
     let choice = if args.no_boot_button {
@@ -282,11 +290,16 @@ fn version(ctx: &Context) -> anyhow::Result<ExitCode> {
         portwright_core::Result::Ok((api, fw?, boot_page?))
     })?;
     let latest = latest(ctx);
+    let refused = match (&latest, ctx.host.releases.as_deref()) {
+        (Ok(r), Some(source)) => release::signature_asset(source, r).err(),
+        _ => None,
+    };
     Output::stdout(ctx).emit(&Version {
         api: &api,
         fw: &fw,
         boot_page,
         latest: &latest,
+        refused: refused.as_ref(),
     })?;
     Ok(ExitCode::Success)
 }
@@ -309,6 +322,8 @@ struct Version<'a> {
     fw: &'a FirmwareVersion,
     boot_page: Option<PageInfo>,
     latest: &'a Result<FirmwareRelease, ReleaseError>,
+    /// Why `fw update` would not take the latest release: its signature can't be checked.
+    refused: Option<&'a SignatureError>,
 }
 
 impl Render for Version<'_> {
@@ -336,7 +351,9 @@ impl Render for Version<'_> {
                 let state = match freshness {
                     Freshness::UpToDate => th.ok(freshness.to_string()),
                     // without a boot page the way to it is the line above
-                    Freshness::UpdateAvailable if self.boot_page.is_some() => {
+                    Freshness::UpdateAvailable
+                        if self.boot_page.is_some() && self.refused.is_none() =>
+                    {
                         th.warn(format!("{freshness}: pw fw update"))
                     }
                     _ => th.dim(freshness.to_string()),
@@ -347,7 +364,11 @@ impl Render for Version<'_> {
                     th.key("latest"),
                     th.value(&r.version),
                     th.dim(format!("({})", r.tag))
-                )
+                )?;
+                match self.refused {
+                    Some(e) => writeln!(out, "{} {e}", th.warn("not trusted:")),
+                    None => Ok(()),
+                }
             }
             Err(e) => writeln!(
                 out,
@@ -373,6 +394,7 @@ impl Render for Version<'_> {
                     "version": r.version.to_string(),
                     "tag": r.tag,
                     "freshness": Freshness::of(self.fw, r),
+                    "refused": self.refused.map(ToString::to_string),
                 });
             }
             Err(e) => {
@@ -412,7 +434,7 @@ enum Source {
 
 fn update(ctx: &Context, args: &Update) -> anyhow::Result<ExitCode> {
     let source = match &args.elf {
-        Some(path) => Source::File(read_image(path)?),
+        Some(path) => Source::File(local_image(ctx, path)?),
         None => Source::Release(latest(ctx)?),
     };
     let runtime = super::runtime()?;
@@ -426,9 +448,12 @@ fn update(ctx: &Context, args: &Update) -> anyhow::Result<ExitCode> {
         Source::Release(r) if planned.iter().any(Option::is_none) => {
             downloaded = download(ctx, r)?;
             if ctx.format == Format::Text {
-                out.record(&Checked(r))?;
+                out.record(&Checked {
+                    release: r,
+                    signed_by: &downloaded.signed_by,
+                })?;
             }
-            (Some(&downloaded), Some(r.tag.as_str()))
+            (Some(&downloaded.image), Some(r.tag.as_str()))
         }
         Source::Release(_) => (None, None),
     };
@@ -495,7 +520,7 @@ async fn or_in_bootloader(
 }
 
 /// What happens to each dongle before anything is written: `None` gets the image. With a release and without
-/// `--force`, a dongle already on it is left alone.
+/// `--force`, a dongle already on it or on a newer version is left alone.
 fn plan(
     runtime: &tokio::runtime::Runtime,
     entries: &[DeviceEntry],
@@ -512,8 +537,14 @@ fn plan(
         .iter()
         .map(|entry| {
             let skip = match runtime.block_on(running_version(entry)) {
-                Ok(fw) if !Freshness::of(&fw, latest).wants_update() => Skip::UpToDate(fw),
-                Ok(_) => return None,
+                Ok(fw) => match Freshness::of(&fw, latest) {
+                    f if f.wants_update() => return None,
+                    Freshness::Newer => Skip::Newer {
+                        runs: fw,
+                        latest: latest.tag.clone(),
+                    },
+                    _ => Skip::UpToDate(fw),
+                },
                 Err(e) => Skip::Failed(e.into()),
             };
             Some(Outcome {
@@ -585,35 +616,60 @@ async fn running_version(entry: &DeviceEntry) -> portwright_core::Result<Firmwar
     fw
 }
 
-/// The release's image, its SHA-256 compared with the release's checksum file.
-fn download(ctx: &Context, r: &FirmwareRelease) -> anyhow::Result<FirmwareImage> {
+/// The release's image, its SHA-256 and its signature checked.
+fn download(ctx: &Context, r: &FirmwareRelease) -> anyhow::Result<Downloaded> {
     let source = ctx.host.releases.as_deref().ok_or(ReleaseError::NoSource)?;
     let bar = Bar::new(ctx);
-    let image = release::download(source, r, &mut |done, total| {
+    let downloaded = release::download(source, r, &mut |done, total| {
         bar.download(&r.elf.name, done, total);
     });
     bar.finish();
-    Ok(image.map_err(portwright_core::Error::from)?)
+    Ok(downloaded.map_err(portwright_core::Error::from)?)
 }
 
-/// A downloaded release whose SHA-256 matched: the first line of `--format text`, before any dongle's.
-struct Checked<'a>(&'a FirmwareRelease);
+/// A downloaded release that passed its checks: the first line of `--format text`, before any dongle's.
+struct Checked<'a> {
+    release: &'a FirmwareRelease,
+    /// The key that signed it.
+    signed_by: &'a str,
+}
 
 impl Render for Checked<'_> {
     fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
         writeln!(
             out,
-            "{} {}: {}, SHA-256 {}",
+            "{} {}: {}, SHA-256 {}, {} {}",
             th.key("release"),
-            th.value(&self.0.tag),
-            self.0.elf.name,
-            th.ok("matches")
+            th.value(&self.release.tag),
+            self.release.elf.name,
+            th.ok("matches"),
+            th.ok("signed"),
+            th.dim(format!("(key {})", self.signed_by))
         )
     }
 
     fn json(&self) -> serde_json::Value {
-        serde_json::to_value(self.0).unwrap_or_default()
+        let mut v = serde_json::to_value(self.release).unwrap_or_default();
+        v["signed_by"] = self.signed_by.into();
+        v
     }
+}
+
+/// The firmware ELF the person named, `-` for stdin. Nothing says who made it, so stderr does.
+fn local_image(ctx: &Context, elf: &Path) -> anyhow::Result<FirmwareImage> {
+    let image = read_image(elf)?;
+    if !ctx.quiet {
+        let name = if elf.as_os_str() == "-" {
+            "the firmware from stdin".to_owned()
+        } else {
+            elf.display().to_string()
+        };
+        writeln!(
+            ctx.host.stderr.writer(),
+            "portwright: {name} is not a signed release: no signature is checked"
+        )?;
+    }
+    Ok(image)
 }
 
 fn read_image(elf: &Path) -> anyhow::Result<FirmwareImage> {
@@ -631,6 +687,11 @@ fn read_image(elf: &Path) -> anyhow::Result<FirmwareImage> {
 enum Skip {
     /// It runs the latest release already.
     UpToDate(FirmwareVersion),
+    /// It runs a version newer than the latest release, whose tag is `latest`.
+    Newer {
+        runs: FirmwareVersion,
+        latest: String,
+    },
     Failed(anyhow::Error),
 }
 
@@ -666,6 +727,13 @@ impl Render for Outcome {
                 th.ok("up to date"),
                 th.value(fw)
             ),
+            Err(Skip::Newer { runs, latest }) => writeln!(
+                out,
+                "{}: {} than the latest release {latest}, left alone (--force writes {latest}): {}",
+                th.key(&self.serial),
+                th.warn("newer"),
+                th.value(runs)
+            ),
             Err(Skip::Failed(e)) => writeln!(
                 out,
                 "{}: {} {}",
@@ -688,6 +756,13 @@ impl Render for Outcome {
                 "result": "up_to_date",
                 "old": fw,
                 "new": fw,
+            }),
+            Err(Skip::Newer { runs, latest }) => serde_json::json!({
+                "serial": self.serial,
+                "result": "newer",
+                "latest": latest,
+                "old": runs,
+                "new": runs,
             }),
             Err(Skip::Failed(e)) => serde_json::json!({
                 "serial": self.serial,
@@ -832,6 +907,7 @@ mod tests {
             version: version.parse().unwrap(),
             elf: asset(format!("portwright-fw-{version}.elf")),
             checksum: asset(format!("portwright-fw-{version}.elf.sha256")),
+            signature: Some(asset(format!("portwright-fw-{version}.elf.minisig"))),
         }
     }
 
@@ -856,6 +932,7 @@ mod tests {
                 version: 1,
             }),
             latest: &latest,
+            refused: None,
         };
         assert_eq!(
             render(Format::Text, &v),
@@ -869,6 +946,33 @@ mod tests {
         assert_eq!(v["boot_page"]["version"], 1);
         assert_eq!(v["latest"]["version"], "0.20.19");
         assert_eq!(v["latest"]["freshness"], "update_available");
+        assert_eq!(v["latest"]["refused"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn version_says_when_the_latest_release_is_not_trusted() {
+        let fw = fw();
+        let latest = Ok(release("0.20.19"));
+        let api = api("0.5.1", "w3.0", Line::ThisHost);
+        let v = Version {
+            api: &api,
+            fw: &fw,
+            boot_page: Some(PageInfo {
+                layout: 1,
+                version: 1,
+            }),
+            latest: &latest,
+            refused: Some(&SignatureError::NoKeys),
+        };
+        let text = render(Format::Text, &v);
+        assert!(
+            text.contains(
+                "\nlatest 0.20.19 (v0.20.19), update available\nnot trusted: this build has no release key"
+            ),
+            "{text}"
+        );
+        let v: serde_json::Value = serde_json::from_str(&render(Format::Json, &v)).unwrap();
+        assert!(v["latest"]["refused"].is_string(), "{v}");
     }
 
     #[test]
@@ -881,6 +985,7 @@ mod tests {
             fw: &fw,
             boot_page: None,
             latest: &latest,
+            refused: None,
         };
         let text = render(Format::Text, &v);
         assert!(
@@ -912,6 +1017,7 @@ mod tests {
                 version: 1,
             }),
             latest: &latest,
+            refused: None,
         };
         let text = render(Format::Text, &v);
         assert!(

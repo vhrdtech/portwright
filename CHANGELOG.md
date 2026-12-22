@@ -62,6 +62,11 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - API 0.13.1: texts of `swd.mode` and `swd.session` for rev B (FW-89).
 - Book: SWD on revision B, the CC lines, and recovering a second Portwright over its receptacle (FW-89).
 - Tested: CMSIS-DAP and SWDIO turn-round on the host, firmware built dev and release; not run on a rev B board (FW-89).
+- `pw` writes a downloaded firmware only when a release key built into it signed that image and version (CLI-61).
+- `just fw-sign TAG KEY` signs a release's firmware on the maintainer's computer, in the minisign format (CLI-61).
+- `pw fw version` says when the latest release cannot be trusted; JSON `latest.refused` has the reason (CLI-61).
+- Book: the signature check of a firmware update, and what an unsigned file means (CLI-61).
+- Tested: not compiled, not run; no release signed yet (CLI-61).
 
 ### Changed
 
@@ -92,6 +97,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Mock: a restart counts a boot, reports a software reset and puts plug VBUS at its boot mode (CORE-28).
 - Mock: `MockDevice::start_other_line` replaces `start_old_line`, a firmware one wire line before or after (CLI-66).
 - `portwright-core`: `ww_usb_id`'s `UsbId`, as `usb::UsbId`, replaces `VidPid` and `BadVidPid` (CLI-26).
+- **No release key exists yet: `pw fw update` and `pw fw first-flash` refuse every release and take only files (CLI-61).**
+- `pw fw update` leaves a dongle newer than the latest release alone, JSON result `newer`; `--force` writes it (CLI-61).
+- `pw fw update FILE` and `pw fw first-flash FILE` say on stderr that the file is not signed (CLI-61).
+- A pushed tag makes a draft release without firmware; the maintainer attaches the signed files (CLI-61, PKG-14).
 
 ### Fixed
 
