@@ -133,11 +133,12 @@ board is in this state:
 
 ## State while a debugger halts the microcontroller
 
-A halt is not a reset. The firmware stops, its power guard included, and only the plug VBUS switch turns off:
+A halt is not a reset. The firmware stops, its power guard included, and most parts keep their state. Turn plug VBUS
+off before a halt, because its row is not verified on a board:
 
 | Part | State |
 |---|---|
-| Plug VBUS | Off. A timer of the microcontroller drives the enable low. It can turn on again when the core continues. |
+| Plug VBUS | Off by design, not verified: a timer of the microcontroller drives the enable low. When the core continues, the firmware turns VBUS off and shows a fault. |
 | Header VBUS_SW | As it was. |
 | Relay | As it was. |
 | Hub | Runs on its own. |

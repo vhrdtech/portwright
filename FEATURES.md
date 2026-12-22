@@ -510,7 +510,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   not trip; PB13 stays low through reset, `pw fw update` (ROM) and `pw debug` panic.
 - 🧪 **FW-112 No power from the plug to the computer** (N19): U601 blocks plug to receptacle only while it is off
   (AOZ1375DI rev 2.1 p. 12). While plug VBUS (PA5) is above receptacle VBUS (PA3) by more than
-  `device.settings.plug_vbus_reverse_margin`, PWR_EN stays low or drops (`portwright_board::power::Switch::block_reverse`,
+  `device.settings.plug_vbus_reverse_margin`, PWR_EN stays low (`portwright_board::power::Switch::block_reverse`,
   `src/adc.rs`, `src/power.rs`). A mode write answers `ReversePower` with both voltages; a cut, and a cycle or pulse that
   ends so, latch `Tripped(ReversePower)` until the next mode write.
   Margin: default 1 V, 0.8 to 5 V. One ADC measures both sides, so the two dividers' mismatch remains: 3.5 % with 1 %
@@ -519,18 +519,23 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (datasheet p. 4), its current limit opens after 1 ms (p. 13); an inrush dip of 0.6 V (simulated) is below the margin.
   Combinations, each with a host test: the device supplies the board (FW-102) and no measurement answer first, then
   above 22 V (FW-98), this rule, the mode's voltage limit; the comparator's cut keeps its reason (FW-76); header VBUS
-  ignores the rule and keeps `vbus_changed` (FW-77); a cycle or pulse checks before it switches on (API-11);
-  `plug.pd.source` is refused and its VBUS stays off (API-30).
+  ignores the rule and keeps `vbus_changed` (FW-77); a cycle or pulse checks before it switches on (API-11), a cycle
+  on an ADC update measured wholly after its off edge (`Switch::cycle_ready`), so an off time under about 28 ms is
+  stretched; `plug.pd.source` is refused, an attach is held in `attached` with VBUS off until the check passes, and a cut
+  ends the contract as `failed` (API-30).
   Known limits: closed, U601 ties both sides with about 18 mΩ, so back-feed through it is not seen here; an `Auto`
-  mode limits it by current, U601 at about 6.2 A. An off time below one ADC update (about 18 ms) ends before a new
-  measurement. A plug still charged to 20 V after the computer went to 5 V is refused until it has discharged. A
-  difference below the margin is allowed. The mock follows the same rule (CORE-19).
+  mode limits it by current, U601 at about 6.2 A. A pulse keeps its exact time and uses the last update, so a short one
+  does not see a new supply. A plug still charged to 20 V after the computer went to 5 V is refused until it has discharged. A
+  difference below the margin is allowed. The mock follows the same rule; its closed switch feeds back (CORE-19).
   Not run on a rev B board. Check, with a current-limited bench supply on the plug's VBUS and a 5 V receptacle:
   - 9 V on the plug, `pw power on`: refused with both voltages, PB13 stays low (scope), no current out of the receptacle.
   - 5.4 V on the plug: `pw power on` works. 5.9 V after `pw settings set plug_vbus_reverse_margin 0.8V`: refused. Never
     raise the margin to switch on against a higher supply: the computer's port gets that voltage.
   - VBUS on, `pw power cycle --off 1s`, 9 V on the plug while it is off: VBUS stays off, `pw power status --format json`
-    has `reverse_power`.
+    has `reverse_power`. The same with `--off 0s` and the 9 V triggered by PB13's falling edge, never while the switch is closed:
+    off, and PB13 low for 28 ms or more.
+  - `pw pd source on` with 9 V on the plug from after the command to the attach: `attached`, VBUS off, no capabilities;
+    remove the 9 V: VBUS and a contract follow. Draw 1 A more than the offer with an electronic load during a contract: `failed` until the unplug.
   - `pw power on` 100 times into 10 µF and into a phone, at 5, 9 and 20 V: no `reverse_power`. The same while the
     computer's VBUS sags from 5 V to 4.5 V under a 3 A load.
   - `pw power status` with VBUS on and no load: the two VBUS readings differ by less than 3.5 %.
@@ -539,11 +544,16 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   TIM1 disables its outputs at a halt as if MOE were clear, and with OSSI = 1 and OIS1N = 0 PB13 goes low (RM0444 rev 6
   p. 575, 596, 1366). Header VBUS, the relay and the data cut are on the I/O expander and keep their state until the core
   runs again or resets; the boot page stops the watchdog in a halt (FW-104), so it does not reset the board either.
-  Open until measured: the manual does not say that the outputs are disabled while the counter is off (CEN = 0, as
-  here), nor that MOE is cleared, so VBUS may return when the core runs again.
+  After the halt: TIM1 counts microseconds and stops in a halt, TIM2 runs on; `HaltWatch` (`portwright_board::power`)
+  compares them at every ADC update and overrun, and a difference over 20 us latches plug VBUS off as `Fault` (counter
+  `plug_vbus_halts`). Missed: a halt within 20 us of a multiple of 65.536 ms, and any while the debugger sets
+  DBG_TIM2_STOP.
+  Open until measured: the manual does not say that MOE is cleared, so VBUS may return for up to about 14 ms when the
+  core runs again. The book says that the halt is not verified and advises plug VBUS off before one.
   Not run on a rev B board. Check, with a scope on PB13 and plug VBUS and a load on the plug:
-  - `pw power on`, then halt with the probe: PB13 low and plug VBUS off. If it stays high, set CR1.CEN and repeat.
-  - Continue: note whether PB13 returns by itself and whether `pw power status` agrees with it.
+  - `pw power on`, then halt with the probe: PB13 low and plug VBUS off.
+  - Continue: note whether PB13 returns and for how long; then it is low, and `pw power status` shows `fault`.
+  - `pw power on` for 10 minutes without a debugger: no `fault`, and `plug_vbus_halts` stays 0.
   - `pw header vbus on` and `pw header relay on`, then halt: both stay on, as the book says.
   - `probe-rs attach` while VBUS is on: note how long a brief halt interrupts VBUS.
 - 🧪 **FW-81 Header IO level on rev B**: rev B's SBU lines and H1..H3 run at VIO, 1.2 to 3.3 V from the MCU's DAC
@@ -999,7 +1009,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     UART LZ4 and the meter samples were not measured at either level (no device on the header UART, no meter
     stream command yet). Meter samples measured 9 Dec 2026 on B153A: 1575/s at z, 1587/s at opt 3, same. Loopback 9 Dec 2026 on B153A, default z image: 1 KB 258 round trips/s, 652 / 539 kB/s; 64 B 664/s, 299 / 499 kB/s. At opt 3 (`rev_a`, `header-uart`, `meter-samples`): 289/s, 817 / 559 kB/s and 699/s, 414 / 547 kB/s. z costs 20-28 % host to device, 0-9 % device to host. Open: header UART LZ4 at both levels (needs the IO7/IO8 jumper; opt 3 with `debug-api`, `header-uart`, `uart-replay` is 493,844 B text and fits). FW-53 features are back on.
   Against WireWeaver 512f59e (3 Nov 2026): text+data 314,088 B, −2,796 B against c440491 after SRV-55; see CHANGELOG [Unreleased].
-- 🚧 **FW-58 One PD runtime for both UCPDs**: a port-erased PHY so usbpd's engines and the DPMs are compiled once for UCPD1 and UCPD2; the driver splits SOP (to the engine) from SOP' / SOP'' (cable role) and taps every message and event into one two-port log of raw records (decoded on the host, CORE-14); the PD safety rules in `portwright_board` (never request above 20 V, U601 open while both sides may source, offers never above the receptacle's). The API-30 source moves onto it. Done: `portwright_api` 0.10.0 (wire line `w3.0`) has the root `pd_log` stream, each `PdRecord` naming its `PdPort`, the debug SOPs and a received Cable Reset; `plug.pd.messages` is gone. `portwright_board::pd` has the two-port record, the SOP route (`route`) and the rules in `pd::safety` (`check_request`, `u601_may_close`, `check_offer`), host-tested. `pw pd log` labels records `portwright.plug` / `portwright.host`, since `pd_log` has no port field. Firmware: `src/pd/phy.rs` is the UCPD driver of both ports (`PdPort`, the port a value), with its own handler on the shared `USB_UCPD1_2` vector, which it never disables; it receives every SOP* and tells a Cable Reset from a Hard Reset. The API-30 source runs on it: SOP to usbpd, SOP' / SOP'' logged only (no GoodCRC, counter `pd_rx_cable`). `plug.pd.source` is refused while the receptacle cannot carry the offer, and VBUS stays off when it sags (`pd_offer_unsafe`). Release FLASH 379.57 to 383.42 KiB, dev 481.59 to 485.25 KiB of 504. Tested 9 Dec 2026 on B153A (m1-omarchy, release build of c8b6e82 flashed by `pw fw update`, nothing on the plug, then back to 0.29.0): boots with API 0.10.0, `power on` / `off` / `cycle` / `cycle --after` / `pulse` and the meter as before, both UCPDs off at rest; `pd source on --current 0.5` stays `unattached` with plug VBUS off, UCPD2 CR 0x480 (default-USB Rp on CC1, CC2 PHY off), `pd log` streams with no records, `pd source off` turns UCPD2 off again. The PD partner part is 🧪: no sink was attached. Open: the ZY12PDN re-test (owner, later); `u601_may_close` wired once a port can be a sink (API-23).
+- 🚧 **FW-58 One PD runtime for both UCPDs**: a port-erased PHY so usbpd's engines and the DPMs are compiled once for UCPD1 and UCPD2; the driver splits SOP (to the engine) from SOP' / SOP'' (cable role) and taps every message and event into one two-port log of raw records (decoded on the host, CORE-14); the PD safety rules in `portwright_board` (never request above 20 V, U601 open while both sides may source, offers never above the receptacle's). The API-30 source moves onto it. Done: `portwright_api` 0.10.0 (wire line `w3.0`) has the root `pd_log` stream, each `PdRecord` naming its `PdPort`, the debug SOPs and a received Cable Reset; `plug.pd.messages` is gone. `portwright_board::pd` has the two-port record, the SOP route (`route`) and the rules in `pd::safety` (`check_request`, `u601_may_close`, `check_offer`), host-tested. `pw pd log` labels records `portwright.plug` / `portwright.host`, since `pd_log` has no port field. Firmware: `src/pd/phy.rs` is the UCPD driver of both ports (`PdPort`, the port a value), with its own handler on the shared `USB_UCPD1_2` vector, which it never disables; it receives every SOP* and tells a Cable Reset from a Hard Reset. The API-30 source runs on it: SOP to usbpd, SOP' / SOP'' logged only (no GoodCRC, counter `pd_rx_cable`). `plug.pd.source` is refused while the receptacle cannot carry the offer, and VBUS stays off when it sags (`pd_vbus_refused`). Release FLASH 379.57 to 383.42 KiB, dev 481.59 to 485.25 KiB of 504. Tested 9 Dec 2026 on B153A (m1-omarchy, release build of c8b6e82 flashed by `pw fw update`, nothing on the plug, then back to 0.29.0): boots with API 0.10.0, `power on` / `off` / `cycle` / `cycle --after` / `pulse` and the meter as before, both UCPDs off at rest; `pd source on --current 0.5` stays `unattached` with plug VBUS off, UCPD2 CR 0x480 (default-USB Rp on CC1, CC2 PHY off), `pd log` streams with no records, `pd source off` turns UCPD2 off again. The PD partner part is 🧪: no sink was attached. Open: the ZY12PDN re-test (owner, later); `u601_may_close` wired once a port can be a sink (API-23).
 - 🧪 **FW-106 Die temperature from two factory points** (`portwright_board/src/die_temperature.rs`): DS13560 rev 6
   table 5 has TS_CAL2 at 130 °C (`0x1FFF75CA`) beside TS_CAL1 at 30 °C, each ±5 °C. The line between them replaces the
   typical slope and takes the worst case at 70 °C from about ±10 °C to about ±7 °C; a blank TS_CAL2, or one with a slope

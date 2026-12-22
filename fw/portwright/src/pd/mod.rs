@@ -11,8 +11,11 @@
 //!    §5), so the other line's PHY stays off and no VCONN is given. A5 is UCPD2's CC2 (PD2);
 //!    PD0, its CC1, is LED_RED (src/board.rs). The flip is the DUT's to see,
 //!    in its receptacle;
-//! 2. turns plug VBUS on in the guarded mode of the offer (`Offer::vbus_mode`) and runs the policy engine until the
-//!    sink detaches (the attached line leaves Rd for tPDDebounce) or the setting changes;
+//! 2. runs the policy engine, which starts by waiting for VBUS (`Driver::wait_for_vbus`): while the receptacle cannot
+//!    carry the offer or the device feeds the plug, the attach is held, VBUS stays off and no capabilities go out. Then
+//!    plug VBUS comes on in the guarded mode of the offer (`Offer::vbus_mode`). The engine runs until the sink
+//!    detaches (the attached line leaves Rd for tPDDebounce) or the setting changes. When the guard cuts VBUS the
+//!    engine stops and the phase is `Failed` until the sink detaches;
 //! 3. turns VBUS off and holds it off for tSrcRecover before the next attach, as plug VBUS is not read to see
 //!    vSafe0V (hw_b153a.md §3, FW-35).
 //!
@@ -39,7 +42,7 @@ use core::cell::{Cell, RefCell};
 use cnt::cnt;
 use defmt::{info, warn};
 use embassy_executor::InterruptExecutor;
-use embassy_futures::select::{Either, select};
+use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_stm32::interrupt;
 use embassy_stm32::interrupt::{InterruptExt, Priority};
 use embassy_stm32::pac::ucpd::vals::{Phyccsel, TypecVstateCc};
@@ -47,8 +50,8 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer, with_timeout};
-use portable_atomic::{AtomicU32, Ordering};
-use portwright_api::{PdSource, VbusMode};
+use portable_atomic::{AtomicBool, AtomicU32, Ordering};
+use portwright_api::{PdSource, VbusMode, VbusState};
 use portwright_board::pd::safety::{Receptacle, Unsafe, check_plug};
 use portwright_board::pd::{
     CC_DEBOUNCE_MS, Kind, Offer, OfferError, Phase, Port, Record, Ring, Route, SRC_RECOVER_MS,
@@ -78,7 +81,13 @@ const PD_DEBOUNCE_MS: u64 = 15;
 /// VBUS on until the capabilities go out: U601's soft start (1 nF, a few ms) and the DUT's input capacitance,
 /// well inside tVBUSON (275 ms). Plug VBUS is not read (FW-35).
 const VBUS_SETTLE_MS: u64 = 50;
+/// How often a held attach asks again whether VBUS may come on: a few ADC updates.
+const VBUS_RETRY_MS: u64 = 50;
+/// How often a running source looks whether the guard cut VBUS.
+const VBUS_CUT_POLL_MS: u64 = 10;
 
+/// Plug VBUS as this source last switched it, which is also what the log last told.
+static VBUS_ON: AtomicBool = AtomicBool::new(false);
 static LOG: Mutex<CriticalSectionRawMutex, RefCell<Ring<Record, LOG_LEN>>> =
     Mutex::new(RefCell::new(Ring::new(Record::EMPTY)));
 /// A new setting for the task, `None` for off.
@@ -115,7 +124,7 @@ fn receptacle() -> Option<Receptacle> {
 fn check(offer: &Offer) -> Result<(), SetError> {
     let receptacle = receptacle().ok_or(SetError::NoMeasurement)?;
     offer.check(receptacle).map_err(SetError::Unsafe)?;
-    check_plug(adc::latest().is_some_and(|r| r.plug_above)).map_err(SetError::Unsafe)
+    check_plug(adc::latest().is_some_and(|r| r.plug_above.is_some())).map_err(SetError::Unsafe)
 }
 
 /// Starts, changes or stops the source. Answers at once; the task follows.
@@ -200,26 +209,51 @@ fn sop(sop: Sop) -> portwright_board::pd::Sop {
     }
 }
 
-/// Plug VBUS on in the offer's guarded mode, or off; logged when it changes.
-fn vbus(on: Option<&Offer>) {
-    let on = on.filter(|o| match check(o) {
-        Ok(()) => true,
-        Err(_) => {
-            // the receptacle sagged, was never there, or the device feeds the plug: VBUS stays off
-            cnt!(pd_offer_unsafe: u32, warn);
-            false
-        }
-    });
-    let mode = on.map_or(VbusMode::ForceOff, Offer::vbus_mode);
-    let was = power::mode(power::Which::Plug) != VbusMode::ForceOff;
-    if power::set_plug_mode(mode).is_err() {
-        // the guard keeps it off: the receptacle VBUS is over vSafe5V's maximum, or the plug's is above it
-        cnt!(pd_vbus_refused: u32, warn);
+/// Plug VBUS on in the offer's guarded mode. `false`: it stays off, as the receptacle sagged or was never there, its
+/// VBUS is over vSafe5V's maximum, or the device feeds the plug.
+fn vbus_on(offer: &Offer) -> bool {
+    if check(offer).is_err() || power::set_plug_mode(offer.vbus_mode()).is_err() {
+        return false;
     }
+    vbus_changed(true);
+    true
+}
+
+/// Plug VBUS off; also clears a trip.
+fn vbus_off() {
+    // the guard never refuses this one
+    let _ = power::set_plug_mode(VbusMode::ForceOff);
+    vbus_changed(false);
+}
+
+/// Tells the server, and the log when it is new to it.
+fn vbus_changed(on: bool) {
     crate::ww::OBSERVE.mark_changed_plug_vbus_mode();
     crate::ww::OBSERVE.mark_changed_plug_vbus();
-    if was != on.is_some() {
-        log_event(Port::Plug, Kind::Vbus { on: on.is_some() });
+    if VBUS_ON.load(Ordering::Relaxed) != on {
+        VBUS_ON.store(on, Ordering::Relaxed);
+        log_event(Port::Plug, Kind::Vbus { on });
+    }
+}
+
+/// The source switched plug VBUS on and something else switched it off since: the guard, or the board's supply moved
+/// to the plug.
+fn vbus_is_cut() -> bool {
+    VBUS_ON.load(Ordering::Relaxed) && power::state(power::Which::Plug) != VbusState::On
+}
+
+/// Holds the policy engine for good once VBUS is cut, before a mode write of its own clears the trip: `run_attach` ends
+/// it at its next look.
+async fn stop_if_cut() {
+    if vbus_is_cut() {
+        core::future::pending::<()>().await;
+    }
+}
+
+/// Until [`vbus_is_cut`].
+async fn vbus_cut() {
+    while !vbus_is_cut() {
+        Timer::after_millis(VBUS_CUT_POLL_MS).await;
     }
 }
 
@@ -261,14 +295,18 @@ async fn pd_task(r: PdResources) {
             );
         }
         // VBUS off whatever drove it before: an attach starts from vSafe0V
-        vbus(None);
+        VBUS_ON.store(
+            power::state(power::Which::Plug) == VbusState::On,
+            Ordering::Relaxed,
+        );
+        vbus_off();
         match select(run_attach(&mut plug, &o), CONTROL.wait()).await {
             Either::First(()) => {}
             Either::Second(new) => offer = new,
         }
         // after any attach or setting change: off, and off long enough for vSafe0V (UCPD2 already off, its CC
         // open: the sink sees a detach)
-        vbus(None);
+        vbus_off();
         if offer.is_some() {
             match select(Timer::after_millis(SRC_RECOVER_MS), CONTROL.wait()).await {
                 Either::First(()) => {}
@@ -278,7 +316,7 @@ async fn pd_task(r: PdResources) {
     }
 }
 
-/// One attach: Rp, wait for a sink, VBUS on, the policy engine until the detach.
+/// One attach: Rp, wait for a sink, the policy engine with VBUS until the detach.
 async fn run_attach(port: &mut PdPort<'_>, offer: &Offer) {
     let p = port.port();
     // the CC pins are claimed (`set`), so nothing else drives them
@@ -294,11 +332,9 @@ async fn run_attach(port: &mut PdPort<'_>, offer: &Offer) {
     log_event(p, Kind::Attached { cc2 });
     set_phase(Phase::Attached { cc2 });
     let pd_phy = ucpd.pd(rx, tx, Phyccsel::Cc2);
-    vbus(Some(offer));
     let driver = UcpdDriver {
         phy: pd_phy,
         offer: *offer,
-        vbus_settled: false,
     };
     let dpm = Dpm {
         offer: *offer,
@@ -307,20 +343,27 @@ async fn run_attach(port: &mut PdPort<'_>, offer: &Offer) {
     };
     let mut source: Source<_, PdTimer, _, _> =
         Source::new_observed(driver, dpm, false, LogTap { port: p });
-    match select(source.run(), wait_detached(&ucpd)).await {
-        Either::First(Ok(_)) => {
+    match select3(source.run(), vbus_cut(), wait_detached(&ucpd)).await {
+        Either3::First(Ok(_)) => {
             // a role swap: usbpd answers swaps with Reject here (the DPM's defaults), so this doesn't come
             cnt!(pd_unexpected_exit: u32, warn);
             set_phase(Phase::Failed { cc2 });
         }
-        Either::First(Err(_)) => {
+        Either3::First(Err(_)) => {
             // no answer after the hard resets, or a protocol error: VBUS off until the sink detaches
             cnt!(pd_engine_failed: u32, warn);
             set_phase(Phase::Failed { cc2 });
-            vbus(None);
+            vbus_off();
             wait_detached(&ucpd).await;
         }
-        Either::Second(()) => {}
+        Either3::Second(()) => {
+            // the contract went with VBUS; the mode stays, so `plug.vbus` shows the trip until the sink detaches
+            cnt!(pd_vbus_cut: u32, warn);
+            vbus_changed(false);
+            set_phase(Phase::Failed { cc2 });
+            wait_detached(&ucpd).await;
+        }
+        Either3::Third(()) => {}
     }
     log_event(p, Kind::Detached);
 }
@@ -392,22 +435,29 @@ impl usbpd::timers::Timer for PdTimer {
 struct UcpdDriver<'d> {
     phy: PdPhy<'d>,
     offer: Offer,
-    /// VBUS has had its settle time since the attach.
-    vbus_settled: bool,
 }
 
 impl Driver for UcpdDriver<'_> {
     async fn wait_for_vbus(&mut self) {
         // PE_SRC_Transition_to_default -> PE_SRC_Startup only at vSafe5V (USB PD 3.2 8.3.3.2.9): plug VBUS
-        // is not read (FW-35), so every switch-on gets the settle time. VBUS came on at the attach (`run_attach`); after
-        // a hard reset `Dpm::hard_reset` left it off, and without the settle the capabilities went out 3 ms after
-        // the switch-on, before U601's soft start was through (FW-60).
-        let was_off = power::mode(power::Which::Plug) == VbusMode::ForceOff;
-        vbus(Some(&self.offer));
-        if was_off || !self.vbus_settled {
-            Timer::after_millis(VBUS_SETTLE_MS).await;
-            self.vbus_settled = true;
+        // is not read (FW-35), so every switch-on gets the settle time. VBUS is off at the attach and after a hard
+        // reset (`Dpm::hard_reset`); without the settle the capabilities went out 3 ms after the switch-on, before
+        // U601's soft start was through (FW-60).
+        stop_if_cut().await;
+        if VBUS_ON.load(Ordering::Relaxed) {
+            return;
         }
+        if !vbus_on(&self.offer) {
+            // held: the check runs again until it passes, the sink detaches or the setting changes
+            cnt!(pd_vbus_refused: u32, warn);
+            loop {
+                Timer::after_millis(VBUS_RETRY_MS).await;
+                if vbus_on(&self.offer) {
+                    break;
+                }
+            }
+        }
+        Timer::after_millis(VBUS_SETTLE_MS).await;
     }
 
     async fn receive(&mut self, buffer: &mut [u8]) -> Result<RxFrame, DriverRxError> {
@@ -562,9 +612,10 @@ impl DevicePolicyManager for Dpm {
     }
 
     async fn hard_reset(&mut self) -> Result<(), ()> {
+        stop_if_cut().await;
         // vSafe0V for tSrcRecover, then vSafe5V (wait_for_vbus in PE_SRC_Startup turns it on again)
         set_phase(Phase::Attached { cc2: self.cc2 });
-        vbus(None);
+        vbus_off();
         Timer::after_millis(SRC_RECOVER_MS).await;
         Ok(())
     }

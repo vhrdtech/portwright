@@ -40,7 +40,8 @@ use embassy_time::{Duration, Instant, block_for};
 use portwright_board::calibration::Calibration;
 use portwright_board::die_temperature;
 use portwright_board::power::{
-    HoldWatch, RATING_MV, REVERSE_MARGIN_DEFAULT_MV, divider_code_x16, plug_above_receptacle,
+    HoldWatch, PlugAbove, RATING_MV, REVERSE_MARGIN_DEFAULT_MV, divider_code_x16,
+    plug_above_receptacle,
 };
 use portwright_board::vio::target::Lines;
 use static_cell::StaticCell;
@@ -127,8 +128,9 @@ pub struct Readings {
     pub peak_vbus_plug_mv: u16,
     /// The receptacle's or the plug's VBUS stayed above `portwright_board::power::RATING_MV` (FW-98).
     pub above_rating: bool,
-    /// Plug VBUS stayed above the receptacle's by more than [`set_reverse_margin_mv`] (FW-112).
-    pub plug_above: bool,
+    /// Plug VBUS stayed above the receptacle's by more than [`set_reverse_margin_mv`] (FW-112): both voltages of the
+    /// newest sequence that shows it.
+    pub plug_above: Option<PlugAbove>,
     /// The header's H0, `None` with [`ChannelSet::Base`]. H1..H3 are not on ADC capable pins.
     pub h0_mv: Option<u16>,
     /// The plug's SBU1 and SBU2 nets (FW-99), `None` unless [`ChannelSet::Full`] runs.
@@ -587,6 +589,8 @@ async fn run(
             // consumer fell behind: drop the stale data, reads stay aligned to whole sequences
             cnt::cnt!(adc_overruns: u32, warn);
             warn!("ADC: DMA ring buffer overrun");
+            // a halt of the core looks like this, and the next update is a half buffer away
+            crate::power::check_halt();
             ring.clear();
             continue;
         }
@@ -665,6 +669,7 @@ async fn run(
                 .map(|seq| seq[pa3].max(seq[pa5]) as u32 > rating_code),
             sequence_us,
         );
+        let above_rating = above_rating.is_some();
         let margin_code = vbus_code(REVERSE_MARGIN_MV.load(Ordering::Relaxed));
         let plug_above = reverse.update(
             samples
@@ -672,6 +677,13 @@ async fn run(
                 .map(|seq| plug_above_receptacle(seq[pa5] as u32, seq[pa3] as u32, margin_code)),
             sequence_us,
         );
+        let plug_above = plug_above.map(|k| {
+            let seq = &samples[k * order.len()..];
+            PlugAbove {
+                plug_mv: i32::from(plug_mv(seq[pa5] as u32)),
+                vbus_mv: i32::from(input_mv(seq[pa3] as u32)),
+            }
+        });
         let peak_input_voltage_mv = input_mv(pa3_max as u32);
         let (i_low, i_high) = (
             current_ma(pb0_min as u32, input_voltage_mv),

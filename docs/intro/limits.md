@@ -30,9 +30,10 @@ setting that you make yourself: `plug_vbus_at_boot` turns the [[plug]]'s VBUS on
 [[VIO]], the supply of the signal lines, is off at every start too. The setting `vio_at_boot` brings it to a level that
 you choose. When VIO does not get to the level, it stays off.
 
-If you debug Portwright's own firmware, a debugger can halt the microcontroller at any time. The plug's VBUS then goes
-off. VBUS_SW, the relay, and the USB data switch stay as they were, and the [[power guard]] does not run. Turn VBUS_SW
-off and open the relay before you halt the microcontroller with a device connected.
+If you debug Portwright's own firmware, a debugger can halt the microcontroller at any time. The [[power guard]] does
+not run then. VBUS_SW, the relay, and the USB data switch stay as they were. The firmware sets up a timer to turn the
+plug's VBUS off in a halt, but this is not verified on a board. Before you halt the microcontroller with a device
+connected, turn off the plug's VBUS and VBUS_SW, and open the relay.
 
 ## Voltage limits
 

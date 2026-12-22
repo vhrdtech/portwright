@@ -54,8 +54,14 @@ pub(crate) struct Negotiation {
     started_us: u64,
     /// The operating current the phone asks for, in 10 mA.
     operating_10ma: u16,
-    /// Plug VBUS was switched on at the attach; a trip of the guard keeps it off after that.
+    /// Plug VBUS was switched on at the attach.
     vbus_switched: bool,
+    /// The attach is held: VBUS was due and refused, so nothing after it happens until it comes on.
+    held: bool,
+    /// How long it was held, which moves everything after the attach.
+    held_us: u64,
+    /// VBUS was cut after it came on: over until the sink detaches.
+    failed: bool,
 }
 
 impl Negotiation {
@@ -71,6 +77,9 @@ impl Negotiation {
             started_us: now_us,
             operating_10ma,
             vbus_switched: false,
+            held: false,
+            held_us: 0,
+            failed: false,
         };
         let records = n.records();
         (n, records)
@@ -80,8 +89,16 @@ impl Negotiation {
         self.started_us + ATTACH_US
     }
 
+    fn vbus_on_us(&self) -> u64 {
+        self.attach_us() + self.held_us + VBUS_ON_US
+    }
+
+    fn caps_us(&self) -> u64 {
+        self.attach_us() + self.held_us + CAPS_US
+    }
+
     fn request_us(&self) -> u64 {
-        self.attach_us() + CAPS_US + GOOD_CRC_US + REQUEST_US
+        self.caps_us() + GOOD_CRC_US + REQUEST_US
     }
 
     fn contract_us(&self) -> u64 {
@@ -90,14 +107,16 @@ impl Negotiation {
 
     /// Plug VBUS is due on at `now_us` and not switched yet.
     fn vbus_due(&self, now_us: u64) -> bool {
-        !self.vbus_switched && now_us >= self.attach_us() + VBUS_ON_US
+        !self.vbus_switched && now_us >= self.vbus_on_us()
     }
 
     /// Where the source stands at `now_us`.
     pub(crate) fn phase(&self, now_us: u64) -> Phase {
-        if now_us < self.attach_us() {
+        if self.failed {
+            Phase::Failed { cc2: false }
+        } else if now_us < self.attach_us() {
             Phase::Unattached
-        } else if now_us < self.contract_us() {
+        } else if self.held || now_us < self.contract_us() {
             Phase::Attached { cc2: false }
         } else {
             Phase::Contract {
@@ -126,7 +145,7 @@ impl Negotiation {
     /// Every record of the negotiation, in time order.
     fn records(&self) -> Vec<Record> {
         let attach = self.attach_us();
-        let caps = attach + CAPS_US;
+        let caps = self.caps_us();
         let request = self.request_us();
         let tx = |time_us, bytes: &[u8]| {
             Record::message(
@@ -150,7 +169,7 @@ impl Negotiation {
         request_bytes.extend(self.request_object().to_le_bytes());
         vec![
             Record::event(attach, Port::Plug, Kind::Attached { cc2: false }),
-            Record::event(attach + VBUS_ON_US, Port::Plug, Kind::Vbus { on: true }),
+            Record::event(self.vbus_on_us(), Port::Plug, Kind::Vbus { on: true }),
             tx(caps, &caps_bytes),
             rx(
                 caps + GOOD_CRC_US,
@@ -221,7 +240,7 @@ impl MockState {
                 .claim(portwright_api::Holder::PdSource)
                 .map_err(|by| PdSourceError::InUse { by })?;
         }
-        let vbus_was_on = !matches!(self.plug_vbus_mode, VbusMode::ForceOff);
+        let vbus_was_on = self.plug_vbus == VbusState::On;
         self.plug_vbus_mode = VbusMode::ForceOff;
         self.plug_vbus = VbusState::Off;
         self.pd_source = offer.map_or(PdSource::Off, |o| o.setting());
@@ -289,20 +308,44 @@ impl MockState {
         scene.pd.log.drain(..n).collect()
     }
 
-    /// Plug VBUS on in the offer's guarded mode at the attach, as the firmware's `vbus(Some(offer))`: a receptacle
-    /// VBUS over vSafe5V's maximum keeps it off, a device that feeds the plug above the receptacle too.
+    /// Plug VBUS as the firmware's PD task drives it: on in the offer's guarded mode at the attach, which is held while
+    /// the receptacle's VBUS is over vSafe5V's maximum or a device feeds the plug above it. A VBUS cut later ends the
+    /// negotiation.
     pub(crate) fn pd_switch_vbus(&mut self, scene: &mut SceneState) {
-        let Some(n) = &mut scene.pd.negotiation else {
+        let now_us = scene.now_us;
+        let pd = &mut scene.pd;
+        let Some(n) = &mut pd.negotiation else {
             return;
         };
-        if !n.vbus_due(scene.now_us) {
+        if n.vbus_switched && !n.failed && self.plug_vbus != VbusState::On {
+            n.failed = true;
+            // what the source would have logged later never happens
+            pd.log.retain(|r| r.time_us <= now_us);
+            pd.log
+                .push_back(Record::event(now_us, Port::Plug, Kind::Vbus { on: false }));
+        }
+        if !n.vbus_due(now_us) {
             return;
         }
-        n.vbus_switched = true;
         let mode = n.offer.vbus_mode();
-        if let Ok(state) = self.apply_plug(&mode) {
-            self.plug_vbus_mode = mode;
-            self.plug_vbus = state;
+        match self.apply_plug(&mode) {
+            Ok(state) => {
+                n.vbus_switched = true;
+                self.plug_vbus_mode = mode;
+                self.plug_vbus = state;
+                if n.held {
+                    n.held = false;
+                    n.held_us = now_us - n.vbus_on_us();
+                    // the attach was logged when it happened
+                    pd.log.extend(n.records().into_iter().skip(1));
+                }
+            }
+            Err(_) if !n.held => {
+                n.held = true;
+                let due_us = n.vbus_on_us();
+                pd.log.retain(|r| r.time_us < due_us);
+            }
+            Err(_) => {}
         }
     }
 
@@ -489,6 +532,26 @@ mod tests {
         state.scene_advance(400_000);
         assert_eq!(state.plug_vbus, VbusState::Off);
         assert_eq!(state.plug_vbus_mode, VbusMode::ForceOff);
+        let held = Phase::Attached { cc2: false };
+        assert_eq!(state.pd_phase(), held, "no contract without VBUS");
+        let log: Vec<Kind> = state.pd_take_due().iter().map(|r| r.kind).collect();
+        assert_eq!(log.last(), Some(&Kind::Attached { cc2: false }), "{log:?}");
+        assert_eq!(state.pd_next_us(), None, "nothing to come");
+        // the receptacle comes back to 5 V: the attach goes on from there
+        state.scene.as_mut().unwrap().source_v = 5.0;
+        state.scene_refresh();
+        state.scene_advance(10_000);
+        assert_eq!(state.plug_vbus, VbusState::On);
+        assert_eq!(state.pd_phase(), held, "the capabilities take their time");
+        state.scene_advance(400_000);
+        assert!(
+            matches!(state.pd_phase(), Phase::Contract { .. }),
+            "{:?}",
+            state.pd_phase()
+        );
+        let log: Vec<Kind> = state.pd_take_due().iter().map(|r| r.kind).collect();
+        assert_eq!(log.first(), Some(&Kind::Vbus { on: true }), "{log:?}");
+        assert_eq!(log.len(), 9, "{log:?}");
     }
 
     #[test]
@@ -507,16 +570,32 @@ mod tests {
         state.scene_advance(400_000);
         assert_eq!(state.plug_vbus, VbusState::Off);
         assert_eq!(state.plug_vbus_mode, VbusMode::ForceOff);
-        // and during a contract
-        state.set_plug_supply(0);
+        assert_eq!(state.pd_phase(), Phase::Attached { cc2: false }, "held");
+    }
+
+    /// The device feeds back during the contract until U601 opens: no contract without VBUS, not even once the
+    /// device stops.
+    #[test]
+    fn a_cut_ends_the_contract() {
+        let mut state = Scene::Phone.state();
         state.pd_set(source(0.5)).unwrap();
-        state.scene_advance(3_000_000);
-        assert_eq!(state.plug_vbus, VbusState::On);
-        state.set_plug_supply(9_000);
-        assert_eq!(
-            state.plug_vbus,
-            VbusState::Tripped(portwright_api::GuardTrip::ReversePower)
+        state.scene_advance(400_000);
+        assert!(
+            matches!(state.pd_phase(), Phase::Contract { .. }),
+            "{:?}",
+            state.pd_phase()
         );
+        drop(state.pd_take_due());
+        state.set_plug_supply(9_000);
+        state.scene_advance(100_000);
+        assert_eq!(state.plug_vbus, VbusState::Fault, "U601's limit");
+        assert_eq!(state.pd_phase(), Phase::Failed { cc2: false });
+        let log: Vec<Kind> = state.pd_take_due().iter().map(|r| r.kind).collect();
+        assert_eq!(log, [Kind::Vbus { on: false }]);
+        state.set_plug_supply(0);
+        state.scene_advance(1_000_000);
+        assert_eq!(state.plug_vbus, VbusState::Fault, "latched");
+        assert_eq!(state.pd_phase(), Phase::Failed { cc2: false });
     }
 
     #[test]

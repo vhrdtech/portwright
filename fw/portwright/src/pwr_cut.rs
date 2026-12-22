@@ -9,7 +9,9 @@
 //!
 //! A debugger that halts the core stops the guard, so [`PwrEn::new`] sets DBG_TIM1_STOP: at a halt TIM1 disables its
 //! outputs as if MOE were clear, which with OSSI = 1 drives the pin low (RM0444 rev 6 21.3.29 p. 575, bit 11 of
-//! DBG_APB_FZ2 p. 1366; FW-113). The manual does not say that MOE is cleared, so the output may come back when the core runs.
+//! DBG_APB_FZ2 p. 1366; FW-113). The manual does not say that MOE is cleared, so the output may come back when the core
+//! runs. TIM1's counter does nothing else, so it counts microseconds as TIM2 does, which runs on in a halt:
+//! [`PwrEn::halted`] tells the guard afterwards, and the guard latches the switch off. Not verified on a board.
 //!
 //! The break filter passes a comparator output that stays active for 14 to 16 us. A device with 10 uF plugged into
 //! live VBUS draws more than the threshold for up to 13 us at 20 V (simulated with
@@ -34,7 +36,7 @@ use embassy_stm32::timer::Ch1;
 use embassy_stm32::timer::complementary_pwm::ComplementaryPwmPin;
 use embassy_stm32::timer::low_level::Timer as HwTimer;
 use embassy_stm32::{Peri, gpio::OutputType, rcc};
-use portwright_board::power::{CUT_CURRENT_DEFAULT_MA, cut_threshold_code};
+use portwright_board::power::{CUT_CURRENT_DEFAULT_MA, HaltWatch, cut_threshold_code};
 
 /// DAC channel 2, counted from 0 as the PAC does: the comparator's threshold, no pin (PA5 stays an ADC input).
 const DAC_CH: usize = 1;
@@ -60,6 +62,7 @@ pub struct PwrEn {
     /// What [`PwrEn::set`] asked for last. The break clears MOE but not this, so writing "on" again before the break
     /// interrupt ran does not close the switch.
     on: bool,
+    halt: HaltWatch,
 }
 
 impl PwrEn {
@@ -109,6 +112,14 @@ impl PwrEn {
         r.ccmr_output(0)
             .modify(|w| w.set_ocm(0, OcmGp::ForceActive));
         r.ccer().modify(|w| w.set_ccne(0, true));
+        // microseconds, 16 bits: the output is forced and does not follow the counter
+        r.psc().write_value(defmt::unwrap!(u16::try_from(
+            timer.get_clock_frequency().0 / crate::power::TIMER_HZ - 1
+        )));
+        // the prescaler loads at an update event; its flag is not used
+        r.egr().write(|w| w.set_ug(true));
+        r.sr().write_value(SrAdv(0));
+        timer.start();
         // the pin last: TIM1 drives it low already
         let pin = ComplementaryPwmPin::new(pin, OutputType::PushPull);
 
@@ -120,7 +131,15 @@ impl PwrEn {
             timer,
             _pin: pin,
             on: false,
+            halt: HaltWatch::new(),
         }
+    }
+
+    /// Whether a debugger halted the core since the last call. `running_us`: the low half of TIM2's count, read just
+    /// before the call.
+    pub fn halted(&mut self, running_us: u16) -> bool {
+        let stopping_us = self.timer.regs_advanced().cnt().read().cnt();
+        self.halt.update(running_us, stopping_us)
     }
 
     /// U601 on or off. Only a change does something, see [`PwrEn::on`]. Switched on into an over-current, the break
