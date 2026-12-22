@@ -1,7 +1,7 @@
 //! `uart[]`: 0 = plug SBU (`src/sbu_uart.rs`), 1 = header H1 / H2 (`src/uart.rs`) (`ww_uart::Uart`, API-14).
 
-use super::ServerState;
-use super::UsbServer;
+use super::clients::{Servers, in_use_by_other, open_answer, owner_or_usb};
+use super::{Context, ServerState};
 use crate::sbu_uart::{self, PortError, PortMode};
 use crate::{pins, uart};
 use embassy_time::Instant;
@@ -38,11 +38,12 @@ const RX_BUDGET: usize = 2 * UART_CHUNK_MAX;
 /// Indices of `uart[]`: 0 = plug SBU, 1 = header.
 pub(super) const COUNT: usize = 2;
 
-/// `uart[1].rx` with its LZ4 encoder (WireWeaver API-55, FW-42): 4096 hash entries (8 KiB) and 12 KiB of history and
-/// input, 4 KiB of it kept when the buffer slides. Compresses for hosts that offer LZ4, sends as is to the others.
+/// `uart[1].rx` with its LZ4 encoder (WireWeaver API-55, FW-42): 1024 hash entries (2 KiB) and 4 KiB of history and
+/// input, half of it kept when the buffer slides. Compresses for hosts that offer LZ4, sends as is to the others. The
+/// captures of `replay/` shrink 2.8 to 4.0 times; the fastest line needs 1.2.
 #[cfg(feature = "header-uart")]
-type HeaderRx = Compressed<ww_lz4::Encoder<4096, 12288>>;
-/// Set up in place: as a const it would keep its 20 KiB as an initializer in flash.
+type HeaderRx = Compressed<ww_lz4::Encoder<1024, 4096>>;
+/// Set up in place: as a const it would keep its 6 KiB as an initializer in flash.
 #[cfg(feature = "header-uart")]
 static HEADER_RX: StaticCell<HeaderRx> = StaticCell::new();
 
@@ -61,7 +62,7 @@ impl RxState {
             RxState::Plain(Counted::new()),
             #[cfg(feature = "header-uart")]
             RxState::Header(Compressed::init(HEADER_RX.uninit(), |c| {
-                ww_lz4::Encoder::init(c, 4096)
+                ww_lz4::Encoder::init(c, 2048)
             })),
             #[cfg(not(feature = "header-uart"))]
             RxState::Plain(Counted::new()),
@@ -160,9 +161,10 @@ impl ServerState {
     pub(super) fn uart_rx(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 1],
-    ) -> RpcResult<()> {
-        Ready(())
+        index_chain: [ww_client_server::ResourceIndex; 1],
+    ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
+        let i = port_index(index_chain);
+        open_answer(self.owners.uart_rx[i].allows(self.active))
     }
 
     pub(super) fn close_uart_rx(
@@ -176,27 +178,40 @@ impl ServerState {
         &mut self,
         index_chain: [ww_client_server::ResourceIndex; 1],
     ) -> &mut RxState {
-        // the generated code checked the index against `valid_indices_root_uart`
-        &mut self.uart_rx[(index_chain[0].get().0 as usize).min(COUNT - 1)]
+        let i = port_index(index_chain);
+        if self.owners.uart_rx[i].allows(self.active) {
+            &mut self.uart_rx[i]
+        } else {
+            &mut self.rx_refused
+        }
     }
 
     pub(super) fn credit_uart_tx(
         &mut self,
         index_chain: [ww_client_server::ResourceIndex; 1],
     ) -> &mut ww_stream::sink::SinkCredit {
-        // the generated code checked the index against `valid_indices_root_uart`
-        let i = (index_chain[0].get().0 as usize).min(COUNT - 1);
-        &mut self.uart_tx_credit[i]
+        let i = port_index(index_chain);
+        if self.owners.uart_tx[i].allows(self.active) {
+            &mut self.uart_tx_credit[i]
+        } else {
+            &mut self.tx_refused
+        }
     }
 
     pub(super) fn sideband_uart_tx(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 1],
-        _sideband: ww_client_server::StreamSideband,
+        index_chain: [ww_client_server::ResourceIndex; 1],
+        sideband: ww_client_server::StreamSideband,
     ) -> Option<ww_client_server::StreamSideband> {
-        // the sink's sideband carries only the device's credit acks: nothing to answer
-        None
+        // An open has no handler to refuse it: a client that opens the port another one writes to is told `Close`,
+        // and its open is answered with a capacity of 0. Else the sink's sideband carries only the device's credit
+        // acks: nothing to answer.
+        let refused = !self.owners.uart_tx[port_index(index_chain)].allows(self.active);
+        (refused && matches!(sideband, ww_client_server::StreamSideband::Open)).then(|| {
+            cnt::cnt!(uart_tx_refused: u32);
+            ww_client_server::StreamSideband::Close
+        })
     }
 
     pub(super) fn write_uart_tx(
@@ -347,6 +362,9 @@ impl ServerState {
         if index_chain[0].get().0 as usize != PLUG {
             return Ready(Err(CommonError::Unsupported));
         }
+        if !self.owners.uart_monitor.allows(self.active) {
+            return Ready(Err(in_use_by_other()));
+        }
         let asked = ww_uart::UartConfig {
             baud_rate: config.baud_rate,
             data_bits: config.data_bits,
@@ -382,7 +400,10 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 1],
     ) {
-        if index_chain[0].get().0 as usize == PLUG && sbu_uart::monitoring() {
+        if index_chain[0].get().0 as usize == PLUG
+            && self.owners.uart_monitor.allows(self.active)
+            && sbu_uart::monitoring()
+        {
             // the task stops it and gives SBU back; `sbu.function` follows (`crate::pins`)
             sbu_uart::request_stop();
         }
@@ -392,12 +413,17 @@ impl ServerState {
         &mut self,
         index_chain: [ww_client_server::ResourceIndex; 1],
     ) -> &mut ww_stream::tx::Counted {
-        if index_chain[0].get().0 as usize == PLUG {
+        if index_chain[0].get().0 as usize == PLUG && self.owners.uart_monitor.allows(self.active) {
             &mut self.uart_monitor
         } else {
             &mut self.unopened
         }
     }
+}
+
+/// The port a request is for: the generated code checked the index against `valid_indices_root_uart`.
+fn port_index(index_chain: [ww_client_server::ResourceIndex; 1]) -> usize {
+    (index_chain[0].get().0 as usize).min(COUNT - 1)
 }
 
 /// Takes SBU for `uart[0]`: `InUse` while another function has it, or while the monitor runs (for a port).
@@ -430,7 +456,7 @@ fn port_error(e: PortError, wrong: Cause) -> CommonError<'static, Cause> {
 impl ServerState {
     /// The UARTs have something for the host: credit to give back for bytes sent on the line, bytes received.
     /// Called by the server task when [uart::wait_event] completes.
-    pub(super) async fn uart_pump(&mut self, server: &mut UsbServer) {
+    pub(super) async fn uart_pump(&mut self, servers: &mut Servers) {
         for (i, done) in [
             (PLUG, sbu_uart::take_tx_done()),
             (HEADER, uart::take_tx_done()),
@@ -439,10 +465,11 @@ impl ServerState {
                 continue;
             }
             self.uart_tx_credit[i].free(done);
-            if server.is_up()
+            let client = owner_or_usb(&self.owners.uart_tx[i]);
+            if servers.is_up(client)
                 && let Some(ack) = self.uart_tx_credit[i].take_ack()
             {
-                let mut out = server.sink();
+                let mut out = servers.out(client);
                 let r = super::server_impl::stream_data_ser()
                     .uart(i as u32)
                     .tx_sideband_send(ack, &mut out)
@@ -469,14 +496,14 @@ impl ServerState {
                     return;
                 }
                 budget = budget.saturating_sub(slot.bytes().len());
-                self.send_chunk(server, i, slot).await;
+                self.send_chunk(servers, i, slot).await;
                 release();
             }
         }
     }
 
     /// Sends one received chunk of `uart[i]`: on its `rx`, or on `monitor` for a tagged one of the plug.
-    async fn send_chunk(&mut self, server: &mut UsbServer, i: usize, slot: &uart::RxSlot) {
+    async fn send_chunk(&mut self, servers: &mut Servers, i: usize, slot: &uart::RxSlot) {
         let bytes = slot.bytes();
         let n = bytes.len() as u64;
         // no host (or the link is down): the send counts the bytes as lost, the host sees how many it missed
@@ -487,12 +514,17 @@ impl ServerState {
             bytes: MaxLen::new_unchecked(RefVec::new_bytes(bytes)),
         };
         let first = Some(ww_si::Second::micro(Instant::now().as_micros() as u32));
-        let mut out = server.sink();
         let line = match slot.tag {
             sbu_uart::TAG_LINE_A => Some(ww_uart::MonitorLine::A),
             sbu_uart::TAG_LINE_B => Some(ww_uart::MonitorLine::B),
             _ => None,
         };
+        let owner = if line.is_some() {
+            &self.owners.uart_monitor
+        } else {
+            &self.owners.uart_rx[i]
+        };
+        let mut out = servers.out(owner_or_usb(owner));
         let r = if let Some(line) = line {
             if slot.lost > 0 {
                 self.uart_monitor.lost(u64::from(slot.lost));

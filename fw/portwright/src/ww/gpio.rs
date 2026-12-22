@@ -7,8 +7,8 @@
 //! of analog takes them ([pins::header_take]); once both are analog again `uart[1]` has them back. Pin events
 //! answer `Unimplemented`.
 
-use super::ServerState;
 use super::debug::common_error;
+use super::{Context, ServerState};
 use crate::pins;
 use cnt::cnt;
 use portwright_api::Cause;

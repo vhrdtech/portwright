@@ -595,8 +595,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   probe reads VID/PID and only all-zero counts (FW-18); a boot hit by (1) stays off USB until the next reset
   instead of looping.
 - 🚧 **FW-42 UART RX compression**: `uart[1].rx` is a WireWeaver compressed counted stream (API-55,
-  Feature `header-uart`, off in the default build since FW-53.
-  `ww_stream::codec::Compressed` around `ww_lz4::Encoder<4096, 12288>`, h12 with 12 KiB history and 4 KiB kept,
+  Feature `header-uart`.
+  `ww_stream::codec::Compressed` around `ww_lz4::Encoder<1024, 4096>`, h10 with a 4 KiB buffer and 2 KiB kept (h12,
+  12 KiB and 4 KiB until API-21 needed 14 KiB of RAM: the `replay/` captures shrink 2.77 / 4.00 / 3.93 times instead of
+  2.89 / 4.14 / 4.76, a 5.8 Mbaud line needs 1.2; the runs below are from before, not repeated since),
   set up in place, encoder in RAM through ww_lz4's `ram`; `fw/portwright/src/ww/uart.rs` `RxState`): hosts that offer
   LZ4 get LZ4 blocks, older hosts (no offer) the chunks as before. The receive path behind it: `rx_task` reads the
   DMA ring (8 KiB) straight into a queue of 32 chunk slots (`src/uart.rs` `RxSlots`, replaces the 16 KiB pipe),
@@ -697,7 +699,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   fw-lint` builds with all features and without the default ones, and an image can still take any of them that fits.
   Savings, measured one after the other on the release build: `debug-api` (API-18) 12.4 KiB, `swd-host` (SWD-host and
   the CMSIS-DAP interface, FW-15/FW-17/FW-21) 14.2 KiB, `header-uart` (`uart[1]` with LZ4, API-14/FW-42) 10.8 KiB and
-  31 KiB of RAM, `api-docs` (doc comments in `ww introspect`) 13.4 KiB, `meter-samples` (`meter.reading` in `Samples`
+  31 KiB of RAM (17 KiB since API-21), `api-docs` (doc comments in `ww introspect`) 13.4 KiB, `meter-samples` (`meter.reading` in `Samples`
   mode, API-39) 13.0 KiB. Default release with the PD source: FLASH 501.8 KiB of 504 KiB (99.6 %), RAM 63.7 KiB of 144
   KiB. Measured, not tried: usbpd's `epr` gate (on its main, not released) would save 9.1 KiB more. Open: 2.4 KiB of
   room is too little to work in; the next candidate is the settings store (API-19, about 15-20 KiB by the symbols);
@@ -995,10 +997,26 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 📋 **API-20 SBU UART as CDC-ACM**: the SBU USART also as `/dev/ttyACM*`; one owner at a time (ACM while the tty is
   open, else WireWeaver), the owner shown in `sbu.function`, WireWeaver gets `InUse`, `sbu.release` overrides. With
   FW-7. ^revB
-- 🚧 **API-21 USB NCM and embassy-net**: CDC-NCM network interface with a DHCP server, the same API over WebSocket and
-  UDP, and a ~1 KiB http start page that loads the browser UI from our web server (cargo feature `net`). Done: the
-  addresses, DHCP answers, Origin / Host checks and the page, unit-tested on the host (`portwright_board/src/net/`);
-  the firmware does not serve them yet. ^revB
+- 🧪 **API-21 USB NCM and embassy-net**: CDC-NCM network interface with a DHCP server, the same API over WebSocket and
+  UDP, and a http start page that loads the browser UI from our web server (cargo feature `net`, on by default).
+  Built, never run on a board. The device is 10.x.y.1 of a /30 made from the UID; DHCP hands out one address, no
+  router and no DNS server. Port 80: the page and `ws://10.x.y.1/ww`; UDP port 9000. Who gets in (Host and Origin) is in
+  `portwright_board/src/net/http.rs`, unit-tested; the interface in `fw/portwright/src/net/`; NCM on EP5 and EP7, EP1 and
+  EP2 as before. USB and one network client side by side (`src/ww/clients.rs`): the last write wins, every change goes
+  to both, a stream belongs to the client that opened it. bedrock_usb is pinned at 7d024e4 for its NCM class. Release:
+  FLASH 415.04 KiB (82.35 %), RAM 127.62 KiB (88.63 %), 0.39.0 had 320.40 and 105.65; the LZ4 buffers of FW-42 made
+  room. The dev build takes 480.31 KiB of flash (95.3 %). Counter RAM buffer 144 words. Stack left 16.4 KiB, deepest use by call graph about 14.7 KiB. Book: `docs/advanced/network.md`.
+  Not run, on a rev B board:
+  - Linux: NetworkManager gets 10.x.y.2 without configuration; `ip route` and `resolvectl` are the same before and after.
+  - `ww --websocket ws://10.x.y.1/ww info`, and the same API over UDP port 9000 with a `wire_weaver_client` program
+    (`ww` has no UDP option), both while `pw info` runs on USB.
+  - `http://10.x.y.1` in Chromium and Firefox, also through `ssh -L 8080:10.x.y.1:80`: the page says that the dongle
+    answers and that the app could not be loaded. A page of another origin gets 403 for `/ww`.
+  - An https page in Chromium opens `ws://10.x.y.1/ww` (local network permission): the redirect to the app rests on it.
+  - Windows 10 and 11, macOS: the interface comes up, also with a host that leaves out the zero-length packet.
+  - `ww usb-loopback` against the FW-24 numbers, with the network idle and in use; throughput over WebSocket and UDP.
+  - Stack high-water mark after boot, with both clients and a PD contract.
+  - `uart_rx_bench` at 5.818 Mbaud with the smaller LZ4 buffers (FW-42). ^revB
 
 - 📋 **API-22 WebUSB landing page**: WebUSB capability and landing-page URL on the WireWeaver interface (no new
   endpoints), so the https web UI (with WebGPU) reaches the dongle from Chromium. ^revB

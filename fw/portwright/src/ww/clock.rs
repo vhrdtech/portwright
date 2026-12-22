@@ -4,7 +4,7 @@
 //! answers `Unsupported` and `set_time_of_day` always `WrongState`) and no oscillator backend (HSI16 trim is too
 //! coarse, decided 21 Oct 2026).
 
-use super::ServerState;
+use super::{Context, ServerState};
 use crate::sync::SYNC;
 use bedrock_sync::clock::ClockServer;
 use portwright_api::Cause;
@@ -25,14 +25,15 @@ fn to_second(us: u64) -> Second {
 /// host is subscribed to `time_map`.
 pub(super) struct ClockState {
     server: ClockServer,
-    time_map_open: bool,
+    /// Per client.
+    time_map_open: [bool; super::CLIENTS],
 }
 
 impl ClockState {
     pub(super) const fn new() -> Self {
         ClockState {
             server: ClockServer::new(to_second),
-            time_map_open: false,
+            time_map_open: [false; super::CLIENTS],
         }
     }
 }
@@ -58,12 +59,12 @@ impl ServerState {
     }
 
     pub(super) fn clock_time_map(&mut self, _cx: &mut Context<'_, impl EventOut>) -> RpcResult<()> {
-        self.clock.time_map_open = true;
+        self.clock.time_map_open[self.active as usize] = true;
         Ready(())
     }
 
     pub(super) fn close_clock_time_map(&mut self, _cx: &mut Context<'_, impl EventOut>) {
-        self.clock.time_map_open = false;
+        self.clock.time_map_open[self.active as usize] = false;
     }
 
     pub(super) fn sideband_clock_time_map(
@@ -121,7 +122,7 @@ impl ServerState {
     ) -> RpcResult<Result<Option<SyncSource>, CommonError<'_, Cause>>> {
         let result = SYNC.with(|clock, now_us| self.clock.server.steer(clock, now_us, &point));
         if result.is_ok()
-            && self.clock.time_map_open
+            && self.clock.time_map_open[self.active as usize]
             && let Some(tp) =
                 SYNC.with(|clock, now_us| self.clock.server.time_map_point(clock, now_us))
         {

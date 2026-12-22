@@ -18,6 +18,14 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - API 0.12.2, wire w4.4: `Cause::ExpanderBus` refuses relay, header VBUS and data cut; older hosts still connect (FW-96).
 - Mock: `MockState::stop_expander` models an I/O expander that stops answering (FW-96).
 - Tested: expander logic on the host, firmware built dev and release; not run on a rev B board (FW-96).
+- Firmware: USB network interface with DHCP, a start page, and the API over WebSocket and UDP; not run on hardware (API-21).
+- Firmware: one USB client and one network client at a time; the last write wins, streams belong to their opener (API-21).
+- Book: the network interface, its addresses, and who can reach the dongle over it (API-21).
+
+### Changed
+
+- Default firmware: 415.0 KiB of flash and 127.6 KiB of RAM, before 320.4 and 105.7 (API-21, FW-96).
+- Header UART compression uses 14 KiB less RAM; recorded logs shrink 2.8 to 4.0 times, before 2.9 to 4.8 (FW-42).
 
 ## [0.39.0] - 2026-12-22
 

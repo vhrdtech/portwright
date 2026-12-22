@@ -1,6 +1,6 @@
 //! `swd`: SWD-host mode and CMSIS-DAP session (`Swd`, API-17).
 
-use super::ServerState;
+use super::{Context, ServerState};
 use crate::swd;
 use cnt::cnt;
 use defmt::{info, warn};

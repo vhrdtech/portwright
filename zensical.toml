@@ -80,6 +80,10 @@ nav = [
                     "advanced/python_in_full.md",
                     "advanced/rust_library.md"
                 ]
+            },
+            { "Network" = [
+                    "advanced/network.md"
+                ]
             }
         ]
     },

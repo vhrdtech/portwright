@@ -6,8 +6,8 @@
 //! `meter.reading`), and it stays there. While a function has the pin, a read answers `InUse` with its name.
 //! The SBU lines reach the converter through a level shifter on VIO: without VIO a read answers `NoPower`.
 
-use super::ServerState;
 use super::meter::readings;
+use super::{Context, ServerState};
 use crate::adc::{self, ChannelSet, Readings};
 use embassy_time::{Duration, Instant, Timer};
 use portwright_api::Cause;

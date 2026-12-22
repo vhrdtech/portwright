@@ -28,18 +28,21 @@ static_cell = "2.1"
 assign-resources = "0.5.0"
 cnt = "0.5" # 0.5: used words and format version, served as device.counters (ww_counters)
 # crash capture: HardFault / panic record kept across reset, reset cause (src/last_reset.rs); the panic handler
-bedrock_crash = { git = "https://github.com/romixlab/embedded_bedrock", features = ["cortex-m", "defmt"] }
+bedrock_crash = { git = "https://github.com/romixlab/embedded_bedrock", rev = "7d024e44b152d5a0c1b363963c7f31a84f2a4b25", features = ["cortex-m", "defmt"] }
 # the LED animation and driver (src/led.rs) and the `leds` indication bookkeeping (src/ww/leds.rs), DEV-12; from the
 # embedded_bedrock git repository, as its ww-indication feature takes WireWeaver from git too
-bedrock_led = { git = "https://github.com/romixlab/embedded_bedrock", features = ["embassy", "ww-indication", "defmt"] }
+bedrock_led = { git = "https://github.com/romixlab/embedded_bedrock", rev = "7d024e44b152d5a0c1b363963c7f31a84f2a4b25", features = ["embassy", "ww-indication", "defmt"] }
 # the shared clock (DEV-13, FW-44): host steer points onto UTC, LEDs run on it (bedrock_led's `align`). No oscillator
 # backend here (HSI trim too coarse for Portwright, decided 21 Oct 2026) and no sync line, so `ww-timebase` is the only
 # feature besides `embassy`.
-bedrock_sync = { git = "https://github.com/romixlab/embedded_bedrock", features = ["embassy", "ww-timebase", "defmt"] }
+bedrock_sync = { git = "https://github.com/romixlab/embedded_bedrock", rev = "7d024e44b152d5a0c1b363963c7f31a84f2a4b25", features = ["embassy", "ww-timebase", "defmt"] }
 # the USB device (FW-66): the composite WireWeaver + CMSIS-DAP device as a `const`, the usb_v4 driver, the EP0 control
 # machine and the WireWeaver class (`ww`); `embassy-stm32` for the interrupt binding and `Peri<USB>`, `embassy-time`
 # for the WireWeaver write timeout. From the embedded_bedrock git repository like bedrock_led.
-bedrock_usb = { git = "https://github.com/romixlab/embedded_bedrock", features = ["embassy-stm32", "ww", "embassy-time", "defmt"] }
+bedrock_usb = { git = "https://github.com/romixlab/embedded_bedrock", rev = "7d024e44b152d5a0c1b363963c7f31a84f2a4b25", features = ["embassy-stm32", "ww", "embassy-time", "defmt"] }
+# the IP stack of the USB network interface (feature `net`, API-21, src/net/): static address, ICMP echo, UDP, TCP. No
+# DHCP or DNS client, no IPv6, no multicast.
+embassy-net = { version = "0.9.1", features = ["defmt", "medium-ethernet", "proto-ipv4", "udp", "tcp", "auto-icmp-echo-reply"], optional = true }
 # CMSIS-DAP command processing (SWD/JTAG state machine), transport written ourselves on bedrock_usb's bulk endpoints
 # (src/cmsis_dap.rs): its own `usb` module targets the separate `usb-device` crate.
 # Its own "defmt" feature pulls defmt 0.3, a different major version than ours (1.1): left off, nothing here needs
@@ -105,12 +108,12 @@ ignored = ["ww_date_time"]
 [features]
 # On by default: each fits with room to spare since the release build is at opt-level z (FW-57). Each is still a build
 # choice (`--no-default-features --features debug-button` drops the others, `just fw-size` shows the room).
-default = ["debug-button", "header-uart", "meter-samples", "adc-api"]
+default = ["debug-button", "header-uart", "meter-samples", "adc-api", "net"]
 # the `debug` level of the API (bring-up and production test, API-18); without it the level answers Unimplemented,
 # the API stays the same (decision D2). Off by default since FW-78: 4.7 KiB of flash (measured on 0.29.0 release).
 debug-api = []
 # `uart[1]`, the header UART on H1 / H2 with LZ4 for its RX stream (API-14, FW-42). Without it `uart[]` has index 0
-# only and H1 / H2 stay in their reset state. 10.8 KiB of flash, 31 KiB of RAM.
+# only and H1 / H2 stay in their reset state. 10.8 KiB of flash, 17 KiB of RAM less since the smaller LZ4 buffers (API-21).
 header-uart = []
 # The API's doc comments in `ww introspect` (WireWeaver introspection `with_docs`); without them the tree and types
 # are there, the texts not. Off by default since FW-78: 54.8 KiB of flash (measured on 0.29.0 release).
@@ -123,6 +126,10 @@ adc-api = []
 # `meter.reading` observed in `Samples` mode: every ADC sequence as a row, batched (API-39). Without it hosts observe
 # the readings as before API-39, one value per change.
 meter-samples = []
+# The USB network interface (CDC-NCM, API-21): DHCP, the start page on port 80, the API over WebSocket and UDP, served
+# next to the USB client. Without it the device has the WireWeaver function only and one client. About 89 KiB of
+# flash and 37 KiB of RAM (release, measured 22 Dec 2026).
+net = ["dep:embassy-net", "bedrock_usb/ncm", "ww_device/ws", "ww_device/udp", "ww_device/embassy-net"]
 # periodic ADC readings in the debug log
 debug-adc = []
 # switch / button state changes in the debug log

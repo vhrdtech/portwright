@@ -1,7 +1,7 @@
 //! `meter`: the power meter in SI units (`PowerMeter`, API-12), from the ADC task's windowed readings
 //! (`src/adc.rs`). Values are integers: V and A in milli, W in milli, J and C in milli, °C in milli.
 
-use super::ServerState;
+use super::{Context, ServerState};
 use crate::adc::{self, Readings};
 use embassy_time::{Duration, Instant, Timer};
 use portable_atomic::{AtomicU32, Ordering};
@@ -177,7 +177,7 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
     ) -> RpcResult<()> {
         adc::reset_totals();
-        self.mark_changed_meter_totals();
+        crate::ww::OBSERVE.mark_changed_meter_totals();
         Ready(())
     }
     // --8<-- [end:reset_totals]
@@ -271,8 +271,13 @@ fn totals_of(t: &adc::Totals) -> MeterTotals {
 /// Without the feature `meter-samples` there are no cells: never taken, so no host is ever sampling.
 pub struct MeterSamples {
     #[cfg(feature = "meter-samples")]
+    clients: [ClientSamples; super::CLIENTS],
+}
+
+/// One client's cells and the mean of its interval between samples.
+#[cfg(feature = "meter-samples")]
+struct ClientSamples {
     writer: super::server_impl::RootMeterWriter<'static, { super::METER_SAMPLES_RING }>,
-    #[cfg(feature = "meter-samples")]
     mean: portwright_board::meter::IntervalMean,
 }
 
@@ -286,9 +291,14 @@ impl MeterSamples {
     /// The one writer of the cells, `None` once taken.
     #[cfg(feature = "meter-samples")]
     pub fn take() -> Option<Self> {
-        super::METER_SAMPLES.writer().map(|w| MeterSamples {
-            writer: w.with_wake(super::OBSERVE.as_wake()),
-            mean: portwright_board::meter::IntervalMean::new(),
+        let clients = super::METER_SAMPLES.each_ref().map(|cells| {
+            cells.writer().map(|w| ClientSamples {
+                writer: w.with_wake(super::OBSERVE.as_wake()),
+                mean: portwright_board::meter::IntervalMean::new(),
+            })
+        });
+        clients.iter().all(Option::is_some).then(|| MeterSamples {
+            clients: clients.map(|c| defmt::unwrap!(c)),
         })
     }
 
@@ -297,11 +307,15 @@ impl MeterSamples {
     pub fn is_sampling(&mut self) -> bool {
         #[cfg(feature = "meter-samples")]
         {
-            let sampling = self.writer.is_sampling();
-            if !sampling {
-                self.mean.clear();
+            let mut any = false;
+            for c in &mut self.clients {
+                if c.writer.is_sampling() {
+                    any = true;
+                } else {
+                    c.mean.clear();
+                }
             }
-            sampling
+            any
         }
         #[cfg(not(feature = "meter-samples"))]
         false
@@ -314,11 +328,11 @@ impl MeterSamples {
     )]
     pub fn push(&mut self, t_us: u32, mv: i32, ma: i32) {
         #[cfg(feature = "meter-samples")]
-        {
-            let (mv, ma) = self.mean.add(mv, ma);
-            self.writer.reading(reading_from(mv, ma));
-            if self.writer.commit(Second::micro(t_us)) {
-                self.mean.clear();
+        for c in self.clients.iter_mut().filter(|c| c.writer.is_sampling()) {
+            let (mv, ma) = c.mean.add(mv, ma);
+            c.writer.reading(reading_from(mv, ma));
+            if c.writer.commit(Second::micro(t_us)) {
+                c.mean.clear();
             }
         }
     }

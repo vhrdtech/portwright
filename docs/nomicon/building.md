@@ -71,6 +71,7 @@ The firmware is for revision B of the board. Cargo features turn parts on and of
 | `header-uart` | on | The second UART, on the expansion header. |
 | `meter-samples` | on | Every sample of the meter, as `pw power watch --samples` shows them. |
 | `debug-button` | on | The button's state changes in the log. |
+| `net` | on | The [network interface](../advanced/network.md): the API over WebSocket and UDP, and the start page. |
 | `adc-api` | on | The `adc` level of the API: every ADC channel by number, as `pw adc` reads them. |
 | `debug-api` | off | The `debug` level of the API, for bring-up and production tests. |
 | `api-docs` | off | The API's documentation texts, as `ww introspect` shows them. |

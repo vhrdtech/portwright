@@ -1,6 +1,6 @@
 //! `sbu`: owner of the plug SBU lines, V_SBU, pull-ups, release (`Sbu`, API-14).
 
-use super::ServerState;
+use super::{Context, ServerState};
 use crate::{pins, sbu_uart, swd};
 use cnt::cnt;
 use defmt::info;

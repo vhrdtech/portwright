@@ -1,6 +1,7 @@
 //! `device`: the device contract (API-9, API-10) and the settings (API-19), and the values of the `const` items.
 
-use super::{ServerState, meter};
+use super::clients::{LogFrames, open_answer};
+use super::{Context, ServerState, meter};
 use crate::power;
 use crate::settings::UserSettings;
 use crate::{hub, last_reset};
@@ -169,12 +170,13 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
-        Ready(Ok(()))
+        open_answer(self.owners.log_frames.allows(self.active))
     }
 
     pub(super) fn close_device_log_frames(&mut self, _cx: &mut Context<'_, impl EventOut>) {}
 
-    pub(super) fn stream_device_log_frames(&mut self) -> &mut crate::log::Stream {
+    pub(super) fn stream_device_log_frames(&mut self) -> &mut LogFrames {
+        self.log_frames.refused = !self.owners.log_frames.allows(self.active);
         &mut self.log_frames
     }
 

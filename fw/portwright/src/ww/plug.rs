@@ -1,6 +1,6 @@
 //! `plug`: plug VBUS, data switch, orientation, CC (`Plug`, API-11), and the PD source `plug.pd` (API-30, `src/pd.rs`).
 
-use super::ServerState;
+use super::{Context, ServerState};
 use crate::expander::ExpanderDown;
 use crate::power::{self, CycleMethod, PowerRefused, UsbCycleRefused, Which};
 use crate::{pd, swd};
@@ -31,8 +31,8 @@ impl ServerState {
         let res = power::set_plug_mode(value);
         // a refused write changes nothing; a write that went through may have re-armed a tripped switch
         if res.is_ok() {
-            self.mark_changed_plug_vbus_mode();
-            self.mark_changed_plug_vbus();
+            crate::ww::OBSERVE.mark_changed_plug_vbus_mode();
+            crate::ww::OBSERVE.mark_changed_plug_vbus();
         }
         match res {
             Ok(()) => Set,
@@ -105,9 +105,9 @@ impl ServerState {
         }
         match power::start_usb_cycle(&off, with_vbus, cx.reply_to()).await {
             Ok(()) => {
-                self.mark_changed_plug_data();
+                crate::ww::OBSERVE.mark_changed_plug_data();
                 if with_vbus {
-                    self.mark_changed_plug_vbus();
+                    crate::ww::OBSERVE.mark_changed_plug_vbus();
                 }
                 Deferred
             }
@@ -124,7 +124,7 @@ impl ServerState {
         if let Err(e) = power::set_data(value) {
             return SetError(expander_down(e));
         }
-        self.mark_changed_plug_data();
+        crate::ww::OBSERVE.mark_changed_plug_data();
         Set
     }
 
@@ -143,7 +143,7 @@ impl ServerState {
         // only SWD uses it so far (FW-15): from its next DAP_Connect, not for a session already connected
         info!("plug orientation set");
         swd::set_orientation(orientation);
-        self.mark_changed_plug_orientation();
+        crate::ww::OBSERVE.mark_changed_plug_orientation();
         Set
     }
 

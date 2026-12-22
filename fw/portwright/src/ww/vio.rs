@@ -4,7 +4,7 @@
 //! (FW-81): VIO_SP and CP_PWM stay at their pull-downs, so VIO is not up, and every `vio` property answers
 //! `Unsupported`.
 
-use super::ServerState;
+use super::{Context, ServerState};
 use portwright_api::Cause;
 use portwright_api::{VioError, VioRange};
 use wire_weaver::prelude::*;

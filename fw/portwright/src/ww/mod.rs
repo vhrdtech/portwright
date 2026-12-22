@@ -11,6 +11,7 @@
 #[cfg(feature = "adc-api")]
 mod adc;
 mod boot;
+mod clients;
 mod clock;
 mod debug;
 mod device;
@@ -28,13 +29,15 @@ mod swd;
 mod uart;
 mod vio;
 
+use clients::{CLIENTS, Context, Servers, StreamOwners};
+pub use clients::{Client, ReplyTo};
 pub use meter::{MeterMarks, MeterSamples};
 
 use crate::{hub as hub_ctl, power, settings};
 use bedrock_usb::Usb;
 use bedrock_usb::buffer::Double;
 use bedrock_usb::control::Handler;
-use bedrock_usb::desc::{Device, Function, STRING_FIRST_INTERFACE, STRING_SERIAL, Str};
+use bedrock_usb::desc::{Device, Function, MsOs20, STRING_FIRST_INTERFACE, STRING_SERIAL, Str};
 use bedrock_usb::v4::{BulkIn, BulkOut, Mmio};
 use cnt::cnt;
 use defmt::{info, unwrap};
@@ -58,7 +61,7 @@ const OBSERVE_LIMITS: ObserveLimits = ObserveLimits {
 };
 
 /// Longest WireWeaver message the device accepts and can reply with (reported to the host)
-const MAX_MESSAGE_LEN: usize = 1024;
+pub(crate) const MAX_MESSAGE_LEN: usize = 1024;
 
 /// USB endpoint registers, fixed so they don't move when an interface is added or cut by a feature (API-8, endpoint
 /// table in the design). WireWeaver's bulk endpoints are double-buffered, each takes a whole register.
@@ -73,11 +76,13 @@ const OBSERVE_BUF_LEN: usize = 512;
 const METER_SAMPLES_RING: usize = 64;
 
 /// Observe cells of `meter.reading` (API-39, `observe_cells` in `ww_codegen!`): the ADC task writes one row per
-/// sequence through [MeterSamples], `poll_properties` encodes them for hosts observing in `Samples` mode.
+/// sequence through [MeterSamples], `poll_properties` encodes them for hosts observing in `Samples` mode. One per
+/// client: the cells have one reader, and each client has its own interval between samples.
 #[cfg(feature = "meter-samples")]
-static METER_SAMPLES: server_impl::RootMeterCells<METER_SAMPLES_RING> =
-    server_impl::RootMeterCells::new();
-/// Changes to observed properties made outside the server state (`src/power.rs`, the ADC task's meter readings),
+static METER_SAMPLES: [server_impl::RootMeterCells<METER_SAMPLES_RING>; CLIENTS] =
+    [const { server_impl::RootMeterCells::new() }; CLIENTS];
+/// Changes to observed properties, from any task (`src/power.rs`, the ADC task's meter readings) and from the
+/// handlers, for every client that observes them ([ServerState::take_marks]),
 /// and the wake of the server task (WireWeaver SRV-25): `OBSERVE.mark_changed_<name>()` from any task or interrupt.
 pub(crate) static OBSERVE: server_impl::ObserveSignal = server_impl::ObserveSignal::new();
 #[cfg(feature = "meter-samples")]
@@ -88,8 +93,8 @@ type ObserveState = server_impl::ObserveState<&'static mut Batches>;
 type ObserveState = server_impl::ObserveState;
 // built in place: by value they would take several times their size of stack
 #[cfg(feature = "meter-samples")]
-static OBSERVE_BATCHES: StaticCell<Batches> = StaticCell::new();
-static OBSERVE_STATE: StaticCell<ObserveState> = StaticCell::new();
+static OBSERVE_BATCHES: [StaticCell<Batches>; CLIENTS] = [const { StaticCell::new() }; CLIENTS];
+static OBSERVE_STATE: [StaticCell<ObserveState>; CLIENTS] = [const { StaticCell::new() }; CLIENTS];
 /// One column of a batch while it is encoded: the biggest is `meter.reading`'s.
 #[cfg(feature = "meter-samples")]
 const OBSERVE_SCRATCH: usize =
@@ -104,16 +109,23 @@ const STREAM_BUDGET: usize = 2048;
 /// Everything the API implementation needs that isn't a global of its driver module (LEDs, SWD, hub keep their
 /// state in `src/led.rs`, `src/swd.rs`, `src/hub.rs`, shared with their tasks).
 pub struct ServerState {
-    /// Observed properties (SRV-18) and batches of samples (API-39): what hosts observe and when it is due, see
-    /// [server_task].
-    observe: &'static mut ObserveState,
+    /// Observed properties (SRV-18) and batches of samples (API-39): what each client observes and when it is due,
+    /// see [server_task].
+    observe: [&'static mut ObserveState; CLIENTS],
+    /// The client whose request is served, or that events are sent to ([ServerState::select_client]).
+    active: Client,
+    /// Which client has which stream open (`clients.rs`).
+    owners: StreamOwners,
     /// Sessions of counted and reliable streams opened so far, see `new_stream_session`.
     stream_sessions: u32,
     /// State handed out for every counted stream not implemented yet: their open answers `Unimplemented`, so it is
     /// never opened.
     unopened: Counted,
+    /// Closed stand-ins of `uart[].rx` and `uart[].tx` for a client while another one has them open.
+    rx_refused: uart::RxState,
+    tx_refused: SinkCredit,
     /// `device.log.frames`: the defmt log (API-10, `src/log.rs`).
-    log_frames: crate::log::Stream,
+    log_frames: clients::LogFrames,
     /// `uart[].tx` credit, per index (API-14).
     uart_tx_credit: [SinkCredit; uart::COUNT],
     /// `uart[].rx`, the counted receive streams: `uart[1]`'s compresses for hosts that decode LZ4 (FW-42).
@@ -145,31 +157,41 @@ pub struct ServerState {
 }
 
 impl ServerState {
-    async fn new(
+    /// Not `async` and not inlined: the state goes straight into its static, not through the boot task's stack frame.
+    #[inline(never)]
+    fn init(
         uid: &'static [u8],
         last_reset: bedrock_crash::Snapshot,
         (store, user): (&'static mut settings::Store, &'static mut settings::User),
-    ) -> Self {
-        // the boot count in the high half: a session of this boot never takes a host's cursor of an earlier boot
-        // for its own (the boot count restarts at a power-on, the log store is lost with it then)
-        let stream_sessions = last_reset.view().boot_count << 16 | 1;
+        stream_sessions: u32,
+        log: crate::log::Stream,
+    ) -> &'static mut Self {
         meter::init_deadband(&user.get().meter_deadband);
-        let observe = ObserveState::init(
-            OBSERVE_STATE.uninit(),
-            OBSERVE_LIMITS,
-            #[cfg(feature = "meter-samples")]
-            server_impl::ObserveBatches::init(
-                OBSERVE_BATCHES.uninit(),
-                ww_stream::batch::DEFAULT_POLICY,
-                unwrap!(METER_SAMPLES.reader()),
-            ),
-        );
-        observe.with_signal(&OBSERVE);
-        ServerState {
+        // without `with_signal`: a signal has one taker, `take_marks` hands the changes to all of them
+        let observe = core::array::from_fn(|i| {
+            ObserveState::init(
+                OBSERVE_STATE[i].uninit(),
+                OBSERVE_LIMITS,
+                #[cfg(feature = "meter-samples")]
+                server_impl::ObserveBatches::init(
+                    OBSERVE_BATCHES[i].uninit(),
+                    ww_stream::batch::DEFAULT_POLICY,
+                    unwrap!(METER_SAMPLES[i].reader()),
+                ),
+            )
+        });
+        SERVER_STATE.init_with(|| ServerState {
             observe,
+            active: Client::Usb,
+            owners: StreamOwners::new(),
             stream_sessions,
             unopened: Counted::new(),
-            log_frames: crate::log::stream(stream_sessions).await,
+            rx_refused: uart::RxState::Plain(Counted::new()),
+            tx_refused: SinkCredit::new(0),
+            log_frames: clients::LogFrames {
+                stream: log,
+                refused: false,
+            },
             // each accepts what its TX pipe holds, items of up to `UART_TX_MAX`
             uart_tx_credit: [
                 SinkCredit::sized_for(
@@ -198,19 +220,20 @@ impl ServerState {
             user,
             store,
             settings_maintain: false,
-        }
+        })
     }
 
     /// Number of a new session of a counted or reliable stream, when a host opens one.
     fn new_stream_session(&mut self) -> u32 {
-        // the first one went to the log at boot (`ServerState::new`)
+        // the first one went to the log at boot ([start])
         self.stream_sessions = self.stream_sessions.wrapping_add(1);
         self.stream_sessions
     }
 
-    /// Settings and send state of observed properties, for `Observe` requests and `poll_properties`.
+    /// Settings and send state of the active client's observed properties, for `Observe` requests and
+    /// `poll_properties`.
     fn observe_state(&mut self) -> &mut ObserveState {
-        self.observe
+        self.observe[self.active as usize]
     }
 }
 
@@ -229,6 +252,7 @@ mod server_impl {
             wire_weaver::ww_codegen!(
                 portwright_api :: PortwrightApi for super::ServerState,
                 server = true, no_alloc = true, use_async = true,
+                medium = "crate::ww::Client",
                 // handlers that await (flash writes, ADC readings, the VBUS cycle, the log flood, clock.steer's time_map
                 // push) are async, all others plain `fn`s (SRV-21): an `async fn` that never awaits still costs flash as a
                 // state of the dispatcher
@@ -379,18 +403,21 @@ mod server_impl {
 }
 
 impl WireWeaverAsyncApiBackend for ServerState {
-    type Medium = ();
+    type Medium = Client;
     // thread-mode task: the queue needs no critical section
     type Lock = NoopRawMutex;
 
     async fn process_bytes<'a>(
         &mut self,
         out: &mut EventQueue<'_, Self::Lock>,
-        medium: (),
+        medium: Client,
         data: &[u8],
         scratch: &'a mut [u8],
     ) -> Result<&'a [u8], shrink_wrap::Error> {
-        self.process_request_bytes(data, scratch, out, medium).await
+        self.select_client(medium);
+        let reply = self.process_request_bytes(data, scratch, out, medium).await;
+        self.settle_streams(medium);
+        reply
     }
 
     fn version(&self) -> FullVersion<'_> {
@@ -398,7 +425,7 @@ impl WireWeaverAsyncApiBackend for ServerState {
     }
 }
 
-fn link_config() -> LinkConfig<'static> {
+pub(crate) fn link_config() -> LinkConfig<'static> {
     LinkConfig::new(
         portwright_api::PORTWRIGHT_API_FULL_GID,
         portwright_api::PORTWRIGHT_API_WIRE_VERSION,
@@ -467,7 +494,25 @@ const WW_FUNCTION: Function = bedrock_usb::ww_function! {
     ),
     api_id: Str::Runtime,
 };
-const FUNCTIONS: &[Function] = &[WW_FUNCTION];
+/// The network interface after it (feature `net`, `src/net/`): a function each for Windows' WinUSB and network driver.
+const FUNCTIONS: &[Function] = &[
+    WW_FUNCTION,
+    #[cfg(feature = "net")]
+    bedrock_usb::ncm_function! {
+        data: crate::net::EP_DATA, notify: crate::net::EP_NOTIFY,
+        max_packet: MAX_USB_PACKET_LEN as u16, notify_packet: crate::net::NOTIFY_PACKET
+    },
+];
+/// WinUSB on the WireWeaver function, at device level and in its function subset.
+#[cfg(not(feature = "net"))]
+const MS_OS_20: MsOs20 = bedrock_usb::ww::MS_OS_20;
+/// WinUSB in the WireWeaver function's subset only: at device level it would take the network function too.
+#[cfg(feature = "net")]
+const MS_OS_20: MsOs20 = MsOs20 {
+    vendor_code: 0x01,
+    windows_version: bedrock_usb::desc::WINDOWS_10,
+    device: &[],
+};
 
 /// The composite USB device: descriptors, endpoint registers and USB SRAM are fixed at build time (bedrock_usb).
 /// CMSIS-DAP v2 (`src/cmsis_dap.rs`) joins WireWeaver in [FUNCTIONS] with the SWD host (FW-97). One IAD per function, as Windows needs for a composite device.
@@ -475,8 +520,7 @@ const DEVICE: Device = Device {
     manufacturer: Str::Const("vhrd.tech"),
     product: Str::Const("Portwright"),
     serial: Str::Runtime,
-    // WinUSB on the WireWeaver function, at device level and in its function subset
-    ms_os_20: Some(bedrock_usb::ww::MS_OS_20),
+    ms_os_20: Some(MS_OS_20),
     functions: FUNCTIONS,
     ..Device::new(0xc0de, 0xcafe)
 };
@@ -489,11 +533,15 @@ const _: () = assert!(matches!(DEVICE.string(STRING_API_ID), Some(Str::Runtime))
 
 /// The USB driver, created in `main.rs` and handed to [start].
 pub type UsbDriver = bedrock_usb::v4::Driver<Desc, Mmio>;
-type UsbDevice = Usb<Desc, UsbDriver, UsbControl>;
+#[cfg(not(feature = "net"))]
+type UsbHandler = UsbControl;
+#[cfg(feature = "net")]
+type UsbHandler = (bedrock_usb::ncm::Control, UsbControl);
+type UsbDevice = Usb<Desc, UsbDriver, UsbHandler>;
 type WwTx = FramedTx<'static, bedrock_usb::ww::Sender<BulkIn<Mmio, EP_WW_IN, Double>, Duration>>;
 type WwRx = FramedRx<'static, bedrock_usb::ww::Receiver<BulkOut<Mmio, EP_WW_OUT, Double>>>;
 /// The WireWeaver server on the USB function.
-pub type UsbServer = ww_device::Server<'static, WwTx, WwRx, EmbassyClock>;
+type UsbServer = ww_device::Server<'static, WwTx, WwRx, EmbassyClock, Client>;
 
 /// Messages are held this long to share a frame; the host is told the same. Full speed, for throughput (what
 /// `wire_weaver_usb_embassy::UsbTimings::fs_higher_speed` sets).
@@ -534,8 +582,12 @@ pub async fn start(
     settings: (&'static mut settings::Store, &'static mut settings::User),
 ) {
     // in a static, not on the task's future: the observe tables and stream states are a few hundred bytes
-    let state =
-        SERVER_STATE.init(ServerState::new(embassy_stm32::uid::uid(), last_reset, settings).await);
+    // the boot count in the high half: a session of this boot never takes a host's cursor of an earlier boot
+    // for its own (the boot count restarts at a power-on, the log store is lost with it then)
+    let stream_sessions = last_reset.view().boot_count << 16 | 1;
+    let log = crate::log::stream(stream_sessions).await;
+    let uid = embassy_stm32::uid::uid();
+    let state = ServerState::init(uid, last_reset, settings, stream_sessions, log);
     state.apply_boot_settings().await;
 
     // server_impl::API_ID is reported in a USB string descriptor, `ww list` shows it without opening the device,
@@ -548,15 +600,18 @@ pub async fn start(
 
     let ww_out = driver.bulk_out::<EP_WW_OUT, Double>();
     let ww_in = driver.bulk_in::<EP_WW_IN, Double>();
+    let control = UsbControl {
+        serial: crate::boot::usb_serial(),
+        api_id,
+        was_configured: false,
+    };
+    #[cfg(feature = "net")]
+    let (control, interface) = {
+        let (ncm, interface) = crate::net::Interface::new(&driver, embassy_stm32::uid::uid());
+        ((ncm, control), interface)
+    };
     driver.connect();
-    let usb = USB.init(Usb::new(
-        driver,
-        UsbControl {
-            serial: crate::boot::usb_serial(),
-            api_id,
-            was_configured: false,
-        },
-    ));
+    let usb = USB.init(Usb::new(driver, control));
 
     let mut link_cfg = link_config();
     link_cfg.accumulation_time = ACCUMULATION_TIME;
@@ -576,10 +631,20 @@ pub async fn start(
         EmbassyClock,
         scratch,
         event_scratch,
-    );
+    )
+    .with_medium(Client::Usb);
 
     spawner.spawn(unwrap!(usb_task(usb)));
-    spawner.spawn(unwrap!(server_task(server, state)));
+    // not an argument by value: the task would hold it twice
+    static SERVERS: StaticCell<Servers> = StaticCell::new();
+    let servers = SERVERS.init(Servers {
+        usb: server,
+        #[cfg(feature = "net")]
+        net: interface.start(spawner),
+        #[cfg(feature = "net")]
+        net_first: false,
+    });
+    spawner.spawn(unwrap!(server_task(servers, state)));
 }
 
 /// The bus and EP0 (bedrock_usb's `Usb::run`); the class endpoints are served by their own tasks.
@@ -592,24 +657,22 @@ async fn usb_task(usb: &'static mut UsbDevice) -> ! {
 /// (`src/log.rs`) and lets the settings store tidy up; sends what reliable streams have; sends observed properties
 /// (SRV-18) when they are due: the task sleeps until `next_wake` or until something changes outside it
 /// ([OBSERVE]: `src/power.rs`, the ADC task's meter readings and samples), no fixed tick (SRV-25). Observing stops
-/// when the link goes down: a host that comes back asks again; the log stays in its store for a host that resumes
+/// when a client's link goes down: a host that comes back asks again; the log stays in its store for a host that resumes
 /// it. Also wakes for the deferred answers of `plug.vbus_cycle`, `plug.usb_cycle` and `plug.vbus_pulse`
 /// (`src/power.rs`).
 #[embassy_executor::task]
-async fn server_task(mut server: UsbServer, state: &'static mut ServerState) {
+async fn server_task(servers: &'static mut Servers, state: &'static mut ServerState) {
     let mut buf = [0u8; OBSERVE_BUF_LEN];
     #[cfg(feature = "meter-samples")]
     let scratch = SCRATCH.init(ww_stream::batch::Scratch::new());
     let mut stream_buf = [0u8; STREAM_BUF_LEN];
     let mut next_pump = Instant::now() + crate::log::PUMP_PERIOD;
     loop {
-        // nothing is observed while the link is down (reset at LinkEvent::Down)
-        let observe_at = state
-            .observe
-            .next_wake(Instant::now().as_micros())
-            .map(ww_device::Instant::from_micros);
+        state.take_marks();
+        // nothing is observed by a client whose link is down (reset at LinkEvent::Down)
+        let observe_at = state.observe_wake().map(ww_device::Instant::from_micros);
         match select5(
-            server.wait_until(observe_at),
+            servers.wait(observe_at),
             Timer::at(next_pump),
             power::wait_event(),
             OBSERVE.wait(),
@@ -618,17 +681,11 @@ async fn server_task(mut server: UsbServer, state: &'static mut ServerState) {
         .await
         {
             // a due `Ready` (observe_at came) leaves `handle` nothing to do
-            Either5::First(ready) => {
-                if let Some(event) = server.handle(ready, state).await {
-                    info!("{:?}", event);
+            Either5::First((client, ready)) => {
+                if let Some(event) = servers.handle(client, ready, state).await {
+                    info!("{}: {:?}", client, event);
                     if matches!(event, LinkEvent::Down(_)) {
-                        state.observe.reset();
-                        state.log_frames.detach();
-                        for rx in &mut state.uart_rx {
-                            ww_stream::codec::CountedState::detach(rx);
-                        }
-                        ww_stream::codec::CountedState::detach(&mut state.uart_monitor);
-                        state.pd_log.detach();
+                        state.client_down(client);
                     }
                 }
             }
@@ -638,13 +695,14 @@ async fn server_task(mut server: UsbServer, state: &'static mut ServerState) {
             }
             Either5::Third(()) => {
                 while let Some(done) = power::take_cycle_done() {
-                    let Some(reply_to) = done.reply_to.filter(|_| server.is_up()) else {
+                    let Some(reply_to) = done.reply_to.filter(|to| servers.is_up(to.medium)) else {
                         continue;
                     };
+                    let mut out = servers.out(reply_to.medium);
                     let sent = match done.method {
                         power::CycleMethod::VbusCycle => {
                             ServerState::plug_vbus_cycle_send_return(
-                                &mut server.sink(),
+                                &mut out,
                                 reply_to,
                                 plug::cycle_result(done.result),
                             )
@@ -652,7 +710,7 @@ async fn server_task(mut server: UsbServer, state: &'static mut ServerState) {
                         }
                         power::CycleMethod::UsbCycle => {
                             ServerState::plug_usb_cycle_send_return(
-                                &mut server.sink(),
+                                &mut out,
                                 reply_to,
                                 plug::cycle_result(done.result),
                             )
@@ -660,7 +718,7 @@ async fn server_task(mut server: UsbServer, state: &'static mut ServerState) {
                         }
                         power::CycleMethod::VbusPulse => {
                             ServerState::plug_vbus_pulse_send_return(
-                                &mut server.sink(),
+                                &mut out,
                                 reply_to,
                                 plug::pulse_result(&done),
                             )
@@ -672,23 +730,29 @@ async fn server_task(mut server: UsbServer, state: &'static mut ServerState) {
                     }
                 }
             }
-            // a change from outside the server state (taken by next_wake / poll_properties) or a batch of samples
+            // a change of an observed property (taken by take_marks) or a batch of samples
             Either5::Fourth(()) => {}
-            Either5::Fifth(()) => state.uart_pump(&mut server).await,
+            Either5::Fifth(()) => state.uart_pump(servers).await,
         }
-        crate::log::pump(&mut state.log_frames).await;
+        crate::log::pump(&mut state.log_frames.stream).await;
         // the PD source's records (woken through OBSERVE): sent, or counted as lost while no host is there
-        state.pd_pump(&mut server).await;
-        if server.is_up() {
+        state.pd_pump(servers).await;
+        state.take_marks();
+        for &client in Client::ALL {
+            if !servers.is_up(client) {
+                continue;
+            }
+            state.select_client(client);
+            let mut out = servers.out(client);
             let now_us = Instant::now().as_micros();
             if state
-                .observe
+                .observe_state()
                 .next_wake(now_us)
                 .is_some_and(|at| at <= now_us)
                 && state
                     .poll_properties(
-                        &mut server.sink(),
-                        (),
+                        &mut out,
+                        client,
                         now_us,
                         &mut buf,
                         #[cfg(feature = "meter-samples")]
@@ -700,12 +764,7 @@ async fn server_task(mut server: UsbServer, state: &'static mut ServerState) {
                 cnt!(observe_send_errors: u32);
             }
             if state
-                .poll_streams(
-                    &mut server.sink(),
-                    now_us / 1000,
-                    &mut stream_buf,
-                    STREAM_BUDGET,
-                )
+                .poll_streams(&mut out, now_us / 1000, &mut stream_buf, STREAM_BUDGET)
                 .await
                 .is_err()
             {

@@ -66,19 +66,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "base64"
+version = "0.22.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
+
+[[package]]
 name = "bedrock_crash"
 version = "0.1.0"
-source = "git+https://github.com/romixlab/embedded_bedrock#a60c65153dc6173891bcc769a5f7d0574dab825e"
+source = "git+https://github.com/romixlab/embedded_bedrock?rev=7d024e44b152d5a0c1b363963c7f31a84f2a4b25#7d024e44b152d5a0c1b363963c7f31a84f2a4b25"
 dependencies = [
  "cortex-m",
  "cortex-m-rt",
+ "critical-section",
  "defmt 1.2.0",
 ]
 
 [[package]]
 name = "bedrock_led"
 version = "0.1.0"
-source = "git+https://github.com/romixlab/embedded_bedrock#a60c65153dc6173891bcc769a5f7d0574dab825e"
+source = "git+https://github.com/romixlab/embedded_bedrock?rev=7d024e44b152d5a0c1b363963c7f31a84f2a4b25#7d024e44b152d5a0c1b363963c7f31a84f2a4b25"
 dependencies = [
  "defmt 1.2.0",
  "embassy-sync",
@@ -90,7 +97,7 @@ dependencies = [
 [[package]]
 name = "bedrock_sync"
 version = "0.1.0"
-source = "git+https://github.com/romixlab/embedded_bedrock#a60c65153dc6173891bcc769a5f7d0574dab825e"
+source = "git+https://github.com/romixlab/embedded_bedrock?rev=7d024e44b152d5a0c1b363963c7f31a84f2a4b25#7d024e44b152d5a0c1b363963c7f31a84f2a4b25"
 dependencies = [
  "defmt 1.2.0",
  "embassy-sync",
@@ -103,12 +110,13 @@ dependencies = [
 [[package]]
 name = "bedrock_usb"
 version = "0.1.0"
-source = "git+https://github.com/romixlab/embedded_bedrock#a60c65153dc6173891bcc769a5f7d0574dab825e"
+source = "git+https://github.com/romixlab/embedded_bedrock?rev=7d024e44b152d5a0c1b363963c7f31a84f2a4b25#7d024e44b152d5a0c1b363963c7f31a84f2a4b25"
 dependencies = [
  "cortex-m",
  "critical-section",
  "defmt 1.2.0",
  "embassy-futures",
+ "embassy-net-driver",
  "embassy-stm32",
  "embassy-time",
  "ww_device",
@@ -476,6 +484,24 @@ checksum = "2d3777f6803ae78f411ded50869c6c628eb8d0174bcd92dd7d9e74dcb6d08af5"
 dependencies = [
  "num-traits",
 ]
+
+[[package]]
+name = "edge-http"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2e8d05b815a091dc636cc1d62374cf1b96b763117291242882f9741dd4e251ed"
+dependencies = [
+ "base64",
+ "heapless 0.9.3",
+ "httparse",
+ "sha1_smol",
+]
+
+[[package]]
+name = "edge-ws"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b0540ed0af1b8e98c055b74d87aec4ebd22c1bddb447bb625f5a86559f268bf"
 
 [[package]]
 name = "either"
@@ -955,6 +981,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
+name = "httparse"
+version = "1.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1217,6 +1249,7 @@ dependencies = [
  "defmt-rtt",
  "embassy-executor",
  "embassy-futures",
+ "embassy-net",
  "embassy-stm32",
  "embassy-sync",
  "embassy-time",
@@ -1541,6 +1574,12 @@ checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
 dependencies = [
  "serde_core",
 ]
+
+[[package]]
+name = "sha1_smol"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbfa15b3dddfee50a0fff136974b3e1bde555604ba463834a7eb7deb6417705d"
 
 [[package]]
 name = "sha2"
@@ -2216,9 +2255,13 @@ version = "0.7.0"
 source = "git+https://github.com/vhrdtech/wire_weaver#c8a646b3f1e0232e78f139cf59b66434a1efed99"
 dependencies = [
  "defmt 1.2.0",
+ "edge-http",
+ "edge-ws",
  "embassy-futures",
  "embassy-net",
+ "embassy-sync",
  "embassy-time",
+ "httparse",
  "shrink_wrap",
  "wire_weaver",
  "ww_client_server",

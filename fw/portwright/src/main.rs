@@ -14,6 +14,8 @@ mod init;
 mod last_reset;
 mod led;
 mod log;
+#[cfg(feature = "net")]
+mod net;
 mod pd;
 mod pins;
 mod power;

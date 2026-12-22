@@ -5,7 +5,7 @@
 //! SMBus through the hub watchdog task that owns the bus (`src/hub.rs`), UCPD through `src/ucpd.rs`. No memory
 //! writes: `reg_read` reads peripheral space only.
 
-use super::ServerState;
+use super::{Context, ServerState};
 use crate::{hub, led, pins, ucpd};
 use cnt::cnt;
 use portwright_api::Cause;

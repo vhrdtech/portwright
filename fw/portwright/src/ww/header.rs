@@ -1,6 +1,6 @@
 //! `header`: J701 VBUS_SW switch and the relay (`Header`, API-11), who has H1 / H2 (API-16).
 
-use super::ServerState;
+use super::{Context, ServerState};
 use crate::power::{self, Which};
 use portwright_api::Cause;
 use portwright_api::{PinMode, PowerError};
@@ -25,8 +25,8 @@ impl ServerState {
     ) -> SetResult<wire_weaver::Error<'_, PowerError, Cause>> {
         match power::set_header_mode(value) {
             Ok(()) => {
-                self.mark_changed_header_vbus_sw_mode();
-                self.mark_changed_header_vbus_sw();
+                crate::ww::OBSERVE.mark_changed_header_vbus_sw_mode();
+                crate::ww::OBSERVE.mark_changed_header_vbus_sw();
                 Set
             }
             Err(e) => SetError(super::plug::power_refused(e)),
@@ -48,7 +48,7 @@ impl ServerState {
         if let Err(e) = power::set_relay(value) {
             return SetError(super::plug::expander_down(e));
         }
-        self.mark_changed_header_relay();
+        crate::ww::OBSERVE.mark_changed_header_relay();
         Set
     }
 

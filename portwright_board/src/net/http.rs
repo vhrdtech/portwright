@@ -73,6 +73,24 @@ impl Refusal {
     }
 }
 
+const UPGRADE_START: &[u8] =
+    b"GET /ww HTTP/1.1\r\nHost: dongle\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ";
+const UPGRADE_END: &[u8] = b"\r\n\r\n";
+/// Length of [`upgrade_head`].
+pub const UPGRADE_HEAD_LEN: usize = UPGRADE_START.len() + KEY_LEN + UPGRADE_END.len();
+
+/// The shortest head of an upgrade with `key`: what the WebSocket server reads in place of the client's head, which
+/// was taken and checked here.
+pub fn upgrade_head(key: &[u8; KEY_LEN]) -> [u8; UPGRADE_HEAD_LEN] {
+    let mut head = [0; UPGRADE_HEAD_LEN];
+    let parts = UPGRADE_START.iter().chain(key).chain(UPGRADE_END);
+    for (to, from) in head.iter_mut().zip(parts) {
+        *to = *from;
+    }
+    head
+}
+
 /// What to do with a request.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -339,6 +357,16 @@ mod tests {
 
     const DEVICE: [u8; 4] = [10, 200, 7, 1];
     const KEY: &str = "dGhlIHNhbXBsZSBub25jZQ==";
+
+    #[test]
+    fn upgrade_head_is_one() {
+        let key: [u8; KEY_LEN] = KEY.as_bytes().try_into().unwrap();
+        let head = upgrade_head(&key);
+        let (taken, request) = Head::new().feed(&head).unwrap();
+        assert_eq!(taken, head.len());
+        assert_eq!(request.unwrap().key, Some(key));
+        assert!(request.unwrap().websocket && request.unwrap().version_13);
+    }
 
     /// The decision, with the head arriving in pieces of `piece` bytes.
     fn decide_in(head: &str, piece: usize) -> Result<Action, Refusal> {

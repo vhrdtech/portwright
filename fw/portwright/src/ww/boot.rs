@@ -3,7 +3,7 @@
 //! behind the hub, `ww dfu stm32 flash`), the boot state is always `Confirmed`, there is nothing to revert to. The
 //! resets themselves are `crate::boot`'s.
 
-use super::ServerState;
+use super::{Context, ServerState};
 use crate::boot::{REBOOT, Reboot};
 use portwright_api::Cause;
 use wire_weaver::prelude::*;

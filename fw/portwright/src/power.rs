@@ -23,6 +23,7 @@
 
 use core::cell::RefCell;
 
+use crate::ww::ReplyTo;
 use cnt::cnt;
 use defmt::{info, warn};
 use embassy_futures::select::{Either3, select3};
@@ -42,7 +43,6 @@ use portwright_api::{DataPath, GuardTrip, VbusMode, VbusState};
 use portwright_board::power::{
     CycleError, DataSwitch, ModeError, Sample, Switch, Timed, usb_cycle_start,
 };
-use wire_weaver::ReplyTo;
 use ww_si::Second;
 
 use crate::expander::{self, ExpanderDown};
