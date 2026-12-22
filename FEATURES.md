@@ -329,6 +329,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   - A supply on the plug rising over 1 s, and one on the receptacle: the right role each time.
   - Both sides powered, then each removed and connected again in every order; `pw power on` refused and accepted as above.
   - Two boards in a chain, with the first's plug VBUS off and on.
+- 🐛 **FW-103 Receptacle Rd is missing at the start of a warm reset**: a strobed dead-battery Rd stays off through NRST and
+  system resets (T3 in the board's dead-battery test), so UCPD1 shows no Rd from the reset until `main` makes it a
+  sink. The RAM setup alone takes about 12 ms (estimated). A USB-C source may turn VBUS off 0 to 20 ms after Rd goes,
+  and a board that the computer supplies then starts from power-on. Not seen or measured. Fix: `__pre_init` makes UCPD1
+  a sink as it does UCPD2 (FW-102). Check: scope on receptacle CC and VBUS over a reset from the debug probe.
 - 🧪 **FW-75 Device time in every observed update** (`fw/portwright/src/ww/mod.rs`, `OBSERVE_LIMITS`):
   `ObserveLimits::timestamps` on, so each `PropertyUpdate` carries the µs it was taken at and `pw power watch` stamps
   readings with it (CLI-58). The mock does the same. One varint more per update, +30 B flash; cycles not measured.
