@@ -952,12 +952,12 @@ async fn run_server_job<R: Send + 'static>(
         .expect("the mock's thread runs while MockDevice lives")
 }
 
-/// Waits in the scene of the mock at `path` until the host would list the USB device `(vid, pid)`, at most
+/// Waits in the scene of the mock at `path` until the host would list the USB device `device`, at most
 /// `timeout`, on the scene clock (CLI-26): `Some(None)` when it isn't listed by then, `None` when no mock runs at
 /// `path`.
 pub(crate) async fn wait_listed(
     path: &str,
-    device: (u16, u16),
+    device: wire_weaver_client::UsbId,
     timeout: std::time::Duration,
 ) -> Option<Option<std::time::Duration>> {
     let jobs = RUNNING

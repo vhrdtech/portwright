@@ -10,7 +10,7 @@ use portwright_core::client::observe::{
     BatchedOwned, ObserveEvent, Observer, PowerMeterObserve, PowerMeterUpdate, on_change, periodic,
 };
 use portwright_core::levels::Side;
-use portwright_core::usb::{UsbWait, VidPid, WaitResult};
+use portwright_core::usb::{UsbId, UsbWait, WaitResult};
 use portwright_core::vbus;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -530,9 +530,9 @@ impl Usb {
         let timeout = duration(timeout, "timeout")?;
         let wait = wait_for
             .map(|w| {
-                w.parse::<VidPid>()
+                w.parse::<UsbId>()
                     .map(|device| UsbWait { device, timeout })
-                    .map_err(|e| PyValueError::new_err(e.to_string()))
+                    .map_err(|e| PyValueError::new_err(format!("{w:?}: {e}")))
             })
             .transpose()?;
         self.shared.run(py, async move |d| {

@@ -1543,7 +1543,7 @@ async fn plug_gpio_takes_sbu() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn usb_cycle_cuts_data_and_vbus_on_request() {
-    use portwright_core::usb::{UsbWait, VidPid};
+    use portwright_core::usb::{UsbId, UsbWait};
     let (mock, dongle) = start("core/usb_cycle").await;
     dongle.plug().set_data(DataPath::Cut).await.unwrap();
     let cycle = dongle
@@ -1568,10 +1568,7 @@ async fn usb_cycle_cuts_data_and_vbus_on_request() {
         .unwrap();
     // no scene: nothing on the receptacle enumerates, so the wait runs out
     let wait = UsbWait {
-        device: VidPid {
-            vid: 0x1209,
-            pid: 0x0001,
-        },
+        device: UsbId::new(0x1209, 0x0001),
         timeout: Duration::from_secs(5),
     };
     let cycle = dongle
@@ -1596,7 +1593,7 @@ async fn usb_cycle_cuts_data_and_vbus_on_request() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn usb_cycle_waits_for_the_board_in_a_scene() {
     use portwright_core::mock::scene::{BOARD_USB, Scene};
-    use portwright_core::usb::{UsbWait, VidPid};
+    use portwright_core::usb::{UsbId, UsbWait};
     let mock = MockDevice::start_scene("core/usb_cycle_scene", Scene::BootingBoard);
     let dongle = mock.open().await.unwrap();
     dongle
@@ -1606,13 +1603,9 @@ async fn usb_cycle_waits_for_the_board_in_a_scene() {
         })
         .await
         .unwrap();
-    let board = VidPid {
-        vid: BOARD_USB.0,
-        pid: BOARD_USB.1,
-    };
     let wait = |timeout| {
         Some(UsbWait {
-            device: board,
+            device: BOARD_USB,
             timeout,
         })
     };
@@ -1647,10 +1640,7 @@ async fn usb_cycle_waits_for_the_board_in_a_scene() {
         .unwrap();
     assert_eq!(listed(short), None);
     let other = UsbWait {
-        device: VidPid {
-            vid: 0x0bda,
-            pid: 0x9210,
-        },
+        device: UsbId::new(0x0bda, 0x9210),
         timeout: Duration::from_secs(1),
     };
     let other = dongle
