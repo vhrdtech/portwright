@@ -8,9 +8,9 @@
 //! lists what is missing (`ww api scaffold portwright_api --use-async --server ServerState` prints every handler). Items
 //! not implemented yet answer `Unimplemented`. See https://github.com/vhrdtech/wire_weaver (`docs/`).
 
-#[cfg(feature = "adc-api")]
 #[cfg(feature = "acm")]
 mod acm;
+#[cfg(feature = "adc-api")]
 mod adc;
 mod boot;
 mod clients;
