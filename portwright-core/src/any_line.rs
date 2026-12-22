@@ -417,6 +417,7 @@ mod tests {
 
     #[tokio::test]
     async fn reads_the_device_contract_by_path() {
+        use crate::mock::MockDeviceExt as _;
         let mock = crate::mock::MockDevice::start("tests/any_line/contract");
         // the in-process device takes one link at a time
         let typed = mock.open().await.unwrap();

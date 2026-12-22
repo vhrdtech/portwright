@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use portwright_core::any_line::AnyLine;
 use portwright_core::first_flash::Boards;
-use portwright_core::mock::MockDevice;
 use portwright_core::mock::release::{MockReleases, mock_firmware_elf};
+use portwright_core::mock::{MockDevice, MockDeviceExt as _};
 use portwright_core::release::{ReleaseSource, download};
 use portwright_core::update::FirmwareImage;
 

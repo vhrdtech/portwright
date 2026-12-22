@@ -2,7 +2,7 @@
 //! is on its way, by as much as it takes for the next one to go out. What a host sees then depends only on the
 //! requests it sends and the events it takes, never on how fast it runs.
 //!
-//! The host side ([crate::paced]) asks only after a round trip, so every event sent before is in its queues; an ask
+//! The host side (`portwright_core::paced`, for one) asks only after a round trip, so every event sent before is in its queues; an ask
 //! carries the count of events sent before that round trip, and the mock answers [Asked::Raced] instead of stepping
 //! when more went out since.
 
@@ -22,12 +22,12 @@ const ASK_SPAN_US_MAX: u64 = 60_000_000;
 
 /// What an ask found.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Asked {
+pub enum Asked {
     /// Events went out: the clock stopped at the first moment one was due.
     Sent,
     /// Events went out since the asker counted them: it looks at its queue again before the clock moves.
     Raced,
-    /// Nothing comes without a request: the clock did not move past [ASK_SPAN_US_MAX].
+    /// Nothing comes without a request: the clock moved by 60 s at most.
     Nothing,
 }
 
@@ -58,19 +58,19 @@ impl SentCount {
 
 /// How the host side reaches a running mock's clock.
 #[derive(Clone, Debug)]
-pub(crate) struct Pacer {
+pub struct Pacer {
     pub(crate) asks: mpsc::WeakUnboundedSender<Ask>,
     pub(crate) sent: SentCount,
 }
 
 impl Pacer {
     /// Events the mock sent so far.
-    pub(crate) fn sent(&self) -> u64 {
+    pub fn sent(&self) -> u64 {
         self.sent.get()
     }
 
-    /// Asks for the next event, see [Ask]; `None` once the mock stopped.
-    pub(crate) async fn ask(&self, seen: u64) -> Option<Asked> {
+    /// Asks for the next event, if none went out since the count `seen` of [Self::sent]; `None` once the mock stopped.
+    pub async fn ask(&self, seen: u64) -> Option<Asked> {
         let asks = self.asks.upgrade()?;
         let (done, asked) = oneshot::channel();
         let until = Until::Event { seen };

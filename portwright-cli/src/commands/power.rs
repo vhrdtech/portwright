@@ -1072,7 +1072,7 @@ impl Render for WatchLine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use portwright_core::mock::MockDevice;
+    use portwright_core::mock::{MockDevice, MockDeviceExt as _};
 
     fn mv(v: i32) -> Volt {
         Volt::milli(v)

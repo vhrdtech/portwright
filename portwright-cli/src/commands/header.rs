@@ -173,7 +173,7 @@ impl Render for Relay {
 #[cfg(test)]
 mod tests {
     use portwright_core::api::{VbusMode, VbusState};
-    use portwright_core::mock::MockDevice;
+    use portwright_core::mock::{MockDevice, MockDeviceExt as _};
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn vbus_on_off_and_relay() {

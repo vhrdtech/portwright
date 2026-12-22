@@ -450,7 +450,7 @@ mod tests {
     use super::*;
     use crate::output::render;
     use portwright_core::api;
-    use portwright_core::mock::MockDevice;
+    use portwright_core::mock::{MockDevice, MockDeviceExt as _};
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn plug_pins_drive_read_and_let_go() {

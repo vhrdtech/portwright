@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use portwright_bench::{Bench, Scene};
 use portwright_cli::exit::ExitCode;
-use portwright_core::mock::ResetCause;
+use portwright_core::mock::{MockDeviceExt as _, ResetCause};
 use portwright_core::swd_memtest::{PORTWRIGHT_PROBE, ProbeSource};
 
 use super::book::check_session;

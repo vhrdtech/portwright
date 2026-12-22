@@ -33,6 +33,7 @@ use wire_weaver_client::UsbId;
 use ww_si::{Ampere, Coulomb, Joule, Prefix, Second, Volt};
 
 use super::MockState;
+use portwright_api_host::vbus;
 
 mod sensor_node;
 
@@ -145,7 +146,7 @@ impl Scene {
             Scene::SensorNode => (false, 0),
         };
         if powered {
-            state.plug_vbus_mode = crate::vbus::force_on(crate::vbus::DEFAULT_MAX_VOLTAGE_V);
+            state.plug_vbus_mode = vbus::force_on(vbus::DEFAULT_MAX_VOLTAGE_V);
             state.plug_vbus = VbusState::On;
         }
         state.scene = Some(SceneState::new(self));
@@ -806,7 +807,7 @@ mod tests {
         let mut state = Scene::BootingBoard.state();
         assert_eq!(state.reading.current.to_f64(), 0.0);
         state.plug_vbus = VbusState::On;
-        state.plug_vbus_mode = crate::vbus::force_on(5.5);
+        state.plug_vbus_mode = vbus::force_on(5.5);
         state.scene_advance(50_000);
         let boot_loader = state.reading.current.to_f64();
         assert!((0.028..0.034).contains(&boot_loader), "{boot_loader}");
@@ -822,7 +823,7 @@ mod tests {
     fn selftest_faults_and_the_board_boots_again() {
         let mut state = Scene::BootingBoard.state();
         state.plug_vbus = VbusState::On;
-        state.plug_vbus_mode = crate::vbus::force_on(5.5);
+        state.plug_vbus_mode = vbus::force_on(5.5);
         state.scene_advance(2_000_000);
         let scene = state.scene.as_mut().unwrap();
         scene.log_sent = scene.log_due().len();
@@ -841,7 +842,7 @@ mod tests {
     #[test]
     fn phone_over_the_trip_current_trips_the_plug() {
         let mut state = Scene::Phone.state();
-        state.plug_vbus_mode = crate::vbus::auto(5.5, 1.0);
+        state.plug_vbus_mode = vbus::auto(5.5, 1.0);
         state.scene_advance(GUARD_UPDATE_US);
         assert_eq!(state.plug_vbus, VbusState::Tripped(GuardTrip::OverCurrent));
         assert_eq!(
@@ -861,20 +862,20 @@ mod tests {
     fn host_vbus_over_the_limit_trips_and_refuses() {
         let mut state = Scene::BootingBoard.state();
         state.plug_vbus = VbusState::On;
-        state.plug_vbus_mode = crate::vbus::force_on(5.5);
+        state.plug_vbus_mode = vbus::force_on(5.5);
         state.scene_advance(1_000_000);
         state.scene.as_mut().unwrap().source_v = 9.0;
         state.scene_advance(GUARD_UPDATE_US);
         assert_eq!(state.plug_vbus, VbusState::Tripped(GuardTrip::OverVoltage));
-        assert!(state.apply(&crate::vbus::force_on(5.5)).is_err());
-        assert_eq!(state.apply(&crate::vbus::force_on(12.0)), Ok(VbusState::On));
+        assert!(state.apply(&vbus::force_on(5.5)).is_err());
+        assert_eq!(state.apply(&vbus::force_on(12.0)), Ok(VbusState::On));
     }
 
     /// An update that still holds the old VBUS refuses the switch, which would trip at the end of that update.
     #[test]
     fn a_falling_host_vbus_refuses_until_the_update_is_over() {
         let mut state = Scene::BootingBoard.state();
-        let mode = crate::vbus::force_on(5.5);
+        let mode = vbus::force_on(5.5);
         state.scene.as_mut().unwrap().source_v = 9.0;
         state.scene_advance(GUARD_UPDATE_US + STEP_US);
         state.scene.as_mut().unwrap().source_v = 5.0;
@@ -893,7 +894,7 @@ mod tests {
     #[test]
     fn a_receptacle_below_the_device_feeds_back() {
         let mut state = Scene::Phone.state();
-        state.plug_vbus_mode = crate::vbus::force_on(5.5);
+        state.plug_vbus_mode = vbus::force_on(5.5);
         state.set_plug_supply(5_000);
         state.scene_advance(2 * GUARD_UPDATE_US);
         assert_eq!(state.plug_vbus, VbusState::On, "both have 5 V");
@@ -920,7 +921,7 @@ mod tests {
     #[test]
     fn comparator_cuts_within_a_step() {
         let mut state = Scene::Phone.state();
-        state.plug_vbus_mode = crate::vbus::force_on(5.5);
+        state.plug_vbus_mode = vbus::force_on(5.5);
         state.scene_advance(STEP_US);
         assert_eq!(state.plug_vbus, VbusState::On, "1.4 A is under it");
         // more current out of the plug than the phone takes: a negative back-feed
@@ -937,7 +938,7 @@ mod tests {
     fn u601_latches_above_6_2_a_toward_the_computer() {
         let mut state = Scene::Phone.state();
         // 6 A back through the computer's port resistance lifts VBUS above 5.5 V
-        state.plug_vbus_mode = crate::vbus::force_on(12.0);
+        state.plug_vbus_mode = vbus::force_on(12.0);
         let scene = state.scene.as_mut().unwrap();
         scene.back_feed_a = 6.0 + dut_current_a(Scene::Phone, 30.0);
         state.scene_advance(10 * STEP_US);
@@ -951,7 +952,7 @@ mod tests {
     #[test]
     fn phone_under_the_trip_current_charges() {
         let mut state = Scene::Phone.state();
-        state.plug_vbus_mode = crate::vbus::auto(5.5, 2.0);
+        state.plug_vbus_mode = vbus::auto(5.5, 2.0);
         state.scene_advance(10_000_000);
         assert_eq!(state.plug_vbus, VbusState::On);
     }

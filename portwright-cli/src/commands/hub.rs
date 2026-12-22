@@ -105,7 +105,7 @@ mod tests {
     use super::*;
     use crate::cli::Format;
     use crate::output::render;
-    use portwright_core::mock::MockDevice;
+    use portwright_core::mock::{MockDevice, MockDeviceExt as _};
 
     fn state(phase: HubPhase, recoveries: u32, last_cause: Option<HubLoss>) -> Status {
         Status(HubState {

@@ -134,6 +134,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Changed
 
+- The mock dongle is a crate, `portwright_mock`; Rust code imports `MockDeviceExt` for `MockDevice::open` and `entry` (CORE-35).
 - Firmware: the die temperature uses both factory points, about ±7 °C at 70 °C, was ±10 °C (FW-106).
 - `pw adc list` says `calibrated` for the meter's channels on a calibrated board (FW-9).
 - The plug UART measures the target and sends nothing to one below VIO; `pw uart` warns (FW-109).

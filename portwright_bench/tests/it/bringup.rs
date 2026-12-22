@@ -24,7 +24,7 @@ use portwright_core::image::FirmwareImage;
 use portwright_core::lock::LockOptions;
 use portwright_core::mock::release::mock_firmware_elf;
 use portwright_core::mock::scene::Scene;
-use portwright_core::mock::{MockDevice, MockState};
+use portwright_core::mock::{MockDevice, MockDeviceExt as _, MockState};
 use portwright_core::{DeviceEntry, Result};
 
 const HUB: &str = "3-2";

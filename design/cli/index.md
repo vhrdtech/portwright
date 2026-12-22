@@ -76,7 +76,7 @@ flowchart LR
 Design Notes:
 
 - Commands are tested against an **in-process mock** instead of a hand-written transport trait (CORE-3,
-  `portwright-core/src/mock/`): the generated `PortwrightApi` server runs on WireWeaver's own `in_process` transport, so
+  `portwright_mock/`): the generated `PortwrightApi` server runs on WireWeaver's own `in_process` transport, so
   tests exercise the same host stack (link setup, version check, timeouts, observe) as the real USB link, with no
   parallel abstraction to keep in sync.
 - Firmware update is exposed through the same front end even though its underlying mechanism (CLI-10, FW-12) isn't

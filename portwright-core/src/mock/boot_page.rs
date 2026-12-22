@@ -9,11 +9,6 @@ use ww_stm32_dfu::sim::SimStm32Dfu;
 
 use super::release::{MOCK_HEADER_BYTES, MockFirmware};
 
-/// What the boot page in this pw's images says about itself.
-pub(super) fn this_page() -> PageInfo {
-    PageInfo::of_page(BOOT_PAGE).expect("the built boot page says what it is")
-}
-
 /// The built boot page with another version or layout.
 pub(crate) fn page_as(info: PageInfo) -> Vec<u8> {
     let mut page = BOOT_PAGE.to_vec();

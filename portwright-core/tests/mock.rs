@@ -8,7 +8,7 @@ use portwright_core::client::observe::{
     BatchedOwned, ObserveEvent, PlugObserve, PowerMeterObserve, on_change,
 };
 use portwright_core::levels::{Measurement, Side};
-use portwright_core::mock::{MockDevice, MockState, Supply, VioFault};
+use portwright_core::mock::{MockDevice, MockDeviceExt as _, MockState, Supply, VioFault};
 use portwright_core::{DeviceErrorKind, Dongle, Error};
 use ww_si::Prefix;
 
@@ -2969,4 +2969,54 @@ async fn swd_session_rules() {
     assert!(!drives_cc().await);
     debug.ucpd_role(UcpdPort::Ucpd2, CcRole::Off).await.unwrap();
     dongle.close().await.unwrap();
+}
+
+/// Every message of the phone's negotiation decodes without a rest or a note (CORE-18).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn records_decode_as_a_negotiation() {
+    use portwright_core::pd::{LogItem, LogReader};
+
+    let scene = portwright_core::mock::scene::Scene::Phone.state();
+    let (mock, dongle) = start_at("core/pd-negotiation", scene).await;
+    let mut records = dongle.pd_log().await.expect("the PD log");
+    dongle
+        .plug()
+        .set_pd_source(PdSource::Source {
+            max_current: Ampere::new(Prefix::Milli, 3000),
+            sender_response: None,
+        })
+        .await
+        .expect("the PD source on");
+    mock.advance(Duration::from_secs(1)).await;
+    let mut reader = LogReader::new();
+    let mut names = Vec::new();
+    while names.len() < 8 {
+        let event = tokio::time::timeout(Duration::from_secs(2), records.recv_event())
+            .await
+            .expect("a record of the negotiation")
+            .expect("the log goes on");
+        let portwright_core::client::observe::StreamEvent::Item { value: record, .. } = event
+        else {
+            continue;
+        };
+        if let LogItem::Message(entry) = reader.read(&record, std::time::SystemTime::UNIX_EPOCH) {
+            let message = entry.decoded.expect("a message has bytes");
+            assert_eq!(message.undecoded, None, "{message:?}");
+            assert_eq!(message.notes, Vec::<String>::new(), "{message:?}");
+            names.push(message.name());
+        }
+    }
+    assert_eq!(
+        names,
+        [
+            "Source_Capabilities",
+            "GoodCRC",
+            "Request",
+            "GoodCRC",
+            "Accept",
+            "GoodCRC",
+            "PS_RDY",
+            "GoodCRC",
+        ]
+    );
 }
