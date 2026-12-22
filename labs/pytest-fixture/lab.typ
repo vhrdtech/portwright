@@ -46,4 +46,4 @@ the console output in its report.
 
 == What next
 
-- Lab "Test farm": many boards on one PC. Run the same tests for each board with its own `--portwright`.
+- Lab "A test farm": many boards on one PC. Run the same tests for each board with its own `--portwright`.

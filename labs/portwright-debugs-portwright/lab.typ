@@ -45,4 +45,4 @@ shows what B draws, so you see B's firmware's power as you change it.
 
 == What next
 
-- Lab "Daisy chain": more than two.
+- Lab "How long can the chain be?": more than two.

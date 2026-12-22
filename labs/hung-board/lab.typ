@@ -51,4 +51,4 @@ Unplug the board's network cable to test it: the power goes off after three miss
 
 == What next
 
-- Lab "Test farm": a watchdog for each board in a rack.
+- Lab "A test farm": a watchdog for each board in a rack.

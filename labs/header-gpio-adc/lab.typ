@@ -50,4 +50,4 @@ hold the button a little longer, or pass a shorter `--interval`. Twice the volta
 
 == What next
 
-- Lab "Hung board": combine a GPIO watch with power cycling.
+- Lab "Reviving a hung board": combine a GPIO watch with power cycling.

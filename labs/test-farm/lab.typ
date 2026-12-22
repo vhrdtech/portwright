@@ -47,4 +47,4 @@ failed, naming which.
 
 == What next
 
-- Lab "A rack console": a small BMC for a rack of single-board computers.
+- Lab "A rack console from dongles": a small BMC for a rack of single-board computers.

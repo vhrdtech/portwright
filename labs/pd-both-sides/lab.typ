@@ -45,4 +45,4 @@ The phone asks for the highest offer it supports, usually within 100-300 ms of p
 
 == What next
 
-- Lab "PD edge cases": check how your own device copes with unusual but valid offers.
+- Lab "PD edge cases for your own device": check how your own device copes with unusual but valid offers.

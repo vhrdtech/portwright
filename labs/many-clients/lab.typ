@@ -51,4 +51,4 @@ it, and another client gets an error until the first one closes it.
 
 == What next
 
-- Lab "Test farm": many clients, many dongles, from other computers too.
+- Lab "A test farm": many clients, many dongles, from other computers too.

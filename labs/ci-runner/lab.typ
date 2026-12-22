@@ -60,5 +60,5 @@ artifact. Two jobs never fight over the board: the action takes a lock on the do
 
 == What next
 
-- Lab "pytest fixture": the same steps from Python tests.
-- Lab "Test farm": many boards, many runners.
+- Lab "Hardware tests with pytest": the same steps from Python tests.
+- Lab "A test farm": many boards, many runners.

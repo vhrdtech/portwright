@@ -39,4 +39,4 @@ cycle time and back on.
 
 == What next
 
-- Lab "Hung board": the same cycle triggered by a script instead of a finger.
+- Lab "Reviving a hung board": the same cycle triggered by a script instead of a finger.

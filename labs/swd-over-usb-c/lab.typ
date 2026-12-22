@@ -45,5 +45,5 @@ before you connect.
 
 == What next
 
-- Lab "SWD link memtest": check the link is clean before you trust it.
+- Lab "Is the SWD link clean?": check the link is clean before you trust it.
 - Lab "Logs next to current": the board's log and its power draw on one timeline.

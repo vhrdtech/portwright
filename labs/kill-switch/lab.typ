@@ -46,4 +46,4 @@ can go on right away. `pw power status` shows the mode `on, max 5.50 V` and the 
 == What next
 
 - Lab "Safe first power-on": the same switch with a current limit for a board you've never powered.
-- Lab "Hung board": power-cycle a device automatically when it stops answering.
+- Lab "Reviving a hung board": power-cycle a device automatically when it stops answering.

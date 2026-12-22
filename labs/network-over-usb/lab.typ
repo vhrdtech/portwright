@@ -34,4 +34,4 @@ Portwright answers. Until the app is published, it also says that it could not l
 
 == What next
 
-- Lab "WebUSB": the same app from our website, straight over USB, in Chrome.
+- Lab "Drive Portwright from a web page": the same app from our website, straight over USB, in Chrome.

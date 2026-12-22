@@ -47,4 +47,4 @@ could expose it as `can0` for the usual tools.
 
 == What next
 
-- Lab "A rack console": CAN boards in a rack, each on a Portwright.
+- Lab "A rack console from dongles": CAN boards in a rack, each on a Portwright.

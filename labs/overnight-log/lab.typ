@@ -48,5 +48,5 @@ charging loss.
 
 == What next
 
-- Lab "Standby current": what the phone draws once it's full.
+- Lab "Is it really asleep?": what the phone draws once it's full.
 - Lab "Energy per operation": the same totals around a single action in a test.

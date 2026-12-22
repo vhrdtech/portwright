@@ -59,4 +59,4 @@ trace; `replay` repeats the same sequence, so a once-a-week bug reproduces in mi
 
 == What next
 
-- Lab "A rack console": a soak test for each board in a rack.
+- Lab "A rack console from dongles": a soak test for each board in a rack.

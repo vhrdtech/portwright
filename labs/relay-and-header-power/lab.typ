@@ -49,4 +49,4 @@ can be at any ground, but it is for signals, not motors.
 
 == What next
 
-- Lab "Hung board": press a stuck board's reset from a script.
+- Lab "Reviving a hung board": press a stuck board's reset from a script.

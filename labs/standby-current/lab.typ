@@ -46,4 +46,4 @@ tick. A long mean smooths out the noise of single readings.
 
 == What next
 
-- Lab "Inrush": what happens in the first milliseconds after power-on.
+- Lab "The first 50 milliseconds": what happens in the first milliseconds after power-on.

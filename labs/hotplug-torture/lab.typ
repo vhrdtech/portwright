@@ -46,4 +46,4 @@ USB stack (it misses a reset) or the host driver. The log file has the time of e
 
 == What next
 
-- Lab "Power-cut test": the same idea for power instead of data.
+- Lab "Pull the plug at the worst moment": the same idea for power instead of data.

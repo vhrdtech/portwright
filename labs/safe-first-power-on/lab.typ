@@ -48,4 +48,4 @@ error, so a production script can do the same.
 
 == What next
 
-- Lab "Inrush": measure the startup peak to pick a tight trip.
+- Lab "The first 50 milliseconds": measure the startup peak to pick a tight trip.

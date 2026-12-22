@@ -31,4 +31,4 @@ the computer and a device: the device behind the fifth dongle doesn't enumerate,
 
 == What next
 
-- Lab "Soak test": chains make good long-running fixtures, too.
+- Lab "A week-long soak test": chains make good long-running fixtures, too.

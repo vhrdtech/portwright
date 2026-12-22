@@ -40,4 +40,4 @@ a test limit. Put the assert in CI and a regression shows up the day it lands.
 
 == What next
 
-- Lab "CI runner": run this on every commit.
+- Lab "A hardware CI runner": run this on every commit.
