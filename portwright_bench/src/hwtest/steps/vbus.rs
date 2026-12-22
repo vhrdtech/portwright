@@ -221,10 +221,23 @@ async fn point(cx: &Cx, board: &str, volts: f64, load: Load) -> Result<Point, Ha
 
 /// Why the points give no constants. Only a wrong supply voltage is the jig's.
 fn no_fit(e: CalibrationError) -> Halt {
-    let why = format!("no calibration: {e}");
     match e {
-        CalibrationError::NoZero => Halt::Bench(why),
-        _ => Halt::Board(why),
+        CalibrationError::NoZero | CalibrationError::NoHighZero(_) => {
+            Halt::Bench(format!("the supply is not at 5 or 20 V: {e}"))
+        }
+        // the texts of these two are for a file of points, which nobody has here
+        CalibrationError::Outliers(all) => {
+            let off: Vec<String> = all
+                .iter()
+                .map(|o| format!("{} {:+.3} {}", o.quantity, o.error, o.unit))
+                .collect();
+            let off = off.join(", ");
+            Halt::Board(format!("the meter's readings are not on one line: {off}"))
+        }
+        CalibrationError::Limits(needed) => Halt::Board(format!(
+            "the meter is off by more than a calibration corrects: {needed:?}"
+        )),
+        _ => Halt::Board(format!("no calibration: {e}")),
     }
 }
 
