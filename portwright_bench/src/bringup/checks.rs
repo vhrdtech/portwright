@@ -8,7 +8,8 @@ use std::time::Duration;
 use portwright_board::vio::{Supply, dac};
 use portwright_core::any_line::AnyLine;
 use portwright_core::api::{
-    DataPath, GainCorrection, HubPhase, MeterCalibration, Orientation, SbuFunction, VbusMode,
+    ButtonAction, DataPath, GainCorrection, HubPhase, MeterCalibration, Orientation, SbuFunction,
+    VbusMode,
 };
 use portwright_core::levels::Side;
 use portwright_core::update::FirmwareVersion;
@@ -250,6 +251,28 @@ pub fn setting_write(cx: &mut Cx) -> Step<'_> {
         );
         let boots = Some(f64::from(before));
         cx.within("boot_count", f64::from(after), "", (boots, boots), FW_104);
+        Ok(())
+    })
+}
+
+pub fn button_action(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        // `Off` last: nobody's press switches anything after it
+        for (action, name) in [
+            (ButtonAction::ToggleVbus, "toggle_vbus"),
+            (ButtonAction::CycleVbus, "cycle_vbus"),
+            (ButtonAction::ToggleData, "toggle_data"),
+            (ButtonAction::Off, "off"),
+        ] {
+            cx.first()?.inputs().set_button_action(action).await?;
+            let is = cx.first()?.inputs().button_action().await?;
+            cx.expect(
+                name,
+                format!("{is:?}"),
+                &format!("{action:?}"),
+                "FEATURES.md API-13",
+            );
+        }
         Ok(())
     })
 }

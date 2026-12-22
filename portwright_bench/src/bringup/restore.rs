@@ -1,7 +1,7 @@
 //! The state a board was found in, and putting it back: after every check that switched something, on a stop and at
 //! the end.
 
-use portwright_core::api::{DataPath, Orientation, SbuFunction, VbusMode};
+use portwright_core::api::{ButtonAction, DataPath, Orientation, SbuFunction, VbusMode};
 use portwright_core::{Dongle, Error, Result};
 use serde::{Deserialize, Serialize};
 use ww_si::{Ampere, Prefix, Second, Volt, Watt};
@@ -102,6 +102,39 @@ impl From<Way> for Orientation {
     }
 }
 
+/// What a press of the button does (`inputs.button_action`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Press {
+    Nothing,
+    ToggleVbus,
+    CycleVbus,
+    ToggleData,
+}
+
+impl Press {
+    fn of(a: ButtonAction) -> Result<Self> {
+        Ok(match a {
+            ButtonAction::Off => Press::Nothing,
+            ButtonAction::ToggleVbus => Press::ToggleVbus,
+            ButtonAction::CycleVbus => Press::CycleVbus,
+            ButtonAction::ToggleData => Press::ToggleData,
+            ButtonAction::Unknown(_) => return Err(newer("button action")),
+        })
+    }
+}
+
+impl From<Press> for ButtonAction {
+    fn from(p: Press) -> Self {
+        match p {
+            Press::Nothing => ButtonAction::Off,
+            Press::ToggleVbus => ButtonAction::ToggleVbus,
+            Press::CycleVbus => ButtonAction::CycleVbus,
+            Press::ToggleData => ButtonAction::ToggleData,
+        }
+    }
+}
+
 /// Everything a check may change.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Found {
@@ -115,6 +148,7 @@ pub struct Found {
     pub sbu_pull_ups: bool,
     pub plug_orientation: Way,
     pub meter_window_us: i32,
+    pub button_action: Press,
 }
 
 /// VIO in mV. A supply that the board switched off by itself answers an error until the next write: 0.
@@ -143,6 +177,7 @@ impl Found {
             sbu_pull_ups: d.sbu().pullups().await?,
             plug_orientation: Way::from(d.plug().orientation().await?),
             meter_window_us: window_us(d).await?,
+            button_action: Press::of(d.inputs().button_action().await?)?,
         })
     }
 
@@ -165,6 +200,7 @@ impl Found {
         note("plug VBUS", self.plug(d).await);
         note("plug USB data", self.data(d).await);
         note("setting meter_window", self.window(d).await);
+        note("button action", self.button(d).await);
         failed
     }
 
@@ -235,6 +271,15 @@ impl Found {
             DataPath::Cut
         };
         d.plug().set_data(path).await
+    }
+
+    async fn button(&self, d: &Dongle) -> Result<()> {
+        if Press::of(d.inputs().button_action().await?)? == self.button_action {
+            return Ok(());
+        }
+        d.inputs()
+            .set_button_action(self.button_action.into())
+            .await
     }
 
     async fn window(&self, d: &Dongle) -> Result<()> {

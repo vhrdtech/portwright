@@ -174,7 +174,7 @@ impl fmt::Debug for DeviceError {
 
 /// The text of a common error. An invalid argument keeps its reason, which says what is wrong, and drops
 /// WireWeaver's argument number, which names nothing the user typed.
-fn common_text<D>(common: &CommonErrorOwned<D>) -> String
+pub(crate) fn common_text<D>(common: &CommonErrorOwned<D>) -> String
 where
     D: fmt::Display,
     CommonErrorOwned<D>: fmt::Display,
@@ -371,10 +371,9 @@ impl Error {
     /// whatever the client knew of the type, one this host can't read stays as its bytes.
     pub(crate) fn common_raw(item: &str, common: RawCommonErrorOwned) -> Self {
         let message = match common.typed::<portwright_api::Cause>() {
-            // the cause names the net; what the user can act on is who drives it (FW-102)
             Ok(CommonErrorOwned::Refused {
-                reason: DetailOwned::Typed(portwright_api::Cause::PlugVbus),
-            }) => "Refused: the device on the plug supplies VBUS".to_owned(),
+                reason: DetailOwned::Typed(cause),
+            }) => crate::texts::refused_by(cause),
             Ok(typed) => common_text(&typed),
             Err(_) => common_text(&common),
         };

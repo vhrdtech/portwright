@@ -121,8 +121,9 @@ Arguments:
           Possible values:
           - plug_vbus_at_boot:        `plug.vbus_mode` at boot: `off`, `on
             [--max-voltage V]`, `auto --trip A [--max-voltage V]`
-          - button_action:            Action of the button, stored but without
-            effect so far: `off`, `toggle-vbus`, `cycle-vbus` or `toggle-data`
+          - button_action:            What a press of the button does, from now
+            on and after a start: `off`, `toggle-vbus`, `cycle-vbus` (0.5 s off)
+            or `toggle-data`
           - meter_window:             Boot value of `meter.window`: a duration,
             0.8 ms..=14.3 ms (one ADC buffer), e.g. `10ms`
           - meter_deadband:           Boot value of `meter.deadband`:

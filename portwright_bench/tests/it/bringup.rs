@@ -302,6 +302,7 @@ fn bad(id: &str) -> Option<Bad> {
             }
         }),
         "button-level" => board(|s| s.faults.button_mv = Some(1_000)),
+        "button-action" => board(|s| s.faults.button_action_lost = true),
         "HUB-1" => site(SiteFaults {
             hub_speed: Some(12),
             ..SiteFaults::default()

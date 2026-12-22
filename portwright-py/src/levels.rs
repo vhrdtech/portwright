@@ -775,7 +775,7 @@ level!(
     "Settings"
 );
 
-fn action_name(a: ButtonAction) -> &'static str {
+pub(crate) fn action_name(a: ButtonAction) -> &'static str {
     match a {
         ButtonAction::Off => "off",
         ButtonAction::ToggleVbus => "toggle_vbus",

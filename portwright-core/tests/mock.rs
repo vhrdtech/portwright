@@ -102,8 +102,8 @@ async fn settings() {
     );
     assert_eq!(
         dongle.inputs().button_action().await.unwrap(),
-        ButtonAction::Off,
-        "stored only"
+        ButtonAction::CycleVbus,
+        "applied live"
     );
     settings.set_meter_window(ms(100)).await.unwrap();
     assert_eq!(
@@ -157,6 +157,10 @@ async fn settings() {
         VbusMode::ForceOff
     );
     assert_eq!(settings.button_action().await.unwrap(), ButtonAction::Off);
+    assert_eq!(
+        dongle.inputs().button_action().await.unwrap(),
+        ButtonAction::Off
+    );
     assert_eq!(mock.state().await.label, "", "reset clears the label");
 }
 
@@ -659,6 +663,149 @@ async fn input_events_carry_every_edge() {
     assert_eq!(dongle.inputs().switch().await.unwrap(), to);
 }
 
+/// A click of 150 ms and what came of it; panics when the dongle says nothing about an action.
+async fn click(
+    mock: &MockDevice,
+    events: &mut portwright_core::client::observe::Stream<InputEvent>,
+) -> (ButtonAction, ActionOutcome, u64) {
+    mock.with(|s| s.click_button(150)).await;
+    let (mut pressed_ms, mut acted, mut released) = (0, None, false);
+    while acted.is_none() || !released {
+        match next_input(events).await {
+            (Some(InputEvent::Pressed), t_ms) => pressed_ms = t_ms,
+            (Some(InputEvent::Released { .. }), _) => released = true,
+            (Some(InputEvent::Acted { action, outcome }), t_ms) => {
+                acted = Some((action, outcome, t_ms - pressed_ms));
+            }
+            other => panic!("no part of a click: {other:?}"),
+        }
+    }
+    acted.expect("the loop ends with it")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_press_toggles_vbus_as_the_computer_left_it() {
+    use ButtonAction::ToggleVbus;
+    let (mock, dongle) = start("core/button-vbus").await;
+    let (inputs, plug) = (dongle.inputs(), dongle.plug());
+    let mut events = inputs.events().await.unwrap();
+    inputs.set_button_action(ToggleVbus).await.unwrap();
+    let force_off = ActionOutcome::Power(PowerError::ForceOff);
+    assert_eq!(
+        click(&mock, &mut events).await,
+        (ToggleVbus, force_off.clone(), 0)
+    );
+
+    let on = portwright_core::vbus::force_on(5.5);
+    plug.set_vbus_mode(on.clone()).await.unwrap();
+    assert_eq!(click(&mock, &mut events).await.1, ActionOutcome::Done);
+    assert_eq!(plug.vbus_mode().await.unwrap(), VbusMode::ForceOff);
+    assert_eq!(plug.vbus().await.unwrap(), VbusState::Off);
+    assert_eq!(click(&mock, &mut events).await.1, ActionOutcome::Done);
+    assert_eq!(plug.vbus_mode().await.unwrap(), on, "the mode put away");
+    assert_eq!(plug.vbus().await.unwrap(), VbusState::On);
+
+    // the guard refuses a press as it refuses the call, and the mode waits for the next one
+    click(&mock, &mut events).await;
+    mock.with(|s| s.reading.vbus_in = mv(9_000)).await;
+    let over = PowerError::OverVoltage {
+        measured: mv(9_000),
+    };
+    assert_eq!(
+        click(&mock, &mut events).await.1,
+        ActionOutcome::Power(over)
+    );
+    assert_eq!(plug.vbus().await.unwrap(), VbusState::Off);
+    mock.with(|s| s.reading.vbus_in = mv(5_000)).await;
+    assert_eq!(click(&mock, &mut events).await.1, ActionOutcome::Done);
+
+    // what the computer switches off stays off, also after a press switched it off first
+    click(&mock, &mut events).await;
+    plug.set_vbus_mode(VbusMode::ForceOff).await.unwrap();
+    assert_eq!(click(&mock, &mut events).await.1, force_off);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_press_cycles_vbus_once_and_never_out_of_a_trip() {
+    let (mock, dongle) = start("core/button-cycle").await;
+    let (inputs, plug) = (dongle.inputs(), dongle.plug());
+    let mut events = inputs.events().await.unwrap();
+    inputs
+        .set_button_action(ButtonAction::CycleVbus)
+        .await
+        .unwrap();
+    plug.set_vbus_mode(portwright_core::vbus::force_on(5.5))
+        .await
+        .unwrap();
+    assert_eq!(
+        click(&mock, &mut events).await,
+        (ButtonAction::CycleVbus, ActionOutcome::Done, 500),
+        "told at the end of the cycle"
+    );
+    assert_eq!(plug.vbus().await.unwrap(), VbusState::On);
+    assert_eq!(mock.state().await.vbus_cycles, 1);
+
+    let tripped = VbusState::Tripped(portwright_core::api::GuardTrip::OverCurrent);
+    mock.with(move |s| s.plug_vbus = tripped).await;
+    for action in [ButtonAction::CycleVbus, ButtonAction::ToggleVbus] {
+        inputs.set_button_action(action).await.unwrap();
+        assert_eq!(
+            click(&mock, &mut events).await.1,
+            ActionOutcome::Power(PowerError::Latched)
+        );
+    }
+    assert_eq!(plug.vbus().await.unwrap(), tripped);
+    assert_eq!(mock.state().await.vbus_cycles, 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_press_toggles_data_while_the_expander_answers() {
+    let (mock, dongle) = start("core/button-data").await;
+    let (inputs, plug) = (dongle.inputs(), dongle.plug());
+    let mut events = inputs.events().await.unwrap();
+    inputs
+        .set_button_action(ButtonAction::ToggleData)
+        .await
+        .unwrap();
+    for path in [DataPath::Cut, DataPath::Connected] {
+        assert_eq!(click(&mock, &mut events).await.1, ActionOutcome::Done);
+        assert_eq!(plug.data().await.unwrap(), path);
+    }
+    mock.with(|s| s.stop_expander()).await;
+    assert_eq!(
+        click(&mock, &mut events).await.1,
+        ActionOutcome::Refused(portwright_core::api::Cause::ExpanderBus)
+    );
+    assert_eq!(plug.data().await.unwrap(), DataPath::Connected);
+}
+
+/// Held into a start, the button does nothing; the next press does what the setting says.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_button_held_at_the_start_does_not_act() {
+    let (mock, dongle) = start("core/button-start").await;
+    let settings = dongle.device().settings();
+    settings
+        .set_plug_vbus_at_boot(portwright_core::vbus::force_on(5.5))
+        .await
+        .unwrap();
+    settings
+        .set_button_action(ButtonAction::ToggleVbus)
+        .await
+        .unwrap();
+    let state = mock
+        .with(|s| {
+            s.press_button();
+            s.reset(portwright_core::mock::ResetCause::Watchdog);
+            s.hold_inputs(600);
+            s.release_button();
+            s.plug_vbus
+        })
+        .await;
+    assert_eq!(state, VbusState::On, "as the setting at boot has it");
+    mock.with(|s| s.click_button(150)).await;
+    assert_eq!(dongle.plug().vbus().await.unwrap(), VbusState::Off);
+}
+
 /// The firmware keeps 8 edges for a busy link: the oldest go and the stream tells how many.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn input_events_that_do_not_fit_are_a_gap() {
@@ -736,13 +883,6 @@ async fn inputs_hub_swd() {
     assert_eq!((button.pressed, button.presses), (false, 3));
     assert_eq!(button.last_held, ms(150));
     assert_eq!(inputs.switch().await.unwrap(), SwitchPosition::B);
-    let e = inputs
-        .set_button_action(ButtonAction::ToggleData)
-        .await
-        .unwrap_err();
-    assert_eq!(device_kind(e), DeviceErrorKind::InvalidArgument);
-    inputs.set_button_action(ButtonAction::Off).await.unwrap();
-    assert_eq!(inputs.button_action().await.unwrap(), ButtonAction::Off);
 
     let hub = dongle.hub();
     assert_eq!(hub.state().await.unwrap().phase, HubPhase::Attached);

@@ -25,7 +25,8 @@ use super::power;
 pub enum SettingKey {
     /// `plug.vbus_mode` at boot: `off`, `on [--max-voltage V]`, `auto --trip A [--max-voltage V]`
     PlugVbusAtBoot,
-    /// Action of the button, stored but without effect so far: `off`, `toggle-vbus`, `cycle-vbus` or `toggle-data`
+    /// What a press of the button does, from now on and after a start: `off`, `toggle-vbus`, `cycle-vbus` (0.5 s off)
+    /// or `toggle-data`
     ButtonAction,
     /// Boot value of `meter.window`: a duration, 0.8 ms..=14.3 ms (one ADC buffer), e.g. `10ms`
     MeterWindow,
@@ -285,7 +286,7 @@ fn parse_button_action(s: &str) -> Result<ButtonAction, String> {
     }
 }
 
-fn fmt_button_action(a: ButtonAction) -> &'static str {
+pub(super) fn fmt_button_action(a: ButtonAction) -> &'static str {
     match a {
         ButtonAction::Off => "off",
         ButtonAction::ToggleVbus => "toggle-vbus",
@@ -295,7 +296,7 @@ fn fmt_button_action(a: ButtonAction) -> &'static str {
     }
 }
 
-fn button_action_json(a: ButtonAction) -> &'static str {
+pub(super) fn button_action_json(a: ButtonAction) -> &'static str {
     match a {
         ButtonAction::Off => "off",
         ButtonAction::ToggleVbus => "toggle_vbus",

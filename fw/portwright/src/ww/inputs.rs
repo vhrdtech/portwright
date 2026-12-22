@@ -5,6 +5,7 @@ use super::{Context, ServerState};
 use crate::button;
 use cnt::cnt;
 use portwright_api::{ButtonAction, Cause};
+use portwright_board::shortcut::{Action, UnknownAction};
 use wire_weaver::prelude::*;
 
 /// Events of `inputs.events` sent per turn of the server task.
@@ -81,26 +82,32 @@ impl ServerState {
         crate::ww::OBSERVE.wake();
     }
 
-    /// The button has no action of its own: it is only reported.
     pub(super) fn set_inputs_button_action(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: ButtonAction,
     ) -> SetResult<wire_weaver::CommonError<'_, Cause>> {
-        if value != ButtonAction::Off {
-            cnt!(button_action_refused: u32);
-            return SetError(CommonError::InvalidArgument {
-                arg: ww_si::Index::new(0),
-                reason: Detail::text("the button has no actions, only `Off`"),
-            });
+        match Action::from_api(value) {
+            Ok(action) => {
+                button::set_action(action);
+                Set
+            }
+            Err(e) => SetError(unknown_action(e)),
         }
-        Set
     }
 
     pub(super) fn get_inputs_button_action(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<ButtonAction, wire_weaver::CommonError<'_, Cause>> {
-        Value(ButtonAction::Off)
+        Value(button::action().map_or(ButtonAction::Off, Action::to_api))
+    }
+}
+
+/// The answer to an action of a newer host.
+pub(super) fn unknown_action(UnknownAction: UnknownAction) -> CommonError<'static, Cause> {
+    CommonError::InvalidArgument {
+        arg: ww_si::Index::new(0),
+        reason: Detail::text("unknown button action"),
     }
 }

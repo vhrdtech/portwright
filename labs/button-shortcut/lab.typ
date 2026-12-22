@@ -15,9 +15,9 @@ Make Portwright's button do something useful: power-cycle the device under test 
 
 #steps(cli: [
   ```sh
-  pw adc read button                          # the voltage of the button's input: run it with and without a press
-  pw settings set button_action cycle-vbus    # stored in the dongle
-  pw settings show                            # button_action is in the list
+  pw power on                                 # the device on the plug has power
+  pw settings set button_action cycle-vbus    # works at once and after every start
+  pw input watch -n 3                         # press the button once
   pw settings set button_action off           # back to nothing
   ```
 ], python: [
@@ -25,17 +25,22 @@ Make Portwright's button do something useful: power-cycle the device under test 
   import portwright
   pw = portwright.open()
   pw.settings.button_action = "cycle_vbus"
-  print(pw.settings.button_action)
+  for event in pw.inputs.events():            # press the button once
+      print(event)
+      if event.kind == "acted":
+          break
   ```
 ])
 
-#todo[The firmware stores `button_action` but does not act on it yet (`API-13`). Running a command on the computer at each
-  press is not built either (`CLI-27`).]
+#todo[The actions of the button were not run on a board yet (`API-13`). Running a command on the computer at each press is
+  not built (`CLI-27`).]
 
 == What you should see
 
-The setting stays after you unplug Portwright. Once the firmware acts on it, a short press turns the plug off for the
-cycle time and back on.
+A short press turns the plug off for 0.5 s and back on, and the device restarts. `pw input watch` prints the press, the
+release and `cycle-vbus done`. After `pw power off` a press does nothing, and the reason is printed instead.
+
+The setting stays after you unplug Portwright, so the button also works on a power bank, with `plug_vbus_at_boot` set.
 
 == What next
 

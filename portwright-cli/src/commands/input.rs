@@ -1,5 +1,6 @@
 //! `portwright input` - the push button and the slide switch: their state and each edge (CLI-22, API-13).
 
+use super::settings::{button_action_json, fmt_button_action};
 use crate::cli::Format;
 use crate::context::Context;
 use crate::exit::ExitCode;
@@ -8,7 +9,7 @@ use crate::theme::Theme;
 use clap::Subcommand;
 use portwright_core::api::{ButtonState, InputEvent, Second, SwitchPosition};
 use portwright_core::client::observe::StreamEvent;
-use portwright_core::{DeviceErrorKind, Dongle};
+use portwright_core::{DeviceErrorKind, Dongle, action_refusal};
 use std::io::{self, Write};
 
 #[derive(Debug, Subcommand)]
@@ -22,10 +23,13 @@ pub enum Input {
     /// Examples: `pw input status`, `pw input status --format json`.
     Status,
 
-    /// Print each press, release and move of the slide switch, until Ctrl-C or `-n` events
+    /// Print each press, release and move of the slide switch, and what a press did, until Ctrl-C or `-n` events
     ///
     /// The time is the dongle's own, in seconds since it started. A release says how long the button was held. The
     /// switch is read only while the button is released, so a move made meanwhile comes after the release.
+    ///
+    /// With an action set (`pw settings set button_action`), a press is followed by the action and what came of it:
+    /// `done`, or why the dongle refused it. That of `cycle-vbus` comes at the end of the cycle.
     ///
     /// Examples: `pw input watch`, `pw input watch -n 1 --format jsonl`.
     Watch {
@@ -132,6 +136,16 @@ impl Render for Edge {
             InputEvent::Pressed => "pressed".to_owned(),
             InputEvent::Released { held } => format!("released after {:.3} s", seconds(held)),
             InputEvent::Switched { to } => format!("switched to {}", position_name(*to)),
+            InputEvent::Acted { action, outcome } => {
+                let action = fmt_button_action(*action);
+                match action_refusal(outcome) {
+                    None => format!("{action} done"),
+                    Some(why) => {
+                        let line = format!("{action} not done: {why}");
+                        return writeln!(out, "{}  {}", th.dim(time), th.warn(line));
+                    }
+                }
+            }
             #[allow(unreachable_patterns)] // an event of a newer firmware
             _ => "unknown".to_owned(),
         };
@@ -146,6 +160,15 @@ impl Render for Edge {
             }
             InputEvent::Switched { to } => {
                 serde_json::json!({ "event": "switched", "to": position_name(*to) })
+            }
+            InputEvent::Acted { action, outcome } => {
+                let refusal = action_refusal(outcome);
+                serde_json::json!({
+                    "event": "acted",
+                    "action": button_action_json(*action),
+                    "done": refusal.is_none(),
+                    "refusal": refusal,
+                })
             }
             #[allow(unreachable_patterns)] // an event of a newer firmware
             _ => serde_json::json!({ "event": "unknown" }),
@@ -205,6 +228,7 @@ pub fn run(ctx: &Context, command: Input) -> anyhow::Result<ExitCode> {
 mod tests {
     use super::*;
     use crate::output::render;
+    use portwright_core::api::{ActionOutcome, ButtonAction, PowerError};
     use portwright_core::mock::MockDevice;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -275,6 +299,34 @@ mod tests {
                 InputEvent::Switched { to },
                 "    12.345s  switched to B",
                 serde_json::json!({ "t_s": 12.345, "event": "switched", "to": "B" }),
+            ),
+            (
+                InputEvent::Acted {
+                    action: ButtonAction::CycleVbus,
+                    outcome: ActionOutcome::Done,
+                },
+                "    12.345s  cycle-vbus done",
+                serde_json::json!({
+                    "t_s": 12.345,
+                    "event": "acted",
+                    "action": "cycle_vbus",
+                    "done": true,
+                    "refusal": null,
+                }),
+            ),
+            (
+                InputEvent::Acted {
+                    action: ButtonAction::ToggleVbus,
+                    outcome: ActionOutcome::Power(PowerError::CycleRunning),
+                },
+                "    12.345s  toggle-vbus not done: Refused: a cycle is running",
+                serde_json::json!({
+                    "t_s": 12.345,
+                    "event": "acted",
+                    "action": "toggle_vbus",
+                    "done": false,
+                    "refusal": "Refused: a cycle is running",
+                }),
             ),
         ] {
             let edge = Edge {

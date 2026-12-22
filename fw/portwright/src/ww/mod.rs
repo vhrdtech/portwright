@@ -637,6 +637,8 @@ async fn server_task(servers: &'static mut Servers, state: &'static mut ServerSt
                             )
                             .await
                         }
+                        // never here: src/button.rs tells its end
+                        power::CycleMethod::Button => continue,
                     };
                     if sent.is_err() {
                         cnt!(vbus_cycle_answer_errors: u32, warn);

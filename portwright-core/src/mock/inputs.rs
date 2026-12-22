@@ -1,9 +1,10 @@
 //! The mock's `inputs` (API-13): a finger on the button and the slide switch of a simulated board, read through the
 //! firmware's own decoder ([portwright_board::button]) at the pace of its ADC. The time a test holds an input is
-//! simulated, so nothing waits for it.
+//! simulated, so nothing waits for it. A press does what `inputs.button_action` says ([`MockState::press_action`]).
 
-use portwright_api::{ButtonState, SwitchPosition};
-use portwright_board::button::{Button, Edge, Inputs, Reading, Switch, pin_mv};
+use portwright_api::{ButtonAction, ButtonState, SwitchPosition};
+use portwright_board::button::{Button, ButtonEvent, Edge, Inputs, Reading, Switch, pin_mv};
+use portwright_board::shortcut::{Action, Refused};
 use wire_weaver::EventOut;
 
 use super::pace::{Counting, SentCount};
@@ -24,6 +25,15 @@ pub struct MockInputs {
     switch: Switch,
     /// Clock of the readings, ms.
     now_ms: u32,
+    /// What came of a press, known only at the end of its cycle.
+    acting: Option<Acted>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Acted {
+    at_ms: u32,
+    action: Action,
+    result: Result<(), Refused>,
 }
 
 impl MockInputs {
@@ -34,13 +44,15 @@ impl MockInputs {
             button: Button::Released,
             switch: Switch::Off,
             now_ms: 0,
+            acting: None,
         };
         inputs.hold(SETTLE_MS, None);
         inputs
     }
 
-    /// `ms` of readings, `pin_mv` in place of what the inputs give.
-    fn hold(&mut self, ms: u32, pin_mv: Option<u16>) {
+    /// `ms` of readings, `pin_mv` in place of what the inputs give. Answers when the button went down in them.
+    fn hold(&mut self, ms: u32, pin_mv: Option<u16>) -> Option<u32> {
+        let mut pressed_ms = None;
         for _ in 0..ms.div_ceil(UPDATE_MS) {
             self.now_ms = self.now_ms.wrapping_add(UPDATE_MS);
             let reading = Reading {
@@ -48,7 +60,31 @@ impl MockInputs {
                 vdda_mv: VDDA_MV,
                 t_ms: self.now_ms,
             };
-            self.decoded.on_reading(Some(reading), self.now_ms);
+            let update = self.decoded.on_reading(Some(reading), self.now_ms);
+            if update.events.button == Some(ButtonEvent::Pressed) {
+                pressed_ms = Some(self.now_ms);
+            }
+        }
+        pressed_ms
+    }
+
+    /// What the next press does.
+    pub(crate) fn set_action(&mut self, action: Option<Action>) {
+        self.decoded.set_action(action);
+    }
+
+    /// `inputs.button_action`.
+    pub(crate) fn action(&self) -> ButtonAction {
+        self.decoded
+            .action()
+            .map_or(ButtonAction::Off, Action::to_api)
+    }
+
+    /// Queues what came of the last press; the clock goes on to the time it was known.
+    fn end_acting(&mut self) {
+        if let Some(acted) = self.acting.take() {
+            self.now_ms = self.now_ms.max(acted.at_ms);
+            self.decoded.acted(acted.at_ms, acted.action, acted.result);
         }
     }
 
@@ -58,8 +94,10 @@ impl MockInputs {
     }
 
     /// The firmware starts anew with the inputs as they are.
-    pub(crate) fn restart(&mut self) {
+    pub(crate) fn restart(&mut self, at_boot: &ButtonAction) {
         self.decoded = Inputs::new();
+        self.acting = None;
+        self.set_action(Action::from_api(*at_boot).unwrap_or_default());
         self.hold(SETTLE_MS, None);
     }
 
@@ -95,7 +133,7 @@ impl MockState {
     /// click under 60 ms.
     pub fn click_button(&mut self, ms: u32) {
         self.inputs.button = Button::Pressed;
-        self.hold_inputs(ms);
+        self.read_inputs(ms);
         self.release_button();
     }
 
@@ -105,8 +143,15 @@ impl MockState {
         self.hold_inputs(SETTLE_MS);
     }
 
-    /// `ms` pass with the inputs as they are, in steps of 15 ms; with `faults.button_mv`, at that voltage.
+    /// `ms` pass with the inputs as they are, in steps of 15 ms; with `faults.button_mv`, at that voltage. A cycle a
+    /// press started runs to its end.
     pub fn hold_inputs(&mut self, ms: u32) {
+        self.read_inputs(ms);
+        self.inputs.end_acting();
+    }
+
+    /// [`Self::hold_inputs`] with the end of a cycle still to tell, as a finger can be off the button before it.
+    fn read_inputs(&mut self, ms: u32) {
         let forced = self
             .faults
             .button_mv
@@ -116,7 +161,19 @@ impl MockState {
             let scene_ms = (scene.now_us / 1_000) as u32;
             self.inputs.now_ms = self.inputs.now_ms.max(scene_ms);
         }
-        self.inputs.hold(ms, forced);
+        let pressed_ms = self.inputs.hold(ms, forced);
+        let Some((pressed_ms, action)) = pressed_ms.zip(self.inputs.decoded.action()) else {
+            return;
+        };
+        let (after_ms, result) = self.press_action(action);
+        self.inputs.acting = Some(Acted {
+            at_ms: pressed_ms.wrapping_add(after_ms),
+            action,
+            result,
+        });
+        if after_ms == 0 || pressed_ms.wrapping_add(after_ms) <= self.inputs.now_ms {
+            self.inputs.end_acting();
+        }
     }
 }
 

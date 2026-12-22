@@ -85,6 +85,8 @@
 //! and the plug's VBUS (FW-9).
 //! So is the signal level of the target on the plug SBU lines: `vio.detect`, `vio.target` (API-79) and
 //! [`Cause::TargetLevel`], with which `uart[0]` refuses to drive a target whose level is below VIO (FW-109).
+//! So are the button's actions (API-13): `inputs.button_action` takes every [`ButtonAction`], [`InputEvent::Acted`] says
+//! what came of a press, and [`PowerError::Latched`] is the refusal only a press gets.
 //! Wire `w4.6`.
 #![cfg_attr(not(feature = "std"), no_std)]
 
@@ -787,6 +789,10 @@ pub enum PowerError {
     /// `device.settings.plug_vbus_reverse_margin` is outside `min..=max`.
     #[since = "w4.6"]
     ReverseMarginRange { min: Volt, max: Volt },
+    /// `plug.vbus` is `Fault` or `Tripped`. Only a press of the button gets this ([`InputEvent::Acted`]): a call from
+    /// the computer switches on again.
+    #[since = "w4.6"]
+    Latched,
 }
 
 ww_api::api_error!(PowerError);
@@ -1287,8 +1293,9 @@ pub trait Inputs {
     /// Exact edges from the open on, each with the device time it settled at. Unit: one event.
     #[counted]
     stream!(events: InputEvent);
-    /// What a button press does on the device itself: only `Off`, nothing, so far. Others are refused
-    /// (`InvalidArgument`).
+    /// What a button press does on the device itself, default `Off`. A press acts as it goes down, once settled; one
+    /// held since the start does nothing. It follows the rules of the matching call, and [`InputEvent::Acted`] says what
+    /// came of it. An action this firmware doesn't know is an `InvalidArgument`.
     #[errors(CommonError(InvalidArgument))]
     #[effect(edit)]
     property!(rw button_action: ButtonAction);
@@ -1317,8 +1324,30 @@ pub enum SwitchPosition {
 #[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Clone, Debug, PartialEq), ww_repr = nib)]
 pub enum InputEvent {
     Pressed,
-    Released { held: Second },
-    Switched { to: SwitchPosition },
+    Released {
+        held: Second,
+    },
+    Switched {
+        to: SwitchPosition,
+    },
+    /// The device did what `button_action` says, or refused to: after the `Pressed` it belongs to, for `CycleVbus` at
+    /// the end of the cycle. Not sent with `Off`.
+    #[since = "w4.6"]
+    Acted {
+        action: ButtonAction,
+        outcome: ActionOutcome,
+    },
+}
+
+/// What came of a button action: what the matching call would have answered.
+#[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Clone, Debug, PartialEq), ww_repr = nib)]
+pub enum ActionOutcome {
+    /// Done; `plug.vbus` or `plug.data` has the new state.
+    Done,
+    /// Refused with an error of the VBUS switch.
+    Power(PowerError),
+    /// Refused as `CommonError::Refused` with this cause.
+    Refused(Cause),
 }
 
 /// What a button press does on the device.
@@ -1326,8 +1355,12 @@ pub enum InputEvent {
 pub enum ButtonAction {
     /// Nothing: only reported.
     Off,
+    /// `plug.vbus_mode`: on to `ForceOff`, and the next press back to the mode that was on. A mode written in between
+    /// stands: a press never switches on what something else switched off (`ForceOff`).
     ToggleVbus,
+    /// `plug.vbus_cycle` with 500 ms off, SBU left as it is.
     CycleVbus,
+    /// `plug.data`: connected to cut and back.
     ToggleData,
 }
 
@@ -1619,3 +1652,36 @@ pub enum DebugError {
 }
 
 ww_api::api_error!(DebugError);
+
+#[cfg(all(test, feature = "std"))]
+mod tests {
+    use super::*;
+
+    /// [`InputEvent`] as hosts before [`InputEvent::Acted`] know it.
+    #[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Clone, Debug, PartialEq), ww_repr = nib)]
+    enum InputEventBefore {
+        Pressed,
+        Released { held: Second },
+        Switched { to: SwitchPosition },
+    }
+
+    #[test]
+    fn an_older_host_reads_what_a_press_did_as_an_unknown_event() {
+        for outcome in [
+            ActionOutcome::Done,
+            ActionOutcome::Power(PowerError::Latched),
+            ActionOutcome::Refused(Cause::ExpanderBus),
+        ] {
+            let sent = InputEvent::Acted {
+                action: ButtonAction::CycleVbus,
+                outcome,
+            }
+            .to_ww_bytes_owned()
+            .expect("serializes");
+            assert_eq!(
+                InputEventBefore::from_ww_bytes_owned(&sent).expect("an older host reads it"),
+                InputEventBefore::Unknown(3)
+            );
+        }
+    }
+}

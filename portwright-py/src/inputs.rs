@@ -1,14 +1,14 @@
 //! `pw.inputs`: the push button and the slide switch of the dongle, and each edge of them (API-13).
 
-use portwright_core::Error;
 use portwright_core::api::{ButtonState, InputEvent, SwitchPosition};
 use portwright_core::client::observe::{Stream, StreamEvent};
+use portwright_core::{Error, action_refusal};
 use pyo3::prelude::*;
 
 use crate::calls::Reply;
 use crate::errors::to_py;
 use crate::feed::{Source, iterator};
-use crate::levels::level;
+use crate::levels::{action_name, level};
 
 level!(
     /// The push button and the slide switch of the dongle, as `pw input` shows them.
@@ -55,8 +55,9 @@ impl Button {
     }
 }
 
-/// An edge of the button or the slide switch. `kind` is `"pressed"`, `"released"`, `"switched"`, `"lost"` (events that
-/// did not arrive, `count` says how many) or `"unknown"` (a newer firmware's).
+/// An edge of the button or the slide switch, or what a press did. `kind` is `"pressed"`, `"released"`, `"switched"`,
+/// `"acted"` (the action of `settings.button_action`), `"lost"` (events that did not arrive, `count` says how many) or
+/// `"unknown"` (a newer firmware's).
 #[pyclass(
     name = "InputEvent",
     module = "portwright",
@@ -73,6 +74,10 @@ pub(crate) struct Edge {
     pub held: Option<f64>,
     /// The position the switch moved to, `"A"` or `"B"`, of `"switched"`.
     pub to: Option<&'static str>,
+    /// What the press did, a value of `settings.button_action`, of `"acted"`.
+    pub action: Option<&'static str>,
+    /// Why the dongle refused the action, `None` when it was done, of `"acted"`.
+    pub refusal: Option<String>,
     /// Events this one stands for: 1, or the number of `"lost"` ones.
     pub count: u64,
 }
@@ -83,13 +88,22 @@ impl Edge {
             InputEvent::Pressed => ("pressed", None, None),
             InputEvent::Released { held } => ("released", Some(held.to_f64()), None),
             InputEvent::Switched { to } => ("switched", None, Some(position(*to))),
+            InputEvent::Acted { .. } => ("acted", None, None),
             _ => ("unknown", None, None),
+        };
+        let (action, refusal) = match event {
+            InputEvent::Acted { action, outcome } => {
+                (Some(action_name(*action)), action_refusal(outcome))
+            }
+            _ => (None, None),
         };
         Edge {
             kind,
             t,
             held,
             to,
+            action,
+            refusal,
             count: 1,
         }
     }
@@ -100,6 +114,8 @@ impl Edge {
             t: None,
             held: None,
             to: None,
+            action: None,
+            refusal: None,
             count,
         }
     }
@@ -108,6 +124,15 @@ impl Edge {
 #[pymethods]
 impl Edge {
     fn __repr__(&self) -> String {
+        if let Some(action) = self.action {
+            return match &self.refusal {
+                Some(why) => format!(
+                    "InputEvent({:?}, action={action:?}, refusal={why:?})",
+                    self.kind
+                ),
+                None => format!("InputEvent({:?}, action={action:?})", self.kind),
+            };
+        }
         match (self.held, self.to) {
             (Some(held), _) => format!("InputEvent({:?}, held={held:.3})", self.kind),
             (_, Some(to)) => format!("InputEvent({:?}, to={to:?})", self.kind),

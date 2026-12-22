@@ -406,12 +406,14 @@ The push button. The presses are counted by the dongle, so none is missed betwee
 
 ### `InputEvent`
 
-An edge of the button or the slide switch. `kind` is `"pressed"`, `"released"`, `"switched"`, `"lost"` (events that did not arrive, `count` says how many) or `"unknown"` (a newer firmware's).
+An edge of the button or the slide switch, or what a press did. `kind` is `"pressed"`, `"released"`, `"switched"`, `"acted"` (the action of `settings.button_action`), `"lost"` (events that did not arrive, `count` says how many) or `"unknown"` (a newer firmware's).
 
-- `kind: Literal['pressed', 'released', 'switched', 'lost', 'unknown']` (attribute)
+- `kind: Literal['pressed', 'released', 'switched', 'acted', 'lost', 'unknown']` (attribute)
 - `t: float | None` (attribute): Device time in s, `None` when the dongle sends none.
 - `held: float | None` (attribute): How long the button was held, in s, of `"released"`.
 - `to: Literal['A', 'B'] | None` (attribute): The position the switch moved to, `"A"` or `"B"`, of `"switched"`.
+- `action: ButtonAction | None` (attribute): What the press did, a value of `settings.button_action`, of `"acted"`.
+- `refusal: str | None` (attribute): Why the dongle refused the action, `None` when it was done, of `"acted"`.
 - `count: int` (attribute): Events this one stands for: 1, or the number of `"lost"` ones.
 
 ### `InputEvents`

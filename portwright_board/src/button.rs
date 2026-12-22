@@ -20,13 +20,15 @@
 //! A press and a release sweep the input through the level of "switch on". Such a reading differs from its neighbours,
 //! so it moves the button's state only and never the switch's.
 //!
-//! [`Inputs`] is what the API serves of them: the press count, the last hold and the edges that wait for the host.
+//! [`Inputs`] is what the API serves of them: the press count, the last hold, the action of a press
+//! ([`crate::shortcut`]) and the events that wait for the host.
 
 use portwright_api::{ButtonState, InputEvent, SwitchPosition};
 use ww_si::ww_numeric::NumericValue;
 use ww_si::{Prefix, Second};
 
 use crate::ring::Ring;
+use crate::shortcut::{Action, Refused, outcome};
 
 /// Time the button's level must last to be accepted: at least two ADC updates, one per ~15 ms.
 pub const DEBOUNCE_MS: u32 = 40;
@@ -34,7 +36,8 @@ pub const DEBOUNCE_MS: u32 = 40;
 pub const FAULT_DEBOUNCE_MS: u32 = 500;
 /// Readings averaged for the switch.
 pub const SWITCH_READINGS: usize = 4;
-/// Edges kept until the server sends them. No two edges of the button are closer than [`DEBOUNCE_MS`].
+/// Edges kept until the server sends them. No two edges of the button are closer than [`DEBOUNCE_MS`]; what came of a
+/// press takes a place of its own.
 pub const EDGES_MAX: usize = 8;
 
 const PULL_UP_OHM: u32 = 10_000;
@@ -309,21 +312,33 @@ fn milli(ms: u32) -> Second {
     Second::from_parts(Prefix::Milli, NumericValue::U32(ms))
 }
 
-/// An edge the `events` stream reports.
+/// What the `events` stream reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum EdgeKind {
     Pressed,
-    Released { held_ms: u32 },
-    Switched { to: Switch },
+    Released {
+        held_ms: u32,
+    },
+    Switched {
+        to: Switch,
+    },
+    Acted {
+        action: Action,
+        result: Result<(), Refused>,
+    },
 }
 
-/// An edge with the time of the reading that settled it.
+/// An edge with the time of the reading that settled it, or what came of a press with the time it was known.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Edge {
     /// ms since boot, wraps.
     t_ms: u32,
     kind: EdgeKind,
 }
+
+// the queue is static RAM of the firmware: what a press came to must not make every edge larger
+#[cfg(target_os = "none")]
+const _: () = assert!(size_of::<Edge>() == 12, "an edge grew");
 
 impl Edge {
     /// Fills the unset slots of the ring.
@@ -340,6 +355,10 @@ impl Edge {
                 held: milli(held_ms),
             },
             EdgeKind::Switched { to } => InputEvent::Switched { to: to.to_api() },
+            EdgeKind::Acted { action, result } => InputEvent::Acted {
+                action: action.to_api(),
+                outcome: outcome(result),
+            },
         }
     }
 
@@ -363,12 +382,14 @@ pub struct Update {
     pub switch: bool,
 }
 
-/// The inputs as the API serves them: [`Decoder`], the press count, the last hold and the edges not sent yet.
+/// The inputs as the API serves them: [`Decoder`], the press count, the last hold, `inputs.button_action` and the
+/// edges not sent yet.
 #[derive(Clone, Debug)]
 pub struct Inputs {
     decoder: Decoder,
     presses: u32,
     last_held_ms: u32,
+    action: Option<Action>,
     edges: Ring<Edge, EDGES_MAX>,
 }
 
@@ -385,6 +406,7 @@ impl Inputs {
             decoder: Decoder::new(),
             presses: 0,
             last_held_ms: 0,
+            action: None,
             edges: Ring::new(Edge::EMPTY),
         }
     }
@@ -441,6 +463,22 @@ impl Inputs {
     /// `inputs.switch`, `None` while the position is unknown.
     pub fn switch(&self) -> Option<SwitchPosition> {
         self.state().switch.map(Switch::to_api)
+    }
+
+    /// What a press does (`inputs.button_action`), `None` for nothing.
+    pub fn action(&self) -> Option<Action> {
+        self.action
+    }
+
+    /// Sets what the next press does.
+    pub fn set_action(&mut self, action: Option<Action>) {
+        self.action = action;
+    }
+
+    /// Queues what came of a press with `action`, known at `t_ms`. No change of `button` or `switch` comes with it: the
+    /// caller wakes the server.
+    pub fn acted(&mut self, t_ms: u32, action: Action, result: Result<(), Refused>) {
+        self.push(t_ms, EdgeKind::Acted { action, result });
     }
 
     /// The oldest edge not sent yet, with how many were dropped before it.

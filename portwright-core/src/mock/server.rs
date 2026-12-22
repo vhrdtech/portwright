@@ -20,9 +20,8 @@ use portwright_board::calibration::{self, Calibration};
 use portwright_board::gpio::Bank;
 use portwright_board::i2c::{self as i2c_rules, Bus as I2cBus, Reject as I2cReject};
 use portwright_board::pins::{Change, Denied, HUB_REG_STATUS_COMMAND, Holder, check_reg_read};
-use portwright_board::power::{
-    CYCLE_OFF_RANGE_US, CycleError, ModeError, PULSE_OFF_RANGE_US, Refusal,
-};
+use portwright_board::power::{CYCLE_OFF_RANGE_US, CycleError, PULSE_OFF_RANGE_US, Refusal};
+use portwright_board::shortcut::Action;
 
 /// Bytes the mock's `uart[1].tx` accepts ahead, as the firmware's
 const UART_TX_BUF: u32 = 2048;
@@ -665,7 +664,7 @@ impl MockServer {
             return SetError(CommonError::Fault { code }.into());
         }
         if let Err(e) = check_mode(&value) {
-            return SetError(e.into());
+            return SetError(refusal(e.into()));
         }
         self.state.settings.plug_vbus_at_boot = value;
         Set
@@ -686,7 +685,11 @@ impl MockServer {
         if let Some(code) = self.state.settings_fault {
             return SetError(CommonError::Fault { code });
         }
+        let Ok(action) = Action::from_api(value) else {
+            return SetError(unknown_action());
+        };
         self.state.settings.button_action = value;
+        self.state.inputs.set_action(action);
         Set
     }
 
@@ -835,6 +838,7 @@ impl MockServer {
             return Ready(Err(CommonError::Fault { code }));
         }
         self.state.settings = MockSettings::default();
+        self.state.inputs.set_action(None);
         self.state.label.clear();
         Ready(Ok(()))
     }
@@ -1104,21 +1108,9 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::VbusMode,
     ) -> SetResult<wire_weaver::Error<'_, PowerError, Cause>> {
-        if self.state.pd_holds_vbus() {
-            return SetError(PowerError::PdHoldsVbus.into());
+        if let Err(e) = self.state.write_plug_mode(value) {
+            return SetError(refusal(e.into()));
         }
-        if let Err(e) = check_mode(&value) {
-            return SetError(e.into());
-        }
-        if value != VbusMode::ForceOff && self.state.plug_is_sink() {
-            return SetError(refusal(ModeError::DutSupplies.into()));
-        }
-        match self.state.apply_plug(&value) {
-            Ok(state) => self.state.plug_vbus = state,
-            Err(e) => return SetError(e.into()),
-        }
-        self.state.plug_vbus_mode = value;
-        self.state.scene_refresh();
         self.mark_changed_plug_vbus_mode();
         self.mark_changed_plug_vbus();
         self.mark_changed_meter_reading();
@@ -1249,7 +1241,7 @@ impl MockServer {
         self.mark_changed_plug_data();
         Ready(match ended {
             Ok(()) => Ok(self.state.plug_vbus),
-            Err(e) => Err(e.into()),
+            Err(e) => Err(refusal(e.into())),
         })
     }
 
@@ -1258,11 +1250,8 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::DataPath,
     ) -> SetResult<wire_weaver::CommonError<'_, Cause>> {
-        if self.state.expander_down && value != portwright_api::DataPath::Connected {
+        if self.state.write_plug_data(value).is_err() {
             return SetError(expander_refused());
-        }
-        if !self.state.faults.switches_stuck {
-            self.state.plug_data = value;
         }
         self.mark_changed_plug_data();
         Set
@@ -1436,7 +1425,7 @@ impl MockServer {
         value: portwright_api::VbusMode,
     ) -> SetResult<wire_weaver::Error<'_, PowerError, Cause>> {
         if let Err(e) = check_mode(&value) {
-            return SetError(e.into());
+            return SetError(refusal(e.into()));
         }
         if self.state.expander_down && value != VbusMode::ForceOff {
             return SetError(wire_weaver::Error::Common(expander_refused()));
@@ -1447,7 +1436,7 @@ impl MockServer {
         }
         match self.state.apply(&value) {
             Ok(state) => self.state.header_vbus = state,
-            Err(e) => return SetError(e.into()),
+            Err(e) => return SetError(refusal(e.into())),
         }
         self.state.header_vbus_mode = value;
         self.mark_changed_header_vbus_sw_mode();
@@ -1612,11 +1601,11 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::ButtonAction,
     ) -> SetResult<wire_weaver::CommonError<'_, Cause>> {
-        if value != ButtonAction::Off {
-            return SetError(CommonError::InvalidArgument {
-                arg: ww_si::Index::new(0),
-                reason: Detail::text("the button has no actions, only `Off`"),
-            });
+        let Ok(action) = Action::from_api(value) else {
+            return SetError(unknown_action());
+        };
+        if !self.state.faults.button_action_lost {
+            self.state.inputs.set_action(action);
         }
         Set
     }
@@ -1625,7 +1614,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<portwright_api::ButtonAction, wire_weaver::CommonError<'_, Cause>> {
-        Value(ButtonAction::Off)
+        Value(self.state.inputs.action())
     }
 
     // ---- portwright_api::Hub at hub ----
@@ -3290,52 +3279,21 @@ static ADC_INFO: [ww_adc::ChannelInfo<'static>; ADC_CHANNELS.len()] = adc_info(f
 static ADC_INFO_CALIBRATED: [ww_adc::ChannelInfo<'static>; ADC_CHANNELS.len()] = adc_info(true);
 
 impl MockServer {
-    /// A timed cycle as the firmware runs it (FW-32): refused in ForceOff, else plug VBUS off after `t.after_us` and,
-    /// `t.off_us` later, back on through the guard ([`MockState::cycle_end`]), both on the scene clock. Answers the off
-    /// time, `None` when a latched trip ended the cycle before its off edge.
+    /// A timed cycle ([`MockState::run_cycle`]) with what changes on the server's side.
     fn timed_cycle(
         &mut self,
         t: portwright_board::power::Timed,
         release_sbu: bool,
         supply_seen: bool,
     ) -> Result<Option<u32>, wire_weaver::Error<'static, portwright_api::PowerError, Cause>> {
-        if self.state.pd_holds_vbus() {
-            return Err(PowerError::PdHoldsVbus.into());
-        }
-        if self.state.plug_is_sink() {
-            return Err(cycle_refused(CycleError::DutSupplies, CYCLE_OFF_RANGE_US));
-        }
-        if matches!(self.state.plug_vbus_mode, VbusMode::ForceOff) {
-            return Err(PowerError::ForceOff.into());
-        }
+        self.state.check_cycle().map_err(|e| refusal(e.into()))?;
         if release_sbu {
             self.release_sbu();
         }
-        let was_on = self.state.plug_vbus == VbusState::On;
-        self.state.scene_advance(u64::from(t.after_us));
-        // these end a waiting cycle; the end of the cycle re-arms any other trip or fault
-        if was_on
-            && matches!(
-                self.state.plug_vbus,
-                VbusState::Tripped(
-                    GuardTrip::HardwareOverCurrent
-                        | GuardTrip::VbusAboveRating
-                        | GuardTrip::ReversePower
-                )
-            )
-        {
-            self.mark_changed_plug_vbus();
-            self.mark_changed_meter_reading();
-            return Ok(None);
-        }
-        self.state.plug_vbus = VbusState::Off;
-        self.state.scene_advance(u64::from(t.off_us));
-        let ended = self.state.cycle_end(supply_seen);
-        self.state.scene_power_cycled();
+        let ended = self.state.run_cycle(t, supply_seen);
         self.mark_changed_plug_vbus();
         self.mark_changed_meter_reading();
-        ended?;
-        Ok(Some(t.off_us))
+        ended.map_err(|e| refusal(e.into()))
     }
 }
 
@@ -3343,6 +3301,14 @@ impl MockServer {
 pub(super) fn no_vio() -> CommonError<'static, Cause> {
     CommonError::NoPower {
         rail: Detail::Typed(Cause::Vio),
+    }
+}
+
+/// An action of the button this firmware does not know.
+fn unknown_action() -> CommonError<'static, Cause> {
+    CommonError::InvalidArgument {
+        arg: ww_si::Index::new(0),
+        reason: Detail::text("unknown button action"),
     }
 }
 
