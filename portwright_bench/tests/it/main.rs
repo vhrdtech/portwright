@@ -12,6 +12,7 @@ mod lock;
 
 use portwright_bench::{Bench, LATEST_RELEASE, MockReleases, Scene, Slot};
 use portwright_cli::exit::ExitCode;
+use portwright_core::mock::OtherLine;
 
 /// The transcript of `lines` on a fresh bench with `scene`, checked to come out the same on a second bench.
 fn stable_transcript(scene: Scene, lines: &[&str]) -> String {
@@ -426,24 +427,33 @@ fn fw_update_takes_the_latest_release_once() {
     assert_eq!(json["release"], "v0.25.0", "{json}");
 }
 
-/// CLI-66: a dongle on 0.29.0 firmware (portwright_api 0.9.0, wire w2.2) says what fixes it. That firmware has no boot
-/// page, so the update names the way over (FW-104); the book's `older_line.txt` shows the same story.
+/// CLI-66: a dongle on the wire line before or after this pw's refuses every other command with what fixes it, and is
+/// updated by this pw; the book's `older_line.txt` shows the older one.
 #[test]
-fn an_older_line_is_told_how_to_come_to_this_line() {
-    let bench = Bench::old_line(Scene::Phone);
-    let refused = bench.run("pw power status");
-    assert_eq!(refused.code, ExitCode::DeviceError, "{refused:?}");
-    assert!(refused.stderr.contains("`pw fw update`"), "{refused:?}");
-    let json = |command| -> serde_json::Value {
-        serde_json::from_str(&bench.run(command).stdout).unwrap()
-    };
-    assert_eq!(json("pw device list --format json")[0]["api_line"], "older");
-    let version = json("pw fw version --format json");
-    assert_eq!(version["api_line"], "older", "{version}");
-    assert!(version["boot_page"].is_null(), "{version}");
-    let update = bench.run("pw fw update");
-    assert_eq!(update.code, ExitCode::DeviceError, "{update:?}");
-    assert!(update.stderr.contains("`pw fw first-flash`"), "{update:?}");
+fn fw_update_brings_another_line_to_this_line() {
+    for (other, line, listed_as, fix) in [
+        (OtherLine::Previous, "older", "older", "`pw fw update`"),
+        // the USB descriptors have no wire version, so a newer line shows only on connecting
+        (OtherLine::Next, "newer", "this_host", "update pw"),
+    ] {
+        let bench = Bench::other_line(Scene::Phone, other);
+        let refused = bench.run("pw power status");
+        assert_eq!(refused.code, ExitCode::DeviceError, "{refused:?}");
+        assert!(refused.stderr.contains(fix), "{refused:?}");
+        let listed = bench.run("pw device list --format json");
+        let json: serde_json::Value = serde_json::from_str(&listed.stdout).unwrap();
+        assert_eq!(json[0]["api_line"], listed_as, "{json}");
+        let update = bench.run("pw fw update --format json");
+        assert_eq!(update.code, ExitCode::Success, "{update:?}");
+        let json: serde_json::Value = serde_json::from_str(&update.stdout).unwrap();
+        assert_eq!(json["old_api"]["line"], line, "{json}");
+        assert_eq!(json["new_api"]["line"], "this_host", "{json}");
+        let after = bench.run("pw power status");
+        assert_eq!(after.code, ExitCode::Success, "{after:?}");
+        let json: serde_json::Value =
+            serde_json::from_str(&bench.run("pw fw version --format json").stdout).unwrap();
+        assert_eq!(json["api_line"], "this_host", "{json}");
+    }
 }
 
 /// The firmware is for rev B only (FW-47): a rev A board is refused before it reboots, also with `--force`, and the

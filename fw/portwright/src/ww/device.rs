@@ -427,7 +427,9 @@ impl super::server_impl::PortwrightApiConsts for ServerState {
         ww_firmware_info::firmware_summary!();
 
     // GNU build id, kept in flash by memory.x: a host finds this firmware's ELF by it
-    fn device_firmware_build_id(&self) -> MaxLen<RefVec<'_, u8>, BUILD_ID_MAX_LEN> {
+    fn device_firmware_build_id(
+        &self,
+    ) -> MaxLen<RefVec<'_, u8>, { BUILD_ID_MAX_LEN.get() as usize }> {
         MaxLen::new_unchecked(RefVec::new_bytes(ww_firmware_info::build_id()))
     }
 
@@ -455,8 +457,8 @@ impl super::server_impl::PortwrightApiConsts for ServerState {
 
     // kept in the settings store (API-19)
     const DEVICE_LABEL_CAPABILITIES: UserInfoCaps = UserInfoCaps {
-        name_max: ww_user_info::NameMax::bounded(MAX_NAME_LEN as u8),
-        notes_max: ww_user_info::NotesMax::bounded(MAX_NOTES_LEN as u16),
+        name_max: ww_user_info::NameMax::bounded(MAX_NAME_LEN.get() as u8),
+        notes_max: ww_user_info::NotesMax::bounded(MAX_NOTES_LEN.get()),
         persistent: true,
     };
 

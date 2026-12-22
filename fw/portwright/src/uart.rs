@@ -51,7 +51,10 @@ pub const TX_BUF: usize = 2048;
 /// carries (~520 kB/s).
 const RX_SLOTS: usize = 32;
 /// Received bytes held for the server task, at most.
-pub const RX_BUF: usize = RX_SLOTS * ww_uart::UART_CHUNK_MAX;
+pub const RX_BUF: usize = RX_SLOTS * CHUNK_MAX;
+/// `ww_uart`'s limits as buffer lengths: data bytes of one chunk received, and of one item to send.
+pub const CHUNK_MAX: usize = ww_uart::UART_CHUNK_MAX.get() as usize;
+pub const TX_MAX: usize = ww_uart::UART_TX_MAX.get() as usize;
 /// How long `rx_task` lets received bytes gather after a read that didn't fill its buffer: the latency it adds.
 const RX_GATHER: Duration = Duration::from_millis(1);
 /// The receiver's DMA ring: 14 ms at 5.8 Mbaud (89 ms at [BAUD]); `rx_task` empties it at every half and idle line,
@@ -234,7 +237,7 @@ pub struct RxSlot {
     pub tag: u8,
     /// Line errors seen while receiving them, [RX_PARITY] and the other `RX_` bits.
     pub flags: u8,
-    data: [u8; ww_uart::UART_CHUNK_MAX],
+    data: [u8; CHUNK_MAX],
 }
 
 /// [RxSlot::flags]: a parity error.
@@ -292,7 +295,7 @@ impl<const N: usize> RxSlots<N> {
             len: 0,
             tag: 0,
             flags: 0,
-            data: [0; ww_uart::UART_CHUNK_MAX],
+            data: [0; CHUNK_MAX],
         };
         RxSlots {
             slots: UnsafeCell::new([EMPTY; N]),
@@ -401,7 +404,7 @@ async fn header_uart_task(mut r: crate::UartResources) {
 }
 
 async fn tx_loop(tx: &mut UartTx<'_, Async>) -> core::convert::Infallible {
-    let mut buf = [0u8; ww_uart::UART_TX_MAX];
+    let mut buf = [0u8; TX_MAX];
     let mut replaying: &'static [u8] = &[];
     loop {
         if !replaying.is_empty() {
@@ -448,7 +451,7 @@ async fn set_line(tx: &mut UartTx<'_, Async>, config: Config) {
 async fn rx_loop(rx: UartRx<'_, Async>, ring: &mut [u8]) -> core::convert::Infallible {
     let mut rx = rx.into_ring_buffered(ring);
     // a read with no free slot goes here and is lost
-    let mut spill = [0u8; ww_uart::UART_CHUNK_MAX];
+    let mut spill = [0u8; CHUNK_MAX];
     // bytes lost since the last slot filled
     let mut lost = 0u32;
     loop {
@@ -496,7 +499,7 @@ async fn rx_loop(rx: UartRx<'_, Async>, ring: &mut [u8]) -> core::convert::Infal
                     }
                     None => lost = lost.saturating_add(n as u32),
                 }
-                if n < ww_uart::UART_CHUNK_MAX {
+                if n < CHUNK_MAX {
                     // A read gives what is in the ring at once: on a busy line the next one would find a byte or two,
                     // the task would spin and the host get tiny chunks (FW-42). So let the ring fill for a while; it
                     // holds 7 ms at 5.8 Mbaud, and a line going idle still ends the wait of the read after it.

@@ -57,6 +57,12 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Meter samples come at 1.24 kHz while VIO is on, 1.4 kHz while it is off (FW-81).
 - `pw vio set` and `Vio.level` in Python return once VIO is at the level, or fail with the reason (FW-81).
 - The mock starts with VIO off, was 3.3 V; the UART, I2C and GPIO levels read 0 V until it is set (FW-81).
+- **This `pw` cannot talk to firmware 0.39.0 and older: use the boot button and `pw fw first-flash` (FW-105).**
+- WireWeaver 0.17: `ww` and other clients need WireWeaver 0.8 or later to connect (FW-105).
+- API 0.13.1, wire still w4.5: the same API in WireWeaver's new model (FW-105).
+- Every command but the firmware ones names the wire line of a newer firmware too, exit 4 (CLI-66).
+- Release firmware 434.9 KiB of flash, was 422.6 (FW-105).
+- Mock: `MockDevice::start_other_line` replaces `start_old_line`, a firmware one wire line before or after (CLI-66).
 
 ### Fixed
 
@@ -65,6 +71,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - The receptacle's Rd is back within 50 µs of a warm reset; not measured on a board (FW-103).
 - An interrupted `pw fw update` leaves the board in its bootloader, never on half an image; `pw fw first-flash` recovers it (FW-100).
 - Tested: updates cut at every request on a simulated ROM; not run on a board (FW-100).
+- Firmware: a UDP client that ends its session frees the network link for the next client (FW-105).
+- Tested: core, CLI and bench on the mock, firmware built dev and release; not run on a rev B board (FW-105).
 
 ## [0.39.0] - 2026-12-22
 

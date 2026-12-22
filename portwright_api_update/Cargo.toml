@@ -1,14 +1,10 @@
 [package]
-name = "portwright_api_w2"
-version = "0.9.0"
+name = "portwright_api_update"
+version = "0.1.0"
 publish = false
 edition.workspace = true
 license.workspace = true
-description = "The device contract of portwright_api 0.9.0, wire line w2.2: a test fixture for firmware on an older line"
-
-[package.metadata.wire_weaver]
-# the line of portwright_api 0.9.0, the firmware of portwright 0.29.0
-wire = "w2.2"
+description = "What a firmware update calls on any wire line of portwright_api: a test fixture for firmware on another line"
 
 [features]
 default = ["std"]

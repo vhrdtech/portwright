@@ -10,8 +10,8 @@ use std::num::NonZeroUsize;
 
 use wire_weaver_client::StreamEvent;
 
-use super::RxErrors;
 use super::expect::{ExpectOptions, ExpectOutcome, ExpectSummary, Expecter, receive_until};
+use super::{RxErrors, UART_TX_MAX};
 use crate::error::{Error, Result};
 use crate::levels::UartPort;
 
@@ -131,7 +131,7 @@ impl Console {
 
     /// Sends `bytes` on TX as they are.
     pub async fn send(&mut self, bytes: &[u8]) -> Result<()> {
-        for piece in bytes.chunks(ww_uart::UART_TX_MAX) {
+        for piece in bytes.chunks(UART_TX_MAX) {
             self.port
                 .tx
                 .send_bytes(piece)

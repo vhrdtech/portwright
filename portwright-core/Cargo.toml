@@ -13,8 +13,8 @@ serde.workspace = true
 # layered config files (CLI-9)
 toml = "0.9"
 portwright_api.workspace = true
-# the device contract of portwright_api 0.9.0, served by the mock of a firmware on an older wire line (CLI-66)
-portwright_api_w2 = { workspace = true, optional = true }
+# what an update calls, served by the mock of a firmware on another wire line (CLI-66)
+portwright_api_update = { workspace = true, optional = true }
 # the firmware's own debug rules (refused pins, claim table, UCPD roles), modelled by the mock
 portwright_board = { path = "../portwright_board" }
 # the built boot page, which a mock image carries (FW-104)
@@ -37,7 +37,7 @@ ww_stream = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"
 # stdlib traits of the API tree: the generated client names their types
 ww_adc = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 ww_board_info = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
-ww_counters = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std", "host"] }
+ww_counters = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 ww_dfu = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 # named by the generated client: `clock.set_time_of_day` takes a `ww_date_time::DateTime`
 ww_date_time = { git = "https://github.com/vhrdtech/ww_base", features = ["std"] }
@@ -85,7 +85,7 @@ probe-rs = ["dep:probe-rs"]
 # A PortwrightApi server in the same process (`mock`): the test double for the CLI, GUI and Python (CORE-3)
 mock = [
   "wire_weaver_client/in_process",
-  "dep:portwright_api_w2",
+  "dep:portwright_api_update",
   "dep:portwright_boot",
   "dep:ww_device",
   "dep:ww_stream",

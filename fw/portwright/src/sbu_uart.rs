@@ -63,9 +63,8 @@ use portwright_api::{Orientation, VbusState};
 use portwright_board::pins::Holder;
 use portwright_board::sbu::{self, UartPins};
 use static_cell::StaticCell;
-use ww_uart::{UART_CHUNK_MAX, UART_TX_MAX};
 
-use crate::uart::{RX_FRAMING, RX_OVERRUN, RX_PARITY, RxSlot, RxSlots};
+use crate::uart::{CHUNK_MAX, RX_FRAMING, RX_OVERRUN, RX_PARITY, RxSlot, RxSlots, TX_MAX};
 use crate::{Irqs, pins, power};
 
 /// Bytes the `tx` sink accepts ahead, its credit: the pipe [TX] holds all of them.
@@ -73,7 +72,7 @@ pub const TX_BUF: usize = 1024;
 /// Received chunks held for the server task.
 const RX_SLOTS: usize = 8;
 /// Received bytes held for the server task, at most.
-pub const RX_BUF: usize = RX_SLOTS * UART_CHUNK_MAX;
+pub const RX_BUF: usize = RX_SLOTS * CHUNK_MAX;
 /// Each receiver's DMA ring: 2 KiB, 18 ms at 1 Mbaud; a read ends at every half of it.
 const RX_RING: usize = 2048;
 /// How often the back-feed guard looks at plug VBUS while the shifter is on.
@@ -841,7 +840,7 @@ async fn listen(rx1: &mut RingBufferedUartRx<'_>, rx3: &mut RingBufferedUartRx<'
 
 /// Moves received bytes into [RX] until a chunk without a line error went.
 async fn until_clean(rx: &mut RingBufferedUartRx<'_>) {
-    let mut buf = [0u8; UART_CHUNK_MAX];
+    let mut buf = [0u8; CHUNK_MAX];
     let mut flags = 0u8;
     let mut lost = 0u32;
     loop {
@@ -863,7 +862,7 @@ async fn until_clean(rx: &mut RingBufferedUartRx<'_>) {
 /// While `Auto` listens: what the host sends is lost, as while parked (its credit comes back), and asks the guard
 /// for a look at the idle levels.
 async fn drop_tx() -> core::convert::Infallible {
-    let mut buf = [0u8; UART_TX_MAX];
+    let mut buf = [0u8; TX_MAX];
     loop {
         let n = TX.read(&mut buf).await;
         cnt::cnt!(sbu_uart_tx_unresolved: u32);
@@ -874,7 +873,7 @@ async fn drop_tx() -> core::convert::Infallible {
 
 /// Sends what the `tx` sink queued, and the breaks asked for after it.
 async fn send(tx: &mut UartTx<'_, Async>, tx_pin: usize) -> core::convert::Infallible {
-    let mut buf = [0u8; UART_TX_MAX];
+    let mut buf = [0u8; TX_MAX];
     loop {
         match select(BREAK.wait(), TX.read(&mut buf)).await {
             Either::First(ms) => {
@@ -920,7 +919,7 @@ async fn hold_low(pb: usize, ms: u32) {
 
 /// Moves received bytes into [RX], tagged `tag`.
 async fn receive(rx: &mut RingBufferedUartRx<'_>, tag: u8) -> core::convert::Infallible {
-    let mut buf = [0u8; UART_CHUNK_MAX];
+    let mut buf = [0u8; CHUNK_MAX];
     // line errors since the last chunk, for the next one
     let mut flags = 0u8;
     // bytes lost since the last slot filled

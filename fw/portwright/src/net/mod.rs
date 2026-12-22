@@ -12,7 +12,7 @@
 mod http;
 mod transport;
 
-pub use transport::NetTx;
+pub use transport::{NetRx, NetTx};
 
 use crate::ww::{Client, Desc, MAX_MESSAGE_LEN, UsbDriver};
 use bedrock_usb::buffer::Single;
@@ -29,7 +29,7 @@ use embassy_net::{
 use embassy_time::{Duration, with_timeout};
 use portwright_board::net::{Addresses, PREFIX_LEN, UDP_PORT, dhcp, uid_hash};
 use static_cell::{ConstStaticCell, StaticCell};
-use transport::{Hub, NetRx};
+use transport::Hub;
 use ww_device::EmbassyClock;
 
 /// Endpoint registers of the network function, fixed like those of `src/ww/mod.rs`.

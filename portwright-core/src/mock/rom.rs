@@ -7,7 +7,7 @@
 use portwright_board::boot::image::FLASH_START;
 use portwright_board::boot::{BootWord, Entry};
 use wire_weaver_client::follow::Bus;
-use wire_weaver_client::{DeviceInfo, UsbLocation};
+use wire_weaver_client::{DeviceInfo, UsbDevice, UsbId, UsbPath};
 use ww_boot_rom::Timeouts;
 use ww_stm32_dfu::proto::{ROM_DFU_PID, ST_VID};
 use ww_stm32_dfu::sim::SimStm32Dfu;
@@ -131,6 +131,7 @@ impl Bus for RomBus {
                     gid: crate::device::API_GID.into(),
                     version: semver::Version::new(0, 0, 0),
                     signature: wire_weaver_client::ww_version::ApiHashOwned { hash: vec![] },
+                    short_name: None,
                 }),
                 usb: None,
             }]);
@@ -142,11 +143,10 @@ impl Bus for RomBus {
             serials: vec![self.serial.clone()],
             user_label: String::new(),
             api: None,
-            usb: Some(UsbLocation {
-                bus_id: "3".into(),
-                port_chain: vec![2],
-                vid: ST_VID,
-                pid: ROM_DFU_PID,
+            usb: Some(UsbDevice {
+                id: UsbId::new(ST_VID, ROM_DFU_PID),
+                serial: None,
+                path: Some(UsbPath::new("3", &[2])?),
             }),
         }])
     }
@@ -168,14 +168,12 @@ impl Site for RomBus {
 mod tests {
     use std::time::Duration;
 
-    use wire_weaver::ww_version::WireVersion;
-
     use crate::Error;
     use crate::any_line::{AnyLine, Line};
     use crate::device::Dongle;
     use crate::first_flash::Boards;
-    use crate::mock::MockDevice;
     use crate::mock::release::mock_firmware_elf;
+    use crate::mock::{MockDevice, OtherLine};
     use crate::update::came_back;
     use crate::update::{FirmwareImage, UpdateStep};
 
@@ -217,47 +215,84 @@ mod tests {
         assert_eq!(report.new.version, "0.26.0");
     }
 
-    /// Skew test of CLI-66: a firmware on the previous wire line (portwright 0.29.0, API 0.9.0 on w2.2) is refused
-    /// by this host's client and updated all the same.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn mock_on_an_older_line_without_a_boot_page_is_refused() {
-        let mock = MockDevice::start_old_line("core/rom/old-line", Default::default());
-        // without the descriptors' API version, link setup refuses the typed client, as wire_weaver_client does
-        // with a dongle: a connect error, text only
-        let refused = mock.open().await.err().expect("an older line is refused");
-        assert!(matches!(refused, Error::Link(_)), "{refused:?}");
-        // listed, the descriptors name the line before anything connects
+    /// Skew test of CLI-66: a firmware on the wire line before or after this host's is refused by the typed client,
+    /// with the line named, and updated all the same.
+    async fn updates_from(other: OtherLine, path: &str, line: Line, version: &str, wire: &str) {
+        let mock = MockDevice::start_other_line(path, Default::default(), other);
+        // without the descriptors' API version only link setup can tell the line
+        let refused = mock.open().await.err();
+        assert_wire_line(refused.as_ref(), version, wire);
+        // with it, an older line is known before anything connects; a newer one can't be told from this host's
         let listed = mock.bench_entry().await;
-        assert_eq!(listed.api_line(), Some(Line::Older));
-        let refused = Dongle::open_entry(listed.clone()).await.err();
-        let Some(Error::WireLine(line)) = &refused else {
-            panic!("{refused:?}");
+        let expected = if line == Line::Older {
+            Line::Older
+        } else {
+            Line::ThisHost
         };
-        assert!(line.is_older(), "{line}");
-        assert_eq!(line.device_version, "0.9.0");
-        assert_eq!(line.device_wire, Some(WireVersion::new(2, 2)));
+        assert_eq!(listed.api_line(), Some(expected));
+        let refused = Dongle::open_entry(listed.clone()).await.err();
+        assert_wire_line(refused.as_ref(), version, wire);
 
         let dongle = AnyLine::open_entry(listed).await.unwrap();
-        assert_eq!(dongle.api().line, Line::Older);
+        assert_eq!(dongle.api().line, line);
         let image = FirmwareImage::from_elf(&mock_firmware_elf([0, 30, 0])).unwrap();
-        // the firmware of that line is older than the boot page (FW-104), so the way over is a first flash
-        assert_eq!(dongle.boot_page().await.unwrap(), None);
-        let refused = dongle
+        let report = dongle
             .update_firmware(&Boards::None, &image, |_, _, _| {})
             .await
-            .expect_err("a board without a boot page is refused");
-        assert!(matches!(refused, Error::Incompatible(_)), "{refused:?}");
-        assert!(
-            refused.to_string().contains("pw fw first-flash"),
-            "{refused}"
+            .unwrap();
+        assert_eq!(
+            (
+                report.old_api.version.as_str(),
+                report.old_api.wire.as_deref()
+            ),
+            (version, Some(wire))
         );
-        assert_eq!(mock.state().await.reboots, []);
+        assert_eq!(report.old_api.line, line);
+        assert_eq!(
+            report.old.map(|o| o.to_string()).as_deref(),
+            Some("portwright-mock 0.2.0 (debug)")
+        );
+        assert_eq!(report.new_api.line, Line::ThisHost);
+        assert_eq!(report.new.to_string(), "portwright-mock 0.30.0 (release)");
+        assert_eq!(mock.state().await.reboots, [ww_dfu::BootTarget::Updater]);
+        assert_eq!(mock.bench_entry().await.api_line(), Some(Line::ThisHost));
+
+        let typed = mock.open().await.unwrap();
+        assert_eq!(
+            typed.device().firmware_version().await.unwrap().version,
+            "0.30.0"
+        );
+        typed.close().await.unwrap();
+    }
+
+    fn assert_wire_line(refused: Option<&Error>, version: &str, wire: &str) {
+        let Some(Error::WireLine(line)) = refused else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(line.device_version, version);
+        assert_eq!(
+            line.device_wire.map(|w| w.to_string()).as_deref(),
+            Some(wire)
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mock_on_the_line_before_is_updated_to_this_line() {
+        let path = "core/rom/line-before";
+        updates_from(OtherLine::Previous, path, Line::Older, "0.10.0", "w3.0").await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mock_on_the_line_after_is_updated_to_this_line() {
+        let path = "core/rom/line-after";
+        updates_from(OtherLine::Next, path, Line::Newer, "1.0.0", "w5.0").await;
     }
 
     /// A dongle that comes back on another line than this host's tells its version, as an update's result.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn back_on_another_line_is_no_error() {
-        let mock = MockDevice::start_old_line("core/rom/back-old", Default::default());
+        let path = "core/rom/back-before";
+        let mock = MockDevice::start_other_line(path, Default::default(), OtherLine::Previous);
         let listed = mock.bench_entry().await;
         let find = async |_: &str| Ok(listed.clone());
         let (version, api) = came_back(find, &listed.serial, Duration::ZERO)
@@ -265,6 +300,6 @@ mod tests {
             .unwrap();
         assert_eq!(version.to_string(), "portwright-mock 0.2.0 (debug)");
         assert_eq!(api.line, Line::Older);
-        assert_eq!(api.wire.as_deref(), Some("w2.2"));
+        assert_eq!(api.wire.as_deref(), Some("w3.0"));
     }
 }

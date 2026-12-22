@@ -8,7 +8,7 @@ use std::fmt;
 use std::str::FromStr;
 use std::sync::OnceLock;
 
-use wire_weaver_client::{ClientConfig, ClientKind, ClientMeta, DeviceInfo};
+use wire_weaver_client::{ClientConfig, ClientKind, ClientMeta, DeviceInfo, UsbId, UsbPath};
 
 use crate::any_line::{AnyLine, Line};
 use crate::client::PortwrightClient;
@@ -18,6 +18,7 @@ use crate::{Error, Result};
 /// USB VID:PID of WireWeaver devices, Portwright among them.
 pub const USB_VID: u16 = 0xc0de;
 pub const USB_PID: u16 = 0xcafe;
+pub(crate) const USB_ID: UsbId = UsbId::new(USB_VID, USB_PID);
 /// API crate name a Portwright reports in its USB descriptors.
 pub const API_GID: &str = "portwright_api";
 
@@ -40,12 +41,9 @@ pub struct DeviceEntry {
 }
 
 /// How to reach an entry.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum ConnectTo {
-    Usb {
-        bus_id: String,
-        port_chain: Vec<u8>,
-    },
+    Usb(UsbPath),
     #[cfg(feature = "mock")]
     InProcess(String),
 }
@@ -55,8 +53,8 @@ impl ConnectTo {
     pub(crate) fn configure(&self, c: ClientConfig) -> ClientConfig {
         embed_snapshots();
         match self {
-            ConnectTo::Usb { bus_id, port_chain } => {
-                let c = c.usb_port_chain(bus_id.clone(), port_chain.clone());
+            ConnectTo::Usb(path) => {
+                let c = c.usb_path(path.clone());
                 match CLIENT_KIND.get().copied() {
                     Some(kind) => c.client_meta(ClientMeta::new().kind(kind)),
                     None => c,
@@ -76,14 +74,21 @@ impl ConnectTo {
     }
 }
 
-/// [Error::WireLine] for `entry`, whose USB descriptors name a `portwright_api` of an older wire line: the line and
-/// wire version come from the firmware's link setup through the dynamic client, before this host's client is
-/// refused there. `Ok` when the firmware is on this host's line after all (a listing from before an update).
-async fn older_line(entry: &DeviceEntry) -> Result<()> {
-    let any = AnyLine::open_entry(entry.clone()).await?;
-    let line = any.wire_line();
-    let _closed = any.close().await;
-    line.map_or(Ok(()), |line| Err(Error::WireLine(line)))
+/// The error for `entry` when link setup failed with `e`: [Error::WireLine] when the firmware is on another wire line
+/// than this host's client, `e` otherwise. The generated client names the line in its text only (CLI-66), so the
+/// dynamic client asks the device.
+async fn connect_error(entry: &DeviceEntry, e: anyhow::Error) -> Error {
+    use wire_weaver_client::Error::ConnectFailed;
+    if let Some(ConnectFailed { .. }) = e.downcast_ref()
+        && let Ok(any) = AnyLine::open_entry(entry.clone()).await
+    {
+        let line = any.wire_line();
+        let _closed = any.close().await;
+        if let Some(line) = line {
+            return Error::WireLine(line);
+        }
+    }
+    Error::connect(&entry.location, e)
 }
 
 /// The API snapshots of the crates in this build's `Cargo.lock`: the definitions a firmware leaves out of its
@@ -127,20 +132,18 @@ impl DeviceEntry {
     fn from_info(info: &DeviceInfo) -> Option<Self> {
         let usb = info.usb.as_ref()?;
         let api = info.api.as_ref()?;
-        if usb.vid != USB_VID || usb.pid != USB_PID || api.gid != API_GID {
+        if usb.id != USB_ID || api.gid != API_GID {
             return None;
         }
+        let path = usb.path.as_ref()?;
         Some(DeviceEntry {
             index: 0,
             serial: info.serials.first().cloned().unwrap_or_default(),
-            path: usb_path(&usb.bus_id, &usb.port_chain),
+            path: usb_path(path),
             api_version: Some(api.version.to_string()),
             label: info.user_label.clone(),
             location: info.location.clone(),
-            connect: ConnectTo::Usb {
-                bus_id: usb.bus_id.clone(),
-                port_chain: usb.port_chain.clone(),
-            },
+            connect: ConnectTo::Usb(path.clone()),
         })
     }
 
@@ -177,9 +180,8 @@ impl DeviceEntry {
 }
 
 /// `5-1.2`: the bus without the leading zeros nusb keeps on Linux (`005`), as sysfs and `lsusb -t` write it.
-pub(crate) fn usb_path(bus_id: &str, port_chain: &[u8]) -> String {
-    let ports: Vec<String> = port_chain.iter().map(|p| p.to_string()).collect();
-    format!("{}-{}", strip_zeros(bus_id), ports.join("."))
+pub(crate) fn usb_path(path: &UsbPath) -> String {
+    normalize_path(&path.to_string())
 }
 
 fn strip_zeros(n: &str) -> &str {
@@ -280,19 +282,11 @@ pub async fn list() -> Result<Vec<DeviceEntry>> {
 /// The Portwright entries among `devices`, sorted by path and numbered.
 fn entries(devices: &[DeviceInfo]) -> Vec<DeviceEntry> {
     let mut entries: Vec<DeviceEntry> = devices.iter().filter_map(DeviceEntry::from_info).collect();
-    entries.sort_by_key(|e| path_key(&e.connect));
+    entries.sort_by(|a, b| a.connect.cmp(&b.connect));
     for (index, entry) in entries.iter_mut().enumerate() {
         entry.index = index;
     }
     entries
-}
-
-fn path_key(c: &ConnectTo) -> (String, Vec<u8>) {
-    match c {
-        ConnectTo::Usb { bus_id, port_chain } => (bus_id.clone(), port_chain.clone()),
-        #[cfg(feature = "mock")]
-        ConnectTo::InProcess(path) => (path.clone(), vec![]),
-    }
 }
 
 /// The mock `PORTWRIGHT_MOCK` names, as a dongle on a bench; `None` without the variable.
@@ -548,17 +542,17 @@ impl Dongle {
     /// refused with [Error::WireLine]; [crate::any_line::AnyLine] reaches it for a firmware update.
     pub async fn open_entry(entry: DeviceEntry) -> Result<Dongle> {
         let connect = entry.connect.clone();
-        if entry.api_line() == Some(Line::Older) {
-            older_line(&entry).await?;
-        }
         #[cfg_attr(
             not(feature = "mock"),
             expect(unused_mut, reason = "only a mock sets the pace")
         )]
-        let mut client = PortwrightClient::config(move |c| connect.configure(c))
+        let mut client = match PortwrightClient::config(move |c| connect.configure(c))
             .connect()
             .await
-            .map_err(|e| Error::connect(&entry.location, e))?;
+        {
+            Ok(client) => client,
+            Err(e) => return Err(connect_error(&entry, e).await),
+        };
         #[cfg(feature = "mock")]
         if let ConnectTo::InProcess(path) = &entry.connect {
             client.pace = crate::paced::Pace::of(path, &client.cmd);
@@ -603,10 +597,7 @@ mod tests {
             api_version: Some("0.2.0".into()),
             label: String::new(),
             location: format!("usb {path}"),
-            connect: ConnectTo::Usb {
-                bus_id: "3".into(),
-                port_chain: vec![1, index as u8],
-            },
+            connect: ConnectTo::Usb(UsbPath::new("3", &[1, index as u8]).unwrap()),
         }
     }
 
@@ -763,12 +754,12 @@ mod tests {
                 gid: gid.into(),
                 version: "0.2.0".parse().unwrap(),
                 signature: wire_weaver_client::ww_version::ApiHashOwned { hash: vec![] },
+                short_name: None,
             }),
-            usb: Some(wire_weaver_client::UsbLocation {
-                bus_id: "003".into(),
-                port_chain: ports,
-                vid,
-                pid: USB_PID,
+            usb: Some(wire_weaver_client::UsbDevice {
+                id: UsbId::new(vid, USB_PID),
+                serial: None,
+                path: Some(UsbPath::new("003", &ports).unwrap()),
             }),
         }
     }

@@ -101,10 +101,10 @@ async fn listed_on(bus: &mut impl Bus) -> Result<Vec<RomBoard>> {
         .iter()
         .filter(|info| is_stm32_dfu(info))
         .filter_map(|info| {
-            let usb = info.usb.as_ref()?;
+            let path = info.usb.as_ref()?.path.as_ref()?;
             Some(RomBoard {
                 serial: info.serials.first().cloned().unwrap_or_default(),
-                path: usb_path(&usb.bus_id, &usb.port_chain),
+                path: usb_path(path),
             })
         })
         .collect();

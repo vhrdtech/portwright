@@ -101,7 +101,7 @@ impl Dongle {
         // past i32 ms the dongle refuses it as it refuses anything over OFF_MAX: InvalidArgument
         let off_ms = i32::try_from(off.as_millis()).unwrap_or(i32::MAX);
         let watch = match (&wait, &self.entry().connect) {
-            (Some(w), ConnectTo::Usb { .. }) => Some(OsWatch::start(w.device).await?),
+            (Some(w), ConnectTo::Usb(_)) => Some(OsWatch::start(w.device).await?),
             _ => None,
         };
         let vbus = self

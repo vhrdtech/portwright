@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use tokio::sync::{mpsc, oneshot};
 use wire_weaver::prelude::*;
-use wire_weaver::{EventOut, SendError};
+use wire_weaver::{EventOut, Route, SendError};
 
 use super::scene::STEP_US;
 use super::{MockServer, ObserveScratch};
@@ -84,7 +84,7 @@ pub(crate) struct Counting<'a, E> {
 impl<E: EventOut> EventOut for Counting<'_, E> {
     async fn send_with<F>(&mut self, ser: F) -> core::result::Result<(), SendError>
     where
-        F: FnOnce(&mut [u8]) -> core::result::Result<usize, ShrinkWrapError>,
+        F: FnMut(&mut [u8]) -> core::result::Result<usize, ShrinkWrapError>,
     {
         self.sent = true;
         self.count.0.fetch_add(1, Ordering::SeqCst);
@@ -96,21 +96,21 @@ impl<E: EventOut> EventOut for Counting<'_, E> {
 
     async fn send_reply_with<F>(
         &mut self,
-        priority: Priority,
+        route: Route,
         ser: F,
     ) -> core::result::Result<(), SendError>
     where
-        F: FnOnce(&mut [u8]) -> core::result::Result<usize, ShrinkWrapError>,
+        F: FnMut(&mut [u8]) -> core::result::Result<usize, ShrinkWrapError>,
     {
-        self.inner.send_reply_with(priority, ser).await
+        self.inner.send_reply_with(route, ser).await
     }
 
     async fn send_reply_bytes(
         &mut self,
-        priority: Priority,
+        route: Route,
         message: &[u8],
     ) -> core::result::Result<(), SendError> {
-        self.inner.send_reply_bytes(priority, message).await
+        self.inner.send_reply_bytes(route, message).await
     }
 }
 

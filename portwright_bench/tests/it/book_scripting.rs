@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use portwright_bench::{Bench, LATEST_RELEASE, MockReleases, Scene, Slot};
 use portwright_cli::exit::ExitCode;
+use portwright_core::mock::OtherLine;
 use portwright_core::mock::blank::{Fault, SimBoards};
 
 use super::book::{check_bench, check_transcript};
@@ -135,7 +136,7 @@ fn book_output_firmware_update() {
     );
     check_bench(
         "basic/firmware_update/older_line.txt",
-        || Bench::old_line(Scene::Phone),
+        || Bench::other_line(Scene::Phone, OtherLine::Previous),
         &[
             "pw device list",
             "pw fw version",

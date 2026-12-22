@@ -1,21 +1,20 @@
 $ pw device list
 INDEX SERIAL                   PATH  API     LABEL
-0     0035002B3133510A37363436 3-2.1 0.9.0
-portwright: 0035002B3133510A37363436 runs portwright_api 0.9.0, an older wire line than this pw's: `pw fw update` brings it to this line
+0     0035002B3133510A37363436 3-2.1 0.10.0
+portwright: 0035002B3133510A37363436 runs portwright_api 0.10.0, an older wire line than this pw's: `pw fw update` brings it to this line
 $ pw fw version
 portwright 0.24.0 (release)
-portwright_api 0.9.0 (wire w2.2), an older line than this pw's: a firmware update brings it to this line
-boot page none, hold the boot button while plugging the board in, then `pw fw first-flash`
-latest 0.25.0 (v0.25.0), update available
+portwright_api 0.10.0 (wire w3.0), an older line than this pw's: a firmware update brings it to this line
+boot page 1
+latest 0.25.0 (v0.25.0), update available: pw fw update
 $ pw device info
-portwright: error: the dongle's firmware speaks portwright_api 0.9.0 (wire w2.2), an older line than this pw (wire w4.5): update it with `pw fw update`, which works on any line
+portwright: error: the dongle's firmware speaks portwright_api 0.10.0 (wire w3.0), an older line than this pw (wire w4.5): update it with `pw fw update`, which works on any line
 [exit 4]
 $ pw fw update
 release v0.25.0: portwright-fw-0.25.0.elf, SHA-256 matches
-portwright: error: incompatible firmware: this board has no boot page, its firmware is of a release before it; nothing was written; to change over, hold the boot button while plugging the board in, then `pw fw first-flash`
-[exit 4]
+0035002B3133510A37363436: portwright 0.24.0 (release) -> portwright 0.25.0 (release), 6200 bytes in 3.6 s
 $ pw fw version
-portwright 0.24.0 (release)
-portwright_api 0.9.0 (wire w2.2), an older line than this pw's: a firmware update brings it to this line
-boot page none, hold the boot button while plugging the board in, then `pw fw first-flash`
-latest 0.25.0 (v0.25.0), update available
+portwright 0.25.0 (release)
+portwright_api 0.13.1
+boot page 1
+latest 0.25.0 (v0.25.0), up to date

@@ -51,7 +51,7 @@
 
 pub mod blank;
 pub(crate) mod boot_page;
-mod old_line;
+mod other_line;
 pub(crate) mod pace;
 mod pd_sink;
 pub mod release;
@@ -96,6 +96,7 @@ use portwright_board::ucpd::{self, role_fields};
 use crate::device::DeviceEntry;
 use crate::{Dongle, Result};
 
+pub use other_line::OtherLine;
 pub use server::MockServer;
 
 /// Longest message of the mock's link, as the firmware's.
@@ -896,27 +897,26 @@ impl MockHandle {
         run_job(&self.0, f).await
     }
 
-    /// The `portwright_api` version the mock's USB descriptors would carry: the old line's until an update moves the
+    /// The `portwright_api` version the mock's USB descriptors would carry: another line's until an update moves the
     /// mock to this line, as a dongle's descriptors follow its firmware.
     pub(crate) async fn api_version(&self) -> String {
         run_server_job(&self.0, |server| {
-            let api = if server.relink.is_some() {
-                old_line::OLD_API
-            } else {
-                portwright_api::PORTWRIGHT_API_FULL_GID
+            let api = match &server.relink {
+                Some((line, _)) => line.api(),
+                None => portwright_api::PORTWRIGHT_API_FULL_GID,
             };
             crate::any_line::triplet(api.version)
         })
         .await
     }
 
-    /// The firmware `version` the ROM wrote starts. A mock on an older wire line moves to this line's server: its
+    /// The firmware `version` the ROM wrote starts. A mock on another wire line moves to this line's server: its
     /// link is registered before this returns, so the host that looks for the dongle next finds the new firmware.
     pub(crate) async fn boot(&self, version: [u32; 3]) {
         run_server_job(&self.0, move |server| {
             server.state.firmware_version = version;
             server.state.firmware_release = true;
-            if let Some(path) = server.relink.take() {
+            if let Some((_, path)) = server.relink.take() {
                 server.next_link = Some(in_process::device(&path, MAX_MESSAGE_LEN));
             }
         })
@@ -1009,11 +1009,11 @@ impl MockDevice {
         MockDevice::start_as(path, MockState::default(), facts)
     }
 
-    /// Starts a mock whose firmware is on an older wire line of `portwright_api` (CLI-66): 0.9.0, wire w2.2, with
-    /// only the device contract, of `state`. This host's [Dongle] is refused at link setup; a firmware update brings
-    /// the mock to this line, as it does a dongle.
-    pub fn start_old_line(path: &str, state: MockState) -> MockDevice {
-        MockDevice::spawn(path, state, None)
+    /// Starts a mock whose firmware is on another wire line of `portwright_api` (CLI-66), with only what a firmware
+    /// update calls, of `state`. This host's [Dongle] is refused at link setup; a firmware update brings the mock to
+    /// this line, as it does a dongle.
+    pub fn start_other_line(path: &str, state: MockState, line: OtherLine) -> MockDevice {
+        MockDevice::spawn(path, state, Serve::OtherLine(line))
     }
 
     fn start_as(
@@ -1021,15 +1021,11 @@ impl MockDevice {
         state: MockState,
         image_facts: wire_weaver::ww_version::ImageFacts,
     ) -> MockDevice {
-        MockDevice::spawn(path, state, Some(image_facts))
+        MockDevice::spawn(path, state, Serve::ThisLine(image_facts))
     }
 
-    /// Starts the mock's thread: this line's server with `image_facts`, `None` the old line's first.
-    fn spawn(
-        path: &str,
-        state: MockState,
-        image_facts: Option<wire_weaver::ww_version::ImageFacts>,
-    ) -> MockDevice {
+    /// Starts the mock's thread.
+    fn spawn(path: &str, state: MockState, serve_first: Serve) -> MockDevice {
         let (jobs, mut job_rx) = mpsc::unbounded_channel::<Job>();
         let (asks, mut ask_rx) = mpsc::unbounded_channel::<pace::Ask>();
         let sent = pace::SentCount::default();
@@ -1050,8 +1046,8 @@ impl MockDevice {
         // registered before the thread runs, so a connect right after start finds it
         let link = in_process::device(path, MAX_MESSAGE_LEN);
         let mut server = MockServer::new(state);
-        if image_facts.is_none() {
-            server.relink = Some(path.to_owned());
+        if let Serve::OtherLine(line) = serve_first {
+            server.relink = Some((line, path.to_owned()));
         }
         let sent_us = server.sent_us.clone();
         let backend_drop = drop_requests.clone();
@@ -1063,12 +1059,14 @@ impl MockDevice {
                 return;
             };
             rt.block_on(async move {
-                let (link, server, image_facts) = match image_facts {
-                    Some(facts) => (link, server, facts),
-                    None => match serve_old_line(link, server, &mut job_rx, &mut ask_rx).await {
-                        Some((link, server)) => (link, server, server::api_impl::image_facts()),
-                        None => return, // MockDevice dropped
-                    },
+                let (link, server, image_facts) = match serve_first {
+                    Serve::ThisLine(facts) => (link, server, facts),
+                    Serve::OtherLine(line) => {
+                        match serve_other_line(line, link, server, &mut job_rx, &mut ask_rx).await {
+                            Some((link, server)) => (link, server, server::api_impl::image_facts()),
+                            None => return, // MockDevice dropped
+                        }
+                    }
                 };
                 let backend = Backend {
                     sent_us: server.sent_us.clone(),
@@ -1179,6 +1177,14 @@ impl MockDevice {
     }
 }
 
+/// What a mock serves when it starts.
+enum Serve {
+    /// This line's `PortwrightApi`, of a firmware image that says these facts.
+    ThisLine(wire_weaver::ww_version::ImageFacts),
+    /// Another line's, until an update.
+    OtherLine(OtherLine),
+}
+
 /// The two halves of an in-process device link.
 type Link = (in_process::DeviceTx, in_process::DeviceRx);
 
@@ -1212,7 +1218,8 @@ async fn serve(
                 None => break, // MockDevice dropped
             },
             ready = server.wait() => {
-                if let Some(ww_device::LinkEvent::Down(_)) = server.handle(ready, &mut backend).await {
+                let event = server.handle(ready, &mut backend).await.map(|e| e.event);
+                if let Some(ww_device::LinkEvent::Down(_)) = event {
                     backend.server.observe.reset();
                     backend.server.uart_rx.detach();
                     backend.server.pd_log.detach();
@@ -1242,26 +1249,54 @@ async fn serve(
     }
 }
 
-/// Serves the device contract of an older wire line on `link` (CLI-66) until the ROM boots an image of this line,
+/// Serves the update calls of another wire line on `link` (CLI-66) until the ROM boots an image of this line,
 /// then hands over the link registered for it and the state; `None` when the [MockDevice] is dropped first.
-async fn serve_old_line(
-    (tx, rx): Link,
+async fn serve_other_line(
+    line: OtherLine,
+    link: Link,
     server: MockServer,
+    job_rx: &mut mpsc::UnboundedReceiver<Job>,
+    ask_rx: &mut mpsc::UnboundedReceiver<pace::Ask>,
+) -> Option<(Link, MockServer)> {
+    use other_line::{after, before};
+    let config = |hash, facts| {
+        ww_device::LinkConfig::new(
+            line.api(),
+            line.wire(),
+            hash,
+            facts,
+            ww_client_server::COMPACT_VERSION,
+        )
+    };
+    let api = line.api();
+    match line {
+        OtherLine::Previous => {
+            let config = config(
+                before::api_impl::api_hash(),
+                before::api_impl::image_facts(),
+            );
+            let server = before::UpdateServer { inner: server };
+            let backend = before::OtherBackend { api, server };
+            serve_line(config, link, backend, job_rx, ask_rx).await
+        }
+        OtherLine::Next => {
+            let config = config(after::api_impl::api_hash(), after::api_impl::image_facts());
+            let server = after::UpdateServer { inner: server };
+            let backend = after::OtherBackend { api, server };
+            serve_line(config, link, backend, job_rx, ask_rx).await
+        }
+    }
+}
+
+async fn serve_line(
+    config: ww_device::LinkConfig<'_>,
+    (tx, rx): Link,
+    mut backend: impl other_line::LineBackend,
     job_rx: &mut mpsc::UnboundedReceiver<Job>,
     ask_rx: &mut mpsc::UnboundedReceiver<pace::Ask>,
 ) -> Option<(Link, MockServer)> {
     let mut scratch = [0u8; MAX_MESSAGE_LEN];
     let mut event_scratch = [0u8; MAX_MESSAGE_LEN];
-    let config = ww_device::LinkConfig::new(
-        old_line::OLD_API,
-        portwright_api_w2::PORTWRIGHT_API_WIRE_VERSION,
-        old_line::api_impl::api_hash(),
-        old_line::api_impl::image_facts(),
-        ww_client_server::COMPACT_VERSION,
-    );
-    let mut backend = old_line::OldBackend {
-        line: old_line::OldLine { inner: server },
-    };
     let mut link = ww_device::Server::new(
         config,
         tx,
@@ -1275,16 +1310,16 @@ async fn serve_old_line(
             ready = link.wait() => {
                 link.handle(ready, &mut backend).await;
             }
-            // the old line's client has no paced receivers: nothing comes this way
+            // the other line's client has no paced receivers: nothing comes this way
             Some(ask) = ask_rx.recv() => {
                 _ = ask.done.send(pace::Asked::Nothing);
             }
             job = job_rx.recv() => {
                 let job = job?;
-                job(&mut backend.line.inner);
-                if let Some(next) = backend.line.inner.next_link.take() {
+                job(backend.mock());
+                if let Some(next) = backend.mock().next_link.take() {
                     drop(link);
-                    return Some((next, backend.line.inner));
+                    return Some((next, backend.into_mock()));
                 }
             }
         }
@@ -1306,6 +1341,7 @@ impl WireWeaverAsyncApiBackend for Backend {
 
     async fn process_bytes<'a>(
         &mut self,
+        origin: &wire_weaver::CallContext,
         out: &mut wire_weaver::EventQueue<'_, Self::Lock>,
         medium: (),
         data: &[u8],
@@ -1322,7 +1358,7 @@ impl WireWeaverAsyncApiBackend for Backend {
             scene_us: self.server.state.scene.as_ref().map(|scene| scene.now_us),
         };
         self.server
-            .process_request_bytes(data, scratch, &mut out, medium)
+            .process_request_from(origin, data, scratch, &mut out, medium)
             .await
     }
 

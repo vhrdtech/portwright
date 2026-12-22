@@ -46,7 +46,7 @@ use embassy_futures::select::{Either5, select5};
 use embassy_time::{Duration, Instant, Timer};
 use static_cell::{ConstStaticCell, StaticCell};
 use wire_weaver::prelude::*;
-use wire_weaver::{EventQueue, NoopRawMutex, WireWeaverAsyncApiBackend};
+use wire_weaver::{CallContext, EventQueue, NoopRawMutex, WireWeaverAsyncApiBackend};
 use ww_device::{EmbassyClock, FramedRx, FramedTx, LinkConfig, LinkEvent, RxBuffer};
 use ww_stream::observe::ObserveLimits;
 use ww_stream::sink::SinkCredit;
@@ -102,7 +102,7 @@ const OBSERVE_SCRATCH: usize =
 #[cfg(feature = "meter-samples")]
 static SCRATCH: StaticCell<ww_stream::batch::Scratch<OBSERVE_SCRATCH>> = StaticCell::new();
 /// Biggest item of a reliable stream: `device.log.frames`' `DefmtFrames` (512 B of frames and its length).
-const STREAM_BUF_LEN: usize = ww_log::MAX_FRAMES_LEN + 16;
+const STREAM_BUF_LEN: usize = ww_log::MAX_FRAMES_LEN.get() as usize + 16;
 /// Bytes of stream items sent per turn of the server task (at least one event), so requests keep being served.
 const STREAM_BUDGET: usize = 2048;
 
@@ -199,11 +199,11 @@ impl ServerState {
             uart_tx_credit: [
                 SinkCredit::sized_for(
                     crate::sbu_uart::TX_BUF as u32,
-                    Some(ww_uart::UART_TX_MAX as u32),
+                    Some(ww_uart::UART_TX_MAX.get().into()),
                 ),
                 SinkCredit::sized_for(
                     crate::uart::TX_BUF as u32,
-                    Some(ww_uart::UART_TX_MAX as u32),
+                    Some(ww_uart::UART_TX_MAX.get().into()),
                 ),
             ],
             uart_rx: uart::RxState::new(),
@@ -247,13 +247,11 @@ mod server_impl {
     // To see the generated code, add: debug_to_file = "./target/ww_server.rs"
     // `const_model`: the board record and the chip ids are read at boot, the build id and the counter buffers are
     // known at link time, the defmt encoding at run time (`device.rs`). The optional build record (`bedrock_build_info`) is left out.
-    // one invocation: the introspection with or without the API's doc comments (feature `api-docs`, 54.8 KiB), with
-    // or without the generic `adc` group (feature `adc-api`: its channel units pull the SIExpr decoder and the
-    // channel table, 18.9 KiB), and with or without the observe cells of `meter.reading`'s samples (feature
-    // `meter-samples`, API-39), rows of samples per batch: ~20 ms of its sequences; no cells: no batcher, outbox or
-    // encoder, `Samples` refused (SRV-56)
+    // one invocation: the introspection with or without the API's doc comments (feature `api-docs`, 54.8 KiB), and with
+    // or without the observe cells of `meter.reading`'s samples (feature `meter-samples`, API-39), rows of samples per
+    // batch: ~20 ms of its sequences; no cells: no batcher, outbox or encoder, `Samples` refused (SRV-56)
     macro_rules! server {
-        ($introspect:tt, $omit:tt, $($cells:tt)*) => {
+        ($introspect:tt, $($cells:tt)*) => {
             wire_weaver::ww_codegen!(
                 portwright_api :: PortwrightApi for super::ServerState,
                 server = true, no_alloc = true, use_async = true,
@@ -264,147 +262,46 @@ mod server_impl {
                 handler_model = "debug.log_flood|debug.hub_read|debug.hub_write|device.label.*|device.settings.*|sbu.release|header.release_io|i2c.i2c_configure|i2c.i2c_write|i2c.i2c_read|i2c.i2c_scan|i2c.i2c_transaction|i2c.i2c_lines_state|i2c.i2c_wiggle_clock|gpio.pin.set_mode|adc.read|plug.vbus_cycle|plug.usb_cycle|plug.vbus_pulse|meter.reading|meter.temperature|meter.vbus_plug|clock.steer=async, _=sync",
                 method_model = "plug_vbus_cycle=deferred, plug_usb_cycle=deferred, plug_vbus_pulse=deferred, _=immediate",
                 property_model = "_=get_set",
-                $($cells)*
                 const_model = "BOARD|IDS|INFO|BUILD_ID|DEFMT=fn",
                 // no I2C slave mode on Portwright (ww_i2c STD-35): the group answers Unimplemented, clients see it omitted;
-                // the board's reworks list (ww_board_info STD-24, STD-98) isn't served yet. Without `adc-api` the whole
-                // `adc` group is omitted the same way.
-                omit = $omit,
+                // the board's reworks list (ww_board_info STD-24, STD-98) isn't served yet
+                omit = [
+                    "device.board.REWORKS",
+                    "device.board.set_reworks",
+                    "device.firmware.BUILD_RECORD",
+                    "i2c.slave"
+                ],
+                // its channel units pull the SIExpr decoder and the channel table, 18.9 KiB
+                omit_if(not(feature = "adc-api")) = ["adc"],
                 introspect = $introspect,
                 // the bundle is kept as LZ4 blocks made at build time, no decoder on the device (WireWeaver INT-16);
                 // clients tell the formats apart and decompress, the API hashes stay those of the plain bundle
                 introspect_compression = "lz4",
+                $($cells)*
             );
         };
     }
-    #[cfg(all(feature = "api-docs", feature = "adc-api", feature = "meter-samples"))]
-    server!(
-        "with_docs",
-        [
-            "device.board.REWORKS",
-            "device.board.set_reworks",
-            "device.firmware.BUILD_RECORD",
-            "i2c.slave"
-        ],
-        observe_cells = "root_meter",
-        observe_batch = 32,
-        observe_outbox = 1024,
-    );
-    #[cfg(all(
-        feature = "api-docs",
-        feature = "adc-api",
-        not(feature = "meter-samples")
-    ))]
-    server!(
-        "with_docs",
-        [
-            "device.board.REWORKS",
-            "device.board.set_reworks",
-            "device.firmware.BUILD_RECORD",
-            "i2c.slave"
-        ],
-        observe_samples = false,
-    );
-    #[cfg(all(
-        feature = "api-docs",
-        not(feature = "adc-api"),
-        feature = "meter-samples"
-    ))]
-    server!(
-        "with_docs",
-        [
-            "device.board.REWORKS",
-            "device.board.set_reworks",
-            "device.firmware.BUILD_RECORD",
-            "i2c.slave",
-            "adc"
-        ],
-        observe_cells = "root_meter",
-        observe_batch = 32,
-        observe_outbox = 1024,
-    );
-    #[cfg(all(
-        feature = "api-docs",
-        not(feature = "adc-api"),
-        not(feature = "meter-samples")
-    ))]
-    server!(
-        "with_docs",
-        [
-            "device.board.REWORKS",
-            "device.board.set_reworks",
-            "device.firmware.BUILD_RECORD",
-            "i2c.slave",
-            "adc"
-        ],
-        observe_samples = false,
-    );
-    #[cfg(all(
-        not(feature = "api-docs"),
-        feature = "adc-api",
-        feature = "meter-samples"
-    ))]
-    server!(
-        "no_docs",
-        [
-            "device.board.REWORKS",
-            "device.board.set_reworks",
-            "device.firmware.BUILD_RECORD",
-            "i2c.slave"
-        ],
-        observe_cells = "root_meter",
-        observe_batch = 32,
-        observe_outbox = 1024,
-    );
-    #[cfg(all(
-        not(feature = "api-docs"),
-        feature = "adc-api",
-        not(feature = "meter-samples")
-    ))]
-    server!(
-        "no_docs",
-        [
-            "device.board.REWORKS",
-            "device.board.set_reworks",
-            "device.firmware.BUILD_RECORD",
-            "i2c.slave"
-        ],
-        observe_samples = false,
-    );
-    #[cfg(all(
-        not(feature = "api-docs"),
-        not(feature = "adc-api"),
-        feature = "meter-samples"
-    ))]
-    server!(
-        "no_docs",
-        [
-            "device.board.REWORKS",
-            "device.board.set_reworks",
-            "device.firmware.BUILD_RECORD",
-            "i2c.slave",
-            "adc"
-        ],
-        observe_cells = "root_meter",
-        observe_batch = 32,
-        observe_outbox = 1024,
-    );
-    #[cfg(all(
-        not(feature = "api-docs"),
-        not(feature = "adc-api"),
-        not(feature = "meter-samples")
-    ))]
-    server!(
-        "no_docs",
-        [
-            "device.board.REWORKS",
-            "device.board.set_reworks",
-            "device.firmware.BUILD_RECORD",
-            "i2c.slave",
-            "adc"
-        ],
-        observe_samples = false,
-    );
+    #[cfg(feature = "meter-samples")]
+    macro_rules! server_with_cells {
+        ($introspect:tt) => {
+            server!(
+                $introspect,
+                observe_cells = "root_meter",
+                observe_batch = 32,
+                observe_outbox = 1024,
+            );
+        };
+    }
+    #[cfg(not(feature = "meter-samples"))]
+    macro_rules! server_with_cells {
+        ($introspect:tt) => {
+            server!($introspect, observe_samples = false,);
+        };
+    }
+    #[cfg(feature = "api-docs")]
+    server_with_cells!("with_docs");
+    #[cfg(not(feature = "api-docs"))]
+    server_with_cells!("no_docs");
 }
 
 impl WireWeaverAsyncApiBackend for ServerState {
@@ -414,13 +311,16 @@ impl WireWeaverAsyncApiBackend for ServerState {
 
     async fn process_bytes<'a>(
         &mut self,
+        origin: &CallContext,
         out: &mut EventQueue<'_, Self::Lock>,
         medium: Client,
         data: &[u8],
         scratch: &'a mut [u8],
     ) -> Result<&'a [u8], shrink_wrap::Error> {
         self.select_client(medium);
-        let reply = self.process_request_bytes(data, scratch, out, medium).await;
+        let reply = self
+            .process_request_from(origin, data, scratch, out, medium)
+            .await;
         self.settle_streams(medium);
         reply
     }

@@ -16,7 +16,7 @@ use rustix::termios::{OptionalActions, tcgetattr, tcsetattr};
 use tokio::io::unix::AsyncFd;
 use wire_weaver_client::StreamEvent;
 
-use super::{End, RxErrors};
+use super::{End, RxErrors, UART_TX_MAX};
 use crate::error::{Error, Result};
 use crate::levels::UartPort;
 
@@ -110,7 +110,7 @@ pub async fn run(
         discarded: 0,
         errors: RxErrors::default(),
     };
-    let mut buf = vec![0u8; ww_uart::UART_TX_MAX];
+    let mut buf = vec![0u8; UART_TX_MAX];
     loop {
         tokio::select! {
             ready = pty.master.readable() => {

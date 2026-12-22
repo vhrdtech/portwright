@@ -75,6 +75,9 @@
 //! [`GuardTrip::VbusChanged`] is the header's cut on a new PD voltage (FW-77). Wire `w4.5`: older hosts and devices keep
 //! connecting; an older host reads a new reason as `Unknown`. `device.boot_page` says which boot page the board has
 //! (FW-104); a firmware without the item has none, and its flash layout is the old one.
+//!
+//! 0.13.1 is the same API in the model of WireWeaver 0.17. Its protocol is `w3.0`: a host built with WireWeaver 0.7 or
+//! older does not connect to it, and a host built with this version does not connect to a firmware older than 0.40.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;

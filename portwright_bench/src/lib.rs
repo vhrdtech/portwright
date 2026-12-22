@@ -27,7 +27,7 @@ use portwright_core::first_flash::Boards;
 use portwright_core::mock::blank::SimBoards;
 pub use portwright_core::mock::release::MockReleases;
 pub use portwright_core::mock::scene::Scene;
-use portwright_core::mock::{BENCH_USB_PATH, MockDevice, MockState};
+use portwright_core::mock::{BENCH_USB_PATH, MockDevice, MockState, OtherLine};
 
 /// Scene time between the end of one command line and the start of the next: about how long a person takes to
 /// read the output and type the next command.
@@ -239,19 +239,21 @@ impl Bench {
         Self::build(slots, MockDevice::start_with)
     }
 
-    /// A bench with `scene` on a dongle whose firmware is on an older wire line of `portwright_api` (CLI-66):
-    /// portwright 0.29.0's, API 0.9.0 on wire w2.2, until `pw fw update` writes one of this line.
+    /// A bench with `scene` on a dongle whose firmware is on another wire line of `portwright_api` (CLI-66), until
+    /// `pw fw update` writes one of this line.
     ///
     /// # Panics
     ///
     /// When the thread cannot get a tokio runtime or the system has no temporary folder.
-    pub fn old_line(scene: Scene) -> Self {
+    pub fn other_line(scene: Scene, line: OtherLine) -> Self {
         let slot = Slot {
             scene,
             label: "",
             usb_path: BENCH_USB_PATH,
         };
-        Self::build(&[slot], MockDevice::start_old_line)
+        Self::build(&[slot], |path, state| {
+            MockDevice::start_other_line(path, state, line)
+        })
     }
 
     /// A bench with `count` boards as they come from assembly, in the STM32 ROM bootloader (CLI-82), and the boards

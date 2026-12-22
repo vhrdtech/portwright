@@ -82,10 +82,10 @@ pub struct MockServer {
     uid: [ww_uid::UniqueId<'static>; 1],
     /// [super::MockDevice::scene_sent_us]
     pub(crate) sent_us: Arc<AtomicU64>,
-    /// The in-process path of a mock on an older wire line (CLI-66): the ROM's boot of an image of this line
+    /// The in-process path of a mock on another wire line (CLI-66): the ROM's boot of an image of this line
     /// registers [MockServer::next_link] under it
-    pub(crate) relink: Option<String>,
-    /// The link this line's server takes over from the old line's, registered before the host looks for it
+    pub(crate) relink: Option<(super::OtherLine, String)>,
+    /// The link this line's server takes over from the other line's, registered before the host looks for it
     pub(crate) next_link: Option<(
         wire_weaver_client::in_process::DeviceTx,
         wire_weaver_client::in_process::DeviceRx,
@@ -112,11 +112,11 @@ impl MockServer {
             uart_tx_credit: [
                 ww_stream::sink::SinkCredit::sized_for(
                     PLUG_TX_BUF,
-                    Some(ww_uart::UART_TX_MAX as u32),
+                    Some(ww_uart::UART_TX_MAX.get().into()),
                 ),
                 ww_stream::sink::SinkCredit::sized_for(
                     UART_TX_BUF,
-                    Some(ww_uart::UART_TX_MAX as u32),
+                    Some(ww_uart::UART_TX_MAX.get().into()),
                 ),
             ],
             uart_rx: ww_stream::tx::Counted::new(),

@@ -1213,11 +1213,11 @@ impl<'a> I2c<'a> {
     /// `len` bytes from `addr`; with `write` not empty, written first and followed by a repeated start (a register
     /// read).
     pub async fn read(&self, addr: ww_i2c::I2cAddress, write: &[u8], len: u16) -> Result<Vec<u8>> {
-        if write.len() > ww_i2c::MAX_WRITE_READ_LEN {
+        if write.len() > usize::from(ww_i2c::MAX_WRITE_READ_LEN.get()) {
             return Err(Error::Link(format!(
                 "i2c write of {} bytes before a read, at most {}",
                 write.len(),
-                ww_i2c::MAX_WRITE_READ_LEN
+                ww_i2c::MAX_WRITE_READ_LEN.get()
             )));
         }
         let kind = if write.is_empty() {

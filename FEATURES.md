@@ -359,6 +359,27 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   three starts, `device.dfu.node` then says `Recovery`. (5) `loop {}` in a task resets after about 8 s, cause
   `Watchdog`. (6) A halt of a minute in the debugger does not reset. (7) A `pw settings` write under USB load does not
   reset. (8) Scope from NRST to the first pin edge of the firmware, power-on and warm.
+- 🧪 **FW-105 On WireWeaver 0.17** (`fw/portwright/src/ww/`, `src/net/transport.rs`): the locks move from 0.7. Protocol
+  `w3`, link `w1`: clients of WireWeaver 0.8 and later connect (`ww` 0.8, Scopewright's client at 0.13), older ones do
+  not. A 0.39.0 firmware needs the boot button and `pw fw first-flash`. The network link names its peer (`NetPeer`),
+  so an answer goes to the client that asked. A UDP client whose session ends frees the link for a WebSocket, and only
+  a hello datagram opens a UDP session. The saved settings and the crash record keep their format.
+
+  | Image | FLASH of 501.75 KiB | RAM of 144 KiB |
+  |---|---|---|
+  | release | 434.9 KiB (86.7 %), with VIO and the boot page; 419.4 without them | 128.1 KiB, was 127.7 |
+  | dev | about 500 KiB | 128.1 KiB, was 127.8 |
+
+  Largest frames in release: boot task 4384 B (before 5112), `net::Interface::start` 3160 (2600), I2C task 2848,
+  `process_root` 2152 (2128). The deepest direct call path of a request is 8.3 KiB (7.9), of the boot task 8.6 (8.8).
+  Not run on a board. Check on rev B:
+  - `pw info`, `pw power watch` (meter samples), a compressed UART stream and `ww list` over USB; then
+    `ww --websocket ws://10.x.y.1/ww info` beside `pw`.
+  - A UDP client ends its session, then a WebSocket client connects within a second, and the other way round.
+  - A datagram that is no hello, sent to UDP port 9000, does not keep a WebSocket out.
+  - Pull the cable of a client in the middle of a stream: the other client goes on, the lost one is dropped.
+  - `pw fw update` from this firmware to itself, and settings kept over it.
+  - Stack high-water mark with a USB and a network client and a PD contract. ^revB
 - 🧪 **FW-75 Device time in every observed update** (`fw/portwright/src/ww/mod.rs`, `OBSERVE_LIMITS`):
   `ObserveLimits::timestamps` on, so each `PropertyUpdate` carries the µs it was taken at and `pw power watch` stamps
   readings with it (CLI-58). The mock does the same. One varint more per update, +30 B flash; cycles not measured.
@@ -1116,9 +1137,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   router and no DNS server. Port 80: the page and `ws://10.x.y.1/ww`; UDP port 9000. Who gets in (Host and Origin) is in
   `portwright_board/src/net/http.rs`, unit-tested; the interface in `fw/portwright/src/net/`; NCM on EP5 and EP7, EP1 and
   EP2 as before. USB and one network client side by side (`src/ww/clients.rs`): the last write wins, every change goes
-  to both, a stream belongs to the client that opened it. bedrock_usb is pinned at 7d024e4 for its NCM class. Release:
-  FLASH 415.04 KiB (82.35 %), RAM 127.62 KiB (88.63 %), 0.39.0 had 320.40 and 105.65; the LZ4 buffers of FW-42 made
-  room. The dev build takes 480.31 KiB of flash (95.3 %). Counter RAM buffer 144 words. Stack left 16.4 KiB, deepest use by call graph about 14.7 KiB. Book: `docs/advanced/network.md`.
+  to both, a stream belongs to the client that opened it. Sizes and stack: FW-105. Counter RAM buffer 144 words. Book: `docs/advanced/network.md`.
   Not run, on a rev B board:
   - Linux: NetworkManager gets 10.x.y.2 without configuration; `ip route` and `resolvectl` are the same before and after.
   - `ww --websocket ws://10.x.y.1/ww info`, and the same API over UDP port 9000 with a `wire_weaver_client` program
@@ -1777,17 +1796,24 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   cause; not reproduced, probably the new firmware still booting. Watch for it.
 - ✅ **CLI-66 Firmware update on any wire line** (`portwright-core/src/any_line.rs`, `update.rs`): `fw update`,
   `fw version` and `fw write` connect through WireWeaver's dynamic client (`AnyLine`), which takes a firmware on any
-  `portwright_api` wire line, and call the device contract (`device.firmware`, `device.uid`, `device.boot.reboot`) by
-  path. The `portwright_api` version in the USB descriptors decides the line before anything connects
-  (`DeviceEntry::api_line`): after the write the dongle is reopened with this host's client on this host's line and
-  with the dynamic one on any other, whose version is the update's result, not an error. The read is tried again for
-  as long as the ROM's wait for the firmware (`Timeouts::to_app`), so a firmware still booting is no failure. An older
-  line in the descriptors gives `Error::WireLine` (exit 4) from the firmware's link setup, which says which side to
-  update; `fw version` and `device list` name an older line and `pw fw update`. Mock tests: `portwright_api_w2` is
-  the device contract of API 0.9.0 (wire w2.2), served by `MockDevice::start_old_line` until an update brings the mock
-  to this line; its descriptors follow (`mock_on_an_older_line_is_updated_to_this_line`, bench
-  `fw_update_brings_an_older_line_to_this_line`). Tested on B153A rev A (9 Dec 2026, 6bf9f25): this line to 0.29.0
-  (wire w2.2) and back, both exit 0 with the old and the new version.
+  `portwright_api` wire line, and call the device contract by path. These items never change shape, or a `pw` on
+  another line can no longer update the firmware:
+  - `device.firmware.FIRMWARE`, `device.uid.IDS` and `device.boot.reboot(Updater)`;
+  - `device.boot_page` (FW-104): without it an update is refused;
+  - `device.board.BOARD` where the firmware has it;
+  - the introspection data, which the dynamic client reads first (`introspect` in `fw/portwright/src/ww/mod.rs`).
+
+  After the write the dongle is reopened with this host's client on this host's line and with the dynamic one on any
+  other, whose version is the update's result, not an error. The read is tried again for as long as the ROM's wait
+  for the firmware (`Timeouts::to_app`). Every other command gives `Error::WireLine` (exit 4) for an older and for a
+  newer line and says which side to update: when link setup fails, core asks the dynamic client for the line. `fw
+  version` and `device list` name an older line and `pw fw update`. Mock tests: `portwright_api_update` (test-only)
+  has an API root on the line before and one on the line after this host's, with the items above only;
+  `MockDevice::start_other_line` serves either until an update brings the mock to this line
+  (`mock_on_the_line_before_is_updated_to_this_line`, `mock_on_the_line_after_is_updated_to_this_line`, bench
+  `fw_update_brings_another_line_to_this_line`). Tested on B153A rev A (9 Dec 2026, 6bf9f25): this line to 0.29.0
+  (wire w2.2) and back, both exit 0 with the old and the new version. Not for a firmware up to 0.39.0: WireWeaver's
+  own protocol changed (FW-105).
 - 🧪 **CLI-72 `pw sbu pullups status / on / off`** (`portwright-cli/src/commands/sbu.rs`): the switched pull-ups to the
   SBU level over `sbu.pullups` (API-14), for an I2C target without its own; reads them back after a switch (exit 1 when
   they did not change); an SWD session refuses them (exit 4); `sbu release` switches them off. Mock-tested

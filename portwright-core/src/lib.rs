@@ -2,6 +2,9 @@
 //! ([client]) and a typed facade per level of the API tree ([levels]) for the CLI, the GUI and the Python
 //! bindings. With the `mock` feature, [mock] serves `PortwrightApi` in the same process, as the test double.
 
+// the update of a mock dongle nests the client's, the server's and the ROM's futures deeper than the default 128
+#![recursion_limit = "256"]
+
 pub mod adc;
 pub mod any_line;
 pub mod client;

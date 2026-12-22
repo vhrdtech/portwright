@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use portwright_board::boot::{BootWord, Entry};
 use wire_weaver_client::follow::Bus;
-use wire_weaver_client::{DeviceInfo, UsbLocation};
+use wire_weaver_client::{DeviceInfo, UsbDevice, UsbId, UsbPath};
 /// What cuts a request of a board's chip short ([SimG0Board::fail_at]).
 pub use ww_boot_rom::sim::Fault;
 use ww_boot_rom::sim::{Running, SimG0Board};
@@ -30,7 +30,7 @@ struct SimBoard {
     chip: SimG0Board,
     /// The firmware of [super::release::mock_firmware_elf], off the bus while the chip does not run it.
     mock: Arc<MockDevice>,
-    port_chain: Vec<u8>,
+    usb_path: UsbPath,
     /// Reboot requests of the firmware the chip has followed.
     reboots: AtomicUsize,
     boot: Mutex<Boot>,
@@ -65,7 +65,7 @@ impl SimBoards {
             SimBoard {
                 chip,
                 mock: Arc::new(MockDevice::start_with(&path, state)),
-                port_chain: vec![2, port],
+                usb_path: UsbPath::new(BUS_ID, &[2, port]).expect("a path of two ports"),
                 reboots: AtomicUsize::new(0),
                 boot: Mutex::default(),
             }
@@ -93,7 +93,10 @@ impl SimBoards {
         let mut dongles = vec![];
         for board in self.0.iter() {
             if board.now().await == Running::Flash {
-                let mut entry = board.mock.bench_entry_at(&board.usb_path()).await;
+                let mut entry = board
+                    .mock
+                    .bench_entry_at(&crate::device::usb_path(&board.usb_path))
+                    .await;
                 entry.index = dongles.len();
                 dongles.push(entry);
             }
@@ -103,10 +106,6 @@ impl SimBoards {
 }
 
 impl SimBoard {
-    fn usb_path(&self) -> String {
-        crate::device::usb_path(BUS_ID, &self.port_chain)
-    }
-
     /// What the chip does now, after the firmware's reboot requests and the boot page's decision; a firmware it runs
     /// tells the version and the boot page written.
     async fn now(&self) -> Running {
@@ -161,6 +160,7 @@ impl SimBoard {
                     gid: crate::device::API_GID.into(),
                     version: semver::Version::new(0, 0, 0),
                     signature: wire_weaver_client::ww_version::ApiHashOwned { hash: vec![] },
+                    short_name: None,
                 }),
             ),
             Running::Crashed | Running::Locked | Running::Off => return None,
@@ -172,11 +172,10 @@ impl SimBoard {
             serials: vec![self.chip.rom().serial()],
             user_label: String::new(),
             api,
-            usb: Some(UsbLocation {
-                bus_id: BUS_ID.into(),
-                port_chain: self.port_chain.clone(),
-                vid,
-                pid,
+            usb: Some(UsbDevice {
+                id: UsbId::new(vid, pid),
+                serial: None,
+                path: Some(self.usb_path.clone()),
             }),
         })
     }

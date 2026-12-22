@@ -23,6 +23,9 @@ use crate::levels::{MonitorStream, UartPort};
 
 pub use session::{Console, LOG_MAX_BYTES_DEFAULT};
 
+/// Bytes of one item on a UART's TX sink.
+const UART_TX_MAX: usize = ww_uart::UART_TX_MAX.get() as usize;
+
 /// What a line end read from the input becomes on TX.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Eol {
@@ -282,7 +285,7 @@ pub async fn run(
         errors: RxErrors::default(),
     };
     let mut input_open = true;
-    let mut buf = vec![0u8; ww_uart::UART_TX_MAX];
+    let mut buf = vec![0u8; UART_TX_MAX];
     loop {
         let quiet = async {
             // with `until` given, only that (or `stop`) ends the console
@@ -300,7 +303,7 @@ pub async fn run(
                     continue;
                 }
                 let bytes = options.eol.apply(&buf[..n]);
-                for piece in bytes.chunks(ww_uart::UART_TX_MAX) {
+                for piece in bytes.chunks(UART_TX_MAX) {
                     port.tx
                         .send_bytes(piece)
                         .await

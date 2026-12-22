@@ -13,10 +13,10 @@ use portwright_api::Cause;
 use portwright_board::clients::Owner;
 use wire_weaver::prelude::*;
 use wire_weaver::shrink_wrap::Error as SwError;
-use wire_weaver::{EventOut, EventWriter, Priority, SendError};
+use wire_weaver::{EventOut, EventWriter, Route, SendError};
 use ww_client_server::StreamSideband;
 use ww_client_server::stream::StreamStatus;
-use ww_device::{EmbassyClock, LinkEvent, Ready as LinkReady, Sink};
+use ww_device::{EmbassyClock, LinkEvent, MessageRx, Ready as LinkReady};
 use ww_stream::codec::CountedState;
 use ww_stream::sched::StreamReady;
 use ww_stream::sink::SinkCredit;
@@ -111,48 +111,54 @@ impl Servers {
         state: &mut ServerState,
     ) -> Option<LinkEvent> {
         match client {
-            Client::Usb => self.usb.handle(ready, state).await,
+            Client::Usb => self.usb.handle(ready, state).await.map(|e| e.event),
             #[cfg(feature = "net")]
-            Client::Net => self.net.handle(ready, state).await,
+            Client::Net => {
+                let event = self.net.handle(ready, state).await.map(|e| e.event);
+                // not when another client took the session over
+                if matches!(event, Some(LinkEvent::Down(_))) && !self.net.is_up() {
+                    self.net.rx_mut().client_left();
+                }
+                event
+            }
         }
     }
 }
 
+/// Where the events of a server with the transport halves `Tx` and `Rx` go.
+type Sink<'s, Tx, Rx> = ww_device::Sink<'s, 'static, Tx, EmbassyClock, <Rx as MessageRx>::Key, 1>;
+
 /// Events to one of the clients. One type for all, so the code that sends them is in flash once.
 pub(super) enum ClientOut<'s> {
-    Usb(EventWriter<'s, Sink<'s, 'static, super::WwTx, EmbassyClock>>),
+    Usb(EventWriter<'s, Sink<'s, super::WwTx, super::WwRx>>),
     #[cfg(feature = "net")]
-    Net(EventWriter<'s, Sink<'s, 'static, crate::net::NetTx, EmbassyClock>>),
+    Net(EventWriter<'s, Sink<'s, crate::net::NetTx, crate::net::NetRx>>),
 }
 
 impl EventOut for ClientOut<'_> {
     async fn send_with<F>(&mut self, ser: F) -> Result<(), SendError>
     where
-        F: FnOnce(&mut [u8]) -> Result<usize, SwError>,
+        F: FnMut(&mut [u8]) -> Result<usize, SwError>,
     {
-        self.send_reply_with(Priority::NORMAL, ser).await
+        self.send_reply_with(Route::EVENT, ser).await
     }
 
-    async fn send_reply_with<F>(&mut self, priority: Priority, ser: F) -> Result<(), SendError>
+    async fn send_reply_with<F>(&mut self, route: Route, ser: F) -> Result<(), SendError>
     where
-        F: FnOnce(&mut [u8]) -> Result<usize, SwError>,
+        F: FnMut(&mut [u8]) -> Result<usize, SwError>,
     {
         match self {
-            ClientOut::Usb(out) => out.send_reply_with(priority, ser).await,
+            ClientOut::Usb(out) => out.send_reply_with(route, ser).await,
             #[cfg(feature = "net")]
-            ClientOut::Net(out) => out.send_reply_with(priority, ser).await,
+            ClientOut::Net(out) => out.send_reply_with(route, ser).await,
         }
     }
 
-    async fn send_reply_bytes(
-        &mut self,
-        priority: Priority,
-        message: &[u8],
-    ) -> Result<(), SendError> {
+    async fn send_reply_bytes(&mut self, route: Route, message: &[u8]) -> Result<(), SendError> {
         match self {
-            ClientOut::Usb(out) => out.send_reply_bytes(priority, message).await,
+            ClientOut::Usb(out) => out.send_reply_bytes(route, message).await,
             #[cfg(feature = "net")]
-            ClientOut::Net(out) => out.send_reply_bytes(priority, message).await,
+            ClientOut::Net(out) => out.send_reply_bytes(route, message).await,
         }
     }
 }
