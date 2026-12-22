@@ -224,7 +224,7 @@ Besides `advance()`, a `MockDevice` lets a test set and read what a real dongle 
 | `set_settings_fault(code)` | Makes the next settings write fail as a real dongle's flash can: 1 for a flash failure, 2 for a record from a newer firmware, 3 for a record too big |
 | `plug_vbus_mode` | The mode that the script set last |
 | `vbus_cycles` | How many power cycles the script made |
-| `click_button(held)`, `press_button()`, `release_button()`, `move_switch(to)` | Work the button and the slide switch |
+| `click_button(held)`, `press_button()`, `release_button()`, `move_switch(to)` | Work the button and the slide switch. A press also does what `settings.button_action` says. |
 | `open_async()` | Opens the simulated dongle for asyncio |
 | `data_connected`, `relay`, `identified` | The USB data switch, the relay, and how many times the script called `leds.identify()` |
 

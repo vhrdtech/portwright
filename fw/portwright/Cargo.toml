@@ -157,7 +157,7 @@ bench = false
 [profile.dev]
 codegen-units = 1
 debug = 2
-debug-assertions = true
+debug-assertions = false # flash, see below
 incremental = false
 lto = "fat"
 opt-level = "z"         # with the FW-53 features on by default, opt-level 3 overflows FLASH by ~120 KB
@@ -167,20 +167,23 @@ trim-paths = "all"      # no home or registry paths in the binary (panic locatio
 # The dev image checks this firmware's own code. With the checks in every dependency and in `core` it took 461 KiB of
 # 504 (91.5 %, FW-99); with them only in the crates below 401 KiB (79.6 %). Per-package opt-level is left alone: LTO
 # merges it.
+# `debug_assert!` is off everywhere, also in our own crates: with the button actions (API-13) and the serial port
+# (API-20) the dev image overflows FLASH with it. The host tests run the asserts of portwright_board, a check that
+# guards hardware is no `debug_assert!`, and arithmetic overflow still panics in our own code.
 [profile.dev.package."*"]
 debug-assertions = false
 overflow-checks = false
 
 [profile.dev.package.portwright_board]
-debug-assertions = true
+debug-assertions = false
 overflow-checks = true
 
 [profile.dev.package.portwright_api]
-debug-assertions = true
+debug-assertions = false
 overflow-checks = true
 
 [profile.dev.package.portwright_dap]
-debug-assertions = true
+debug-assertions = false
 overflow-checks = true
 
 [profile.release]

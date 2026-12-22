@@ -218,6 +218,14 @@ pub static CHECKS: &[Check] = &[
         ..MCU
     },
     Check {
+        id: "button-action",
+        covers: "API-13",
+        what: "the button takes each action and `off` (what a press does needs a hand)",
+        switches: "what a press of the button does, put back",
+        how: How::Run(checks::button_action),
+        ..MCU
+    },
+    Check {
         id: "data-switch",
         covers: "FW-96",
         what: "the plug's USB data switch takes both positions through the I/O expander",

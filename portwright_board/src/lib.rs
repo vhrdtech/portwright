@@ -23,6 +23,7 @@
 //! - [`ring`]: the bounded queues between a firmware task and the API server.
 //! - [`sbu`]: who holds the plug SBU lines, the cable orientation from their idle levels, the pins of `uart[0]`, the
 //!   order the level translators, pull-ups and USB switch are set in, the modes of `gpio[0]`.
+//! - [`shortcut`]: what a press of the button does on the device itself.
 //! - [`soft_i2c`]: the bit-banged I2C master of that bus.
 //! - [`ucpd`]: CC roles of UCPD1 / UCPD2 the `debug` level may set on this board.
 //! - [`vio`]: VIO, the level of the SBU lines and H1..H3: what a board takes, the check of a host's level.
@@ -46,6 +47,7 @@ pub mod plug_sink;
 pub mod power;
 pub mod ring;
 pub mod sbu;
+pub mod shortcut;
 pub mod soft_i2c;
 pub mod ucpd;
 pub mod vio;

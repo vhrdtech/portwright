@@ -1,6 +1,6 @@
 // portwright_api 0.13.1 traits and types, saved by `ww api save`.
 // Do not edit, bump the crate version and save a new snapshot instead.
-// shrink_wrap sha256: eb5e915da5a6158e4a0abaa7a33f852a6903681fbc9b3a718e7d729ff3e9bc86
+// shrink_wrap sha256: 47398bf61aabe0d1f23f65b14f107bbac5b13278ef50f5d9b2627f2c8d812818
 (magic: 2837124336, ww_self_version: (major: 0, minor: 16, patch: 0), root: (docs: [
     "WireWeaver API of the portwright firmware (`portwright_api/` in the repo root), served by `fw/portwright/src/ww/`.",
     "",
@@ -89,6 +89,8 @@
     "and the plug\'s VBUS (FW-9).",
     "So is the signal level of the target on the plug SBU lines: `vio.detect`, `vio.target` (API-79) and",
     "[`Cause::TargetLevel`], with which `uart[0]` refuses to drive a target whose level is below VIO (FW-109).",
+    "So are the button\'s actions (API-13): `inputs.button_action` takes every [`ButtonAction`], [`InputEvent::Acted`] says",
+    "what came of a press, and [`PowerError::Latched`] is the refusal only a press gets.",
     "Wire `w4.6`.",
 ], crate_idx: 0, trait_name: "portwright_api", items: [
     (id: 0, kind: Trait(trait_idx: 0, omitted: None), multiplicity: Flat, since: None, ident: "Bringup", docs: [], optional: None, meta: None, identity: None),
@@ -510,6 +512,10 @@
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 13, since: Some((line: 4, revision: 6))),
+        (docs: [
+            "`plug.vbus` is `Fault` or `Tripped`. Only a press of the button gets this ([`InputEvent::Acted`]): a call from",
+            "the computer switches on again.",
+        ], ident: "Latched", fields: Unit, discriminant: 14, since: Some((line: 4, revision: 6))),
     ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
     InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
         "Who owns the header\'s H1 / H2 pins.",
@@ -572,6 +578,13 @@
         (docs: [], ident: "Switched", fields: Named([
             (ident: Some("to"), default: None, since: None, ty: OutOfLine(type_idx: 24), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 2, since: None),
+        (docs: [
+            "The device did what `button_action` says, or refused to: after the `Pressed` it belongs to, for `CycleVbus` at",
+            "the end of the cycle. Not sent with `Off`.",
+        ], ident: "Acted", fields: Named([
+            (ident: Some("action"), default: None, since: None, ty: OutOfLine(type_idx: 26), docs: [], slot: None, series_opaque: false),
+            (ident: Some("outcome"), default: None, since: None, ty: OutOfLine(type_idx: 62), docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 3, since: Some((line: 4, revision: 6))),
     ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
     InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
         "What a button press does on the device.",
@@ -579,9 +592,16 @@
         (docs: [
             "Nothing: only reported.",
         ], ident: "Off", fields: Unit, discriminant: 0, since: None),
-        (docs: [], ident: "ToggleVbus", fields: Unit, discriminant: 1, since: None),
-        (docs: [], ident: "CycleVbus", fields: Unit, discriminant: 2, since: None),
-        (docs: [], ident: "ToggleData", fields: Unit, discriminant: 3, since: None),
+        (docs: [
+            "`plug.vbus_mode`: on to `ForceOff`, and the next press back to the mode that was on. A mode written in between",
+            "stands: a press never switches on what something else switched off (`ForceOff`).",
+        ], ident: "ToggleVbus", fields: Unit, discriminant: 1, since: None),
+        (docs: [
+            "`plug.vbus_cycle` with 500 ms off, SBU left as it is.",
+        ], ident: "CycleVbus", fields: Unit, discriminant: 2, since: None),
+        (docs: [
+            "`plug.data`: connected to cut and back.",
+        ], ident: "ToggleData", fields: Unit, discriminant: 3, since: None),
     ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
     SkippedFullVersion(crate_idx: 10, type_name: "Quantity", signature: [
         28,
@@ -641,8 +661,8 @@
     InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
         "What the plug\'s CC lines show.",
     ], ident: "CcState", generics: [], fields: Named([
-        (ident: Some("polarity"), default: None, since: None, ty: OutOfLine(type_idx: 62), docs: [], slot: None, series_opaque: false),
-        (ident: Some("pull"), default: None, since: None, ty: OutOfLine(type_idx: 63), docs: [], slot: None, series_opaque: false),
+        (ident: Some("polarity"), default: None, since: None, ty: OutOfLine(type_idx: 63), docs: [], slot: None, series_opaque: false),
+        (ident: Some("pull"), default: None, since: None, ty: OutOfLine(type_idx: 64), docs: [], slot: None, series_opaque: false),
     ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
     InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
         "The answer of [`Plug::vbus_pulse`]: the state after the pulse and its edges as the timer saw them.",
@@ -693,7 +713,7 @@
         (docs: [
             "A function holds the plug CC pins.",
         ], ident: "InUse", fields: Named([
-            (ident: Some("by"), default: None, since: None, ty: OutOfLine(type_idx: 64), docs: [], slot: None, series_opaque: false),
+            (ident: Some("by"), default: None, since: None, ty: OutOfLine(type_idx: 65), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 0, since: None),
         (docs: [
             "`max_current` is outside `min_ma..=max_ma`.",
@@ -752,24 +772,24 @@
             "Rd seen on `cc`: VBUS comes on once the receptacle can carry the offer and the device does not feed the plug,",
             "then the capabilities go out.",
         ], ident: "Attached", fields: Named([
-            (ident: Some("cc"), default: None, since: None, ty: OutOfLine(type_idx: 62), docs: [], slot: None, series_opaque: false),
+            (ident: Some("cc"), default: None, since: None, ty: OutOfLine(type_idx: 63), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 2, since: None),
         (docs: [
             "A contract: the sink\'s request, accepted, and PS_RDY sent.",
         ], ident: "Contract", fields: Named([
-            (ident: Some("cc"), default: None, since: None, ty: OutOfLine(type_idx: 62), docs: [], slot: None, series_opaque: false),
-            (ident: Some("contract"), default: None, since: None, ty: OutOfLine(type_idx: 65), docs: [], slot: None, series_opaque: false),
+            (ident: Some("cc"), default: None, since: None, ty: OutOfLine(type_idx: 63), docs: [], slot: None, series_opaque: false),
+            (ident: Some("contract"), default: None, since: None, ty: OutOfLine(type_idx: 66), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 3, since: None),
         (docs: [
             "The sink never answered the capabilities (nCapsCount): a Type-C sink without PD, VBUS stays at 5 V.",
         ], ident: "NoPd", fields: Named([
-            (ident: Some("cc"), default: None, since: None, ty: OutOfLine(type_idx: 62), docs: [], slot: None, series_opaque: false),
+            (ident: Some("cc"), default: None, since: None, ty: OutOfLine(type_idx: 63), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 4, since: None),
         (docs: [
             "The policy engine stopped (no answer after hard resets, a protocol error), or the guard cut VBUS: VBUS off",
             "until the sink detaches and attaches again.",
         ], ident: "Failed", fields: Named([
-            (ident: Some("cc"), default: None, since: None, ty: OutOfLine(type_idx: 62), docs: [], slot: None, series_opaque: false),
+            (ident: Some("cc"), default: None, since: None, ty: OutOfLine(type_idx: 63), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 5, since: None),
     ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
     InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
@@ -782,10 +802,10 @@
             "Device time (`clock`) in µs, 32 bits: when a message was received or its transmission ended, when an event",
             "happened. Wraps every 71.6 min: a host unwraps it against when it received the record.",
         ], slot: None, series_opaque: false),
-        (ident: Some("port"), default: None, since: Some((line: 3, revision: 0)), ty: OutOfLine(type_idx: 66), docs: [
+        (ident: Some("port"), default: None, since: Some((line: 3, revision: 0)), ty: OutOfLine(type_idx: 67), docs: [
             "The port the record belongs to.",
         ], slot: None, series_opaque: false),
-        (ident: Some("event"), default: None, since: None, ty: OutOfLine(type_idx: 67), docs: [], slot: None, series_opaque: false),
+        (ident: Some("event"), default: None, since: None, ty: OutOfLine(type_idx: 68), docs: [], slot: None, series_opaque: false),
     ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
     InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
         "One meter reading, all from the same ADC window (or sequence, for samples).",
@@ -879,11 +899,11 @@
         "Totals since boot or [`PowerMeter::reset_totals`].",
     ], ident: "MeterTotals", generics: [], fields: Named([
         (ident: Some("charge"), default: None, since: None, ty: Instance(type_idx: 27, args: [
-            Type(OutOfLine(type_idx: 68)),
+            Type(OutOfLine(type_idx: 69)),
             Type(OutOfLine(type_idx: 9)),
         ]), docs: [], slot: None, series_opaque: false),
         (ident: Some("energy"), default: None, since: None, ty: Instance(type_idx: 27, args: [
-            Type(OutOfLine(type_idx: 69)),
+            Type(OutOfLine(type_idx: 70)),
             Type(OutOfLine(type_idx: 9)),
         ]), docs: [], slot: None, series_opaque: false),
         (ident: Some("peak_current"), default: None, since: None, ty: Instance(type_idx: 27, args: [
@@ -951,7 +971,7 @@
             "Nominal reading of `vbus_in` at 0 V.",
         ], slot: None, series_opaque: false),
         (ident: Some("vbus_in_gain"), default: None, since: None, ty: Instance(type_idx: 6, args: [
-            Type(OutOfLine(type_idx: 70)),
+            Type(OutOfLine(type_idx: 71)),
             Type(OutOfLine(type_idx: 59)),
             Type(NumericAny(Base(I32))),
             Type(OutOfLine(type_idx: 9)),
@@ -966,7 +986,7 @@
             "interpolated.",
         ], slot: None, series_opaque: false),
         (ident: Some("current_gain"), default: None, since: None, ty: Instance(type_idx: 6, args: [
-            Type(OutOfLine(type_idx: 70)),
+            Type(OutOfLine(type_idx: 71)),
             Type(OutOfLine(type_idx: 59)),
             Type(NumericAny(Base(I32))),
             Type(OutOfLine(type_idx: 9)),
@@ -984,7 +1004,7 @@
             "Nominal reading of `vbus_plug` at 0 V.",
         ], slot: None, series_opaque: false),
         (ident: Some("vbus_plug_gain"), default: Some(Bool(false)), since: None, ty: Instance(type_idx: 6, args: [
-            Type(OutOfLine(type_idx: 70)),
+            Type(OutOfLine(type_idx: 71)),
             Type(OutOfLine(type_idx: 59)),
             Type(NumericAny(Base(I32))),
             Type(OutOfLine(type_idx: 9)),
@@ -1016,7 +1036,7 @@
         ], ident: "Off", fields: Unit, discriminant: 0, since: None),
         (docs: [], ident: "Swd", fields: Unit, discriminant: 1, since: None),
         (docs: [], ident: "Uart", fields: Named([
-            (ident: Some("owner"), default: None, since: None, ty: OutOfLine(type_idx: 71), docs: [], slot: None, series_opaque: false),
+            (ident: Some("owner"), default: None, since: None, ty: OutOfLine(type_idx: 72), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 2, since: None),
         (docs: [], ident: "I2c", fields: Unit, discriminant: 3, since: None),
         (docs: [], ident: "Gpio", fields: Unit, discriminant: 4, since: None),
@@ -1102,7 +1122,7 @@
             "`orientation` is the one in use, never `Auto`.",
         ], ident: "Connected", fields: Named([
             (ident: Some("clock"), default: None, since: None, ty: Instance(type_idx: 27, args: [
-                Type(OutOfLine(type_idx: 72)),
+                Type(OutOfLine(type_idx: 73)),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
             (ident: Some("orientation"), default: None, since: None, ty: OutOfLine(type_idx: 30), docs: [], slot: None, series_opaque: false),
@@ -1123,7 +1143,7 @@
     InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
         "The target\'s signal level on the plug\'s SBU lines.",
     ], ident: "TargetLevel", generics: [], fields: Named([
-        (ident: Some("state"), default: None, since: None, ty: OutOfLine(type_idx: 73), docs: [], slot: None, series_opaque: false),
+        (ident: Some("state"), default: None, since: None, ty: OutOfLine(type_idx: 74), docs: [], slot: None, series_opaque: false),
         (ident: Some("level"), default: None, since: None, ty: Option(some_ty: Instance(type_idx: 27, args: [
             Type(OutOfLine(type_idx: 46)),
             Type(OutOfLine(type_idx: 9)),
@@ -1246,6 +1266,23 @@
         ], ident: "Requested", fields: Unit, discriminant: 2, since: None),
     ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
     InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "What came of a button action: what the matching call would have answered.",
+    ], ident: "ActionOutcome", generics: [], variants: [
+        (docs: [
+            "Done; `plug.vbus` or `plug.data` has the new state.",
+        ], ident: "Done", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "Refused with an error of the VBUS switch.",
+        ], ident: "Power", fields: Unnamed([
+            (ident: None, default: None, since: None, ty: OutOfLine(type_idx: 20), docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 1, since: None),
+        (docs: [
+            "Refused as `CommonError::Refused` with this cause.",
+        ], ident: "Refused", fields: Unnamed([
+            (ident: None, default: None, since: None, ty: OutOfLine(type_idx: 75), docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 2, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
         "Which CC line the DUT pulls.",
     ], ident: "CcPolarity", generics: [], variants: [
         (docs: [
@@ -1359,7 +1396,7 @@
         (docs: [
             "The partner on `cc`, debounced: a sink\'s Rd when Portwright is the source.",
         ], ident: "Attached", fields: Named([
-            (ident: Some("cc"), default: None, since: None, ty: OutOfLine(type_idx: 62), docs: [], slot: None, series_opaque: false),
+            (ident: Some("cc"), default: None, since: None, ty: OutOfLine(type_idx: 63), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 0, since: None),
         (docs: [
             "Both CC lines open again.",
@@ -1372,14 +1409,14 @@
         (docs: [
             "A message received with a good CRC: header and data objects as on the wire (little endian), GoodCRC included.",
         ], ident: "Rx", fields: Named([
-            (ident: Some("sop"), default: None, since: None, ty: OutOfLine(type_idx: 74), docs: [], slot: None, series_opaque: false),
+            (ident: Some("sop"), default: None, since: None, ty: OutOfLine(type_idx: 76), docs: [], slot: None, series_opaque: false),
             (ident: Some("bytes"), default: None, since: None, ty: MaxLen(max_len: Fixed(30), ty: Vec(NumericAny(Base(U8)))), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 3, since: None),
         (docs: [
             "A message sent, as on the wire, and how the transmission ended.",
         ], ident: "Tx", fields: Named([
-            (ident: Some("sop"), default: None, since: None, ty: OutOfLine(type_idx: 74), docs: [], slot: None, series_opaque: false),
-            (ident: Some("outcome"), default: None, since: None, ty: OutOfLine(type_idx: 75), docs: [], slot: None, series_opaque: false),
+            (ident: Some("sop"), default: None, since: None, ty: OutOfLine(type_idx: 76), docs: [], slot: None, series_opaque: false),
+            (ident: Some("outcome"), default: None, since: None, ty: OutOfLine(type_idx: 77), docs: [], slot: None, series_opaque: false),
             (ident: Some("bytes"), default: None, since: None, ty: MaxLen(max_len: Fixed(30), ty: Vec(NumericAny(Base(U8)))), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 4, since: None),
         (docs: [
@@ -1498,38 +1535,6 @@
             "The target\'s level is below VIO: `uart[0]` does not drive the lines.",
         ], ident: "BelowVio", fields: Unit, discriminant: 6, since: None),
     ], path: None, instance_of: None, future_version: Some(Variant(ident: "Other", bits: None)))), crate_idx: 0),
-    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
-        "Which start of packet a message came with.",
-    ], ident: "PdSop", generics: [], variants: [
-        (docs: [
-            "The port partner.",
-        ], ident: "Sop", fields: Unit, discriminant: 0, since: None),
-        (docs: [
-            "The cable plug at the near end (or the only one).",
-        ], ident: "SopPrime", fields: Unit, discriminant: 1, since: None),
-        (docs: [
-            "The cable plug at the far end.",
-        ], ident: "SopDoublePrime", fields: Unit, discriminant: 2, since: None),
-        (docs: [
-            "SOP\'_Debug.",
-        ], ident: "SopPrimeDebug", fields: Unit, discriminant: 3, since: Some((line: 3, revision: 0))),
-        (docs: [
-            "SOP\'\'_Debug.",
-        ], ident: "SopDoublePrimeDebug", fields: Unit, discriminant: 4, since: Some((line: 3, revision: 0))),
-    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Other", bits: None)))), crate_idx: 0),
-    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
-        "How a transmission ended.",
-    ], ident: "PdTxOutcome", generics: [], variants: [
-        (docs: [
-            "On the wire; the GoodCRC, when it comes, is an `Rx` of its own.",
-        ], ident: "Sent", fields: Unit, discriminant: 0, since: None),
-        (docs: [
-            "Not sent: the line was busy (a message coming in).",
-        ], ident: "Discarded", fields: Unit, discriminant: 1, since: None),
-        (docs: [
-            "Cut short by a hard reset.",
-        ], ident: "HardReset", fields: Unit, discriminant: 2, since: None),
-    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Other", bits: None)))), crate_idx: 0),
     InLine(ty: Enum((size: Unsized, repr: UNib32, crate_idx: 0, docs: [
         "Who or why in a common error of any item (`InUse { by }`, `Refused { reason }`, `InvalidArgument { reason }`,",
         "`WrongState { reason }`, `NoPower { rail }`): the root\'s detail type (`#[ww_api_root(detail = Cause)]`, API-73).",
@@ -1539,7 +1544,7 @@
         (docs: [
             "A function of the firmware holds the pins or the port: its name.",
         ], ident: "Holder", fields: Unnamed([
-            (ident: None, default: None, since: None, ty: OutOfLine(type_idx: 64), docs: [], slot: None, series_opaque: false),
+            (ident: None, default: None, since: None, ty: OutOfLine(type_idx: 65), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 0, since: None),
         (docs: [
             "NRST",
@@ -1737,6 +1742,38 @@
             "the target\'s level is below VIO, see `vio.target`",
         ], ident: "TargetLevel", fields: Unit, discriminant: 65, since: Some((line: 4, revision: 6))),
     ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "Which start of packet a message came with.",
+    ], ident: "PdSop", generics: [], variants: [
+        (docs: [
+            "The port partner.",
+        ], ident: "Sop", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "The cable plug at the near end (or the only one).",
+        ], ident: "SopPrime", fields: Unit, discriminant: 1, since: None),
+        (docs: [
+            "The cable plug at the far end.",
+        ], ident: "SopDoublePrime", fields: Unit, discriminant: 2, since: None),
+        (docs: [
+            "SOP\'_Debug.",
+        ], ident: "SopPrimeDebug", fields: Unit, discriminant: 3, since: Some((line: 3, revision: 0))),
+        (docs: [
+            "SOP\'\'_Debug.",
+        ], ident: "SopDoublePrimeDebug", fields: Unit, discriminant: 4, since: Some((line: 3, revision: 0))),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Other", bits: None)))), crate_idx: 0),
+    InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
+        "How a transmission ended.",
+    ], ident: "PdTxOutcome", generics: [], variants: [
+        (docs: [
+            "On the wire; the GoodCRC, when it comes, is an `Rx` of its own.",
+        ], ident: "Sent", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "Not sent: the line was busy (a message coming in).",
+        ], ident: "Discarded", fields: Unit, discriminant: 1, since: None),
+        (docs: [
+            "Cut short by a hard reset.",
+        ], ident: "HardReset", fields: Unit, discriminant: 2, since: None),
+    ], path: None, instance_of: None, future_version: Some(Variant(ident: "Other", bits: None)))), crate_idx: 0),
 ], traits: [
     InLine(level: (docs: [
         "Bring-up and production test. Refused always: NRST, supply pins, our USB and SWD, PA15, the VBUS enables (use",
@@ -1987,8 +2024,9 @@
                 "InvalidArgument",
             ])),
         ]), batched: None), multiplicity: Flat, since: None, ident: "button_action", docs: [
-            "What a button press does on the device itself: only `Off`, nothing, so far. Others are refused",
-            "(`InvalidArgument`).",
+            "What a button press does on the device itself, default `Off`. A press acts as it goes down, once settled; one",
+            "held since the start does nothing. It follows the rules of the matching call, and [`InputEvent::Acted`] says what",
+            "came of it. An action this firmware doesn\'t know is an `InvalidArgument`.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (2), track: None, staged: false)), identity: None),
     ], compact_id: None, meta: None), crate_idx: 0),
     InLine(level: (docs: [
@@ -2770,4 +2808,4 @@
     Some((line: 2, revision: 0)),
     Some((line: 3, revision: 0)),
     Some((line: 4, revision: 0)),
-]), settings: None, moved_types: None, detail: Some(OutOfLine(type_idx: 76)), short_name: None, bus: None)
+]), settings: None, moved_types: None, detail: Some(OutOfLine(type_idx: 75)), short_name: None, bus: None)

@@ -74,7 +74,7 @@ checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
 [[package]]
 name = "bedrock_crash"
 version = "0.1.0"
-source = "git+https://github.com/romixlab/embedded_bedrock#211bc761f2b65c01ceb72381e6f58f4a05803b89"
+source = "git+https://github.com/romixlab/embedded_bedrock#69f8ccf3fa6a40ad79e03c1b09823074795aff11"
 dependencies = [
  "cortex-m",
  "cortex-m-rt",
@@ -85,7 +85,7 @@ dependencies = [
 [[package]]
 name = "bedrock_led"
 version = "0.1.0"
-source = "git+https://github.com/romixlab/embedded_bedrock#211bc761f2b65c01ceb72381e6f58f4a05803b89"
+source = "git+https://github.com/romixlab/embedded_bedrock#69f8ccf3fa6a40ad79e03c1b09823074795aff11"
 dependencies = [
  "defmt 1.2.0",
  "embassy-sync",
@@ -97,7 +97,7 @@ dependencies = [
 [[package]]
 name = "bedrock_sync"
 version = "0.1.0"
-source = "git+https://github.com/romixlab/embedded_bedrock#211bc761f2b65c01ceb72381e6f58f4a05803b89"
+source = "git+https://github.com/romixlab/embedded_bedrock#69f8ccf3fa6a40ad79e03c1b09823074795aff11"
 dependencies = [
  "defmt 1.2.0",
  "embassy-sync",
@@ -110,7 +110,7 @@ dependencies = [
 [[package]]
 name = "bedrock_usb"
 version = "0.1.0"
-source = "git+https://github.com/romixlab/embedded_bedrock#211bc761f2b65c01ceb72381e6f58f4a05803b89"
+source = "git+https://github.com/romixlab/embedded_bedrock#69f8ccf3fa6a40ad79e03c1b09823074795aff11"
 dependencies = [
  "cortex-m",
  "critical-section",

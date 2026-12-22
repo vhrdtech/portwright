@@ -69,18 +69,13 @@ pub fn take(claims: &mut Claims, holder: Holder) -> Result<Taken, Holder> {
 }
 
 /// Gives H1 / H2 back to `uart[1]` from whichever of `i2c[1]` and the GPIO bank has them. `false` when neither did
-/// (nothing to give back).
+/// (nothing to give back), and when `uart[1]` could not take them: it must not drive pins it does not hold.
 pub fn give_back(claims: &mut Claims) -> bool {
     let Some(holder) = claims.holder(H1).filter(|h| takes_the_bus(*h)) else {
         return false;
     };
     claims.release(holder);
-    let again = claims.claim(Holder::HeaderUart);
-    debug_assert!(
-        again.is_ok(),
-        "the header pins were free after {holder:?} let go"
-    );
-    true
+    claims.claim(Holder::HeaderUart).is_ok()
 }
 
 /// `holder` lets go of its pins once it is done with them: the GPIO bank's H1 / H2 go back to `uart[1]`, other pins

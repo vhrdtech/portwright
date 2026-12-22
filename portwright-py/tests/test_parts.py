@@ -233,6 +233,21 @@ def test_input_events(pw, mock):
         next(events)
 
 
+def test_a_press_does_the_action_of_the_setting(pw, mock):
+    pw.settings.button_action = "toggle_vbus"
+    with pw.inputs.events() as events:
+        mock.click_button(0.15)
+        refused = [next(events) for _ in range(3)][1]
+        assert (refused.kind, refused.action) == ("acted", "toggle_vbus")
+        assert "ForceOff" in refused.refusal
+        pw.power.on()
+        mock.click_button(0.15)
+        done = [next(events) for _ in range(3)][1]
+        assert (done.kind, done.refusal) == ("acted", None)
+        assert repr(done) == 'InputEvent("acted", action="toggle_vbus")'
+    assert mock.plug_vbus_mode == portwright.VbusMode.off()
+
+
 def test_record_is_a_data_frame():
     pytest.importorskip("pandas")
     with MockDevice(scene="phone").open() as pw:

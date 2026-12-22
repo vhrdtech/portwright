@@ -1170,11 +1170,25 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `inputs.button`, `inputs.switch` and `inputs.events` from `portwright_board::button::Inputs`, which the mock runs too;
   firmware `src/button.rs`, `ww/inputs.rs`. A press counts as the button goes down; `last_held` is set at the
   release. Unknown inputs answer `Timeout`. Up to 8 edges wait for the link, older ones become the stream's `lost`.
-  One client has `events` open at a time. `button_action` takes only `Off`: no action runs on the device yet.
+  One client has `events` open at a time.
+  `button_action` (`portwright_board::shortcut`, firmware `power::press`, mock `mock/plug_switch.rs`), set live, in
+  `device.settings` and at boot, default `Off`. A press acts at the debounced `Pressed` edge, through the code of the
+  matching call. `ToggleVbus` brings back only the mode that a press put away; any other write of `plug.vbus_mode` voids
+  it, so a computer's `ForceOff` stands. `CycleVbus` is 500 ms off, SBU kept. `Fault` and `Tripped` refuse a press
+  (`PowerError::Latched`), a call re-arms them. A press during a cycle is refused. `InputEvent::Acted` says what came of
+  it (a cycle: at its end), the counter `button_action_refused` counts refusals. `pw-bringup`: `button-action`.
   Not run on a rev B board. To check there: (1) `pw input status` with the switch in both positions names `A` (off) and
   `B` (on); (2) `pw input watch` prints 20 clicks as 20 `pressed` / `released` pairs and no `switched`, with the switch
   on and off; (3) a press of about 2 s by a stopwatch reads 2.0 s within 0.2 s; (4) the switch moved while the button is
   held prints `switched` after `released`; (5) `pw input status` counts those clicks, and shows 0 after a power cycle.
+  The actions, not run on a board either, with a DMM and a load on the plug and `pw input watch` open: (6) `pw power on`,
+  `button_action toggle-vbus`: a press takes plug VBUS to 0 V, the next one back to 5 V, both `done`; (7) `pw power off`,
+  then a press: VBUS stays 0 V, `not done`; (8) `cycle-vbus`: a scope on VBUS shows one gap of 500 ms from about 40 ms
+  after the press, `done` at its end, and a second press inside the gap is refused; (9) `pw power on --trip 100mA` with a
+  0.5 A load trips, then a press with either VBUS action leaves VBUS at 0 V; (10) 9 V fed to the plug while it is off:
+  `toggle-vbus` does not switch on; (11) `toggle-data` with a USB stick: it leaves and comes back in `lsusb`;
+  (12) `plug_vbus_at_boot` on and an action set: the button held through a power-up does nothing in the firmware, and
+  held with the boot option set starts the ROM bootloader with VBUS off; (13) `pw-bringup run` passes `button-action`.
 - 🧪 **API-14 SBU owner and UART on SBU**: one function at a time on the plug SBU lines, `sbu.release`; `uart[0]` as
   `ww_uart::Uart` with the TX/RX flip from `plug.orientation` and a two-line monitor. With FW-7. ^revB
   Built, not tested on a board. `sbu` (`fw/portwright/src/ww/sbu.rs`): `function` from the pin claim table
@@ -1283,8 +1297,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   read through `ww_ecc_flash` (SRV-19: a word cut by a power loss reads as zeros, not an NMI on every boot). Fields:
   label name and notes, `plug_vbus_at_boot` (applied through the guard once the ADC has a reading, refused above its
   `max_voltage`: VBUS stays off, `plug_vbus_at_boot_refused` counted), `meter_window` / `meter_deadband` (applied
-  live and at boot), `vio_at_boot` (FW-110), `button_action` and `uart_plug` (stored only: the button has no action
-  yet, API-13, and `uart[0]` waits for API-14); `reset` puts every
+  live and at boot), `vio_at_boot` (FW-110), `button_action` (live and at boot, API-13) and `uart_plug` (stored
+  only: `uart[0]` waits for API-14); `reset` puts every
   field and the label back to the default. Every write answers once the record is in flash (`Fault` code 1 flash,
   2 a newer firmware's record kept until `reset`, 3 record too big); the page erase ahead runs in the server task
   after the answer (~25 ms). Code: `fw/portwright/src/settings.rs`, handlers in `ww/device.rs`. +2.3 KiB RAM, +38 KiB
@@ -1572,6 +1586,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   same command lines give the same transcript on any load: `scene_clock_ignores_the_hosts_pauses` in
   `portwright-core/tests/mock.rs` pauses the host between calls. A host that waits without receiving (`pw power
   measure -- CMD`) sees no scene time pass.
+- ✅ **CORE-34 Mock paced from outside** (`MockDevice::play`, `portwright-core/src/mock/pace.rs`): a client that is not
+  this library, such as a generic one that asks by path, observes the mock too. `play` moves the scene clock on by a
+  given time and sends what comes due on the way.
 - ✅ **CORE-22 Mock SWD target and a board that faults** (`portwright-core/src/mock/swd_target.rs`, `scene.rs`):
   the booting-board scene has an STM32G0B1 with 144 KiB of RAM behind the mock's probe, so `pw swd memtest` runs on
   a bench. The CLI takes probes from `Host::probes` (`ProbeSource`): probe-rs for the process, the mock's on a

@@ -22,6 +22,9 @@ the microcontroller's own functions:
   setting-write [FW-104] 1 s; alone, chain, device
       a setting is written to flash while the meter is read: it reads back, and the board does not reset
       switches: setting meter_window, put back
+  button-action [API-13] 1 s; alone, chain, device
+      the button takes each action and `off` (what a press does needs a hand)
+      switches: what a press of the button does, put back
   data-switch [FW-96] 1 s; alone
       the plug's USB data switch takes both positions through the I/O expander
       switches: plug USB data
@@ -113,4 +116,4 @@ not possible with this runner:
   CLI-82 needs a board without firmware, and a hand: first flash and boot button
   API-21 clients needs a desktop: the API over WebSocket and UDP, browsers, Windows and macOS
 
-`run --setup alone` takes about 34 s, with --hands-on 124 s
+`run --setup alone` takes about 35 s, with --hands-on 125 s

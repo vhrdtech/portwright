@@ -21,6 +21,8 @@
 //! PWR_EN is a timer output that a comparator pulls low on an over-current without software (`src/pwr_cut.rs`,
 //! FW-76). Its break interrupt latches `Tripped(HardwareOverCurrent)` here; only a mode write switches on again.
 //!
+//! A press of the button (API-13) goes through the same functions as the calls: [`press`].
+//!
 //! Boot state is everything off: both switches `ForceOff`, data connected, relay open, the same as the board's pulls
 //! give an MCU and an expander in reset. A core halted by a debugger is not that state: TIM1 takes PWR_EN low
 //! (`src/pwr_cut.rs`, FW-113), but the expander keeps header VBUS, the relay and the data cut as they are. After the halt
@@ -52,11 +54,12 @@ use portwright_board::plug_sink::{Levels, PlugSink, Role};
 use portwright_board::power::{
     CycleError, DataSwitch, ModeError, Sample, Switch, Timed, usb_cycle_start,
 };
+use portwright_board::shortcut::{self, Action, Plug, Refused, Step};
 use ww_si::Second;
 
 use crate::expander::{self, ExpanderDown};
 use crate::pwr_cut::{CutPeripherals, PwrEn};
-use crate::{PwrResources, adc, board, led, plug_sink, sbu_path};
+use crate::{PwrResources, adc, board, button, led, pd, plug_sink, sbu_path};
 
 /// TIM2's count rate: one count per microsecond.
 pub const TIMER_HZ: u32 = 1_000_000;
@@ -121,6 +124,8 @@ impl From<ExpanderDown> for UsbCycleRefused {
 
 struct Power {
     plug: Switch,
+    /// The mode of `plug` a press of the button ended, for the next press; void after any other mode write.
+    put_away: Option<VbusMode>,
     /// Whether the board runs from the plug: `plug` stays off then.
     sink: PlugSink,
     header: Switch,
@@ -227,6 +232,29 @@ impl Power {
         if self.data.cycling() || self.timed_done.is_some() {
             return Err(CycleError::Busy);
         }
+        Ok(())
+    }
+
+    /// Starts a timed cycle, unless one runs or the switch refuses it.
+    fn start_timed(
+        &mut self,
+        method: CycleMethod,
+        t: Timed,
+        reply_to: Option<ReplyTo>,
+    ) -> Result<(), CycleError> {
+        self.timed_free()?;
+        let token = self.plug.cycle_arm()?;
+        self.arm(
+            t,
+            TimedRun {
+                method,
+                token,
+                reply_to,
+                off_at: 0,
+                off_count: None,
+                on_due: false,
+            },
+        );
         Ok(())
     }
 
@@ -435,6 +463,8 @@ pub enum CycleMethod {
     VbusCycle,
     UsbCycle,
     VbusPulse,
+    /// No method: a press of the button, told on `inputs.events`.
+    Button,
 }
 
 impl CycleMethod {
@@ -443,6 +473,7 @@ impl CycleMethod {
             CycleMethod::VbusCycle => defmt::intern!("VBUS cycle"),
             CycleMethod::UsbCycle => defmt::intern!("USB cycle"),
             CycleMethod::VbusPulse => defmt::intern!("VBUS pulse"),
+            CycleMethod::Button => defmt::intern!("VBUS cycle of the button"),
         }
     }
 }
@@ -485,6 +516,7 @@ pub fn init(r: PwrResources, b: board::PwrBoardResources) {
     }
     let power = Power {
         plug,
+        put_away: None,
         sink: PlugSink::new(role),
         // VBUS_SW comes off the receptacle before the shunt: its current isn't measured
         header: Switch::new(false).cut_on_new_level(),
@@ -532,6 +564,18 @@ fn sample() -> Option<Sample> {
     })
 }
 
+/// A write of `plug.vbus_mode` by the computer or the button: refused while the PD source has plug VBUS.
+pub fn write_plug_mode(mode: VbusMode) -> Result<(), Refused> {
+    if pd::holds_vbus() {
+        return Err(Refused::PdHoldsVbus);
+    }
+    set_plug_mode(mode)?;
+    // a refused write changes nothing; one that went through may have re-armed a tripped switch
+    crate::ww::OBSERVE.mark_changed_plug_vbus_mode();
+    crate::ww::OBSERVE.mark_changed_plug_vbus();
+    Ok(())
+}
+
 /// Sets the mode of the plug's switch, through the guard. PWR_EN follows at once.
 pub fn set_plug_mode(mode: VbusMode) -> Result<(), ModeError> {
     set_mode(Which::Plug, mode)
@@ -550,6 +594,9 @@ fn set_mode(which: Which, mode: VbusMode) -> Result<(), ModeError> {
     let s = sample();
     let res = with(|p| {
         let res = p.switch(which).set_mode(mode, s);
+        if which == Which::Plug && res.is_ok() {
+            p.put_away = None;
+        }
         p.apply();
         p.end_timed_early();
         res
@@ -702,24 +749,47 @@ pub async fn start_timed(
         // before VBUS goes: nothing on SBU may back-power the DUT while it is off
         sbu_path::release_all().await;
     }
-    with(|p| {
-        p.timed_free()?;
-        let token = p.plug.cycle_arm()?;
-        p.arm(
-            t,
-            TimedRun {
-                method,
-                token,
-                reply_to,
-                off_at: 0,
-                off_count: None,
-                on_due: false,
-            },
-        );
-        Ok(())
-    })
+    with(|p| p.start_timed(method, t, reply_to))
     // no log line here: the logger holds a critical section for the ~250 us of a line, and with after = 0 that
     // would hold the on edge of a short pulse back (measured on B153A: 20 to 250 us pulses came out 262 us)
+}
+
+/// Does what a press of the button does with `action` set, through the functions of the matching calls. `Ok(false)`:
+/// a cycle started, [`timed_edge`] tells its end.
+pub fn press(action: Action) -> Result<bool, Refused> {
+    let pd_holds = pd::holds_vbus();
+    let step = with(|p| {
+        let step = shortcut::press(
+            action,
+            &Plug {
+                mode: p.plug.mode(),
+                vbus: p.plug.state(),
+                data: p.data.path(),
+                put_away: p.put_away.as_ref(),
+                cycling: p.plug.cycling() || p.timed_free().is_err(),
+                pd_holds,
+            },
+        )?;
+        // with the lock still held: a trip in between would be re-armed by the cycle
+        if let Step::Cycle(t) = &step {
+            p.start_timed(CycleMethod::Button, *t, None)?;
+        }
+        Ok::<_, Refused>(step)
+    })?;
+    let (new, put_away) = match step {
+        Step::Cycle(_) => return Ok(false),
+        Step::Data(path) => {
+            return match set_data(path) {
+                Ok(()) => Ok(true),
+                Err(ExpanderDown) => Err(Refused::ExpanderDown),
+            };
+        }
+        Step::PutAway => (VbusMode::ForceOff, Some(mode(Which::Plug))),
+        Step::BringBack(on) => (on, None),
+    };
+    write_plug_mode(new)?;
+    with(|p| p.put_away = put_away);
+    Ok(true)
 }
 
 /// Starts `plug.usb_cycle` (CLI-26): with `with_vbus` SBU to Hi-Z first, then data cut and plug VBUS off;
@@ -831,6 +901,13 @@ fn timed_edge() {
             Err(e) => error_name(e),
         }
     );
+    if done.method == CycleMethod::Button {
+        button::acted(
+            Action::CycleVbus,
+            done.result.map(|_| ()).map_err(Refused::Mode),
+        );
+        return;
+    }
     answer(CycleDone {
         method: done.method,
         reply_to: done.reply_to,
@@ -915,6 +992,7 @@ pub fn set_data(path: DataPath) -> Result<(), ExpanderDown> {
         p.data.set(path);
         p.apply();
     });
+    crate::ww::OBSERVE.mark_changed_plug_data();
     Ok(())
 }
 
@@ -966,6 +1044,19 @@ fn refused_name(e: PowerRefused) -> defmt::Str {
     match e {
         PowerRefused::Mode(e) => error_name(e),
         PowerRefused::Expander => defmt::intern!("the I/O expander does not answer"),
+    }
+}
+
+/// Why a press did nothing, for the log.
+pub fn press_refused_name(e: Refused) -> defmt::Str {
+    match e {
+        Refused::Mode(e) => error_name(e),
+        Refused::Cycle(CycleError::Busy) => defmt::intern!("a cycle is running"),
+        // its times are fixed, so only the switch's state is left
+        Refused::Cycle(_) => defmt::intern!("ForceOff or the DUT supplies"),
+        Refused::PdHoldsVbus => defmt::intern!("the PD source has plug VBUS"),
+        Refused::Latched => defmt::intern!("plug VBUS latched off"),
+        Refused::ExpanderDown => refused_name(PowerRefused::Expander),
     }
 }
 

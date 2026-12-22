@@ -242,6 +242,7 @@ impl MockState {
         }
         let vbus_was_on = self.plug_vbus == VbusState::On;
         self.plug_vbus_mode = VbusMode::ForceOff;
+        self.put_away = None;
         self.plug_vbus = VbusState::Off;
         self.pd_source = offer.map_or(PdSource::Off, |o| o.setting());
         if let Some(scene) = &mut self.scene {

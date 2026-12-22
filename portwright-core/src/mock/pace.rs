@@ -31,9 +31,18 @@ pub(crate) enum Asked {
     Nothing,
 }
 
-/// A host waits for an event: step the scene until one goes out, if none went out since `seen`.
+/// How far an [Ask] moves the clock.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Until {
+    /// A host waits for an event: step the scene until one goes out, if none went out since the count `seen`.
+    Event { seen: u64 },
+    /// This many µs on, whatever goes out on the way ([super::MockDevice::play]).
+    Span { us: u64 },
+}
+
+/// Moves the clock and sends what comes due.
 pub(crate) struct Ask {
-    pub(crate) seen: u64,
+    pub(crate) until: Until,
     pub(crate) done: oneshot::Sender<Asked>,
 }
 
@@ -64,7 +73,8 @@ impl Pacer {
     pub(crate) async fn ask(&self, seen: u64) -> Option<Asked> {
         let asks = self.asks.upgrade()?;
         let (done, asked) = oneshot::channel();
-        asks.send(Ask { seen, done }).ok()?;
+        let until = Until::Event { seen };
+        asks.send(Ask { until, done }).ok()?;
         asked.await.ok()
     }
 }
@@ -126,14 +136,7 @@ impl MockServer {
         let start_us = self.clock_us;
         loop {
             let now_us = self.clock_us;
-            out.scene_us = self.state.scene.as_ref().map(|scene| scene.now_us);
-            self.send_due_log(out).await;
-            self.send_due_pd(out).await;
-            if self.observe.is_active() {
-                _ = self
-                    .poll_properties(out, (), now_us, observe_buf, observe_scratch)
-                    .await;
-            }
+            self.send_due(out, observe_buf, observe_scratch).await;
             if out.sent {
                 return Asked::Sent;
             }
@@ -143,10 +146,56 @@ impl MockServer {
             if now_us - start_us >= ASK_SPAN_US_MAX {
                 return Asked::Nothing;
             }
-            let now_us = self.tick_by(step_us);
-            if self.observe.is_active() {
-                self.sample_meter(now_us);
+            self.step_by(step_us);
+        }
+    }
+
+    /// Moves the clock on by `us` and sends what comes due on the way, now and at the end included.
+    pub(crate) async fn play<E: EventOut>(
+        &mut self,
+        us: u64,
+        out: &mut Counting<'_, E>,
+        observe_buf: &mut [u8],
+        observe_scratch: &mut ObserveScratch,
+    ) -> Asked {
+        let mut left_us = us;
+        loop {
+            self.send_due(out, observe_buf, observe_scratch).await;
+            if left_us == 0 {
+                return if out.sent {
+                    Asked::Sent
+                } else {
+                    Asked::Nothing
+                };
             }
+            let step_us = left_us.min(STEP_US);
+            self.step_by(step_us);
+            left_us -= step_us;
+        }
+    }
+
+    /// Sends what is due now: the log, PD records and observed properties.
+    async fn send_due<E: EventOut>(
+        &mut self,
+        out: &mut Counting<'_, E>,
+        observe_buf: &mut [u8],
+        observe_scratch: &mut ObserveScratch,
+    ) {
+        out.scene_us = self.state.scene.as_ref().map(|scene| scene.now_us);
+        self.send_due_log(out).await;
+        self.send_due_pd(out).await;
+        if self.observe.is_active() {
+            _ = self
+                .poll_properties(out, (), self.clock_us, observe_buf, observe_scratch)
+                .await;
+        }
+    }
+
+    /// Moves the clock on by `step_us` and samples the meter.
+    fn step_by(&mut self, step_us: u64) {
+        let now_us = self.tick_by(step_us);
+        if self.observe.is_active() {
+            self.sample_meter(now_us);
         }
     }
 

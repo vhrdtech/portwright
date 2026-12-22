@@ -9,6 +9,7 @@ button-level ... pass
 HUB-1 ... pass
 network ... pass
 setting-write ... pass
+button-action ... pass
 data-switch ... pass
 vio-levels ... pass
 relay ... pass
@@ -68,6 +69,11 @@ pass        network [API-21]
 pass        setting-write [FW-104]
             meter_window 20 ms
             boot_count 1
+pass        button-action [API-13]
+            toggle_vbus ToggleVbus
+            cycle_vbus CycleVbus
+            toggle_data ToggleData
+            off Off
 pass        data-switch [FW-96]
             cut Cut
             connected Connected
@@ -248,6 +254,6 @@ not run     API-21 clients [API-21 clients]
             needs a desktop
 
 Die temperatures are approximate: about ±7 °C at 70 °C, about ±5 °C for a rise of 25 °C. The sensor is in the STM32G0. It does not protect the power switches, the relay or the connectors.
-15 pass, 0 fail, 0 error, 5 measured, 43 not run
+16 pass, 0 fail, 0 error, 5 measured, 43 not run
 Result file: board1.json
 Summary: board1.txt

@@ -434,10 +434,12 @@ class Button:
     last_held: float
 
 class InputEvent:
-    kind: Literal["pressed", "released", "switched", "lost", "unknown"]
+    kind: Literal["pressed", "released", "switched", "acted", "lost", "unknown"]
     t: float | None
     held: float | None
     to: Literal["A", "B"] | None
+    action: ButtonAction | None
+    refusal: str | None
     count: int
 
 class InputEvents:

@@ -294,7 +294,8 @@ pub const fn cut_threshold_code(ma: i32) -> u16 {
     (2048 - ma * 4096 / (4 * 3300)) as u16
 }
 
-/// Why a mode (or the end of a cycle) didn't switch on.
+/// Why a mode (or the end of a cycle) didn't switch on. Voltages are `u16`: a refusal waits in the queue of
+/// `inputs.events` too ([`crate::shortcut::Refused`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModeError {
     /// A limit isn't a positive number in a unit we read, or the mode is unknown.
@@ -304,7 +305,7 @@ pub enum ModeError {
     /// An `Auto` `max_current` is above [`MAX_CURRENT_MA`].
     CurrentAbove,
     /// VBUS is already over the mode's `max_voltage`.
-    OverVoltage { measured_mv: i32 },
+    OverVoltage { measured_mv: u16 },
     /// No measurement yet (ADC starting or switching channels): a guarded mode can't be checked.
     NoMeasurement,
     /// `Auto` on a switch whose current isn't measured (the header's VBUS_SW bypasses the shunt).
@@ -312,7 +313,7 @@ pub enum ModeError {
     /// The board runs from the plug as a sink ([`Switch::set_dut_supplies`]).
     DutSupplies,
     /// Plug VBUS is above the receptacle's ([`Switch::block_reverse`]).
-    ReversePower { plug_mv: i32, vbus_mv: i32 },
+    ReversePower { plug_mv: u16, vbus_mv: u16 },
 }
 
 /// Why a cycle didn't start.
@@ -350,14 +351,14 @@ impl From<ModeError> for Refusal {
                 max: ww_si::Ampere::new(Prefix::Milli, NumericValue::I32(MAX_CURRENT_MA)),
             },
             ModeError::OverVoltage { measured_mv } => PowerError::OverVoltage {
-                measured: volt(measured_mv),
+                measured: volt(measured_mv.into()),
             },
             ModeError::NoMeasurement => PowerError::NoMeasurement,
             ModeError::CurrentNotMeasured => PowerError::CurrentNotMeasured,
             ModeError::DutSupplies => return Self::Refused(Cause::PlugVbus),
             ModeError::ReversePower { plug_mv, vbus_mv } => PowerError::ReversePower {
-                plug: volt(plug_mv),
-                receptacle: volt(vbus_mv),
+                plug: volt(plug_mv.into()),
+                receptacle: volt(vbus_mv.into()),
             },
         })
     }
@@ -531,17 +532,20 @@ impl Switch {
             let s = sample.ok_or(ModeError::NoMeasurement)?;
             if s.above_rating {
                 return Err(ModeError::OverVoltage {
-                    measured_mv: s.vbus_mv.max(s.plug_mv),
+                    measured_mv: mv_u16(s.vbus_mv.max(s.plug_mv)),
                 });
             }
             if self.watch_reverse
                 && let Some(PlugAbove { plug_mv, vbus_mv }) = s.plug_above
             {
-                return Err(ModeError::ReversePower { plug_mv, vbus_mv });
+                return Err(ModeError::ReversePower {
+                    plug_mv: mv_u16(plug_mv),
+                    vbus_mv: mv_u16(vbus_mv),
+                });
             }
             if s.vbus_mv > limits.max_mv {
                 return Err(ModeError::OverVoltage {
-                    measured_mv: s.vbus_mv,
+                    measured_mv: mv_u16(s.vbus_mv),
                 });
             }
             self.on_level_mv = s.vbus_mv;
@@ -856,8 +860,13 @@ pub fn second_us(us: u32) -> Second {
 }
 
 /// `mv` as a [`Volt`] in mV, for answers.
-pub fn volt(mv: i32) -> Volt {
-    Volt::new(Prefix::Milli, NumericValue::I32(mv))
+pub const fn volt(mv: i32) -> Volt {
+    Volt::from_parts(Prefix::Milli, NumericValue::I32(mv))
+}
+
+/// A measured voltage as [`ModeError`] keeps it: the ADC reads 0 to about 26 V.
+pub fn mv_u16(mv: i32) -> u16 {
+    mv.clamp(0, i32::from(u16::MAX)) as u16
 }
 
 #[cfg(test)]

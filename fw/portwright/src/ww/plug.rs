@@ -29,16 +29,7 @@ impl ServerState {
     ) -> SetResult<wire_weaver::Error<'_, PowerError, Cause>> {
         // the guard refuses without a reading
         let _ = super::meter::readings().await;
-        if pd::holds_vbus() {
-            return SetError(PowerError::PdHoldsVbus.into());
-        }
-        let res = power::set_plug_mode(value);
-        // a refused write changes nothing; a write that went through may have re-armed a tripped switch
-        if res.is_ok() {
-            crate::ww::OBSERVE.mark_changed_plug_vbus_mode();
-            crate::ww::OBSERVE.mark_changed_plug_vbus();
-        }
-        match res {
+        match power::write_plug_mode(value) {
             Ok(()) => Set,
             Err(e) => SetError(refusal(e.into())),
         }
@@ -127,11 +118,10 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         value: DataPath,
     ) -> SetResult<CommonError<'_, Cause>> {
-        if let Err(e) = power::set_data(value) {
-            return SetError(expander_down(e));
+        match power::set_data(value) {
+            Ok(()) => Set,
+            Err(e) => SetError(expander_down(e)),
         }
-        crate::ww::OBSERVE.mark_changed_plug_data();
-        Set
     }
 
     pub(super) fn get_plug_data(

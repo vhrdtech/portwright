@@ -172,8 +172,10 @@ async fn to_line(mut out: BulkOut<Mmio, EP_DATA, Single>) {
         // an error: the host has no configuration set
         let n = out.read(&mut packet).await.unwrap_or(0);
         let mut rest = packet.get(..n).unwrap_or_default();
-        for turn in 0u32.. {
+        let mut turn = 0u32;
+        loop {
             rest = deliver(rest, turn);
+            turn = turn.saturating_add(1);
             if rest.is_empty() && n > 0 {
                 break;
             }

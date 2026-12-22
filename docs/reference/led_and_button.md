@@ -67,8 +67,41 @@ when the dongle starts, the switch position stays unknown until you release it.
 was held. [`pw input watch`](cli/input.md) prints each press, each release with the time the button was held, and each
 move of the switch, with the time since the [[dongle]] started. Switch position `A` is off and `B` is on.
 
-A press does nothing on the dongle itself. Its flash stores the setting `button_action`, with the values `off`,
-`toggle_vbus`, `cycle_vbus`, and `toggle_data`, but the firmware does not act on it.
+## What a press does
+
+By default a press is only reported. The setting `button_action` gives it an action, which the dongle carries out by
+itself, with or without a program on the computer. For example, this makes a press restart the device on the plug:
+
+```sh
+pw settings set button_action cycle-vbus
+```
+
+The setting takes effect at once and is kept in flash, so it also holds after the next start.
+
+| Value | A press |
+|---|---|
+| `off` | Does nothing (default) |
+| `toggle-vbus` | Switches plug VBUS off. The next press switches it on again, in the mode it had. |
+| `cycle-vbus` | Switches plug VBUS off for 0.5 s and on again, like `pw power cycle` |
+| `toggle-data` | Disconnects the USB data lines of the plug, or connects them again |
+
+The action starts when the button goes down, after the 40 ms that hide contact bounce. A button that is already held
+when the dongle starts does nothing until you release it and press again.
+
+The dongle checks a press the way it checks the matching command. The voltage limit, the check for power toward the
+computer, and the USB Power Delivery source can all refuse it. Four more rules apply:
+
+- A press never switches on plug VBUS that a computer switched off. After `pw power off`, `toggle-vbus` and `cycle-vbus` do
+  nothing until a command switches plug VBUS on again.
+- After a fault or a trip of the guard, a press does not switch plug VBUS on. Find the cause first, then use
+  `pw power on`.
+- While a power cycle or a USB cycle runs, every press is refused.
+- A command from a computer always works, whatever the button did before it.
+
+[`pw input watch`](cli/input.md) shows what came of each press: `cycle-vbus done`, or `cycle-vbus not done` with the
+reason.
+
+## The button and the bootloader
 
 The button also pulls the `BOOT0` pin of the microcontroller. Held while the dongle powers up, it starts the bootloader
 in the microcontroller's ROM instead of the firmware. The microcontroller looks at this pin only after

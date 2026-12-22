@@ -15,6 +15,7 @@ use portwright_board::power::{
     CUT_CURRENT_DEFAULT_MA, Limits, REVERSE_MARGIN_DEFAULT_MV, cut_current_error, cut_current_ma,
     reverse_margin_error, reverse_margin_mv,
 };
+use portwright_board::shortcut::Action;
 use portwright_board::vio::Supply;
 use wire_weaver::CommonError;
 use wire_weaver::prelude::*;
@@ -226,12 +227,16 @@ impl ServerState {
         Value(self.user.get().plug_vbus_at_boot.clone())
     }
 
-    // stored only: the button has no action of its own (API-13)
     pub(super) async fn set_device_settings_button_action(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::ButtonAction,
     ) -> SetResult<CommonError<'_, Cause>> {
+        let action = match Action::from_api(value) {
+            Ok(action) => action,
+            Err(e) => return SetError(super::inputs::unknown_action(e)),
+        };
+        crate::button::set_action(action);
         self.user.set(now_ms(), |s| s.button_action = value);
         match self.persist_settings().await {
             Ok(()) => Set,
@@ -399,6 +404,7 @@ impl ServerState {
         }
         crate::pwr_cut::set_threshold(CUT_CURRENT_DEFAULT_MA);
         crate::adc::set_reverse_margin_mv(REVERSE_MARGIN_DEFAULT_MV);
+        crate::button::set_action(None);
         Ready(self.persist_settings().await)
     }
 }
@@ -442,6 +448,10 @@ impl ServerState {
         if let Some(mv) = reverse_margin_mv(&self.user.get().plug_vbus_reverse_margin) {
             crate::adc::set_reverse_margin_mv(mv);
         }
+        // one only a newer firmware knows leaves the button without an action
+        crate::button::set_action(
+            Action::from_api(self.user.get().button_action).unwrap_or_default(),
+        );
         let vio = Supply::Dac.request(&self.user.get().vio_at_boot);
         match vio {
             Ok(None) => {}

@@ -8,8 +8,8 @@ Usage: portwright input [OPTIONS] <COMMAND>
 Commands:
   status  Show the button, its press count and last hold, and the slide switch's
           position
-  watch   Print each press, release and move of the slide switch, until Ctrl-C
-          or `-n` events
+  watch   Print each press, release and move of the slide switch, and what a
+          press did, until Ctrl-C or `-n` events
   help    Print this message or the help of the given subcommand(s)
 
 Options:
@@ -116,12 +116,16 @@ Options:
 ### `portwright input watch`
 
 ```help
-Print each press, release and move of the slide switch, until Ctrl-C or `-n`
-events
+Print each press, release and move of the slide switch, and what a press did,
+until Ctrl-C or `-n` events
 
 The time is the dongle's own, in seconds since it started. A release says how
 long the button was held. The switch is read only while the button is released,
 so a move made meanwhile comes after the release.
+
+With an action set (`pw settings set button_action`), a press is followed by the
+action and what came of it: `done`, or why the dongle refused it. That of
+`cycle-vbus` comes at the end of the cycle.
 
 Examples: `pw input watch`, `pw input watch -n 1 --format jsonl`.
 

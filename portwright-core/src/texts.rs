@@ -7,12 +7,14 @@
 use std::any::Any;
 use std::fmt::Write as _;
 
-use portwright_api::{MeterError, PdSourceError, PowerError, VioError};
+use portwright_api::{ActionOutcome, Cause, MeterError, PdSourceError, PowerError, VioError};
 use portwright_board::calibration::{
     CURRENT_GAIN_MAX_PPM, CURRENT_OFFSET_MAX_MA, VBUS_GAIN_MAX_PPM, VBUS_OFFSET_MAX_MV,
 };
 
-use crate::error::DeviceErrorKind;
+use wire_weaver::ww_api::ww_error::{CommonErrorOwned, DetailOwned};
+
+use crate::error::{DeviceErrorKind, common_text};
 
 /// Category and text of an error `E` of an item, `None` for a type this module doesn't know.
 pub(crate) fn describe(item: &str, error: &dyn Any) -> Option<(DeviceErrorKind, String)> {
@@ -24,6 +26,27 @@ pub(crate) fn describe(item: &str, error: &dyn Any) -> Option<(DeviceErrorKind, 
         Some(vio(e))
     } else {
         error.downcast_ref::<MeterError>().map(meter)
+    }
+}
+
+/// Text of a `Refused` that names a net or a part.
+pub(crate) fn refused_by(cause: Cause) -> String {
+    match cause {
+        // the cause names the net; what the user can act on is who drives it (FW-102)
+        Cause::PlugVbus => "Refused: the device on the plug supplies VBUS".to_owned(),
+        cause => common_text(&CommonErrorOwned::Refused {
+            reason: DetailOwned::Typed(cause),
+        }),
+    }
+}
+
+/// Why a press of the button did nothing, in the words of the matching call's error; `None` when its action was done.
+pub fn action_refusal(outcome: &ActionOutcome) -> Option<String> {
+    match outcome {
+        ActionOutcome::Done => None,
+        ActionOutcome::Power(e) => Some(power("Inputs::events", e).1),
+        ActionOutcome::Refused(cause) => Some(refused_by(*cause)),
+        ActionOutcome::Unknown(n) => Some(refused(&format!("error {n} from a newer firmware")).1),
     }
 }
 
@@ -85,6 +108,9 @@ fn power(item: &str, e: &PowerError) -> (DeviceErrorKind, String) {
             min.to_f64(),
             max.to_f64()
         )),
+        PowerError::Latched => refused(
+            "plug VBUS is off after a fault or a trip, a power command switches it on again",
+        ),
         PowerError::Unknown(n) => refused(&format!("error {n} from a newer firmware")),
     }
 }
@@ -241,6 +267,27 @@ mod tests {
         let (kind, text) = power("Settings::plug_vbus_reverse_margin", &range);
         assert_eq!(kind, DeviceErrorKind::InvalidArgument);
         assert_eq!(text, "reverse margin must be 0.8 V to 5 V");
+    }
+
+    #[test]
+    fn a_refused_press_reads_like_the_call() {
+        assert_eq!(action_refusal(&ActionOutcome::Done), None);
+        for (outcome, text) in [
+            (
+                ActionOutcome::Power(PowerError::ForceOff),
+                "Not possible in the current state: vbus_mode is ForceOff",
+            ),
+            (
+                ActionOutcome::Power(PowerError::Latched),
+                "Refused: plug VBUS is off after a fault or a trip, a power command switches it on again",
+            ),
+            (
+                ActionOutcome::Refused(Cause::PlugVbus),
+                "Refused: the device on the plug supplies VBUS",
+            ),
+        ] {
+            assert_eq!(action_refusal(&outcome).as_deref(), Some(text));
+        }
     }
 
     #[test]

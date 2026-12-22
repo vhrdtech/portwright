@@ -52,6 +52,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw-bringup run` checks a rev B board over SSH and writes one result file; `list` shows the checks (CORE-28).
 - `just bringup-build` builds `pw-bringup` as one static binary for x86_64 Linux (CORE-28).
 - `portwright-core`: `Device::boot_page` reads the flash layout and boot page version (CORE-28).
+- Mock: `MockDevice::play` moves the clock and sends observed values to any client (CORE-34).
 - Mock: `MockState::faults` models boards that fail a check (CORE-28).
 - Book: checking a new board with `pw-bringup` (CORE-28).
 - Tested: every bring-up check on the mock; not run on a board (CORE-28).
@@ -87,8 +88,16 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw input status` shows the button and the slide switch; `pw input watch` prints each press, release and move (CLI-22).
 - `portwright-core`: `Inputs::events` streams the edges of the button and the switch (API-13).
 - Mock: `click_button`, `press_button`, `release_button`, `move_switch` and `hold_inputs` of `MockState` work the inputs (API-13).
-- API 0.13.1: texts of `inputs` for rev B; the wire is unchanged (API-13).
+- API 0.13.1: texts of `inputs` for rev B (API-13).
 - Tested: inputs on the host and the mock; not run on a rev B board (API-13).
+- Setting `button_action`: a press toggles or cycles plug VBUS, or toggles data, on the dongle itself; default off (API-13).
+- After a fault, a trip or `pw power off`, a press does not switch plug VBUS on (API-13).
+- `pw input watch` and Python `pw.inputs.events()` show what came of a press, with the reason of a refusal (API-13).
+- API 0.13.1: `InputEvent::Acted`, `ActionOutcome` and `PowerError::Latched`; older hosts still connect (API-13).
+- Mock: the button acts as on the dongle; `BoardFaults::button_action_lost` (API-13, CORE-28).
+- `pw-bringup`: the check `button-action` (API-13, CORE-28).
+- Book: what a press of the button does (API-13).
+- Tested: the button's actions on the host and the mock; not run on a rev B board (API-13).
 - Plug VBUS does not turn on while the device's VBUS is above the computer's: trip reason `reverse_power` (FW-112).
 - `power cycle` and `usb cycle` measure VBUS after the off edge; off times below 28 ms take 28 ms (FW-112).
 - PD source: the attach waits until VBUS may come on; a VBUS cut ends the contract as `failed` (FW-112, API-30).
@@ -134,7 +143,6 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - After `pw swd release` or `pw sbu release` a debugger must connect again before its commands reach the target (FW-89).
 - Mock: `MockState::swd_mode` is gone; the bench board's SWD link is clean up to 2 MHz, was 3 MHz (CORE-22).
 - `swd.mode` refuses `Spi`: SWD is always bit-banged (FW-89).
-- Mock: `inputs.button_action` is always `off` and refuses every other action, as the firmware does (API-13).
 - Mock: `MockState::button` and `switch` are methods, `button_action` is gone from it (API-13).
 - `pw settings show` has a wider name column for the longest setting (FW-112).
 - `pw pd log` JSON: the decoded message is under `decoded` with new names, was `message`; events have `host_time_us` (CLI-55).

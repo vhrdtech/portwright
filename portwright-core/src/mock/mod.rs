@@ -46,7 +46,8 @@
 //!   So does one that `Auto` cannot resolve, as no line reads high at VIO; the calls answer `NoPower` then.
 //! - `inputs` (API-13): the firmware's decoder reads a simulated button and slide switch, which a test moves with
 //!   [`MockState::click_button`], [`MockState::press_button`], [`MockState::release_button`] and
-//!   [`MockState::move_switch`]; the edges go out on `events` at once. `button_action` takes only `Off`.
+//!   [`MockState::move_switch`]; the edges go out on `events` at once. A press does what
+//!   `button_action` says, through the code of the matching call.
 //! - `hub`, `swd`: state, recover, mode. The hub runs in its default mode (FW-52): it
 //!   attaches by itself and its SMBus registers answer `Nack` unless a test fills `hub_regs`.
 //! - `debug`: a register model of the pins under the firmware's own rules (`portwright_board::pins`: refused pins,
@@ -68,6 +69,7 @@ mod inputs;
 mod other_line;
 pub(crate) mod pace;
 mod pd_sink;
+mod plug_switch;
 pub mod release;
 pub(crate) mod rom;
 mod sbu;
@@ -100,7 +102,8 @@ use portwright_board::pins::{
 };
 use portwright_board::plug_sink::{DEBOUNCE_UPDATES, Levels, PlugSink, Role};
 use portwright_board::power::{
-    RATING_MV, REVERSE_MARGIN_DEFAULT_MV, Sample, plug_above_receptacle, reverse_margin_mv, volt,
+    ModeError, RATING_MV, REVERSE_MARGIN_DEFAULT_MV, Sample, mv_u16, plug_above_receptacle,
+    reverse_margin_mv, volt,
 };
 use portwright_board::ucpd::{self, role_fields};
 
@@ -151,6 +154,8 @@ pub struct BoardFaults {
     pub button_mv: Option<i32>,
     /// A write of `device.settings.meter_window` is answered and not kept.
     pub setting_lost: bool,
+    /// A write of `inputs.button_action` is answered and not kept.
+    pub button_action_lost: bool,
     /// The plug's data switch, the relay stay as they are.
     pub switches_stuck: bool,
     /// The plug's and the header's VBUS switches are cut by the comparator at switch-on.
@@ -268,6 +273,8 @@ pub struct MockState {
     pub calibration: MeterCalibration,
     pub plug_vbus: VbusState,
     pub plug_vbus_mode: VbusMode,
+    /// The mode a press of the button ended, for the next press (API-13).
+    pub put_away: Option<VbusMode>,
     /// `plug.vbus_cycle` calls that switched VBUS.
     pub vbus_cycles: u32,
     /// `plug.vbus_pulse` calls that switched VBUS (FW-32).
@@ -442,6 +449,7 @@ impl Default for MockState {
             calibration: Calibration::to_api(None),
             plug_vbus: VbusState::Off,
             plug_vbus_mode: VbusMode::ForceOff,
+            put_away: None,
             vbus_cycles: 0,
             vbus_pulses: 0,
             usb_cycles: 0,
@@ -506,17 +514,15 @@ impl MockState {
     /// What a VBUS switch does in `mode` with the receptacle at `reading.vbus_in`, as `portwright_board::power`'s
     /// `Switch::set_mode`: a guarded mode over its `max_voltage` is `Refused` and changes nothing. The peak of the
     /// guard's update counts too, as in the firmware: VBUS that just fell would trip the switch at its end.
-    fn apply(&self, mode: &VbusMode) -> core::result::Result<VbusState, PowerError> {
+    fn apply(&self, mode: &VbusMode) -> core::result::Result<VbusState, ModeError> {
         match mode {
             VbusMode::ForceOff => Ok(VbusState::Off),
-            _ if self.reading.vbus_in.to_f64() > max_voltage(mode) => {
-                Err(PowerError::OverVoltage {
-                    measured: self.reading.vbus_in,
-                })
-            }
+            _ if self.reading.vbus_in.to_f64() > max_voltage(mode) => Err(ModeError::OverVoltage {
+                measured_mv: mv_u16(self.receptacle_mv()),
+            }),
             _ if f64::from(self.update_worst.vbus_mv) / 1e3 > max_voltage(mode) => {
-                Err(PowerError::OverVoltage {
-                    measured: volt(self.update_worst.vbus_mv),
+                Err(ModeError::OverVoltage {
+                    measured_mv: mv_u16(self.update_worst.vbus_mv),
                 })
             }
             _ if self.faults.vbus_trips => Ok(VbusState::Tripped(GuardTrip::HardwareOverCurrent)),
@@ -542,6 +548,7 @@ impl MockState {
         // refused at boot as at any other time: the switch stays off then
         self.plug_vbus = self.apply_plug(&at_boot).unwrap_or(VbusState::Off);
         self.plug_vbus_mode = at_boot;
+        self.put_away = None;
     }
 
     /// The I/O expander resets with the MCU and the enables have pull-downs: the relay opens, the header's VBUS_SW and
@@ -554,7 +561,7 @@ impl MockState {
         if self.plug_is_sink() && self.set_plug_role(Role::Released) {
             self.plug_sink = PlugSink::new(Role::Released);
         }
-        self.inputs.restart();
+        self.inputs.restart(&self.settings.button_action);
         if self.vio_supply == Supply::Dac {
             self.set_vio(None);
         }
@@ -570,7 +577,7 @@ impl MockState {
     }
 
     /// [`Self::apply`] for the plug's switch, which also refuses to feed the computer (FW-112).
-    fn apply_plug(&self, mode: &VbusMode) -> core::result::Result<VbusState, PowerError> {
+    fn apply_plug(&self, mode: &VbusMode) -> core::result::Result<VbusState, ModeError> {
         if *mode != VbusMode::ForceOff {
             self.check_reverse()?;
         }
@@ -589,12 +596,17 @@ impl MockState {
         )
     }
 
-    fn check_reverse(&self) -> core::result::Result<(), PowerError> {
-        let receptacle_mv = (self.reading.vbus_in.to_f64() * 1e3).round() as i32;
+    /// VBUS on the receptacle as the last reading has it.
+    fn receptacle_mv(&self) -> i32 {
+        (self.reading.vbus_in.to_f64() * 1e3).round() as i32
+    }
+
+    fn check_reverse(&self) -> core::result::Result<(), ModeError> {
+        let receptacle_mv = self.receptacle_mv();
         if self.plug_above(receptacle_mv) {
-            return Err(PowerError::ReversePower {
-                plug: volt(self.plug_supply_mv),
-                receptacle: volt(receptacle_mv),
+            return Err(ModeError::ReversePower {
+                plug_mv: mv_u16(self.plug_supply_mv),
+                vbus_mv: mv_u16(receptacle_mv),
             });
         }
         Ok(())
@@ -602,7 +614,7 @@ impl MockState {
 
     /// The on edge of a cycle: plug VBUS back in its mode, as `Switch::cycle_end` of `portwright_board::power`. A
     /// refusal latches as a trip. `supply_seen`: an ADC update saw the plug with the switch off.
-    fn cycle_end(&mut self, supply_seen: bool) -> core::result::Result<(), PowerError> {
+    fn cycle_end(&mut self, supply_seen: bool) -> core::result::Result<(), ModeError> {
         let state = if supply_seen {
             self.apply_plug(&self.plug_vbus_mode)
         } else {
@@ -611,7 +623,7 @@ impl MockState {
         let above_rating = self.reading.vbus_in.to_f64() * 1e3 > f64::from(RATING_MV);
         self.plug_vbus = match &state {
             Ok(state) => *state,
-            Err(PowerError::ReversePower { .. }) => VbusState::Tripped(GuardTrip::ReversePower),
+            Err(ModeError::ReversePower { .. }) => VbusState::Tripped(GuardTrip::ReversePower),
             Err(_) if above_rating => VbusState::Tripped(GuardTrip::VbusAboveRating),
             Err(_) => VbusState::Tripped(GuardTrip::OverVoltage),
         };
@@ -623,6 +635,7 @@ impl MockState {
     pub fn boot_from_plug(&mut self, mv: i32) {
         self.plug_vbus = VbusState::Off;
         self.plug_vbus_mode = VbusMode::ForceOff;
+        self.put_away = None;
         self.plug_supply_mv = mv;
         self.set_plug_role(Role::Sink);
         self.plug_sink = PlugSink::new(Role::Sink);
@@ -645,7 +658,7 @@ impl MockState {
     pub(crate) fn follow_supply(&mut self) {
         for _ in 0..DEBOUNCE_UPDATES {
             let wanted = self.plug_sink.update(Levels {
-                receptacle_mv: (self.reading.vbus_in.to_f64() * 1e3).round() as i32,
+                receptacle_mv: self.receptacle_mv(),
                 plug_mv: self.vbus_plug_mv(),
                 plug_switch_on: self.plug_vbus == VbusState::On,
             });
@@ -992,15 +1005,13 @@ pub use portwright_board::power::MAX_CURRENT_MA;
 
 /// The firmware refuses a limit no USB source gives (above 21 V, below 0); the mock also refuses a `max_current`
 /// above [MAX_CURRENT_MA] (FW-90).
-fn check_mode(mode: &VbusMode) -> core::result::Result<(), PowerError> {
+fn check_mode(mode: &VbusMode) -> core::result::Result<(), ModeError> {
     match mode {
         VbusMode::ForceOff => Ok(()),
         VbusMode::Auto { max_current, .. }
             if max_current.to_f64() * 1000.0 > f64::from(MAX_CURRENT_MA) =>
         {
-            Err(PowerError::CurrentAbove {
-                max: Ampere::new(Prefix::Milli, MAX_CURRENT_MA),
-            })
+            Err(ModeError::CurrentAbove)
         }
         VbusMode::ForceOn { .. } | VbusMode::Auto { .. }
             if (0.0..=21.0).contains(&max_voltage(mode)) =>
@@ -1008,11 +1019,9 @@ fn check_mode(mode: &VbusMode) -> core::result::Result<(), PowerError> {
             Ok(())
         }
         VbusMode::ForceOn { .. } | VbusMode::Auto { .. } if max_voltage(mode) > 21.0 => {
-            Err(PowerError::VoltageAbove {
-                max: portwright_board::power::volt(portwright_board::power::MAX_LIMIT_MV),
-            })
+            Err(ModeError::VoltageAbove)
         }
-        _ => Err(PowerError::InvalidMode),
+        _ => Err(ModeError::Invalid),
     }
 }
 
@@ -1150,7 +1159,7 @@ pub struct MockDevice {
     path: String,
     jobs: mpsc::UnboundedSender<Job>,
     /// Keeps the host's asks open while the mock lives; [RUNNING] holds them weak.
-    _asks: mpsc::UnboundedSender<pace::Ask>,
+    asks: mpsc::UnboundedSender<pace::Ask>,
     drop_requests: Arc<AtomicBool>,
     /// The scene clock when the mock last sent a reading or a log line, in µs.
     sent_us: Arc<AtomicU64>,
@@ -1251,7 +1260,7 @@ impl MockDevice {
         MockDevice {
             path: path.to_string(),
             jobs,
-            _asks: asks,
+            asks,
             drop_requests,
             sent_us,
         }
@@ -1288,6 +1297,19 @@ impl MockDevice {
             }
         })
         .await;
+    }
+
+    /// Moves the clock on by `by` and sends a connected host what it observes or has open, as it comes due. For a host
+    /// that does not pace the clock as [Dongle] does, such as a generic client that asks by path: it gets a change only
+    /// from a call of this, with a `by` of zero what is due now. Answers whether anything went out.
+    pub async fn play(&self, by: std::time::Duration) -> bool {
+        let us = u64::try_from(by.as_micros()).unwrap_or(u64::MAX);
+        let (done, asked) = tokio::sync::oneshot::channel();
+        let until = pace::Until::Span { us };
+        if self.asks.send(pace::Ask { until, done }).is_err() {
+            return false;
+        }
+        asked.await == Ok(pace::Asked::Sent)
     }
 
     /// Sets the computer's VBUS at no load to `volts` (nothing without a scene), as a charger on the host port does
@@ -1404,7 +1426,8 @@ async fn serve(
                 }
             }
             Some(ask) = ask_rx.recv() => {
-                let asked = if backend.sent.get() != ask.seen {
+                let is_raced = |seen| backend.sent.get() != seen;
+                let asked = if matches!(ask.until, pace::Until::Event { seen } if is_raced(seen)) {
                     pace::Asked::Raced
                 } else if server.is_up() {
                     let mut sink = server.sink();
@@ -1415,7 +1438,11 @@ async fn serve(
                         sent_us: &backend.sent_us,
                         scene_us: None,
                     };
-                    backend.server.ask(&mut out, &mut observe_buf, &mut observe_scratch).await
+                    let (buf, scratch) = (&mut observe_buf, &mut observe_scratch);
+                    match ask.until {
+                        pace::Until::Event { .. } => backend.server.ask(&mut out, buf, scratch).await,
+                        pace::Until::Span { us } => backend.server.play(us, &mut out, buf, scratch).await,
+                    }
                 } else {
                     pace::Asked::Nothing
                 };
