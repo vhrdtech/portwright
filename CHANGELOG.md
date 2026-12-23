@@ -8,6 +8,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
+- `portwright_api_host::vbus`: `milliamps`, `milliwatts`, `milliseconds` and `microseconds` build whole-number values from `f64` (CORE-36).
 - `pw fw first-flash` writes a blank board in the STM32 ROM bootloader over USB, no probe (CLI-82).
 - First flash and `pw fw boot-button` set `nBOOT_SEL` = 0, so the boot button works; `--no-boot-button` skips it (CLI-82).
 - Book: flashing a board without firmware, and the lock-up risk of the option write (CLI-82).

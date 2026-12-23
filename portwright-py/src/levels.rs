@@ -21,7 +21,8 @@ use crate::errors::to_py;
 use crate::feed::{Source, iterator};
 use crate::frame::Frame;
 use crate::values::{
-    Deadband, PyVbusMode, Reading, TargetLevel, Totals, UartConfig, VbusPulse, VbusStatus, milli,
+    Deadband, PyVbusMode, Reading, TargetLevel, Totals, UartConfig, VbusPulse, VbusStatus, amps,
+    milli, volts,
 };
 
 /// A duration in s as a [Duration], refused when negative or not finite.
@@ -33,13 +34,15 @@ pub(crate) fn duration(s: f64, what: &str) -> PyResult<Duration> {
 /// A duration in s as the firmware's integer-millisecond [Second].
 fn seconds(s: f64, what: &str) -> PyResult<Second> {
     duration(s, what)?;
-    Ok(Second::milli(milli(s, what)?))
+    milli(s, what)?;
+    Ok(vbus::milliseconds(s))
 }
 
 /// A duration in s as whole microseconds, the unit of the timed cycles (FW-32).
 fn micro_seconds(s: f64, what: &str) -> PyResult<Second> {
     duration(s, what)?;
-    milli(s * 1000.0, what).map(|us| Second::new(ww_si::Prefix::Micro, us))
+    milli(s * 1000.0, what)?;
+    Ok(vbus::microseconds(s))
 }
 
 /// The mode `on(max_voltage, trip)` asks for: `ForceOn`, or `Auto` with a current limit.
@@ -941,7 +944,7 @@ impl Settings {
 
     /// Sets `plug_vbus_cut_current`: what an assignment does, as a call that asyncio can await.
     fn set_plug_vbus_cut_current(&self, py: Python<'_>, current: f64) -> Reply {
-        let current = ww_si::Ampere::milli(milli(current, "plug_vbus_cut_current")?);
+        let current = amps(current, "plug_vbus_cut_current")?;
         self.shared.act(py, move |d| async move {
             d.device()
                 .settings()
@@ -971,7 +974,7 @@ impl Settings {
 
     /// Sets `vio_at_boot`.
     fn set_vio_at_boot(&self, py: Python<'_>, level: f64) -> Reply {
-        let level = ww_si::Volt::milli(milli(level, "vio_at_boot")?);
+        let level = volts(level, "vio_at_boot")?;
         self.shared.act(py, move |d| async move {
             d.device().settings().set_vio_at_boot(level).await
         })
@@ -997,7 +1000,7 @@ impl Settings {
 
     /// Sets `plug_vbus_reverse_margin`: what an assignment does, as a call that asyncio can await.
     fn set_plug_vbus_reverse_margin(&self, py: Python<'_>, margin: f64) -> Reply {
-        let margin = ww_si::Volt::milli(milli(margin, "plug_vbus_reverse_margin")?);
+        let margin = volts(margin, "plug_vbus_reverse_margin")?;
         self.shared.act(py, move |d| async move {
             d.device()
                 .settings()

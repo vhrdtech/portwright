@@ -1,6 +1,7 @@
 //! Messages byte by byte, each with the table of USB PD R3.2 V1.1 that its bytes come from.
 
 use serde_json::json;
+use ww_si::{Ampere, Second};
 
 use super::*;
 

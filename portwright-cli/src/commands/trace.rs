@@ -170,10 +170,13 @@ fn record(ctx: &Context, args: &Record) -> anyhow::Result<ExitCode> {
             out.record(&Recorded(&header, None))?;
         }
         if let Some(off) = args.power_cycle {
-            let off_ms = i32::try_from(off.as_millis()).unwrap_or(i32::MAX);
             dongle
                 .plug()
-                .vbus_cycle(ww_si::Second::milli(off_ms), false, None)
+                .vbus_cycle(
+                    portwright_core::vbus::milliseconds(off.as_secs_f64()),
+                    false,
+                    None,
+                )
                 .await?;
         }
         let options = RecordOptions {

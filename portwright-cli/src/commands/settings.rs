@@ -342,7 +342,7 @@ fn set_meter_window(ctx: &Context, args: &Set) -> anyhow::Result<ExitCode> {
     if duration.is_zero() {
         anyhow::bail!("{value}: must be greater than zero");
     }
-    let window = Second::micro(duration.as_micros().min(i32::MAX as u128) as i32);
+    let window = vbus::microseconds(duration.as_secs_f64());
     let got = super::with_dongle(ctx, async |dongle| {
         let s = dongle.device().settings();
         checked(ctx, s.set_meter_window(window).await)?;
@@ -420,8 +420,8 @@ fn set_meter_deadband(ctx: &Context, args: &Set) -> anyhow::Result<ExitCode> {
         }
     };
     let deadband = MeterDeadband {
-        voltage: Volt::milli((voltage * 1000.0).round() as i32),
-        current: Ampere::milli((current * 1000.0).round() as i32),
+        voltage: vbus::millivolts(voltage),
+        current: vbus::milliamps(current),
     };
     let got = super::with_dongle(ctx, async |dongle| {
         let s = dongle.device().settings();
@@ -556,7 +556,7 @@ fn set_plug_vbus_cut_current(ctx: &Context, args: &Set) -> anyhow::Result<ExitCo
         .as_deref()
         .ok_or_else(|| anyhow::anyhow!("plug_vbus_cut_current needs a current, e.g. 5A"))?;
     let amps = power::parse_ampere(value).map_err(anyhow::Error::msg)?;
-    let current = Ampere::milli((amps * 1000.0).round() as i32);
+    let current = vbus::milliamps(amps);
     let got = super::with_dongle(ctx, async |dongle| {
         let s = dongle.device().settings();
         checked(ctx, s.set_plug_vbus_cut_current(current).await)?;
@@ -586,7 +586,7 @@ fn parse_vio(value: &str) -> Result<Volt, String> {
         return Ok(Volt::milli(0));
     }
     let volts = parse_small_volt(value)?;
-    Ok(Volt::milli((volts * 1000.0).round() as i32))
+    Ok(vbus::millivolts(volts))
 }
 
 fn set_vio_at_boot(ctx: &Context, args: &Set) -> anyhow::Result<ExitCode> {
@@ -619,7 +619,7 @@ fn set_plug_vbus_reverse_margin(ctx: &Context, args: &Set) -> anyhow::Result<Exi
         .as_deref()
         .ok_or_else(|| anyhow::anyhow!("plug_vbus_reverse_margin needs a voltage, e.g. 1V"))?;
     let volts = power::parse_volt(value).map_err(anyhow::Error::msg)?;
-    let margin = Volt::milli((volts * 1000.0).round() as i32);
+    let margin = vbus::millivolts(volts);
     let got = super::with_dongle(ctx, async |dongle| {
         let s = dongle.device().settings();
         checked(ctx, s.set_plug_vbus_reverse_margin(margin).await)?;

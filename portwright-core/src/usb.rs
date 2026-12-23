@@ -15,7 +15,6 @@ use futures_core::Stream;
 use portwright_api::VbusState;
 /// A USB device's vendor and product id, written `0bda:9210` as `lsusb` does.
 pub use wire_weaver_client::UsbId;
-use ww_si::Second;
 
 use crate::device::ConnectTo;
 use crate::{Dongle, Error, Result};
@@ -61,15 +60,12 @@ impl Dongle {
         wait: Option<UsbWait>,
     ) -> Result<UsbCycle> {
         // past i32 ms the dongle refuses it as it refuses anything over OFF_MAX: InvalidArgument
-        let off_ms = i32::try_from(off.as_millis()).unwrap_or(i32::MAX);
+        let off = crate::vbus::milliseconds(off.as_secs_f64());
         let watch = match (&wait, &self.entry().connect) {
             (Some(w), ConnectTo::Usb(_)) => Some(OsWatch::start(w.device).await?),
             _ => None,
         };
-        let vbus = self
-            .plug()
-            .usb_cycle(Second::milli(off_ms), with_vbus)
-            .await?;
+        let vbus = self.plug().usb_cycle(off, with_vbus).await?;
         let reconnected = Instant::now();
         let Some(w) = wait else {
             return Ok(UsbCycle { vbus, wait: None });

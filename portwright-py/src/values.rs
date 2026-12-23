@@ -21,6 +21,18 @@ pub(crate) fn milli(v: f64, what: &str) -> PyResult<i32> {
     Ok(m as i32)
 }
 
+/// A voltage in V, refused when it does not fit.
+pub(crate) fn volts(v: f64, what: &str) -> PyResult<Volt> {
+    milli(v, what)?;
+    Ok(vbus::millivolts(v))
+}
+
+/// A current in A, refused when it does not fit.
+pub(crate) fn amps(a: f64, what: &str) -> PyResult<Ampere> {
+    milli(a, what)?;
+    Ok(vbus::milliamps(a))
+}
+
 /// A dongle as `list()` sees it on USB, before it is opened.
 #[pyclass(module = "portwright", frozen, get_all, skip_from_py_object)]
 #[derive(Clone)]
@@ -487,8 +499,8 @@ impl Deadband {
 impl Deadband {
     pub(crate) fn to_api(&self) -> PyResult<MeterDeadband> {
         Ok(MeterDeadband {
-            voltage: Volt::milli(milli(self.voltage, "voltage")?),
-            current: Ampere::milli(milli(self.current, "current")?),
+            voltage: volts(self.voltage, "voltage")?,
+            current: amps(self.current, "current")?,
         })
     }
 }
@@ -636,7 +648,7 @@ impl UartConfig {
             }
         };
         let io_level = match self.io_level {
-            Some(v) => Some(Volt::milli(milli(v, "io_level")?)),
+            Some(v) => Some(volts(v, "io_level")?),
             None => None,
         };
         Ok(ww_uart::UartConfig {

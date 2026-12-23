@@ -67,9 +67,7 @@ fn parse_pulse_off(duration: &str) -> Result<Duration, String> {
 
 /// A duration as whole microseconds, the unit the timed cycles are counted in; the parsers above keep it in range.
 fn micros(d: Duration) -> Second {
-    let us =
-        i32::try_from(d.as_micros()).expect("parse_after and parse_pulse_off keep it at most 60 s");
-    Second::new(ww_si::Prefix::Micro, us)
+    portwright_core::vbus::microseconds(d.as_secs_f64())
 }
 
 /// A `power plot` window: a duration from 100 ms to 1 h.
@@ -580,8 +578,7 @@ fn cycle(
     release_sbu: bool,
     after: Option<Duration>,
 ) -> anyhow::Result<ExitCode> {
-    // Integer milliseconds: the firmware's `ww_si` has no `f32` (see `portwright_core::vbus`'s doc comment).
-    let off_s = Second::milli(off.as_millis() as i32);
+    let off_s = portwright_core::vbus::milliseconds(off.as_secs_f64());
     let state = with_countdown(ctx, off, after, async |dongle| {
         dongle
             .plug()

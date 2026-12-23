@@ -33,13 +33,14 @@ pub use power::*;
 pub use vdm::*;
 
 use portwright_api::PdSource;
-use ww_si::{Ampere, Second};
+
+use crate::vbus::{milliamps, milliseconds};
 
 /// The PD source offering 5 V at `max_current_a`, with the spec's SenderResponseTimer unless `sender_response_ms`
 /// stretches it (an out-of-spec test knob, 24 to 1000 ms).
 pub fn source(max_current_a: f64, sender_response_ms: Option<u32>) -> PdSource {
     PdSource::Source {
-        max_current: Ampere::milli((max_current_a * 1000.0).round() as i32),
-        sender_response: sender_response_ms.map(|ms| Second::milli(ms as i32)),
+        max_current: milliamps(max_current_a),
+        sender_response: sender_response_ms.map(|ms| milliseconds(f64::from(ms) / 1e3)),
     }
 }

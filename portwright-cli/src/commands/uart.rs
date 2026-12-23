@@ -414,10 +414,13 @@ fn expect(ctx: &Context, args: Expect) -> anyhow::Result<ExitCode> {
         }
         let (_, mut port) = dongle.uart(side).open(config).await?;
         if let Some(off) = args.power_cycle {
-            let off_ms = i32::try_from(off.as_millis()).unwrap_or(i32::MAX);
             dongle
                 .plug()
-                .vbus_cycle(ww_si::Second::milli(off_ms), false, None)
+                .vbus_cycle(
+                    portwright_core::vbus::milliseconds(off.as_secs_f64()),
+                    false,
+                    None,
+                )
                 .await?;
         }
         let run = console::expect::expect(&mut port, &options, &mut log, stop_on(None));
@@ -648,12 +651,14 @@ impl Render for MonitorRecord {
 
 fn send_break(ctx: &Context, args: Break) -> anyhow::Result<ExitCode> {
     let side = Side::from(args.port);
-    let ms = u32::try_from(args.for_.as_millis()).unwrap_or(u32::MAX);
-    let duration = ww_si::Second::new(Prefix::Milli, ms);
+    let duration = portwright_core::vbus::milliseconds(args.for_.as_secs_f64());
     super::with_dongle(ctx, async |dongle| {
         dongle.uart(side).send_break(duration).await
     })?;
-    Output::stdout(ctx).emit(&crate::output::KeyValue("break", &format!("{ms} ms")))?;
+    Output::stdout(ctx).emit(&crate::output::KeyValue(
+        "break",
+        &format!("{} ms", args.for_.as_millis()),
+    ))?;
     Ok(ExitCode::Success)
 }
 

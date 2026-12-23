@@ -11,11 +11,11 @@ use pyo3::exceptions::PyValueError;
 use portwright_core::api::{DataPath, MeterReading, MeterTotals, SwitchPosition};
 use portwright_core::mock::{self, MockDeviceExt as _};
 use pyo3::prelude::*;
-use ww_si::{Ampere, Coulomb, Joule, Prefix, Second, Volt};
+use ww_si::{Coulomb, Joule, Prefix, Second};
 
 use crate::calls::{Face, Reply};
 use crate::errors::to_py;
-use crate::values::{PyVbusMode, milli};
+use crate::values::{PyVbusMode, amps, milli, volts};
 use crate::{PyDongle, block_on};
 
 /// A mock dongle in this process, running until it and the dongles opened on it are garbage-collected. `open()`
@@ -133,8 +133,8 @@ impl MockDevice {
     /// What the meter reads from now on: VBUS_IN in V, current in A.
     fn set_reading(&self, py: Python<'_>, voltage: f64, current: f64) -> PyResult<()> {
         let reading = MeterReading {
-            vbus_in: Volt::milli(milli(voltage, "voltage")?),
-            current: Ampere::milli(milli(current, "current")?),
+            vbus_in: volts(voltage, "voltage")?,
+            current: amps(current, "current")?,
         };
         self.with(py, move |s| s.reading = reading)
     }
@@ -151,7 +151,7 @@ impl MockDevice {
         let totals = MeterTotals {
             charge: Coulomb::new(Prefix::Milli, milli(charge, "charge")?),
             energy: Joule::new(Prefix::Milli, milli(energy, "energy")?),
-            peak_current: Ampere::milli(milli(peak_current, "peak_current")?),
+            peak_current: amps(peak_current, "peak_current")?,
             since: Second::milli(milli(since, "since")?),
         };
         self.with(py, move |s| s.totals = totals)
