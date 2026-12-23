@@ -43,7 +43,10 @@ NSWAP_BANK = 1 << 20
 NBOOT_SEL = 1 << 24
 BOOT_LOCK = 1 << 16
 
-SOF, SYNC_WARN, SYNC_ERROR = 1, 2, 4
+RECORD_LAYOUT = 2
+# the first record is there about a second after the start
+FIRST_RECORD_SECONDS = 10
+SOF, SYNC_WARN, SYNC_ERROR, TRIMMED = 1, 2, 4, 8
 HSI16_LIMIT_PPM = 20_000
 TRIM_STATES = ("off", "lost", "held", "locked")
 # STEP_AT_PPM and the measurement part of the budget in portwright_board/src/can/trim.rs: what the trim holds against SOF
@@ -180,8 +183,8 @@ def check_usb(board: Board) -> str:
 
 
 def check_api(board: Board) -> str:
-    revision = board.run("call", "device.board")
-    expect('"A"' in revision, f"device.board says {revision}")
+    revision = board.run("call", "device.board.BOARD")
+    expect('"A"' in revision, f"device.board.BOARD says {revision}")
     state = board.run("call", "hub.state")
     expect("Attached" in state, f"hub.state says {state}")
     return "revision A, hub attached"
@@ -283,13 +286,18 @@ class ClockRecord:
     flags: int
     counts: int
     periods: int
+    # HSI16 against the computer's frames; without them against HSI48 only
     error_ppm: float
+    hsi16_to_hsi48_ppm: float
+    hsi48_error_ppm: float
+    # standard deviation of single readings made as the release's trim makes them
+    reading_noise_ppm: int
     hsi_cal: int
     hsi_trim: int
     hsi48_cal: int
     crs_trim: int
-    crs_direction: int
-    crs_error: int
+    # how often the CRS changed it in the gate
+    crs_steps: int
     temperature_c: float | None
     trim_state: str
 
@@ -297,8 +305,11 @@ class ClockRecord:
     def from_bytes(cls, r: bytes) -> "ClockRecord":
         expect(len(r) == 32, f"a clock record of {len(r)} bytes")
         layout, flags, number, counts, periods, error = struct.unpack_from("<BBHIIi", r)
-        expect(layout == 1, f"clock record layout {layout}, not 1 (0: no measurement yet)")
-        hsi_cal, hsi_trim, hsi48_cal, crs_trim, direction, crs_error, cdeg = struct.unpack_from("<BBHBBHh", r, 16)
+        expect(
+            layout == RECORD_LAYOUT, f"clock record layout {layout}, not {RECORD_LAYOUT}: is the image a current one?"
+        )
+        hsi_cal, hsi_trim, hsi48_cal, crs_trim, crs_steps, hsi48_error, cdeg = struct.unpack_from("<BBHBBhh", r, 16)
+        to_hsi48, hsi48_error = error / 100, hsi48_error / 10
         (uptime,) = struct.unpack_from("<I", r, 28)
         return cls(
             number,
@@ -306,20 +317,27 @@ class ClockRecord:
             flags,
             counts,
             periods,
-            error / 100,
+            round(to_hsi48 + hsi48_error, 2) if flags & SOF else to_hsi48,
+            to_hsi48,
+            hsi48_error,
+            r[27] * 4,
             hsi_cal,
             hsi_trim,
             hsi48_cal,
             crs_trim,
-            direction,
-            crs_error,
+            crs_steps,
             None if cdeg == -0x8000 else cdeg / 100,
             TRIM_STATES[r[26]],
         )
 
 
 def read_clock(board: Board) -> ClockRecord:
-    return ClockRecord.from_bytes(byte_list(board.run("call", "debug.hub_read(0xE1, 32)")))
+    """The latest record; waits for the first one after a start."""
+    end = time.monotonic() + FIRST_RECORD_SECONDS
+    while not any(record := byte_list(board.run("call", "debug.hub_read(0xE1, 32)"))):
+        expect(time.monotonic() < end, f"no clock record in {FIRST_RECORD_SECONDS} s")
+        time.sleep(0.4)
+    return ClockRecord.from_bytes(record)
 
 
 def clock_records(board: Board, seconds: float):
@@ -337,7 +355,11 @@ def clock_records(board: Board, seconds: float):
 def spread(records: list[ClockRecord]) -> str:
     errors = [r.error_ppm for r in records]
     noise = statistics.stdev(errors) if len(errors) > 1 else 0.0
-    return f"{statistics.mean(errors):+.1f} ppm, noise {noise:.2f} ppm (standard deviation of {len(errors)})"
+    single = statistics.mean(r.reading_noise_ppm for r in records)
+    return (
+        f"{statistics.mean(errors):+.1f} ppm, noise {noise:.1f} ppm (standard deviation of {len(errors)} records), "
+        f"{single:.0f} ppm in single readings"
+    )
 
 
 def check_clock(board: Board) -> str:
@@ -371,6 +393,8 @@ def steps(args: argparse.Namespace) -> int:
             print(f"HSITRIM {trim}: {spread(records[1:])}" if len(records) > 1 else f"HSITRIM {trim}: no record")
     finally:
         board.run("call", f"debug.hub_write(0xE0, [2, {reset}])")
+        # taken at the end of the gate that runs
+        expect(any(r.hsi_trim == reset for r in clock_records(board, 5)), f"HSITRIM did not go back to {reset}")
     return 0
 
 
@@ -395,6 +419,9 @@ def clock(args: argparse.Namespace) -> int:
 def summary(records: list[ClockRecord]) -> int:
     """What the run says about HSI16, on stderr: stdout may be the CSV."""
     expect(bool(records), "no clock record")
+    # a gate across a step mixes two frequencies
+    records = [r for r in records if not r.flags & TRIMMED]
+    expect(bool(records), "HSITRIM changed in every record")
     worst = max(records, key=lambda r: abs(r.error_ppm))
     print(f"HSI16 {spread(records)}, worst {worst.error_ppm:+.1f} ppm at {worst.temperature_c} °C", file=sys.stderr)
     locked = [abs(r.error_ppm) for r in records if r.trim_state == "locked" and r.flags & SOF]

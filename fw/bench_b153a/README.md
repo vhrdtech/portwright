@@ -30,7 +30,7 @@ port and `uart[1]` send back what they receive, without a pin. CMSIS-DAP enumera
 | Tool | What it shows or does |
 |---|---|
 | `lsusb -v`, `ww list`, `pw list` | Product name `Portwright bench B153A` |
-| `ww info`, `ww call device.board` | Revision `A`, firmware version with the pre-release part `bench.b153a` |
+| `ww info`, `ww call device.board.BOARD` | Revision `A`, firmware version with the pre-release part `bench.b153a` |
 | `pw fw update` on this board | Refused: "the board is revision A, and this version works on revision B only" |
 | `pw fw update FILE` or `pw fw first-flash` with a bench ELF file | Refused: image 1 has no boot page, image 2 "is a bench image for one board" |
 | Other `pw` commands on this board | Reach the board, which refuses everything that needs a pin |
@@ -146,13 +146,13 @@ Registers of the hub that do not exist carry the commands, so the API is the sam
 | `ww call 'debug.hub_read(0xE2, 32)'` | Reads the last clock record that was taken without USB frames |
 
 A clock record compares the internal 16 MHz oscillator (HSI16) with the 48 MHz oscillator (HSI48). While USB runs, the
-clock recovery system (CRS) locks HSI48 to the start-of-frame packets (SOF) of the computer. The board makes about one
-record per second.
+clock recovery system (CRS) keeps HSI48 within about 700 ppm of the start-of-frame packets (SOF) of the computer, and
+reports the rest. The record contains the mean of that rest. `check.py` adds it, so its `error_ppm` is the error of
+HSI16 against the computer. The board makes about one record per second.
 
 The firmware has a build with a Controller Area Network (CAN) interface (FW-36), which trims HSI16 against the same
 reference. The bench image contains that trim code unchanged, but not the CAN driver. The trim is off until you start
-it.
-`src/clock.rs` describes its bytes, and `check.py clock` decodes them.
+it. `src/clock.rs` describes the bytes of a clock record, and `check.py clock` decodes them.
 
 ## Run list
 
@@ -163,13 +163,13 @@ Never remove the power while a tool writes to the board.
 
 ### 1. Prepare the computer (5 min)
 
-You need `ww` 0.8.0 or later for this firmware. Firmware 0.38.0 speaks an older protocol, so its reboot into the
-bootloader needs `ww` 0.5.3. Install that one into its own folder.
+You need `ww` 0.8.0 or later. The API of this firmware is not released yet, so `ww` does not know all its types by
+itself. `ww api cache` copies their descriptions from this checkout. Without it, calls fail with "trait not inlined".
 
 ```sh
 export S=204B319B5431
 ww --version
-cargo install --locked --git https://github.com/vhrdtech/ww_tools --tag v0.5.3 --root ~/ww-0.5.3 ww
+ww api cache ../..
 just fw-bench-b153a
 ```
 
@@ -178,7 +178,7 @@ The last command ends with the boot check of image 2, which must pass. Close eve
 ### 2. Read the board before the first write (5 min)
 
 ```sh
-~/ww-0.5.3/bin/ww call 'device.boot.reboot(Updater)' -s $S
+ww dfu reboot -s $S
 ww dfu stm32 list
 ww dfu stm32 read 0x1FFF7800 0x80 -o options.bin -s $S
 uv run check.py options options.bin
@@ -200,7 +200,7 @@ ww info -s $S
 ww call 'debug.hub_write(0xE0, [1])' -s $S
 ww dfu stm32 list
 ww dfu stm32 flash target/images/1-no-page.bin --wait 10 --follow -s $S
-ww call device.last_reset -s $S
+ww call device.last_reset.last_reset -s $S
 ```
 
 The crash loop comes first, because it is the way back for everything after it. The board crashes, starts three more
@@ -277,9 +277,10 @@ uv run check.py clock --serial $S --release-trim --seconds 900 -o trimmed.csv
 | Question | How |
 |---|---|
 | Offset and noise | The summary of the first run, or `check.py run` |
+| Noise of the trim's own readings | `reading_noise_ppm`: the trim averages four of them, and its budget has 300 ppm for this and drift |
 | Drift over temperature | `error_ppm` against `temperature_c` in `untrimmed.csv`; `hsi_trim` never changes there |
 | Step size | `check.py steps`: 0.2 % to 0.4 % per step is the datasheet's range |
-| Does the trim hold its bound | The last run passes when the error stays within 2,500 ppm while `trim_state` is `locked` |
+| Does the trim hold its bound | The last run passes when the error stays within 2,500 ppm while `trim_state` is `locked`. Records with a step in them do not count |
 | Without SOF | Suspend the computer for 30 s with `systemctl suspend`, wake it, and read `ww call 'debug.hub_read(0xE2, 32)' -s $S` |
 
 The bound of the CAN clock is 3,500 ppm (0.35 %). It consists of 2,500 ppm against the computer's frames, 500 ppm for
@@ -301,7 +302,7 @@ Both LEDs blink for about 3 s. Unplug the board, plug it in (hand on the cable),
 
 ```sh
 ww call device.settings.meter_window -s $S
-ww call device.label -s $S
+ww call device.label.name -s $S
 ```
 
 The setting has the new value, and the label is the one from before.
@@ -347,8 +348,11 @@ update order of `pw fw update`, need a revision B board.
 ```sh
 ww dfu stm32 read 0x0807E000 0x2000 -o settings-after.bin -s $S
 ww dfu stm32 flash before.bin --wait 10 -s $S
-~/ww-0.5.3/bin/ww info -s $S
+ww list
 ```
+
+`ww list` shows the product name `Portwright` again. The API of 0.38.0 is older than what `ww` 0.8.0 calls, but
+`ww dfu reboot` works with it.
 
 `before.bin` is the whole flash from step 2, so it also restores the settings of that moment. To keep the settings
 that changed since, write the ELF file of the 0.38.0 release instead.
