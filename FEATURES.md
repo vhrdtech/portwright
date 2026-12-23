@@ -2277,9 +2277,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   when the latest release is older than itself. `just fw-check TAG` checks the uploaded files before the release is
   published. `release-sign` runs the whole way at the terminal: frames where a person must act, a `*` per typed
   character, three tries, steps with their duration. `RELEASE_KEYS` holds the key `2027` and the next one, `spare`
-  (made 23 Dec 2026). Tests make a key for each run. Tested with those keys and the mock; no release signed yet. To
-  do: sign and publish a release, check it with stock `minisign -V -H`; on a rev B board: `pw fw update` takes it, and
-  refuses it with nothing written after its `.minisig` was replaced by an older release's.
+  (made 23 Dec 2026). Tests make a key for each run. v0.40.0 is
+  the first signed release, published 23 Dec 2026 with the earlier recipes; its files pass `fw-check` and stock
+  `minisign -V -H`. `release-sign` ran whole with a throw-away key and a stand-in for `gh`. To do: a release with it; on
+  a rev B board: `pw fw update` takes a release, and refuses it with nothing written after its `.minisig` was replaced
+  by an older release's.
 - 💡 **CLI-71 Commands register themselves**: each command group registers its clap subcommand and its dispatch in its
   own module (inventory, clap's builder API) instead of the central `Command` enum in `cli.rs` and the match in
   `commands/mod.rs`; help, completion, and the reference pages read the same registry, and a test checks the
