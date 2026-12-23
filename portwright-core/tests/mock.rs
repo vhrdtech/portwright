@@ -12,6 +12,8 @@ use portwright_core::mock::{MockDevice, MockDeviceExt as _, MockState, Supply, V
 use portwright_core::{DeviceErrorKind, Dongle, Error};
 use ww_si::Prefix;
 
+#[path = "mock/power_on.rs"]
+mod power_on;
 #[path = "mock/serial.rs"]
 mod serial;
 
@@ -427,6 +429,7 @@ async fn plug_vbus_guard_and_cycle() {
         max_voltage: mv(20_000),
         max_current: Ampere::new(Prefix::Milli, 3_000),
         max_power: Watt::new(Prefix::Milli, 60_000),
+        trip_delay: ww_si::Millis::new(0),
     };
     plug.set_vbus_mode(auto.clone()).await.unwrap();
     assert_eq!(plug.vbus_mode().await.unwrap(), auto);
@@ -478,6 +481,7 @@ async fn header() {
             max_voltage: mv(5_500),
             max_current: Ampere::new(Prefix::Milli, 1_000),
             max_power: Watt::new(Prefix::Milli, 5_500),
+            trip_delay: ww_si::Millis::new(0),
         })
         .await
         .unwrap_err();

@@ -3,8 +3,8 @@ $ pw power totals --reset
 $ pw power on
 plug vbus: on
 $ pw power watch --interval 500ms --count 3
-+   0.000s  5.077 V   52.3 mA   265.5 mW
-+   0.500s  5.076 V   41.9 mA   212.6 mW
-+   1.000s  5.074 V   50.0 mA   253.5 mW
++   0.000s  5.077 V   49.6 mA   251.9 mW
++   0.500s  5.077 V   41.6 mA   211.4 mW
++   1.000s  5.075 V   50.9 mA   258.1 mW
 $ pw power totals --format json
-{"charge_mah":0.07398500000000001,"energy_mwh":0.37542583333333335,"peak_current_ma":619.957,"since_s":7.0}
+{"charge_mah":0.07510194444444444,"energy_mwh":0.38109472222222224,"peak_current_ma":619.957,"since_s":7.079}

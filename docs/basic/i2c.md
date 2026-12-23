@@ -118,7 +118,7 @@ nothing:
 --8<-- "docs/generated/basic/i2c/header.txt"
 ```
 
-## Try it: I2C on the plug
+## Try it: I2C on the header and the plug
 
-The lab [I2C on the plug](https://github.com/vhrdtech/portwright/tree/main/labs/i2c-on-the-plug) wires a sensor breakout
-to the [[plug]]'s SBU pins, scans the bus, reads the chip's identity register, and reads a temperature.
+The lab [I2C on the header and the plug](https://github.com/vhrdtech/portwright/tree/main/labs/i2c-on-the-plug) wires a
+sensor breakout to the header J701, scans the bus, reads the chip's identity register, and reads a temperature.

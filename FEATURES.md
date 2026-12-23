@@ -589,6 +589,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   - `pw power on` 100 times into 10 µF and into a phone, at 5, 9 and 20 V: no `reverse_power`. The same while the
     computer's VBUS sags from 5 V to 4.5 V under a 3 A load.
   - `pw power status` with VBUS on and no load: the two VBUS readings differ by less than 3.5 %.
+- 🧪 **FW-114 Trip delay** (`portwright_board::trip_delay`, `Limits::after_on`; API `VbusMode::Auto.trip_delay`): for 0 to
+  1 s after a switch-on the guard does not judge the current and the power of an `Auto` mode, so input capacitors do not
+  trip a low limit. 0, as before, is the default. Over-voltage, reverse power, U601's fault and the 5 A cut (FW-76) act
+  at once, and the totals keep the peak. An ADC update is judged when it began after the delay, so a trip comes one to
+  two updates (about 15 ms each) after it. Mode writes from off, cycles, pulses and the boot setting start it; a write
+  while on does not. A firmware without it takes the mode without the delay: core reads it back and reports that.
+  `pw power on`, `pw settings set plug_vbus_at_boot auto` and Python take it. Not run on a rev B board: (1) `pw power on --trip 0.3
+  --trip-delay 50ms` into a board with 100 µF stays on, without the delay it trips; (2) with a 0.5 A load it trips
+  65 to 80 ms after the switch-on; (3) the same after `pw power cycle` and `pw power pulse`.
 - 🧪 **FW-113 Plug VBUS off while a debugger halts the core**: a halt stops the guard and leaves every pin as it is, so
   plug VBUS stayed on, and the book said the opposite. `PwrEn::new` (`fw/portwright/src/pwr_cut.rs`) sets DBG_TIM1_STOP:
   TIM1 disables its outputs at a halt as if MOE were clear, and with OSSI = 1 and OIS1N = 0 PB13 goes low (RM0444 rev 6
@@ -2106,8 +2115,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   file with a check after each, `--seed`, `--for`; `soak report`, `soak replay --from N`. Lab `soak-test`.
 - 💡 **CLI-44 `pw pd scenarios list | run`** (API-30): spec-conformant source scenarios against a DUT's PD sink, an
   HTML report. Lab `pd-edge-cases`.
-- 💡 **CLI-45 `pw sbu usb on | off`**: the SBU pair to hub port 4 (`sbu.route_usb`, API-14). Lab
-  `usb-over-sbu`.
+- 🧪 **CLI-45 `pw sbu usb status / on / off`** (`portwright-cli/src/commands/sbu.rs`): the SBU pair to hub port 4
+  (`sbu.route_usb`, API-14); `sbu status` names it `usb`. `off` leaves another function's lines alone. Not run on a
+  board: a USB device on the plug's SBU lines enumerates after `on` and is gone after `off`. Lab `usb-over-sbu`.
 - 💡 **CLI-46 `pw clients`**: who is connected (USB through the server, NCM), what they observe and which leases they
   hold (API-33). Lab `many-clients`.
 - ✅ **CLI-47 `pw settings show / set KEY VALUE / reset`** (`portwright-cli/src/commands/settings.rs`, API-19):
@@ -2301,6 +2311,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   can be measured again: the constants in use are taken out of its readings. A file is refused when a point is left
   more than 20 mV or 20 mA off; points at 5 V alone, and values from a single point, give warnings. Not run on a
   board: steps at FW-9.
+- 🧪 **CLI-87 `power on` and `cycle` report a trip** (`portwright-core/src/power_on.rs`, `Plug::switch_on` and
+  `cycle_judged`; also Python's `power.on()` and `cycle()`): they answered with the state right after the edge, so a trip
+  milliseconds later was missed. They follow the meter samples for the trip delay (FW-114) and 75 ms more, then read
+  the state; a trip prints its reason and the peak, exit 1. `pulse` answers at once, as before. The samples of a cycle start after
+  its on edge, so a peak they missed is left out. Not run on a board: `pw power on --trip 0.3` into a board that peaks
+  above it prints the trip, 20 times out of 20.
 - 🧪 **CLI-61 Signed firmware releases** (`portwright-core/src/signature.rs`, `release.rs`, `just release-sign
   VERSION`: `xtask/src/release_flow.rs`, `deploy/release-keys/`; threats, reasons and the maintainer's steps in
   `design/packaging/index.md`): `fw update` and `fw first-flash` write a downloaded image only with a minisign
@@ -2413,7 +2429,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   PKG-3 read it from the workspace. The hardware is licensed separately (CERN-OHL-S-2.0).
 - 💡 **PKG-6 SBU breakout**: a small USB-C receptacle board with SBU1, SBU2, CC, VBUS, GND (and D+/D-) on 2.54 mm
   pins and labels, for wiring Portwright's SBU functions (UART, I2C, SWD, GPIO) to a board without Portwright's SBU
-  convention; sold with it or as an accessory. Labs `serial-console`, `i2c-on-the-plug`.
+  convention; sold with it or as an accessory. The UART and I2C labs use the header J701 first and need none; lab
+  `swd-over-usb-c` names it as one of two ways.
 - 🧪 **PKG-7 GitHub Action** (`action/action.yml`, used as `vhrdtech/portwright/action@REF`, in this repository): a
   composite action that installs `pw` from its own version when the runner has none, runs `run` under
   `pw device lock` (CORE-8; `device`, `lock-wait`) and uploads `artifacts` (current and totals files). Used by

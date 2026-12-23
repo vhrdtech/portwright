@@ -29,6 +29,7 @@ pub mod names;
 pub mod nets;
 pub mod paced;
 pub mod pd;
+pub mod power_on;
 pub mod release;
 pub mod signature;
 pub mod swd_memtest;

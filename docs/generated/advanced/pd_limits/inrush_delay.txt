@@ -1,0 +1,11 @@
+$ pw power on --trip 0.3A --trip-delay 50ms
+plug vbus: on
+$ pw power status
+plug    vbus   on
+        mode   auto, max 5.50 V / 0.300 A / 1.65 W, trip delay 50 ms
+        volts  5.078 V
+        data   connected
+header  vbus   off
+        mode   off
+        relay  open
+meter   5.078 V   43.2 mA   219.5 mW

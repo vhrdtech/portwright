@@ -105,6 +105,14 @@ LED blinks while VBUS is cut. Setting a mode again re-arms the power guard, here
 --8<-- "docs/generated/intro/limits/rearm.txt"
 ```
 
+The command `pw power on` waits about 0.1 s for the first measurements, so it reports a cut in this time itself and exits
+with code 1.
+
+A device draws a short, high current when it is switched on, because its input capacitors charge. This can trip a low
+limit. The option `--trip-delay 50ms` keeps the power guard from judging the current in the first 50 ms after each
+switch-on. The other protections act at once. [Trip limits](../advanced/pd_limits.md#waiting-for-the-inrush-with-a-trip-delay)
+explains the delay.
+
 The latch is on purpose. A device that draws too much often does so because of a fault, and turning it on again by
 itself could make that fault worse.
 

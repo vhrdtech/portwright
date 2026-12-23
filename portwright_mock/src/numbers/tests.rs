@@ -173,6 +173,7 @@ async fn a_nested_value_is_refused() {
         max_voltage: Volt::new(Prefix::Milli, volt),
         max_current: Ampere::new(Prefix::Milli, ampere),
         max_power: Watt::new(Prefix::Milli, watt),
+        trip_delay: ww_si::Millis::new(0),
     };
     for mode in [auto(bad, good, good), auto(good, good, bad)] {
         let r = answer(&mut backend, &write("plug.vbus_mode", &mode)).await;

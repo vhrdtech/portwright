@@ -114,6 +114,7 @@ use portwright_board::power::{
     ModeError, RATING_MV, REVERSE_MARGIN_DEFAULT_MV, Sample, mv_u16, plug_above_receptacle,
     reverse_margin_mv, volt,
 };
+use portwright_board::trip_delay::delay_us;
 use portwright_board::ucpd::{self, role_fields};
 
 pub use inputs::MockInputs;
@@ -173,6 +174,8 @@ pub struct BoardFaults {
     pub switches_stuck: bool,
     /// The plug's and the header's VBUS switches are cut by the comparator at switch-on.
     pub vbus_trips: bool,
+    /// The firmware is one before the trip delay (FW-114): it skips the field of a mode.
+    pub trip_delay_skipped: bool,
     /// `gpio[0]` reads both SBU lines low, as shorted to ground.
     pub sbu_shorted: bool,
 }
@@ -1059,7 +1062,7 @@ fn max_voltage(mode: &VbusMode) -> f64 {
 pub use portwright_board::power::MAX_CURRENT_MA;
 
 /// The firmware refuses a limit no USB source gives (above 21 V, below 0); the mock also refuses a `max_current`
-/// above [MAX_CURRENT_MA] (FW-90).
+/// above [MAX_CURRENT_MA] (FW-90) and a `trip_delay` above 1 s (FW-114).
 fn check_mode(mode: &VbusMode) -> core::result::Result<(), ModeError> {
     match mode {
         VbusMode::ForceOff => Ok(()),
@@ -1067,6 +1070,9 @@ fn check_mode(mode: &VbusMode) -> core::result::Result<(), ModeError> {
             if max_current.to_f64() * 1000.0 > f64::from(MAX_CURRENT_MA) =>
         {
             Err(ModeError::CurrentAbove)
+        }
+        VbusMode::Auto { trip_delay, .. } if delay_us(trip_delay.value).is_none() => {
+            Err(ModeError::TripDelayAbove)
         }
         VbusMode::ForceOn { .. } | VbusMode::Auto { .. }
             if (0.0..=21.0).contains(&max_voltage(mode)) =>
@@ -1078,6 +1084,14 @@ fn check_mode(mode: &VbusMode) -> core::result::Result<(), ModeError> {
         }
         _ => Err(ModeError::Invalid),
     }
+}
+
+/// `mode` as an older firmware reads it ([BoardFaults::trip_delay_skipped]).
+fn without_trip_delay(mut mode: VbusMode) -> VbusMode {
+    if let VbusMode::Auto { trip_delay, .. } = &mut mode {
+        *trip_delay = ww_si::Millis::new(0);
+    }
+    mode
 }
 
 fn check_window(window: Second) -> core::result::Result<(), MeterError> {

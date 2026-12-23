@@ -10,4 +10,4 @@ meter   5.080 V   0.0 mA   0.0 mW
 $ pw power on
 plug vbus: on
 $ pw power meter
-4.994 V   1024.8 mA   5117.9 mW
+4.987 V   1096.6 mA   5468.3 mW

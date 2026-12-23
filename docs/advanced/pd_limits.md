@@ -61,6 +61,31 @@ The peak is 621 mA. A trip current of 1 A leaves room for this inrush and still 
 than it should. Choose the trip current above the inrush peak and below the current that the device's fuse or its
 copper can carry.
 
+## Waiting for the inrush with a trip delay
+
+A trip current above the inrush peak can be far above what the device draws when it runs. To keep the trip current low,
+add a trip delay with `--trip-delay`. This is a time after each switch-on in which the [[power guard]] does not judge the
+current or the power. With 50 ms, the same board starts at 0.3 A:
+
+```console
+--8<-- "docs/generated/advanced/pd_limits/inrush_delay.txt"
+```
+
+The delay goes from 0 s to 1 s, and it is 0 s without the option. It has these rules:
+
+- **Everything else acts at once.** An over-voltage, a device with VBUS above the computer's, the hardware cut at 5 A, and
+  the protection of the switch itself do not wait.
+- **Every switch-on starts it again.** This includes the end of `pw power cycle` and `pw power pulse`. A new limit that you
+  set while VBUS is on does not start it.
+- **The totals keep the peak.** The command `pw power totals` shows the inrush, also when it did not trip.
+- **The guard judges whole measurements.** It gets one about every 15 ms, with the peak current of that time. The first one
+  that it judges is the first that began after the delay. A current that is still too high therefore cuts VBUS about 15 ms
+  to 30 ms after the delay. A delay below 15 ms lasts until the end of the measurement that it ends in. It then covers the
+  first 15 ms or so, whatever its exact value.
+
+Choose the delay a little longer than the inrush. During the delay, a device with a fault can draw up to 5 A. For most
+devices, 50 ms is enough.
+
 ## When the computer's VBUS rises
 
 The computer's side does not always stay at 5 V. A lab supply on the [[receptacle]] can raise VBUS to 9 V or more while

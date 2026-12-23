@@ -1,6 +1,5 @@
 ---
 source: portwright_bench/tests/it/main.rs
-assertion_line: 149
 expression: transcript
 ---
 $ pw power meter
@@ -10,8 +9,8 @@ $ pw power totals --reset
 $ pw power cycle --off 500ms
 plug vbus: on
 $ pw power watch --interval 1s --count 3
-+   0.000s  5.081 V   1.9 mA   9.7 mW
-+   1.000s  5.080 V   1.9 mA   9.4 mW
-+   2.000s  5.080 V   1.9 mA   9.7 mW
++   0.000s  5.080 V   1.9 mA   9.9 mW
++   1.000s  5.081 V   1.9 mA   9.7 mW
++   2.000s  5.082 V   1.9 mA   9.5 mW
 $ pw power totals
-0.00 mAh   0.02 mWh   peak 80.0 mA   since 8s 500ms
+0.00 mAh   0.02 mWh   peak 80.0 mA   since 8s 579ms

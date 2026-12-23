@@ -267,6 +267,11 @@ impl Power {
         self.timer.regs_gp32()
     }
 
+    /// TIM2's count, the clock of the switches' trip delay too.
+    fn now_us(&self) -> u32 {
+        self.tim().cnt().read()
+    }
+
     /// Arms TIM2 for a timed cycle: the off edge `t.after_us` from now, the on edge `t.off_us` after it.
     fn arm(&mut self, t: Timed, run: TimedRun) {
         let r = self.tim();
@@ -378,7 +383,7 @@ impl Power {
     /// The on edge: VBUS on again if the guard allows it, and the answer for [`power_task`].
     fn finish_timed(&mut self, run: TimedRun) {
         let r = self.tim();
-        let result = self.plug.cycle_end(run.token, sample());
+        let result = self.plug.cycle_end(run.token, sample(), r.cnt().read());
         self.apply_plug_en();
         let on_count = r.cnt().read();
         // one that waited for the ADC is late on purpose
@@ -605,7 +610,8 @@ pub fn set_header_mode(mode: VbusMode) -> Result<(), PowerRefused> {
 fn set_mode(which: Which, mode: VbusMode) -> Result<(), ModeError> {
     let s = sample();
     let res = with(|p| {
-        let res = p.switch(which).set_mode(mode, s);
+        let now_us = p.now_us();
+        let res = p.switch(which).set_mode(mode, s, now_us);
         if which == Which::Plug && res.is_ok() {
             p.put_away = None;
         }
@@ -792,8 +798,9 @@ pub fn on_adc() {
     let s = sample();
     let fault = expander::fault();
     let changed = with(|p| {
-        let plug = p.plug.on_sample(s, fault);
-        let header = p.header.on_sample(s, false);
+        let now_us = p.now_us();
+        let plug = p.plug.on_sample(s, fault, now_us);
+        let header = p.header.on_sample(s, false, now_us);
         if plug || header {
             p.apply();
             p.end_timed_early();
@@ -1047,7 +1054,7 @@ fn finish_usb(req: CycleRequest) {
     let result = with(|p| {
         // VBUS first, as a plug's longer power pins mate before its data pins
         let res = match req.vbus {
-            Some(token) => p.plug.cycle_end(token, s),
+            Some(token) => p.plug.cycle_end(token, s, p.now_us()),
             None => Ok(p.plug.state()),
         };
         p.data.cycle_end(req.data);
@@ -1179,6 +1186,7 @@ fn error_name(e: ModeError) -> defmt::Str {
         ModeError::Invalid => defmt::intern!("invalid limits"),
         ModeError::VoltageAbove => defmt::intern!("max_voltage above the highest limit"),
         ModeError::CurrentAbove => defmt::intern!("max_current above the rating"),
+        ModeError::TripDelayAbove => defmt::intern!("trip_delay too long"),
         ModeError::OverVoltage { .. } => defmt::intern!("VBUS over max_voltage"),
         ModeError::NoMeasurement => defmt::intern!("no measurement yet"),
         ModeError::CurrentNotMeasured => defmt::intern!("Auto without a current measurement"),

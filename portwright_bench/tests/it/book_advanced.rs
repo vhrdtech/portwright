@@ -48,6 +48,13 @@ fn book_output_pd_limits_inrush() {
                 &["pw power on --trip 0.3A", "pw power status"],
             ),
             (
+                "advanced/pd_limits/inrush_delay.txt",
+                &[
+                    "pw power on --trip 0.3A --trip-delay 50ms",
+                    "pw power status",
+                ],
+            ),
+            (
                 "advanced/pd_limits/inrush_ok.txt",
                 &[
                     "pw power on --trip 1A",

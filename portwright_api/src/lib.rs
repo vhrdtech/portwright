@@ -811,6 +811,12 @@ pub enum VbusMode {
         max_voltage: Volt,
         max_current: Ampere,
         max_power: Watt,
+        /// How long after each switch-on `max_current` and `max_power` are not judged, for the input capacitors of
+        /// the device; 0 to 1 s, 0 without one. `max_voltage` and every cut that is not this mode's limit act at
+        /// once. A write while the switch is on does not start it again.
+        #[since = "w4.7"]
+        #[default = ww_si::Millis::new(0u32)]
+        trip_delay: ww_si::Millis<u32>,
     },
 }
 
@@ -831,7 +837,7 @@ pub enum PowerError {
     /// VBUS_IN has not been measured yet.
     #[since = "w4.0"]
     NoMeasurement,
-    /// A limit that is not positive, or a mode this firmware doesn't know.
+    /// A limit that is not positive, a `trip_delay` above 1 s, or a mode this firmware doesn't know.
     #[since = "w4.0"]
     InvalidMode,
     /// `max_voltage` is above `max`, the highest limit a USB source gives.

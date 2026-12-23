@@ -1,5 +1,6 @@
 $ pw power on --trip 0.3A
-plug vbus: on
+plug vbus: tripped (over-current)   peak 621.0 mA
+[exit 1]
 $ pw power status
 plug    vbus   tripped (over-current)
         mode   auto, max 5.50 V / 0.300 A / 1.65 W
@@ -8,4 +9,4 @@ plug    vbus   tripped (over-current)
 header  vbus   off
         mode   off
         relay  open
-meter   5.080 V   0.0 mA   0.0 mW
+meter   5.081 V   0.0 mA   0.0 mW

@@ -13,8 +13,8 @@ here that a board powers up without drawing too much current.
 ## The smoke test
 
 The script powers the board on Portwright's [[plug]] with a current limit, records its current for 2 s, and prints
-the totals. At the end it asks Portwright whether the power is still on. If Portwright had to cut the power, the
-board drew more than the limit, and the script fails:
+the totals. The script fails if Portwright has to cut the power, at the switch-on or later, because the board then drew
+more than the limit:
 
 ```bash title="smoke.sh"
 --8<-- "portwright_bench/scripts/smoke.sh"
@@ -30,14 +30,15 @@ Each part of the script has one job:
 |---|---|
 | `set -euo pipefail` | Stops the script at the first command that fails, with that command's exit code |
 | `trip=${1:-1A}` | Takes the current limit from the first argument, 1 A without one |
-| `pw power on --trip` | Turns on the plug's VBUS and adds the current limit to the [[power guard]] |
 | `trap ... EXIT` | Turns the power off again when the script ends, whether it passes, fails, or breaks |
+| `pw power on --trip` | Turns on the plug's VBUS with a current limit in the [[power guard]], and fails if the guard cuts the power at once |
 | `pw power watch` | Writes 20 readings, one every 100 ms, as JSON Lines to `current.jsonl` |
 | `pw power totals` | Prints the charge, the energy, and the peak current since the power came on |
 | `jq -e` | Tests one field of the status and fails when the plug's VBUS is no longer on |
 
-Because of `set -e`, you do not have to test `$?` after each `pw` line: any line that fails ends the script. The
-`--count` option makes `pw power watch` stop by itself, so the script needs no timer.
+Because of `set -e`, you do not have to test `$?` after each `pw` line: any line that fails ends the script. A command
+in an `if` line is the exception, so the script can print its own message there. The `--count` option makes `pw power
+watch` stop by itself, so the script needs no timer.
 
 The status test reads the field `.plug.vbus`. It is `"on"` while the [[plug]]'s VBUS is on, and after a trip it holds
 the reason instead. The test then fails, and the script prints a message on standard error and exits with 1.
@@ -60,21 +61,24 @@ passes.</figcaption>
 
 The totals line shows the peak of 620.6 mA, under the 1 A limit, so the script prints `PASS` and exits with 0.
 
-With a limit of 0.3 A, the start-up peak is too much. Portwright cuts the power during the first readings, so the
-totals show almost no charge, and the script fails:
+With a limit of 0.3 A, the start-up peak is too much. Portwright cuts the power within milliseconds, `pw power on`
+exits with 1, and the script stops before it records anything:
 
 ```console
 --8<-- "docs/generated/basic/shell_script/fail.txt"
 ```
 
-## Why the status check comes last
+## Why the script checks twice
 
-The `pw power on` line exits with 0 in both runs, so its [[exit code]] alone cannot tell the runs apart. It turns the
-power on and reads the switch back, and at that moment the switch is on. The trip comes later, when the board draws its
-start-up current. Only the status at the end shows that Portwright cut the power.
+The `pw power on` line waits about 0.1 s, until Portwright has measured the board's current a few times. It catches a
+short circuit and a start-up current above the limit. A board can also draw too much later, for example when its
+firmware turns on a radio. The [[exit code]] of `pw power on` cannot show that, so the script asks for the status again
+after the recording.
 
-A test that relies on the exit code of `pw power on` alone would pass a board with a short circuit. Check the result
-you care about after the device had time to show it: the power status, a reading, or the totals.
+Check the result you care about after the device had time to show it: the power status, a reading, or the totals.
+
+If a healthy board trips a low limit only because its input capacitors charge, add a trip delay such as
+`--trip-delay 50ms`. The page on [voltage and current limits](../advanced/pd_limits.md) explains it.
 
 ## Using the result
 

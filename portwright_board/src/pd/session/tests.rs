@@ -114,7 +114,7 @@ impl Bench {
         let mode = VbusMode::ForceOn {
             max_voltage: volt(5_500),
         };
-        self.switch.set_mode(mode, Some(self.sample())).is_ok()
+        self.switch.set_mode(mode, Some(self.sample()), 0).is_ok()
     }
 
     fn rd_off(&mut self) {
@@ -180,14 +180,14 @@ impl Bench {
                 self.power_on();
             }
             Event::PowerOff => {
-                let off = self.switch.set_mode(VbusMode::ForceOff, None);
+                let off = self.switch.set_mode(VbusMode::ForceOff, None, 0);
                 assert_eq!(off, Ok(()), "off is never refused");
             }
             Event::Cycle => {
                 if let Ok(token) = self.switch.cycle_arm() {
                     self.switch.cycle_off(token);
                     self.update();
-                    let _ = self.switch.cycle_end(token, Some(self.sample()));
+                    let _ = self.switch.cycle_end(token, Some(self.sample()), 0);
                 }
             }
             Event::ChargerIn => self.charger = true,

@@ -85,6 +85,7 @@ State of a VBUS switch: `state` is `"off"`, `"on"`, `"fault"` (latched by the sw
 
 - `state: Literal['off', 'on', 'fault', 'tripped', 'unknown']` (attribute)
 - `trip_reason: Literal['over_voltage', 'over_current', 'over_power', 'above_rating', 'hardware_over_current', 'vbus_changed', 'reverse_power', 'unknown'] | None` (attribute): `"over_voltage"`, `"over_current"`, `"over_power"`, `"above_rating"` (VBUS above 22 V), `"hardware_over_current"` (the comparator's cut), `"vbus_changed"` (header only: the computer's VBUS moved over 2 V), `"reverse_power"` (plug only: the device had VBUS above the computer's) when tripped.
+- `peak: float | None` (attribute): The current that tripped it (A), from `power.on()` and `power.cycle()` when the meter read it.
 - `on: bool` (property): VBUS is switched on.
 - `tripped: bool` (property): The firmware cut it (a limit of the mode was exceeded).
 
@@ -112,11 +113,12 @@ How the firmware drives a VBUS switch. Build one with `VbusMode.off()`, `VbusMod
 
 - `static off() -> VbusMode` (method)
 - `static on(max_voltage: float=5.5) -> VbusMode` (method): On while VBUS stays under `max_voltage`.
-- `static auto(max_current: float, max_voltage: float=5.5) -> VbusMode` (method): On, cut when VBUS goes over `max_voltage` or the current over `max_current` (A).
+- `static auto(max_current: float, max_voltage: float=5.5, trip_delay: float=0.0) -> VbusMode` (method): On, cut when VBUS goes over `max_voltage` or the current over `max_current` (A). For `trip_delay` s after each switch-on, 0 to 1, the current is not judged.
 - `mode: Literal['off', 'on', 'auto', 'unknown']` (property)
 - `max_voltage: float | None` (property)
 - `max_current: float | None` (property)
 - `max_power: float | None` (property)
+- `trip_delay: float | None` (property): How long after a switch-on the current is not judged, s.
 
 ### `Deadband`
 
@@ -147,9 +149,9 @@ Constructor: `UartConfig(baud: int=115200, data_bits: int=8, parity: Parity='non
 
 Plug VBUS to the DUT (switch U601), as `pw power` drives it. `on`, `off` and `cycle` answer the state the switch ended up in: check `.on` (a trip or a fault is not an exception).
 
-- `on(max_voltage: float=5.5, trip: float | None=None) -> VbusStatus` (method): Switches VBUS on: `ForceOn` up to `max_voltage` (V), or with `trip` (A) `Auto`, cut above that current.
+- `on(max_voltage: float=5.5, trip: float | None=None, trip_delay: float=0.0) -> VbusStatus` (method): Switches VBUS on: `ForceOn` up to `max_voltage` (V), or with `trip` (A) `Auto`, cut above that current. For `trip_delay` s after each switch-on, 0 to 1, the current is not judged, so the input capacitors of the DUT do not trip a low limit. Answers once the firmware has judged the load, about 0.1 s after the delay.
 - `off() -> VbusStatus` (method)
-- `cycle(off: float=0.5, release_sbu: bool=False, after: float | None=None) -> VbusStatus` (method): Off for `off` s, then back to the mode it was in; `release_sbu` takes the SBU lines to Hi-Z first so nothing on them back-powers the DUT. With `after` the off edge comes that many s after the call, timed by the dongle (firmware with wire w2.2). Answers once VBUS is back.
+- `cycle(off: float=0.5, release_sbu: bool=False, after: float | None=None) -> VbusStatus` (method): Off for `off` s, then back to the mode it was in; `release_sbu` takes the SBU lines to Hi-Z first so nothing on them back-powers the DUT. With `after` the off edge comes that many s after the call, timed by the dongle (firmware with wire w2.2). Answers once VBUS is back and the firmware has judged the load, as `on`.
 - `pulse(off: float=0.001, after: float | None=None) -> VbusPulse` (method): A VBUS dropout of `off` s, 10e-6 to 1, `after` s from the call, both edges from the dongle's timer. Answers once VBUS is back, with the edges as the timer counted them.
 - `state: VbusStatus` (property): The switch's state now.
 - `mode: VbusMode` (attribute): The mode the firmware drives it in.

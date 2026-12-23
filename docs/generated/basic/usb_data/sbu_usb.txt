@@ -1,0 +1,8 @@
+$ pw sbu usb on
+function: usb
+level: 0.0 V
+pullups: off
+$ pw sbu usb off
+function: off
+level: 0.0 V
+pullups: off

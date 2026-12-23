@@ -23,7 +23,8 @@ use super::power;
 #[derive(Debug, Clone, Copy, ValueEnum)]
 #[value(rename_all = "snake_case")]
 pub enum SettingKey {
-    /// `plug.vbus_mode` at boot: `off`, `on [--max-voltage V]`, `auto --trip A [--max-voltage V]`
+    /// `plug.vbus_mode` at boot: `off`, `on [--max-voltage V]`, `auto --trip A [--trip-delay DURATION]
+    /// [--max-voltage V]`
     PlugVbusAtBoot,
     /// What a press of the button does, from now on and after a start: `off`, `toggle-vbus`, `cycle-vbus` (0.5 s off)
     /// or `toggle-data`
@@ -69,6 +70,10 @@ pub struct Set {
     /// `plug_vbus_at_boot auto`: cut above this current
     #[arg(long, value_name = "AMPERE", value_parser = power::parse_ampere)]
     trip: Option<f64>,
+
+    /// `plug_vbus_at_boot auto`: leave the current unjudged this long after each switch-on, up to 1s
+    #[arg(long, value_name = "DURATION", value_parser = power::parse_trip_delay, requires = "trip")]
+    trip_delay: Option<std::time::Duration>,
 
     /// `meter_deadband`: the voltage part, instead of VALUE (needs `--current` too)
     #[arg(long, value_name = "VOLT", value_parser = parse_small_volt)]
@@ -253,9 +258,10 @@ fn set_plug_vbus_at_boot(ctx: &Context, args: &Set) -> anyhow::Result<ExitCode> 
             let trip = args
                 .trip
                 .ok_or_else(|| anyhow::anyhow!("plug_vbus_at_boot auto needs --trip AMPERE"))?;
-            vbus::auto(
+            vbus::auto_delayed(
                 args.max_voltage.unwrap_or(vbus::DEFAULT_MAX_VOLTAGE_V),
                 trip,
+                args.trip_delay.unwrap_or_default(),
             )
         }
         other => anyhow::bail!("{other}: expected off, on or auto"),
@@ -782,6 +788,10 @@ mod tests {
                 max_voltage: Volt::milli(5_500)
             }
         );
+
+        let delayed = vbus::auto_delayed(5.5, 0.3, std::time::Duration::from_millis(50));
+        s.set_plug_vbus_at_boot(delayed.clone()).await.unwrap();
+        assert_eq!(s.plug_vbus_at_boot().await.unwrap(), delayed);
 
         s.set_button_action(ButtonAction::CycleVbus).await.unwrap();
         assert_eq!(s.button_action().await.unwrap(), ButtonAction::CycleVbus);
