@@ -626,9 +626,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   for a Portwright (`portwright-core/src/image.rs`). `just fw-bench-b153a` builds both and runs `just boot-check`
   (`portwright_boot`'s `file` test on the emulated core) on the second; CI does the same. `check.py` has the automatic
   checks. It also logs HSI16 against SOF, untouched and with the trim of FW-36 running. Image 1 ran on B153A on 23 Dec
-  2026: flashing, crash loop into the ROM and back, label kept, USB, serial port, network and start page work. Image 2
-  not run. Layout 3 of the clock record counts every capture and has not run on a board. Open: WebSocket calls take up
-  to 1.8 s beside `ww usb-loopback`. Remove it when rev B boards have run the same checks.
+  2026: flashing, crash loop into the ROM and back, label kept, USB, serial port, network and start page work, clock at
+  rest measured (FW-36), then back to 0.38.0. Image 2 (boot page) has not run on a board. Open: WebSocket calls take up
+  to 1.8 s beside `ww usb-loopback` until the pinned WireWeaver has SRV-111 (API-21). Remove it when rev B boards have
+  run the same checks.
 - 🧪 **FW-114 Trip delay** (`portwright_board::trip_delay`, `Limits::after_on`; API `VbusMode::Auto.trip_delay`): for 0 to
   1 s after a switch-on the guard does not judge the current and the power of an `Auto` mode, so input capacitors do not
   trip a low limit. 0, as before, is the default. Over-voltage, reverse power, U601's fault and the 5 A cut (FW-76) act
@@ -960,12 +961,18 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   at 3.3 V, H3 RX, VIO of at least 3.0 V), classic CAN and CAN FD, logic level (a transceiver for a real bus). Cargo feature
   `can`, off by default; it does not fit beside `net`, so it is a build of its own (`just fw-build`, CI job `firmware`).
   - Clock: 40 MHz from HSI16, trimmed against the USB start-of-frame one step at a time. Without it the port only
-    listens after 10 s or 2 K. Rates that leave less than 0.65 % for the clocks of two nodes are refused (ISO 11898-1).
+    listens after 10 s or 2 K. Rates that leave less than 0.75 % for the clocks of two nodes are refused (ISO 11898-1).
   - Delay compensation (TDC) from 1 Mbit/s of data on, bus-off recovery, filters in hardware, every lost frame counted.
   - A decision is the average of 16 readings, one a second when locked. A single reading has a standard deviation of
-    215 ppm, 390 at most (B153A, bench image, 23 Dec 2026).
-  - To measure on a rev B board, first: HSI16 against the start-of-frame over temperature, how far one trim step moves it, and
-    the drift without a host. Until then no bus should rely on it.
+    207 to 222 ppm, 428 at most (B153A, bench image, 23 Dec 2026).
+  - HSI16 against the start-of-frame, averages of 1 s at rest on B153A: mean 2203 ppm untrimmed (1650 to 2711), -749 ppm
+    at HSITRIM 63 (-1372 to -112). It wanders: standard deviation 280 ppm, 200 ppm from one second to the next, 657 at
+    most, gone after about 10 s.
+  - Budget 4500 ppm for the board's clock (`can/tolerance.rs` has the parts): 3350 with a host, 4400 after 10 s without
+    one. It rests on one chip at 31 °C.
+  - To measure on a rev B board, first: HSI16 against the start-of-frame over temperature, how far one trim step moves
+    it, the wander at rest and during the warm-up from a cold start, and the drift without a host. Until
+    then no bus should rely on it.
   - Then: the loop delay with a transceiver on the header at 2 Mbit/s of data (TDC value in `FDCAN_PSR`); B129A on the
     plug at 500 kbit/s and 500 kbit/s / 2 Mbit/s; B135 with a transceiver on the header, 1 Mbit/s classic and 1 / 2 Mbit/s
     FD at full load (counters of lost frames); bus-off by a short of the two lines and the recovery; a device without
@@ -1525,7 +1532,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   - Stack high-water mark with the port, a USB and a network client and a PD contract. ^revB
 - 🧪 **API-21 USB NCM and embassy-net**: CDC-NCM network interface with a DHCP server, the same API over WebSocket and
   UDP, and a http start page that loads the browser UI from our web server (cargo feature `net`, on by default).
-  Built, never run on a board. The device is 10.x.y.1 of a /30 made from the UID; DHCP hands out one address, no
+  Not run on a rev B board; the same modules ran on B153A in the bench image (FW-120, 23 Dec 2026): interface, address,
+  start page and refusals of wrong requests on Linux. API calls over WebSocket beside `ww usb-loopback` took up to
+  1.8 s. With WireWeaver SRV-110 and SRV-111, not pinned here yet: 154 of 154 answered, 66 to 114 ms while the device
+  sends, 348 ms at most, and USB alone 1.5 % slower from the device. The device is 10.x.y.1 of a /30 made from
+  the UID; DHCP hands out one address, no
   router and no DNS server. Port 80: the page and `ws://10.x.y.1/ww`; UDP port 9000. Who gets in (Host and Origin) is in
   `portwright_board/src/net/http.rs`, unit-tested; the interface in `fw/portwright/src/net/`; NCM on EP5 and EP7, EP1 and
   EP2 as before. USB and one network client side by side (`src/ww/clients.rs`): the last write wins, every change goes

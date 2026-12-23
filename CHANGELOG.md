@@ -30,6 +30,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Bit rates that leave too little room for the clocks of two nodes are refused (FW-36).
 - Without a USB host for 10 s, or 2 K of drift, a CAN port stops sending and only listens (FW-36).
 - The CAN clock trim averages 16 readings instead of 4, for the noise measured on B153A (FW-36).
+- Bit rates must leave 0.75 % for two CAN clocks instead of 0.65 %; common rates are unaffected (FW-36).
 - API: `can[]` with frames, filters, error state and the outcome of each send, in 0.13.3 / w4.7 (API-31).
 - `pw can open | dump | send | status | recover | close`, frames as `cansend` and `candump` write them (CLI-41).
 - Python `pw.can` and a python-can interface `portwright`, installed with `portwright[can]` (CLI-41).

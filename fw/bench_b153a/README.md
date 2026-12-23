@@ -12,6 +12,19 @@ code that drives those pins: every power switch is held off, and every request t
 > `pw fw first-flash` while this board is in its ROM bootloader: a bootloader does not report the board revision, so
 > `pw` cannot refuse.
 
+## What has run on the board
+
+| Part | State on 23 December 2026 |
+|---|---|
+| Image 1 | Has run: flashing, the crash loop into the ROM bootloader and back, `check.py run`, and the clock at rest |
+| Return to firmware 0.38.0 | Has run: the settings and the label are as before |
+| Image 2, with the boot page | Has **not** run on a board. Only the boot check on the emulated core has passed |
+| Clock over temperature, one trim step, and time without SOF | Not measured |
+| Update that is interrupted (step 10) | Not run |
+
+With the released WireWeaver 0.19.1, a WebSocket call takes up to 1.8 s while `ww usb-loopback` runs. A test image with
+the fix (WireWeaver SRV-111) answered every call within 0.35 s. The images here do not contain the fix yet.
+
 ## What is the same code as in the release
 
 The modules under test are included from `fw/portwright/src` by path, so there is no copy that could fall behind. They
@@ -277,14 +290,14 @@ uv run check.py clock --serial $S --release-trim --seconds 900 -o trimmed.csv
 | Question | How |
 |---|---|
 | Offset and noise | The summary of the first run, or `check.py run` |
-| Noise of the trim's own readings | `reading_noise_ppm`: the trim averages 16 of them, and its budget has 300 ppm for this and drift |
+| Noise of the trim's own readings | `reading_noise_ppm`: the trim averages 16 of them, so 300 ppm become 75 ppm |
 | Drift over temperature | `error_ppm` against `temperature_c` in `untrimmed.csv`; `hsi_trim` never changes there |
 | Step size | `check.py steps`: 0.2 % to 0.4 % per step is the datasheet's range |
 | Does the trim hold its bound | The last run passes when the error stays within 2,500 ppm while `trim_state` is `locked`. Records with a step in them do not count |
 | Without SOF | Suspend the computer for 30 s with `systemctl suspend`, wake it, and read `ww call 'debug.hub_read(0xE2, 32)' -s $S` |
 
-The bound of the CAN clock is 3,500 ppm (0.35 %). It consists of 2,500 ppm against the computer's frames, 500 ppm for
-the computer itself, and 500 ppm for drift without frames. This measurement can check the first part only. Warm air on
+The bound of the CAN clock is 4,500 ppm (0.45 %), and `portwright_board/src/can/tolerance.rs` lists its parts. This
+measurement checks the error against the computer's frames, but not the error of the computer itself. Warm air on
 the board during the last run makes the trim take steps, which shows more than a board at rest.
 
 USB runs from HSI48, so a change of HSITRIM does not disturb the connection. The image also makes a record without SOF
@@ -356,6 +369,23 @@ ww list
 
 `before.bin` is the whole flash from step 2, so it also restores the settings of that moment. To keep the settings
 that changed since, write the ELF file of the 0.38.0 release instead.
+
+After image 1, firmware 0.38.0 goes back to the ROM bootloader once, because it reads the boot word of the newer
+firmware as a request for it. It clears the word on the way, so the next start works. If `ww list` does not show the
+board and `ww dfu stm32 list` does, write the settings again and leave the bootloader. This takes about 1 s and does not
+touch page 0:
+
+```sh
+tail -c 8192 before.bin > settings-before.bin
+ww dfu stm32 flash settings-before.bin --addr 0x0807E000 --leave-addr 0x08000000 --wait 10 -s $S
+ww list
+```
+
+### If every `ww dfu stm32` command fails
+
+The ROM bootloader stays in its error state after a read of an address that it does not allow, e.g., 0x4000B100, and
+then refuses every later command. Read only the addresses in this list. The DFU request `CLRSTATUS` ends the error
+state, but `ww` does not send it when it opens the device. Do not unplug the board while page 0 is erased.
 
 ## What is worth repeating on other systems
 

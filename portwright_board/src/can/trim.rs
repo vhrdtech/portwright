@@ -6,13 +6,9 @@
 //!
 //! # Budget
 //!
-//! | Part | ppm |
-//! |---|---|
-//! | Error left before a step is taken ([`STEP_AT_PPM`]) | 2200 |
-//! | Start-of-frame of the computer (USB 2.0, 7.1.11) | 500 |
-//! | Measurement, and drift until the next one | 300 |
-//! | Drift while the start-of-frame is gone ([`HOLD_KELVIN`]) | 500 |
-//! | Sum: [`super::tolerance::OWN_PPM`] | 3500 |
+//! [`super::tolerance::OWN_PPM`] has the parts and their sum: the error left before a step ([`STEP_AT_PPM`]), the
+//! computer's start-of-frame, the wander of HSI16 with the noise of the measurement, and the drift without a
+//! start-of-frame.
 //!
 //! # Steps
 //!
@@ -35,8 +31,8 @@ pub const HOLD_KELVIN: i16 = 2;
 /// reading of its temperature that is older says little.
 pub const HOLD_MS: u32 = 10_000;
 
-/// Readings behind one decision. A single one has a standard deviation of 215 ppm, 390 at most (B153A), so three of the
-/// average's are 160 ppm, 290 at most: within the budget's 300.
+/// Readings behind one decision. A single one has a standard deviation of 215 ppm, 428 at most (B153A), so three of the
+/// average's are 160 ppm, 320 at most. HSI16's own wander is larger, see [`super::tolerance::OWN_PPM`].
 const AVERAGE: u8 = 16;
 /// Between two readings while the clock is not locked, ms. Each spans a start-of-frame of its own.
 const FAST_MS: u32 = 2;
@@ -303,8 +299,8 @@ mod tests {
         }
     }
 
-    /// The noise of B153A: its average must not use more than the budget's 300 ppm, so a clock anywhere below the
-    /// threshold is neither stepped nor lost.
+    /// The noise of B153A: its average must stay within 300 ppm, so a clock anywhere below the threshold is neither
+    /// stepped nor lost.
     #[test]
     fn noisy_readings_stay_within_the_budget() {
         let mut seed = 7;

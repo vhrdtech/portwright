@@ -7,7 +7,19 @@
 use ww_can_bus::BitTiming;
 
 /// Largest error of this board's CAN clock while [`super::trim`] says it is usable, ppm.
-pub const OWN_PPM: u32 = 3_500;
+///
+/// | Part | ppm |
+/// |---|---|
+/// | Error left before a step is taken ([`super::trim::STEP_AT_PPM`]) | 2200 |
+/// | Start-of-frame of the computer (USB 2.0, 7.1.11) | 500 |
+/// | HSI16's wander with the noise of the measurement: three standard deviations of 400 over 10 s, measured | 1200 |
+/// | Drift with temperature while the start-of-frame is gone ([`super::trim::HOLD_KELVIN`]) | 500 |
+/// | Sum | 4400 |
+///
+/// With a start-of-frame an average a second follows the wander: 650 instead of 1200, no drift, 3350 in all. The wander
+/// is from one chip at 31 °C (B153A, 23 Dec 2026).
+// TODO(FW-36): measure the wander on rev B boards, also while they warm up
+pub const OWN_PPM: u32 = 4_500;
 /// Error allowed for the other node, ppm: a node on a ceramic resonator of 0.3 %.
 pub const OTHER_PPM: u32 = 3_000;
 
@@ -94,6 +106,28 @@ mod tests {
             assert!(got.0.abs_diff(at_80) <= 2, "{nominal} {data:?}: {got:?}");
             assert!(got.1.abs_diff(at_75) <= 2, "{nominal} {data:?}: {got:?}");
             assert!(got.0 > OWN_PPM + OTHER_PPM);
+        }
+    }
+
+    /// The clocks of this board and of another node leave the common rates usable (FW-36).
+    #[test]
+    fn the_common_rates_are_carried() {
+        for (nominal, data) in [
+            (125_000, None),
+            (250_000, None),
+            (500_000, None),
+            (1_000_000, None),
+            (500_000, Some(2_000_000)),
+            (1_000_000, Some(2_000_000)),
+            (1_000_000, Some(5_000_000)),
+        ] {
+            for sample_point in [750, 800] {
+                let sum = sum_ppm(nominal, data, sample_point);
+                assert!(
+                    sum >= 2 * (OWN_PPM + OTHER_PPM),
+                    "{nominal} {data:?} at {sample_point}: {sum}"
+                );
+            }
         }
     }
 

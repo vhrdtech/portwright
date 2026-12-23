@@ -123,8 +123,8 @@ timing decides how much difference it can correct. ISO 11898-1 gives the conditi
 calculates them and refuses bit rates that leave too little room.
 
 The result has to cover the errors of both nodes. The clock of Portwright's CAN controller is an internal oscillator
-that the firmware corrects against the timing of the USB host. After the correction it is within 0.35 %. A node with
-its own error of up to 0.3 % then needs 0.65 % in total:
+that the firmware corrects against the timing of the USB host. After the correction it is within 0.45 %. A node with
+its own error of up to 0.3 % then needs 0.75 % in total:
 
 | Nominal / data bit rate | Room for both nodes, sampled at 80 % | At 75 % |
 |---|---|---|
