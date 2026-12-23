@@ -149,12 +149,8 @@ GitHub repository still has no key to sign with. An old image under a new name f
 names the old version. The signature protects the `pw` you have. It cannot protect you from a forged `pw`, so take care
 where you install `pw` from.
 
-!!! note "No release key yet"
-
-    This version of `pw` has no release key built in. It cannot check signatures, so it refuses to write a release and
-    only writes a firmware file that you give it.
-
-A `pw` without a key says so, and so does `pw fw version`:
+You can build a `pw` without a release key. It cannot check signatures, so it refuses to write a release and only writes
+a firmware file that you give it. Both `pw fw update` and `pw fw version` say so:
 
 ```console
 --8<-- "docs/generated/basic/firmware_update/no_key.txt"

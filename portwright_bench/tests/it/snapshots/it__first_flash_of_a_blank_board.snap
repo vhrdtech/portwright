@@ -16,7 +16,7 @@ portwright_api 0.13.1
 boot page 1
 latest 0.25.0 (v0.25.0), up to date
 $ pw fw first-flash
-portwright: error: no matching device: no board is in the ROM bootloader (0483:df11); a dongle that runs a firmware takes `pw fw update FILE`
+portwright: error: no matching device: no board is in the ROM bootloader (0483:df11); a dongle that runs a firmware takes `pw fw update`
 [exit 3]
 $ pw fw boot-button
 61346B370A51: boot button already set (FLASH_OPTR 0xfefffeaa)

@@ -72,6 +72,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Book: SWD on revision B, the CC lines, and recovering a second Portwright over its receptacle (FW-89).
 - Tested: CMSIS-DAP and SWDIO turn-round on the host, firmware built dev and release; not run on a rev B board (FW-89).
 - `pw` writes a downloaded firmware only when a release key built into it signed that image and version (CLI-61).
+- The release keys `2027` and `spare` are built in, so `pw fw update` takes a signed release without a file (CLI-61).
 - `just fw-sign TAG KEY` signs a release's firmware on the maintainer's computer, in the minisign format (CLI-61).
 - `pw fw version` says when the latest release has no signature, or this `pw` no key; JSON `latest.refused` (CLI-61).
 - Firmware ELFs hold their version; `pw` refuses a release whose image says another one, or none (CLI-61).

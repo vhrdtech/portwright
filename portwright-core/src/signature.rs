@@ -19,9 +19,19 @@ use minisign_verify::{PublicKey, Signature};
 
 /// The public keys that release images are signed with: the key in use and, before a change of keys, the next one.
 ///
-/// Empty: no release key exists yet, so a build of this source refuses every downloaded firmware
-/// ([SignatureError::NoKeys]). `design/packaging/index.md` has the steps to add and to change a key.
-pub const RELEASE_KEYS: &[ReleaseKey] = &[];
+/// A build without a key refuses every downloaded firmware ([SignatureError::NoKeys]). `design/packaging/index.md` has
+/// the steps to add and to change a key.
+pub const RELEASE_KEYS: &[ReleaseKey] = &[
+    ReleaseKey::new(
+        "2027",
+        "RWS7ZJbw2sS9bnV8mGFjlo529n8k7aD2dHTCPUVCBjogOV7+zrkyqo4h",
+    ),
+    // the next one: its secret half is only offline
+    ReleaseKey::new(
+        "spare",
+        "RWR22wj6P53mvGEa1I/Qmt7UWpK5DNxKKgtKDjNA/vRVHco0+snN7YTi",
+    ),
+];
 
 /// The board the firmware of this repository is for.
 pub const BOARD: &str = "b153";

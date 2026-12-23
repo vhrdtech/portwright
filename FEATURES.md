@@ -2222,9 +2222,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   its own version (`portwright_boot::image::version_record`), compared with the release when it is signed and when it
   is downloaded. A release is refused on a board that reports another revision than the signed one, or none, also with
   `--force`; today's firmware reports a constant. `pw` warns when the latest release is older than itself. `just
-  fw-check TAG` checks the uploaded files before the release is published. **`RELEASE_KEYS` is empty: this `pw` refuses
-  every release until the owner makes a key.** Tests make a key for each run. Tested with those keys and the mock; no release signed yet. To do: make the
-  keys (steps in the design note); sign and publish a release, check it with stock `minisign -V -H`; on a rev B board:
+  fw-check TAG` checks the uploaded files before the release is published. `RELEASE_KEYS` holds the key
+  `2027` and the next one, `spare` (made 23 Dec 2026). Tests make a key for each run. Tested with those keys and the
+  mock; no release signed yet. To do: sign and publish a release, check it with stock `minisign -V -H`; on a rev B board:
   `pw fw update` takes it, and refuses it with nothing written after its `.minisig` was replaced by an older release's.
 - 💡 **CLI-71 Commands register themselves**: each command group registers its clap subcommand and its dispatch in its
   own module (inventory, clap's builder API) instead of the central `Command` enum in `cli.rs` and the match in

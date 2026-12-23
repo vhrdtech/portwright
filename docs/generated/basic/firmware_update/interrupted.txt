@@ -1,6 +1,6 @@
 $ pw fw update
 portwright: error: no matching device: no Portwright connected
-in the ROM bootloader, as an interrupted update leaves a board; `pw fw first-flash FILE` writes it:
+in the ROM bootloader, as an interrupted update leaves a board; `pw fw first-flash` writes it:
   61346B370A51 at 3-2.1
 [exit 3]
 $ pw fw first-flash
