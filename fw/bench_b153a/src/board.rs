@@ -35,7 +35,6 @@ pub struct BoardResources {
 
 pub struct LedResources {
     pub red: Peri<'static, peripherals::PF0>,
-    pub red_tim: Peri<'static, peripherals::TIM14>,
     /// TIM15_CH1N only.
     pub green: Peri<'static, peripherals::PF1>,
     pub green_tim: Peri<'static, peripherals::TIM15>,
@@ -75,8 +74,8 @@ const OFF_PINS_A: [usize; 3] = [5, 6, 15];
 const HEADER_EN_D: usize = 1;
 
 /// Every power switch and the relay low, with registers only: the first thing after the reset, and in the crash
-/// handlers. Until here the switches are held by their pull-downs; RELAY_EN floats, and the LED it feeds through 1K stays
-/// dark.
+/// handlers. Until here the switches are held by their pull-downs; RELAY_EN floats, and the LED it feeds through 1K
+/// stays dark.
 pub fn power_off() {
     critical_section::with(|_| {
         pac::RCC.gpioenr().modify(|w| {
@@ -140,7 +139,6 @@ macro_rules! split_board {
         $crate::board::BoardResources {
             leds: $crate::board::LedResources {
                 red: $p.PF0,
-                red_tim: $p.TIM14,
                 green: $p.PF1,
                 green_tim: $p.TIM15,
             },

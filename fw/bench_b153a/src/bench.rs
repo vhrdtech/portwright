@@ -3,8 +3,9 @@
 //!
 //! | Call | Does |
 //! |---|---|
-//! | `debug.hub_write(0xE0, [1])` | crashes now and at the next [`BOOT_LOOP_LIMIT`] starts: ends in the ROM bootloader |
+//! | `debug.hub_write(0xE0, [1])` | crashes now and at the next [`BOOT_LOOP_LIMIT`] starts: ends in the ROM |
 //! | `debug.hub_write(0xE0, [2, N])` | HSITRIM = N, at most 2 from its reset value |
+//! | `debug.hub_write(0xE0, [3])` | starts the release's CAN trim of HSI16, until the next reset |
 //! | `debug.hub_read(0xE1, 32)` | the clock record ([`crate::clock`]) |
 //! | `debug.hub_read(0xE2, 32)` | the last clock record taken without SOF |
 
@@ -22,6 +23,7 @@ const CLOCK_WITHOUT_SOF: u8 = 0xE2;
 
 const CRASH_LOOP: u8 = 1;
 const SET_TRIM: u8 = 2;
+const RELEASE_TRIM: u8 = 3;
 
 type Answer = Result<[u8; SMBUS_BLOCK_MAX], SmbusError>;
 
@@ -32,6 +34,10 @@ pub fn call(request: &SmbusRequest) -> Option<Answer> {
         (COMMAND, true) => match &request.data[..usize::from(request.len).min(SMBUS_BLOCK_MAX)] {
             [CRASH_LOOP] => {
                 CRASH_NOW.signal(());
+                Ok(nothing)
+            }
+            [RELEASE_TRIM] => {
+                crate::clock::start_release_trim();
                 Ok(nothing)
             }
             [SET_TRIM, trim] if crate::clock::set_trim(*trim) => Ok(nothing),

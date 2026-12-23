@@ -1,21 +1,29 @@
-//! HSI16 against HSI48, as raw counts (for FW-36). HSI48 / 1024 goes to MCO, which no pin has, and from there to
-//! TIM17's input (TISEL 3: `TIM_TIM17_TI1_MCO` in ST's driver). TIM17 counts the 64 MHz made from HSI16 and captures
-//! every eighth edge, so 8 * 1024 periods of HSI48 are 32768 / 3 counts when both are exact.
+//! HSI16 against HSI48, as raw counts, with HSITRIM untouched or under the release's CAN trim (FW-36). HSI48 / 1024
+//! goes to MCO, which no pin has, and from there to TIM17's input (TISEL 3: `TIM_TIM17_TI1_MCO` in ST's driver). TIM17
+//! counts the 64 MHz made from HSI16 and captures every eighth edge, so 8 * 1024 periods of HSI48 are 32768 / 3 counts
+//! when both are exact.
 //!
 //! With SOF the CRS keeps HSI48 on the host's clock, and the error is HSI16's. Without SOF it is the difference of two
 //! free oscillators: the flag in the record says which.
+//!
+//! The trim is the release's `src/can/trim.rs`, off until [`start_release_trim`]. It measures with TIM14 and its
+//! own short gate, so TIM17's records are a second opinion on what it holds.
 
 use core::cell::Cell;
-use core::sync::atomic::{AtomicU8, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
-use defmt::info;
+use defmt::{info, unwrap};
+use embassy_executor::Spawner;
+use embassy_stm32::Peri;
 use embassy_stm32::pac::timer::vals::{CcmrInputCcs, FilterValue};
-use embassy_stm32::pac::{CRS, RCC, TIM17};
+use embassy_stm32::pac::{CRS, RCC, TIM17, USB};
 use embassy_stm32::peripherals;
 use embassy_stm32::rcc;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::signal::Signal;
 use embassy_time::{Instant, TICK_HZ, Timer};
+use portwright_board::can::trim::Clock;
 
 use crate::adc;
 use crate::hub::SMBUS_BLOCK_MAX;
@@ -52,7 +60,7 @@ static WANTED_TRIM: AtomicU8 = AtomicU8::new(NO_TRIM);
 /// | Bytes | What |
 /// |---|---|
 /// | 0 | layout, 1 |
-/// | 1 | flags since the record before: 1 SOF seen, 2 sync warning, 4 sync error or missed |
+/// | 1 | flags: 1 SOF seen in the gate, 2 sync warning, 4 sync error (with the trim: since its last reading) |
 /// | 2..4 | number of the record |
 /// | 4..8 | counts of 64 MHz in the gate |
 /// | 8..12 | capture periods in the gate, 8192 of HSI48 each |
@@ -62,7 +70,8 @@ static WANTED_TRIM: AtomicU8 = AtomicU8::new(NO_TRIM);
 /// | 20, 21 | CRS TRIM, FEDIR |
 /// | 22..24 | CRS FECAP |
 /// | 24..26 | die temperature in 0.01 °C, signed |
-/// | 26..28 | 0 |
+/// | 26 | the release's trim: 0 not started, 1 clock lost, 2 held, 3 locked |
+/// | 27 | 0 |
 /// | 28..32 | uptime in ms |
 pub fn record() -> Record {
     LAST.lock(Cell::get)
@@ -72,14 +81,32 @@ pub fn record_without_sof() -> Record {
     LAST_WITHOUT_SOF.lock(Cell::get)
 }
 
-/// Asks for a trim, `false` when it is more than [`TRIM_SPAN`] steps away or the task does not run yet.
+static START_TRIM: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+static IS_TRIMMING: AtomicBool = AtomicBool::new(false);
+
+/// Starts the release's trim. Only a reset ends it, as in the release.
+pub fn start_release_trim() {
+    START_TRIM.signal(());
+}
+
+#[embassy_executor::task]
+pub async fn release_trim_task(spawner: Spawner, tim14: Peri<'static, peripherals::TIM14>) {
+    START_TRIM.wait().await;
+    IS_TRIMMING.store(true, Ordering::Relaxed);
+    info!("clock: the release's trim starts");
+    spawner.spawn(unwrap!(crate::can_trim::trim_task(tim14)));
+}
+
+/// Asks for a trim, `false` when it is more than [`TRIM_SPAN`] steps away, the task does not run yet, or the release's
+/// trim has the register.
 pub fn set_trim(trim: u8) -> bool {
     let reset = RESET_TRIM.load(Ordering::Relaxed);
-    let is_near = reset != NO_TRIM && trim.abs_diff(reset) <= TRIM_SPAN;
-    if is_near {
+    let is_free = reset != NO_TRIM && !IS_TRIMMING.load(Ordering::Relaxed);
+    let is_taken = is_free && trim.abs_diff(reset) <= TRIM_SPAN;
+    if is_taken {
         WANTED_TRIM.store(trim, Ordering::Relaxed);
     }
-    is_near
+    is_taken
 }
 
 fn start_counter() {
@@ -141,7 +168,7 @@ fn periods(counts: u64, known: (u64, u64)) -> u64 {
 }
 
 #[embassy_executor::task]
-pub async fn clock_task(_r: crate::ClockResources) {
+pub async fn clock_task(_tim17: Peri<'static, peripherals::TIM17>) {
     start_counter();
     RESET_TRIM.store(RCC.icscr().read().hsitrim(), Ordering::Relaxed);
     Timer::after_millis(COARSE_MS).await;
@@ -153,12 +180,16 @@ pub async fn clock_task(_r: crate::ClockResources) {
             info!("clock: HSITRIM {=u8}", trim);
             Timer::after_millis(COARSE_MS).await;
         }
-        CRS.icr().write(|w| {
-            w.set_syncokc(true);
-            w.set_syncwarnc(true);
-            w.set_errc(true);
-            w.set_esyncc(true);
-        });
+        // the trim clears these flags itself, and a reading of its own is lost when someone else does
+        if !IS_TRIMMING.load(Ordering::Relaxed) {
+            CRS.icr().write(|w| {
+                w.set_syncokc(true);
+                w.set_syncwarnc(true);
+                w.set_errc(true);
+                w.set_esyncc(true);
+            });
+        }
+        let frame = USB.fnr().read().fn_();
         let start = counter.last_capture();
         Timer::after_millis(COARSE_MS).await;
         let coarse = counter.last_capture() - start;
@@ -168,7 +199,9 @@ pub async fn clock_task(_r: crate::ClockResources) {
         // a coarse gate of n periods knows the clock to 1/10923/n, which the long gate cannot miscount by half
         let n = periods(counts, known);
         number = number.wrapping_add(1);
-        publish(number, counts, n);
+        // the frame number wraps after 2.048 s, the gate is half of that
+        let has_sof = USB.fnr().read().fn_() != frame;
+        publish(number, counts, n, has_sof);
     }
 }
 
@@ -181,13 +214,13 @@ fn take_wanted_trim() -> Option<u8> {
     })
 }
 
-fn publish(number: u16, counts: u64, n: u64) {
+fn publish(number: u16, counts: u64, n: u64, has_sof: bool) {
     let exact = (n * COUNTS_PER_3_PERIODS) as i64;
     let error = (counts as i64 * 3 - exact) * 100_000_000 / exact;
     let isr = CRS.isr().read();
     let hsi = RCC.icscr().read();
     let mut flags = 0;
-    if isr.syncokf() || isr.syncwarnf() {
+    if has_sof {
         flags |= FLAG_SOF;
     }
     if isr.syncwarnf() {
@@ -211,6 +244,15 @@ fn publish(number: u16, counts: u64, n: u64) {
     r[22..24].copy_from_slice(&isr.fecap().to_le_bytes());
     let temperature = adc::latest().map_or(i16::MIN, |a| a.temp_cdeg);
     r[24..26].copy_from_slice(&temperature.to_le_bytes());
+    r[26] = match (
+        IS_TRIMMING.load(Ordering::Relaxed),
+        crate::can_trim::clock(),
+    ) {
+        (false, _) => 0,
+        (true, Clock::Lost) => 1,
+        (true, Clock::Held) => 2,
+        (true, Clock::Locked) => 3,
+    };
     r[28..32].copy_from_slice(&(Instant::now().as_millis() as u32).to_le_bytes());
     LAST.lock(|l| l.set(r));
     if flags & FLAG_SOF == 0 {

@@ -6,6 +6,7 @@ use portwright_board::pd::{OfferError, Phase, Record};
 use portwright_board::pins::Holder;
 
 pub mod caps;
+pub mod phy;
 
 #[expect(dead_code, reason = "the release's src/ww/plug.rs matches on it")]
 pub enum SetError {

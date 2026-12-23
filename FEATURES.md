@@ -625,7 +625,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `Portwright bench B153A`, revision A, version `-bench.b153a`: `pw fw update` refuses the board, core refuses the image
   for a Portwright (`portwright-core/src/image.rs`). `just fw-bench-b153a` builds both and runs `just boot-check`
   (`portwright_boot`'s `file` test on the emulated core) on the second; CI does the same. `check.py` has the automatic
-  checks. Not run on a board. Remove it when rev B boards have run the same checks.
+  checks. It also logs HSI16 against SOF, untouched and with the trim of FW-36 running. Not run on a board. Remove it when rev B boards have run the same checks.
 - 🧪 **FW-114 Trip delay** (`portwright_board::trip_delay`, `Limits::after_on`; API `VbusMode::Auto.trip_delay`): for 0 to
   1 s after a switch-on the guard does not judge the current and the power of an `Auto` mode, so input capacitors do not
   trip a low limit. 0, as before, is the default. Over-voltage, reverse power, U601's fault and the 5 A cut (FW-76) act

@@ -22,6 +22,8 @@ mod board;
 mod boot;
 #[path = "../../portwright/src/button.rs"]
 mod button;
+#[path = "../../portwright/src/can/trim.rs"]
+mod can_trim;
 mod clock;
 #[path = "../../portwright/src/cmsis_dap.rs"]
 mod cmsis_dap;
@@ -95,6 +97,8 @@ assign_resources! {
     }
     clock: ClockResources {
         tim17: TIM17,
+        /// The release's trim measures with it (`can_trim`)
+        tim14: TIM14,
     }
 }
 
@@ -183,7 +187,8 @@ async fn boot(spawner: embassy_executor::Spawner, start: bench::Start) {
 
     spawner.spawn(unwrap!(adc::adc_task(r.adc, adc_inputs)));
     spawner.spawn(unwrap!(button::button_task()));
-    spawner.spawn(unwrap!(clock::clock_task(r.clock)));
+    spawner.spawn(unwrap!(clock::clock_task(r.clock.tim17)));
+    spawner.spawn(unwrap!(clock::release_trim_task(spawner, r.clock.tim14)));
     spawner.spawn(unwrap!(uart::loopback_task()));
     spawner.spawn(unwrap!(sbu_uart::loopback_task()));
 

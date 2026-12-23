@@ -63,7 +63,7 @@ board. The crash handlers drive the four power pins low again before the reset.
 | PC13 | Hub reset | Driven high by the RTC output | Hub runs, also through a reset of the microcontroller |
 | PA4 | HUB_I2C_EN | Output, high | Pull-up of the hub's I2C bus on |
 | PB10, PB14 | Hub I2C bus | I2C2 | Hub configuration |
-| PF0, PF1 | Red and green LED | Timer outputs | LEDs |
+| PF0, PF1 | Red and green LED | Output, timer output | The red LED switches without a fade |
 | PA11, PA12 | USB | USB | Hub port 1 |
 | PA13, PA14 | SWDIO, SWCLK | Reset state, never changed | SWD works in every state |
 | PC6, PC7 | Tied to GND and 3.3 V | Released | Never outputs |
@@ -141,17 +141,23 @@ Registers of the hub that do not exist carry the commands, so the API is the sam
 |---|---|
 | `ww call 'debug.hub_write(0xE0, [1])'` | Crashes now and at the next three starts, which ends in the ROM bootloader |
 | `ww call 'debug.hub_write(0xE0, [2, N])'` | Sets the trim value HSITRIM to N, at most 2 from its reset value |
+| `ww call 'debug.hub_write(0xE0, [3])'` | Starts the release's trim of HSI16 for CAN, until the next reset |
 | `ww call 'debug.hub_read(0xE1, 32)'` | Reads the latest clock record |
 | `ww call 'debug.hub_read(0xE2, 32)'` | Reads the last clock record that was taken without USB frames |
 
 A clock record compares the internal 16 MHz oscillator (HSI16) with the 48 MHz oscillator (HSI48). While USB runs, the
 clock recovery system (CRS) locks HSI48 to the start-of-frame packets (SOF) of the computer. The board makes about one
-record per second. `src/clock.rs` describes its bytes, and `check.py clock` decodes them.
+record per second.
+
+The firmware has a build with a Controller Area Network (CAN) interface (FW-36), which trims HSI16 against the same
+reference. The bench image contains that trim code unchanged, but not the CAN driver. The trim is off until you start
+it.
+`src/clock.rs` describes its bytes, and `check.py clock` decodes them.
 
 ## Run list
 
 The commands are for Linux. Run them in this folder, in this order, and stop at the first result that differs. The
-whole list takes about one hour, of which 15 minutes are the temperature run.
+whole list takes about 90 minutes, of which 30 minutes are the two clock runs.
 
 Never remove the power while a tool writes to the board.
 
@@ -257,22 +263,32 @@ picocom -b 115200 /dev/serial/by-id/*bench_B153A*
 
 What you type comes back, because the port is a loopback in software. Leave with Ctrl-A, Ctrl-X.
 
-### 7. Measure the clock (20 min)
+### 7. Measure the clock (35 min)
+
+Start with a board that was unplugged for ten minutes, so that the first run sees the whole warm-up. The second command
+then runs on the untouched clock, and the last one starts the release's trim.
 
 ```sh
-uv run check.py clock --serial $S --trim
-uv run check.py clock --serial $S --seconds 900 -o clock.csv
+uv run check.py clock --serial $S --seconds 900 -o untrimmed.csv
+uv run check.py steps --serial $S
+uv run check.py clock --serial $S --release-trim --seconds 900 -o trimmed.csv
 ```
 
 | Question | How |
 |---|---|
-| Offset and noise | The first lines of `clock.csv`, or `check.py run` |
-| Step size | `--trim`: 0.2 % to 0.4 % per step is the datasheet's range |
-| Drift over temperature | Start the 15 minutes with a cold board, then warm it by hand or with warm air |
+| Offset and noise | The summary of the first run, or `check.py run` |
+| Drift over temperature | `error_ppm` against `temperature_c` in `untrimmed.csv`; `hsi_trim` never changes there |
+| Step size | `check.py steps`: 0.2 % to 0.4 % per step is the datasheet's range |
+| Does the trim hold its bound | The last run passes when the error stays within 2,500 ppm while `trim_state` is `locked` |
 | Without SOF | Suspend the computer for 30 s with `systemctl suspend`, wake it, and read `ww call 'debug.hub_read(0xE2, 32)' -s $S` |
 
+The bound of the CAN clock is 3,500 ppm (0.35 %). It consists of 2,500 ppm against the computer's frames, 500 ppm for
+the computer itself, and 500 ppm for drift without frames. This measurement can check the first part only. Warm air on
+the board during the last run makes the trim take steps, which shows more than a board at rest.
+
 USB runs from HSI48, so a change of HSITRIM does not disturb the connection. The image also makes a record without SOF
-before the computer enumerates it. A port that loses its power in suspend leaves only that one.
+before the computer enumerates it. A port that loses its power in suspend leaves only that one. To end the trim, unplug
+the board.
 
 ### 8. Check the settings and the LEDs (3 min)
 
@@ -358,7 +374,7 @@ here does not replace the test on revision B, but it finds faults in the shared 
 | USB functions, network, and serial port | FW-66, API-20 (without the line itself), API-21 |
 | Boot page, crash count, interrupted update | FW-104, FW-45, FW-100 (the bootloader side) |
 | WireWeaver transport and API types | FW-105, API-64, API-65, API-66, API-81 |
-| Settings, device time, clock, temperature | API-19, API-57, FW-75, FW-106 |
+| Settings, device time, clock, temperature | API-19, API-57, FW-75, FW-106, FW-36 (the clock trim only) |
 | LEDs and hub state | FW-44, API-17 (without the pins of revision B) |
 | Refusals with their reasons | API-73 |
 

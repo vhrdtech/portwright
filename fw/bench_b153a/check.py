@@ -7,7 +7,8 @@
 uv run check.py options options.bin          the option bytes read in the ROM bootloader: go or stop
 uv run check.py run --serial SERIAL          USB, network, serial port, clock, and temperature, about 40 s
 uv run check.py clock --serial SERIAL -o F   clock records as CSV until --seconds are over
-uv run check.py clock --serial SERIAL --trim the step size of HSITRIM
+uv run check.py clock --serial SERIAL --release-trim -o F   the same with the release's trim of HSI16 running
+uv run check.py steps --serial SERIAL        the step size of HSITRIM, about 30 s
 """
 
 import argparse
@@ -44,6 +45,9 @@ BOOT_LOCK = 1 << 16
 
 SOF, SYNC_WARN, SYNC_ERROR = 1, 2, 4
 HSI16_LIMIT_PPM = 20_000
+TRIM_STATES = ("off", "lost", "held", "locked")
+# STEP_AT_PPM and the measurement part of the budget in portwright_board/src/can/trim.rs: what the trim holds against SOF
+TRIMMED_LIMIT_PPM = 2_500
 
 
 class Failed(Exception):
@@ -287,6 +291,7 @@ class ClockRecord:
     crs_direction: int
     crs_error: int
     temperature_c: float | None
+    trim_state: str
 
     @classmethod
     def from_bytes(cls, r: bytes) -> "ClockRecord":
@@ -309,6 +314,7 @@ class ClockRecord:
             direction,
             crs_error,
             None if cdeg == -0x8000 else cdeg / 100,
+            TRIM_STATES[r[26]],
         )
 
 
@@ -351,9 +357,12 @@ def check_temperature(board: Board) -> str:
     return f"{celsius} °C, API: {board.run('call', 'meter.temperature')}"
 
 
-def trim_steps(board: Board) -> int:
+def steps(args: argparse.Namespace) -> int:
     """The error of HSI16 at the reset value of HSITRIM and one and two steps either way."""
-    reset = read_clock(board).hsi_trim
+    board = Board(args.serial, args.ww)
+    first = read_clock(board)
+    expect(first.trim_state == "off", "the release's trim runs: reset the board first")
+    reset = first.hsi_trim
     try:
         for trim in range(reset - 2, reset + 3):
             board.run("call", f"debug.hub_write(0xE0, [2, {trim}])")
@@ -367,18 +376,34 @@ def trim_steps(board: Board) -> int:
 
 def clock(args: argparse.Namespace) -> int:
     board = Board(args.serial, args.ww)
-    if args.trim:
-        return trim_steps(board)
+    if args.release_trim:
+        board.run("call", "debug.hub_write(0xE0, [3])")
+    records = []
     with args.output.open("w", newline="") if args.output else sys.stdout as out:
         rows = None
         for record in clock_records(board, args.seconds):
+            records.append(record)
             row = asdict(record)
             if rows is None:
                 rows = csv.DictWriter(out, row)
                 rows.writeheader()
             rows.writerow(row)
             out.flush()
-    return 0
+    return summary(records)
+
+
+def summary(records: list[ClockRecord]) -> int:
+    """What the run says about HSI16, on stderr: stdout may be the CSV."""
+    expect(bool(records), "no clock record")
+    worst = max(records, key=lambda r: abs(r.error_ppm))
+    print(f"HSI16 {spread(records)}, worst {worst.error_ppm:+.1f} ppm at {worst.temperature_c} °C", file=sys.stderr)
+    locked = [abs(r.error_ppm) for r in records if r.trim_state == "locked" and r.flags & SOF]
+    if not locked:
+        return 0
+    is_held = max(locked) <= TRIMMED_LIMIT_PPM
+    verdict = "ok   " if is_held else "FAIL "
+    print(f"{verdict} locked: worst {max(locked):.1f} ppm, limit {TRIMMED_LIMIT_PPM} ppm", file=sys.stderr)
+    return 0 if is_held else 1
 
 
 # --- all of them ---
@@ -425,11 +450,15 @@ def main() -> int:
     sub.set_defaults(call=run)
     board_arguments(sub)
 
-    sub = commands.add_parser("clock", help="clock records as CSV, or the trim steps")
+    sub = commands.add_parser("clock", help="clock records as CSV")
     sub.add_argument("-o", "--output", type=Path, help="CSV file [default: stdout]")
     sub.add_argument("--seconds", type=float, default=60)
-    sub.add_argument("--trim", action="store_true", help="measure HSITRIM two steps either way, 30 s")
+    sub.add_argument("--release-trim", action="store_true", help="start the release's trim of HSI16; a reset ends it")
     sub.set_defaults(call=clock)
+    board_arguments(sub)
+
+    sub = commands.add_parser("steps", help="measure HSITRIM two steps either way")
+    sub.set_defaults(call=steps)
     board_arguments(sub)
 
     args = parser.parse_args()

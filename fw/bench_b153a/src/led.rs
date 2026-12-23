@@ -1,15 +1,15 @@
-//! Rev A's LEDs, red on PF0 (TIM14_CH1) and green on PF1 (TIM15_CH1N), with the release's `bedrock_led` animations and
-//! the same calls as its `src/led.rs`. Only the pins and timers are this module's.
+//! Rev A's LEDs, green on PF1 (TIM15_CH1N) and red on PF0, with the release's `bedrock_led` animations and the same
+//! calls as its `src/led.rs`. Only the pins and timers are this module's. The red one is on or off without a fade: its
+//! only timer is TIM14, which the release's trim needs (`src/clock.rs`).
 
-use bedrock_led::{Channel, Indication, Pwm, SharedTime};
+use bedrock_led::{Channel, Indication, SharedTime};
 pub use bedrock_led::{DEFAULT_PEAK, Mode};
-use embassy_stm32::gpio::OutputType;
+use embassy_stm32::gpio::{Level, Output, OutputType, Speed};
 use embassy_stm32::peripherals::TIM15;
 use embassy_stm32::time::{Hertz, khz};
 use embassy_stm32::timer;
 use embassy_stm32::timer::complementary_pwm::{ComplementaryPwm, ComplementaryPwmPin};
 use embassy_stm32::timer::low_level::CountingMode;
-use embassy_stm32::timer::simple_pwm::{PwmPin, SimplePwm};
 
 use crate::board::LedResources;
 
@@ -60,19 +60,7 @@ impl Channel for Green {
 
 #[embassy_executor::task]
 pub async fn led_task(r: LedResources) {
-    let mut red = SimplePwm::new(
-        r.red_tim,
-        Some(PwmPin::new(r.red, OutputType::PushPull)),
-        None,
-        None,
-        None,
-        PWM_FREQ,
-        CountingMode::EdgeAlignedUp,
-    );
-    let mut red = red.ch1();
-    red.set_duty_cycle_fully_off();
-    red.enable();
-    let mut power = Pwm::new(red);
+    let mut power = Output::new(r.red, Level::Low, Speed::Low);
 
     let mut green = ComplementaryPwm::new(
         r.green_tim,
@@ -101,7 +89,7 @@ pub async fn led_task(r: LedResources) {
             })
         },
         |leds| {
-            power.set_level(leds.level(Led::Power as usize));
+            power.set_level((leds.level(Led::Power as usize) > 0).into());
             status.set_level(leds.level(Led::Status as usize));
         },
     )
