@@ -1,4 +1,4 @@
-//! `portwright header` - header J101's own switched VBUS (Q102, PD1) and the isolated relay (U101) (CLI-16). It is
+//! `portwright header` - header J701's own switched VBUS (Q102, PD1) and the isolated relay (U101) (CLI-16). It is
 //! not the computer's regulated 5 V: it is the same receptacle VBUS as `portwright power`, routed to the header, so
 //! a PD charger above 5 V reaches it too. See `docs/basic/header_power.md`.
 
@@ -48,10 +48,10 @@ pub enum HeaderRelay {
 
 #[derive(Debug, Subcommand)]
 pub enum Header {
-    /// Header VBUS_SW (J101 pin 10)
+    /// Header VBUS_SW (J701 pin 10)
     #[command(subcommand)]
     Vbus(HeaderVbus),
-    /// The isolated relay contact (J101 pins 11/12)
+    /// The isolated relay contact (J701 pins 11/12)
     #[command(subcommand)]
     Relay(HeaderRelay),
 }

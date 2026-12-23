@@ -305,7 +305,7 @@ impl PyDongle {
         levels::Usb::new(&self.shared)
     }
 
-    /// Header J101: its switched VBUS_SW and the relay.
+    /// Header J701: its switched VBUS_SW and the relay.
     #[getter]
     fn header(&self) -> levels::Header {
         levels::Header::new(&self.shared)

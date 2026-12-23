@@ -193,7 +193,7 @@ USB data (D+/D-) to the DUT through switch U701, as `pw usb` drives it; VBUS is 
 
 ### `Header`
 
-Header J101: its switched VBUS_SW and relay U101, as `pw header` drives them.
+Header J701: its switched VBUS_SW and relay U101, as `pw header` drives them.
 
 - `relay: bool` (attribute): Relay U101 closed.
 - `vbus: VbusStatus` (property): VBUS_SW's state now.
@@ -443,7 +443,7 @@ A connected Portwright: the levels as attributes (`power`, `meter`, `usb`, `head
 - `power: Power` (property): Plug VBUS to the DUT (switch U601).
 - `meter: Meter` (property): The power meter on the receptacle VBUS.
 - `usb: Usb` (property): USB data (D+/D-) to the DUT (switch U701).
-- `header: Header` (property): Header J101: its switched VBUS_SW and the relay.
+- `header: Header` (property): Header J701: its switched VBUS_SW and the relay.
 - `vio: Vio` (property): VIO, the signal level of the SBU lines and header H1..H3.
 - `uart: Uarts` (property): The UARTs: `uart.plug` (SBU) and `uart.header` (H1/H2).
 - `sbu: Sbu` (property): The plug SBU lines: what has them, their level and pull-ups.
