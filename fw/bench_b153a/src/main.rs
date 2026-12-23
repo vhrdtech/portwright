@@ -30,6 +30,7 @@ mod cmsis_dap;
 #[path = "../../portwright/src/cpu.rs"]
 mod cpu;
 mod expander;
+mod gate;
 mod hub;
 mod i2c;
 #[path = "../../portwright/src/init.rs"]

@@ -627,8 +627,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (`portwright_boot`'s `file` test on the emulated core) on the second; CI does the same. `check.py` has the automatic
   checks. It also logs HSI16 against SOF, untouched and with the trim of FW-36 running. Image 1 ran on B153A on 23 Dec
   2026: flashing, crash loop into the ROM and back, label kept, USB, serial port, network and start page work. Image 2
-  not run. Open: WebSocket calls take up to 1.8 s beside `ww usb-loopback`. Remove it when rev B boards have run the
-  same checks.
+  not run. Layout 3 of the clock record counts every capture and has not run on a board. Open: WebSocket calls take up
+  to 1.8 s beside `ww usb-loopback`. Remove it when rev B boards have run the same checks.
 - 🧪 **FW-114 Trip delay** (`portwright_board::trip_delay`, `Limits::after_on`; API `VbusMode::Auto.trip_delay`): for 0 to
   1 s after a switch-on the guard does not judge the current and the power of an `Auto` mode, so input capacitors do not
   trip a low limit. 0, as before, is the default. Over-voltage, reverse power, U601's fault and the 5 A cut (FW-76) act

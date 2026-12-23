@@ -31,21 +31,20 @@ use embassy_time::{Duration, Instant, TICK_HZ, Timer};
 use portwright_board::can::trim::{self, Clock, hsi48_ppm, relative_ppm};
 
 use crate::adc;
+use crate::gate::Gate;
 use crate::hub::SMBUS_BLOCK_MAX;
 
 /// Counts of TIM17 in one tick of the time driver: both come from the PLL, so they never drift apart.
 const COUNTS_PER_TICK: u64 = crate::HCLK_HZ as u64 / TICK_HZ;
-/// Three capture periods in counts of an exact clock.
-const COUNTS_PER_3_PERIODS: u64 = 32768;
-/// The first gate: short enough that an error of 2 % does not miscount its periods.
-const COARSE_MS: u64 = 4;
+/// The first capture is there by then, and a new HSITRIM has settled.
+const SETTLE_MS: u64 = 4;
 const GATE_MS: u64 = 1000;
 /// `MEASURE_US` of the release's `src/can/trim.rs`.
 const READING_US: u64 = 1_365;
 /// Trim steps either way of the reset value: 0.2 to 0.4 % each (DS13560 rev 6, table 44).
 const TRIM_SPAN: u8 = 2;
 
-const LAYOUT: u8 = 2;
+const LAYOUT: u8 = 3;
 const FLAG_SOF: u8 = 1;
 const FLAG_SYNC_WARN: u8 = 2;
 const FLAG_SYNC_ERROR: u8 = 4;
@@ -67,7 +66,7 @@ static WANTED_TRIM: AtomicU8 = AtomicU8::new(NO_TRIM);
 ///
 /// | Bytes | What |
 /// |---|---|
-/// | 0 | layout, 2 |
+/// | 0 | layout, 3 |
 /// | 1 | flags: 1 SOF seen in the gate, 2 sync warning, 4 sync error (with the trim: since its last reading), 8 HSITRIM changed in the gate |
 /// | 2..4 | number of the record |
 /// | 4..8 | counts of 64 MHz in the gate |
@@ -170,23 +169,18 @@ fn read() -> (u64, u16, u16) {
     })
 }
 
-/// How many periods `counts` are, for a clock with about the error of `known` (counts, periods).
-fn periods(counts: u64, known: (u64, u64)) -> u64 {
-    (counts * known.1 + known.0 / 2) / known.0
-}
-
 #[embassy_executor::task]
 pub async fn clock_task(_tim17: Peri<'static, peripherals::TIM17>) {
     start_counter();
     RESET_TRIM.store(RCC.icscr().read().hsitrim(), Ordering::Relaxed);
-    Timer::after_millis(COARSE_MS).await;
+    Timer::after_millis(SETTLE_MS).await;
     let counter = Extended::new();
     let mut number: u16 = 0;
     loop {
         if let Some(trim) = take_wanted_trim() {
             RCC.icscr().modify(|w| w.set_hsitrim(trim));
             info!("clock: HSITRIM {=u8}", trim);
-            Timer::after_millis(COARSE_MS).await;
+            Timer::after_millis(SETTLE_MS).await;
         }
         // the trim clears these flags itself, and a reading of its own is lost when someone else does
         if !IS_TRIMMING.load(Ordering::Relaxed) {
@@ -198,23 +192,16 @@ pub async fn clock_task(_tim17: Peri<'static, peripherals::TIM17>) {
             });
         }
         let frame = USB.fnr().read().fn_();
-        let start = counter.last_capture();
-        Timer::after_millis(COARSE_MS).await;
-        let coarse = counter.last_capture() - start;
-        let known = (coarse, periods(coarse, (COUNTS_PER_3_PERIODS, 3)));
-        let gate = gate().await;
-        let counts = counter.last_capture() - start;
-        // a coarse gate of n periods knows the clock to 1/10923/n, which the long gate cannot miscount by half
-        let n = periods(counts, known);
+        let (gate, readings) = measure(&counter).await;
         number = number.wrapping_add(1);
         // the frame number wraps after 2.048 s, the gate is half of that
         let has_sof = USB.fnr().read().fn_() != frame;
-        publish(number, counts, n, has_sof, &gate);
+        publish(number, &gate, has_sof, &readings);
     }
 }
 
 /// What the readings in a gate say.
-struct Gate {
+struct Readings {
     /// Mean error of HSI48 against SOF in 0.1 ppm.
     hsi48_error: i16,
     /// Standard deviation of single readings of HSI16 against SOF, in 4 ppm.
@@ -226,7 +213,9 @@ struct Gate {
 }
 
 /// Fills [`GATE_MS`] with readings.
-async fn gate() -> Gate {
+async fn measure(counter: &Extended) -> (Gate, Readings) {
+    let mut gate = Gate::default();
+    let mut last = counter.last_capture();
     let end = Instant::now() + Duration::from_millis(GATE_MS);
     let hsi_trim = RCC.icscr().read().hsitrim();
     let mut sync_trim = CRS.cr().read().trim();
@@ -236,11 +225,14 @@ async fn gate() -> Gate {
     let mut syncs: i32 = 0;
     let mut sum: i64 = 0;
     let mut squares: i64 = 0;
-    let mut readings: i64 = 0;
+    let mut taken: i64 = 0;
     while Instant::now() < end {
         let (first, at) = capture();
         Timer::after_micros(READING_US).await;
         let (second, until) = capture();
+        let capture = counter.last_capture();
+        gate.add(capture - last);
+        last = capture;
         // both fields hold until the next frame, also when the trim clears the flags beside them
         let sync = CRS.isr().read();
         let hsi48 = hsi48_ppm(sync.fecap(), sync.fedir());
@@ -252,7 +244,7 @@ async fn gate() -> Gate {
             let error = i64::from(relative + hsi48);
             sum += error;
             squares += error * error;
-            readings += 1;
+            taken += 1;
         }
         has_step |= RCC.icscr().read().hsitrim() != hsi_trim;
         let now = CRS.cr().read().trim();
@@ -261,15 +253,16 @@ async fn gate() -> Gate {
             sync_steps = sync_steps.saturating_add(1);
         }
     }
-    let readings = readings.max(1);
-    let mean = sum / readings;
-    let variance = (squares / readings - mean * mean).max(0) as u64;
-    Gate {
+    let taken = taken.max(1);
+    let mean = sum / taken;
+    let variance = (squares / taken - mean * mean).max(0) as u64;
+    let readings = Readings {
         hsi48_error: (hsi48_sum * 10 / syncs.max(1)).clamp(i16::MIN.into(), i16::MAX.into()) as i16,
         noise: (variance.isqrt() / 4).min(u8::MAX.into()) as u8,
         sync_steps,
         has_step,
-    }
+    };
+    (gate, readings)
 }
 
 /// The last capture and the time.
@@ -287,16 +280,14 @@ fn take_wanted_trim() -> Option<u8> {
     })
 }
 
-fn publish(number: u16, counts: u64, n: u64, has_sof: bool, gate: &Gate) {
-    let exact = (n * COUNTS_PER_3_PERIODS) as i64;
-    let error = (counts as i64 * 3 - exact) * 100_000_000 / exact;
+fn publish(number: u16, gate: &Gate, has_sof: bool, readings: &Readings) {
     let isr = CRS.isr().read();
     let hsi = RCC.icscr().read();
     let mut flags = 0;
     if has_sof {
         flags |= FLAG_SOF;
     }
-    if gate.has_step {
+    if readings.has_step {
         flags |= FLAG_TRIMMED;
     }
     if isr.syncwarnf() {
@@ -309,15 +300,15 @@ fn publish(number: u16, counts: u64, n: u64, has_sof: bool, gate: &Gate) {
     r[0] = LAYOUT;
     r[1] = flags;
     r[2..4].copy_from_slice(&number.to_le_bytes());
-    r[4..8].copy_from_slice(&(counts as u32).to_le_bytes());
-    r[8..12].copy_from_slice(&(n as u32).to_le_bytes());
-    r[12..16].copy_from_slice(&(error as i32).to_le_bytes());
+    r[4..8].copy_from_slice(&(gate.counts as u32).to_le_bytes());
+    r[8..12].copy_from_slice(&(gate.periods as u32).to_le_bytes());
+    r[12..16].copy_from_slice(&(gate.error() as i32).to_le_bytes());
     r[16] = hsi.hsical();
     r[17] = hsi.hsitrim();
     r[18..20].copy_from_slice(&RCC.crrcr().read().hsi48cal().to_le_bytes());
     r[20] = CRS.cr().read().trim();
-    r[21] = gate.sync_steps;
-    r[22..24].copy_from_slice(&gate.hsi48_error.to_le_bytes());
+    r[21] = readings.sync_steps;
+    r[22..24].copy_from_slice(&readings.hsi48_error.to_le_bytes());
     let temperature = adc::latest().map_or(i16::MIN, |a| a.temp_cdeg);
     r[24..26].copy_from_slice(&temperature.to_le_bytes());
     r[26] = match (
@@ -329,7 +320,7 @@ fn publish(number: u16, counts: u64, n: u64, has_sof: bool, gate: &Gate) {
         (true, Clock::Held) => 2,
         (true, Clock::Locked) => 3,
     };
-    r[27] = gate.noise;
+    r[27] = readings.noise;
     r[28..32].copy_from_slice(&(Instant::now().as_millis() as u32).to_le_bytes());
     LAST.lock(|l| l.set(r));
     if flags & FLAG_SOF == 0 {

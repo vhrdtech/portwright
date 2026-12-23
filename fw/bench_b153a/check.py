@@ -43,9 +43,11 @@ NSWAP_BANK = 1 << 20
 NBOOT_SEL = 1 << 24
 BOOT_LOCK = 1 << 16
 
-RECORD_LAYOUT = 2
+RECORD_LAYOUT = 3
 # the first record is there about a second after the start
 FIRST_RECORD_SECONDS = 10
+# until then the CRS may still be on its way to the frames, which came only with the enumeration
+SETTLED_MS = 10_000
 SOF, SYNC_WARN, SYNC_ERROR, TRIMMED = 1, 2, 4, 8
 HSI16_LIMIT_PPM = 20_000
 TRIM_STATES = ("off", "lost", "held", "locked")
@@ -363,10 +365,13 @@ def spread(records: list[ClockRecord]) -> str:
 
 
 def check_clock(board: Board) -> str:
+    while (uptime := read_clock(board).uptime_ms) < SETTLED_MS:
+        time.sleep((SETTLED_MS - uptime) / 1000 + 1)
     records = list(clock_records(board, 10))
     expect(len(records) >= 5, f"{len(records)} clock records in 10 s")
     expect(all(r.flags & SOF for r in records), "a record without SOF although USB runs")
-    expect(not any(r.flags & SYNC_ERROR for r in records), "the CRS missed SOF or lost its lock")
+    errors = [r.uptime_ms for r in records if r.flags & SYNC_ERROR]
+    expect(not errors, f"the CRS missed SOF or lost its lock in {len(errors)} records, at uptimes {errors} ms")
     worst = max(abs(r.error_ppm) for r in records)
     expect(worst < HSI16_LIMIT_PPM, f"HSI16 is off by {worst:.0f} ppm")
     return f"HSI16 {spread(records)}, HSITRIM {records[-1].hsi_trim}"
