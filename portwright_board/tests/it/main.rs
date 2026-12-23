@@ -2,3 +2,4 @@
 
 mod calibration_store;
 mod pd_sink;
+mod variant_settings;

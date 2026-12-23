@@ -30,3 +30,7 @@ usbpd-traits = { git = "https://github.com/romixlab/usbpd", rev = "cb06f44b33385
 
 [features]
 defmt = ["dep:defmt", "portwright_api/defmt"]
+
+# the settings records of `tests/it/variant_settings.rs`, the same as the firmware's
+[package.metadata.wire_weaver]
+wire = "w1.0"
