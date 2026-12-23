@@ -20,8 +20,8 @@ Values are plain floats in SI units: volts, amperes, watts, seconds, coulombs, a
 as `"on"`, `"toggle_vbus"`, or `"even"`. The package has type hints, so an editor completes the names and shows the
 arguments.
 
-SWD, the log of USB PD messages, and the firmware update are not in the package. For those, call `pw` from Python, as
-the page [Output formats and exit codes](../basic/output_and_exit_codes.md) shows.
+SWD sessions, the log of USB PD messages, and the firmware update are not in the package. For those, call `pw` from
+Python, as the page [Output formats and exit codes](../basic/output_and_exit_codes.md) shows.
 
 ## Finding a dongle
 
@@ -134,6 +134,7 @@ The remaining parts of the [[dongle]] each have a short set of calls:
 | Analog inputs | `pw.adc.channels()`, and `pw.adc.read("h0")` returns a sample with its `value` and `unit` |
 | USB PD source on the plug | `pw.pd.source_on(max_current=1.5)`, `pw.pd.source_off()`, `pw.pd.state`, and `pw.pd.cc` |
 | SBU lines of the plug | `pw.sbu.state`, `pw.sbu.pullups`, `pw.sbu.release()`, and `pw.sbu.route_usb()` |
+| Place of the SWD probe | `pw.swd.port = "header"` moves SWD to the header J701, and `"plug"` moves it back |
 | Button and slide switch | `pw.inputs.button`, `pw.inputs.switch`, and the iterator `pw.inputs.events()` |
 | Settings kept in flash | `pw.settings.plug_vbus_at_boot`, `button_action`, `meter_window`, `meter_deadband`, `uart_plug`, `plug_vbus_cut_current`, `vio_at_boot`, `plug_vbus_reverse_margin`, and `reset()` |
 | LEDs | `pw.leds.identify(5.0)` blinks the LEDs for 5 s, to find a dongle on the bench |

@@ -6,7 +6,8 @@ icon: lucide/bug-play
 # SWD over USB-C
 
 This page teaches you to flash and debug a microcontroller through the USB-C plug that also powers it, with the cable in
-either orientation.
+either orientation. A board without SWD on its USB-C connector takes four jumper wires to the header instead, as [SWD on
+the header](#swd-on-the-header) shows.
 
 SWD is the two-wire debug port of Arm microcontrollers. One wire, SWCLK, carries the clock, and the other, SWDIO,
 carries the data in both directions. A [[debug probe]] connects the computer to these two wires. Through it, a debugger
@@ -47,8 +48,9 @@ and the probe needs its supply to detect the [[plug]] orientation. The probe als
 probe may not have:
 
 - SWD only: no JTAG and no SWO.
-- No reset line, so a connection under reset is not possible. For firmware that turns its SWD pins off early, cut the
-  power with `pw power cycle` and connect right after the start.
+- No reset line on the plug, so a connection under reset is not possible there. For firmware that turns its SWD pins off
+  early, cut the power with `pw power cycle` and connect right after the start, or use [the header](#swd-on-the-header),
+  which has a reset line.
 - A clock from 10 kHz to about 3 MHz, because Portwright drives SWD from its own processor, bit by bit. Portwright
   lowers a faster request to what it can do, and `pw swd orientation` shows the clock in use.
   [Testing the debug link](swd_memtest.md) finds the fastest clock that works on your cable and board.
@@ -144,8 +146,8 @@ again, does not prevent the recovery. Two limits remain:
 
 The two SBU pins of the [[plug]] carry one function at a time: SWD, the plug UART, or I2C. A debugger cannot connect
 while a serial console holds the pins, and a console cannot open during a debug session. The command `pw sbu status`
-shows the function that holds them. To read a board's console while you debug it, connect the console to the header
-UART.
+shows the function that holds them. To read a board's console while you debug it, move one of the two to the header: the
+console to the header UART, or SWD as the next section shows.
 
 When a debugger ends its session, Portwright releases SWCLK and SWDIO to high impedance, so they drive nothing. A
 debugger that is killed, for example by the timeout of a test runner, does not end its session. The pins then stay
@@ -166,8 +168,50 @@ you like. A board that never got power from the plug during the session has a li
 The command `pw sbu release` does the same for every
 function on the SBU pins at once.
 
+## SWD on the header
+
+Many boards have their SWD pins on a small connector or on test pads, not on the SBU pins of their USB-C
+[[receptacle]]. For such a board, move SWD to the header J701 and connect it with four jumper wires:
+
+| Header pin | Signal | Board |
+|---|---|---|
+| 2 | H1 | SWCLK |
+| 3 | H2 | SWDIO |
+| 4 | H3 | Reset, often named NRST; optional |
+| 6 | GND | GND |
+
+The command `pw swd port` selects the place, and Portwright keeps the setting over a restart:
+
+```console
+--8<-- "docs/generated/advanced/swd/header.txt"
+```
+
+The debugger needs no other change: it connects to the same probe with the same command. Only one session runs at a
+time, and Portwright refuses a new port while a session runs. The command `pw swd port plug` moves SWD back to the
+[[plug]].
+
+The header differs from the plug in four ways:
+
+- **Reset**: H3 is the reset line of the [[target]]. Portwright only pulls it low or lets go of it, so the board's own
+  reset button keeps working. With this line, a debugger can connect under reset, for example with
+  `probe-rs run --connect-under-reset`. That reaches a board whose firmware turns off its SWD pins. Portwright takes H3
+  only when the debugger uses the reset, so without the reset wire you can use H3 for something else.
+- **Console**: the SBU pins stay free. A console on the plug UART therefore runs next to the debugger. The header UART
+  and the header I2C bus use H1 and H2 too, so they answer that SWD has the pins until the session ends.
+- **Orientation and CC**: the header pins cannot be turned over, and Portwright leaves the CC lines alone.
+- **Clock**: H1 and H2 carry the 3 MHz of the plug at 3.3 V and at 1.8 V. Near 2.5 V and at 1.2 V, Portwright lowers the
+  clock to about 2.5 MHz. These limits are calculated from a simulation of the header pins, not measured.
+
+[[VIO]] is the signal level here as well. Set it to within 5 % of the board's I/O voltage, because `pw vio detect`
+measures only the SBU pins. Below 3.0 V, Portwright switches on its pull-up resistors at H1 to H3 for the session.
+
+Switch the board on before you connect, and end the session before you switch it off. While a debugger works, SWCLK and
+SWDIO can feed a small current into a board without power. Between two accesses, both lines are low and feed nothing. A
+debugger that is killed leaves H1 and H2 to the session for 30 minutes at most, whatever the plug's power does. The
+command `pw swd release` frees them at once.
+
 ## Try it: Flash and debug over USB-C
 
 The lab [Flash and debug over the USB-C cable](https://github.com/vhrdtech/portwright/tree/main/labs/swd-over-usb-c)
 flashes a board through its USB-C connector with probe-rs and reads its log. It does so in both orientations of the
-[[plug]].
+[[plug]], and over jumper wires from the header.

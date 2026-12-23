@@ -158,7 +158,7 @@ pw adc read [CHANNEL..] [--raw]           # named channels (CLI-22)
 pw input status | watch                   # button, switch, events (CLI-22)
 pw hub status | recover                   # (CLI-22)
 pw led mode all-off|essential|normal | brightness LEVEL | identify [5s]   (CLI-21)
-pw swd status | mode | release(-> sbu release) | memtest   (CLI-17, CLI-18)
+pw swd port | orientation | release | memtest   (CLI-89, CLI-17, CLI-18)
 pw pd source on [--current A] [--sender-response-ms N]
 pw pd source off
 pw pd status

@@ -49,9 +49,9 @@ The [[dongle]] has four connectors. The [[receptacle]] J401 goes to the computer
 | Pin | Signal | Function |
 |---|---|---|
 | 1 | H0 | PB1, 3.3 V only: analog input, FDCAN2 TX. |
-| 2 | H1 | PB3, VIO level: USART5 TX, I2C3 SCL, SPI1 SCK. |
-| 3 | H2 | PB4, VIO level: USART5 RX, I2C3 SDA, SPI1 MISO. |
-| 4 | H3 | PB5, VIO level: SPI1 MOSI, USART5 RTS or DE, FDCAN2 RX. |
+| 2 | H1 | PB3, VIO level: USART5 TX, I2C3 SCL, SWCLK of the SWD host, SPI1 SCK. |
+| 3 | H2 | PB4, VIO level: USART5 RX, I2C3 SDA, SWDIO of the SWD host, SPI1 MISO. |
+| 4 | H3 | PB5, VIO level: SPI1 MOSI, USART5 RTS or DE, FDCAN2 RX, target reset of the SWD host. |
 | 5 | 3.3 V out | The board's 3.3 V. Never feed it from outside. |
 | 6 | GND | |
 | 7 | USB D+ | Hub port 3. |
@@ -177,7 +177,8 @@ off before a halt, because its row is not verified on a board:
 | Plug I2C clock | | | 400 | kHz | Simulated at VIO 1.2 V, 1.8 V, and 3.3 V. Not measured. |
 | SBU pull-ups, device side | | 2.2 | | kΩ | To VIO, switched. |
 | SBU pull-ups, MCU side | | 3.3 | | kΩ | To 3.3 V, switched. |
-| SWD clock | | | 3 | MHz | Bit-banged, at every VIO. Not measured on this board. |
+| SWD clock, plug | | | 3 | MHz | Bit-banged, at every VIO. Not measured on this board. |
+| SWD clock, header | | | 3 | MHz | 2.5 MHz near VIO 2.5 V and below 1.57 V. Calculated from a simulation, not measured. |
 | Fault voltage, any header line | −20 | | 20 | V | No time limit. |
 | Fault current, H1 to H3 | 9 | 10 | 11.5 | mA | Limiter, 0 to 55 °C. |
 | Pull-ups, H1 to H3 | | 1.8 | | kΩ | Dongle side, switched. |

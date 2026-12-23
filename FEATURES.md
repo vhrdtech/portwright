@@ -162,7 +162,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     SWDIO high. Levels that tell nothing leave `Normal` (`swd_orientation_unknown`).
   - **Power**: without VIO or the I/O expander the connect fails (`swd_no_supply`); the path lets go when VIO goes.
     CMSIS-DAP cannot say why, so `Swd::check_supply` in core does: `NoPower` with `Cause::Vio`, as `pw swd memtest` prints.
-  - **Not there**: SWO, JTAG and the target's reset have no pins. Their commands get the CMSIS-DAP answer for unsupported,
+  - **Not there**: SWO, JTAG and, on the plug, the target's reset have no pins (the header has a reset, FW-116).
+    Their commands get the CMSIS-DAP answer for unsupported,
     `swd.mode` = `Spi` is refused. After `sbu.release` the debugger must connect again.
   - **A second Portwright through its receptacle**: SBU1 is SWCLK, SBU2 is SWDIO there, by fixed 100R. It needs only its
     own 3.3 V: the port protection (U401) then passes the lines without its firmware or CC. A firmware that hangs,
@@ -182,6 +183,28 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     - VIO off in a session: both lines Hi-Z, probe-rs reports an error, a new connect works after VIO is on again.
     - A second B153B on the plug, blank and with a firmware in an endless loop: IDCODE, halt and flash (RCPT-3).
     - 24 h of connect, memtest, disconnect; no missed watchdog feed, API answers during a memtest (SYS-2).
+- 🧪 **FW-116 SWD host on the header J701** (`src/swd_header.rs`, `src/swd.rs`): H1 = SWCLK, H2 = SWDIO, H3 = the target's
+  reset. `swd.port` (API-83) selects plug or header, one session at a time; a change during a session is refused.
+  - **Bit loop**: that of FW-89, instruction for instruction. The lines have pass FETs without a direction pin, so SWDIO
+    turns with the MCU's pin alone (`sbu_path::Swdio` without `dir`).
+  - **Pins**: H1 / H2 come from `uart[1]` as `i2c[1]` takes them, H3 at the first reset command. The losers answer `InUse`
+    with `Cause::HeaderSwd` or `HeaderSwdReset`. SBU and the plug CC stay free, so `uart[0]` runs beside a session.
+  - **Reset**: open drain. `DAP_SWJ_Pins` and `DAP_ResetTarget` work it (10 ms low, 10 ms to rise); on the plug they answer
+    as before.
+  - **SWCLK** (`turn::header_swclk_limit_hz`): 3 MHz at VIO 3.0 V and up and from 1.57 to 2.0 V, else 2.49 MHz. Calculated
+    from the simulated rates of notes_b153b.md N14, not measured; no rate is given there below 1.65 V.
+  - **Pull-ups**: `MCU_PU_EN` is on in a session below VIO 3.0 V. It also pulls PB6 / PB7 of the SBU path.
+  - **An unpowered target**: H1 / H2 are low between accesses; in an access, or with the pull-ups on, about 0.9 mA can flow.
+    A silent debugger loses the session after 30 min (FW-71). A panic or HardFault makes PB3 to PB5 analog.
+  - **SPI1 would gain little as wired** (calculated): in master mode it drives data only on MOSI, which is H3, so with
+    SWDIO on H2 it could only read. 4 MHz is its next step (64 MHz / 16) and the lines allow 5.6 MHz at 3.3 V. With
+    SWDIO on H3 and the reset on H2 it could do both ways, and free the CPU during a transfer.
+  - Own share of flash 2.95 KiB. Built dev and release; host tests on the simulated target. Not run on a rev B board. To check there:
+    - IDCODE and memtest of an STM32 on four jumper wires at 100 kHz, 1 MHz and 3 MHz, VIO 1.8 and 3.3 V; a 1.2 V
+      and a 2.5 V target at the capped clock.
+    - `probe-rs --connect-under-reset` on a firmware that turns SWD off at start; the board's reset button in a session.
+    - A console on `uart[0]` at 921 600 Bd during a memtest: no byte lost. `uart[1]` is back after the session.
+    - H1 to H3 high-Z after disconnect, `swd release`, VIO off, a panic and a HardFault; the current into an unpowered board.
 - 🧪 **FW-92 Rev B pin map beyond the LEDs**: every pin of the board's own circuits is in
   `fw/portwright/src/board.rs` (LEDs, hub, VBUS switch, ADC inputs, held pins), from the B153B netlist and
   notes_b153b.md N4, N7, N8, N9, N12, N15. A rev B build drives PB13 `PWR_EN` (R601 down), PC13 `~HUB_RESET` open
@@ -416,7 +439,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     min when plug VBUS was never on in the session.
   - **What a debugger that was only silent sees**: a protocol error for its next command, until it connects again.
     Counter `dap_silent_sessions`, and a log line. The mock follows the same rules on its scene clock.
-  - **Still there**: with plug VBUS on, a killed debugger's session stays until the next connect or `sbu.release`.
+  - **Still there**: with plug VBUS on, a killed debugger's session on the plug stays until the next connect or
+    `sbu.release`.
+  - **On the header** (FW-116) plug VBUS does not count: 30 min of silence end the session, with VBUS on too.
   - **To check on rev B**: `kill -9` of `probe-rs gdb`, then `pw power off`: `swd.session` is `Idle` and A5 at 0 V after
     about 5 s, `dap_silent_sessions` = 1. A gdb halted for 10 minutes with plug VBUS on goes on. `probe-rs run` with RTT
     keeps its session through `pw power cycle --off 10s`.
@@ -950,7 +975,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   | Part | Size | For |
   |---|---|---|
   | Receive slots, 512 B each with a head | 16, 8320 B | both ports, `portwright_board::rx_pool`, `src/rx_pool.rs` |
-  | DMA ring | 3 of 3072 B | each receiver: the header's, the plug's two (`RX_RING`, `src/uart.rs`; SWD borrows the plug's) |
+  | DMA ring | 3 of 3072 B | each receiver: the header's, the plug's two (`RX_RING`, `src/uart.rs`) |
   | Transmit pipe, the credit of `tx` | 2 of 2048 B | each port (`TX_BUF`) |
   | LZ4 encoder with its stream | 6296 B | the stream that has it (`src/ww/uart.rs`, `RxState`) |
   | Sum | 27928 B, before 37832 | without the heads of the pipes and the pool's own state |
@@ -1655,6 +1680,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `display` doc lines, shown by the same CLI and Python texts as before. Release flash 329.46 to 324.92 KiB (12 Dec 2026,
   includes the wire_weaver 0.7 / SRV-66 port). Tested on B153A rev A (12 Dec 2026): an `InUse` holder refusal reads as before; the `debug-api` pin refusals are mock-tested only.
 
+- 🧪 **API-83 `swd.port`**: `SwdPort::Plug` (default) or `Header`, kept in the settings (slot 13); a change while a session
+  runs or starts is `InUse`. `HeaderFunction::Swd` in `header.io_function`, `Cause::HeaderSwd` and `HeaderSwdReset`. Joined
+  0.13.3, wire w4.7. In core, the mock (CORE-22 answers on both ports) and Python `pw.swd.port`. Not run on a board; to
+  check: the setting outlives a power cycle, and `pw swd port plug` during a session on the header is refused.
+
 ## Host library (`CORE`)
 
 - 🧪 **CORE-15 Programs share the dongle through the ww hub**: `wire_weaver_client`'s `hub` feature is on, so a `pw`
@@ -1786,7 +1816,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   bench. The probe connects under the firmware's rules (`MockState::swd_connect`, FW-89): VIO on, SBU free, the clock capped,
   the plug CC driven unless a UCPD2 role or the PD source has it. The target answers only with plug VBUS on; it holds an
   SWD session (`pw swd orientation` shows it) while attached. Reads flip one bit in about 20000 words above 2000 kHz; link time is counted per word, 54 kB/s
-  at 3 MHz as the datasheet states. The board's shell has `selftest`: it prints a HardFault report and boots again
+  at 3 MHz as the datasheet states. It answers on the plug's SBU lines and on H1 / H2 of the header, where `swd.port` says
+  (API-83). The board's shell has `selftest`: it prints a HardFault report and boots again
   with the reset cause in its log. Unit tests in `swd_target.rs` and `scene.rs`; mock only, no board needed.
 - ✅ **CORE-24 Mock GPIO on SBU takes SBU**: GPIO on `sbu1` / `sbu2` holds the SBU lines in the mock as the firmware's
   claim table does (`Holder::PlugSbu` on PA1 / PA0): `sbu.function` says `Gpio`, the plug UART and `i2c[0]` answer
@@ -1990,6 +2021,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   check: `pw swd orientation` prints `auto`; `swapped` then `normal` read back; with a probe-rs session running
   `pw swd release` ends it and prints `sbu: off`; same on a firmware whose `sbu.release` is `Unimplemented` (exit 4,
   plain message). CMSIS-DAP itself (FW-15) is not a `portwright` subcommand, probe-rs talks to it directly over USB. ^revB
+- 🧪 **CLI-89 `swd port [plug|header]`** (`portwright-cli/src/commands/swd.rs`): shows or sets `swd.port` (API-83) with the
+  session that runs there; text and json (`port`, `connected`, `swclk_hz`). `swd release` ends the session on the port in
+  use and prints `header: uart` or `sbu: off`; `swd orientation` speaks of the plug only. Tested on the mock. To check on
+  rev B: the lab `swd-over-usb-c` with four jumper wires.
 - ✅ **CLI-18 `swd memtest`**: CORE-5 from the command line, `--chip` (probe-rs name), `--probe` (Portwright by
   default), `--speed` list in kHz, `--base`/`--size` (default the chip's largest RAM), `--pattern`, `--seed`,
   `--passes`, `--no-restore`; text with colour and a spinner, `json`/`jsonl`; exit 1 on any mismatch. Tested
@@ -2457,7 +2492,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   - `header-gpio-adc`: the LED on H3 follows `pw gpio write`, `pw gpio watch h2` prints each press, and `pw adc read h0`
     is half of the cell's voltage.
   - `inrush`: two `pw` processes share the dongle, and `inrush.jsonl` has the samples from before and after switch-on.
-  - `swd-over-usb-c`, `swd-memtest`, `portwright-debugs-portwright`: the `probe-rs` and `pw swd` lines as written.
+  - `swd-over-usb-c`, `swd-memtest`, `portwright-debugs-portwright`: the `probe-rs` and `pw swd` lines as written, the
+    first two also over four jumper wires from the header.
   - `target-level`: `pw vio detect` on a 1.2 V, a 1.8 V and a 3.3 V board. `power-back-feed`: a device that feeds back.
   - `safe-first-power-on`: a healthy board trips at 0.3 A at most once, and stays on at 1 A.
   - `shortest-dropout`: the dropout at the plug with an oscilloscope. `boot-time`: a real timeline.
@@ -2466,10 +2502,6 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - ✅ **PKG-4 License**: `MIT OR Apache-2.0` for the firmware, the libraries, the Python module and the CLI: the
   workspace's `license`, `fw/portwright/Cargo.toml`, `LICENSE-MIT` and `LICENSE-APACHE` at the root. The packages of
   PKG-3 read it from the workspace. The hardware is licensed separately (CERN-OHL-S-2.0).
-- 💡 **PKG-6 SBU breakout**: a small USB-C receptacle board with SBU1, SBU2, CC, VBUS, GND (and D+/D-) on 2.54 mm
-  pins and labels, for wiring Portwright's SBU functions (UART, I2C, SWD, GPIO) to a board without Portwright's SBU
-  convention; sold with it or as an accessory. The UART and I2C labs use the header J701 first and need none; lab
-  `swd-over-usb-c` names it as one of two ways.
 - 🧪 **PKG-7 GitHub Action** (`action/action.yml`, used as `vhrdtech/portwright/action@REF`, in this repository): a
   composite action that installs `pw` from its own version when the runner has none, runs `run` under
   `pw device lock` (CORE-8; `device`, `lock-wait`) and uploads `artifacts` (current and totals files). Used by
@@ -2514,6 +2546,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 
 ## Dropped and superseded
 
+- **PKG-6 SBU breakout**: dropped, USB-C breakout boards are on the market (Roman, 23 Dec 2026). The labs use the header
+  J701 for boards without signals on SBU.
 - **FW-47 Rev A workarounds behind the feature `rev_a`**: dropped, the code is for rev B only. The last firmware and
   tools for B153A are at the tag `rev-a-final` (release 0.38.0).
 - **FW-17 Plug CC drive for SWD-host**: rev A's stopgap (PD0 / PD2 push-pull high during a session, tested on B153A +

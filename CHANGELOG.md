@@ -13,6 +13,11 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Python `pw.pd.caps()`, mock scene `charger`, a book page and the lab "Charger inspector" for the same (API-24).
 - Until the charger's VBUS is gone, everything that switches plug VBUS on is refused, naming the PD sink (API-24).
 - Tested: PD sink on the host, against usbpd's source, and on the mock; not run on a rev B board (API-24).
+- Firmware: SWD host on the header J701: H1 SWCLK, H2 SWDIO, H3 target reset; one session at a time (FW-116).
+- Connect under reset works on the header; a console on the plug's SBU lines runs beside the debugger (FW-116).
+- `pw swd port plug | header` selects where SWD is, plug by default; the dongle keeps it (CLI-89).
+- API and Python: `swd.port`, `HeaderFunction::Swd` and two causes, in 0.13.3 / w4.7 (API-83).
+- Tested: SWD on the header on the host and the mock; not run on a rev B board (FW-116).
 - Dev firmware can load the browser app from another site: `PORTWRIGHT_DEV_APP_SITE` at build; a release refuses it (API-21).
 - `just release-sign VERSION` signs a release and publishes it after a question, from any checkout (CLI-61).
 - Lab book: five new labs: I/O level, back-feed, boot time, short dropouts, hands-free bootloader (PKG-5).
@@ -24,6 +29,9 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Changed
 
+- `pw swd release` frees the port in use, and prints `header: uart` after a session on the header (CLI-89).
+- `pw swd orientation` prints `in use: none, no SWD session on the plug` without one (CLI-17).
+- Lab book: the SWD labs also work with four jumper wires to the header; the SBU breakout is dropped (PKG-6).
 - Firmware: the code that sends answers is in flash once, 5.2 KiB less (FW-63).
 - `pw power on` and `pw power cycle` wait about 0.1 s, report a trip with its peak, and exit 1 (CLI-87).
 - JSON: `peak_ma` in that report after a trip, and `trip_delay_ms` in an `auto` mode (CLI-87, FW-114).

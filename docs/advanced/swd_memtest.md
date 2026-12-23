@@ -17,6 +17,9 @@ them back. A bit that comes back wrong shows up with its address, the value writ
 is reliable, so a mismatch almost always points at the link. The cause is then the cable, the SBU path on the board, or
 a clock that is too fast for them.
 
+The test runs where `pw swd port` puts SWD: on the SBU pins of the [[plug]], or on [the
+header](swd.md#swd-on-the-header). On the header, the jumper wires take the place of the cable, so keep them short.
+
 ## Running the test
 
 The command needs the chip's name as probe-rs knows it, such as `STM32G0B1CETx`. With that name, it finds the RAM in the
