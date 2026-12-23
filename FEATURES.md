@@ -2429,7 +2429,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   PKG-3 read it from the workspace. The hardware is licensed separately (CERN-OHL-S-2.0).
 - 💡 **PKG-6 SBU breakout**: a small USB-C receptacle board with SBU1, SBU2, CC, VBUS, GND (and D+/D-) on 2.54 mm
   pins and labels, for wiring Portwright's SBU functions (UART, I2C, SWD, GPIO) to a board without Portwright's SBU
-  convention; sold with it or as an accessory. Labs `serial-console`, `i2c-on-the-plug`.
+  convention; sold with it or as an accessory. The UART and I2C labs use the header J701 first and need none; lab
+  `swd-over-usb-c` names it as one of two ways.
 - 🧪 **PKG-7 GitHub Action** (`action/action.yml`, used as `vhrdtech/portwright/action@REF`, in this repository): a
   composite action that installs `pw` from its own version when the runner has none, runs `run` under
   `pw device lock` (CORE-8; `device`, `lock-wait`) and uploads `artifacts` (current and totals files). Used by

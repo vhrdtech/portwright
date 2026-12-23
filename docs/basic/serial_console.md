@@ -275,6 +275,6 @@ loopback, so every byte that Portwright sends comes back. That is a quick test o
 ## Try it: Serial console over the USB-C cable
 
 The lab [Serial console over the USB-C cable](https://github.com/vhrdtech/portwright/tree/main/labs/serial-console)
-reaches a development board's console through the same USB-C cable that powers it, with the cable either way round. It
-opens the console with `pw uart open`, listens with `pw uart monitor`, and connects a terminal program through
-`pw uart pty`.
+reaches a development board's console with three wires to the header, or through the same USB-C cable that powers
+the board, with the cable either way round. It opens the console with `pw uart open`, listens with `pw uart monitor`, and
+connects a terminal program through `pw uart pty`.

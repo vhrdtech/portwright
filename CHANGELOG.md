@@ -21,6 +21,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw power on` and `pw power cycle` wait about 0.1 s, report a trip with its peak, and exit 1 (CLI-87).
 - JSON: `peak_ma` in that report after a trip, and `trip_delay_ms` in an `auto` mode (CLI-87, FW-114).
 - Python: `power.on()` and `power.cycle()` wait the same way; `VbusStatus.peak` is the current that tripped it (CLI-87).
+- Lab book: UART, I2C and I/O level labs use the header J701 first and need no SBU breakout (PKG-5).
 - `pw header` help and the Python docs name the header J701, as on rev B (CLI-16).
 - Lab book: all labs checked against rev B, with corrected pins, limits and safety notes; not run on a board (PKG-5).
 - **Breaking:** `pw` 0.40.0 cannot use this firmware, update `pw`; the new `pw` works with firmware 0.40.0 (API-81).
