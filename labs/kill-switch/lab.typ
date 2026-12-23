@@ -40,8 +40,8 @@ cable.
 The lamp follows each command within a few milliseconds. `pw power cycle` returns when power is back, so a script
 can go on right away. `pw power status` shows the mode `on, max 5.50 V` and the lamp's current.
 
-#tip[`on`, `off` and `cycle` exit non-zero when VBUS doesn't end up where asked (a trip, a fault): in a script,
-  `pw power on || echo "it tripped"`.]
+#tip[`pw power on` reports the state right after the switch closes, so it can print `on` although a limit cuts the power
+  a few milliseconds later. In a script, wait for a moment, and then check `pw power status`.]
 
 == What next
 

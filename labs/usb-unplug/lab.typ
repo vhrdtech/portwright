@@ -4,7 +4,7 @@
   title: [Unplug without unplugging],
   time: "10 min",
   needs: ([Portwright], [a USB device: a flash drive, a keyboard, a dev board]),
-  features: ("CLI-6", "CLI-26"),
+  features: ("CLI-6", "CLI-26", "CORE-4", "FW-74"),
 )
 
 == Goal
@@ -34,6 +34,8 @@ system and your application cope with a device that goes away.
   print(f"re-enumerated after {t:.2f} s")
   ```
 ])
+
+#cc-open()
 
 == What you should see
 

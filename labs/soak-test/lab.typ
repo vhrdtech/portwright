@@ -12,6 +12,9 @@
 Find the rare bugs: let your device live through days of random but realistic events (power cuts, unplugs, short
 dropouts, reconnects), check after each that it recovers, and log everything for the morning.
 
+#todo[`pw soak` is not built (`CLI-43`). Everything it calls exists, so a script with `pw power cycle`, `pw usb cycle`,
+  `pw power pulse`, and `pw uart expect` does the same today, without the report and the replay.]
+
 == Steps
 
 The check reads the console over Portwright's SBU lines, which work at the VIO level. VIO is off after a start, so set it to
@@ -35,7 +38,7 @@ the I/O voltage of the device before the test.
 
   [[event]]
   kind = "power-pulse"
-  off = "200us..20ms"
+  off = "200us..20ms"          # the switch needs about 2 ms to turn on again
   weight = 2
 
   [[event]]

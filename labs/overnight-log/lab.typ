@@ -4,7 +4,7 @@
   title: [A night of power],
   time: "10 min + a night",
   needs: ([Portwright], [a device to charge or run overnight: phone, earbuds case, a board on a test]),
-  features: ("API-12", "CLI-11", "FW-29", "CLI-29"),
+  features: ("API-12", "CLI-11", "FW-29", "CLI-29", "FW-74"),
 )
 
 == Goal
@@ -36,6 +36,8 @@ Keep the computer awake for the night and on its charger: `pw` can only log whil
   df.plot(x="t_s", y="power_mw"); plt.show()
   ```
 ])
+
+#cc-open()
 
 #todo[Portwright does not keep a history of its own yet, so a computer that goes to sleep leaves a hole in the log
   (`FW-29`). `pw` cannot summarise or draw a log file either (`CLI-29`).]

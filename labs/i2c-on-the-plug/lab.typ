@@ -34,9 +34,20 @@ of the sensor before you use them.
   pw i2c write 0x76 0xF4 0x27           # normal mode
   pw i2c read 0x76 8 --reg 0xF7 -f json # raw pressure, temperature, and humidity bytes
   ```
+], python: [
+  ```python
+  import portwright, time
+  pw = portwright.open()
+  pw.power.on()
+  pw.vio.level = 3.3
+  bus = pw.i2c.plug(pullups=True)       # leave `pullups` out if the breakout has its own
+  print([hex(a) for a in bus.scan()])
+  print(bus.read_reg(0x76, 0xD0))       # chip id: 96 = 0x60 = BME280
+  bus.write_reg(0x76, 0xF4, 0x27)       # normal mode
+  time.sleep(0.1)
+  print(bus.write_read(0x76, b"\xf7", 8).hex())   # raw pressure, temperature, and humidity bytes
+  ```
 ])
-
-#todo[Python has no I2C yet (`CORE-13`). Until then, a script calls `pw i2c`.]
 
 == What you should see
 

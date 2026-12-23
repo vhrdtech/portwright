@@ -4,7 +4,7 @@
   title: [Charger inspector],
   time: "15 min",
   needs: ([Portwright], [a USB-C PD charger with a C-to-C cable], [a computer to read the result]),
-  features: ("API-23", "CLI-25", "FW-28", "API-11", "API-12"),
+  features: ("API-23", "API-24", "CLI-25", "FW-28", "API-11", "API-12"),
 )
 
 == Goal
@@ -12,11 +12,18 @@
 Find out what a USB Power Delivery charger offers: which voltages and currents, fixed or programmable (PPS), and
 whether it keeps its promise under load.
 
+#todo[The software for this lab is not built. Rev B can do it: both of its USB-C ports have a Power Delivery controller. The
+  firmware cannot ask a charger for its offers yet, neither on the receptacle (`API-23`) nor on the plug (`API-24`), and
+  it cannot work through a task without a computer (`FW-28`).]
+
 == Setup
 
 A charger has no USB data, and the receptacle is Portwright's only way to a computer. So Portwright inspects on its own:
 plug the charger's cable into Portwright's receptacle, Portwright runs from the charger's 5 V, asks for its capabilities,
 shows the result on its LEDs and keeps it. Then move Portwright back to the computer and read the record.
+
+Rev B also allows a second way, with a live view: push Portwright's plug into the charger's port, and leave the receptacle
+connected to the computer. Portwright then asks for the offers on its plug, and the plug's switch stays off.
 
 #photo[A 65 W charger feeding Portwright on the desk, the LEDs blinking the result]
 

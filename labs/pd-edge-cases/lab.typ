@@ -4,7 +4,7 @@
   title: [PD edge cases for your own device],
   time: "1 h",
   needs: ([Portwright], [a device of your own with a USB-PD sink]),
-  features: ("API-30", "CLI-25", "CLI-44"),
+  features: ("API-30", "CLI-25", "CORE-13", "CLI-44"),
 )
 
 == Goal
@@ -20,6 +20,16 @@ Portwright acts as a PD source with a small offer, 5 V at 0.5 A, and prints ever
   pw pd log --restart --for 5        # restart the source and print the messages of the next 5 s
   pw pd status                       # the state and the contract
   pw pd source off
+  ```
+], python: [
+  ```python
+  import portwright, time
+  pw = portwright.open()
+  pw.pd.source_on(max_current=0.5)
+  time.sleep(2)
+  state = pw.pd.state
+  print(state.state, state.contract)
+  pw.pd.source_off()
   ```
 ])
 

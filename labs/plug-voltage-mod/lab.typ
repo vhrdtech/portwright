@@ -4,7 +4,7 @@
   title: [See the plug-side voltage],
   time: "10 min",
   needs: ([Portwright rev B], [a device that draws an amp or more, e.g., a phone that charges]),
-  features: ("FW-99", "CLI-22", "API-12", "CORE-4", "FW-35"),
+  features: ("FW-99", "CLI-22", "API-12", "CORE-4", "FW-98", "FW-35"),
 )
 
 == Goal

@@ -12,6 +12,8 @@
 Use the header's four IO pins, H0 to H3, as a small logic analyzer: sample them at up to a few MHz, stream to the
 computer and look at the result in PulseView, with protocol decoders.
 
+#todo[Rev B has the pins and the timer for this lab, but the firmware and `pw` cannot capture yet (`FW-37`, `CLI-42`).]
+
 == Steps
 
 #steps(cli: [
@@ -21,6 +23,9 @@ computer and look at the result in PulseView, with protocol decoders.
   pulseview capture.sr
   ```
 ])
+
+#safety[H1 to H3 read signals at the VIO level, 1.2 to 3.3 V, so set VIO with `pw vio set` first. H0 is for 3.3 V signals
+  only. Connect GND to pin 6 before the signals.]
 
 == What you should see
 

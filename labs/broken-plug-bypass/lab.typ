@@ -26,8 +26,10 @@ board, or a pigtail made for Portwright with both CC lines, keep everything.
 == Steps
 
 1. Check each wire with a multimeter against the pad labels before powering.
-2. `pw power on --trip 0.2` with nothing connected: `pw power meter` should show no current.
-3. Connect the board: it enumerates and `pw power meter` reads its current. If the console stays silent, set the
+2. Run `pw power on --trip 0.2` with nothing connected. `pw power status` shows the plug on, and `pw power meter` reads less
+  than 20 mA, the offset of the meter.
+3. Run `pw power off`, and connect the board. Run `pw power on --trip 1`: the board enumerates, and `pw power meter` reads
+  its current. If the console stays silent, set the
    orientation by hand with `pw sbu orientation normal` or `pw sbu orientation swapped`.
 
 == What you should see

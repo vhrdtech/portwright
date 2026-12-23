@@ -17,7 +17,7 @@ The header J701 has four IO pins, H0 to H3, on its pins 1 to 4. Connect them lik
 
 - H3 → 1 kΩ resistor → LED → GND.
 - H2 → button → GND.
-- H0 → the middle of a 1:2 divider from a Li-ion cell. H0 is the only analog input on the header and reads up to 3.3 V.
+- H0 → the middle of a 1:2 divider from a Li-ion cell. H0 is the only analog input on the header and reads up to 3.0 V.
 - GND of the LED, the button, and the cell → pin 6 or pin 9.
 
 #photo[Breadboard with an LED, a button and a cell holder wired to the header]
@@ -36,9 +36,22 @@ H1 to H3 work at the VIO level, which is off after a start, so set VIO before yo
   pw adc read h0                        # the middle of the divider: half of the cell's voltage
   pw gpio mode h2 off                   # gives H1 and H2 back to the header UART
   ```
+], python: [
+  ```python
+  import portwright, time
+  pw = portwright.open()
+  pw.vio.level = 3.3
+  led, button = pw.gpio.header.h3, pw.gpio.header.h2
+  led.set_mode("output", False)
+  button.set_mode("input-pullup")
+  print(f"cell: {2 * pw.adc.read('h0').value:.2f} V")
+  for _ in range(200):                    # 10 s: the LED follows the button
+      led.value = not button.value        # pressed reads low
+      time.sleep(0.05)
+  led.set_mode("off")
+  button.set_mode("off")
+  ```
 ])
-
-#todo[Python has no GPIO or ADC yet (`CORE-13`). Until then, a script calls `pw gpio` and `pw adc`.]
 
 == What you should see
 
@@ -46,7 +59,7 @@ The LED follows `pw gpio write`, and `pw gpio watch` shows each press and releas
 hold the button a little longer, or pass a shorter `--interval`. Twice the voltage on H0 is the voltage of the cell.
 
 #safety[The header pins are 3.3 V logic. Use a divider for anything higher. The pins withstand ±20 V from outside, but the
-  ADC reads only up to 3.3 V.]
+  ADC reads only up to 3.0 V.]
 
 == What next
 

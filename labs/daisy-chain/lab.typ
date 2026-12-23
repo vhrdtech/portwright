@@ -26,8 +26,12 @@ uses up. A playful way to learn why "too many hubs" fails.
 == What you should see
 
 The last command prints the label, the voltage in volts, and the current in milliamps of each dongle. Each dongle adds a
-hub tier, some voltage drop, and its own current. USB allows five hubs between
-the computer and a device: the device behind the fifth dongle doesn't enumerate, the first four do.
+hub, some voltage drop, and its own current. USB allows five hubs in a row between the computer and a device. So a device
+behind the fifth dongle still works, and a sixth dongle does not enumerate. Many computers and docks have a hub inside,
+which takes one of the five.
+
+#safety[The whole chain draws its current from one port of the computer, through the first dongle. Add up the currents, keep
+  the sum below what the port gives (0.5 to 3 A), and put no device with a high current at the end.]
 
 == What next
 

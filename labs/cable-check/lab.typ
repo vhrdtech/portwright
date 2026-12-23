@@ -4,7 +4,7 @@
   title: [Is it the cable?],
   time: "20 min",
   needs: ([Portwright], [two or three USB-C cables], [a device that draws 1 A or more]),
-  features: ("API-12", "CLI-11", "API-27", "CLI-31"),
+  features: ("API-12", "CLI-11", "API-27", "CLI-31", "FW-74"),
 )
 
 == Goal
@@ -30,6 +30,8 @@ The cable under test goes between the computer (or charger) and Portwright's rec
 
 The drop is the first voltage minus the second one. Divide it by the current to get the resistance of the port, the
 cable, and the connectors together.
+
+#cc-open()
 
 #todo[Portwright cannot read a cable's e-marker, the chip that names its current and speed, yet (`API-27`, `CLI-31`).]
 

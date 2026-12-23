@@ -19,6 +19,9 @@ labelled with its slot.
 
 #photo[A shelf of SBCs, the controller at the end, a bundle of dongles]
 
+#safety[A single-board computer can draw 1 to 3 A, and a port of a USB hub often gives less than 1 A. Choose hubs that
+  state the current per port, add up the rack, and start with `pw power on --trip` set to what one port gives.]
+
 == Steps
 
 Portwright's SBU lines, which carry the console, work at the VIO level. VIO is off after a start, so set it to the I/O

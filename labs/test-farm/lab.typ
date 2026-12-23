@@ -21,6 +21,7 @@ Run ten boards from one PC: each dongle named after its slot, and commands for o
   ```sh
   pw device label rack1-slot3 --notes "nrf52 rev C"   # once per dongle, stored in it
   pw device list --tree                    # which dongle on which hub port, with labels
+  pw each 'rack1-*' -- power on            # `power cycle` needs the power on first
   pw -d rack1-slot3 power cycle
   pw each 'rack1-*' -- power cycle         # in parallel, one result line per dongle
   pw each '*' -- power meter               # the whole farm's power, one line each
@@ -32,6 +33,7 @@ Run ten boards from one PC: each dongle named after its slot, and commands for o
   for entry in portwright.list():
       if entry.label.startswith("rack1-"):
           with portwright.open(entry.serial) as d:
+              d.power.on()
               d.power.cycle(off=1.0)
   ```
 ])
