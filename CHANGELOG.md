@@ -14,7 +14,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - **Breaking:** `pw` 0.40.0 cannot use this firmware, update `pw`; the new `pw` works with firmware 0.40.0 (API-81).
 - API 0.13.2: the same API with the unit names of exact_units 0.2, wire w4.6 as before (API-81).
-- Libraries: exact_units 0.2.0, ww_base and ww_stdlib 0.20.0, wire_weaver, vhrd_cli 0.3.3, embedded_bedrock 0.14.0 (API-81).
+- Libraries: exact_units 0.2.0, ww_base, ww_stdlib 0.21.0, wire_weaver 0.19.1, vhrd_cli 0.3.3, embedded_bedrock 0.14.0 (API-81).
+- `pw` calls newer firmware on the same wire line without its snapshots, with one warning (API-81).
 - Firmware release build: 1.4 KiB more flash; not run on a board (API-81).
 - Signing a release shows framed questions, `*` per password character, and steps with durations; the key opens in seconds (CLI-61).
 

@@ -1555,7 +1555,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   0.2, on the libraries that take it. `api_0_13_1_and_0_13_2_are_the_same_on_the_wire`
   (`portwright_api/tests/evolution.rs`) compares the two snapshots both ways. `pw` 0.40.0 connects to this firmware but
   refuses most items as `Unimplemented`: the firmware leaves out definitions that `pw` 0.40.0 has no snapshot of, and its
-  client takes their items for missing. A `pw` with this version works with firmware 0.40.0. Release image: 482.3 KiB
+  client takes their items for missing. From wire_weaver 0.19.1 (CLT-116) on, `pw` sends such calls and names the
+  definitions in one warning. A `pw` with this version works with firmware 0.40.0. Release image: 482.3 KiB
   flash (96.1 %, 480.9 before), 114.7 KiB RAM, 29.3 KiB room for the stack, the largest frames as before. Tested on the
   mock; not run on a board.
 - 🧪 **API-79 the target's level** (`portwright_api` 0.13.1, wire w4.6): `vio.detect` measures the target on the plug SBU
