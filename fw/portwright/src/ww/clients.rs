@@ -135,6 +135,21 @@ pub(super) enum ClientOut<'s> {
     Net(EventWriter<'s, Sink<'s, crate::net::NetTx, crate::net::NetRx>>),
 }
 
+impl ClientOut<'_> {
+    /// [`EventOut::send_reply_with`] of every type of answer and event: the sending is in flash once, not once per type.
+    async fn send_erased(
+        &mut self,
+        route: Route,
+        ser: &mut dyn FnMut(&mut [u8]) -> Result<usize, SwError>,
+    ) -> Result<(), SendError> {
+        match self {
+            ClientOut::Usb(out) => out.send_reply_with(route, ser).await,
+            #[cfg(feature = "net")]
+            ClientOut::Net(out) => out.send_reply_with(route, ser).await,
+        }
+    }
+}
+
 impl EventOut for ClientOut<'_> {
     async fn send_with<F>(&mut self, ser: F) -> Result<(), SendError>
     where
@@ -143,15 +158,11 @@ impl EventOut for ClientOut<'_> {
         self.send_reply_with(Route::EVENT, ser).await
     }
 
-    async fn send_reply_with<F>(&mut self, route: Route, ser: F) -> Result<(), SendError>
+    async fn send_reply_with<F>(&mut self, route: Route, mut ser: F) -> Result<(), SendError>
     where
         F: FnMut(&mut [u8]) -> Result<usize, SwError>,
     {
-        match self {
-            ClientOut::Usb(out) => out.send_reply_with(route, ser).await,
-            #[cfg(feature = "net")]
-            ClientOut::Net(out) => out.send_reply_with(route, ser).await,
-        }
+        self.send_erased(route, &mut ser).await
     }
 
     async fn send_reply_bytes(&mut self, route: Route, message: &[u8]) -> Result<(), SendError> {

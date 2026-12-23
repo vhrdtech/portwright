@@ -13,6 +13,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Changed
 
+- Firmware: the code that sends answers is in flash once, 5.2 KiB less (FW-63).
 - `pw header` help and the Python docs name the header J701, as on rev B (CLI-16).
 - Lab book: all labs checked against rev B, with corrected pins, limits and safety notes; not run on a board (PKG-5).
 - **Breaking:** `pw` 0.40.0 cannot use this firmware, update `pw`; the new `pw` works with firmware 0.40.0 (API-81).
