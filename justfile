@@ -132,7 +132,7 @@ test *flags:
 # Run all tests
 [group: 'rust']
 test-all:
-    cargo test --workspace --all-features --locked
+    cargo test --workspace --all-features --locked --no-fail-fast
     {{just_executable()}} py-test
     {{just_executable()}} book-check
 
