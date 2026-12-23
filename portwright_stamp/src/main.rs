@@ -1,9 +1,10 @@
 use std::process::ExitCode;
 use std::{env, fs};
 
-use portwright_stamp::{page, stamp};
+use portwright_boot::image::FLASH_START;
+use portwright_stamp::{flash, page, stamp};
 
-const USAGE: &str = "usage: portwright_stamp image ELF | page ELF OUT [--check]";
+const USAGE: &str = "usage: portwright_stamp image ELF | page ELF OUT [--check] | flash ELF OUT";
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -12,6 +13,7 @@ fn main() -> ExitCode {
         ["image", elf] => image(elf),
         ["page", elf, out] => write_page(elf, out),
         ["page", elf, out, "--check"] => check_page(elf, out),
+        ["flash", elf, out] => write_flash(elf, out),
         _ => Err(USAGE.to_owned()),
     };
     match result {
@@ -45,6 +47,14 @@ fn write_page(path: &str, out: &str) -> Result<(), String> {
         "boot page {} for layout {}: {out}",
         info.version, info.layout
     );
+    Ok(())
+}
+
+fn write_flash(path: &str, out: &str) -> Result<(), String> {
+    let elf = read(path)?;
+    let flash = flash(&elf).map_err(|e| format!("{path}: {e}"))?;
+    write(out, &flash)?;
+    println!("{} bytes from {FLASH_START:#010x}: {out}", flash.len());
     Ok(())
 }
 

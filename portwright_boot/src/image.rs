@@ -44,6 +44,9 @@ pub const HEADER_CRC_WORDS: usize = HEADER_WORDS - 1;
 pub const VERSION_START: u32 = HEADER_START + HEADER_BYTES as u32;
 /// Bytes of the version record.
 pub const VERSION_BYTES: usize = 64;
+/// The pre-release part, up to its first dot, of the version of an image for one bench board (`0.40.0-bench.b153a`).
+/// Its pins are not those of a Portwright on sale, so `pw` writes no such image.
+pub const BENCH_VERSION: &str = "bench";
 /// The first bytes of the version record.
 const VERSION_MAGIC: &[u8; 4] = b"PWFV";
 

@@ -93,9 +93,51 @@ pub fn page(elf: &[u8]) -> Result<(&[u8], PageInfo), Error> {
     Ok((page, info))
 }
 
+/// The flash from [`FLASH_START`] to the end of what the ELF loads: gaps and the end up to a whole doubleword as blank
+/// flash. Also for a firmware without a boot page.
+pub fn flash(elf: &[u8]) -> Result<Vec<u8>, Error> {
+    let mut flash = Vec::new();
+    for s in elf::segments(elf)? {
+        if s.address < FLASH_START || s.address as usize + s.bytes > IMAGE_END as usize {
+            return Err(Error::Outside(s.address));
+        }
+        let at = (s.address - FLASH_START) as usize;
+        let bytes = at - flash.len();
+        if bytes > GAP_MAX_BYTES {
+            let address = FLASH_START + flash.len() as u32;
+            return Err(Error::Gap { address, bytes });
+        }
+        flash.resize(at, 0xFF);
+        flash.extend_from_slice(&elf[s.offset..s.offset + s.bytes]);
+    }
+    flash.resize(flash.len().next_multiple_of(8), 0xFF);
+    Ok(flash)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flash_is_what_the_elf_loads() {
+        let file = elf(&[(FLASH_START + 8, &[2; 3]), (FLASH_START, &[1; 4])]);
+        let mut expected = vec![1; 4];
+        expected.extend([0xFF; 4]);
+        expected.extend([2; 3]);
+        expected.extend([0xFF; 5]);
+        assert_eq!(flash(&file), Ok(expected));
+        let far = FLASH_START + 0x1000;
+        let gap = Error::Gap {
+            address: FLASH_START + 4,
+            bytes: 0xFFC,
+        };
+        assert_eq!(
+            flash(&elf(&[(FLASH_START, &[1; 4]), (far, &[1; 4])])),
+            Err(gap)
+        );
+        let settings = elf(&[(IMAGE_END, &[0; 8])]);
+        assert_eq!(flash(&settings), Err(Error::Outside(IMAGE_END)));
+    }
 
     /// An ELF that loads each part at its address, the parts one after the other in the file.
     fn elf(parts: &[(u32, &[u8])]) -> Vec<u8> {

@@ -76,6 +76,12 @@ fn chip(entry: Entry, word: u32, image_bytes: usize, state: Image) -> Chip {
         Image::NoHeader => chip.flash[at(HEADER_START)..][..header.len()].fill(0xFF),
         Image::BadHeaderEcc => chip.bad.push(HEADER_START + 24),
     }
+    start(&mut chip, entry, word);
+    chip
+}
+
+/// Just after a reset or the ROM's jump, with this boot word.
+pub fn start(chip: &mut Chip, entry: Entry, word: u32) {
     chip.set_reg(BOOT_WORD, word);
     if entry == Entry::Jump {
         chip.set_reg(VTOR, ROM_START);
@@ -85,15 +91,19 @@ fn chip(entry: Entry, word: u32, image_bytes: usize, state: Image) -> Chip {
         chip.set_reg(SYST_CSR, 7);
         chip.nvic_pending = 1 << 8;
     }
-    chip
 }
 
 /// The chip is as the program at `end` needs it.
 fn assert_left_clean(cpu: &Cpu, end: End, case: &str) {
+    assert_left_clean_with(FIRMWARE_STACK, cpu, end, case);
+}
+
+/// The same for a firmware with another stack.
+pub fn assert_left_clean_with(firmware_stack: u32, cpu: &Cpu, end: End, case: &str) {
     let chip = &cpu.chip;
     let (table, stack) = match end {
         End::Rom => (ROM_START, ROM_STACK),
-        End::Firmware => (IMAGE_START, FIRMWARE_STACK),
+        End::Firmware => (IMAGE_START, firmware_stack),
         _ => panic!("{case}: {end:?}"),
     };
     assert_eq!(chip.reg(VTOR), table, "{case}");
@@ -118,7 +128,7 @@ fn assert_left_clean(cpu: &Cpu, end: End, case: &str) {
     assert_eq!(chip.strays, [], "{case}: touched something else");
 }
 
-fn end_of(next: Next) -> End {
+pub fn end_of(next: Next) -> End {
     match next {
         Next::ResetOnce => End::Reset,
         Next::Rom => End::Rom,

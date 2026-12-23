@@ -11,8 +11,8 @@ use std::path::Path;
 /// What the boot page of a board or of an image says about itself.
 pub use portwright_board::boot::image::PageInfo;
 use portwright_board::boot::image::{
-    BOOT_PAGE_BYTES, FLASH_PAGE_BYTES, FLASH_START, HEADER_BYTES, HEADER_START, Header, IMAGE_END,
-    IMAGE_START, LAYOUT, VERSION_START, read_version,
+    BENCH_VERSION, BOOT_PAGE_BYTES, FLASH_PAGE_BYTES, FLASH_START, HEADER_BYTES, HEADER_START,
+    Header, IMAGE_END, IMAGE_START, LAYOUT, VERSION_START, read_version,
 };
 use ww_boot_rom::stm32g0::{self, DOUBLEWORD_BYTES};
 use ww_boot_rom::ww_stm32_dfu::{self, DfuIo, Dfuse, FlashOptions, Image, Progress};
@@ -88,6 +88,14 @@ impl FirmwareImage {
             .expect("the header area is 256 bytes");
         let version = read_version(&head[(VERSION_START - HEADER_START) as usize..])
             .and_then(|v| semver::Version::parse(v).ok());
+        let bench = version
+            .as_ref()
+            .filter(|v: &&semver::Version| v.pre.split('.').next() == Some(BENCH_VERSION));
+        if let Some(version) = bench {
+            return refuse(format!(
+                "is a bench image for one board ({version}), its pins are not those of this one"
+            ));
+        }
         let stamp = match Header::from_bytes(&header).and_then(|h| h.check(body).map(|()| h)) {
             Ok(stamp) => stamp,
             Err(why) => {
@@ -232,6 +240,7 @@ pub(crate) async fn read_page<I: DfuIo>(
 mod tests {
     use super::*;
     use crate::mock::release::mock_firmware_elf;
+    use portwright_board::boot::image::version_record;
 
     fn segments() -> Image {
         Image::from_elf(&mock_firmware_elf([0, 25, 0])).unwrap()
@@ -267,6 +276,22 @@ mod tests {
     fn an_image_without_a_version_is_taken() {
         let image = FirmwareImage::from_segments(&flipped(VERSION_START)).unwrap();
         assert_eq!(image.version(), None);
+    }
+
+    /// Its pins are those of one bench board: `pw` must not write it, by name of a file either.
+    #[test]
+    fn a_bench_image_is_refused() {
+        let mut image = segments();
+        let s = image
+            .segments
+            .iter_mut()
+            .rfind(|s| s.addr <= VERSION_START)
+            .unwrap();
+        let at = (VERSION_START - s.addr) as usize;
+        let record = version_record("0.25.0-bench.b153a").unwrap();
+        s.data[at..at + record.len()].copy_from_slice(&record);
+        let why = refused(&image);
+        assert!(why.contains("0.25.0-bench.b153a"), "{why}");
     }
 
     #[test]

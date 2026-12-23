@@ -2,4 +2,5 @@
 
 mod chip;
 mod cpu;
+mod file;
 mod page;
