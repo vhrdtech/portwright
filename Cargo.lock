@@ -1929,6 +1929,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "num-rational"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f83d14da390562dca69fc84082e73e548e1ad308d24accdedd2720017cb37824"
+dependencies = [
+ "num-integer",
+ "num-traits",
+]
+
+[[package]]
 name = "num-traits"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2347,10 +2357,13 @@ version = "0.40.0"
 dependencies = [
  "defmt",
  "embassy-futures",
+ "heapless",
  "portwright_api",
  "portwright_boot",
  "shrink_wrap",
  "usb251xb",
+ "usbpd",
+ "usbpd-traits",
  "ww_gpio",
  "ww_settings",
  "ww_si",
@@ -2454,6 +2467,27 @@ dependencies = [
  "serde",
  "serde_with",
  "yaml_serde",
+]
+
+[[package]]
+name = "proc-bitfield"
+version = "0.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cb5041a3f8b230c2078ab917516d352f40625245d4c953472eacbe075051c4b7"
+dependencies = [
+ "proc-bitfield-macros",
+ "static_assertions",
+]
+
+[[package]]
+name = "proc-bitfield-macros"
+version = "0.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b34b74711e53c2ff9c879e7a22c6c8dbac847ef2b11c2d69296a890e12a243a"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -3500,6 +3534,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6d49784317cd0d1ee7ec5c716dd598ec5b4483ea832a2dced265471cc0f690ae"
 
 [[package]]
+name = "uom-ng"
+version = "0.39.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "89827adcb6aecdf6f0aac496a3fbe938e59d1bf3477156c5652524e93bbcac3e"
+dependencies = [
+ "num-rational",
+ "num-traits",
+ "typenum",
+]
+
+[[package]]
 name = "ureq"
 version = "3.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3537,6 +3582,25 @@ dependencies = [
  "modular-bitfield",
  "thiserror",
 ]
+
+[[package]]
+name = "usbpd"
+version = "100.0.0"
+source = "git+https://github.com/romixlab/usbpd?rev=cb06f44b33385f5ec8c72d513f7a306727568446#cb06f44b33385f5ec8c72d513f7a306727568446"
+dependencies = [
+ "byteorder",
+ "embassy-futures",
+ "heapless",
+ "proc-bitfield",
+ "thiserror",
+ "uom-ng",
+ "usbpd-traits",
+]
+
+[[package]]
+name = "usbpd-traits"
+version = "100.0.0"
+source = "git+https://github.com/romixlab/usbpd?rev=cb06f44b33385f5ec8c72d513f7a306727568446#cb06f44b33385f5ec8c72d513f7a306727568446"
 
 [[package]]
 name = "utf8-zero"
