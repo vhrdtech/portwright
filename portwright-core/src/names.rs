@@ -12,6 +12,7 @@ pub fn sbu_function(function: SbuFunction) -> &'static str {
         SbuFunction::I2c => "i2c",
         SbuFunction::Gpio => "gpio",
         SbuFunction::Usb => "usb",
+        SbuFunction::Can => "can",
         // a function of a newer firmware
         SbuFunction::Unknown(_) => "unknown",
     }

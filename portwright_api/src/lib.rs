@@ -1087,6 +1087,24 @@ pub enum Cause {
     /// uart[0] serial port (a terminal program)
     #[since = "w4.6"]
     UartAcm,
+    /// the plug CAN (can[0])
+    #[since = "w4.7"]
+    PlugCan,
+    /// the header CAN (can[1])
+    #[since = "w4.7"]
+    HeaderCan,
+    /// the CAN clock is not locked to the computer's USB clock
+    #[since = "w4.7"]
+    CanClock,
+    /// the CAN clock of 40 MHz does not divide to this bit rate
+    #[since = "w4.7"]
+    CanBitRate,
+    /// this bit timing leaves too little room for the clock error of two nodes
+    #[since = "w4.7"]
+    CanTolerance,
+    /// at most 3 Mbit/s on H0
+    #[since = "w4.7"]
+    CanLineRate,
 }
 
 /// The answer of [`Plug::vbus_pulse`]: the state after the pulse and its edges as the timer saw them.
@@ -1187,6 +1205,9 @@ pub enum SbuFunction {
     Gpio,
     /// USB on the SBU lines, hub port 4.
     Usb,
+    /// `can[0]`.
+    #[since = "w4.7"]
+    Can,
 }
 
 /// Who holds `uart[0]`: WireWeaver or the CDC-ACM tty.

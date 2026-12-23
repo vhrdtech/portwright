@@ -8,12 +8,12 @@
 use super::{Context, ServerState};
 use crate::{hub, led, pins, ucpd};
 use cnt::cnt;
-use portwright_api::{Cause, Holder, UartOwner};
+use portwright_api::{Cause, UartOwner};
 
 type DebugWords<'a> =
     Result<MaxLen<RefVec<'a, u32>, 32>, wire_weaver::Error<'a, DebugError, Cause>>;
 use portwright_api::{DebugError, LedMode, PinDump, PinState, PortRegs, UcpdState};
-use portwright_board::pins::{Change, Denied, HUB_REG_STATUS_COMMAND, check_reg_read};
+use portwright_board::pins::{Change, Denied, HUB_REG_STATUS_COMMAND, Holder, check_reg_read};
 use wire_weaver::prelude::*;
 
 /// Answer buffers of the debug level: the handlers answer borrowed slices of these.
@@ -54,7 +54,7 @@ pub(crate) fn common_error(d: Denied) -> CommonError<'static, Cause> {
         Denied::InUse(holder) => CommonError::InUse {
             by: Detail::Typed(match (holder, crate::sbu_uart::owner()) {
                 (Holder::SbuUart, UartOwner::Acm) => Cause::UartAcm,
-                _ => Cause::Holder(holder),
+                _ => holder.cause(),
             }),
         },
     }

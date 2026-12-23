@@ -1302,7 +1302,7 @@ impl MockServer {
         value: portwright_api::PdSource,
     ) -> SetResult<wire_weaver::Error<'_, PdSourceError, Cause>> {
         if let Err(e) = self.state.pd_set(value) {
-            return SetError(e.into());
+            return SetError(e);
         }
         self.mark_changed_plug_pd_source();
         self.mark_changed_plug_pd_state();

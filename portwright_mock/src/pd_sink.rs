@@ -8,10 +8,11 @@
 
 use std::collections::VecDeque;
 
-use portwright_api::{PdSource, PdSourceError, VbusMode, VbusState};
+use portwright_api::{Cause, PdSource, PdSourceError, VbusMode, VbusState};
 use portwright_board::pd::{
     CC_DEBOUNCE_MS, Kind, Offer, Phase, Port, Record, Rp, SRC_RECOVER_MS, Sop, TxOutcome, safety,
 };
+use portwright_board::pins::{Denied, Holder};
 use wire_weaver::prelude::*;
 use ww_si::Second;
 
@@ -221,24 +222,30 @@ pub(crate) struct PdPlug {
     log: VecDeque<Record>,
 }
 
+type PdSetError = wire_weaver::Error<'static, PdSourceError, Cause>;
+
+/// `holder` has the plug CC pins, as the firmware's `set_plug_pd_source` answers it.
+fn in_use(holder: Holder) -> PdSetError {
+    match holder.named() {
+        Some(by) => PdSourceError::InUse { by }.into(),
+        None => wire_weaver::Error::Common(crate::common_error(Denied::InUse(holder))),
+    }
+}
+
 impl MockState {
     /// `plug.pd.source`, as the firmware's `pd::set` and its task take it: VBUS off whatever drove it, then a
     /// new attach, after tSrcRecover when an offer replaces a running one.
-    pub(crate) fn pd_set(&mut self, value: PdSource) -> Result<(), PdSourceError> {
+    pub(crate) fn pd_set(&mut self, value: PdSource) -> Result<(), PdSetError> {
         let offer = Offer::from_setting(&value).map_err(PdSourceError::from)?;
         if offer.is_some() && self.plug_is_sink() {
-            return Err(PdSourceError::InUse {
-                by: portwright_api::Holder::Ucpd2,
-            });
+            return Err(in_use(Holder::Ucpd2));
         }
         if offer.is_some() {
             safety::check_plug(self.check_reverse().is_err()).map_err(PdSourceError::from)?;
         }
         let was_running = !matches!(self.pd_source, PdSource::Off);
         if offer.is_some() && !was_running {
-            self.claims_now()
-                .claim(portwright_api::Holder::PdSource)
-                .map_err(|by| PdSourceError::InUse { by })?;
+            self.claims_now().claim(Holder::PdSource).map_err(in_use)?;
         }
         let vbus_was_on = self.plug_vbus == VbusState::On;
         self.plug_vbus_mode = VbusMode::ForceOff;
@@ -520,7 +527,7 @@ mod tests {
         state.set_plug_supply(9_000);
         assert!(matches!(
             state.pd_set(source(0.5)),
-            Err(PdSourceError::ReversePower)
+            Err(wire_weaver::Error::Api(PdSourceError::ReversePower))
         ));
         assert_eq!(state.pd_phase(), Phase::Off);
         // it starts to feed between the offer and the attach

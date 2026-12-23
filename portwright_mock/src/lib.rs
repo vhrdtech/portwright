@@ -1009,7 +1009,7 @@ pub(crate) fn common_error(d: Denied) -> CommonError<'static, Cause> {
             reason: Detail::Typed(reason),
         },
         Denied::InUse(holder) => CommonError::InUse {
-            by: Detail::Typed(Cause::Holder(holder)),
+            by: Detail::Typed(holder.cause()),
         },
     }
 }
@@ -1022,6 +1022,7 @@ pub(crate) fn sbu_holder(function: SbuFunction) -> Option<Holder> {
         SbuFunction::Uart { .. } => Some(Holder::SbuUart),
         SbuFunction::Usb => Some(Holder::SbuUsb),
         SbuFunction::I2c => Some(Holder::SbuI2c),
+        SbuFunction::Can => Some(Holder::PlugCan),
         SbuFunction::Gpio | SbuFunction::Unknown(_) => Some(Holder::PlugSbu),
     }
 }

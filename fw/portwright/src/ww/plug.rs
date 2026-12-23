@@ -7,6 +7,7 @@ use crate::{pd, swd};
 use defmt::info;
 use portwright_api::Cause;
 use portwright_api::{DataPath, PdSourceError, PowerError};
+use portwright_board::pins::Denied;
 use portwright_board::power::{
     CYCLE_OFF_RANGE_US, PULSE_OFF_RANGE_US, Refusal, Timed, cycle_error,
 };
@@ -169,7 +170,10 @@ impl ServerState {
         let _ = super::meter::readings().await;
         match pd::set(&value) {
             Ok(()) => Set,
-            Err(pd::SetError::InUse(by)) => SetError(PdSourceError::InUse { by }.into()),
+            Err(pd::SetError::InUse(by)) => SetError(match by.named() {
+                Some(by) => PdSourceError::InUse { by }.into(),
+                None => wire_weaver::Error::Common(super::common_error(Denied::InUse(by))),
+            }),
             Err(pd::SetError::Invalid(e)) => SetError(PdSourceError::from(e).into()),
             Err(pd::SetError::Unsafe(e)) => SetError(PdSourceError::from(e).into()),
             Err(pd::SetError::NoMeasurement) => SetError(PdSourceError::NoMeasurement.into()),

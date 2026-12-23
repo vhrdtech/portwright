@@ -43,12 +43,13 @@ pub const SBU1_DIR: McuPin = pin(portwright_api::GpioPort::B, 14);
 pub const SBU2_DIR: McuPin = pin(portwright_api::GpioPort::A, 2);
 
 /// The functions that sit on the SBU lines, what [`release`] frees.
-pub const HOLDERS: [Holder; 5] = [
+pub const HOLDERS: [Holder; 6] = [
     Holder::Swd,
     Holder::PlugSbu,
     Holder::SbuUart,
     Holder::SbuI2c,
     Holder::SbuUsb,
+    Holder::PlugCan,
 ];
 
 /// Who has the SBU lines now (`sbu.function`), with the side that has `uart[0]` while the UART runs.
@@ -59,6 +60,7 @@ pub fn function(claims: &Claims, owner: UartOwner) -> SbuFunction {
         Some(Holder::SbuUart) => SbuFunction::Uart { owner },
         Some(Holder::SbuI2c) => SbuFunction::I2c,
         Some(Holder::SbuUsb) => SbuFunction::Usb,
+        Some(Holder::PlugCan) => SbuFunction::Can,
         _ => SbuFunction::Off,
     }
 }
@@ -281,7 +283,7 @@ mod tests {
     use super::*;
 
     /// One SBU function each, as the firmware takes them.
-    const FUNCTIONS: [(Holder, SbuFunction); 5] = [
+    const FUNCTIONS: [(Holder, SbuFunction); 6] = [
         (Holder::Swd, SbuFunction::Swd),
         (Holder::PlugSbu, SbuFunction::Gpio),
         (
@@ -292,6 +294,7 @@ mod tests {
         ),
         (Holder::SbuI2c, SbuFunction::I2c),
         (Holder::SbuUsb, SbuFunction::Usb),
+        (Holder::PlugCan, SbuFunction::Can),
     ];
 
     #[test]
@@ -371,7 +374,7 @@ mod tests {
 
     #[test]
     fn release_frees_from_every_state() {
-        let mut states = [None; 5];
+        let mut states = [None; FUNCTIONS.len() + 1];
         for (i, (h, _)) in FUNCTIONS.iter().enumerate() {
             states[i] = Some(*h);
         }
@@ -585,6 +588,7 @@ mod tests {
             Holder::SbuUart,
             Holder::SbuI2c,
             Holder::SbuUsb,
+            Holder::PlugCan,
         ] {
             for p in [SBU1, SBU2, SBU1_PP, SBU2_PP, SBU1_DIR, SBU2_DIR] {
                 assert!(crate::pins::holder_pins(h).contains(&p), "{h:?} {p:?}");

@@ -17,7 +17,6 @@
 //! No embassy and no GPIO in here: the firmware reads the registers into [`Ports`], asks [`check`], and writes the
 //! [`PinWrite`] it gets; the mock in `portwright-core` does the same on its register model.
 
-pub use portwright_api::Holder;
 use portwright_api::{Cause, GpioPort, McuPin, PinMode};
 
 /// GPIOA..F.
@@ -160,8 +159,97 @@ pub const fn refused(p: McuPin) -> Option<Cause> {
     })
 }
 
+/// A function that holds MCU pins while it runs. Its own type because [`portwright_api::Holder`] is closed on the wire:
+/// a function newer than that enum has a [`Cause`] of its own ([`Holder::cause`]).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[repr(u8)]
+pub enum Holder {
+    /// [`portwright_api::Holder::Leds`].
+    Leds,
+    /// [`portwright_api::Holder::Meter`].
+    Meter,
+    /// [`portwright_api::Holder::Button`].
+    Button,
+    /// [`portwright_api::Holder::HeaderUart`].
+    HeaderUart,
+    /// [`portwright_api::Holder::VSbu`].
+    VSbu,
+    /// [`portwright_api::Holder::Swd`].
+    Swd,
+    /// [`portwright_api::Holder::SwdCc`].
+    SwdCc,
+    /// [`portwright_api::Holder::Ucpd1`].
+    Ucpd1,
+    /// [`portwright_api::Holder::Ucpd2`].
+    Ucpd2,
+    /// [`portwright_api::Holder::PdSource`].
+    PdSource,
+    /// [`portwright_api::Holder::PlugSbu`].
+    PlugSbu,
+    /// [`portwright_api::Holder::PlugIo`].
+    PlugIo,
+    /// [`portwright_api::Holder::SbuUart`].
+    SbuUart,
+    /// [`portwright_api::Holder::SbuUsb`].
+    SbuUsb,
+    /// [`portwright_api::Holder::SbuI2c`].
+    SbuI2c,
+    /// [`portwright_api::Holder::HeaderI2c`].
+    HeaderI2c,
+    /// [`portwright_api::Holder::HeaderGpioH0`].
+    HeaderGpioH0,
+    /// [`portwright_api::Holder::HeaderGpioH1H2`].
+    HeaderGpioH1H2,
+    /// [`portwright_api::Holder::HeaderGpioH3`].
+    HeaderGpioH3,
+    /// `can[0]` on SBU: FDCAN1 behind the push-pull translators, PB8 (SBU1) receives, PB9 (SBU2) sends.
+    PlugCan,
+    /// `can[1]`: FDCAN2 on H0 (PB1, sends) and H3 (PB5, receives).
+    HeaderCan,
+}
+
+impl Holder {
+    /// How a common error names the holder.
+    pub const fn cause(self) -> Cause {
+        use portwright_api::Holder as Named;
+        Cause::Holder(match self {
+            Holder::Leds => Named::Leds,
+            Holder::Meter => Named::Meter,
+            Holder::Button => Named::Button,
+            Holder::HeaderUart => Named::HeaderUart,
+            Holder::VSbu => Named::VSbu,
+            Holder::Swd => Named::Swd,
+            Holder::SwdCc => Named::SwdCc,
+            Holder::Ucpd1 => Named::Ucpd1,
+            Holder::Ucpd2 => Named::Ucpd2,
+            Holder::PdSource => Named::PdSource,
+            Holder::PlugSbu => Named::PlugSbu,
+            Holder::PlugIo => Named::PlugIo,
+            Holder::SbuUart => Named::SbuUart,
+            Holder::SbuUsb => Named::SbuUsb,
+            Holder::SbuI2c => Named::SbuI2c,
+            Holder::HeaderI2c => Named::HeaderI2c,
+            Holder::HeaderGpioH0 => Named::HeaderGpioH0,
+            Holder::HeaderGpioH1H2 => Named::HeaderGpioH1H2,
+            Holder::HeaderGpioH3 => Named::HeaderGpioH3,
+            Holder::PlugCan => return Cause::PlugCan,
+            Holder::HeaderCan => return Cause::HeaderCan,
+        })
+    }
+
+    /// The holder in the API's own enum, for an error that carries one (`PdSourceError::InUse`). `None` for a function
+    /// newer than that enum.
+    pub const fn named(self) -> Option<portwright_api::Holder> {
+        match self.cause() {
+            Cause::Holder(named) => Some(named),
+            _ => None,
+        }
+    }
+}
+
 /// Every holder, in the order of their claim bytes.
-const HOLDERS: [Holder; 19] = [
+const HOLDERS: [Holder; 21] = [
     Holder::Leds,
     Holder::Meter,
     Holder::Button,
@@ -181,6 +269,8 @@ const HOLDERS: [Holder; 19] = [
     Holder::HeaderGpioH0,
     Holder::HeaderGpioH1H2,
     Holder::HeaderGpioH3,
+    Holder::PlugCan,
+    Holder::HeaderCan,
 ];
 
 /// A holder's byte in the claim table: 1-based, 0 is a free pin.
@@ -211,6 +301,7 @@ pub const fn holder_pins(holder: Holder) -> &'static [McuPin] {
     const SWD_CC: &[McuPin] = &[pin(D, 2), pin(D, 3), pin(A, 15)];
     const H0: &[McuPin] = &[pin(B, 1)];
     const H3: &[McuPin] = &[pin(B, 5)];
+    const HEADER_CAN: &[McuPin] = &[pin(B, 1), pin(B, 5)];
     // both level shifters' MCU side and the push-pull one's directions (notes_b153b.md N12): every function that
     // drives SBU sets the whole path
     const SBU_PATH: &[McuPin] = &[
@@ -232,9 +323,13 @@ pub const fn holder_pins(holder: Holder) -> &'static [McuPin] {
         Holder::Ucpd2 | Holder::PdSource => UCPD2,
         Holder::HeaderGpioH0 => H0,
         Holder::HeaderGpioH3 => H3,
-        Holder::Swd | Holder::PlugSbu | Holder::SbuUart | Holder::SbuUsb | Holder::SbuI2c => {
-            SBU_PATH
-        }
+        Holder::Swd
+        | Holder::PlugSbu
+        | Holder::SbuUart
+        | Holder::SbuUsb
+        | Holder::SbuI2c
+        | Holder::PlugCan => SBU_PATH,
+        Holder::HeaderCan => HEADER_CAN,
         Holder::SwdCc => SWD_CC,
         // no pins on this board: V_SBU select, A2 / B2
         Holder::VSbu | Holder::PlugIo => &[],
@@ -792,6 +887,30 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn can_on_the_header_takes_h0_and_h3_only() {
+        let mut c = Claims::boot();
+        c.claim(Holder::HeaderCan).unwrap();
+        assert_eq!(c.claim(Holder::HeaderGpioH0), Err(Holder::HeaderCan));
+        assert_eq!(c.claim(Holder::HeaderGpioH3), Err(Holder::HeaderCan));
+        assert_eq!(c.holder(pin(B, 3)), Some(Holder::HeaderUart));
+        c.release(Holder::HeaderCan);
+        assert_eq!(c, Claims::boot());
+        c.claim(Holder::HeaderGpioH3).unwrap();
+        assert_eq!(c.claim(Holder::HeaderCan), Err(Holder::HeaderGpioH3));
+        assert_eq!(c.holder(pin(B, 1)), None, "nothing half taken");
+    }
+
+    #[test]
+    fn every_holder_has_a_name_of_its_own() {
+        for (i, a) in HOLDERS.iter().enumerate() {
+            for b in &HOLDERS[i + 1..] {
+                assert_ne!(a.cause(), b.cause(), "{a:?} {b:?}");
+            }
+        }
+        assert_eq!(Holder::PlugCan.cause(), Cause::PlugCan);
     }
 
     #[test]
