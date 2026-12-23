@@ -41,17 +41,20 @@ each release as a fallback for users without a package. DMG, MSI and other Linux
 
 ## Firmware releases and trust
 
-Each release tag `vX.Y.Z` carries the firmware next to the CLI (PKG-14, CLI-61), three files:
+Each release tag `vX.Y.Z` carries the firmware next to the CLI (PKG-14, CLI-61), in both variants (PKG-22): `standard` and
+`lab`. For each, three files with VARIANT in their names, six in all:
 
 | File | Made by | Holds |
 | --- | --- | --- |
-| `portwright-fw-X.Y.Z.elf` | `just fw-release` | The image |
-| `portwright-fw-X.Y.Z.elf.sha256` | `just fw-release` | Its SHA-256 in `sha256sum` format |
-| `portwright-fw-X.Y.Z.elf.minisig` | `just fw-sign` | Its signature, and in the signed trusted comment its file name, version, board and revision |
+| `portwright-fw-VARIANT-X.Y.Z.elf` | `just fw-release` | The image |
+| `portwright-fw-VARIANT-X.Y.Z.elf.sha256` | `just fw-release` | Its SHA-256 in `sha256sum` format |
+| `portwright-fw-VARIANT-X.Y.Z.elf.minisig` | `just fw-sign` | Its signature, and in the signed trusted comment its file name, variant, version, board and revision |
 
 The firmware reports the workspace version, so the dongle, the CLI and the release tag share one version. The ELF also
 holds it as a record behind the image header (`portwright_boot::image`). `xtask` and `pw` refuse a release image that
-says another version than its tag, or none.
+says another version than its tag, or none. A second record holds the variant, and one that is not the variant of the
+file name is refused the same way. A release has both variants or is not published: `just fw-check` fails when any of
+the six files is missing.
 
 The goal: a compromised GitHub account or release cannot ship firmware that `pw fw update` accepts. So the secret key is
 never on GitHub and never in the repository, and signing is a step on the maintainer's own computer. `pw` holds the
@@ -70,6 +73,7 @@ public keys it accepts, `RELEASE_KEYS` in `portwright_core::signature`.
 | Old signed release offered as the latest | The same | `pw fw update` leaves a dongle on a newer version alone; only `--force` goes back. `pw` warns when the release is older than itself |
 | Old build signed by mistake as the new version | The same | The version inside the image is compared when it is signed and when it is downloaded |
 | Renamed file | Pass one image off as another | Files are taken by the exact name of the tag's version, and the name is signed |
+| Lab image offered as standard, or the reverse | Take the network or CAN away without a word | The variant is in the signed name and statement, and the image itself says it |
 | Signature moved to another file | The same | The signature covers the image's bytes |
 | Image for another board or revision | Switch the wrong lines | Board and revision are signed; `pw fw update` refuses a release when the dongle reports another revision, or none, also with `--force` |
 | Broken or cut download | Leave half an image | The SHA-256, compared first for a clear message |
@@ -104,7 +108,7 @@ A `pw` whose key list is empty refuses every downloaded firmware and says that i
 of the stock `minisign` tool, so anyone can check a release without `pw`:
 
 ```sh
-minisign -V -H -m portwright-fw-X.Y.Z.elf -x portwright-fw-X.Y.Z.elf.minisig -P PUBLIC_KEY
+minisign -V -H -m portwright-fw-standard-X.Y.Z.elf -x portwright-fw-standard-X.Y.Z.elf.minisig -P PUBLIC_KEY
 ```
 
 It prints the trusted comment, which must name the same file and version.
@@ -137,11 +141,11 @@ The first `pw` release with the keys is the first one that accepts a downloaded 
    build it checks the checkout, the database's path, `keepassxc-cli` and `gh`. It refuses a changed checkout, another
    tag, an image that says another version, and a key that is not in `RELEASE_KEYS`.
 4. A yellow frame marks each point where you must act. The first one asks for the password of the database, and shows
-   the version, the file, the SHA-256 and the statement that is signed. The second one asks for the key's password.
+   the version, and for each variant the file, the SHA-256 and the statement that is signed. The second one asks for the key's password.
    Each typed character shows as `*`. A wrong password is asked again, three times at most. Opening the key takes a
    second or two and 1 GiB of memory, on purpose.
-5. The third frame asks whether to publish. Before the answer, write the image to a board with the `pw fw update`
-   command printed above the frame, and check that it works.
+5. The third frame asks whether to publish. Before the answer, write each image to a board with its `pw fw update`
+   command, printed above the frame, and check that it works.
 6. After `y` or `yes` it uploads the files to the draft, downloads them again, makes the checks `pw` makes, and
    publishes the draft only when they pass. Then it removes the checkout. After any other answer the signed files stay
    where they are, and it prints the `just fw-publish` command that goes on from here.

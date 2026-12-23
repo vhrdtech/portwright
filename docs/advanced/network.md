@@ -16,6 +16,9 @@ exactly two members: Portwright and the computer. Nothing leaves it for your off
 
     The network interface was built and tested without hardware. It has not run on a rev B board yet.
 
+The network interface is part of the standard firmware, which every board is shipped with. The lab firmware has CAN in its
+place, as the page about [the two firmwares](variants.md) explains.
+
 ## Finding the address
 
 Portwright gives the computer an address over the Dynamic Host Configuration Protocol (DHCP), so there is nothing to
