@@ -2278,6 +2278,7 @@ dependencies = [
  "portwright-core",
  "pyo3",
  "tokio",
+ "wire_weaver",
  "ww_si",
  "ww_uart",
 ]

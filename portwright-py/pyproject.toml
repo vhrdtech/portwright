@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "portwright"
-description = "Drive a Portwright USB Type-C dongle from Python: power, meter, USB data, UART console, pins, I2C, ADC, USB PD"
+description = "Drive a Portwright USB Type-C dongle from Python: power, meter, USB data, UART console, pins, I2C, CAN, ADC, USB PD"
 readme = "README.md"
 requires-python = ">=3.10"
 dynamic = ["version"]
@@ -17,13 +17,18 @@ classifiers = [
 [project.optional-dependencies]
 # meter.record() answers a DataFrame
 pandas = ["pandas>=2"]
+# can.Bus(interface="portwright")
+can = ["python-can>=4.3"]
+
+[project.entry-points."can.interface"]
+portwright = "portwright.python_can:PortwrightBus"
 
 [project.urls]
 Documentation = "https://vhrdtech.github.io/portwright/basic/python/"
 Repository = "https://github.com/vhrdtech/portwright"
 
 [dependency-groups]
-dev = ["pandas>=2", "pytest>=8", "pytest-portwright"]
+dev = ["pandas>=2", "pytest>=8", "pytest-portwright", "python-can>=4.3"]
 
 [tool.maturin]
 python-source = "python"

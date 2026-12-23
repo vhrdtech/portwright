@@ -7,6 +7,7 @@
         print(r.voltage, r.current)
 
 `pw.uart.plug.open()` opens the device's console: `console.expect("ready")` waits for a line.
+`pw.can.plug.open(500_000)` is a CAN port; `portwright.python_can` makes it an interface of python-can.
 `portwright.aio` is the same API for asyncio: `pw = await portwright.aio.open()`.
 `portwright.mock.MockDevice` runs a dongle in this process for tests without hardware.
 """
@@ -16,6 +17,12 @@ from ._portwright import (
     AdcChannel,
     AdcSample,
     Button,
+    CanBus,
+    CanFrame,
+    CanPort,
+    CanPorts,
+    CanSent,
+    CanState,
     Cc,
     Charger,
     ChargerOffer,
@@ -78,6 +85,12 @@ __all__ = [
     "AdcChannel",
     "AdcSample",
     "Button",
+    "CanBus",
+    "CanFrame",
+    "CanPort",
+    "CanPorts",
+    "CanSent",
+    "CanState",
     "Cc",
     "Charger",
     "ChargerOffer",
