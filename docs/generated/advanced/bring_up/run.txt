@@ -242,6 +242,8 @@ not run     SBU-6 [SBU-6]
             needs a fixture
 not run     HDR-1..7 [HDR-1..7]
             needs a fixture
+not run     FW-116 [FW-116]
+            needs an SWD target on J701
 not run     SYS-1 [SYS-1]
             needs a fixture on TP203
 not run     SYS-2..3 [SYS-2..3]
@@ -260,6 +262,6 @@ not run     API-21 clients [API-21 clients]
             needs a desktop
 
 Die temperatures are approximate: about ±7 °C at 70 °C, about ±5 °C for a rise of 25 °C. The sensor is in the STM32G0. It does not protect the power switches, the relay or the connectors.
-17 pass, 0 fail, 0 error, 5 measured, 43 not run
+17 pass, 0 fail, 0 error, 5 measured, 44 not run
 Result file: board1.json
 Summary: board1.txt

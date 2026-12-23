@@ -38,6 +38,21 @@ fn book_output_pd_source() {
 }
 
 #[test]
+fn book_output_pd_charger() {
+    check_session(
+        Scene::Charger,
+        &[],
+        &[
+            ("advanced/pd_charger/caps.txt", &["pw pd caps"]),
+            (
+                "advanced/pd_charger/refused.txt",
+                &["pw power on", "pw pd caps"],
+            ),
+        ],
+    );
+}
+
+#[test]
 fn book_output_pd_limits_inrush() {
     check_session(
         Scene::BootingBoard,
@@ -46,6 +61,13 @@ fn book_output_pd_limits_inrush() {
             (
                 "advanced/pd_limits/inrush_trip.txt",
                 &["pw power on --trip 0.3A", "pw power status"],
+            ),
+            (
+                "advanced/pd_limits/inrush_delay.txt",
+                &[
+                    "pw power on --trip 0.3A --trip-delay 50ms",
+                    "pw power status",
+                ],
             ),
             (
                 "advanced/pd_limits/inrush_ok.txt",

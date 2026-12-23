@@ -12,14 +12,15 @@ use portwright_api::DieTemperature;
 use portwright_api::{
     Ampere, BoardVariant, ButtonAction, ButtonState, CcRole, CcState, DataPath, DebugError,
     HeaderFunction, HubState, Led, LedMode, McuPin, MeterCalibration, MeterDeadband, MeterError,
-    MeterReading, MeterTotals, Orientation, PdSourceError, PinDumpOwned, PinMode, PinState,
-    PowerError, SbuFunction, SwdMode, SwdPort, SwdSession, SwitchPosition, TargetLevel,
+    MeterReading, MeterTotals, Orientation, PdCapsError, PdSourceError, PinDumpOwned, PinMode,
+    PinState, PowerError, SbuFunction, SwdMode, SwdPort, SwdSession, SwitchPosition, TargetLevel,
     TargetState, UcpdPort, UcpdState, VbusMode, VbusPulse, VbusState, VioError, VioRange,
 };
+use portwright_board::pd::session;
 use wire_weaver::prelude::DeserializeShrinkWrapOwned;
 use wire_weaver::shrink_wrap::MaxLen;
 use wire_weaver_client::{CallError, PreparedCall, PreparedRead, PreparedWrite};
-use ww_si::{Second, Volt};
+use ww_si::{Prefix, Second, Volt};
 
 use crate::client::PortwrightClient;
 use crate::client::generated::portwright_api_portwright_api as generated;
@@ -61,6 +62,20 @@ where
     p.call().await.map_err(|e| Error::call(item, e))
 }
 
+fn asks_trip_delay(mode: &VbusMode) -> bool {
+    matches!(mode, VbusMode::Auto { trip_delay, .. } if trip_delay.value > 0)
+}
+
+/// Whether the mode read back from `item` has a trip delay: an older firmware skips the field.
+fn trip_delay_taken(item: &str, kept: &VbusMode) -> Result<()> {
+    if asks_trip_delay(kept) {
+        return Ok(());
+    }
+    Err(Error::Unimplemented {
+        item: format!("the trip delay of {item}, set without it,"),
+    })
+}
+
 /// Subscribes to an observed level, see [crate::client::observe].
 /// Bytes per second asked for `meter.reading` samples: ~1.4 k samples/s of about 4 bytes each, with room for a busy
 /// DUT whose current changes every sample. The firmware grants up to 20 kB/s per level.
@@ -83,7 +98,7 @@ macro_rules! level {
         $(#[$doc])*
         #[derive(Copy, Clone)]
         pub struct $name<'a> {
-            c: &'a PortwrightClient,
+            pub(crate) c: &'a PortwrightClient,
         }
 
         impl<'a> $name<'a> {
@@ -314,8 +329,13 @@ impl Settings<'_> {
     }
 
     pub async fn set_plug_vbus_at_boot(&self, mode: VbusMode) -> Result<()> {
+        let asks_delay = asks_trip_delay(&mode);
         let p = self.c.device().settings().write_plug_vbus_at_boot(mode);
-        write::<PowerError>("Settings::plug_vbus_at_boot", p).await
+        write::<PowerError>("Settings::plug_vbus_at_boot", p).await?;
+        if asks_delay {
+            trip_delay_taken("plug_vbus_at_boot", &self.plug_vbus_at_boot().await?)?;
+        }
+        Ok(())
     }
 
     pub async fn button_action(&self) -> Result<ButtonAction> {
@@ -696,9 +716,15 @@ impl Plug<'_> {
         read("Plug::vbus_mode", self.c.plug().read_vbus_mode()).await
     }
 
-    /// How the firmware drives VBUS; the firmware keeps the limits.
+    /// How the firmware drives VBUS; the firmware keeps the limits. A firmware before the trip delay (FW-114) takes
+    /// a mode that has one without it: [Error::Unimplemented], with the mode set and its limit judged at once.
     pub async fn set_vbus_mode(&self, mode: VbusMode) -> Result<()> {
-        write::<PowerError>("Plug::vbus_mode", self.c.plug().write_vbus_mode(mode)).await
+        let asks_delay = asks_trip_delay(&mode);
+        write::<PowerError>("Plug::vbus_mode", self.c.plug().write_vbus_mode(mode)).await?;
+        if asks_delay {
+            trip_delay_taken("plug.vbus_mode", &self.vbus_mode().await?)?;
+        }
+        Ok(())
     }
 
     /// VBUS off for `off`, then back to the mode; with `release_sbu` SBU goes Hi-Z first. With `after` the off
@@ -804,6 +830,21 @@ impl Plug<'_> {
     /// Where the PD source stands: attach, contract, a sink without PD.
     pub async fn pd_state(&self) -> Result<portwright_api::PdState> {
         read("PlugPd::state", self.c.plug().pd().read_state()).await
+    }
+
+    /// What the charger on the plug offers (`plug.pd.caps`, API-24). The dongle shows a sink there, waits up to `wait` (1
+    /// to 60 s) for the charger's VBUS, asks for 5 V at 100 mA, and lets go again. Refused while plug VBUS is on or
+    /// something else has the plug. Until the charger's VBUS is gone, the dongle refuses to switch plug VBUS on.
+    pub async fn pd_caps(&self, wait: Duration) -> Result<crate::pd::Charger> {
+        // 32 bits: the firmware reads no 64-bit number
+        let wait_ms = i32::try_from(wait.as_millis()).unwrap_or(i32::MAX);
+        let timeout = wait
+            + Duration::from_micros(session::RUN_US)
+            + Duration::from_micros(session::LEAVE_US)
+            + CALL_TIMEOUT;
+        let p = self.c.plug().pd().caps(Second::new(Prefix::Milli, wait_ms));
+        let caps = call::<_, PdCapsError>("PlugPd::caps", p.with_timeout(timeout)).await?;
+        Ok(caps.into())
     }
 }
 

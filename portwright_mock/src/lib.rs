@@ -30,6 +30,8 @@
 //!   relay and switches the header's VBUS_SW off: the I/O expander resets with the MCU.
 //!   While the device on the plug supplies the board ([`MockState::boot_from_plug`], FW-102) nothing switches plug
 //!   VBUS on: modes and cycles are `Refused` (`Cause::PlugVbus`), the PD source is `InUse`.
+//!   After `plug.pd.caps` (API-24) a charger that keeps its VBUS ([`Charger::keeps_vbus`]) holds the switch open: modes,
+//!   cycles, the setting at boot and the PD source are `Refused` (`Cause::PdSink`) until [`MockState::unplug_charger`].
 //!   While a device's supply ([`MockState::set_plug_supply`]) is above `vbus_in` by more than
 //!   `device.settings.plug_vbus_reverse_margin` (FW-112), modes and the PD source are refused, and a cycle or pulse
 //!   ends in `Tripped(ReversePower)`. A switch that is on stays on: closed, it ties both sides, and in a scene the
@@ -74,6 +76,7 @@
 //! answers `PropertyDesFailed`, the call or stream `ArgsDesFailed`, and nothing changes. [FIRMWARE_NUMBERS] has the types
 //! it reads. There is no switch for this: a client that fails here fails on a dongle.
 
+mod charger;
 mod inputs;
 mod numbers;
 mod other_line;
@@ -106,6 +109,7 @@ use ww_si::{Ampere, Baud, Coulomb, Fixed, Joule, Point, Prefix, Second, Volt};
 
 use portwright_board::calibration::Calibration;
 use portwright_board::gpio::Bank;
+use portwright_board::pd::session::{self, Report, Session};
 use portwright_board::pins::{
     Change, Claims, Denied, Holder, MODE_ALTERNATE, MODE_ANALOG, MODE_INPUT, MODE_OUTPUT, PORTS,
     PinWrite, Port, Ports, bonded, check_by, port_index, reset_state,
@@ -115,8 +119,10 @@ use portwright_board::power::{
     ModeError, RATING_MV, REVERSE_MARGIN_DEFAULT_MV, Sample, mv_u16, plug_above_receptacle,
     reverse_margin_mv, volt,
 };
+use portwright_board::trip_delay::delay_us;
 use portwright_board::ucpd::{self, role_fields};
 
+pub use charger::Charger;
 pub use inputs::MockInputs;
 pub use numbers::FIRMWARE_NUMBERS;
 pub use other_line::OtherLine;
@@ -174,6 +180,8 @@ pub struct BoardFaults {
     pub switches_stuck: bool,
     /// The plug's and the header's VBUS switches are cut by the comparator at switch-on.
     pub vbus_trips: bool,
+    /// The firmware is one before the trip delay (FW-114): it skips the field of a mode.
+    pub trip_delay_skipped: bool,
     /// `gpio[0]` reads both SBU lines low, as shorted to ground.
     pub sbu_shorted: bool,
 }
@@ -309,6 +317,12 @@ pub struct MockState {
     pub cc: CcState,
     /// `plug.pd.source`. Only the phone scene has a sink (`pd_sink`); elsewhere a running source stays `Unattached`.
     pub pd_source: portwright_api::PdSource,
+    /// The charger on the plug, for `plug.pd.caps`. Its VBUS is on only while the board shows Rd.
+    pub charger: Option<Charger>,
+    /// Whether the PD sink has the plug, decided as the firmware does.
+    pub pd_sink: Session,
+    /// The last reading of the charger: an answer borrows from it.
+    pub pd_report: Option<Report>,
     pub header_vbus: VbusState,
     pub header_vbus_mode: VbusMode,
     pub relay: bool,
@@ -492,6 +506,9 @@ impl Default for MockState {
                 pull: CcPull::Unknown,
             },
             pd_source: portwright_api::PdSource::Off,
+            charger: None,
+            pd_sink: Session::after_reset(false, Role::Released),
+            pd_report: None,
             header_vbus: VbusState::Off,
             header_vbus_mode: VbusMode::ForceOff,
             relay: false,
@@ -583,6 +600,7 @@ impl MockState {
     fn start_again(&mut self, cause: ResetCause) {
         self.boot_count += 1;
         self.last_reset_cause = cause;
+        self.pd_sink_reset();
         let at_boot = self.settings.plug_vbus_at_boot.clone();
         // refused at boot as at any other time: the switch stays off then
         self.plug_vbus = self.apply_plug(&at_boot).unwrap_or(VbusState::Off);
@@ -615,10 +633,14 @@ impl MockState {
         }
     }
 
-    /// [`Self::apply`] for the plug's switch, which also refuses to feed the computer (FW-112).
+    /// [`Self::apply`] for the plug's switch, which also refuses to feed the computer (FW-112) and to meet a charger
+    /// (API-24).
     fn apply_plug(&self, mode: &VbusMode) -> core::result::Result<VbusState, ModeError> {
         if *mode != VbusMode::ForceOff {
             self.check_reverse()?;
+            if self.pd_sink_holds() {
+                return Err(ModeError::PdSink);
+            }
         }
         self.apply(mode)
     }
@@ -696,12 +718,17 @@ impl MockState {
     /// The firmware's ADC updates after a change of a supply, until its debounce is over.
     pub(crate) fn follow_supply(&mut self) {
         for _ in 0..DEBOUNCE_UPDATES {
+            let plug_mv = self.vbus_plug_mv();
             let wanted = self.plug_sink.update(Levels {
                 receptacle_mv: self.receptacle_mv(),
-                plug_mv: self.vbus_plug_mv(),
+                plug_mv,
                 plug_switch_on: self.plug_vbus == VbusState::On,
             });
+            if self.pd_sink.update(plug_mv, wanted) == session::Change::Over {
+                self.claims.release(Holder::Ucpd2);
+            }
             if let Some(role) = wanted
+                && !self.pd_sink_holds()
                 && self.set_plug_role(role)
             {
                 self.plug_sink.set_role(role);
@@ -1074,7 +1101,7 @@ fn max_voltage(mode: &VbusMode) -> f64 {
 pub use portwright_board::power::MAX_CURRENT_MA;
 
 /// The firmware refuses a limit no USB source gives (above 21 V, below 0); the mock also refuses a `max_current`
-/// above [MAX_CURRENT_MA] (FW-90).
+/// above [MAX_CURRENT_MA] (FW-90) and a `trip_delay` above 1 s (FW-114).
 fn check_mode(mode: &VbusMode) -> core::result::Result<(), ModeError> {
     match mode {
         VbusMode::ForceOff => Ok(()),
@@ -1082,6 +1109,9 @@ fn check_mode(mode: &VbusMode) -> core::result::Result<(), ModeError> {
             if max_current.to_f64() * 1000.0 > f64::from(MAX_CURRENT_MA) =>
         {
             Err(ModeError::CurrentAbove)
+        }
+        VbusMode::Auto { trip_delay, .. } if delay_us(trip_delay.value).is_none() => {
+            Err(ModeError::TripDelayAbove)
         }
         VbusMode::ForceOn { .. } | VbusMode::Auto { .. }
             if (0.0..=21.0).contains(&max_voltage(mode)) =>
@@ -1093,6 +1123,14 @@ fn check_mode(mode: &VbusMode) -> core::result::Result<(), ModeError> {
         }
         _ => Err(ModeError::Invalid),
     }
+}
+
+/// `mode` as an older firmware reads it ([BoardFaults::trip_delay_skipped]).
+fn without_trip_delay(mut mode: VbusMode) -> VbusMode {
+    if let VbusMode::Auto { trip_delay, .. } = &mut mode {
+        *trip_delay = ww_si::Millis::new(0);
+    }
+    mode
 }
 
 fn check_window(window: Second) -> core::result::Result<(), MeterError> {

@@ -120,7 +120,8 @@ Arguments:
 
           Possible values:
           - plug_vbus_at_boot:        `plug.vbus_mode` at boot: `off`, `on
-            [--max-voltage V]`, `auto --trip A [--max-voltage V]`
+            [--max-voltage V]`, `auto --trip A [--trip-delay DURATION]
+            [--max-voltage V]`
           - button_action:            What a press of the button does, from now
             on and after a start: `off`, `toggle-vbus`, `cycle-vbus` (0.5 s off)
             or `toggle-data`
@@ -176,13 +177,9 @@ Options:
 
           [default: auto]
 
-      --voltage <VOLT>
-          `meter_deadband`: the voltage part, instead of VALUE (needs
-          `--current` too)
-
-      --current <AMPERE>
-          `meter_deadband`: the current part, instead of VALUE (needs
-          `--voltage` too)
+      --trip-delay <DURATION>
+          `plug_vbus_at_boot auto`: leave the current unjudged this long after
+          each switch-on, up to 1s
 
       --lock-wait <DURATION>
           Wait up to DURATION for a dongle another job holds (`device lock`)
@@ -191,6 +188,17 @@ Options:
           [env: PORTWRIGHT_LOCK_WAIT=]
           [default: 0s]
 
+      --voltage <VOLT>
+          `meter_deadband`: the voltage part, instead of VALUE (needs
+          `--current` too)
+
+      --current <AMPERE>
+          `meter_deadband`: the current part, instead of VALUE (needs
+          `--voltage` too)
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
       --back-feed-guard <ON|OFF>
           `uart_plug`: the back-feed guard, `on` (nothing on SBU is driven while
           the device has no power) or `off`
@@ -198,9 +206,6 @@ Options:
           Possible values:
           - on:  Drive SBU only while the device has power (the default)
           - off: Drive SBU at once, also toward an unpowered device
-
-  -v, --verbosity...
-          Increase diagnostic detail on stderr (repeatable)
 
   -q, --quiet
           Suppress non-essential stderr output

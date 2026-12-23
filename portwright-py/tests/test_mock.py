@@ -68,6 +68,30 @@ def test_power_trip(pw, mock):
     assert repr(mode) == "VbusMode.auto(max_current=1.5, max_voltage=5.5)"
 
 
+def test_power_on_reports_a_trip_and_a_trip_delay_avoids_it():
+    with MockDevice(scene="booting-board").open() as pw:
+        status = pw.power.on(trip=0.3)
+        assert not status.on
+        assert status.tripped
+        assert status.peak > 0.3
+        status = pw.power.on(trip=0.3, trip_delay=0.05)
+        assert status.on
+        assert status.peak is None
+        assert pw.power.mode == portwright.VbusMode.auto(0.3, trip_delay=0.05)
+        assert pw.power.cycle(off=0.05).on, "every switch-on waits"
+
+
+def test_trip_delay_values(pw):
+    assert pw.power.on(trip=1.5, trip_delay=1.0).on
+    assert pw.power.mode.trip_delay == pytest.approx(1.0)
+    with pytest.raises(ValueError, match="needs trip"):
+        pw.power.on(trip_delay=0.05)
+    with pytest.raises(portwright.DeviceError, match="trip delay up to 1 s"):
+        pw.power.on(trip=1.5, trip_delay=1.5)
+    pw.settings.plug_vbus_at_boot = portwright.VbusMode.auto(0.5, trip_delay=0.02)
+    assert pw.settings.plug_vbus_at_boot.trip_delay == pytest.approx(0.02)
+
+
 def test_power_cycle(pw, mock):
     pw.power.on()
     status = pw.power.cycle(off=0.05)
@@ -338,7 +362,7 @@ def test_dongle_keeps_its_mock():
 
 
 def test_scenes():
-    assert MockDevice.scenes() == ["phone", "booting-board", "i2c-sensor", "sensor-node"]
+    assert MockDevice.scenes() == ["phone", "booting-board", "i2c-sensor", "sensor-node", "charger"]
     assert MockDevice().scene is None
     with pytest.raises(ValueError, match="phone"):
         MockDevice(scene="toaster")

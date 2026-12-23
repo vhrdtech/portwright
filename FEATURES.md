@@ -127,10 +127,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `pw power on` 10 of 10, no byte above 0x7F in the logs; echo works; `swapped` set by hand 3 of 3; pytest-portwright
   with `auto` (banner first, phases, echo, peak < 1 A, clean log) 5 of 5, twice. Not tested: the other cable
   orientation (bench wired swapped).
-- 🐛 **FW-94 First request after a flash can time out**: seen four times on B153A rev A (11 Dec 2026), always within
-  seconds of `pw fw update`: `pw power off` (0.34.0), `pw vio status` (a74ee05), `pw device info` twice (b992c66,
-  5a468df; the second one on the second request after the update). Each answered `Timeout` (exit 5). Later runs on
-  the same firmware: 0 of 60 and 0 of 60. Needs a loop of update, then requests every 100 ms, to find the window.
+- 🧪 **FW-94 First request after a flash can time out**: a fault of the host, not of the firmware. The `ww` hub took a
+  device's API apart on its only thread. New firmware has an API the hub does not know yet, so the first request waited
+  longer than its limit and answered `Timeout` (exit 5). Fixed in wire_weaver 0.15.0 (SRV-106, CLT-104), `ww` 0.8.0.
+  - **Shown on B153A rev A (23 Dec 2026)** with `pw` and firmware 0.34.0 and the `ww` of 11 Dec: the first request
+    after 3 of 3 updates timed out through the hub, and 0 of 12 requests did without it (`WW_HUB=off`). In one round
+    the timeouts lasted 25 s.
+  - **With `pw` 0.40.0 of `next` and `ww` 0.12.0** on the same board, empty definition cache, new hub: the first request
+    answered after 3.1 s, the next in 40 ms, 2 of 2 rounds. Without an update before it.
+  - **To check on rev B**: `pw device info` right after `pw fw update`, three times.
 - 🧪 **FW-88 LEDs on rev B pins**: the pins of the board's own circuits are named in one place,
   `fw/portwright/src/board.rs`. Rev B drives `LED_RED` on PD0 (TIM16_CH1) and `LED_GREEN`
   on PD1 (TIM17_CH1), active high; it holds PF0 `HUB_I2C_EN` low (hub bus pull-ups off, the hub in its default mode,
@@ -589,6 +594,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   - `pw power on` 100 times into 10 µF and into a phone, at 5, 9 and 20 V: no `reverse_power`. The same while the
     computer's VBUS sags from 5 V to 4.5 V under a 3 A load.
   - `pw power status` with VBUS on and no load: the two VBUS readings differ by less than 3.5 %.
+- 🧪 **FW-114 Trip delay** (`portwright_board::trip_delay`, `Limits::after_on`; API `VbusMode::Auto.trip_delay`): for 0 to
+  1 s after a switch-on the guard does not judge the current and the power of an `Auto` mode, so input capacitors do not
+  trip a low limit. 0, as before, is the default. Over-voltage, reverse power, U601's fault and the 5 A cut (FW-76) act
+  at once, and the totals keep the peak. An ADC update is judged when it began after the delay, so a trip comes one to
+  two updates (about 15 ms each) after it. Mode writes from off, cycles, pulses and the boot setting start it; a write
+  while on does not. A firmware without it takes the mode without the delay: core reads it back and reports that.
+  `pw power on`, `pw settings set plug_vbus_at_boot auto` and Python take it. Not run on a rev B board: (1) `pw power on --trip 0.3
+  --trip-delay 50ms` into a board with 100 µF stays on, without the delay it trips; (2) with a 0.5 A load it trips
+  65 to 80 ms after the switch-on; (3) the same after `pw power cycle` and `pw power pulse`.
 - 🧪 **FW-113 Plug VBUS off while a debugger halts the core**: a halt stops the guard and leaves every pin as it is, so
   plug VBUS stayed on, and the book said the opposite. `PwrEn::new` (`fw/portwright/src/pwr_cut.rs`) sets DBG_TIM1_STOP:
   TIM1 disables its outputs at a halt as if MOE were clear, and with OSSI = 1 and OIS1N = 0 PB13 goes low (RM0444 rev 6
@@ -658,7 +672,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - ✅ **FW-68 Host bus reset no longer resets the hub**: a bus reset after the first configuration (`bedrock-usb-ch9` bus-reset, `usbreset`, a driver's error recovery) used to make `UsbControl::reset` ask for a hub recovery (FW-18), which reset U301 and dropped the dongle and the DUT. Now `watchdog_task` (`fw/portwright/src/hub.rs`) reads the hub back first (`Hub::check`, decision in `portwright_board::hub::recovery_step`, unit-tested): config kept → nothing, `cnt!(usb_reset_hub_kept)`; no answer → 3×20 ms retries; else recover as before. +154 B flash. Tested 10 Nov 2026 on B153A, Linux: `bedrock-usb-ch9` 20/20 with the bus-reset loop ×20 (was failing at loop 0, also on embassy-usb); 3 hub resets over SWD (PC13 through RTC_CR, as FW-18) each recovered within 1 s. A real brown-out (VBUS_SW inrush) not done.
 - ✅ **FW-65 No observe encoder without `meter-samples`**: an image without the feature calls no sampler, yet linked the batcher, outbox and `Series` encoder of `meter.reading`. It now builds with WireWeaver's `observe_samples = false` (SRV-56). Measured with `llvm-size`, release at opt-level z, default features, the same checkout path: 289,580 B → 266,404 B text+data (−23,176 B), data+bss 65,388 B → 61,996 B (−3,392 B). No `series::` or `ww_stream::batch::` symbol is left. With `meter-samples` the image keeps its sizes, 293,780 B text+data and 66,076 B data+bss, and doesn't use the switch. `portwright_api` doesn't change. `Samples` on such an image is refused with `ModeNotSupported`, and `PowerMeter::observe_samples` turns that into `Error::Unimplemented`. Not run on a board. The firmware also says so when a host connects (WireWeaver `ImageFacts`), so a new host fails without asking (mock test `meter_samples_on_an_image_without_them`). With that, on typec_dongle 7c97d27 and wire_weaver 0543991, same checkout path: off 287,316 B → 264,404 B text+data (−22,912 B), data+bss 65,396 B → 62,004 B (−3,392 B); on 291,508 B → 291,764 B text+data (+256 B), data+bss 66,084 B, unchanged.
 - ✅ **FW-62 PD task on its own interrupt executor**: the PD source (API-30) ran on the thread-mode executor with the USB server, and embassy's UCPD driver arms the RX DMA only inside `receive`. A server turn across the end of a TX delayed that, so the first GoodCRC bytes overran RXDR: `rx discarded` (RXOVR, `pd_rx_overrun`), or no record at all, and usbpd sent the message again. M1 counted this as a missing or garbled GoodCRC from the sink's FUSB302B, 5 of 155. Cause, measured on B153A with rePort 027 and the ZY12PDN's FUSB302B (3 Nov 2026, a dev PC, opt z): the sink received every attempt with a good CRC (each retry shows the same MessageID twice), 400 Get_Sink_Cap per run gave 3.5% retries with `pd log` streaming (44/1244) and 0.5% without (6/1206), and the counters read 25 overruns and 0 CRC errors. A retried message's TX record is about 575 us late (1200 us after the previous record, 625 us when normal), and its discard comes 63 us later. I2C load on the sink changed nothing: reading its FIFO or plain registers without pause during the replies left 3.7-4.6% against 3.5% (pd_probe's `hammer` case, usb_io_fw HOST-7). Now `pd_task` runs on an interrupt executor at P1 on TIM7's unused vector, above thread mode and below the interrupts at P0. With it: 0 retries in 2000 Not_Supported with and without the log, 0 of 600 in 200 negotiations (7 of 307 per 100 before), 0 of 150 in the M1 rerun, 0 overruns. Hard Reset, Soft_Reset and a late Request behave as before. +144 bytes of flash. PD's poll now comes on top of the deepest thread-mode stack: not measured; the stack has about 79 KB and flip-link makes an overflow fault. Counters `pd_rx_overrun` and `pd_rx_crc` tell the two discards apart.
-- ✅ **FW-63 Flash diet of 3 Nov 2026**: the recipe of portwright_template FW-12 and embedded_bedrock TPL-81, one step at a time, release text+data measured with `llvm-size` after each at opt-level z (`fw/portwright/Cargo.toml` release profile), default features. Baseline 314,356 B (wire_weaver 04979e1). (1) wire_weaver 61c095a with SRV-53: 311,940 B. (2) pinned `nightly-2026-11-02` (`fw/portwright/rust-toolchain.toml`): 317,824 B; the dev build no longer fits (FLASH overflowed by 408 B, it had 2,216 B left on stable). (3) `trim-paths = "all"` in the dev and release profiles: 314,904 B; no `/home/`, `.cargo/registry` or `.cargo/git` in the flash sections (`.vector_table`, `.text`, `.rodata`, `.data`), only `.debug_str` still names the embedded_bedrock checkout; the dev build fits again (514,748 B of 516,096 B). (4) `-Zlocation-detail=none` for release only (`fw/portwright/.cargo/config.toml`, `[profile.release] rustflags`): 293,912 B; panic messages say `<redacted>:0:0`, and `portwright device reset-cause [--elf F] [--force]` decodes the record's return addresses (embedded_bedrock ROB-13) as `file:line` frames through `ww_report::crash` (wire_weaver CLT-59), `portwright_core::crash`. Checked on B153A (3 Nov 2026, a dev PC) with a one-shot test image panicking on an out-of-bounds index 15 s after boot: the chain names `portwright::crash_test_index at src/main.rs:306:5` and its callers down to `Reset`. ww_report's `<- panic site` marker picked a stale word above `panic_fmt` (`button.rs:163`) in that run, the chain itself was right. Without `--elf` the ELF is found by build id from `fw/portwright` (its `target/`), not from the repo root. (5) `build-std = ["core"]` with `optimize_for_size` (`fw/portwright/.cargo/config.toml`): 289,780 B; core 11.2 KiB and compiler_builtins 6.3 KiB in cargo bloat (std was 18.7 KiB). The dev build overflows FLASH by 17.6 KB with core at the dev profile (opt-level 3, debug assertions); only the release has to fit (the person, 3 Nov 2026), and no feature set closes it (all off: 17.3 KB over), so `fw/portwright/README.md` says how to build a dev image that fits: `CARGO_PROFILE_DEV_OPT_LEVEL=s`, 444,864 B with assertions kept. (6) No `defmt::Debug2Format` or other core::fmt formatting in the firmware's own code (`{:?}` in its defmt macros is defmt's Debug hint, `defmt::Format`; settings errors already use it), so nothing to replace: 289,780 B. The core::fmt `Debug` code still linked, about 2.2 KB, comes from dependencies' `unwrap`/`expect`/`assert_eq!`: usbpd (`assert_eq!` on `MessageType`, its derived enum `Debug` pulling `char` Debug 628 B; `request::Error` unwrap), embassy-usb (`ReadError`, `EndpointAllocError` unwraps), wire_weaver `ww_defmt_logger` (`expect` on a `shrink_wrap::Error`, lib.rs:552) and `ww_stream::store::persistent_ram::Slot::decode` (`try_into().unwrap()`). In all 314,356 B → 289,780 B (−24,576 B), 226,316 B (221 KiB) free of 504 KiB. Defmt level kept at `debug` (`fw/portwright/.cargo/config.toml`): `info` would be 289,344 B (−436 B), `warn` 286,948 B (−2,832 B). Not taken, as in portwright_template FW-12: panic_immediate_abort, lld `--icf=all`. The final image (698ea7e) tested on B153A (3 Nov 2026, a dev PC): written with `portwright fw update` (34.2 s), `fw version`, `power status`, `pd status`, `settings show` and `device log` (defmt decoded with the ELF) work.
+- ✅ **FW-63 Flash diet of 3 Nov 2026**: the recipe of portwright_template FW-12 and embedded_bedrock TPL-81, one step at a time, release text+data measured with `llvm-size` after each at opt-level z (`fw/portwright/Cargo.toml` release profile), default features. Baseline 314,356 B (wire_weaver 04979e1). (1) wire_weaver 61c095a with SRV-53: 311,940 B. (2) pinned `nightly-2026-11-02` (`fw/portwright/rust-toolchain.toml`): 317,824 B; the dev build no longer fits (FLASH overflowed by 408 B, it had 2,216 B left on stable). (3) `trim-paths = "all"` in the dev and release profiles: 314,904 B; no `/home/`, `.cargo/registry` or `.cargo/git` in the flash sections (`.vector_table`, `.text`, `.rodata`, `.data`), only `.debug_str` still names the embedded_bedrock checkout; the dev build fits again (514,748 B of 516,096 B). (4) `-Zlocation-detail=none` for release only (`fw/portwright/.cargo/config.toml`, `[profile.release] rustflags`): 293,912 B; panic messages say `<redacted>:0:0`, and `portwright device reset-cause [--elf F] [--force]` decodes the record's return addresses (embedded_bedrock ROB-13) as `file:line` frames through `ww_report::crash` (wire_weaver CLT-59), `portwright_core::crash`. Checked on B153A (3 Nov 2026, a dev PC) with a one-shot test image panicking on an out-of-bounds index 15 s after boot: the chain names `portwright::crash_test_index at src/main.rs:306:5` and its callers down to `Reset`. ww_report's `<- panic site` marker picked a stale word above `panic_fmt` (`button.rs:163`) in that run, the chain itself was right. Without `--elf` the ELF is found by build id from `fw/portwright` (its `target/`), not from the repo root. (5) `build-std = ["core"]` with `optimize_for_size` (`fw/portwright/.cargo/config.toml`): 289,780 B; core 11.2 KiB and compiler_builtins 6.3 KiB in cargo bloat (std was 18.7 KiB). The dev build overflows FLASH by 17.6 KB with core at the dev profile (opt-level 3, debug assertions); only the release has to fit (the person, 3 Nov 2026), and no feature set closes it (all off: 17.3 KB over), so `fw/portwright/README.md` says how to build a dev image that fits: `CARGO_PROFILE_DEV_OPT_LEVEL=s`, 444,864 B with assertions kept. (6) No `defmt::Debug2Format` or other core::fmt formatting in the firmware's own code (`{:?}` in its defmt macros is defmt's Debug hint, `defmt::Format`; settings errors already use it), so nothing to replace: 289,780 B. The core::fmt `Debug` code still linked, about 2.2 KB, comes from dependencies' `unwrap`/`expect`/`assert_eq!`: usbpd (`assert_eq!` on `MessageType`, its derived enum `Debug` pulling `char` Debug 628 B; `request::Error` unwrap), embassy-usb (`ReadError`, `EndpointAllocError` unwraps), wire_weaver `ww_defmt_logger` (`expect` on a `shrink_wrap::Error`, lib.rs:552) and `ww_stream::store::persistent_ram::Slot::decode` (`try_into().unwrap()`). In all 314,356 B → 289,780 B (−24,576 B), 226,316 B (221 KiB) free of 504 KiB. Defmt level kept at `debug` (`fw/portwright/.cargo/config.toml`): `info` would be 289,344 B (−436 B), `warn` 286,948 B (−2,832 B). Not taken, as in portwright_template FW-12: panic_immediate_abort, lld `--icf=all`. The final image (698ea7e) tested on B153A (3 Nov 2026, a dev PC): written with `portwright fw update` (34.2 s), `fw version`, `power status`, `pd status`, `settings show` and `device log` (defmt decoded with the ELF) work. 🧪 23 Dec 2026: `send_erased` (`fw/portwright/src/ww/clients.rs`) sends every answer and event through one copy of the code instead of one per type, 5,188 B less flash in the release image; not run on a board.
 - ✅ **FW-64 `plug.pd` log ring out of `.data`**: `portwright::pd::LOG` (`fw/portwright/src/pd.rs`, a `portwright_board::pd::Ring<48>`) sat in `.data` at 2,328 B flash: `Record::EMPTY` (`portwright_board/src/pd.rs`) used `Kind::Detached` for the unused slots, whose tag is 1, so the ring's static initializer wasn't all-zero and rustc couldn't place it in `.bss`. `Kind` is firmware-internal (`Record::to_api` turns it into the wire's `PdEvent`, API-30), so adding a variant is no wire change. Added `Kind::Empty` as the first (tag 0) variant, used only by `Record::EMPTY`; `Ring::pop` only ever returns a slot a `Ring::push` wrote, so `Record::to_api`'s `Kind::Empty` arm is unreachable by construction. `llvm-size` before/after (`fw/portwright`, release, same FW-63 build): `LOG` moved from `.data` (`d`, 0x918 B) to `.bss` (`b`, same size); text+data 289,780 B → 287,508 B (−2,272 B), `.data` 3,052 B → 724 B. Checked on B153A (3 Nov 2026, a dev PC): `portwright_board` unit tests pass (65), `pw fw update` to the new image, then `pw pd source on` with a sink attached and `pw pd log --format jsonl` decoded Attached and the Tx `SourceCapabilities` retries the same as before the fix.
 - 🐛 **FW-61 No GoodCRC for a reserved message type (usbpd 3.0.0)**: a control message of a reserved type (0x1F) from the sink gets Not_Supported but no GoodCRC first, so the sink retries and reports a failed transmit. usbpd's protocol layer returns `UnsupportedMessage` before `handle_rx_ack` in `receive_message_inner` (`protocol_layer/mod.rs`); with UCPD2 the GoodCRC is sent in software, so it never goes out. USB PD 3.2 §6.12.2.3 acknowledges every message with a good CRC, then the policy engine answers Not_Supported (§6.3.15). Upstream's to fix; seen with `pd_probe --case reserved` (3 Nov 2026).
 - ✅ **FW-56 `pd log` keeps capturing when its screen goes away**: in M1 (2 Nov 2026) `pw pd log --restart --for 2.2 -o X 2>&1 | head -1` with a `sender_response` override wrote empty logs, and the sink's Request after a restart got no GoodCRC. Cause, reproduced on B153A (3 Nov 2026, a dev PC, firmware 0.1.1 at a388fa4, rePort 027 with the ZY12PDN): the override note on stderr was the first line, so `head` took it and closed the pipe. The next screen line hit a broken pipe, and the CLI ended there as for any `pw ... | head`, 40-190 ms after its restart, before any record reached the file. Without the override the first line was a record, and the run that showed the bug was the only one piped into `head`. So the loop's three `--restart`s came back to back. Each one's `Off` drops UCPD2 at once, and one of them landed while the sink's 25 ms late Request was on the wire: no GoodCRC. The firmware does what it should: a restart while the last one is still in tSrcRecover or the Rd debounce restarts that wait, so three quick restarts can make one negotiation. Fix in the CLI: with `-o`, a broken pipe on the screen stops the screen output and the capture runs its `--for`; stderr notes are written with `writeln!` (no `eprintln!` panic on a closed stderr). After the fix the same line gives three logs of 8 records each, and the sink four contracts at a 25 ms late Request with SenderResponseTimer 60 ms. The sink's no-attach after its hard reset in that run is pd_bench SINK-3.
@@ -1468,7 +1482,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   router and no DNS server. Port 80: the page and `ws://10.x.y.1/ww`; UDP port 9000. Who gets in (Host and Origin) is in
   `portwright_board/src/net/http.rs`, unit-tested; the interface in `fw/portwright/src/net/`; NCM on EP5 and EP7, EP1 and
   EP2 as before. USB and one network client side by side (`src/ww/clients.rs`): the last write wins, every change goes
-  to both, a stream belongs to the client that opened it. Sizes and stack: FW-105. Counter RAM buffer 152 words. Book: `docs/advanced/network.md`.
+  to both, a stream belongs to the client that opened it. Sizes and stack: FW-105. Counter RAM buffer 156 words. Book: `docs/advanced/network.md`.
+  To try an app that is not published, build dev firmware with `PORTWRIGHT_DEV_APP_SITE=http://10.x.y.2:PORT`, the
+  computer's own address on this link; that site must allow the page's origin (CORS). A release build refuses it.
   Not run, on a rev B board:
   - Linux: NetworkManager gets 10.x.y.2 without configuration; `ip route` and `resolvectl` are the same before and after.
   - `ww --websocket ws://10.x.y.1/ww info`, and the same API over UDP port 9000 with a `wire_weaver_client` program
@@ -1489,14 +1505,44 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   FW-28) and a `messages` stream of decoded PD messages. Lab `charger-inspector`, `pd-sniffing`. 📋 planned (2 Nov
   2026): on the FW-58 runtime, caps incl. PPS / AVS / EPR (EPR entered only to read caps, never a
   request above 20 V: the VBUS path is 20 V), PPS keep-alive, extended and status messages; rev A only out of spec
-  (the fixed 5K1, hw_b153a.md §0).
-- 💡 **API-24 Plug CC role**: `plug.cc_role` = `Off` / `Sink` (Rd) / `Source { current }` (Rp 0.9 / 1.5 / 3 A) /
+  (the fixed 5K1, hw_b153a.md §0). The exchange of API-24 (`portwright_board::pd::sink`) is the one to use.
+- 🚧 **API-24 Plug CC role**: `plug.cc_role` = `Off` / `Sink` (Rd) / `Source { current }` (Rp 0.9 / 1.5 / 3 A) /
   `Auto` (follow the computer side, the default), replacing FW-17's hardcoded drive. Lets a DUT be a source (power
   bank, phone with reverse charging) and is what back-feeding needs: the guard opens the switch while both sides
-  source. Lab `who-feeds-whom`. 📋 planned: with `Drp` (toggling in firmware) and a PD sink on
-  the plug against a charger DUT, U601 open; rev A cannot read plug VBUS (rev B ask). Rev B hardware for the
+  source. Lab `who-feeds-whom`. 📋 planned: with `Drp` (toggling in firmware). Rev B hardware for the
   debug-accessory modes (datasheet "Debug accessory"): UCPD2 on A5, a switched 12 kΩ Rp and a switched 4.7 kΩ + 100 Ω
-  Rd on B5, B5 on an ADC input, Ra on B5 with JP201 closed. No API item yet, so the mock does not model them.
+  Rd on B5, B5 on an ADC input, Ra on B5 with JP201 closed. No API item for the role yet.
+  - 🧪 **PD sink on the plug** (`portwright_api` 0.13.3, wire w4.7): `plug.pd.caps(wait)` reads a charger's offers while the
+    computer stays on the receptacle. Rd on A5, wait 1 to 60 s for VBUS, Source_Capabilities, a request of 5 V at 100 mA,
+    Rd off. Answers the Rp current, the highest VBUS, the PD revision, up to 7 raw PDOs and how it ended. `pw pd caps`,
+    Python `pw.pd.caps()`, mock scene `charger`, book `docs/advanced/pd_charger.md`, lab `charger-inspector`.
+  - **Code**: the exchange `portwright_board/src/pd/sink.rs` and the hold of the plug `pd/session.rs` have no register or
+    port in them, so API-23 uses the same ones. `fw/portwright/src/pd/caps.rs` drives UCPD2.
+  - **Two PD implementations**: the source runs on usbpd (API-30), the sink on its own exchange. usbpd's sink engine beside the
+    source cost 9,652 B of flash, the own exchange 2,648 B, measured on prototypes. The flash is kept for CAN and
+    the receptacle side. A host test runs the sink against usbpd's source engine, so two independent codes agree.
+  - **Cost**, release image with the trip delay (FW-114): 498,024 B of flash (486.4 of 501.75 KiB), 3,820 B more than before both.
+    Without the saving of FW-63 (5,188 B, the answers sent through one copy) it would be 9,008 B more, of which FW-114 has
+    about 200 B. RAM 117,612 B, 148 B more. The stack frame of `pd_task`'s poll is 1,012 B, before 860 B.
+  - **The switch U601 stays open** from before Rd until the charger's VBUS is gone, also over a reset. Until then plug VBUS
+    modes, cycles, pulses, the button, the boot setting and the PD source are refused (`Cause::PdSink`).
+  - **The reading is refused** while the plug gives VBUS, while the device already supplies VBUS, in an SWD session, while the PD
+    source or `debug.ucpd_role` has UCPD2, and while the board runs from the plug (FW-102).
+  - **Above 5.5 V**: Rd off, reported as `OverVoltage`. A panic, a HardFault and a reset take Rd off, unless the board runs
+    from the plug.
+  - **Missing**: requests above 5 V and PPS with keep-alive (the request is already a value of the exchange). EPR offers need
+    the EPR mode entry with its keep-alive and chunked messages; only the charger's EPR flag is reported.
+  - **Known limit**: the board draws about 200 mA from the higher of its two VBUS. A charger with a higher VBUS than the
+    computer may supply that, against a contract of 100 mA.
+  - **Not run on a rev B board.** To check, with a 65 W PD 3 charger with PPS, an AVS charger (PD 3.2), an EPR charger, a PD 2
+    charger, a USB-C charger without PD and a USB-A one with an A-to-C adapter:
+    - `pw pd caps` shows each charger's label, ten times in a row, and `pw pd log` no Hard Reset.
+    - Scope on A5 and plug VBUS: Rd before VBUS, VBUS below 0.8 V within 1 s after Rd is off, U601 open throughout.
+    - `TYPEC_VSTATE_CC` as a sink reads 1, 2, 3 for Rp default, 1.5 A, 3 A. This was not checked against RM0444.
+    - The current from the charger during a reading, and whether a charger minds about 200 mA.
+    - `pw power on` while the charger's VBUS falls is refused, and works afterwards. The plug's Rp is back then (FW-74).
+    - A reset during a reading: Rd off, the switch stays open until VBUS is gone.
+    - The computer unplugged during a reading: the board goes on from the charger with its Rd, or restarts clean.
 - 💡 **API-25 Meter zero and averages with uncertainty**: `meter.zero()` learns the current offset while the plug is
   off (the INA181's offset is worth tens of mA on a 5 mΩ shunt), `meter.average(window)` returns mean / min / max and
   a one-sigma error. One ADC step is ~3 mA: the docs say what the meter can and can't resolve. Lab `standby-current`.
@@ -1998,9 +2044,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `portwright_core::debug`, insta snapshots against the mock; refusals exit 4 with the firmware's reason. Net names
   are the B153B's (`portwright_core::nets`); a name not on it exits 2, a board of another revision is refused. Docs `docs/advanced/swd.md`. Not run against a board yet (API-18's check list).
 - 💡 **CLI-24 `pw top`**: one live screen of every observed level.
-- 💡 **CLI-25 `pw cc` and `pw pd`**: `cc status` (role and Type-C current on both sides), `cc plug --role
-  source|sink|off|auto` (API-24); `pd caps | request V | watch | last` on the receptacle side (API-23). Labs
-  `who-feeds-whom`, `charger-inspector`.
+- 🚧 **CLI-25 `pw cc` and `pw pd`**: `cc status` (role and Type-C current on both sides), `cc plug --role
+  source|sink|off|auto` (API-24); `pd request V | watch | last` and `pd caps --port receptacle` on the receptacle side
+  (API-23). Labs `who-feeds-whom`, `charger-inspector`.
+  - 🧪 `pw pd caps [--wait 10s]`: the offers of a charger on the plug as a table or JSON (`portwright-cli/src/commands/pd.rs`,
+    `portwright_core::pd::Charger`). Tested on the mock; the checks for a board are under API-24.
 - 🧪 **CLI-26 `pw usb cycle`**: `--off DURATION` (500 ms, at most 60 s), `--with-power` (data and VBUS together, a
   real unplug), `--wait VID:PID` with `--timeout` (5 s): waits until the OS lists the device again, prints the time
   it took, exit code 5 when it doesn't; exit 1 when `--with-power` leaves VBUS other than on. The dongle times the
@@ -2106,8 +2154,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   file with a check after each, `--seed`, `--for`; `soak report`, `soak replay --from N`. Lab `soak-test`.
 - 💡 **CLI-44 `pw pd scenarios list | run`** (API-30): spec-conformant source scenarios against a DUT's PD sink, an
   HTML report. Lab `pd-edge-cases`.
-- 💡 **CLI-45 `pw sbu usb on | off`**: the SBU pair to hub port 4 (`sbu.route_usb`, API-14). Lab
-  `usb-over-sbu`.
+- 🧪 **CLI-45 `pw sbu usb status / on / off`** (`portwright-cli/src/commands/sbu.rs`): the SBU pair to hub port 4
+  (`sbu.route_usb`, API-14); `sbu status` names it `usb`. `off` leaves another function's lines alone. Not run on a
+  board: a USB device on the plug's SBU lines enumerates after `on` and is gone after `off`. Lab `usb-over-sbu`.
 - 💡 **CLI-46 `pw clients`**: who is connected (USB through the server, NCM), what they observe and which leases they
   hold (API-33). Lab `many-clients`.
 - ✅ **CLI-47 `pw settings show / set KEY VALUE / reset`** (`portwright-cli/src/commands/settings.rs`, API-19):
@@ -2301,6 +2350,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   can be measured again: the constants in use are taken out of its readings. A file is refused when a point is left
   more than 20 mV or 20 mA off; points at 5 V alone, and values from a single point, give warnings. Not run on a
   board: steps at FW-9.
+- 🧪 **CLI-87 `power on` and `cycle` report a trip** (`portwright-core/src/power_on.rs`, `Plug::switch_on` and
+  `cycle_judged`; also Python's `power.on()` and `cycle()`): they answered with the state right after the edge, so a trip
+  milliseconds later was missed. They follow the meter samples for the trip delay (FW-114) and 75 ms more, then read
+  the state; a trip prints its reason and the peak, exit 1. `pulse` answers at once, as before. The samples of a cycle start after
+  its on edge, so a peak they missed is left out. Not run on a board: `pw power on --trip 0.3` into a board that peaks
+  above it prints the trip, 20 times out of 20.
 - 🧪 **CLI-61 Signed firmware releases** (`portwright-core/src/signature.rs`, `release.rs`, `just release-sign
   VERSION`: `xtask/src/release_flow.rs`, `deploy/release-keys/`; threats, reasons and the maintainer's steps in
   `design/packaging/index.md`): `fw update` and `fw first-flash` write a downloaded image only with a minisign
@@ -2413,7 +2468,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   PKG-3 read it from the workspace. The hardware is licensed separately (CERN-OHL-S-2.0).
 - 💡 **PKG-6 SBU breakout**: a small USB-C receptacle board with SBU1, SBU2, CC, VBUS, GND (and D+/D-) on 2.54 mm
   pins and labels, for wiring Portwright's SBU functions (UART, I2C, SWD, GPIO) to a board without Portwright's SBU
-  convention; sold with it or as an accessory. Labs `serial-console`, `i2c-on-the-plug`.
+  convention; sold with it or as an accessory. The UART and I2C labs use the header J701 first and need none; lab
+  `swd-over-usb-c` names it as one of two ways.
 - 🧪 **PKG-7 GitHub Action** (`action/action.yml`, used as `vhrdtech/portwright/action@REF`, in this repository): a
   composite action that installs `pw` from its own version when the runner has none, runs `run` under
   `pw device lock` (CORE-8; `device`, `lock-wait`) and uploads `artifacts` (current and totals files). Used by

@@ -4,4 +4,4 @@ level: 3.3 V
 pullups: off
 $ pw sbu orientation
 orientation: auto
-in use: none, no SWD session
+in use: none, no SWD session on the plug

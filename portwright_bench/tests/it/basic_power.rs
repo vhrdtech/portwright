@@ -149,3 +149,34 @@ fn book_output_measuring_current_boot() {
     assert_eq!(transcript, session(), "two benches print the same");
     book_outputs::check("basic/measuring_current/boot.txt", &transcript);
 }
+
+/// The inrush of the booting board trips 0.3 A: `power on` says so itself and fails, and a trip delay lets it pass
+/// (CLI-87, FW-114).
+#[test]
+fn power_on_tells_a_trip_and_a_trip_delay_avoids_it() {
+    let bench = Bench::new(Scene::BootingBoard);
+    let on = bench.run("pw power on --trip 0.3");
+    assert_eq!(on.code, ExitCode::Failure, "{on:?}");
+    assert!(
+        on.stdout
+            .starts_with("plug vbus: tripped (over-current)   peak 62"),
+        "{on:?}"
+    );
+    let on = bench.run("pw power on --trip 0.3 --trip-delay 50ms --format json");
+    assert_eq!(on.code, ExitCode::Success, "{on:?}");
+    let status = bench.run("pw power status");
+    assert!(
+        status.stdout.contains("0.300 A / 1.65 W, trip delay 50 ms"),
+        "{status:?}"
+    );
+    assert_eq!(bench.run("pw power cycle").code, ExitCode::Success);
+    assert_eq!(
+        bench.run("pw power on --trip-delay 50ms").code,
+        ExitCode::BadArgs,
+        "it needs --trip"
+    );
+    let boot = "pw settings set plug_vbus_at_boot auto --trip 0.3 --trip-delay 50ms";
+    let boot = bench.run(boot);
+    assert_eq!(boot.code, ExitCode::Success, "{boot:?}");
+    assert!(boot.stdout.contains("trip delay 50 ms"), "{boot:?}");
+}

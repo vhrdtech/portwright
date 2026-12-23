@@ -18,8 +18,8 @@
 
 use super::{Text, dotted};
 
-/// The app's web origin.
-pub const APP_ORIGIN: &str = "https://scopewright.vhrd.tech";
+/// The app's web origin, `https://scopewright.vhrd.tech` in every release (`build.rs`).
+pub const APP_ORIGIN: &str = env!("PORTWRIGHT_APP_SITE");
 /// Path of the WebSocket.
 pub const WS_PATH: &str = "/ww";
 /// Longest request head read.

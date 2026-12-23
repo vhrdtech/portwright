@@ -109,6 +109,7 @@ not possible with this runner:
   SBU-5 needs a fixture: 2.2K of the pull-ups, none when off
   SBU-6 needs a fixture: ADC on SBU at 0.5 and 1.5 V
   HDR-1..7 needs a fixture: header lines, limiter, relay contact and header VBUS under load
+  FW-116 needs an SWD target on J701: SWD on the header: IDCODE, reset and memtest at VIO 1.8 and 3.3 V
   SYS-1 needs a fixture on TP203: reset state with NRST held
   SYS-2..3 needs a bench: 24 h soak and ESD
   FW-77 needs a PD source: header VBUS goes off when VBUS changes by a PD contract

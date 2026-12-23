@@ -1,6 +1,6 @@
 $ pw swd orientation swapped
 orientation: swapped
-in use: none, no SWD session
+in use: none, no SWD session on the plug
 $ pw swd orientation auto
 orientation: auto
-in use: none, no SWD session
+in use: none, no SWD session on the plug

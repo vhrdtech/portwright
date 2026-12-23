@@ -7,8 +7,11 @@
 //! - [`Record`] and [`Ring`]: the log of both ports, raw records with the device time until the server sends them.
 //! - [`route`]: which part of a port a received message goes to, by its SOP.
 //! - [`safety`]: the rules no PD role may break, whatever the host asks.
+//! - [`sink`]: the sink's side of a contract as a state machine.
 
 pub mod safety;
+pub mod session;
+pub mod sink;
 
 use portwright_api::{
     CcPolarity, PdContract, PdEvent, PdPort, PdRecord, PdSop, PdSource, PdState, PdTxOutcome,
@@ -142,6 +145,7 @@ impl Offer {
                 Prefix::Milli,
                 NumericValue::I32(VSAFE5V_MAX_MV / 10 * ma / 100),
             ),
+            trip_delay: ww_si::Millis::new(0),
         }
     }
 

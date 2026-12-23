@@ -105,6 +105,20 @@ A script can run the cycle in a loop and stop at the first time the device does 
 Portwright connects only the USB 2.0 lines of the [[plug]]. The SuperSpeed lines of USB 3 end at test pads on the
 board. A USB 3 device therefore runs at USB 2.0 speed through Portwright, at most 480 Mbit/s.
 
+## A second USB link on the SBU pins
+
+Some boards have a second USB device, such as a debug probe, on the SBU pins of their USB-C connector. The command
+`pw sbu usb on` connects the [[plug]]'s SBU pins to port 4 of Portwright's hub, so the computer sees both devices
+through one cable. While the SBU pins carry USB, the console, I2C, SWD, and `pw gpio` cannot use them:
+
+```console
+--8<-- "docs/generated/basic/usb_data/sbu_usb.txt"
+```
+
+The link does not need [[VIO]]. The command `pw sbu usb off` ends it and leaves any other function on the SBU pins alone.
+This was not tested on a board yet. The lab [Two USB links in one
+cable](https://github.com/vhrdtech/portwright/tree/main/labs/usb-over-sbu) shows the steps.
+
 ## Try it: Unplug without unplugging
 
 The lab [Unplug without unplugging](https://github.com/vhrdtech/portwright/tree/main/labs/usb-unplug) puts a flash

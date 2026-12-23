@@ -240,6 +240,10 @@ fn book_output_usb_data() {
                 "basic/usb_data/timeout.txt",
                 &["pw usb cycle --wait 1209:0002 --timeout 2s"],
             ),
+            (
+                "basic/usb_data/sbu_usb.txt",
+                &["pw sbu usb on", "pw sbu usb off"],
+            ),
         ],
     );
 }

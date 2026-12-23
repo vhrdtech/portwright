@@ -306,6 +306,20 @@ mod tests {
     }
 
     #[test]
+    fn the_header_pulls_up_only_where_a_pass_fet_stops_below_a_high() {
+        for (vio_mv, on) in [
+            (0, false),
+            (1_200, true),
+            (1_800, true),
+            (2_999, true),
+            (3_000, false),
+            (3_300, false),
+        ] {
+            assert_eq!(header_pull_ups(vio_mv), on, "VIO {vio_mv} mV");
+        }
+    }
+
+    #[test]
     fn the_header_keeps_the_loops_rate_where_its_lines_carry_it() {
         for (vio_mv, hz) in [
             (3_300, SWCLK_LOOP_HZ),

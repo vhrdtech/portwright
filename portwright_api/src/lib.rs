@@ -92,6 +92,10 @@
 //! Wire `w4.6`.
 //!
 //! 0.13.2 is the same API with the unit names of exact_units 0.2. Wire `w4.6` as before.
+//!
+//! 0.13.3 adds the PD sink on the plug (API-24): `plug.pd.caps`, [`Cause::PdSink`] and [`PdSourceError::PdSink`]; and
+//! the trip delay of [`VbusMode::Auto`] (FW-114). [`Swd::port`] puts SWD on the plug or on the header (API-83), with
+//! [`HeaderFunction::Swd`], [`Cause::HeaderSwd`] and [`Cause::HeaderSwdReset`]. Wire `w4.7`.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -504,12 +508,83 @@ pub trait PlugPd {
         OfferAboveCurrent,
         UnsafeOffer,
         NoMeasurement,
-        ReversePower
+        ReversePower,
+        PdSink
     )]
     #[effect(actuate)]
     property!(rw+observe source: PdSource, PdSourceError);
     /// Where the source stands: attach, contract, a sink without PD.
     property!(ro+observe state: PdState);
+    /// What a charger on the plug offers, without the computer leaving the receptacle: Portwright becomes a sink on the
+    /// plug (Rd on A5), waits up to `wait` for the charger's VBUS, takes its Source_Capabilities, requests 5 V at 100 mA
+    /// or less, and shows no Rd again. Answered when the charger's VBUS is gone, or a second later.
+    ///
+    /// From the call until that VBUS is gone the plug's switch stays open: whatever switches it on is refused with
+    /// [`Cause::PdSink`], so the charger and the computer never meet. Refused while the plug has VBUS from either side,
+    /// during an SWD session, and while the board runs from the plug.
+    ///
+    /// A charger without PD is an answer, not an error: no objects, and the current its Rp announces.
+    #[errors(
+        InUse,
+        WaitRange,
+        PlugVbusOn,
+        PlugPowered,
+        BoardOnPlug,
+        NoMeasurement,
+        NoCharger,
+        Running
+    )]
+    #[since = "w4.7"]
+    #[effect(actuate)]
+    fn caps(wait: Second) -> Result<PdCaps<'i>, PdCapsError>;
+}
+
+/// The answer of [`PlugPd::caps`].
+#[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Clone, Debug, PartialEq))]
+pub struct PdCaps<'i> {
+    /// The current the charger's Rp announces: the highest seen before its first message, as a PD 3.x charger changes
+    /// its Rp to say who may talk.
+    pub rp: RpCurrent,
+    /// Plug VBUS, the highest update while the charger was connected.
+    pub vbus: Volt,
+    /// The major revision of USB PD both sides speak: 2 or 3 (1 for a PD 1.0 charger). `None` without PD.
+    pub revision: Option<u8>,
+    /// The Power Data Objects of the last Source_Capabilities, as on the wire. EPR offers are not among them: the first
+    /// object only says that there are some (bit 23).
+    pub objects: MaxLen<RefVec<'i, u32>, 7>,
+    pub end: PdCapsEnd,
+}
+
+/// The current of a Type-C source as its Rp announces it.
+#[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Copy, Clone, Debug, PartialEq, Eq), ww_repr = nib, future_version = Other)]
+pub enum RpCurrent {
+    /// No Rp on the CC line: VBUS without a Type-C source.
+    None,
+    /// The default of USB: 0.5 A, 0.9 A on USB 3.
+    DefaultUsb,
+    /// 1.5 A at 5 V.
+    A1_5,
+    /// 3 A at 5 V.
+    A3_0,
+}
+
+/// How [`PlugPd::caps`] ended. A host reads an end of a newer firmware as `Unknown`.
+#[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Clone, Debug, PartialEq), ww_repr = nib)]
+pub enum PdCapsEnd {
+    /// The charger offered, accepted the request and gave its power.
+    Contract,
+    /// VBUS, but no Source_Capabilities, not even after Hard Resets: a charger without PD.
+    NoPd,
+    /// The charger offered, and refused 5 V at 100 mA.
+    Refused,
+    /// The charger offers no fixed 5 V, which every charger has to.
+    NoFit,
+    /// The charger offered, but did not finish the exchange.
+    NoAnswer,
+    /// The charger's VBUS went off, or did not come back after a Hard Reset.
+    Disconnected,
+    /// VBUS above the 5.5 V that a contract for 5 V allows: Rd went off at once.
+    OverVoltage { vbus: Volt },
 }
 
 /// What `plug.pd.source` is set to. A setting from a newer host is refused.
@@ -742,6 +817,12 @@ pub enum VbusMode {
         max_voltage: Volt,
         max_current: Ampere,
         max_power: Watt,
+        /// How long after each switch-on `max_current` and `max_power` are not judged, for the input capacitors of
+        /// the device; 0 to 1 s, 0 without one. `max_voltage` and every cut that is not this mode's limit act at
+        /// once. A write while the switch is on does not start it again.
+        #[since = "w4.7"]
+        #[default = ww_si::Millis::new(0u32)]
+        trip_delay: ww_si::Millis<u32>,
     },
 }
 
@@ -762,7 +843,7 @@ pub enum PowerError {
     /// VBUS_IN has not been measured yet.
     #[since = "w4.0"]
     NoMeasurement,
-    /// A limit that is not positive, or a mode this firmware doesn't know.
+    /// A limit that is not positive, a `trip_delay` above 1 s, or a mode this firmware doesn't know.
     #[since = "w4.0"]
     InvalidMode,
     /// `max_voltage` is above `max`, the highest limit a USB source gives.
@@ -839,9 +920,44 @@ pub enum PdSourceError {
     /// The device has plug VBUS above the computer's by more than `device.settings.plug_vbus_reverse_margin`.
     #[since = "w4.6"]
     ReversePower,
+    /// [`PlugPd::caps`] has the plug until the charger's VBUS is gone.
+    #[since = "w4.7"]
+    PdSink,
 }
 
 ww_api::api_error!(PdSourceError);
+
+/// Errors of `plug.pd.caps`. The English texts are the host's (`portwright-core`).
+#[derive_shrink_wrap(
+    borrowed,
+    owned(feature = "std"),
+    derive(Clone, Debug, PartialEq),
+    ww_repr = unib32,
+    display
+)]
+pub enum PdCapsError {
+    /// A function holds the plug CC pins, or an SWD session runs.
+    InUse { by: Holder },
+    /// `wait` is outside `min..=max`.
+    WaitRange {
+        min: ww_si::Millis<u32>,
+        max: ww_si::Millis<u32>,
+    },
+    /// The plug's switch is on, or a cycle is about to switch it on.
+    PlugVbusOn,
+    /// Plug VBUS is there already, from the device.
+    PlugPowered { plug: Volt },
+    /// The board runs from the plug.
+    BoardOnPlug,
+    /// Plug VBUS has not been measured yet.
+    NoMeasurement,
+    /// No VBUS came within `wait`.
+    NoCharger,
+    /// Another call runs, or the charger's VBUS is not gone yet.
+    Running,
+}
+
+ww_api::api_error!(PdCapsError);
 
 /// Errors of the meter's settings. The English texts are the host's (`portwright-core`).
 #[derive_shrink_wrap(
@@ -1091,6 +1207,9 @@ pub enum Cause {
     /// uart[0] serial port (a terminal program)
     #[since = "w4.6"]
     UartAcm,
+    /// the PD sink has the plug until the charger's VBUS is gone (plug.pd)
+    #[since = "w4.7"]
+    PdSink,
     /// the plug CAN (can[0])
     #[since = "w4.7"]
     PlugCan,

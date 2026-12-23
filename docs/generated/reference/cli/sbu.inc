@@ -12,6 +12,8 @@ Commands:
                plug UART), as `pw swd orientation`
   pullups      Show or switch the SBU pull-ups to the SBU level, for an I2C bus
                without pull-ups of its own
+  usb          Show or switch the USB link of the SBU lines to port 4 of
+               Portwright's hub
   release      Release everything on SBU to Hi-Z: ends an SWD session, the plug
                UART and its monitor
   help         Print this message or the help of the given subcommand(s)
@@ -351,6 +353,226 @@ Options:
 Switch the pull-ups off
 
 Usage: portwright sbu pullups off [OPTIONS]
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index, USB path or label)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+### `portwright sbu usb`
+
+```help
+Show or switch the USB link of the SBU lines to port 4 of Portwright's hub
+
+For a board with a second USB device on its SBU pins, such as a debug probe.
+
+Examples: `pw sbu usb on`, `pw sbu usb status --format json`.
+
+Usage: portwright sbu usb [OPTIONS] <COMMAND>
+
+Commands:
+  status  Whether the SBU lines carry USB
+  on      Connect the SBU lines to hub port 4; refused while another function
+          has them (exit 4)
+  off     Disconnect the SBU lines from the hub; another function on them keeps
+          running
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index, USB path or label)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+#### `portwright sbu usb status`
+
+```help
+Whether the SBU lines carry USB
+
+Usage: portwright sbu usb status [OPTIONS]
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index, USB path or label)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+#### `portwright sbu usb on`
+
+```help
+Connect the SBU lines to hub port 4; refused while another function has them
+(exit 4)
+
+It needs no VIO. The console, I2C, SWD and `pw gpio` cannot use the lines until
+`pw sbu usb off`.
+
+Usage: portwright sbu usb on [OPTIONS]
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index, USB path or label)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+#### `portwright sbu usb off`
+
+```help
+Disconnect the SBU lines from the hub; another function on them keeps running
+
+Usage: portwright sbu usb off [OPTIONS]
 
 Options:
   -d, --device <SELECTOR>

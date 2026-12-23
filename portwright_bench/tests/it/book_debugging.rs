@@ -45,6 +45,31 @@ fn book_output_swd() {
     book_outputs::check("advanced/swd/release.txt", &release);
 }
 
+/// The SWD page's section on the header: the port set, a session there, and the SBU pins free beside it.
+#[test]
+fn book_output_swd_header() {
+    let session = || {
+        let bench = Bench::new(Scene::BootingBoard);
+        bench.run("pw vio set 3.3");
+        bench.run("pw power on");
+        let set = bench.transcript(&["pw swd port header"]);
+        let attached = bench
+            .mock()
+            .probes()
+            .attach(PORTWRIGHT_PROBE, CHIP, 1_000)
+            .expect("the powered board answers on the header");
+        let in_use = bench.transcript(&["pw swd port", "pw sbu status"]);
+        let refused = bench.run("pw swd port plug");
+        assert_eq!(refused.code, ExitCode::DeviceError, "{refused:?}");
+        drop(attached);
+        format!("{set}{in_use}")
+    };
+    let transcript = session();
+    assert_eq!(transcript, session(), "two benches print the same");
+    assert!(transcript.contains("function: off"), "{transcript}");
+    book_outputs::check("advanced/swd/header.txt", &transcript);
+}
+
 /// The memtest names VIO as the missing supply, with the exit code of the other SBU functions.
 #[test]
 fn memtest_without_vio_says_so() {

@@ -1,18 +1,89 @@
 ## `portwright swd`
 
 ```help
-SWD-host pins on the plug SBU lines: cable orientation and the Hi-Z release
+SWD for a debugger, on the plug SBU lines or header J701: port, orientation,
+link check, release
 
 Usage: portwright swd [OPTIONS] <COMMAND>
 
 Commands:
+  port         Show or set where SWD is: the plug's SBU lines or header J701,
+               and the session there
   orientation  Show or set the cable orientation used for SWD-over-SBU, and the
                one a connected session uses
-  release      Release the SWD-host pins to Hi-Z (SWCLK, SWDIO and the SBU level
-               shifter), independent of any CMSIS-DAP session
+  release      Release the SWD-host pins to Hi-Z, whatever the debugger does
   memtest      Check the SWD link end to end: crafted patterns written to the
                target's RAM and read back
   help         Print this message or the help of the given subcommand(s)
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index, USB path or label)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+### `portwright swd port`
+
+```help
+Show or set where SWD is: the plug's SBU lines or header J701, and the session
+there
+
+The dongle keeps the setting; `plug` is the default. The next connect of a
+debugger uses it; while a session runs a change is refused. On the header H1 is
+SWCLK and H2 is SWDIO, both at VIO. H3 is the target's reset, taken only when
+the debugger uses it. The plug's SBU lines stay free, for a console next to the
+debugger.
+
+Examples: `pw swd port`, `pw swd port header`, `pw swd port --format json`.
+
+Usage: portwright swd port [OPTIONS] [PORT]
+
+Arguments:
+  [PORT]
+          New port; omit to show the current one
+
+          Possible values:
+          - plug:   The plug's SBU lines, SBU1 / SBU2
+          - header: Header J701: H1 = SWCLK, H2 = SWDIO, H3 = the target's reset
+            (optional), at VIO
 
 Options:
   -d, --device <SELECTOR>
@@ -64,10 +135,10 @@ Options:
 Show or set the cable orientation used for SWD-over-SBU, and the one a connected
 session uses
 
-Takes effect on the next CMSIS-DAP `DAP_Connect`; does not affect an already
-connected probe-rs session. With `auto` the firmware detects it at each connect
-from the SBU levels of a target like B129A; `in use` shows the result while a
-session is connected.
+For SWD on the plug; the header's lines do not turn. Takes effect on the next
+CMSIS-DAP `DAP_Connect`; does not affect an already connected probe-rs session.
+With `auto` the firmware detects it at each connect from the SBU levels of a
+target like B129A; `in use` shows the result while a session is connected.
 
 Examples: `pw swd orientation`, `pw swd orientation auto`, `pw swd orientation
 --format json`.
@@ -131,11 +202,11 @@ Options:
 ### `portwright swd release`
 
 ```help
-Release the SWD-host pins to Hi-Z (SWCLK, SWDIO and the SBU level shifter),
-independent of any CMSIS-DAP session
+Release the SWD-host pins to Hi-Z, whatever the debugger does
 
-For a test harness to call right before cutting the DUT's power, so nothing on
-the plug SBU lines can back-power it.
+On the plug everything on the SBU lines ends, on the header only an SWD session
+(see `pw swd port`). For a test harness to call right before cutting the DUT's
+power, so nothing on the lines can back-power it.
 
 Usage: portwright swd release [OPTIONS]
 

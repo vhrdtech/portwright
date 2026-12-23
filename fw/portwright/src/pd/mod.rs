@@ -34,6 +34,8 @@
 //! are in RXDR about 300 us later; on the thread-mode executor a turn of the server task (`pd_pump`) took longer than
 //! that about once in 30 messages (FW-62). Its statics are all behind critical sections, as for any interrupt.
 //!
+//! The same task reads a charger on the plug as a sink ([`caps`], API-24), one of the two at a time.
+//!
 //! Not done: PD 3.0 collision avoidance (SinkTxOk / SinkTxNG by Rp, the source keeps one Rp), so a sink that starts
 //! an AMS of its own may collide with one of ours; usbpd starts none after the contract.
 
@@ -70,6 +72,7 @@ use usbpd_traits::{Driver, DriverRxError, DriverTxError, RxFrame, Sop};
 
 use crate::{Irqs, PdResources, adc, pins, power};
 
+pub mod caps;
 pub mod phy;
 
 use phy::{PdPhy, PdPort, Ucpd};
@@ -103,6 +106,8 @@ static SENDER_RESPONSE_MS: AtomicU32 =
 pub enum SetError {
     Invalid(OfferError),
     InUse(Holder),
+    /// The PD sink has the plug ([`caps`]).
+    PdSink,
     /// The receptacle cannot carry the offer.
     Unsafe(Unsafe),
     /// No receptacle VBUS measurement yet.
@@ -134,6 +139,9 @@ pub fn set(source: &PdSource) -> Result<(), SetError> {
         // before the receptacle, which has nothing to offer then
         if power::plug_is_sink() {
             return Err(SetError::InUse(Holder::Ucpd2));
+        }
+        if power::pd_sink_holds() {
+            return Err(SetError::PdSink);
         }
         check(o)?;
     }
@@ -284,7 +292,10 @@ async fn pd_task(r: PdResources) {
         let Some(o) = offer else {
             set_phase(Phase::Off);
             pins::release(Holder::PdSource);
-            offer = CONTROL.wait().await;
+            match select(CONTROL.wait(), caps::wait()).await {
+                Either::First(new) => offer = new,
+                Either::Second(ask) => caps::run(&mut plug, ask).await,
+            }
             continue;
         };
         SENDER_RESPONSE_MS.store(o.sender_response_ms as u32, Ordering::Relaxed);

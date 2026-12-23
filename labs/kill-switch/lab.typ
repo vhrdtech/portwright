@@ -4,7 +4,7 @@
   title: [Kill switch],
   time: "10 min",
   needs: ([Portwright], [a USB-powered gadget: lamp, fan or a dev board]),
-  features: ("CLI-11", "API-11", "CORE-4"),
+  features: ("CLI-11", "CLI-87", "API-11", "CORE-4"),
 )
 
 == Goal
@@ -40,8 +40,9 @@ cable.
 The lamp follows each command within a few milliseconds. `pw power cycle` returns when power is back, so a script
 can go on right away. `pw power status` shows the mode `on, max 5.50 V` and the lamp's current.
 
-#tip[`pw power on` reports the state right after the switch closes, so it can print `on` although a limit cuts the power
-  a few milliseconds later. In a script, wait for a moment, and then check `pw power status`.]
+#tip[`pw power on` and `pw power cycle` wait about 0.1 s after the switch closes. If a limit cuts the power in this time,
+  they print the reason and exit with code 1, so a script can stop there. A limit can also cut the power later, and
+  `pw power status` shows that.]
 
 == What next
 

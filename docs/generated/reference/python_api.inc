@@ -85,6 +85,7 @@ State of a VBUS switch: `state` is `"off"`, `"on"`, `"fault"` (latched by the sw
 
 - `state: Literal['off', 'on', 'fault', 'tripped', 'unknown']` (attribute)
 - `trip_reason: Literal['over_voltage', 'over_current', 'over_power', 'above_rating', 'hardware_over_current', 'vbus_changed', 'reverse_power', 'unknown'] | None` (attribute): `"over_voltage"`, `"over_current"`, `"over_power"`, `"above_rating"` (VBUS above 22 V), `"hardware_over_current"` (the comparator's cut), `"vbus_changed"` (header only: the computer's VBUS moved over 2 V), `"reverse_power"` (plug only: the device had VBUS above the computer's) when tripped.
+- `peak: float | None` (attribute): The current that tripped it (A), from `power.on()` and `power.cycle()` when the meter read it.
 - `on: bool` (property): VBUS is switched on.
 - `tripped: bool` (property): The firmware cut it (a limit of the mode was exceeded).
 
@@ -112,11 +113,12 @@ How the firmware drives a VBUS switch. Build one with `VbusMode.off()`, `VbusMod
 
 - `static off() -> VbusMode` (method)
 - `static on(max_voltage: float=5.5) -> VbusMode` (method): On while VBUS stays under `max_voltage`.
-- `static auto(max_current: float, max_voltage: float=5.5) -> VbusMode` (method): On, cut when VBUS goes over `max_voltage` or the current over `max_current` (A).
+- `static auto(max_current: float, max_voltage: float=5.5, trip_delay: float=0.0) -> VbusMode` (method): On, cut when VBUS goes over `max_voltage` or the current over `max_current` (A). For `trip_delay` s after each switch-on, 0 to 1, the current is not judged.
 - `mode: Literal['off', 'on', 'auto', 'unknown']` (property)
 - `max_voltage: float | None` (property)
 - `max_current: float | None` (property)
 - `max_power: float | None` (property)
+- `trip_delay: float | None` (property): How long after a switch-on the current is not judged, s.
 
 ### `Deadband`
 
@@ -147,9 +149,9 @@ Constructor: `UartConfig(baud: int=115200, data_bits: int=8, parity: Parity='non
 
 Plug VBUS to the DUT (switch U601), as `pw power` drives it. `on`, `off` and `cycle` answer the state the switch ended up in: check `.on` (a trip or a fault is not an exception).
 
-- `on(max_voltage: float=5.5, trip: float | None=None) -> VbusStatus` (method): Switches VBUS on: `ForceOn` up to `max_voltage` (V), or with `trip` (A) `Auto`, cut above that current.
+- `on(max_voltage: float=5.5, trip: float | None=None, trip_delay: float=0.0) -> VbusStatus` (method): Switches VBUS on: `ForceOn` up to `max_voltage` (V), or with `trip` (A) `Auto`, cut above that current. For `trip_delay` s after each switch-on, 0 to 1, the current is not judged, so the input capacitors of the DUT do not trip a low limit. Answers once the firmware has judged the load, about 0.1 s after the delay.
 - `off() -> VbusStatus` (method)
-- `cycle(off: float=0.5, release_sbu: bool=False, after: float | None=None) -> VbusStatus` (method): Off for `off` s, then back to the mode it was in; `release_sbu` takes the SBU lines to Hi-Z first so nothing on them back-powers the DUT. With `after` the off edge comes that many s after the call, timed by the dongle (firmware with wire w2.2). Answers once VBUS is back.
+- `cycle(off: float=0.5, release_sbu: bool=False, after: float | None=None) -> VbusStatus` (method): Off for `off` s, then back to the mode it was in; `release_sbu` takes the SBU lines to Hi-Z first so nothing on them back-powers the DUT. With `after` the off edge comes that many s after the call, timed by the dongle (firmware with wire w2.2). Answers once VBUS is back and the firmware has judged the load, as `on`.
 - `pulse(off: float=0.001, after: float | None=None) -> VbusPulse` (method): A VBUS dropout of `off` s, 10e-6 to 1, `after` s from the call, both edges from the dongle's timer. Answers once VBUS is back, with the edges as the timer counted them.
 - `state: VbusStatus` (property): The switch's state now.
 - `mode: VbusMode` (attribute): The mode the firmware drives it in.
@@ -209,6 +211,14 @@ VIO, the signal level of the plug SBU lines and header H1..H3 (H0 stays 3.3 V), 
 - `range: tuple[float, float]` (property): The lowest and highest level this board takes, in V.
 - `detect() -> TargetLevel` (method): Measures the level the target holds the plug SBU lines at and sets VIO to it. Without a clear level `level` of the result is `None`, `state` says why, and VIO stays as it was. The target has to be powered. Raises `DeviceError` while a function uses the SBU lines, or I2C or GPIO the header lines H1..H3.
 - `target: TargetLevel | None` (property): The last measurement, by `detect()` or by the plug UART before it sends; `None` when there is none.
+
+### `Swd`
+
+SWD for a debugger over CMSIS-DAP, on the plug's SBU lines or header J701, as `pw swd` sets it.
+
+- `port: Literal['plug', 'header']` (attribute): Where the next session starts: `"plug"` (SBU1 / SBU2, the default) or `"header"` (H1 = SWCLK, H2 = SWDIO, H3 = the target's reset). The dongle keeps it. Setting it while a session runs on the other port raises `DeviceError`.
+- `clock: float | None` (property): SWCLK of the debugger's session in Hz, `None` without a session.
+- `release() -> None` (method): Ends the session and lets go of the lines. On the plug every function on the SBU lines ends.
 
 ### `UartPort`
 
@@ -379,6 +389,28 @@ What the PD source offers: 5 V at `max_current`.
 - `max_current: float` (attribute): In A.
 - `sender_response: float | None` (attribute): The time the sink has to answer, in s, where it is not the 30 ms of the default.
 
+### `ChargerOffer`
+
+One supply a charger offers.
+
+- `position: int` (attribute): Its number in the charger's list, from 1.
+- `kind: Literal['fixed', 'PPS', 'AVS', 'variable', 'battery', 'EPR AVS', 'unused', 'unknown']` (attribute): `"fixed"`, `"PPS"`, `"AVS"`, `"variable"`, `"battery"`, `"EPR AVS"`, `"unused"` or `"unknown"`.
+- `min_voltage: float | None` (attribute): The lowest voltage, in V: the same as `max_voltage` for a fixed supply. `None` where the kind is not known.
+- `max_voltage: float | None` (attribute): The highest voltage, in V.
+- `max_current: float | None` (attribute): The most current, in A. `None` for a battery, which gives a power.
+- `max_power: float | None` (attribute): The most power, in W.
+
+### `Charger`
+
+A charger on the plug and what it offers.
+
+- `type_c_current: float | None` (attribute): The current it announces for a device without PD, in A: 0.5, 1.5 or 3.0. `None` where it announces none.
+- `voltage: float` (attribute): The highest plug VBUS while it was connected, in V.
+- `revision: int | None` (attribute): The major revision of USB PD it speaks, `None` for a charger without PD.
+- `epr_capable: bool` (attribute): It has offers above 20 V too (EPR). They are not in `offers`.
+- `end: Literal['contract', 'no-pd', 'refused', 'no-fit', 'no-answer', 'disconnected', 'over-voltage', 'unknown']` (attribute): How the exchange ended: `"contract"`, `"no-pd"`, `"refused"`, `"no-fit"`, `"no-answer"`, `"disconnected"`, `"over-voltage"` or `"unknown"`.
+- `offers: builtins.list[ChargerOffer]` (attribute): Empty for a charger without PD.
+
 ### `Cc`
 
 What the plug's CC lines show.
@@ -392,6 +424,7 @@ USB PD on the plug, as `pw pd` drives it: the dongle as a 5 V source, and what t
 
 - `source_on(max_current: float=0.5, sender_response: float | None=None) -> PdState` (method): Starts the source: Rp on the CC lines, and 5 V at up to `max_current` (0.1 to 3 A) once a sink attaches. An offer above what the computer side gives is refused. `sender_response` (0.024 to 1 s) gives a slow sink more time to answer than the specification does. While the source runs, `power` cannot switch VBUS. Answers the state right after.
 - `source_off() -> None` (method): Stops the source: CC open, plug VBUS off.
+- `caps(wait: float=10.0) -> Charger` (method): Reads what the charger on the plug offers. The dongle's plug goes into the charger's port, and the computer stays connected to the receptacle. Waits up to `wait` (1 to 60 s) for the charger, asks it for 5 V at 100 mA, and lets go again. Refused while plug VBUS is on. Until the charger's VBUS is gone, `power` cannot switch VBUS on.
 - `source: PdOffer | None` (property): What the source offers, `None` while it is off.
 - `state: PdState` (property): Where the source stands, with the contract once there is one.
 - `cc: Cc` (property): What the plug's CC lines show.
@@ -445,6 +478,7 @@ A connected Portwright: the levels as attributes (`power`, `meter`, `usb`, `head
 - `usb: Usb` (property): USB data (D+/D-) to the DUT (switch U701).
 - `header: Header` (property): Header J701: its switched VBUS_SW and the relay.
 - `vio: Vio` (property): VIO, the signal level of the SBU lines and header H1..H3.
+- `swd: Swd` (property): SWD for a debugger: on the plug or the header, its clock, its release.
 - `uart: Uarts` (property): The UARTs: `uart.plug` (SBU) and `uart.header` (H1/H2).
 - `sbu: Sbu` (property): The plug SBU lines: what has them, their level and pull-ups.
 - `gpio: Gpio` (property): The general-purpose pins: `gpio.plug.sbu1`, `sbu2` and `gpio.header.h0` to `h3`.

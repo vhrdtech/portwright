@@ -1,7 +1,7 @@
 //! `portwright swd` - the SWD host on the plug SBU lines (FW-15) or the header J701 (FW-116): which of the two, the
-//! cable orientation, the Hi-Z release used by bench power-cut tests, and a memtest-style integrity check of the link (CLI-18). CMSIS-DAP itself is not a
-//! `portwright` subcommand: probe-rs talks to it directly over USB (see the hardware checklist in
-//! `docs/nomicon/building.md`).
+//! cable orientation, the Hi-Z release used by bench power-cut tests, and a memtest-style integrity check of the link
+//! (CLI-18). CMSIS-DAP itself is not a `portwright` subcommand: probe-rs talks to it directly over USB (see the
+//! hardware checklist in `docs/nomicon/building.md`).
 
 use crate::cli::Format;
 use crate::context::Context;
@@ -77,7 +77,8 @@ pub enum Swd {
 
     /// Show or set the cable orientation used for SWD-over-SBU, and the one a connected session uses
     ///
-    /// For SWD on the plug; the header's lines do not turn. Takes effect on the next CMSIS-DAP `DAP_Connect`; does not affect an already connected probe-rs session.
+    /// For SWD on the plug; the header's lines do not turn. Takes effect on the next CMSIS-DAP `DAP_Connect`; does not
+    /// affect an already connected probe-rs session.
     /// With `auto` the firmware detects it at each connect from the SBU levels of a target like B129A; `in use`
     /// shows the result while a session is connected.
     ///

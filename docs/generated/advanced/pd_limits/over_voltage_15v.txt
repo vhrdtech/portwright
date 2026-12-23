@@ -6,4 +6,4 @@ plug    vbus   tripped (over-voltage)
 header  vbus   off
         mode   off
         relay  open
-meter   14.999 V   0.0 mA   0.0 mW
+meter   15.002 V   0.0 mA   0.0 mW

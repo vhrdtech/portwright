@@ -1,4 +1,5 @@
-//! `pw.pd`: USB PD on the plug, the dongle as the source of the device under test (API-30).
+//! `pw.pd`: USB PD on the plug, the dongle as the source of the device under test (API-30), and what a charger there
+//! offers (API-24).
 
 use portwright_core::api::{CcState, PdContract, PdSource, PdState};
 use portwright_core::names;
@@ -118,6 +119,99 @@ impl PdOffer {
     }
 }
 
+/// One supply a charger offers.
+#[pyclass(module = "portwright", frozen, get_all, skip_from_py_object)]
+#[derive(Clone)]
+pub(crate) struct ChargerOffer {
+    /// Its number in the charger's list, from 1.
+    pub position: usize,
+    /// `"fixed"`, `"PPS"`, `"AVS"`, `"variable"`, `"battery"`, `"EPR AVS"`, `"unused"` or `"unknown"`.
+    pub kind: &'static str,
+    /// The lowest voltage, in V: the same as `max_voltage` for a fixed supply. `None` where the kind is not known.
+    pub min_voltage: Option<f64>,
+    /// The highest voltage, in V.
+    pub max_voltage: Option<f64>,
+    /// The most current, in A. `None` for a battery, which gives a power.
+    pub max_current: Option<f64>,
+    /// The most power, in W.
+    pub max_power: Option<f64>,
+}
+
+impl From<&portwright_core::pd::ChargerOffer> for ChargerOffer {
+    fn from(offer: &portwright_core::pd::ChargerOffer) -> Self {
+        let unit = |milli: u32| f64::from(milli) / 1000.0;
+        let range = offer.object.voltage_range_mv();
+        ChargerOffer {
+            position: offer.position,
+            kind: offer.object.kind(),
+            min_voltage: range.map(|(min, _)| unit(min)),
+            max_voltage: range.map(|(_, max)| unit(max)),
+            max_current: offer.object.max_current_ma().map(unit),
+            max_power: offer.max_power_mw.map(unit),
+        }
+    }
+}
+
+#[pymethods]
+impl ChargerOffer {
+    fn __repr__(&self) -> String {
+        let number = |v: Option<f64>| v.map_or_else(|| "None".to_owned(), |v| format!("{v:.2}"));
+        format!(
+            "ChargerOffer(position={}, kind={:?}, min_voltage={}, max_voltage={}, max_current={}, max_power={})",
+            self.position,
+            self.kind,
+            number(self.min_voltage),
+            number(self.max_voltage),
+            number(self.max_current),
+            number(self.max_power)
+        )
+    }
+}
+
+/// A charger on the plug and what it offers.
+#[pyclass(module = "portwright", frozen, get_all, skip_from_py_object)]
+#[derive(Clone)]
+pub(crate) struct Charger {
+    /// The current it announces for a device without PD, in A: 0.5, 1.5 or 3.0. `None` where it announces none.
+    pub type_c_current: Option<f64>,
+    /// The highest plug VBUS while it was connected, in V.
+    pub voltage: f64,
+    /// The major revision of USB PD it speaks, `None` for a charger without PD.
+    pub revision: Option<u8>,
+    /// It has offers above 20 V too (EPR). They are not in `offers`.
+    pub epr_capable: bool,
+    /// How the exchange ended: `"contract"`, `"no-pd"`, `"refused"`, `"no-fit"`, `"no-answer"`, `"disconnected"`,
+    /// `"over-voltage"` or `"unknown"`.
+    pub end: &'static str,
+    /// Empty for a charger without PD.
+    pub offers: Vec<ChargerOffer>,
+}
+
+impl From<portwright_core::pd::Charger> for Charger {
+    fn from(charger: portwright_core::pd::Charger) -> Self {
+        Charger {
+            type_c_current: charger.rp_current_ma.map(|ma| f64::from(ma) / 1000.0),
+            voltage: charger.vbus_v,
+            revision: charger.revision,
+            epr_capable: charger.epr_capable,
+            end: names::pd_caps_end(&charger.end),
+            offers: charger.offers.iter().map(ChargerOffer::from).collect(),
+        }
+    }
+}
+
+#[pymethods]
+impl Charger {
+    fn __repr__(&self) -> String {
+        format!(
+            "Charger(end={:?}, voltage={:.2}, {} offers)",
+            self.end,
+            self.voltage,
+            self.offers.len()
+        )
+    }
+}
+
 /// What the plug's CC lines show.
 #[pyclass(module = "portwright", frozen, get_all, skip_from_py_object)]
 #[derive(Clone)]
@@ -176,6 +270,17 @@ impl Pd {
         })
     }
 
+    /// Reads what the charger on the plug offers. The dongle's plug goes into the charger's port, and the computer stays
+    /// connected to the receptacle. Waits up to `wait` (1 to 60 s) for the charger, asks it for 5 V at 100 mA, and
+    /// lets go again. Refused while plug VBUS is on. Until the charger's VBUS is gone, `power` cannot switch VBUS on.
+    #[pyo3(signature = (wait=10.0))]
+    fn caps(&self, py: Python<'_>, wait: f64) -> Reply {
+        let wait = duration(wait, "wait")?;
+        self.shared.run(py, move |d| async move {
+            d.plug().pd_caps(wait).await.map(Charger::from)
+        })
+    }
+
     /// What the source offers, `None` while it is off.
     #[getter]
     fn source(&self, py: Python<'_>) -> Reply {
@@ -214,6 +319,8 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyPdContract>()?;
     m.add_class::<PyPdState>()?;
     m.add_class::<PdOffer>()?;
+    m.add_class::<ChargerOffer>()?;
+    m.add_class::<Charger>()?;
     m.add_class::<Cc>()?;
     Ok(())
 }

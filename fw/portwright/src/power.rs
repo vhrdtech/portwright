@@ -33,6 +33,7 @@
 //! its exact time and is checked against the last update.
 
 use core::cell::RefCell;
+use core::mem::MaybeUninit;
 
 use crate::ww::ReplyTo;
 use cnt::cnt;
@@ -49,7 +50,9 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
-use portwright_api::{DataPath, GuardTrip, VbusMode, VbusState};
+use portwright_api::{DataPath, GuardTrip, PdCapsError, VbusMode, VbusState};
+use portwright_board::pd::session::{self, After, Change, Session};
+use portwright_board::pins::{Denied, Holder};
 use portwright_board::plug_sink::{Levels, PlugSink, Role};
 use portwright_board::power::{
     CycleError, DataSwitch, ModeError, Sample, Switch, Timed, usb_cycle_start,
@@ -59,7 +62,7 @@ use ww_si::Second;
 
 use crate::expander::{self, ExpanderDown};
 use crate::pwr_cut::{CutPeripherals, PwrEn};
-use crate::{PwrResources, adc, board, button, led, pd, plug_sink, sbu_path, ucpd};
+use crate::{PwrResources, adc, board, button, led, pd, pins, plug_sink, sbu_path, ucpd};
 
 /// TIM2's count rate: one count per microsecond.
 pub const TIMER_HZ: u32 = 1_000_000;
@@ -128,6 +131,8 @@ struct Power {
     put_away: Option<VbusMode>,
     /// Whether the board runs from the plug: `plug` stays off then.
     sink: PlugSink,
+    /// The reading of a charger on the plug (`src/pd/caps.rs`): `plug` stays off then, until the charger's VBUS is gone.
+    pd_sink: Session,
     header: Switch,
     /// The plug data switch: what DATA_CUT follows.
     data: DataSwitch,
@@ -262,6 +267,11 @@ impl Power {
         self.timer.regs_gp32()
     }
 
+    /// TIM2's count, the clock of the switches' trip delay too.
+    fn now_us(&self) -> u32 {
+        self.tim().cnt().read()
+    }
+
     /// Arms TIM2 for a timed cycle: the off edge `t.after_us` from now, the on edge `t.off_us` after it.
     fn arm(&mut self, t: Timed, run: TimedRun) {
         let r = self.tim();
@@ -373,7 +383,7 @@ impl Power {
     /// The on edge: VBUS on again if the guard allows it, and the answer for [`power_task`].
     fn finish_timed(&mut self, run: TimedRun) {
         let r = self.tim();
-        let result = self.plug.cycle_end(run.token, sample());
+        let result = self.plug.cycle_end(run.token, sample(), r.cnt().read());
         self.apply_plug_en();
         let on_count = r.cnt().read();
         // one that waited for the ADC is late on purpose
@@ -508,16 +518,22 @@ pub fn init(r: PwrResources, b: board::PwrBoardResources) {
     regs.sr().write_value(SrGp16(0));
     timer.start();
     let role = plug_sink::boot_role();
+    let pd_sink = Session::after_reset(charger_before_reset(), role);
     let mut plug = Switch::new(true).block_reverse();
     if role == Role::Sink {
         // the pins only: Rd is there since the reset
         plug_sink::set_cc(role);
         plug.set_dut_supplies(true);
     }
-    let power = Power {
+    if pd_sink.holds() && pins::claim(Holder::Ucpd2).is_err() {
+        // nothing has claimed a pin yet
+        cnt!(pd_sink_claim_failed: u32, warn);
+    }
+    let mut power = Power {
         plug,
         put_away: None,
         sink: PlugSink::new(role),
+        pd_sink,
         // VBUS_SW comes off the receptacle before the shunt: its current isn't measured
         header: Switch::new(false).cut_on_new_level(),
         data: DataSwitch::new(),
@@ -538,6 +554,7 @@ pub fn init(r: PwrResources, b: board::PwrBoardResources) {
         timed_done: None,
         hw_cut: false,
     };
+    power.sync_pd_sink();
     POWER.lock(|p| p.replace(Some(power)));
     interrupt::TIM2.set_priority(Priority::P0);
     // SAFETY: the handler only takes POWER through its critical section, which init filled just now
@@ -593,7 +610,8 @@ pub fn set_header_mode(mode: VbusMode) -> Result<(), PowerRefused> {
 fn set_mode(which: Which, mode: VbusMode) -> Result<(), ModeError> {
     let s = sample();
     let res = with(|p| {
-        let res = p.switch(which).set_mode(mode, s);
+        let now_us = p.now_us();
+        let res = p.switch(which).set_mode(mode, s, now_us);
         if which == Which::Plug && res.is_ok() {
             p.put_away = None;
         }
@@ -651,35 +669,129 @@ pub fn gives_plug_vbus() -> bool {
     with(|p| p.sink.gives_vbus(p.plug.enabled()))
 }
 
+/// [`CHARGER`] while a charger may give the plug VBUS because of an Rd of this board.
+const CHARGER_ON_PLUG: u32 = 0x5202_0A5D;
+
+/// Tells the next boot that a charger's VBUS may still be on the plug. RAM that a reset keeps and a power cycle does not.
+#[unsafe(link_section = ".uninit.CHARGER")]
+static mut CHARGER: MaybeUninit<u32> = MaybeUninit::uninit();
+
+/// Whether the reset took an Rd off the plug that a charger answered with VBUS.
+fn charger_before_reset() -> bool {
+    // SAFETY: only `init` reads the word, before `sync_pd_sink` first writes it; any bit pattern is a u32, and a
+    // volatile read of RAM a reset kept is what this wants
+    unsafe { (&raw const CHARGER).cast::<u32>().read_volatile() == CHARGER_ON_PLUG }
+}
+
+impl Power {
+    /// The switch and the word for the next boot follow the PD sink. Before Rd goes on, after it went off.
+    fn sync_pd_sink(&mut self) {
+        let holds = self.pd_sink.holds();
+        self.plug.set_pd_sink(holds);
+        let word = if holds || self.sink.role() == Role::Sink {
+            CHARGER_ON_PLUG
+        } else {
+            0
+        };
+        // SAFETY: every caller has POWER or, in `init`, the only `Power` there is
+        unsafe { (&raw mut CHARGER).cast::<u32>().write_volatile(word) };
+    }
+}
+
+/// Takes the plug for a reading of the charger on it (`plug.pd.caps`): from here on its switch stays open and its CC pins
+/// are held, until the charger's VBUS is gone.
+pub fn start_pd_sink() -> Result<(), PdCapsError> {
+    let swd = crate::swd::session().is_some();
+    let plug_mv = adc::latest().map(|r| i32::from(r.vbus_plug_mv));
+    with(|p| {
+        let mut session = p.pd_sink;
+        session.start(session::Plug {
+            switch_on: p.plug.enabled(),
+            cycling: p.plug.cycling(),
+            plug_mv,
+            role: p.sink.role(),
+            swd,
+        })?;
+        // `debug.ucpd_role` claims the same: a second claim of it would go through
+        if pins::holds(Holder::Ucpd2) {
+            return Err(PdCapsError::InUse {
+                by: portwright_api::Holder::Ucpd2,
+            });
+        }
+        // every function that takes the CC pins has a name in the API's enum
+        pins::claim(Holder::Ucpd2).map_err(|d| PdCapsError::InUse {
+            by: match d {
+                Denied::InUse(by) => by.named(),
+                _ => None,
+            }
+            .unwrap_or(portwright_api::Holder::Ucpd2),
+        })?;
+        p.pd_sink = session;
+        p.sync_pd_sink();
+        Ok(())
+    })
+}
+
+/// The plug is held for a charger.
+pub fn pd_sink_holds() -> bool {
+    with(|p| p.pd_sink.holds())
+}
+
+/// The exchange with the charger has to end now, with [`end_pd_sink`]: the board lives from the charger.
+pub fn pd_sink_takes_over() -> bool {
+    with(|p| p.pd_sink.takes_over())
+}
+
+/// Ends the exchange with the charger. `off` takes Rd off the plug; when the board lives from the charger by now, Rd is
+/// back within the same critical section, a few microseconds later, and the plug's own rule has it.
+pub fn end_pd_sink(off: impl FnOnce()) {
+    with(|p| {
+        off();
+        if p.pd_sink.rd_off() == After::TakeOver {
+            p.plug.set_dut_supplies(true);
+            if plug_sink::set_cc(Role::Sink) {
+                p.sink.set_role(Role::Sink);
+            }
+        }
+        p.sync_pd_sink();
+    });
+}
+
 /// The plug's own Rp follows its VBUS (FW-74).
 pub fn follow_plug_cc() {
     ucpd::follow_vbus(gives_plug_vbus());
 }
 
-/// Follows who supplies the board: takes Rd to the plug or off it, and with it the plug switch.
+/// Follows who supplies the board: takes Rd to the plug or off it, and with it the plug switch. One critical section: the
+/// PD task runs above this one.
 fn follow_supply() {
     let Some(r) = adc::latest() else {
         return;
     };
-    let wanted = with(|p| {
-        p.sink.update(Levels {
-            receptacle_mv: i32::from(r.input_voltage_mv),
-            plug_mv: i32::from(r.vbus_plug_mv),
-            plug_switch_on: p.plug.enabled(),
-        })
-    });
-    let Some(role) = wanted else {
-        return;
-    };
-    // before Rd changes: a cycle that ends in between must not switch the plug on
-    with(|p| p.plug.set_dut_supplies(true));
-    // refused while the PD source or an SWD session has the CC pins: asked again with the next update
-    let done = plug_sink::set_cc(role);
+    let plug_mv = i32::from(r.vbus_plug_mv);
     with(|p| {
-        if done {
+        let wanted = p.sink.update(Levels {
+            receptacle_mv: i32::from(r.input_voltage_mv),
+            plug_mv,
+            plug_switch_on: p.plug.enabled(),
+        });
+        if p.pd_sink.update(plug_mv, wanted) == Change::Over {
+            pins::release(Holder::Ucpd2);
+            p.sync_pd_sink();
+        }
+        // the exchange with a charger has the CC: it sees `takes_over`, and `end_pd_sink` does the rest
+        if p.pd_sink.shows_rd() {
+            return;
+        }
+        let Some(role) = wanted else {
+            return;
+        };
+        // refused while the PD source or an SWD session has the CC pins: asked again with the next update
+        if plug_sink::set_cc(role) {
             p.sink.set_role(role);
         }
         p.plug.set_dut_supplies(p.sink.role() == Role::Sink);
+        p.sync_pd_sink();
     });
 }
 
@@ -690,8 +802,9 @@ pub fn on_adc() {
     let s = sample();
     let fault = expander::fault();
     let changed = with(|p| {
-        let plug = p.plug.on_sample(s, fault);
-        let header = p.header.on_sample(s, false);
+        let now_us = p.now_us();
+        let plug = p.plug.on_sample(s, fault, now_us);
+        let header = p.header.on_sample(s, false, now_us);
         if plug || header {
             p.apply();
             p.end_timed_early();
@@ -945,7 +1058,7 @@ fn finish_usb(req: CycleRequest) {
     let result = with(|p| {
         // VBUS first, as a plug's longer power pins mate before its data pins
         let res = match req.vbus {
-            Some(token) => p.plug.cycle_end(token, s),
+            Some(token) => p.plug.cycle_end(token, s, p.now_us()),
             None => Ok(p.plug.state()),
         };
         p.data.cycle_end(req.data);
@@ -1063,6 +1176,7 @@ pub fn press_refused_name(e: Refused) -> defmt::Str {
     match e {
         Refused::Mode(e) => error_name(e),
         Refused::Cycle(CycleError::Busy) => defmt::intern!("a cycle is running"),
+        Refused::Cycle(CycleError::PdSink) => error_name(ModeError::PdSink),
         // its times are fixed, so only the switch's state is left
         Refused::Cycle(_) => defmt::intern!("ForceOff or the DUT supplies"),
         Refused::PdHoldsVbus => defmt::intern!("the PD source has plug VBUS"),
@@ -1076,10 +1190,12 @@ fn error_name(e: ModeError) -> defmt::Str {
         ModeError::Invalid => defmt::intern!("invalid limits"),
         ModeError::VoltageAbove => defmt::intern!("max_voltage above the highest limit"),
         ModeError::CurrentAbove => defmt::intern!("max_current above the rating"),
+        ModeError::TripDelayAbove => defmt::intern!("trip_delay too long"),
         ModeError::OverVoltage { .. } => defmt::intern!("VBUS over max_voltage"),
         ModeError::NoMeasurement => defmt::intern!("no measurement yet"),
         ModeError::CurrentNotMeasured => defmt::intern!("Auto without a current measurement"),
         ModeError::DutSupplies => defmt::intern!("the device on the plug supplies VBUS"),
+        ModeError::PdSink => defmt::intern!("the PD sink has the plug"),
         ModeError::ReversePower { .. } => defmt::intern!("plug VBUS above the receptacle's"),
     }
 }

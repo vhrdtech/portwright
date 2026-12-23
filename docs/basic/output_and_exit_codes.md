@@ -101,9 +101,10 @@ as in `pw device list | head -1`, is not an error: `pw` stops quietly and exits 
 ## Success means the command did its job
 
 An [[exit code]] of 0 tells you that the command did what you asked at that moment. It cannot tell you what happens
-afterwards. For example, `pw power on --trip 1A` exits with 0 as soon as the [[plug]]'s VBUS is on. If the device then
-draws more than 1 A, Portwright cuts the power, and only a later `pw power status` shows the trip. A script that
-must know whether the device stayed powered checks the status at the end, as the next page shows.
+afterwards. For example, `pw power on --trip 1A` watches the current for about 0.1 s after the [[plug]]'s
+VBUS is on, and exits with 1 if Portwright cuts the power in that time. If the device draws more than 1 A later, only a
+later `pw power status` shows the trip. A script that must know whether the device stayed powered also checks the status
+at the end, as the next page shows.
 
 ## Setting a default format
 

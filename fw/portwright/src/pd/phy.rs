@@ -264,6 +264,20 @@ impl Ucpd<'_> {
             });
             w.set_ccenable(if cc2 { Ccenable::Cc2 } else { Ccenable::Cc1 });
         });
+        self.strobe();
+    }
+
+    /// Rd on one CC line, the other's PHY off, as [`Ucpd::source`].
+    pub fn sink(&self, cc2: bool) {
+        regs(self.port).cr().modify(|w| {
+            w.set_anamode(Anamode::Sink);
+            w.set_anasubmode(0);
+            w.set_ccenable(if cc2 { Ccenable::Cc2 } else { Ccenable::Cc1 });
+        });
+        self.strobe();
+    }
+
+    fn strobe(&self) {
         // the strobe hands the CC pins from the dead-battery pull-down to UCPD_CR (RM0444 8.1.1), once CR is set
         critical_section::with(|_| {
             pac::SYSCFG.cfgr1().modify(|w| match self.port {

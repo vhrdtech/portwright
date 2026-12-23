@@ -202,6 +202,27 @@ def test_pd_contract_with_the_phone():
         assert pw.meter.read().current < 0.5
 
 
+def test_what_a_charger_offers():
+    mock = MockDevice(scene="charger")
+    with mock.open() as pw:
+        charger = pw.pd.caps()
+        assert (charger.end, charger.revision, charger.type_c_current) == ("contract", 3, 3.0)
+        assert not charger.epr_capable
+        assert [o.kind for o in charger.offers] == ["fixed"] * 4 + ["PPS", "AVS"]
+        fixed, pps = charger.offers[3], charger.offers[4]
+        assert (fixed.min_voltage, fixed.max_voltage) == (20.0, 20.0)
+        assert fixed.max_power == pytest.approx(65.0)
+        assert (pps.min_voltage, pps.max_voltage) == pytest.approx((3.3, 21.0))
+        # the charger's VBUS is gone, so the plug is free again
+        assert pw.power.on().state == "on"
+        with pytest.raises(portwright.DeviceError) as e:
+            pw.pd.caps()
+        assert e.value.kind == "refused"
+        with pytest.raises(portwright.DeviceError) as e:
+            pw.pd.caps(wait=0.1)
+        assert e.value.kind == "invalid_argument"
+
+
 def test_inputs(pw, mock):
     assert pw.inputs.switch == "A"
     assert pw.inputs.button.presses == 0

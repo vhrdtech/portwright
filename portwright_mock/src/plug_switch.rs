@@ -5,11 +5,14 @@ use portwright_api::{DataPath, GuardTrip, VbusMode, VbusState};
 use portwright_board::power::{CycleError, ModeError, Timed};
 use portwright_board::shortcut::{self, Action, Plug, Refused, Step};
 
-use super::{MockState, check_mode};
+use super::{MockState, check_mode, without_trip_delay};
 
 impl MockState {
     /// A write of `plug.vbus_mode`. A refused one changes nothing.
-    pub(super) fn write_plug_mode(&mut self, mode: VbusMode) -> Result<(), Refused> {
+    pub(super) fn write_plug_mode(&mut self, mut mode: VbusMode) -> Result<(), Refused> {
+        if self.faults.trip_delay_skipped {
+            mode = without_trip_delay(mode);
+        }
         if self.pd_holds_vbus() {
             return Err(Refused::PdHoldsVbus);
         }
@@ -42,6 +45,9 @@ impl MockState {
         }
         if self.plug_is_sink() {
             return Err(CycleError::DutSupplies.into());
+        }
+        if self.pd_sink_holds() {
+            return Err(CycleError::PdSink.into());
         }
         if self.plug_vbus_mode == VbusMode::ForceOff {
             return Err(CycleError::WrongState.into());

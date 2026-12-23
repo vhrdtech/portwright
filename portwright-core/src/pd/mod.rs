@@ -7,6 +7,7 @@
 //! reason ([`Undecoded`]), one with reserved bits set is decoded with a note.
 
 mod bits;
+mod charger;
 mod data;
 mod decoder;
 mod extended;
@@ -20,6 +21,7 @@ mod tests;
 mod vdm;
 
 pub use bits::{HexBytes, Id, RawObject};
+pub use charger::{Charger, ChargerOffer};
 pub use data::*;
 pub use decoder::{Body, Decoder, Direction, Message, Packet, Undecoded};
 pub use extended::*;

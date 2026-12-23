@@ -11,6 +11,8 @@
 //! - [Scene::I2cSensor]: a small sensor board with a temperature sensor at `0x48` on the plug I2C bus (`i2c[0]`).
 //! - [Scene::SensorNode]: a battery radio node that wakes once a second to measure and send, and logs each phase of
 //!   a wake on the plug UART as it starts it, so its current follows its log (`sensor_node`, CLI-38).
+//! - [Scene::Charger]: the dongle's plug in a 65 W USB PD charger, for `plug.pd.caps` (API-24). It has VBUS on only
+//!   while the dongle shows Rd ([super::Charger]).
 //!
 //! A wire from the booting board's 1.2 V core supply goes to the header's H0, for `pw adc read h0`.
 //!
@@ -29,10 +31,11 @@ use std::str::FromStr;
 
 use portwright_api::{GuardTrip, MeterReading, MeterTotals, VbusMode, VbusState};
 use portwright_board::power::{Limits, Sample};
+use portwright_board::trip_delay::SwitchOn;
 use wire_weaver_client::UsbId;
 use ww_si::{Ampere, Coulomb, Joule, Prefix, Second, Volt};
 
-use super::MockState;
+use super::{Charger, MockState};
 use portwright_api_host::vbus;
 
 mod sensor_node;
@@ -96,22 +99,24 @@ pub enum Scene {
     BootingBoard,
     I2cSensor,
     SensorNode,
+    Charger,
 }
 
 impl Scene {
     /// Every scene, in the order of [Scene::name]'s list.
-    pub const ALL: [Scene; 4] = [
+    pub const ALL: [Scene; 5] = [
         Scene::Phone,
         Scene::BootingBoard,
         Scene::I2cSensor,
         Scene::SensorNode,
+        Scene::Charger,
     ];
 
     /// The USB device the device under test enumerates as on the host, `None` for one without USB data.
     pub fn usb_device(self) -> Option<UsbId> {
         match self {
             Scene::BootingBoard => Some(BOARD_USB),
-            Scene::Phone | Scene::I2cSensor | Scene::SensorNode => None,
+            Scene::Phone | Scene::I2cSensor | Scene::SensorNode | Scene::Charger => None,
         }
     }
 
@@ -122,11 +127,13 @@ impl Scene {
             Scene::BootingBoard => "booting-board",
             Scene::I2cSensor => "i2c-sensor",
             Scene::SensorNode => "sensor-node",
+            Scene::Charger => "charger",
         }
     }
 
     /// The dongle with this scene on its receptacle, as a bench has it when the session starts: the phone charging
-    /// for 30 s, the board not powered, the sensor board powered for 5 s, the sensor node not powered.
+    /// for 30 s, the board not powered, the sensor board powered for 5 s, the sensor node not powered,
+    /// the charger with its VBUS off.
     pub fn state(self) -> MockState {
         let uid = [
             0x00, 0x35, 0x00, 0x2B, 0x31, 0x33, 0x51, 0x0A, 0x37, 0x36, 0x34, 0x36,
@@ -143,8 +150,11 @@ impl Scene {
             Scene::Phone => (true, 30),
             Scene::BootingBoard => (false, 0),
             Scene::I2cSensor => (true, 5),
-            Scene::SensorNode => (false, 0),
+            Scene::SensorNode | Scene::Charger => (false, 0),
         };
+        if self == Scene::Charger {
+            state.charger = Some(Charger::wall_65w());
+        }
         if powered {
             state.plug_vbus_mode = vbus::force_on(vbus::DEFAULT_MAX_VOLTAGE_V);
             state.plug_vbus = VbusState::On;
@@ -194,6 +204,8 @@ pub struct SceneState {
     pub now_us: u64,
     /// When plug VBUS last went on, `None` while it is off.
     powered_since_us: Option<u64>,
+    /// The same moment for the guard's trip delay (FW-114).
+    switch_on: SwitchOn,
     /// When the board last reset itself after a fault, `None` when it has run since power-on without one.
     fault_reset_us: Option<u64>,
     /// When plug data last connected, `None` while it is cut.
@@ -226,6 +238,7 @@ impl SceneState {
             scene,
             now_us: 0,
             powered_since_us: None,
+            switch_on: SwitchOn::at(0),
             fault_reset_us: None,
             data_since_us: None,
             attaches: 0,
@@ -375,7 +388,7 @@ impl SceneState {
         match self.scene {
             Scene::BootingBoard | Scene::SensorNode => [0.0, high(4)],
             Scene::I2cSensor => [high(4), high(5)],
-            Scene::Phone => [0.0; 2],
+            Scene::Phone | Scene::Charger => [0.0; 2],
         }
     }
 
@@ -525,6 +538,8 @@ fn dut_current_a(scene: Scene, t: f64) -> f64 {
             }
         }
         Scene::SensorNode => sensor_node::current_a((t * 1e6).round() as u64),
+        // no sink
+        Scene::Charger => 0.0,
     }
 }
 
@@ -534,6 +549,7 @@ fn noise_amplitude_a(scene: Scene) -> f64 {
         Scene::BootingBoard => 0.0015,
         Scene::I2cSensor => 0.000_05,
         Scene::SensorNode => 0.000_04,
+        Scene::Charger => 0.0,
     }
 }
 
@@ -677,8 +693,9 @@ impl MockState {
         if self.plug_vbus != VbusState::On {
             return;
         }
+        let on_us = scene.switch_on.update(counter_us(scene.now_us));
         if let Ok(Some(limits)) = Limits::from_mode(&self.plug_vbus_mode)
-            && let Some(trip) = limits.check(sample)
+            && let Some(trip) = limits.after_on(on_us).check(sample)
         {
             self.plug_vbus = VbusState::Tripped(trip);
         }
@@ -691,6 +708,7 @@ impl MockState {
         match (on, scene.powered_since_us) {
             (true, None) => {
                 scene.powered_since_us = Some(scene.now_us);
+                scene.switch_on = SwitchOn::at(counter_us(scene.now_us));
                 scene.fault_reset_us = None;
                 scene.log_sent = 0;
                 scene.console_line.clear();
@@ -744,6 +762,11 @@ impl MockState {
     }
 }
 
+/// The scene clock as the firmware's free-running 32-bit microsecond counter has it.
+fn counter_us(now_us: u64) -> u32 {
+    (now_us & u64::from(u32::MAX)) as u32
+}
+
 /// `value` in milli-units, rounded.
 fn milli(value: f64) -> i32 {
     (value * 1e3).round() as i32
@@ -766,7 +789,7 @@ mod tests {
         let err = "toaster".parse::<Scene>().unwrap_err();
         assert_eq!(
             err.to_string(),
-            "no mock scene `toaster`: phone, booting-board, i2c-sensor, sensor-node"
+            "no mock scene `toaster`: phone, booting-board, i2c-sensor, sensor-node, charger"
         );
     }
 

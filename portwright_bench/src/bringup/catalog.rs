@@ -510,6 +510,11 @@ pub static CHECKS: &[Check] = &[
         "header lines, limiter, relay contact and header VBUS under load",
         "a fixture",
     ),
+    needs(
+        "FW-116",
+        "SWD on the header: IDCODE, reset and memtest at VIO 1.8 and 3.3 V",
+        "an SWD target on J701",
+    ),
     needs("SYS-1", "reset state with NRST held", "a fixture on TP203"),
     needs("SYS-2..3", "24 h soak and ESD", "a bench"),
     needs(

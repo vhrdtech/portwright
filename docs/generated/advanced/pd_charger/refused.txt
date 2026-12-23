@@ -1,0 +1,5 @@
+$ pw power on
+plug vbus: on
+$ pw pd caps
+portwright: error: PlugPd::caps: Refused: the dongle gives the plug VBUS, switch plug VBUS off first
+[exit 4]

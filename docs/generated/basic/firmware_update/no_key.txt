@@ -1,6 +1,6 @@
 $ pw fw version
 portwright 0.24.0 (release)
-portwright_api 0.13.2
+portwright_api 0.13.3
 boot page 1
 latest 0.25.0 (v0.25.0), update available
 not trusted: this build has no release key, so it cannot check signatures and writes no downloaded firmware; a firmware ELF given as a file still works

@@ -318,6 +318,14 @@ mod tests {
                 Refused::Mode(ModeError::DutSupplies),
                 ActionOutcome::Refused(Cause::PlugVbus),
             ),
+            (
+                Refused::Mode(ModeError::PdSink),
+                ActionOutcome::Refused(Cause::PdSink),
+            ),
+            (
+                Refused::Cycle(CycleError::PdSink),
+                ActionOutcome::Refused(Cause::PdSink),
+            ),
             (Refused::Latched, ActionOutcome::Power(PowerError::Latched)),
             (
                 Refused::ExpanderDown,

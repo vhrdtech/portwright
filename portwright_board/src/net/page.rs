@@ -13,15 +13,26 @@ pub const HEADERS: &str = concat!(
     "X-Content-Type-Options: nosniff\r\n",
     "Referrer-Policy: no-referrer\r\n",
     "Content-Security-Policy: default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; ",
-    "script-src 'unsafe-inline' 'wasm-unsafe-eval' https://scopewright.vhrd.tech; ",
-    "style-src 'unsafe-inline' https://scopewright.vhrd.tech; ",
-    "img-src data: blob: https://scopewright.vhrd.tech; font-src https://scopewright.vhrd.tech; ",
-    "worker-src blob:; connect-src ws: https://scopewright.vhrd.tech\r\n",
+    "script-src 'unsafe-inline' 'wasm-unsafe-eval' ",
+    env!("PORTWRIGHT_APP_SITE"),
+    "; ",
+    "style-src 'unsafe-inline' ",
+    env!("PORTWRIGHT_APP_SITE"),
+    "; ",
+    "img-src data: blob: ",
+    env!("PORTWRIGHT_APP_SITE"),
+    "; font-src ",
+    env!("PORTWRIGHT_APP_SITE"),
+    "; ",
+    "worker-src blob:; connect-src ws: ",
+    env!("PORTWRIGHT_APP_SITE"),
+    "\r\n",
     "\r\n"
 );
 
 /// The page. The version of `portwright_api`, `major.minor`, is in it: the app is published per API version.
-pub const BODY: &str = include_str!("page.html");
+/// `build.rs` puts the app's origin in.
+pub const BODY: &str = include_str!(concat!(env!("OUT_DIR"), "/page.html"));
 
 #[cfg(test)]
 mod tests {

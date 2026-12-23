@@ -124,6 +124,9 @@ Options:
 ```help
 Turn plug VBUS on (`ForceOn`, or `Auto` with `--trip`)
 
+Answers once the firmware has judged the load, about 100 ms after the switch-on
+or the trip delay: a trip shows its reason and peak, and the exit code is 1.
+
 Usage: portwright power on [OPTIONS]
 
 Options:
@@ -160,6 +163,15 @@ Options:
 
           [default: auto]
 
+      --trip-delay <DURATION>
+          With `--trip`, leave the current unjudged this long after the
+          switch-on, for the device's input capacitors: up to 1s
+
+          Every switch-on counts, also the one after `pw power cycle`.
+          Over-voltage, reverse current and the cut at 5 A act at once. The
+          firmware checks about every 15 ms, so a shorter delay lasts until the
+          next check.
+
       --lock-wait <DURATION>
           Wait up to DURATION for a dongle another job holds (`device lock`)
           instead of failing at once
@@ -175,6 +187,11 @@ Options:
 
   -h, --help
           Print help (see a summary with '-h')
+
+Examples:
+  pw power on
+  pw power on --trip 0.3 --trip-delay 50ms
+  pw power on --allow-voltage 20 --trip 2
 ```
 
 ### `portwright power off`
@@ -232,6 +249,8 @@ Options:
 
 ```help
 Off for a while, then back to the mode it was in
+
+Answers once the firmware has judged the load, as `pw power on` does.
 
 Usage: portwright power cycle [OPTIONS]
 

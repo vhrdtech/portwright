@@ -1,0 +1,10 @@
+$ pw swd port header
+port: header
+session: none
+$ pw swd port
+port: header
+session: connected (SWCLK 1000 kHz)
+$ pw sbu status
+function: off
+level: 3.3 V
+pullups: off

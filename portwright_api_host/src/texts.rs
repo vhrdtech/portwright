@@ -8,7 +8,9 @@ use std::any::Any;
 use std::fmt;
 use std::fmt::Write as _;
 
-use portwright_api::{ActionOutcome, Cause, MeterError, PdSourceError, PowerError, VioError};
+use portwright_api::{
+    ActionOutcome, Cause, Holder, MeterError, PdCapsError, PdSourceError, PowerError, VioError,
+};
 use portwright_board::calibration::{
     CURRENT_GAIN_MAX_PPM, CURRENT_OFFSET_MAX_MA, VBUS_GAIN_MAX_PPM, VBUS_OFFSET_MAX_MV,
 };
@@ -38,6 +40,8 @@ pub fn describe(item: &str, error: &dyn Any) -> Option<(DeviceErrorKind, String)
         Some(power(item, e))
     } else if let Some(e) = error.downcast_ref::<PdSourceError>() {
         Some(pd_source(e))
+    } else if let Some(e) = error.downcast_ref::<PdCapsError>() {
+        Some(pd_caps(e))
     } else if let Some(e) = error.downcast_ref::<VioError>() {
         Some(vio(e))
     } else {
@@ -90,7 +94,7 @@ fn power(item: &str, e: &PowerError) -> (DeviceErrorKind, String) {
         PowerError::InvalidMode => invalid(if item == "Settings::plug_vbus_at_boot" {
             "the mode must be one that plug.vbus_mode takes"
         } else {
-            "VBUS limits must be positive mV / mA / mW, in a known mode"
+            "VBUS limits must be positive mV / mA / mW and a trip delay up to 1 s, in a known mode"
         }),
         PowerError::VoltageAbove { max } => {
             invalid(&format!("allowed voltage must be up to {} V", max.to_f64()))
@@ -158,8 +162,51 @@ fn pd_source(e: &PdSourceError) -> (DeviceErrorKind, String) {
         PdSourceError::OfferAboveCurrent => refused("offer above the receptacle's current"),
         PdSourceError::UnsafeOffer => refused("unsafe offer"),
         PdSourceError::NoMeasurement => refused("no VBUS measurement yet"),
+        PdSourceError::PdSink => refused(PD_SINK),
         PdSourceError::ReversePower => refused("the device has plug VBUS above the computer's"),
         PdSourceError::Unknown(n) => refused(&format!("error {n} from a newer firmware")),
+    }
+}
+
+/// The plug belongs to a reading of a charger. Unplugging the charger ends it.
+const PD_SINK: &str = "the PD sink has the plug until the charger's VBUS is gone";
+
+fn pd_caps(e: &PdCapsError) -> (DeviceErrorKind, String) {
+    match e {
+        PdCapsError::InUse { by: Holder::Swd } => (
+            DeviceErrorKind::InUse,
+            "In use: an SWD session runs on the plug, end it first".to_owned(),
+        ),
+        PdCapsError::InUse {
+            by: Holder::PdSource,
+        } => (
+            DeviceErrorKind::InUse,
+            "In use: the PD source has the plug, switch it off first".to_owned(),
+        ),
+        PdCapsError::InUse { by } => (DeviceErrorKind::InUse, format!("In use by {by}")),
+        PdCapsError::WaitRange { min, max } => invalid(&format!(
+            "the wait for a charger must be {} to {}",
+            milli(min.value, "ms", "s"),
+            milli(max.value, "ms", "s")
+        )),
+        PdCapsError::PlugVbusOn => {
+            refused("the dongle gives the plug VBUS, switch plug VBUS off first")
+        }
+        PdCapsError::PlugPowered { plug } => refused(&format!(
+            "the device on the plug already supplies {:.2} V without being asked, so it is no USB-C charger",
+            plug.to_f64()
+        )),
+        PdCapsError::BoardOnPlug => refused(
+            "the dongle runs from the device on the plug, connect the computer's side first",
+        ),
+        PdCapsError::NoMeasurement => refused("no VBUS measurement yet"),
+        PdCapsError::NoCharger => (
+            DeviceErrorKind::Timeout,
+            "No charger: plug VBUS did not come on, check that the dongle's plug is in a powered charger"
+                .to_owned(),
+        ),
+        PdCapsError::Running => refused(PD_SINK),
+        PdCapsError::Unknown(n) => refused(&format!("error {n} from a newer firmware")),
     }
 }
 
@@ -243,6 +290,12 @@ mod tests {
             },
         );
         assert_eq!(text, "trip current must be up to 3.3 A");
+        let (kind, text) = power("Plug::vbus_mode", &PowerError::InvalidMode);
+        assert_eq!(kind, DeviceErrorKind::InvalidArgument);
+        assert_eq!(
+            text,
+            "VBUS limits must be positive mV / mA / mW and a trip delay up to 1 s, in a known mode"
+        );
         let (_, text) = power(
             "Header::vbus_sw_mode",
             &PowerError::VoltageAbove {
@@ -283,6 +336,40 @@ mod tests {
         let (kind, text) = power("Settings::plug_vbus_reverse_margin", &range);
         assert_eq!(kind, DeviceErrorKind::InvalidArgument);
         assert_eq!(text, "reverse margin must be 0.8 V to 5 V");
+    }
+
+    #[test]
+    fn a_refused_reading_of_a_charger_says_what_to_do() {
+        for (error, kind, text) in [
+            (
+                PdCapsError::PlugVbusOn,
+                DeviceErrorKind::Refused,
+                "Refused: the dongle gives the plug VBUS, switch plug VBUS off first",
+            ),
+            (
+                PdCapsError::WaitRange {
+                    min: ww_si::Millis::new(1_000),
+                    max: ww_si::Millis::new(60_000),
+                },
+                DeviceErrorKind::InvalidArgument,
+                "the wait for a charger must be 1 s to 60 s",
+            ),
+            (
+                PdCapsError::InUse { by: Holder::Swd },
+                DeviceErrorKind::InUse,
+                "In use: an SWD session runs on the plug, end it first",
+            ),
+            (
+                PdCapsError::Running,
+                DeviceErrorKind::Refused,
+                "Refused: the PD sink has the plug until the charger's VBUS is gone",
+            ),
+        ] {
+            assert_eq!(
+                describe("PlugPd::caps", &error),
+                Some((kind, text.to_owned()))
+            );
+        }
     }
 
     #[test]

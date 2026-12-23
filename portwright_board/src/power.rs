@@ -10,6 +10,7 @@
 //!
 //! No embassy and no GPIO in here, so the rules are unit-tested on the host, as [`crate::hub`] and `portwright_dap` do.
 
+use crate::trip_delay::{self, SwitchOn};
 use portwright_api::{Cause, DataPath, GuardTrip, PowerError, VbusMode, VbusState};
 use ww_si::ww_numeric::NumericValue;
 use ww_si::{Prefix, Second, Volt};
@@ -187,6 +188,8 @@ pub struct Limits {
     pub max_mv: i32,
     pub max_ma: Option<i32>,
     pub max_mw: Option<i32>,
+    /// How long after a switch-on `max_ma` and `max_mw` are not judged, us.
+    pub trip_delay_us: u32,
 }
 
 impl Limits {
@@ -208,11 +211,13 @@ impl Limits {
                 max_mv: max_mv(max_voltage)?,
                 max_ma: None,
                 max_mw: None,
+                trip_delay_us: 0,
             })),
             VbusMode::Auto {
                 max_voltage,
                 max_current,
                 max_power,
+                trip_delay,
             } => {
                 // the current is checked first, as the mock does
                 let max_ma = positive(milli(max_current.prefix, &max_current.value))?;
@@ -223,6 +228,8 @@ impl Limits {
                     max_mv: max_mv(max_voltage)?,
                     max_ma: Some(max_ma),
                     max_mw: Some(positive(milli(max_power.prefix, &max_power.value))?),
+                    trip_delay_us: trip_delay::delay_us(trip_delay.value)
+                        .ok_or(ModeError::TripDelayAbove)?,
                 }))
             }
             #[allow(unreachable_patterns)] // future variants in the borrowed type
@@ -243,6 +250,20 @@ impl Limits {
             Some(GuardTrip::OverPower)
         } else {
             None
+        }
+    }
+
+    /// The limits an ADC update is judged by that began `on_us` after the switch-on: the voltage alone before
+    /// [`Limits::trip_delay_us`] is over. The power waits with the current, as hosts set `max_power` to `max_voltage`
+    /// x `max_current`.
+    pub fn after_on(self, on_us: u32) -> Self {
+        if on_us >= self.trip_delay_us {
+            return self;
+        }
+        Limits {
+            max_ma: None,
+            max_mw: None,
+            ..self
         }
     }
 }
@@ -304,6 +325,8 @@ pub enum ModeError {
     VoltageAbove,
     /// An `Auto` `max_current` is above [`MAX_CURRENT_MA`].
     CurrentAbove,
+    /// An `Auto` `trip_delay` is above [`trip_delay::MAX_TRIP_DELAY_MS`].
+    TripDelayAbove,
     /// VBUS is already over the mode's `max_voltage`.
     OverVoltage { measured_mv: u16 },
     /// No measurement yet (ADC starting or switching channels): a guarded mode can't be checked.
@@ -312,6 +335,8 @@ pub enum ModeError {
     CurrentNotMeasured,
     /// The board runs from the plug as a sink ([`Switch::set_dut_supplies`]).
     DutSupplies,
+    /// The PD sink on the plug has a charger's VBUS there, or waits for it ([`Switch::set_pd_sink`]).
+    PdSink,
     /// Plug VBUS is above the receptacle's ([`Switch::block_reverse`]).
     ReversePower { plug_mv: u16, vbus_mv: u16 },
 }
@@ -329,6 +354,8 @@ pub enum CycleError {
     InvalidAfter,
     /// As [`ModeError::DutSupplies`].
     DutSupplies,
+    /// As [`ModeError::PdSink`].
+    PdSink,
 }
 
 /// How the API answers a refused mode or cycle.
@@ -343,7 +370,7 @@ pub enum Refusal {
 impl From<ModeError> for Refusal {
     fn from(e: ModeError) -> Self {
         Self::Power(match e {
-            ModeError::Invalid => PowerError::InvalidMode,
+            ModeError::Invalid | ModeError::TripDelayAbove => PowerError::InvalidMode,
             ModeError::VoltageAbove => PowerError::VoltageAbove {
                 max: volt(MAX_LIMIT_MV),
             },
@@ -356,6 +383,7 @@ impl From<ModeError> for Refusal {
             ModeError::NoMeasurement => PowerError::NoMeasurement,
             ModeError::CurrentNotMeasured => PowerError::CurrentNotMeasured,
             ModeError::DutSupplies => return Self::Refused(Cause::PlugVbus),
+            ModeError::PdSink => return Self::Refused(Cause::PdSink),
             ModeError::ReversePower { plug_mv, vbus_mv } => PowerError::ReversePower {
                 plug: volt(plug_mv.into()),
                 receptacle: volt(vbus_mv.into()),
@@ -383,6 +411,7 @@ pub fn cycle_error(e: CycleError, off_range_us: (u32, u32)) -> Refusal {
             max: ww_si::Micros::new(AFTER_US_MAX),
         },
         CycleError::DutSupplies => return Refusal::Refused(Cause::PlugVbus),
+        CycleError::PdSink => return Refusal::Refused(Cause::PdSink),
     })
 }
 
@@ -438,6 +467,8 @@ pub struct Switch {
     mode: VbusMode,
     limits: Option<Limits>,
     state: VbusState,
+    /// The time since the last switch-on, for [`Limits::trip_delay_us`].
+    switch_on: SwitchOn,
     fault_samples: u8,
     cycling: bool,
     /// ADC updates since the off edge of the last cycle ([`Switch::cycle_ready`]).
@@ -454,6 +485,8 @@ pub struct Switch {
     watch_reverse: bool,
     /// The device on the plug supplies the board ([`Switch::set_dut_supplies`]).
     dut_supplies: bool,
+    /// The PD sink on the plug holds the switch open ([`Switch::set_pd_sink`]).
+    pd_sink: bool,
 }
 
 /// Receptacle VBUS this far from its level at switch-on is another PD contract, mV: fixed PDOs are at least 3 V apart
@@ -468,6 +501,7 @@ impl Switch {
             mode: VbusMode::ForceOff,
             limits: None,
             state: VbusState::Off,
+            switch_on: SwitchOn::at(0),
             fault_samples: 0,
             cycling: false,
             off_updates: 0,
@@ -477,6 +511,7 @@ impl Switch {
             on_level_mv: 0,
             watch_reverse: false,
             dut_supplies: false,
+            pd_sink: false,
         }
     }
 
@@ -517,10 +552,22 @@ impl Switch {
         self.dut_supplies = dut_supplies;
     }
 
+    /// Whether the PD sink on the plug holds the switch open ([`crate::pd::session`]): nothing switches on, as with
+    /// [`Switch::set_dut_supplies`].
+    pub fn set_pd_sink(&mut self, pd_sink: bool) {
+        self.pd_sink = pd_sink;
+    }
+
     /// Sets `mode`. A guarded mode switches on when `sample` is under its `max_voltage`, else nothing changes.
     /// Any write re-arms a tripped or faulted switch (the enable pin went low when it tripped, so U601 sees the
-    /// EN toggle it needs to leave its latch) and ends a running cycle.
-    pub fn set_mode(&mut self, mode: VbusMode, sample: Option<Sample>) -> Result<(), ModeError> {
+    /// EN toggle it needs to leave its latch) and ends a running cycle. `now_us` is a free-running counter, the same
+    /// one for every call; a write while the switch is on does not start the trip delay again.
+    pub fn set_mode(
+        &mut self,
+        mode: VbusMode,
+        sample: Option<Sample>,
+        now_us: u32,
+    ) -> Result<(), ModeError> {
         let limits = Limits::from_mode(&mode)?;
         if !self.current_measured && matches!(mode, VbusMode::Auto { .. }) {
             return Err(ModeError::CurrentNotMeasured);
@@ -528,6 +575,9 @@ impl Switch {
         if let Some(limits) = limits {
             if self.dut_supplies {
                 return Err(ModeError::DutSupplies);
+            }
+            if self.pd_sink {
+                return Err(ModeError::PdSink);
             }
             let s = sample.ok_or(ModeError::NoMeasurement)?;
             if s.above_rating {
@@ -550,6 +600,9 @@ impl Switch {
             }
             self.on_level_mv = s.vbus_mv;
         }
+        if !self.enabled() {
+            self.switch_on = SwitchOn::at(now_us);
+        }
         self.mode = mode;
         self.limits = limits;
         self.state = if limits.is_some() {
@@ -564,8 +617,8 @@ impl Switch {
     }
 
     /// One ADC update: `sample` (`None` while the ADC restarts) and the switch's fault input (`true` = FLTB low;
-    /// always `false` for a switch without one). Returns whether the state changed.
-    pub fn on_sample(&mut self, sample: Option<Sample>, fault: bool) -> bool {
+    /// always `false` for a switch without one) at `now_us` ([`Switch::set_mode`]). Returns whether the state changed.
+    pub fn on_sample(&mut self, sample: Option<Sample>, fault: bool, now_us: u32) -> bool {
         if self.state != VbusState::On {
             self.fault_samples = 0;
             if sample.is_some() {
@@ -573,6 +626,7 @@ impl Switch {
             }
             return false;
         }
+        let on_us = self.switch_on.update(now_us);
         if fault {
             self.fault_samples = self.fault_samples.saturating_add(1);
             if self.fault_samples >= FAULT_SAMPLES {
@@ -591,7 +645,7 @@ impl Switch {
             return true;
         }
         if let (Some(limits), Some(s)) = (self.limits, sample)
-            && let Some(trip) = limits.check(s)
+            && let Some(trip) = limits.after_on(on_us).check(s)
         {
             self.state = VbusState::Tripped(trip);
             return true;
@@ -649,6 +703,9 @@ impl Switch {
         if self.dut_supplies {
             return Err(CycleError::DutSupplies);
         }
+        if self.pd_sink {
+            return Err(CycleError::PdSink);
+        }
         if self.cycling {
             return Err(CycleError::Busy);
         }
@@ -681,17 +738,18 @@ impl Switch {
     /// Ends the cycle started with `token`: back to the mode, through the guard as a mode write is. When the mode
     /// was written meanwhile, that write stands and the state is returned as it is. Over voltage leaves the switch
     /// `Tripped(OverVoltage)`, or `Tripped(VbusAboveRating)` above what the board stands; a plug VBUS above the
-    /// receptacle's leaves it `Tripped(ReversePower)`.
+    /// receptacle's leaves it `Tripped(ReversePower)`. The trip delay starts at `now_us`.
     pub fn cycle_end(
         &mut self,
         token: u32,
         sample: Option<Sample>,
+        now_us: u32,
     ) -> Result<VbusState, ModeError> {
         if token != self.generation || !self.cycling {
             return Ok(self.state);
         }
         self.cycling = false;
-        match self.set_mode(self.mode.clone(), sample) {
+        match self.set_mode(self.mode.clone(), sample, now_us) {
             Ok(()) => Ok(self.state),
             Err(e) => {
                 let trip = match e {
@@ -872,6 +930,9 @@ pub fn mv_u16(mv: i32) -> u16 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pd::session::{Plug, Session};
+    use crate::plug_sink::Role;
+    use portwright_api::PdCapsError;
     use ww_si::{Ampere, Watt};
 
     fn force_on(mv: i32) -> VbusMode {
@@ -885,6 +946,7 @@ mod tests {
             max_voltage: volt(mv),
             max_current: Ampere::new(Prefix::Milli, NumericValue::I32(ma)),
             max_power: Watt::new(Prefix::Milli, NumericValue::I32(mw)),
+            trip_delay: ww_si::Millis::new(0),
         }
     }
 
@@ -981,19 +1043,19 @@ mod tests {
     fn above_the_rating_cuts_any_switch() {
         for measured in [true, false] {
             let mut sw = Switch::new(measured);
-            sw.set_mode(force_on(21_000), s(20_000, 0)).unwrap();
-            assert!(sw.on_sample(above_rating(20_000, 22_500), false));
+            sw.set_mode(force_on(21_000), s(20_000, 0), 0).unwrap();
+            assert!(sw.on_sample(above_rating(20_000, 22_500), false, 0));
             assert_eq!(sw.state(), VbusState::Tripped(GuardTrip::VbusAboveRating));
             // latched, and a mode write is refused while it lasts, also with the receptacle under the limit
-            assert!(!sw.on_sample(s(20_000, 0), false));
+            assert!(!sw.on_sample(s(20_000, 0), false, 0));
             assert_eq!(
-                sw.set_mode(force_on(21_000), above_rating(20_000, 22_500)),
+                sw.set_mode(force_on(21_000), above_rating(20_000, 22_500), 0),
                 Err(ModeError::OverVoltage {
                     measured_mv: 22_500,
                 })
             );
             assert!(!sw.enabled());
-            sw.set_mode(force_on(21_000), s(20_000, 0)).unwrap();
+            sw.set_mode(force_on(21_000), s(20_000, 0), 0).unwrap();
             assert!(sw.enabled());
         }
     }
@@ -1001,21 +1063,21 @@ mod tests {
     #[test]
     fn above_the_rating_ends_a_waiting_cycle() {
         let mut sw = Switch::new(true);
-        sw.set_mode(force_on(21_000), s(20_000, 0)).unwrap();
+        sw.set_mode(force_on(21_000), s(20_000, 0), 0).unwrap();
         let token = sw.cycle_arm().unwrap();
-        assert!(sw.on_sample(above_rating(22_500, 22_500), false));
+        assert!(sw.on_sample(above_rating(22_500, 22_500), false, 0));
         assert!(!sw.cycle_off(token));
         let tripped = VbusState::Tripped(GuardTrip::VbusAboveRating);
-        assert_eq!(sw.cycle_end(token, s(5000, 0)), Ok(tripped));
+        assert_eq!(sw.cycle_end(token, s(5000, 0), 0), Ok(tripped));
         assert!(!sw.enabled(), "nothing switches it on again");
     }
 
     #[test]
     fn above_the_rating_at_the_end_of_a_cycle() {
         let mut sw = Switch::new(true);
-        sw.set_mode(force_on(21_000), s(20_000, 0)).unwrap();
+        sw.set_mode(force_on(21_000), s(20_000, 0), 0).unwrap();
         let (_, token) = sw.cycle_start(&us(1000)).unwrap();
-        assert!(sw.cycle_end(token, above_rating(5000, 22_500)).is_err());
+        assert!(sw.cycle_end(token, above_rating(5000, 22_500), 0).is_err());
         assert_eq!(sw.state(), VbusState::Tripped(GuardTrip::VbusAboveRating));
     }
 
@@ -1074,7 +1136,7 @@ mod tests {
             }),
         };
         assert_eq!(
-            sw.set_mode(force_on(21_000), Some(sample)),
+            sw.set_mode(force_on(21_000), Some(sample), 0),
             Err(ModeError::ReversePower {
                 plug_mv: 8_200,
                 vbus_mv: 5_000,
@@ -1086,27 +1148,27 @@ mod tests {
     #[test]
     fn a_cycle_ends_on_updates_after_its_off_edge() {
         let mut sw = Switch::new(true).block_reverse();
-        sw.set_mode(force_on(5_500), s(5_000, 0)).unwrap();
+        sw.set_mode(force_on(5_500), s(5_000, 0), 0).unwrap();
         let token = sw.cycle_arm().unwrap();
-        sw.on_sample(s(5_000, 0), false);
-        sw.on_sample(s(5_000, 0), false);
+        sw.on_sample(s(5_000, 0), false, 0);
+        sw.on_sample(s(5_000, 0), false, 0);
         assert!(!sw.cycle_ready(token), "those were before the off edge");
         assert!(sw.cycle_off(token), "the off edge");
-        sw.on_sample(s(5_000, 0), false);
+        sw.on_sample(s(5_000, 0), false, 0);
         assert!(!sw.cycle_ready(token), "this one spans the edge");
-        sw.on_sample(None, false);
+        sw.on_sample(None, false, 0);
         assert!(!sw.cycle_ready(token), "the ADC restarted: no update");
-        sw.on_sample(reverse(5_000, 9_000), false);
+        sw.on_sample(reverse(5_000, 9_000), false, 0);
         assert!(sw.cycle_ready(token), "a whole update with the switch off");
         assert!(
-            sw.cycle_end(token, reverse(5_000, 9_000)).is_err(),
+            sw.cycle_end(token, reverse(5_000, 9_000), 0).is_err(),
             "the supply that came in the off time"
         );
         // the next cycle counts anew, and one that a mode write ended waits for nothing
         let token = sw.cycle_arm().unwrap();
         assert!(sw.cycle_off(token), "from the trip");
         assert!(!sw.cycle_ready(token), "counts from 0");
-        sw.set_mode(VbusMode::ForceOff, None).unwrap();
+        sw.set_mode(VbusMode::ForceOff, None, 0).unwrap();
         assert!(sw.cycle_ready(token), "over");
     }
 
@@ -1115,13 +1177,13 @@ mod tests {
         let mut sw = Switch::new(true);
         assert!(!sw.cut_by_fault(), "off already");
         assert_eq!(sw.state(), VbusState::Off);
-        sw.set_mode(force_on(5_500), s(5_000, 0)).unwrap();
+        sw.set_mode(force_on(5_500), s(5_000, 0), 0).unwrap();
         let token = sw.cycle_arm().unwrap();
         assert!(sw.cut_by_fault(), "was on");
         assert_eq!(sw.state(), VbusState::Fault);
         assert!(!sw.cycle_off(token), "the waiting cycle is over");
-        assert_eq!(sw.cycle_end(token, s(5_000, 0)), Ok(VbusState::Fault));
-        sw.set_mode(force_on(5_500), s(5_000, 0)).unwrap();
+        assert_eq!(sw.cycle_end(token, s(5_000, 0), 0), Ok(VbusState::Fault));
+        sw.set_mode(force_on(5_500), s(5_000, 0), 0).unwrap();
         assert!(sw.enabled(), "a mode write re-arms it");
     }
 
@@ -1133,16 +1195,16 @@ mod tests {
             vbus_mv: 5_000,
         });
         for mode in [force_on(5_500), force_on(21_000), auto(5_500, 1_000, 5_000)] {
-            assert_eq!(sw.set_mode(mode, reverse(5_000, 9_000)), refused);
+            assert_eq!(sw.set_mode(mode, reverse(5_000, 9_000), 0), refused);
         }
         assert_eq!(sw.mode(), &VbusMode::ForceOff, "nothing changed");
         assert_eq!(sw.state(), VbusState::Off);
         assert_eq!(
-            sw.set_mode(VbusMode::ForceOff, reverse(5_000, 9_000)),
+            sw.set_mode(VbusMode::ForceOff, reverse(5_000, 9_000), 0),
             Ok(()),
             "off is always taken"
         );
-        sw.set_mode(force_on(5_500), s(5_000, 0)).unwrap();
+        sw.set_mode(force_on(5_500), s(5_000, 0), 0).unwrap();
         assert!(sw.enabled(), "the source is gone");
     }
 
@@ -1165,17 +1227,17 @@ mod tests {
     fn reverse_power_cuts_and_latches() {
         for mode in [force_on(21_000), auto(21_000, 3_000, 60_000)] {
             let mut sw = Switch::new(true).block_reverse();
-            sw.set_mode(mode.clone(), s(5_000, 0)).unwrap();
+            sw.set_mode(mode.clone(), s(5_000, 0), 0).unwrap();
             let token = sw.cycle_arm().unwrap();
-            assert!(sw.on_sample(reverse(5_000, 9_000), false));
+            assert!(sw.on_sample(reverse(5_000, 9_000), false, 0));
             let cut = VbusState::Tripped(GuardTrip::ReversePower);
             assert_eq!(sw.state(), cut);
             assert!(!sw.enabled());
             assert!(!sw.cycle_off(token), "the waiting cycle is over");
-            assert_eq!(sw.cycle_end(token, s(5_000, 0)), Ok(cut));
-            assert!(!sw.on_sample(s(5_000, 0), false), "latched");
+            assert_eq!(sw.cycle_end(token, s(5_000, 0), 0), Ok(cut));
+            assert!(!sw.on_sample(s(5_000, 0), false, 0), "latched");
             assert!(!sw.enabled());
-            sw.set_mode(mode, s(5_000, 0)).unwrap();
+            sw.set_mode(mode, s(5_000, 0), 0).unwrap();
             assert!(sw.enabled(), "a mode write switches on again");
         }
     }
@@ -1184,12 +1246,15 @@ mod tests {
     fn reverse_power_at_the_end_of_a_cycle() {
         // vbus_cycle and vbus_pulse
         let mut sw = Switch::new(true).block_reverse();
-        sw.set_mode(force_on(5_500), s(5_000, 0)).unwrap();
+        sw.set_mode(force_on(5_500), s(5_000, 0), 0).unwrap();
         let token = sw.cycle_arm().unwrap();
         assert!(sw.cycle_off(token));
-        assert!(!sw.on_sample(reverse(5_000, 9_000), false), "off already");
+        assert!(
+            !sw.on_sample(reverse(5_000, 9_000), false, 0),
+            "off already"
+        );
         assert_eq!(
-            sw.cycle_end(token, reverse(5_000, 9_000)),
+            sw.cycle_end(token, reverse(5_000, 9_000), 0),
             Err(ModeError::ReversePower {
                 plug_mv: 9_000,
                 vbus_mv: 5_000,
@@ -1199,10 +1264,10 @@ mod tests {
         assert_eq!(sw.state(), cut);
         // usb_cycle with VBUS: data connects again, VBUS stays off
         let mut data = DataSwitch::new();
-        sw.set_mode(force_on(5_500), s(5_000, 0)).unwrap();
+        sw.set_mode(force_on(5_500), s(5_000, 0), 0).unwrap();
         let c = usb_cycle_start(&mut data, &mut sw, &ms(10), true).unwrap();
         let token = c.vbus.expect("VBUS cycles too");
-        assert!(sw.cycle_end(token, reverse(5_000, 9_000)).is_err());
+        assert!(sw.cycle_end(token, reverse(5_000, 9_000), 0).is_err());
         assert_eq!(sw.state(), cut);
         assert_eq!(data.cycle_end(c.data), DataPath::Connected);
     }
@@ -1217,35 +1282,36 @@ mod tests {
         // a board that runs from the plug says so first (FW-102)
         sw.set_dut_supplies(true);
         assert_eq!(
-            sw.set_mode(force_on(5_500), reverse(0, 5_000)),
+            sw.set_mode(force_on(5_500), reverse(0, 5_000), 0),
             Err(ModeError::DutSupplies)
         );
         sw.set_dut_supplies(false);
         // too much for the board comes before the direction (FW-98)
         assert_eq!(
-            sw.set_mode(force_on(5_500), Some(both)),
+            sw.set_mode(force_on(5_500), Some(both), 0),
             Err(ModeError::OverVoltage {
                 measured_mv: 22_500,
             })
         );
-        sw.set_mode(force_on(5_500), s(5_000, 0)).unwrap();
-        assert!(sw.on_sample(Some(both), false));
+        sw.set_mode(force_on(5_500), s(5_000, 0), 0).unwrap();
+        assert!(sw.on_sample(Some(both), false, 0));
         assert_eq!(sw.state(), VbusState::Tripped(GuardTrip::VbusAboveRating));
         // the comparator's cut stays the reason (FW-76)
-        sw.set_mode(force_on(5_500), s(5_000, 0)).unwrap();
+        sw.set_mode(force_on(5_500), s(5_000, 0), 0).unwrap();
         assert!(sw.hardware_cut());
-        assert!(!sw.on_sample(reverse(5_000, 9_000), false));
+        assert!(!sw.on_sample(reverse(5_000, 9_000), false, 0));
         assert_eq!(
             sw.state(),
             VbusState::Tripped(GuardTrip::HardwareOverCurrent)
         );
         assert!(
-            sw.set_mode(force_on(5_500), reverse(5_000, 9_000)).is_err(),
+            sw.set_mode(force_on(5_500), reverse(5_000, 9_000), 0)
+                .is_err(),
             "the next write is checked"
         );
         // the direction comes before the mode's limits
-        sw.set_mode(force_on(5_500), s(5_000, 0)).unwrap();
-        assert!(sw.on_sample(reverse(5_800, 9_000), false));
+        sw.set_mode(force_on(5_500), s(5_000, 0), 0).unwrap();
+        assert!(sw.on_sample(reverse(5_800, 9_000), false, 0));
         assert_eq!(sw.state(), VbusState::Tripped(GuardTrip::ReversePower));
     }
 
@@ -1254,11 +1320,11 @@ mod tests {
         // VBUS_SW comes off the receptacle before U601; its own cut on a new level stays (FW-77)
         let mut header = Switch::new(false).cut_on_new_level();
         header
-            .set_mode(force_on(21_000), reverse(5_000, 9_000))
+            .set_mode(force_on(21_000), reverse(5_000, 9_000), 0)
             .unwrap();
-        assert!(!header.on_sample(reverse(5_000, 9_000), false));
+        assert!(!header.on_sample(reverse(5_000, 9_000), false, 0));
         assert!(header.enabled());
-        assert!(header.on_sample(reverse(9_000, 12_000), false));
+        assert!(header.on_sample(reverse(9_000, 12_000), false, 0));
         assert_eq!(header.state(), VbusState::Tripped(GuardTrip::VbusChanged));
     }
 
@@ -1286,17 +1352,17 @@ mod tests {
     fn hardware_cut_latches_until_a_mode_write() {
         let mut sw = Switch::new(true);
         assert!(!sw.hardware_cut(), "off: nothing to cut");
-        sw.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        sw.set_mode(force_on(5500), s(5000, 0), 0).unwrap();
         let token = sw.cycle_arm().unwrap();
         assert!(sw.hardware_cut());
         let cut = VbusState::Tripped(GuardTrip::HardwareOverCurrent);
         assert_eq!(sw.state(), cut);
         assert!(!sw.enabled());
-        assert!(!sw.on_sample(s(5000, 0), false));
+        assert!(!sw.on_sample(s(5000, 0), false, 0));
         assert!(!sw.cycle_off(token), "the waiting cycle is over");
-        assert_eq!(sw.cycle_end(token, s(5000, 0)), Ok(cut));
+        assert_eq!(sw.cycle_end(token, s(5000, 0), 0), Ok(cut));
         assert!(!sw.enabled(), "a cycle's end does not switch on again");
-        sw.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        sw.set_mode(force_on(5500), s(5000, 0), 0).unwrap();
         assert!(sw.enabled());
     }
 
@@ -1305,21 +1371,21 @@ mod tests {
         let mut header = Switch::new(false).cut_on_new_level();
         let mut plug = Switch::new(true);
         for sw in [&mut header, &mut plug] {
-            sw.set_mode(force_on(21_000), s(9_000, 0)).unwrap();
-            assert!(!sw.on_sample(s(8_300, 0), false), "droop under load");
-            assert!(!sw.on_sample(None, false), "no sample, no level");
+            sw.set_mode(force_on(21_000), s(9_000, 0), 0).unwrap();
+            assert!(!sw.on_sample(s(8_300, 0), false, 0), "droop under load");
+            assert!(!sw.on_sample(None, false, 0), "no sample, no level");
         }
         // 9 V to 12 V, the closest two fixed PDOs
-        assert!(header.on_sample(s(12_000, 0), false));
+        assert!(header.on_sample(s(12_000, 0), false, 0));
         assert_eq!(header.state(), VbusState::Tripped(GuardTrip::VbusChanged));
-        assert!(!plug.on_sample(s(12_000, 0), false));
+        assert!(!plug.on_sample(s(12_000, 0), false, 0));
         // the next mode write takes the new level, and a fall cuts too
-        header.set_mode(force_on(21_000), s(12_000, 0)).unwrap();
-        assert!(!header.on_sample(s(12_100, 0), false));
-        assert!(header.on_sample(s(5_000, 0), false));
+        header.set_mode(force_on(21_000), s(12_000, 0), 0).unwrap();
+        assert!(!header.on_sample(s(12_100, 0), false, 0));
+        assert!(header.on_sample(s(5_000, 0), false, 0));
         // above the limit the limit is the reason
-        header.set_mode(force_on(5_500), s(5_000, 0)).unwrap();
-        assert!(header.on_sample(s(9_000, 0), false));
+        header.set_mode(force_on(5_500), s(5_000, 0), 0).unwrap();
+        assert!(header.on_sample(s(9_000, 0), false, 0));
         assert_eq!(header.state(), VbusState::Tripped(GuardTrip::OverVoltage));
     }
 
@@ -1348,10 +1414,10 @@ mod tests {
     #[test]
     fn force_on_under_the_limit() {
         let mut sw = Switch::new(true);
-        sw.set_mode(force_on(5500), s(5100, 0)).unwrap();
+        sw.set_mode(force_on(5500), s(5100, 0), 0).unwrap();
         assert!(sw.enabled());
         // current isn't guarded in ForceOn
-        assert!(!sw.on_sample(s(5100, 6000), false));
+        assert!(!sw.on_sample(s(5100, 6000), false, 0));
         assert!(sw.enabled());
     }
 
@@ -1359,42 +1425,42 @@ mod tests {
     fn refused_over_the_limit_changes_nothing() {
         let mut sw = Switch::new(true);
         assert_eq!(
-            sw.set_mode(force_on(4000), s(5100, 0)),
+            sw.set_mode(force_on(4000), s(5100, 0), 0),
             Err(ModeError::OverVoltage { measured_mv: 5100 })
         );
         assert_eq!(sw.state(), VbusState::Off);
         assert_eq!(sw.mode(), &VbusMode::ForceOff);
         assert_eq!(
-            sw.set_mode(force_on(5500), None),
+            sw.set_mode(force_on(5500), None, 0),
             Err(ModeError::NoMeasurement)
         );
         // ForceOff needs no measurement
-        sw.set_mode(VbusMode::ForceOff, None).unwrap();
+        sw.set_mode(VbusMode::ForceOff, None, 0).unwrap();
     }
 
     #[test]
     fn invalid_limits() {
         let mut sw = Switch::new(true);
         assert_eq!(
-            sw.set_mode(force_on(0), s(5000, 0)),
+            sw.set_mode(force_on(0), s(5000, 0), 0),
             Err(ModeError::Invalid)
         );
         assert_eq!(
-            sw.set_mode(auto(5500, -1, 1000), s(5000, 0)),
+            sw.set_mode(auto(5500, -1, 1000), s(5000, 0), 0),
             Err(ModeError::Invalid)
         );
         let mega = VbusMode::ForceOn {
             max_voltage: Volt::new(Prefix::Mega, NumericValue::U8(1)),
         };
-        assert_eq!(sw.set_mode(mega, s(5000, 0)), Err(ModeError::Invalid));
+        assert_eq!(sw.set_mode(mega, s(5000, 0), 0), Err(ModeError::Invalid));
     }
 
     #[test]
     fn current_above_the_rating() {
         let mut sw = Switch::new(true);
-        assert_eq!(sw.set_mode(auto(5500, 3300, 20_000), s(5000, 0)), Ok(()));
+        assert_eq!(sw.set_mode(auto(5500, 3300, 20_000), s(5000, 0), 0), Ok(()));
         assert_eq!(
-            sw.set_mode(auto(5500, 3301, 20_000), s(5000, 0)),
+            sw.set_mode(auto(5500, 3301, 20_000), s(5000, 0), 0),
             Err(ModeError::CurrentAbove)
         );
         // the current wins over a voltage above the limit, as in the mock
@@ -1403,7 +1469,7 @@ mod tests {
             Err(ModeError::CurrentAbove)
         );
         // ForceOn has no current limit
-        assert_eq!(sw.set_mode(force_on(5500), s(5000, 0)), Ok(()));
+        assert_eq!(sw.set_mode(force_on(5500), s(5000, 0), 0), Ok(()));
         // the answer names the limit
         assert_eq!(
             Refusal::from(ModeError::CurrentAbove),
@@ -1420,11 +1486,11 @@ mod tests {
         sw.set_dut_supplies(true);
         // also without a measurement: the reason is the DUT
         assert_eq!(
-            sw.set_mode(force_on(5500), None),
+            sw.set_mode(force_on(5500), None, 0),
             Err(ModeError::DutSupplies)
         );
         assert_eq!(
-            sw.set_mode(auto(5500, 1000, 5000), s(5000, 0)),
+            sw.set_mode(auto(5500, 1000, 5000), s(5000, 0), 0),
             Err(ModeError::DutSupplies)
         );
         assert_eq!(sw.cycle_arm(), Err(CycleError::DutSupplies));
@@ -1435,7 +1501,7 @@ mod tests {
         );
         assert_eq!(data.path(), DataPath::Connected);
         assert!(!sw.enabled());
-        assert_eq!(sw.set_mode(VbusMode::ForceOff, None), Ok(()));
+        assert_eq!(sw.set_mode(VbusMode::ForceOff, None, 0), Ok(()));
         // the answers name plug VBUS
         assert_eq!(
             Refusal::from(ModeError::DutSupplies),
@@ -1446,26 +1512,101 @@ mod tests {
             Refusal::Refused(Cause::PlugVbus)
         );
         sw.set_dut_supplies(false);
-        assert_eq!(sw.set_mode(force_on(5500), s(5000, 0)), Ok(()));
+        assert_eq!(sw.set_mode(force_on(5500), s(5000, 0), 0), Ok(()));
         assert!(sw.enabled());
+    }
+
+    #[test]
+    fn nothing_switches_on_while_the_pd_sink_has_the_plug() {
+        let mut sw = Switch::new(true);
+        let mut data = DataSwitch::new();
+        sw.set_pd_sink(true);
+        // also without a measurement: the reason is the PD sink
+        for sample in [None, s(5000, 0)] {
+            assert_eq!(
+                sw.set_mode(force_on(5500), sample, 0),
+                Err(ModeError::PdSink)
+            );
+            assert_eq!(
+                sw.set_mode(auto(5500, 1000, 5000), sample, 0),
+                Err(ModeError::PdSink)
+            );
+        }
+        // the cycle, the pulse and the button's cycle all arm here
+        assert_eq!(sw.cycle_arm(), Err(CycleError::PdSink));
+        assert_eq!(sw.cycle_start(&ms(100)), Err(CycleError::PdSink));
+        assert!(!sw.enabled());
+        assert_eq!(sw.set_mode(VbusMode::ForceOff, None, 0), Ok(()));
+        // data alone may be cycled, with VBUS not
+        assert_eq!(
+            usb_cycle_start(&mut data, &mut sw, &ms(100), true),
+            Err(CycleError::PdSink)
+        );
+        assert_eq!(data.path(), DataPath::Connected);
+        assert!(usb_cycle_start(&mut data, &mut sw, &ms(100), false).is_ok());
+        assert_eq!(
+            Refusal::from(ModeError::PdSink),
+            Refusal::Refused(Cause::PdSink)
+        );
+        assert_eq!(
+            cycle_error(CycleError::PdSink, (0, 1)),
+            Refusal::Refused(Cause::PdSink)
+        );
+        sw.set_pd_sink(false);
+        assert_eq!(sw.set_mode(force_on(5500), s(5000, 0), 0), Ok(()));
+    }
+
+    #[test]
+    fn a_trip_delay_does_not_let_the_plug_meet_the_pd_sink() {
+        let mut delayed = auto(5500, 1000, 5000);
+        if let VbusMode::Auto { trip_delay, .. } = &mut delayed {
+            *trip_delay = ww_si::Millis::new(1000);
+        }
+        // the delay runs: the switch counts as on, so no reading of a charger starts
+        let mut sw = Switch::new(true);
+        sw.set_mode(delayed.clone(), s(5000, 0), 0).unwrap();
+        assert!(!sw.on_sample(s(5000, 3000), false, 100_000), "not judged");
+        assert_eq!(
+            Session::after_reset(false, Role::Released).start(Plug {
+                switch_on: sw.enabled(),
+                cycling: sw.cycling(),
+                plug_mv: Some(5000),
+                role: Role::Released,
+                swd: false,
+            }),
+            Err(PdCapsError::PlugVbusOn)
+        );
+        // the PD sink has the plug: no delayed mode, no cycle back into it, and no update switches on
+        sw.set_mode(VbusMode::ForceOff, None, 200_000).unwrap();
+        sw.set_pd_sink(true);
+        assert_eq!(
+            sw.set_mode(delayed, s(5000, 0), 300_000),
+            Err(ModeError::PdSink)
+        );
+        assert_eq!(sw.cycle_arm(), Err(CycleError::PdSink));
+        assert!(!sw.on_sample(s(5000, 0), false, 1_300_000));
+        assert!(!sw.enabled());
     }
 
     #[test]
     fn a_cycle_does_not_end_on_into_a_supplying_dut() {
         let mut sw = Switch::new(true);
-        sw.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        sw.set_mode(force_on(5500), s(5000, 0), 0).unwrap();
         let (_, token) = sw.cycle_start(&ms(100)).unwrap();
         sw.set_dut_supplies(true);
-        assert_eq!(sw.cycle_end(token, s(5000, 0)), Err(ModeError::DutSupplies));
+        assert_eq!(
+            sw.cycle_end(token, s(5000, 0), 0),
+            Err(ModeError::DutSupplies)
+        );
         assert!(!sw.enabled());
     }
 
     #[test]
     fn limit_above_what_a_source_gives() {
         let mut sw = Switch::new(true);
-        assert_eq!(sw.set_mode(force_on(21_000), s(5000, 0)), Ok(()));
+        assert_eq!(sw.set_mode(force_on(21_000), s(5000, 0), 0), Ok(()));
         assert_eq!(
-            sw.set_mode(force_on(30_000), s(5000, 0)),
+            sw.set_mode(force_on(30_000), s(5000, 0), 0),
             Err(ModeError::VoltageAbove)
         );
     }
@@ -1473,30 +1614,30 @@ mod tests {
     #[test]
     fn trips_on_a_later_rise() {
         let mut sw = Switch::new(true);
-        sw.set_mode(force_on(5500), s(5000, 0)).unwrap();
-        assert!(sw.on_sample(s(9000, 0), false));
+        sw.set_mode(force_on(5500), s(5000, 0), 0).unwrap();
+        assert!(sw.on_sample(s(9000, 0), false, 0));
         assert_eq!(sw.state(), VbusState::Tripped(GuardTrip::OverVoltage));
         assert!(!sw.enabled());
         // latched: VBUS coming back down doesn't switch it on again
-        assert!(!sw.on_sample(s(5000, 0), false));
+        assert!(!sw.on_sample(s(5000, 0), false, 0));
         assert!(!sw.enabled());
         // a write re-arms it
-        sw.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        sw.set_mode(force_on(5500), s(5000, 0), 0).unwrap();
         assert!(sw.enabled());
     }
 
     #[test]
     fn auto_trips_on_current_and_power() {
         let mut sw = Switch::new(true);
-        sw.set_mode(auto(5500, 500, 10_000), s(5000, 0)).unwrap();
-        assert!(!sw.on_sample(s(5000, 400), false));
+        sw.set_mode(auto(5500, 500, 10_000), s(5000, 0), 0).unwrap();
+        assert!(!sw.on_sample(s(5000, 400), false, 0));
         // the magnitude: the DUT feeding the computer trips too
-        assert!(sw.on_sample(s(5000, -600), false));
+        assert!(sw.on_sample(s(5000, -600), false, 0));
         assert_eq!(sw.state(), VbusState::Tripped(GuardTrip::OverCurrent));
 
-        sw.set_mode(auto(5500, 3000, 2000), s(5000, 0)).unwrap();
-        assert!(!sw.on_sample(s(5000, 399), false));
-        assert!(sw.on_sample(s(5000, 401), false));
+        sw.set_mode(auto(5500, 3000, 2000), s(5000, 0), 0).unwrap();
+        assert!(!sw.on_sample(s(5000, 399), false, 0));
+        assert!(sw.on_sample(s(5000, 401), false, 0));
         assert_eq!(sw.state(), VbusState::Tripped(GuardTrip::OverPower));
     }
 
@@ -1504,32 +1645,32 @@ mod tests {
     fn auto_needs_a_measured_current() {
         let mut sw = Switch::new(false);
         assert_eq!(
-            sw.set_mode(auto(5500, 500, 2500), s(5000, 0)),
+            sw.set_mode(auto(5500, 500, 2500), s(5000, 0), 0),
             Err(ModeError::CurrentNotMeasured)
         );
-        sw.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        sw.set_mode(force_on(5500), s(5000, 0), 0).unwrap();
         assert!(sw.enabled());
     }
 
     #[test]
     fn missing_samples_dont_trip() {
         let mut sw = Switch::new(true);
-        sw.set_mode(auto(5500, 100, 100), s(5000, 0)).unwrap();
-        assert!(!sw.on_sample(None, false));
+        sw.set_mode(auto(5500, 100, 100), s(5000, 0), 0).unwrap();
+        assert!(!sw.on_sample(None, false, 0));
         assert!(sw.enabled());
     }
 
     #[test]
     fn fault_is_debounced() {
         let mut sw = Switch::new(true);
-        sw.set_mode(force_on(5500), s(5000, 0)).unwrap();
-        assert!(!sw.on_sample(s(5000, 0), true));
-        assert!(!sw.on_sample(s(5000, 0), false));
-        assert!(!sw.on_sample(s(5000, 0), true));
-        assert!(sw.on_sample(s(5000, 0), true));
+        sw.set_mode(force_on(5500), s(5000, 0), 0).unwrap();
+        assert!(!sw.on_sample(s(5000, 0), true, 0));
+        assert!(!sw.on_sample(s(5000, 0), false, 0));
+        assert!(!sw.on_sample(s(5000, 0), true, 0));
+        assert!(sw.on_sample(s(5000, 0), true, 0));
         assert_eq!(sw.state(), VbusState::Fault);
         assert!(!sw.enabled());
-        sw.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        sw.set_mode(force_on(5500), s(5000, 0), 0).unwrap();
         assert!(sw.enabled());
     }
 
@@ -1540,7 +1681,7 @@ mod tests {
             sw.cycle_start(&Second::new(Prefix::Milli, NumericValue::U16(500))),
             Err(CycleError::WrongState)
         );
-        sw.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        sw.set_mode(force_on(5500), s(5000, 0), 0).unwrap();
         let (ms, token) = sw
             .cycle_start(&Second::new(Prefix::Milli, NumericValue::U16(500)))
             .unwrap();
@@ -1551,8 +1692,8 @@ mod tests {
             Err(CycleError::Busy)
         );
         // the guard doesn't act on an off switch
-        assert!(!sw.on_sample(s(9000, 0), true));
-        assert_eq!(sw.cycle_end(token, s(5000, 0)), Ok(VbusState::On));
+        assert!(!sw.on_sample(s(9000, 0), true, 0));
+        assert_eq!(sw.cycle_end(token, s(5000, 0), 0), Ok(VbusState::On));
         assert!(sw.enabled());
     }
 
@@ -1564,27 +1705,27 @@ mod tests {
     fn armed_cycle_stays_on_until_its_off_edge() {
         let mut sw = Switch::new(true);
         assert_eq!(sw.cycle_arm(), Err(CycleError::WrongState));
-        sw.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        sw.set_mode(force_on(5500), s(5000, 0), 0).unwrap();
         let token = sw.cycle_arm().unwrap();
         assert!(sw.enabled(), "armed, before the off edge");
         assert!(sw.cycling());
         assert_eq!(sw.cycle_arm(), Err(CycleError::Busy));
         // the guard still watches the switch while it waits
-        assert!(sw.on_sample(s(6000, 0), false));
+        assert!(sw.on_sample(s(6000, 0), false, 0));
         assert!(sw.cycle_off(token));
         assert!(!sw.enabled());
-        assert_eq!(sw.cycle_end(token, s(5000, 0)), Ok(VbusState::On));
+        assert_eq!(sw.cycle_end(token, s(5000, 0), 0), Ok(VbusState::On));
     }
 
     #[test]
     fn mode_write_before_the_off_edge_cancels_it() {
         let mut sw = Switch::new(true);
-        sw.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        sw.set_mode(force_on(5500), s(5000, 0), 0).unwrap();
         let token = sw.cycle_arm().unwrap();
-        sw.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        sw.set_mode(force_on(5500), s(5000, 0), 0).unwrap();
         assert!(!sw.cycle_off(token));
         assert!(sw.enabled());
-        assert_eq!(sw.cycle_end(token, s(5000, 0)), Ok(VbusState::On));
+        assert_eq!(sw.cycle_end(token, s(5000, 0), 0), Ok(VbusState::On));
         assert!(!sw.cycling());
     }
 
@@ -1656,23 +1797,23 @@ mod tests {
     #[test]
     fn cycle_from_tripped_rearms() {
         let mut sw = Switch::new(true);
-        sw.set_mode(force_on(5500), s(5000, 0)).unwrap();
-        sw.on_sample(s(6000, 0), false);
+        sw.set_mode(force_on(5500), s(5000, 0), 0).unwrap();
+        sw.on_sample(s(6000, 0), false, 0);
         let (_, token) = sw
             .cycle_start(&Second::new(Prefix::Milli, NumericValue::U16(10)))
             .unwrap();
-        assert_eq!(sw.cycle_end(token, s(5000, 0)), Ok(VbusState::On));
+        assert_eq!(sw.cycle_end(token, s(5000, 0), 0), Ok(VbusState::On));
     }
 
     #[test]
     fn cycle_end_over_voltage_trips() {
         let mut sw = Switch::new(true);
-        sw.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        sw.set_mode(force_on(5500), s(5000, 0), 0).unwrap();
         let (_, token) = sw
             .cycle_start(&Second::new(Prefix::Milli, NumericValue::U16(10)))
             .unwrap();
         assert_eq!(
-            sw.cycle_end(token, s(9000, 0)),
+            sw.cycle_end(token, s(9000, 0), 0),
             Err(ModeError::OverVoltage { measured_mv: 9000 })
         );
         assert_eq!(sw.state(), VbusState::Tripped(GuardTrip::OverVoltage));
@@ -1682,19 +1823,19 @@ mod tests {
     #[test]
     fn mode_write_during_a_cycle_wins() {
         let mut sw = Switch::new(true);
-        sw.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        sw.set_mode(force_on(5500), s(5000, 0), 0).unwrap();
         let (_, token) = sw
             .cycle_start(&Second::new(Prefix::Milli, NumericValue::U16(10)))
             .unwrap();
-        sw.set_mode(VbusMode::ForceOff, None).unwrap();
-        assert_eq!(sw.cycle_end(token, s(5000, 0)), Ok(VbusState::Off));
+        sw.set_mode(VbusMode::ForceOff, None, 0).unwrap();
+        assert_eq!(sw.cycle_end(token, s(5000, 0), 0), Ok(VbusState::Off));
         assert!(!sw.enabled());
     }
 
     #[test]
     fn cycle_off_time_checked() {
         let mut sw = Switch::new(true);
-        sw.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        sw.set_mode(force_on(5500), s(5000, 0), 0).unwrap();
         assert_eq!(
             sw.cycle_start(&Second::new(Prefix::Unit, NumericValue::U8(61))),
             Err(CycleError::Invalid)
@@ -1742,11 +1883,11 @@ mod tests {
         // refused: nothing changed
         assert_eq!(data.path(), DataPath::Connected);
         assert!(!data.cycling());
-        plug.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        plug.set_mode(force_on(5500), s(5000, 0), 0).unwrap();
         let c = usb_cycle_start(&mut data, &mut plug, &ms(10), true).unwrap();
         assert!(!plug.enabled());
         let token = c.vbus.expect("VBUS cycles too");
-        assert_eq!(plug.cycle_end(token, s(5000, 0)), Ok(VbusState::On));
+        assert_eq!(plug.cycle_end(token, s(5000, 0), 0), Ok(VbusState::On));
         assert_eq!(data.cycle_end(c.data), DataPath::Connected);
     }
 
@@ -1755,20 +1896,20 @@ mod tests {
         let mut header = Switch::new(false);
         assert!(!header.cut_by_fault(), "off stays off");
         assert_eq!(header.state(), VbusState::Off);
-        header.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        header.set_mode(force_on(5500), s(5000, 0), 0).unwrap();
         assert!(header.cut_by_fault());
         assert_eq!(
             (header.state(), header.enabled()),
             (VbusState::Fault, false)
         );
-        header.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        header.set_mode(force_on(5500), s(5000, 0), 0).unwrap();
         assert!(header.enabled());
     }
 
     #[test]
     fn usb_cycle_refused_during_a_vbus_cycle() {
         let (mut data, mut plug) = (DataSwitch::new(), Switch::new(true));
-        plug.set_mode(force_on(5500), s(5000, 0)).unwrap();
+        plug.set_mode(force_on(5500), s(5000, 0), 0).unwrap();
         plug.cycle_start(&ms(10)).unwrap();
         assert_eq!(
             usb_cycle_start(&mut data, &mut plug, &ms(10), false),

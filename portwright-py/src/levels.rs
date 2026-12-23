@@ -23,7 +23,7 @@ use crate::feed::{Source, iterator};
 use crate::frame::Frame;
 use crate::values::{
     Deadband, PyVbusMode, Reading, TargetLevel, Totals, UartConfig, VbusPulse, VbusStatus, amps,
-    milli, volts,
+    delay_of_trip, milli, volts,
 };
 
 /// A duration in s as a [Duration], refused when negative or not finite.
@@ -46,15 +46,19 @@ fn micro_seconds(s: f64, what: &str) -> PyResult<Second> {
     Ok(vbus::microseconds(s))
 }
 
-/// The mode `on(max_voltage, trip)` asks for: `ForceOn`, or `Auto` with a current limit.
-fn on_mode(max_voltage: f64, trip: Option<f64>) -> PyResult<VbusMode> {
+/// The mode `on(max_voltage, trip, trip_delay)` asks for: `ForceOn`, or `Auto` with a current limit.
+fn on_mode(max_voltage: f64, trip: Option<f64>, trip_delay: f64) -> PyResult<VbusMode> {
     milli(max_voltage, "max_voltage")?;
+    let trip_delay = delay_of_trip(trip_delay)?;
     Ok(match trip {
+        None if !trip_delay.is_zero() => {
+            return Err(PyValueError::new_err("trip_delay needs trip"));
+        }
         None => vbus::force_on(max_voltage),
         Some(max_current) => {
             milli(max_current, "trip")?;
             milli(max_voltage * max_current, "max_voltage x trip")?;
-            vbus::auto(max_voltage, max_current)
+            vbus::auto_delayed(max_voltage, max_current, trip_delay)
         }
     })
 }
@@ -88,13 +92,14 @@ level!(
 
 #[pymethods]
 impl Power {
-    /// Switches VBUS on: `ForceOn` up to `max_voltage` (V), or with `trip` (A) `Auto`, cut above that current.
-    #[pyo3(signature = (max_voltage=vbus::DEFAULT_MAX_VOLTAGE_V, trip=None))]
-    fn on(&self, py: Python<'_>, max_voltage: f64, trip: Option<f64>) -> Reply {
-        let mode = on_mode(max_voltage, trip)?;
+    /// Switches VBUS on: `ForceOn` up to `max_voltage` (V), or with `trip` (A) `Auto`, cut above that current. For
+    /// `trip_delay` s after each switch-on, 0 to 1, the current is not judged, so the input capacitors of the DUT do
+    /// not trip a low limit. Answers once the firmware has judged the load, about 0.1 s after the delay.
+    #[pyo3(signature = (max_voltage=vbus::DEFAULT_MAX_VOLTAGE_V, trip=None, trip_delay=0.0))]
+    fn on(&self, py: Python<'_>, max_voltage: f64, trip: Option<f64>, trip_delay: f64) -> Reply {
+        let mode = on_mode(max_voltage, trip, trip_delay)?;
         self.shared.run(py, move |d| async move {
-            d.plug().set_vbus_mode(mode).await?;
-            d.plug().vbus().await.map(VbusStatus::from)
+            d.plug().switch_on(mode).await.map(VbusStatus::from)
         })
     }
 
@@ -107,14 +112,14 @@ impl Power {
 
     /// Off for `off` s, then back to the mode it was in; `release_sbu` takes the SBU lines to Hi-Z first so nothing
     /// on them back-powers the DUT. With `after` the off edge comes that many s after the call, timed by the
-    /// dongle (firmware with wire w2.2). Answers once VBUS is back.
+    /// dongle (firmware with wire w2.2). Answers once VBUS is back and the firmware has judged the load, as `on`.
     #[pyo3(signature = (off=0.5, release_sbu=false, after=None))]
     fn cycle(&self, py: Python<'_>, off: f64, release_sbu: bool, after: Option<f64>) -> Reply {
         let off = seconds(off, "off")?;
         let after = after.map(|a| micro_seconds(a, "after")).transpose()?;
         self.shared.run(py, move |d| async move {
             d.plug()
-                .vbus_cycle(off, release_sbu, after)
+                .cycle_judged(off, release_sbu, after)
                 .await
                 .map(VbusStatus::from)
         })
@@ -593,7 +598,7 @@ impl Header {
     /// Switches VBUS_SW on, as `power.on` does the plug's.
     #[pyo3(signature = (max_voltage=vbus::DEFAULT_MAX_VOLTAGE_V, trip=None))]
     fn vbus_on(&self, py: Python<'_>, max_voltage: f64, trip: Option<f64>) -> Reply {
-        let mode = on_mode(max_voltage, trip)?;
+        let mode = on_mode(max_voltage, trip, 0.0)?;
         self.shared.run(py, move |d| async move {
             d.header().set_vbus_sw_mode(mode).await?;
             d.header().vbus_sw().await.map(VbusStatus::from)

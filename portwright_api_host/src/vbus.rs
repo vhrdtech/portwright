@@ -9,7 +9,8 @@
 //! the `i32` limit, and NaN becomes 0. They report nothing: a caller that must refuse such input checks it first.
 
 use portwright_api::VbusMode;
-use ww_si::{Ampere, Prefix, Second, Volt, Watt};
+use std::time::Duration;
+use ww_si::{Ampere, Millis, Prefix, Second, Volt, Watt};
 
 /// `max_voltage` hosts use for [`force_on`] / [`auto`] unless told otherwise: enough for a plain USB VBUS, refuses
 /// a PD charger that renegotiated above 5 V.
@@ -49,12 +50,20 @@ pub fn force_on(max_voltage_v: f64) -> VbusMode {
 
 /// `Auto { max_voltage, max_current, max_power }` at `max_voltage_v` volts and `max_current_a` amps. `max_power`
 /// is their product, so it never trips before the voltage or current limit already would: a current trip with no
-/// extra power ceiling to pick.
+/// extra power ceiling to pick. The current is judged from the switch-on.
 pub fn auto(max_voltage_v: f64, max_current_a: f64) -> VbusMode {
+    auto_delayed(max_voltage_v, max_current_a, Duration::ZERO)
+}
+
+/// [auto] that leaves the current unjudged for `trip_delay` after each switch-on (FW-114), in whole milliseconds: a
+/// part of one counts as one, so a short delay is not lost. The firmware refuses one above 1 s.
+pub fn auto_delayed(max_voltage_v: f64, max_current_a: f64, trip_delay: Duration) -> VbusMode {
+    let delay_ms = trip_delay.as_nanos().div_ceil(1_000_000);
     VbusMode::Auto {
         max_voltage: millivolts(max_voltage_v),
         max_current: milliamps(max_current_a),
         max_power: milliwatts(max_voltage_v * max_current_a),
+        trip_delay: Millis::new(u32::try_from(delay_ms).unwrap_or(u32::MAX)),
     }
 }
 
@@ -94,12 +103,25 @@ mod tests {
                 max_voltage,
                 max_current,
                 max_power,
+                trip_delay,
             } => {
                 assert_eq!(max_voltage.to_f64(), 20.0);
                 assert_eq!(max_current.to_f64(), 2.0);
                 assert!((max_power.to_f64() - 40.0).abs() < 1e-3);
+                assert_eq!(trip_delay, Millis::new(0));
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn a_trip_delay_is_whole_milliseconds() {
+        let delay = |d| match auto_delayed(5.5, 0.3, d) {
+            VbusMode::Auto { trip_delay, .. } => trip_delay.value,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(delay(Duration::from_millis(50)), 50);
+        assert_eq!(delay(Duration::from_micros(100)), 1, "not lost");
+        assert_eq!(delay(Duration::MAX), u32::MAX, "refused, not wrapped");
     }
 }

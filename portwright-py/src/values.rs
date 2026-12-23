@@ -1,10 +1,13 @@
 //! What calls answer and take, as small Python classes with SI floats (V, A, W, s, C, J) and plain strings for the
 //! API's enums.
 
+use std::time::Duration;
+
 use portwright_core::api::{
     GuardTrip, MeterDeadband, MeterReading, MeterTotals, TargetState, VbusMode, VbusState,
 };
 use portwright_core::levels::{DeviceSummary, Measurement};
+use portwright_core::power_on::Judged;
 use portwright_core::{DeviceEntry, target, vbus};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -19,6 +22,12 @@ pub(crate) fn milli(v: f64, what: &str) -> PyResult<i32> {
         return Err(PyValueError::new_err(format!("{what} out of range: {v}")));
     }
     Ok(m as i32)
+}
+
+/// A trip delay in s, refused when it is no duration. The dongle checks its bound.
+pub(crate) fn delay_of_trip(s: f64) -> PyResult<Duration> {
+    Duration::try_from_secs_f64(s)
+        .map_err(|_| PyValueError::new_err(format!("trip_delay out of range: {s}")))
 }
 
 /// A voltage in V, refused when it does not fit.
@@ -250,6 +259,17 @@ pub(crate) struct VbusStatus {
     /// `"hardware_over_current"` (the comparator's cut), `"vbus_changed"` (header only: the computer's VBUS moved over 2 V),
     /// `"reverse_power"` (plug only: the device had VBUS above the computer's) when tripped.
     pub trip_reason: Option<&'static str>,
+    /// The current that tripped it (A), from `power.on()` and `power.cycle()` when the meter read it.
+    pub peak: Option<f64>,
+}
+
+impl From<Judged> for VbusStatus {
+    fn from(j: Judged) -> Self {
+        VbusStatus {
+            peak: j.peak.as_ref().map(Ampere::to_f64),
+            ..j.state.into()
+        }
+    }
 }
 
 impl From<VbusState> for VbusStatus {
@@ -261,7 +281,11 @@ impl From<VbusState> for VbusStatus {
             VbusState::Tripped(reason) => ("tripped", Some(trip_name(reason))),
             _ => ("unknown", None),
         };
-        VbusStatus { state, trip_reason }
+        VbusStatus {
+            state,
+            trip_reason,
+            peak: None,
+        }
     }
 }
 
@@ -407,14 +431,20 @@ impl PyVbusMode {
         Ok(PyVbusMode(vbus::force_on(max_voltage)))
     }
 
-    /// On, cut when VBUS goes over `max_voltage` or the current over `max_current` (A).
+    /// On, cut when VBUS goes over `max_voltage` or the current over `max_current` (A). For `trip_delay` s after each
+    /// switch-on, 0 to 1, the current is not judged.
     #[staticmethod]
-    #[pyo3(signature = (max_current, max_voltage=vbus::DEFAULT_MAX_VOLTAGE_V))]
-    fn auto(max_current: f64, max_voltage: f64) -> PyResult<Self> {
+    #[pyo3(signature = (max_current, max_voltage=vbus::DEFAULT_MAX_VOLTAGE_V, trip_delay=0.0))]
+    fn auto(max_current: f64, max_voltage: f64, trip_delay: f64) -> PyResult<Self> {
         milli(max_voltage, "max_voltage")?;
         milli(max_current, "max_current")?;
         milli(max_voltage * max_current, "max_voltage x max_current")?;
-        Ok(PyVbusMode(vbus::auto(max_voltage, max_current)))
+        let trip_delay = delay_of_trip(trip_delay)?;
+        Ok(PyVbusMode(vbus::auto_delayed(
+            max_voltage,
+            max_current,
+            trip_delay,
+        )))
     }
 
     #[getter]
@@ -453,6 +483,15 @@ impl PyVbusMode {
         }
     }
 
+    /// How long after a switch-on the current is not judged, s.
+    #[getter]
+    fn trip_delay(&self) -> Option<f64> {
+        match &self.0 {
+            VbusMode::Auto { trip_delay, .. } => Some(f64::from(trip_delay.value) / 1e3),
+            _ => None,
+        }
+    }
+
     fn __repr__(&self) -> String {
         match &self.0 {
             VbusMode::ForceOff => "VbusMode.off()".to_string(),
@@ -462,12 +501,19 @@ impl PyVbusMode {
             VbusMode::Auto {
                 max_voltage,
                 max_current,
+                trip_delay,
                 ..
-            } => format!(
-                "VbusMode.auto(max_current={}, max_voltage={})",
-                max_current.to_f64(),
-                max_voltage.to_f64()
-            ),
+            } => {
+                let delay = match trip_delay.value {
+                    0 => String::new(),
+                    ms => format!(", trip_delay={}", f64::from(ms) / 1e3),
+                };
+                format!(
+                    "VbusMode.auto(max_current={}, max_voltage={}{delay})",
+                    max_current.to_f64(),
+                    max_voltage.to_f64()
+                )
+            }
             _ => "VbusMode(unknown)".to_string(),
         }
     }

@@ -29,8 +29,8 @@ Commands:
                pull-ups, and the release to Hi-Z
   vio          VIO, the signal level of the plug SBU lines and header H1..H3:
                show it, set it (1.2 to 3.3 V)
-  swd          SWD-host pins on the plug SBU lines: cable orientation and the
-               Hi-Z release
+  swd          SWD for a debugger, on the plug SBU lines or header J701: port,
+               orientation, link check, release
   led          The power and status LEDs: mode, brightness, and a blink to find
                this dongle
   uart         Serial ports: a terminal on the plug (SBU) or header UART, the
@@ -111,7 +111,7 @@ Options:
 - [`adc`](cli/adc.md): Read the analog channels by name: VBUS, current, supply, temperature, header pins
 - [`sbu`](cli/sbu.md): The plug SBU lines: who owns them (SWD, UART, ...), V_SBU, pull-ups, and the release to Hi-Z
 - [`vio`](cli/vio.md): VIO, the signal level of the plug SBU lines and header H1..H3: show it, set it (1.2 to 3.3 V)
-- [`swd`](cli/swd.md): SWD-host pins on the plug SBU lines: cable orientation and the Hi-Z release
+- [`swd`](cli/swd.md): SWD for a debugger, on the plug SBU lines or header J701: port, orientation, link check, release
 - [`led`](cli/led.md): The power and status LEDs: mode, brightness, and a blink to find this dongle
 - [`uart`](cli/uart.md): Serial ports: a terminal on the plug (SBU) or header UART, the SBU monitor, break, line settings
 - [`trace`](cli/trace.md): The console and the meter on one time axis: record a trace, see the current of each console line
