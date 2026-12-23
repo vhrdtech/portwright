@@ -146,6 +146,12 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Mock: a float or another number type the firmware cannot read is refused, as on a dongle (CORE-36).
 - The udev rule also covers the serial port and tells ModemManager to ignore the dongle; install it again (CLI-8, API-20).
 - Firmware: the log kept across a reset holds 4 KiB, not 8, to leave more stack (API-10, FW-105).
+- Plug and header UART share the receive buffer: 8 KiB for one open port, 4 KiB each for two (FW-42).
+- The first UART stream opened gets LZ4, also on the plug and its monitor; the others go uncompressed (FW-42).
+- `uart[].capabilities`: `rx_buffer` is 8192, or 4096 while the other port is open; `tx_buffer` is 2048 on both (FW-42).
+- Firmware RAM 129.6 to 114.7 KiB, FLASH 1.5 KiB more; room for the stack 14.4 to 29.3 KiB (FW-42, FW-105).
+- Mock: received UART bytes go through the shared buffer; `MockState::uart_host_reads` stops the host (FW-42).
+- Tested: UART buffer rule on the host and the mock; firmware built, not run on a board (FW-42).
 - Firmware: the dev image has no debug assertions; overflow checks stay (API-20).
 - The mock dongle is a crate, `portwright_mock`; Rust code imports `MockDeviceExt` for `MockDevice::open` and `entry` (CORE-35).
 - `portwright_mock` no longer brings `chrono` (CORE-35).

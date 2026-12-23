@@ -230,7 +230,7 @@ impl ServerState {
         }
         owners
             .uart_monitor
-            .settle(client, self.uart_monitor.is_attached());
+            .settle(client, self.uart_monitor.counted().is_attached());
         owners.pd_log.settle(client, self.pd_log.is_attached());
         owners
             .inputs_events

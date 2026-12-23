@@ -74,7 +74,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   USART3 through the TXS0102: TX PB8 / RX PB9; swapped, TX PB9 (CR2.SWAP) and RX USART1 on PB7; `Auto` reads the
   idle levels of PA1 / PA0 with pull-downs and the shifter off, and listens on both receivers (FW-87). Back-feed guard (`portwright_board::sbu::may_drive`): with
   `prevent_back_feed` SBU_OE stays low until plug VBUS is on or a line idles high, polled every 5 ms. RX is a DMA
-  ring read in chunks that end on an idle line; TX a 1 KiB credit pipe; break holds TX low by GPIO, up to 5 s.
+  ring read in chunks that end on an idle line; TX a 2 KiB credit pipe, buffers as the header UART has them (FW-42);
+  break holds TX low by GPIO, up to 5 s.
   Monitor: USART1_RX on PB7 (line A) and USART3_RX on PB9 (line B), each with its own ring. Limit: a DUT on its own
   supply that loses it while the shifter is on is not seen until the next `configure`.
   Check on B153A:
@@ -475,29 +476,31 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 
   | Image | FLASH of 501.75 KiB | RAM of 144 KiB |
   |---|---|---|
-  | release | 434.9 KiB (86.7 %), with VIO and the boot page; 419.4 without them | 128.1 KiB, was 127.7 |
+  | release | 481.2 KiB (95.9 %), 479.7 before the shared UART buffers (FW-42) | 114.7 KiB, was 129.6 |
   | dev | 457.4 KiB (91.2 %); 478.6 with only the lines of panics, about 500 with full locations | 128.1 KiB, was 127.8 |
 
   Largest frames in release: boot task 4384 B (before 5112), `net::Interface::start` 3160 (2600), I2C task 2848,
   `process_root` 2152 (2128). The deepest direct call path of a request is 8.3 KiB (7.9), of the boot task 8.6 (8.8).
 
-  Stack of the release image with the serial port (API-20): need 13.3 KiB, room 14.4 KiB. Keep the room at least
-  1 KiB above the need. The need, in bytes:
+  Stack of the release image since the shared UART buffers (FW-42): need 13.3 KiB, room 29.3 KiB (14.4 before). Keep the
+  room at least 1 KiB above the need. The need, in bytes:
 
   | Level | Bytes |
   |---|---|
   | `main` and the executor | 56 |
   | Deepest task while serving: `server_task`, a settings write (`persist_settings`) | 8032 |
   | Exception frame, then the PD executor's interrupt (TIM7, P1) with `pd_task` | 36 + 4048 |
-  | Exception frame, then the deepest P0 interrupt, panicking: TIM2 (440 without the panic) | 36 + 1368 |
-  | Sum | 13576 of 14752 |
+  | Exception frame, then the deepest P0 interrupt, panicking: TIM2 (360 without the panic) | 36 + 1400 |
+  | Sum | 13608 of 30032 |
 
   Method: a release build with `-Zemit-stack-sizes`, the call graph from the disassembly, calls through constants
   resolved, calls through pointers taken as the deepest function whose address fits the call. The P0 interrupts (USB
   and UCPD, DMA, the timers, ADC, USART, I2C) do not nest in each other. A panic masks interrupts; a HardFault at the
-  same spot needs less. Other tasks need less: I2C 3440, the serial port under 700. The boot task takes 9216, with
+  same spot needs less. Other tasks need less: I2C 3440, the plug UART 1248, the header UART 712, the serial port under
+  700. The boot task takes 9216, with
   the PD task still idle. Left out: the decoder of `SIExpr` (2.8 KiB frame), which only runs on units read from the
-  wire, and the firmware's are constants. Paid with 1 KiB of the stored log (API-10). Calculated, not measured.
+  wire, and the firmware's are constants. The UART buffers gave 9.6 KiB and the log 6 KiB (API-10). Calculated, not
+  measured.
 
   Not run on a board. Check on rev B:
   - `pw info`, `pw power watch` (meter samples), a compressed UART stream and `ww list` over USB; then
@@ -899,17 +902,62 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   as a loss, and a hub with nothing on port 1 NAKs once the host talks to it, so it reset the hub forever. Now the
   probe reads VID/PID and only all-zero counts (FW-18); a boot hit by (1) stays off USB until the next reset
   instead of looping.
-- 🚧 **FW-42 UART RX compression**: `uart[1].rx` is a WireWeaver compressed counted stream (API-55,
-  Feature `header-uart`.
-  `ww_stream::codec::Compressed` around `ww_lz4::Encoder<1024, 4096>`, h10 with a 4 KiB buffer and 2 KiB kept (h12,
-  12 KiB and 4 KiB until API-21 needed 14 KiB of RAM: the `replay/` captures shrink 2.77 / 4.00 / 3.93 times instead of
-  2.89 / 4.14 / 4.76, a 5.8 Mbaud line needs 1.2; the runs below are from before, not repeated since),
-  set up in place, encoder in RAM through ww_lz4's `ram`; `fw/portwright/src/ww/uart.rs` `RxState`): hosts that offer
-  LZ4 get LZ4 blocks, older hosts (no offer) the chunks as before. The receive path behind it: `rx_task` reads the
-  DMA ring (8 KiB) straight into a queue of 32 chunk slots (`src/uart.rs` `RxSlots`, replaces the 16 KiB pipe),
-  each slot carrying the bytes lost before it so losses reach the host at the right position; after a read that
-  didn't fill a chunk it waits 1 ms (`RX_GATHER`), else a busy line gave 1-byte reads and events; the server task
-  sends at most 2 chunks per turn. Bench source: `debug.uart_replay` (feature `uart-replay`, 96 KiB of captures in
+- 🚧 **FW-42 UART receive path and compression**: `uart[0]` and `uart[1]` have equal buffers and share the receive slots
+  and one LZ4 encoder, so no port is better than the other. Built and tested on the host, not run on a board.
+
+  | Part | Size | For |
+  |---|---|---|
+  | Receive slots, 512 B each with a head | 16, 8320 B | both ports, `portwright_board::rx_pool`, `src/rx_pool.rs` |
+  | DMA ring | 3 of 3072 B | each receiver: the header's, the plug's two (`RX_RING`, `src/uart.rs`; SWD borrows the plug's) |
+  | Transmit pipe, the credit of `tx` | 2 of 2048 B | each port (`TX_BUF`) |
+  | LZ4 encoder with its stream | 6296 B | the stream that has it (`src/ww/uart.rs`, `RxState`) |
+  | Sum | 27928 B, before 37832 | without the heads of the pipes and the pool's own state |
+
+  - Slots: a port whose `rx` or `monitor` a host has open alone may fill all 16. While both ports are open each may hold
+    8. A port that opens while the other holds more gets its half as the other's slots drain. Nothing received is thrown
+    away for it. A closed port takes none: the header receives from boot on, its bytes are only counted. The server
+    sends the ports in turn, at most 2 chunks a pass. `capabilities.rx_buffer` answers 8192, and 4096 while the other
+    port is open. The mock uses the same rule (`portwright_mock/src/uart_rx.rs`).
+  - Each slot carries the bytes lost before it, so losses reach the host at the right position. More bytes of the same
+    kind go into the newest waiting slot, so a slow host finds full slots.
+  - Encoder (WireWeaver API-55, `ww_stream::codec::Compressed` around `ww_lz4::Encoder<1024, 4096>`): `uart[0].rx`,
+    `uart[0].monitor` or `uart[1].rx`, whichever a host that offers LZ4 opens or resumes first, until it closes. The
+    others send plain chunks and stay plain until their next open. No API change: each open and resume names its codec.
+  - A receiver reads 64 B, then the rest of the ring into the slot, and waits 1 ms (`RX_GATHER`) once the ring is empty,
+    else a busy line gave 1-byte events. The monitor does not wait, to keep the order of its two lines.
+
+  Ring, calculated: how long the executor may keep a receiver waiting before the ring overflows.
+
+  | Line | 2048 B, full / busy line / burst start | 3072 B, full / busy line / burst start |
+  |---|---|---|
+  | 921 600 Bd | 22.2 / 21.2 / 11.1 ms | 33.3 / 32.3 / 16.7 ms |
+  | 3 MBd | 6.7 / 5.7 / 3.4 ms | 10.1 / 9.1 / 5.0 ms |
+  | 5.8 MBd | 3.5 / 2.5 / 1.8 ms | 5.3 / 4.3 / 2.6 ms |
+
+  The stalls it must cover: an LZ4 block 1.4 ms, a settings write 3.5 ms, the longest server turn at most 4 ms (from the
+  FW-57 loopback). A page erase takes 25 ms, 40 ms at most. So, the same on both ports:
+  - Up to 3 MBd nothing is lost in ordinary work and settings writes.
+  - At 5.8 MBd the start of a burst during a stall over 2.6 ms can lose bytes.
+  - A page erase loses bytes from 3 MBd on, at 921 600 Bd only at a burst start or when it takes over 32 ms. No ring
+    within the 28 KiB for all UART buffers covers an erase at 3 MBd.
+  - Bytes lost in the ring are not counted into the stream, only in `uart_rx_errors` and `sbu_uart_rx_errors`.
+
+  Host pause covered by the slots, calculated: 83 ms at 921 600 Bd, 25 ms at 3 MBd and 13 ms at 5.8 MBd for a port alone,
+  39, 11.8 and 6.2 ms with both open. A port without the encoder needs USB as fast as the line: at 5.8 MBd it lost
+  bytes all the time (505 of 581.8 kB/s got through, below).
+
+  Check on rev B:
+  - `uart_rx_bench` at 921 600, 3 M and 5.8 MBd on both ports, alone and at once: losses in the stream, `uart_rx_errors`.
+  - The same during `pw settings` writes, one with a page erase.
+  - A host that pauses: losses begin after the times above, for one port and for both.
+  - The second port opens while the first is full: both go on, the first one's losses are counted.
+  - The first port with LZ4, the second plain; close the first, open the second again: it gets LZ4.
+
+  The encoder's size: h10 with a 4 KiB buffer and 2 KiB kept (h12, 12 KiB and 4 KiB until API-21 needed 14 KiB of RAM:
+  the `replay/` captures shrink 2.77 / 4.00 / 3.93 times instead of 2.89 / 4.14 / 4.76, a 5.8 Mbaud line needs 1.2). It
+  is set up in place and runs from RAM through ww_lz4's `ram`.
+  The runs below are of the header UART from before both changes, with an 8 KiB ring and 32 slots.
+  Bench source: `debug.uart_replay` (feature `uart-replay`, 96 KiB of captures in
   `replay/`) loops a boot log, `ls --color` or `top` out of IO7 by DMA; `portwright-core` example `uart_rx_bench`
   checks every byte against the capture and reports kB/s, USB kB/s, ratio, CPU (FW-43) and losses. Tested 21 Oct
   2026 on B153A (jumper IO7-IO8), 5 s per run, every byte delivered correct: at 5.818 Mbaud (581.8 kB/s) raw
@@ -920,7 +968,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   ringbuffer copy, not merged upstream): with upstream embassy the receive path alone takes the whole CPU at
   5.8 Mbaud and 16 kB/s get through. Open: point `[patch.crates-io]` embassy-stm32 at a fork with the fix until
   upstream has it (the person's call); bytes lost in the DMA ring itself (`uart_rx_errors`, a ring overrun) are
-  not counted into the stream (none seen with the slot queue). Design notes: our internal UART compression
+  not counted into the stream (none seen with that ring). Design notes: our internal UART compression
   notes.
 - ✅ **FW-43 CPU idle counter**: the thread-mode executor runs by hand (`src/cpu.rs`, `main` is a `cortex_m_rt::entry`
   spawning the `boot` task) and counts the time in WFE with interrupts masked (SEVONPEND wakes it) in the counter
@@ -1228,8 +1276,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   counts a difference): PCLK 64 MHz / k, so above 4 Mbaud only 8, 7.11, 6.4, 5.82, 5.33 Mbaud (OVER8 drops USARTDIV's
   lowest bit, RM0444); 6 Mbaud gives 5.818 Mbaud (-3.0 %, at the edge of what a crystal-clocked DUT tolerates; exact
   6 Mbaud needs a 60 or 48 MHz PCLK). `idle_chars` answers 1 (the IDLE flag), chunks to the host are not cut on idle.
-  A new line waits for the TX DMA write in flight; bytes in the RX ring are dropped. RX ring 8 KiB, 32 RX chunk
-  slots (16 KiB), `rx` compressed for hosts that offer LZ4 (FW-42).
+  A new line waits for the TX DMA write in flight; bytes in the RX ring are dropped. Buffers
+  and compression: FW-42, the same for both ports.
   Plug side `uart[0]` and `sbu`, 9 Dec 2026 on B153A (fw 0.28.0), no DUT or jumper: `pw sbu status / orientation /
   release` read `off`, 3.3 V, pull-ups off, orientation `auto`; `pw uart configure --port plug` answers 115108 8N1,
   9 8N1 and 115108 7E2, and `sbu status` then reads `uart (wireweaver)` until `sbu release` brings it back to `off`;
@@ -1370,7 +1418,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   - Limits: no carrier and no line errors reach the terminal's driver; without DTR the port stays silent; the texts
     are part of the received data. A `pw` older than w4.6 shows the new cause as a generic text.
   - Size against the same code before it: release FLASH 471.5 to 479.4 KiB, RAM 129.5 to 129.6 KiB with 1 KiB less of
-    stored log. Stack need and room: FW-105.
+    stored log. Stack need and room now: FW-105.
 
   Not run, check on rev B:
   - Linux: `lsusb -v` shows the function, `/dev/ttyACM*` appears, `pw-bringup` check `serial-port` passes.

@@ -11,7 +11,7 @@ portwright_api = { path = "../portwright_api" }
 portwright_boot = { path = "../portwright_boot" }
 # `gpio`: the plug bank's modes, pulls and speeds
 ww_gpio = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
-# `acm`: the line setting of the serial port as `uart[0]` takes it
+# `acm`: the line setting of the serial port as `uart[0]` takes it; `rx_pool`: the chunk size
 ww_uart = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 usb251xb = { version = "0.1.0", default-features = false }
 # MaxLen / RefVec of the PD log records (`pd`)

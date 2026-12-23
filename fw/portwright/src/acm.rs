@@ -43,7 +43,7 @@ pub const FUNCTION: Function = bedrock_usb::acm_function! {
 /// Bytes for the host held here, 2.5 ms at 1 Mbaud: the host asks several times per ms.
 const TO_HOST_LEN: usize = 256;
 const _: () = assert!(TO_HOST_LEN >= portwright_board::acm::TEXT_MAX);
-/// How long a receiver waits for a host that does not read: its DMA ring holds 7 ms at 1 Mbaud.
+/// How long a receiver waits for a host that does not read: its DMA ring holds 5 ms at 5.8 Mbaud.
 const ROOM_WAIT: Duration = Duration::from_millis(2);
 const ROOM_POLL: Duration = Duration::from_micros(250);
 /// How often a held packet asks whether it may go, and an endpoint without a host whether there is one.

@@ -54,9 +54,9 @@ wire_weaver = { git = "https://github.com/vhrdtech/wire_weaver", default-feature
 ww_client_server = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
 # observe tables and stream states of the generated server (SRV-18, counted and reliable streams)
 # persistent-ram: device.log's store in .uninit RAM, kept across a crash and reset (API-10)
-# lz4: `uart[1].rx` compressed for hosts that decode it (WireWeaver API-55, FW-42)
+# lz4: one stream of `uart[]` compressed for hosts that decode it (WireWeaver API-55, FW-42)
 ww_stream = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false, features = ["persistent-ram", "lz4"] }
-# the encoder of `uart[1].rx`; ram: its hot functions run from SRAM, ~30 % fewer cycles than from flash (FW-42)
+# the encoder both UARTs share; ram: its hot functions run from SRAM, ~30 % fewer cycles than from flash (FW-42)
 ww_lz4 = { git = "https://github.com/vhrdtech/wire_weaver", features = ["ram"] }
 # stdlib traits the API implements (`portwright_api` depends on them too): types in the handler signatures
 ww_si = { git = "https://github.com/vhrdtech/ww_base", default-features = false, features = ["time", "electrical", "mechanical", "thermal", "i32", "u32"] }
@@ -104,8 +104,8 @@ default = ["debug-button", "header-uart", "meter-samples", "adc-api", "net", "ac
 # the `debug` level of the API (bring-up and production test, API-18); without it the level answers Unimplemented,
 # the API stays the same (decision D2). Off by default since FW-78: 4.7 KiB of flash (measured on 0.29.0 release).
 debug-api = []
-# `uart[1]`, the header UART on H1 / H2 with LZ4 for its RX stream (API-14, FW-42). Without it `uart[]` has index 0
-# only and H1 / H2 stay in their reset state. 10.8 KiB of flash, 17 KiB of RAM less since the smaller LZ4 buffers (API-21).
+# `uart[1]`, the header UART on H1 / H2 (API-14). Without it `uart[]` has index 0 only and H1 / H2 stay in their
+# reset state. About 6 KiB of RAM for its ring, pipe and task; the slots and the LZ4 encoder are the plug's too (FW-42).
 header-uart = []
 # The API's doc comments in `ww introspect` (WireWeaver introspection `with_docs`); without them the tree and types
 # are there, the texts not. Off by default since FW-78: 54.8 KiB of flash (measured on 0.29.0 release).

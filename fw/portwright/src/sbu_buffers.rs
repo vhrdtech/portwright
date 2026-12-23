@@ -6,8 +6,8 @@
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::Mutex;
 
-/// One buffer: a USART's receive ring, 7 ms at 1 Mbaud; a read ends at every half of it.
-pub const LEN: usize = 768;
+/// One buffer: a USART's receive ring, as long as the header UART's.
+pub const LEN: usize = crate::uart::RX_RING;
 
 pub struct Buffers {
     /// USART3's ring, or the CMSIS-DAP request.
