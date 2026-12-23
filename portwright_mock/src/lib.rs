@@ -121,6 +121,7 @@ pub use numbers::FIRMWARE_NUMBERS;
 pub use other_line::OtherLine;
 pub use sbu::SbuPath;
 pub use server::MockServer;
+pub use swd::HostSilence;
 pub use target::PlugTarget;
 
 /// Why the mock's VIO is off ([MockState::vio_fault]).
@@ -339,6 +340,10 @@ pub struct MockState {
     pub inputs: MockInputs,
     pub hub: HubState,
     pub swd_session: SwdSession,
+    /// The debugger's silence in the session; `None` without one of [`MockState::swd_connect`].
+    pub swd_silence: Option<HostSilence>,
+    /// A silent debugger's session ended, and the host was not told yet.
+    pub swd_went_silent: bool,
     /// GPIOA..F, 16 pins each; `input` (IDR) is what the pin reads.
     pub pins: [[PinState; 16]; 6],
     /// Functions holding pins, as the firmware's table ([Claims::boot] at start); an SWD session holds its pins
@@ -505,6 +510,8 @@ impl Default for MockState {
                 last_cause: None,
             },
             swd_session: SwdSession::Idle,
+            swd_silence: None,
+            swd_went_silent: false,
             pins: pins_of(&reset_state()),
             claims,
             hub_regs: Vec::new(),

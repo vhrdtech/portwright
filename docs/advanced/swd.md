@@ -156,7 +156,14 @@ driven, and `pw swd release` releases them:
 ```
 
 Run it in a test script before you cut the board's power. Otherwise a driven SWD line can power the board partly through
-its pins, which leaves it in an undefined state instead of off. The command `pw sbu release` does the same for every
+its pins, which leaves it in an undefined state instead of off.
+
+If you forget it, Portwright ends the session itself after 5 seconds in which the plug's power is off and the debugger
+sends nothing. A debugger that was only waiting then gets an error for its next command and has to connect again. While
+the plug's power is on, a silent session never ends by itself, so you can leave a program halted in GDB for as long as
+you like. A board that never got power from the plug during the session has a limit of 30 minutes instead.
+
+The command `pw sbu release` does the same for every
 function on the SBU pins at once.
 
 ## Try it: Flash and debug over USB-C

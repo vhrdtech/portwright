@@ -14,13 +14,15 @@ use bedrock_usb::buffer::Single;
 use bedrock_usb::desc::{Endpoint, Function, Interface, Item, MsOsFeature, RegValue, Str};
 use bedrock_usb::v4::{BulkIn, BulkOut, EndpointError, Mmio};
 use cnt::cnt;
-use embassy_futures::select::{Either, Either3, select, select3};
+use embassy_futures::select::{Either, Either4, select, select4};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::MutexGuard;
 use embassy_time::{Duration, Timer, with_timeout};
 use portwright_dap::dap::{self, Dap, Host};
+use portwright_dap::silence::{Silence, TICK_MS};
 use portwright_dap::{Assembler, DAP_PACKET_SIZE, Dropped, Event, response_needs_zlp};
 
+use crate::power;
 use crate::sbu_buffers::{self, BUFFERS, Buffers};
 use crate::swd::{self, SwdHost};
 use crate::ww::UsbDriver;
@@ -120,6 +122,15 @@ async fn expire(after: Option<portwright_dap::Timeout>) {
     }
 }
 
+/// Waits for the next tick of the host's silence, or forever without a session.
+async fn silence_tick(session: bool) {
+    if session {
+        Timer::after(Duration::from_millis(u64::from(TICK_MS))).await;
+    } else {
+        core::future::pending().await
+    }
+}
+
 const _: () = assert!(DAP_PACKET_SIZE <= sbu_buffers::LEN, "a DAP packet fits");
 
 /// The longest answer without a session: `DAP_Info`'s firmware version.
@@ -172,40 +183,55 @@ impl Bridge {
         }
     }
 
-    /// Runs requests until a session starts or ends, or the USB connection goes, which ends one.
+    /// Runs requests until a session starts or ends. The USB connection going ends one, and so does a silent host
+    /// ([`Silence`]).
     async fn serve(&mut self) {
         let session = self.host.connected();
         let mut assembler = Assembler::new();
+        let mut silence = Silence::new(power::gives_plug_vbus());
         // a request that is half there is finished first: its rest is no request of its own
         while self.host.connected() == session || assembler.pending().is_some() {
             // Always room for a packet: an incomplete request is a whole number of packets short of the buffer.
             let request = self.packets.both().0;
             let packet = self.usb.read_packet(&mut request[assembler.len()..]);
-            let event = match select3(
+            let event = match select4(
                 swd::wait_release_request(),
                 packet,
                 expire(assembler.pending()),
+                // starts again with every packet, which also starts the silence again
+                silence_tick(session),
             )
             .await
             {
-                Either3::First(()) => {
+                Either4::First(()) => {
                     self.host.disconnect();
                     swd::signal_release_done();
                     continue;
                 }
-                Either3::Second(Ok(n)) => {
+                Either4::Second(Ok(n)) => {
+                    silence.packet(power::gives_plug_vbus());
                     assembler.packet(self.packets.both().0, n, MAX_PACKET_SIZE)
                 }
-                Either3::Second(Err(EndpointError::Disabled)) => {
+                Either4::Second(Err(EndpointError::Disabled)) => {
                     self.host.disconnect();
                     return;
                 }
-                Either3::Second(Err(EndpointError::BufferOverflow)) => {
+                Either4::Second(Err(EndpointError::BufferOverflow)) => {
                     cnt!(dap_usb_overflows: u32);
                     assembler.reset();
                     continue;
                 }
-                Either3::Third(()) => assembler.timeout(),
+                Either4::Third(()) => assembler.timeout(),
+                Either4::Fourth(()) => {
+                    if silence.tick(power::gives_plug_vbus()) {
+                        cnt!(dap_silent_sessions: u32, warn);
+                        defmt::warn!(
+                            "SWD session ended: the debugger is silent and plug VBUS is off"
+                        );
+                        self.host.disconnect();
+                    }
+                    continue;
+                }
             };
             let (request, answer) = self.packets.both();
             let len = match event {
@@ -248,7 +274,8 @@ impl Bridge {
 /// gets no answer (the host runs into its own timeout) and is counted.
 ///
 /// A session also ends without a `DAP_Disconnect`: with a USB reset or suspend, which disables the endpoints
-/// ([`EndpointError::Disabled`]). A debugger that is killed while the bus stays up ends nothing (FW-71).
+/// ([`EndpointError::Disabled`]), or once the debugger is silent while plug VBUS is off (`portwright_dap::silence`,
+/// FW-71). A debugger that was only silent gets protocol errors after that, until its next `DAP_Connect`.
 #[embassy_executor::task]
 pub async fn dap_task(bridge: &'static mut Bridge) -> ! {
     loop {

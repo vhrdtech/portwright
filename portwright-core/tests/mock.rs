@@ -3053,6 +3053,59 @@ async fn swd_session_rules() {
     dongle.close().await.unwrap();
 }
 
+/// A debugger that is gone without a disconnect loses its session once it is silent for 5 s with plug VBUS off (FW-71).
+/// With VBUS on, or while it still sends, the session stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_silent_debugger_loses_its_session_without_plug_vbus() {
+    use portwright_core::mock::scene::Scene;
+    let mock = MockDevice::start_scene("core/swd_silent", Scene::BootingBoard);
+    let dongle = mock.open().await.unwrap();
+    let connected = async || {
+        dongle
+            .swd()
+            .session()
+            .await
+            .is_ok_and(|s| matches!(s, SwdSession::Connected { .. }))
+    };
+    let connect = async || {
+        mock.with(|s| s.swd_connect(1_000_000).map_err(|e| e.to_string()))
+            .await
+            .unwrap();
+    };
+    let secs = Duration::from_secs;
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
+    let on = || portwright_core::vbus::force_on(5.5);
+    dongle.plug().set_vbus_mode(on()).await.unwrap();
+    connect().await;
+
+    mock.advance(secs(600)).await;
+    assert!(connected().await, "halted in gdb, the target has power");
+
+    dongle
+        .plug()
+        .set_vbus_mode(VbusMode::ForceOff)
+        .await
+        .unwrap();
+    for _ in 0..3 {
+        mock.advance(secs(4)).await;
+        assert!(mock.with(|s| s.swd_ready()).await, "a host that sends");
+    }
+    mock.advance(Duration::from_millis(4_900)).await;
+    assert!(connected().await);
+    mock.advance(secs(1)).await;
+    assert!(!connected().await);
+    assert_eq!(dongle.sbu().function().await.unwrap(), SbuFunction::Off);
+    assert!(!mock.with(|s| s.swd_drives_cc() || s.swd_ready()).await);
+
+    // plug VBUS never on: the target has a supply of its own
+    connect().await;
+    mock.advance(secs(29 * 60)).await;
+    assert!(connected().await);
+    mock.advance(secs(61)).await;
+    assert!(!connected().await);
+    dongle.close().await.unwrap();
+}
+
 /// The plug shows an Rp for default USB current while Portwright gives it VBUS, and none otherwise (FW-74). An explicit
 /// role, an SWD session and the PD source have the CC first; the Rp is back once they end.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

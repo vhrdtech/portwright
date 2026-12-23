@@ -2,11 +2,12 @@
 //! side, `portwright_dap::dap` runs the commands against [`SwdHost`].
 //!
 //! **A session** starts with `DAP_Connect` ([`SwdHost::connect`]) and ends with `DAP_Disconnect`, a USB reset or
-//! suspend, or [`release`] (`sbu.release`, a power cycle that lets go of SBU). It claims the SBU pins, makes the plug
-//! the source of a debug accessory ([`ucpd::debug_accessory`]) and takes the push-pull way of the SBU path
-//! (`src/sbu_path.rs`) for [`Holder::Swd`]: both lines receive first, then both transmit. Without VIO or while another
-//! function has the lines the connect fails. When VIO or the I/O expander goes, the path lets go of the lines and
-//! every access is a protocol error until it is back.
+//! suspend, a debugger that is silent while plug VBUS is off (`portwright_dap::silence`), or [`release`]
+//! (`sbu.release`, a power cycle that lets go of SBU). It claims the SBU pins, makes the plug the source of a debug
+//! accessory ([`ucpd::debug_accessory`]) and takes the push-pull way of the SBU path (`src/sbu_path.rs`) for
+//! [`Holder::Swd`]: both lines receive first, then both transmit. Without VIO or while another function has the lines
+//! the connect fails. When VIO or the I/O expander goes, the path lets go of the lines and every access is a protocol
+//! error until it is back.
 //!
 //! **SWDIO turns round** inside every access through [`sbu_path::swdio`]: the MCU lets go before the translator
 //! drives, and drives only once the translator is off. Between two accesses the host drives both lines low.

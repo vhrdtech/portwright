@@ -13,6 +13,8 @@ portwright_api_host.workspace = true
 portwright_api_update.workspace = true
 # the firmware's own debug rules (refused pins, claim table, UCPD roles)
 portwright_board = { path = "../portwright_board" }
+# when a silent debugger's session ends (FW-71)
+portwright_dap = { path = "../portwright_dap" }
 # the built boot page, whose version `device.boot_page` answers (FW-104)
 portwright_boot = { path = "../portwright_boot", features = ["page"] }
 tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }

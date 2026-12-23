@@ -4,9 +4,18 @@ use portwright_api::{Cause, Hertz, Orientation, SbuFunction, SwdSession};
 use portwright_board::pins::Holder;
 use portwright_board::sbu::path::Status;
 use portwright_board::sbu::turn;
+use portwright_dap::silence::{Silence, TICK_MS};
 use wire_weaver::CommonError;
 
 use super::MockState;
+
+/// The debugger's silence in a session of [`MockState::swd_connect`], on the scene clock.
+#[derive(Debug, Clone)]
+pub struct HostSilence {
+    silence: Silence,
+    /// Since the last packet or tick.
+    since_us: u64,
+}
 
 impl MockState {
     /// A debugger's `DAP_Connect` at `asked_hz`, under the firmware's rules: the lines need VIO and nothing else on
@@ -33,6 +42,10 @@ impl MockState {
                 Orientation::Auto | Orientation::Normal => Orientation::Normal,
             },
         };
+        self.swd_silence = Some(HostSilence {
+            silence: Silence::new(self.gives_plug_vbus()),
+            since_us: 0,
+        });
         Ok(())
     }
 
@@ -40,6 +53,7 @@ impl MockState {
     pub fn swd_disconnect(&mut self) {
         self.sbu_function = SbuFunction::Off;
         self.swd_session = SwdSession::Idle;
+        self.swd_silence = None;
         self.claims.release(Holder::SwdCc);
         self.follow_sbu();
     }
@@ -57,8 +71,32 @@ impl MockState {
         }
     }
 
-    /// A session whose lines are connected.
+    /// `dt_us` pass on the scene clock without a packet of the debugger. A session it is silent in for too long ends, as
+    /// in the firmware (`portwright_dap::silence`, FW-71).
+    pub(super) fn swd_silent_for(&mut self, dt_us: u64) {
+        const TICK_US: u64 = TICK_MS as u64 * 1_000;
+        let gives_vbus = self.gives_plug_vbus();
+        let Some(host) = &mut self.swd_silence else {
+            return;
+        };
+        host.since_us += dt_us;
+        if host.since_us < TICK_US {
+            return;
+        }
+        host.since_us -= TICK_US;
+        if host.silence.tick(gives_vbus) {
+            self.swd_disconnect();
+            self.swd_went_silent = true;
+        }
+    }
+
+    /// Whether a packet of the debugger finds a session whose lines are connected.
     pub fn swd_ready(&mut self) -> bool {
+        let gives_vbus = self.gives_plug_vbus();
+        if let Some(host) = &mut self.swd_silence {
+            host.silence.packet(gives_vbus);
+            host.since_us = 0;
+        }
         self.sbu_function == SbuFunction::Swd && self.follow_sbu() == Status::Ready
     }
 }

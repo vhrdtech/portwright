@@ -214,6 +214,11 @@ impl MockServer {
                 self.mark_changed_plug_pd_state();
             }
         }
+        // also one that ended in the off time of a cycle
+        if std::mem::take(&mut self.state.swd_went_silent) {
+            self.mark_changed_sbu_function();
+            self.mark_changed_swd_session();
+        }
         self.clock_us
     }
 

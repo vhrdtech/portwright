@@ -400,11 +400,21 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   Needs a powered target: its mux and pull-up run from its 3.3 V. Tested on B153A + B129A (1 Dec 2026, m1-omarchy):
   `Normal` detected and SWD works in it; plug turned over, `Swapped` detected and `cnt run` flashed 135 KB (erase
   2.5 s, program 5.7 s at SWCLK 970 kHz) and showed the defmt log and counters.
-- 🐛 **FW-71 A killed CMSIS-DAP host leaves the session and the plug CC drive on**: `probe-rs gdb` ended by SIGTERM
-  sends no `DAP_Disconnect`, and the CMSIS-DAP endpoints stay enabled, so `swd.session` stays `Connected` and the plug CC
-  (PD0/PD2 on rev A, the Rp of FW-89 on rev B) stays driven until the next connect or `sbu.release` (B153A, 1 Dec 2026). A driven CC can back-feed an
-  unpowered DUT (FW-17). A clean exit (`probe-rs read`) ends the session. Fix: end the session after a host
-  silence timeout, or when the host closes the interface.
+- 🧪 **FW-71 A killed CMSIS-DAP host leaves the session and the plug CC drive on**: `probe-rs gdb` ended by SIGTERM
+  sends no `DAP_Disconnect`, so `swd.session` stayed `Connected` and the plug CC driven until the next connect or
+  `sbu.release` (B153A, 1 Dec 2026). A driven CC can back-feed an unpowered DUT (FW-17). Now a session ends when the
+  debugger is silent while plug VBUS is off. Not run on a rev B board.
+  - **No USB event says it**: the interface has one alternate setting, so a host that closes it sends nothing. Silence is
+    weak: the gdb servers of probe-rs 0.32 and pyOCD send nothing while the target is halted. OpenOCD polls every 100 ms.
+  - **Rules** (`portwright_dap::silence`): no limit while the board gives plug VBUS, as the target has power. 5 s of
+    silence with plug VBUS off, counted from the later of the two, so `power cycle` below 5 s never ends a session. 30
+    min when plug VBUS was never on in the session.
+  - **What a debugger that was only silent sees**: a protocol error for its next command, until it connects again.
+    Counter `dap_silent_sessions`, and a log line. The mock follows the same rules on its scene clock.
+  - **Still there**: with plug VBUS on, a killed debugger's session stays until the next connect or `sbu.release`.
+  - **To check on rev B**: `kill -9` of `probe-rs gdb`, then `pw power off`: `swd.session` is `Idle` and A5 at 0 V after
+    about 5 s, `dap_silent_sessions` = 1. A gdb halted for 10 minutes with plug VBUS on goes on. `probe-rs run` with RTT
+    keeps its session through `pw power cycle --off 10s`.
 - 📋 **FW-73 SWD connect sets up the plug CC the target needs**: today a `DAP_Connect` only drives the CC as a
   debug accessory's source (FW-17, FW-89 on rev B) when nothing else holds the plug CC. While a UCPD2 role (`debug.ucpd_role`) or the PD source (API-30)
   holds them, it counts `swd_cc_held` and goes on: the target never routes SWD to SBU and every DPIDR read fails

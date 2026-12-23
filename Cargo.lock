@@ -2374,6 +2374,7 @@ dependencies = [
  "portwright_api_update",
  "portwright_board",
  "portwright_boot",
+ "portwright_dap",
  "semver",
  "tokio",
  "wire_weaver",

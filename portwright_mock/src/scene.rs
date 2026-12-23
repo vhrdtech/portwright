@@ -578,6 +578,7 @@ impl MockState {
             scene.peak_a = scene.peak_a.max(current);
             scene.now_us += step;
             self.guard(&mut scene, current);
+            self.swd_silent_for(step);
         }
         // a record due now goes out after this: the source has switched VBUS by then, or not
         self.pd_switch_vbus(&mut scene);

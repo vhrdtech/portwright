@@ -25,11 +25,12 @@
 //! of the request and of its answer for every command; the assembler only lets complete requests with an answer that
 //! fits through.
 //!
-//! [`dap`] runs the requests, [`swclk`] times the clock.
+//! [`dap`] runs the requests, [`swclk`] times the clock, [`silence`] says when a host that sends nothing is gone.
 
 #![no_std]
 
 pub mod dap;
+pub mod silence;
 pub mod swclk;
 
 /// DAP packet size reported in `DAP_Info` (`MaxPacketSize`).

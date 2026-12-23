@@ -263,6 +263,7 @@ impl MockState {
         self.terminal.tapped = false;
         self.sbu_function = SbuFunction::Off;
         self.swd_session = portwright_api::SwdSession::Idle;
+        self.swd_silence = None;
         self.sbu_path.bank = PlugBank::new();
         self.claims.release(Holder::PlugSbu);
         self.claims.release(Holder::SwdCc);

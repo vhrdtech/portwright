@@ -61,8 +61,9 @@ shows the circuit. It has a comparator on each CC line, and an AND gate turns th
 high level. Against the 5.1 kΩ resistors of the board, A5 reaches about 1.7 V and B5 about 1.0 V, so choose a threshold
 below both. The comparators of the CANnify Micro board switch at 0.7 V.
 
-Portwright releases the CC lines when the session ends, and also when its own firmware fails or restarts. A driven CC
-line would otherwise feed an unpowered board through its comparator inputs.
+Portwright releases the CC lines when the session ends, and also when its own firmware fails or restarts. The session of
+a debugger that was killed ends about 5 seconds after the plug's power goes off. A driven CC line would otherwise feed
+an unpowered board through its comparator inputs.
 
 Outside a session, Portwright pulls up A5 alone while it gives the plug VBUS, as a USB-A to USB-C cable does. B5 stays
 open, so the switch stays off.
