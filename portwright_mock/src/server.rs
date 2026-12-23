@@ -3178,6 +3178,8 @@ pub mod api_impl {
         introspect = "with_docs",
         // as the firmware (FW-78): the bundle is kept as LZ4 blocks, the client decompresses (WireWeaver INT-16)
         introspect_compression = "lz4",
+        // for `numbers`: the introspection bytes leave out the types of other crates
+        bundle = "no_docs",
     );
 }
 

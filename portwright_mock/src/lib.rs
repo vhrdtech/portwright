@@ -66,8 +66,13 @@
 //! - `uart[1]` (the header): the `tx` credit sink takes 2048 bytes ahead and loops them back to the counted `rx`
 //!   stream, as a jumper between H1 and H2 does on the firmware.
 //! - `i2c[]`, `gpio[]`, `adc`: the scene's devices and levels, under the firmware's rules of who holds a pin.
+//!
+//! A number of a type the firmware lacks, a float for one, is refused as the dongle refuses it (CORE-36): the write
+//! answers `PropertyDesFailed`, the call or stream `ArgsDesFailed`, and nothing changes. [FIRMWARE_NUMBERS] has the types
+//! it reads. There is no switch for this: a client that fails here fails on a dongle.
 
 mod inputs;
+mod numbers;
 mod other_line;
 pub mod pace;
 mod pd_sink;
@@ -109,6 +114,7 @@ use portwright_board::power::{
 use portwright_board::ucpd::{self, role_fields};
 
 pub use inputs::MockInputs;
+pub use numbers::FIRMWARE_NUMBERS;
 pub use other_line::OtherLine;
 pub use sbu::SbuPath;
 pub use server::MockServer;
@@ -1575,7 +1581,13 @@ impl WireWeaverAsyncApiBackend for Backend {
             scene_us: self.server.state.scene.as_ref().map(|scene| scene.now_us),
         };
         self.server
-            .process_request_from(origin, data, scratch, &mut out, medium)
+            .process_request_from(
+                origin,
+                &numbers::as_firmware_reads(data),
+                scratch,
+                &mut out,
+                medium,
+            )
             .await
     }
 

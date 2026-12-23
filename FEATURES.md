@@ -1631,6 +1631,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   same command lines give the same transcript on any load: `scene_clock_ignores_the_hosts_pauses` in
   `portwright-core/tests/mock.rs` pauses the host between calls. A host that waits without receiving (`pw power
   measure -- CMD`) sees no scene time pass.
+- ✅ **CORE-36 Mock refuses numbers the firmware cannot read** (`portwright_mock/src/numbers.rs`): a float, `i16`, `u64`
+  or any other type outside `FIRMWARE_NUMBERS` (`u8`, `u16`, `u32`, `i32`) answers `PropertyDesFailed` or
+  `ArgsDesFailed` and changes nothing, also inside a struct, an enum or an `Option`. Always on. The mock makes the
+  number unreadable in a copy of the request, by the API's own type description, and the generated server writes the
+  error. A test compares the set with the manifests of the firmware and `portwright_board`. Hosts build values with
+  `portwright_api_host::vbus` (`millivolts`, `milliamps`, `milliwatts`, `milliseconds`, `microseconds`).
 - ✅ **CORE-35 Mock in a crate of its own** (`portwright_mock/`): `MockDevice`, `MockState` and the scenes without
   `portwright-core`, for a client that uses only `portwright_api` and WireWeaver. The feature `mock` of `portwright-core`
   re-exports it and adds the trait `MockDeviceExt` (`open`, `entry`, `bench_entry`, `probes`), the simulated ROM
