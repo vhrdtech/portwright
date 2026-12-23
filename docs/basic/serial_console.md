@@ -211,6 +211,20 @@ USB serial port, or for a port with a fixed name: `pw uart pty --link /tmp/dut` 
 from its `--baud` and `--framing` options. The settings that your terminal program applies to the virtual port do not
 reach Portwright.
 
+## Using both UARTs at once
+
+The plug UART and the header UART work the same way, and you can use both at the same time. Portwright keeps received
+bytes in a buffer until your computer fetches them. The two UARTs share this buffer. One open UART can fill all 8 KiB of
+it, and two open UARTs get 4 KiB each.
+
+The buffer covers short pauses of the computer. At 921600 Bd, one open UART bridges a pause of about 80 ms, and two
+bridge about 39 ms each. When the pause is longer, Portwright drops the bytes that find no room, counts them, and reports how
+many are missing at that place in the data.
+
+Portwright compresses the received data of one UART at a time, the one that you open first. The other one sends its data
+uncompressed, which matters only at several megabaud, where USB can become slower than the line. To compress a
+particular UART, open it first.
+
 ## Waiting for a line from the device
 
 A test often has to wait until the device says that it is ready. The command `pw uart expect` reads the console without

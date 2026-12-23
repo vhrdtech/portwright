@@ -21,14 +21,11 @@ use portwright_board::gpio::Bank;
 use portwright_board::i2c::{self as i2c_rules, Bus as I2cBus, Reject as I2cReject};
 use portwright_board::pins::{Change, Denied, HUB_REG_STATUS_COMMAND, Holder, check_reg_read};
 use portwright_board::power::{CYCLE_OFF_RANGE_US, CycleError, PULSE_OFF_RANGE_US, Refusal};
+use portwright_board::rx_pool::Port;
 use portwright_board::shortcut::Action;
 
-/// Bytes the mock's `uart[1].tx` accepts ahead, as the firmware's
-const UART_TX_BUF: u32 = 2048;
-/// Bytes `uart[0].rx` keeps for the host, as the firmware's (`fw/portwright/src/sbu_uart.rs`)
-const PLUG_RX_BUF: u32 = 2048;
-/// Bytes the mock's `uart[0].tx` accepts ahead, as the firmware's (`fw/portwright/src/sbu_uart.rs`)
-const PLUG_TX_BUF: u32 = 1024;
+/// Bytes each `uart[].tx` accepts ahead, as the firmware's (`fw/portwright/src/uart.rs`)
+pub(crate) const UART_TX_BUF: u32 = 2048;
 /// Longest break `uart[0]` sends, as the firmware's (`portwright_board::sbu::BREAK_MS_MAX`)
 const BREAK_MS_MAX: u32 = portwright_board::sbu::BREAK_MS_MAX;
 
@@ -44,8 +41,8 @@ pub struct MockServer {
     pub inputs_events_stream: ww_stream::tx::Counted,
     /// Counted streams of `uart[]` and `gpio[].pin[]`, never opened (`Unimplemented`)
     pub unopened: ww_stream::tx::Counted,
-    /// `uart[].tx` credit: `uart[0]` (the plug) takes [PLUG_TX_BUF] bytes, `uart[1]` (the header, as in the
-    /// firmware) takes [UART_TX_BUF] bytes and loops them back to its `rx` stream at once
+    /// `uart[].tx` credit: each takes [UART_TX_BUF] bytes, and `uart[1]` (the header, as in the firmware)
+    /// loops them back to its `rx` stream at once
     pub uart_tx_credit: [ww_stream::sink::SinkCredit; 2],
     /// `uart[1].rx`
     pub uart_rx: ww_stream::tx::Counted,
@@ -55,6 +52,8 @@ pub struct MockServer {
     pub plug_rx: ww_stream::tx::Counted,
     /// `uart[0].monitor`
     pub plug_monitor: ww_stream::tx::Counted,
+    /// What `uart[]` received and the host has not got yet
+    pub(crate) rx_queue: super::uart_rx::RxQueue,
     /// Sessions of counted and reliable streams opened so far
     pub stream_sessions: u32,
     /// The mock's clock: 1 ms per [MockServer::tick], so what a host sees depends on nothing but its requests
@@ -113,7 +112,7 @@ impl MockServer {
             unopened: ww_stream::tx::Counted::new(),
             uart_tx_credit: [
                 ww_stream::sink::SinkCredit::sized_for(
-                    PLUG_TX_BUF,
+                    UART_TX_BUF,
                     Some(ww_uart::UART_TX_MAX.get().into()),
                 ),
                 ww_stream::sink::SinkCredit::sized_for(
@@ -125,6 +124,7 @@ impl MockServer {
             pd_log: ww_stream::tx::Counted::new(),
             plug_rx: ww_stream::tx::Counted::new(),
             plug_monitor: ww_stream::tx::Counted::new(),
+            rx_queue: super::uart_rx::RxQueue::new(),
             stream_sessions: 0,
             clock_us: 0,
             sent_us: Arc::default(),
@@ -255,13 +255,6 @@ impl MockServer {
         bytes: &[u8],
         out: &mut impl EventOut,
     ) {
-        let t = Some(Second::micro(self.clock_us));
-        let n = bytes.len() as u64;
-        let chunk = || ww_uart::RxChunk {
-            end: None,
-            flags: None,
-            bytes: MaxLen::new_unchecked(RefVec::new_bytes(bytes)),
-        };
         let is_port = matches!(
             self.state.plug_uart,
             PlugUart::Port {
@@ -269,22 +262,9 @@ impl MockServer {
                 ..
             }
         );
-        if is_port && line == ww_uart::MonitorLine::A {
-            _ = api_impl::stream_data_ser()
-                .uart(0)
-                .rx_send(&mut self.plug_rx, &chunk(), n, t, out)
-                .await;
-        }
-        if self.state.plug_uart == PlugUart::Monitor || self.state.terminal.tapped {
-            let item = ww_uart::MonitorChunk {
-                line,
-                chunk: chunk(),
-            };
-            _ = api_impl::stream_data_ser()
-                .uart(0)
-                .monitor_send(&mut self.plug_monitor, &item, n, t, out)
-                .await;
-        }
+        let monitor = self.state.plug_uart == PlugUart::Monitor || self.state.terminal.tapped;
+        let rx = is_port && line == ww_uart::MonitorLine::A;
+        self.plug_received(line, rx, monitor, bytes, out).await;
     }
 
     /// Refuses while the serial port has `uart[0]`.
@@ -1764,15 +1744,7 @@ impl MockServer {
             // `i2c[1]` or the GPIO bank has H1 / H2: the bytes go nowhere, the host gets its credit back
             return;
         }
-        let chunk = ww_uart::RxChunk {
-            end: None,
-            flags: None,
-            bytes: MaxLen::new_unchecked(RefVec::new_bytes(data.0)),
-        };
-        _ = api_impl::stream_data_ser()
-            .uart(1)
-            .rx_send(&mut self.uart_rx, &chunk, data.0.len() as u64, None, cx)
-            .await;
+        self.header_received(data.0, cx).await;
     }
 
     async fn uart_capabilities(
@@ -1782,6 +1754,8 @@ impl MockServer {
     ) -> RpcResult<ww_uart::Capabilities<'_>> {
         let plug = index_chain[0].get().0 == 0;
         self.vio_levels = [ww_si::Volt::milli(self.state.vio_mv)];
+        let (rx_buffer, tx_buffer) =
+            self.uart_buffers(if plug { Port::Plug } else { Port::Header });
         Ready(ww_uart::Capabilities {
             min_baud_rate: ww_si::Baud::base(4u32),
             max_baud_rate: ww_si::Baud::base(8_000_000u32),
@@ -1795,8 +1769,8 @@ impl MockServer {
             high_z_mode: plug,
             test_mode: plug,
             back_feed_detector: plug,
-            rx_buffer: ww_si::Bytes::new(if plug { PLUG_RX_BUF } else { 8192 }),
-            tx_buffer: ww_si::Bytes::new(if plug { PLUG_TX_BUF } else { UART_TX_BUF }),
+            rx_buffer: ww_si::Bytes::new(rx_buffer),
+            tx_buffer: ww_si::Bytes::new(tx_buffer),
         })
     }
 

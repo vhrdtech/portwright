@@ -1642,6 +1642,87 @@ async fn header_uart_loops_back_and_survives_reconnects() {
     assert!(lost <= 3 * 2048, "lost {lost}");
 }
 
+/// Both `uart[]` share the receive slots (FW-42): a port alone fills all 8 KiB, two get 4 KiB each, and one that opens
+/// while the other is full gets its half as that one drains. What finds no room is a counted gap at its place.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn uarts_share_the_receive_buffer() {
+    use wire_weaver_client::StreamEvent;
+    /// Received and lost units until `$n` are accounted for.
+    macro_rules! drain {
+        ($rx:expr, $n:expr) => {{
+            let (mut events, mut seen, mut lost) = (Vec::new(), 0u64, 0u64);
+            while seen + lost < $n {
+                match tokio::time::timeout(Duration::from_secs(5), $rx.recv_event())
+                    .await
+                    .expect("the rest of the bytes")
+                    .unwrap()
+                {
+                    StreamEvent::Item { value, .. } => {
+                        let n = value.bytes.into_inner().len() as u64;
+                        seen += n;
+                        events.push(n as i64);
+                    }
+                    StreamEvent::Gap { units, .. } => {
+                        lost += units;
+                        events.push(-(units as i64));
+                    }
+                    _ => {}
+                }
+            }
+            (seen, lost, events)
+        }};
+    }
+    macro_rules! send {
+        ($tx:expr, $n:expr) => {{
+            for piece in vec![0x55u8; $n].chunks(256) {
+                $tx.send_bytes(piece).await.unwrap();
+            }
+            $tx.flush().await.unwrap();
+        }};
+    }
+    let (mock, dongle) = start("mock/uart_pool").await;
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
+    let rx_buffer = async |side| {
+        let caps = dongle.uart(side).capabilities().await.unwrap();
+        caps.rx_buffer.get()
+    };
+    let (plug, header) = (dongle.client().uart(0), dongle.client().uart(1));
+    plug.configure(plug_line(false)).call().await.unwrap();
+    let mut header_rx = header.rx().call().await.unwrap();
+    let mut header_tx = header.tx().await.unwrap();
+    let mut plug_tx = plug.tx().await.unwrap();
+    assert_eq!(rx_buffer(Side::Header).await, 8192);
+    assert_eq!(rx_buffer(Side::Plug).await, 4096);
+
+    // alone
+    mock.with(|s| s.uart_host_reads = false).await;
+    send!(header_tx, 10_240);
+    // the second one opens while the first is full
+    let mut plug_rx = plug.rx().call().await.unwrap();
+    assert_eq!(rx_buffer(Side::Header).await, 4096);
+    send!(plug_tx, 1024);
+    mock.with(|s| s.uart_host_reads = true).await;
+    // the oldest slot takes no more bytes, as the device may be sending it: it holds 256 of 512
+    send!(header_tx, 256);
+    let (seen, lost, events) = drain!(header_rx, 10_240 + 256);
+    assert_eq!((seen, lost), (8192, 2304), "{events:?}");
+    assert_eq!(events[events.len() - 2..], [-2304, 256]);
+    send!(plug_tx, 256);
+    let (seen, lost, events) = drain!(plug_rx, 1280);
+    assert_eq!((seen, lost), (256, 1024), "{events:?}");
+
+    // both open: half each
+    mock.with(|s| s.uart_host_reads = false).await;
+    send!(header_tx, 6144);
+    send!(plug_tx, 6144);
+    mock.with(|s| s.uart_host_reads = true).await;
+    send!(header_tx, 256);
+    send!(plug_tx, 256);
+    for (seen, lost, events) in [drain!(header_rx, 6400), drain!(plug_rx, 6400)] {
+        assert_eq!((seen, lost), (4096, 2304), "{events:?}");
+    }
+}
+
 /// A phone scene (CORE-17): a rev B board with a release firmware, charging current that follows the scene clock, and
 /// totals that integrate it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1814,14 +1895,12 @@ async fn plug_uart_owns_sbu() {
     let uart = dongle.uart(Side::Plug);
     let caps = uart.capabilities().await.unwrap();
     assert!(caps.high_z_mode && caps.test_mode && caps.back_feed_detector);
-    assert!(
-        !dongle
-            .uart(Side::Header)
-            .capabilities()
-            .await
-            .unwrap()
-            .high_z_mode
-    );
+    let header = dongle.uart(Side::Header).capabilities().await.unwrap();
+    assert!(!header.high_z_mode);
+    // nobody has a port open: each may have the whole pool
+    for caps in [&caps, &header] {
+        assert_eq!((caps.rx_buffer.get(), caps.tx_buffer.get()), (8192, 2048));
+    }
     mock.with(|s| s.sbu_function = SbuFunction::Swd).await;
     let e = uart.open(plug_line(false)).await.err().unwrap();
     assert_eq!(device_kind(e), DeviceErrorKind::InUse);

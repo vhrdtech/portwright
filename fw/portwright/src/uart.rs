@@ -3,9 +3,10 @@
 //!
 //! DMA does the moving; two tasks decouple it from the server task. `tx_task` writes what the `tx` sink put into the
 //! pipe [TX] and counts it in [take_tx_done], which the server task gives back to the host as credit once the bytes
-//! left the pipe and went out on the line. `rx_task` reads the receiver's DMA ring straight into the slots of [RX],
-//! one chunk each, which the server task sends from ([rx_chunk]); a read that finds no free slot is lost, counted in
-//! the next slot filled, so the host is told how many bytes it missed at the right place.
+//! left the pipe and went out on the line. `rx_task` reads the receiver's DMA ring into slots of
+//! the pool both ports share (`src/rx_pool.rs`), which the server task sends from. Bytes that find no free slot are lost
+//! and counted in the next slot filled, so the host is told how many it missed at the right place. The receiver runs
+//! from boot on; while no host has `rx` open it takes no slot, and what it reads is only counted.
 //!
 //! With the feature `uart-replay`, `tx_task` can instead send a text capture from flash in a loop ([replay]), a
 //! source at the full line rate for the receive path with a jumper from H1 to H2 (FW-42).
@@ -15,13 +16,13 @@
 // without the feature only the API-facing helpers are used (`ww/uart.rs`), the tasks are not built in
 #![cfg_attr(not(feature = "header-uart"), allow(dead_code))]
 
-use core::cell::{Cell, UnsafeCell};
+use core::cell::Cell;
 use core::sync::atomic::{AtomicBool, Ordering};
 use defmt::{unwrap, warn};
 use embassy_executor::Spawner;
 use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_stm32::mode::Async;
-use embassy_stm32::usart::{Config, Uart, UartRx, UartTx};
+use embassy_stm32::usart::{Config, Error, RingBufferedUartRx, Uart, UartRx, UartTx};
 
 /// What embassy-stm32 sets the USART up with.
 pub type LineConfig = Config;
@@ -29,11 +30,12 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::pipe::Pipe;
 use embassy_sync::signal::Signal;
-use embassy_time::{Duration, Timer};
+use embassy_time::{Duration, Timer, with_timeout};
 use portable_atomic::AtomicU32; // the M0+ has no atomic read-modify-write
 use static_cell::StaticCell;
 
 use crate::Irqs;
+use crate::rx_pool::{self, HEAD, Stream};
 
 /// Line rate at boot, 8N1.
 pub const BAUD: u32 = 921_600;
@@ -45,26 +47,23 @@ pub const MIN_BAUD: u32 = 4;
 /// lowest bit of USARTDIV (RM0444 34.5.7): 8, 7.11, 6.4, 5.82, 5.33 Mbaud.
 pub const MAX_BAUD: u32 = PCLK / 8;
 
-/// Bytes the `tx` sink accepts ahead, its credit: the pipe [TX] holds all of them.
+/// Bytes the `tx` sink of a port accepts ahead, its credit: the port's pipe holds all of them. This and the next ones
+/// marked `pub` are for both ports, this one and the plug's (`src/sbu_uart.rs`); FW-42 has the times they cover.
 pub const TX_BUF: usize = 2048;
-/// Received chunks held for the server task: 32 of up to 512 bytes, 28 ms at 5.8 Mbaud, for bursts above what USB
-/// carries (~520 kB/s).
-const RX_SLOTS: usize = 32;
-/// Received bytes held for the server task, at most.
-pub const RX_BUF: usize = RX_SLOTS * CHUNK_MAX;
-/// `ww_uart`'s limits as buffer lengths: data bytes of one chunk received, and of one item to send.
-pub const CHUNK_MAX: usize = ww_uart::UART_CHUNK_MAX.get() as usize;
+/// The DMA ring of one receiver: what comes in while the executor keeps the receive task from running. 5.3 ms at
+/// 5.8 Mbaud, 33 ms at [BAUD]; half of it after a pause on the line, as the first wake-up is at a half.
+pub const RX_RING: usize = 3072;
+/// `ww_uart`'s limit as a buffer length: data bytes of one item to send.
 pub const TX_MAX: usize = ww_uart::UART_TX_MAX.get() as usize;
-/// How long `rx_task` lets received bytes gather after a read that didn't fill its buffer: the latency it adds.
-const RX_GATHER: Duration = Duration::from_millis(1);
-/// The receiver's DMA ring: 14 ms at 5.8 Mbaud (89 ms at [BAUD]); `rx_task` empties it at every half and idle line,
-/// and after [RX_GATHER] while bytes come in.
-const RX_RING: usize = 8192;
+/// Longest wait of a receiver for a half ring or an idle line, both ports: a slow line without a gap would else keep
+/// its bytes in the ring for long (1.6 s at 9600 Bd).
+pub const RX_WAIT: Duration = Duration::from_millis(10);
+/// How long the receivers of both ports let bytes gather after they emptied the ring: the latency it adds.
+pub const RX_GATHER: Duration = Duration::from_millis(1);
 
 static TX: Pipe<CriticalSectionRawMutex, TX_BUF> = Pipe::new();
 /// Bytes of [TX] written out on the line since the server task looked.
 static TX_DONE: AtomicU32 = AtomicU32::new(0);
-static RX: RxSlots<RX_SLOTS> = RxSlots::new();
 /// The server task has something to do: credit to give back, or received bytes to send.
 static EVENT: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// A line setting for `tx_task`, which hands it on to `rx_task` through [APPLY] once its last write is out.
@@ -218,150 +217,12 @@ pub fn take_tx_done() -> u32 {
     TX_DONE.swap(0, Ordering::Relaxed)
 }
 
-/// The oldest received chunk, `None` when there is none; [rx_release] frees it once sent.
-pub fn rx_chunk() -> Option<&'static RxSlot> {
-    RX.oldest()
-}
-
-/// Frees the chunk [rx_chunk] gave.
-pub fn rx_release() {
-    RX.release();
-}
-
-/// Received bytes, up to one chunk, and how many were lost on the way just before them.
-pub struct RxSlot {
-    /// Bytes lost before these: received while every slot was full.
-    pub lost: u32,
-    len: u16,
-    /// What the bytes came from, the producer's own code (`src/sbu_uart.rs`: `rx` or a monitor line).
-    pub tag: u8,
-    /// Line errors seen while receiving them, [RX_PARITY] and the other `RX_` bits.
-    pub flags: u8,
-    data: [u8; CHUNK_MAX],
-}
-
-/// [RxSlot::flags]: a parity error.
-pub const RX_PARITY: u8 = 1;
-/// [RxSlot::flags]: a framing error.
-pub const RX_FRAMING: u8 = 2;
-/// [RxSlot::flags]: a receiver overrun.
-pub const RX_OVERRUN: u8 = 4;
-
-impl RxSlot {
-    pub fn bytes(&self) -> &[u8] {
-        &self.data[..self.len as usize]
-    }
-
-    /// The line errors as `ww_uart` reports them, `None` without any.
-    pub fn rx_flags(&self) -> Option<ww_uart::RxFlags> {
-        (self.flags != 0).then_some(ww_uart::RxFlags {
-            parity_error: self.flags & RX_PARITY != 0,
-            framing_error: self.flags & RX_FRAMING != 0,
-            overrun: self.flags & RX_OVERRUN != 0,
-            break_detected: false,
-        })
-    }
-
-    /// Fills the slot with `bytes` (up to one chunk, the rest is cut), `tag` and `flags`.
-    pub fn set(&mut self, bytes: &[u8], tag: u8, flags: u8) {
-        let n = bytes.len().min(self.data.len());
-        self.data[..n].copy_from_slice(&bytes[..n]);
-        self.len = n as u16;
-        self.tag = tag;
-        self.flags = flags;
-    }
-
-    /// The part of the slot without bytes yet, for [RxSlot::extend].
-    pub fn rest(&mut self) -> &mut [u8] {
-        &mut self.data[self.len as usize..]
-    }
-
-    /// The first `n` bytes of [RxSlot::rest] were filled.
-    pub fn extend(&mut self, n: usize) {
-        self.len = (self.len as usize + n).min(self.data.len()) as u16;
-    }
-}
-
-/// A ring of `N` slots (a power of two) with one producer (a receive task) and one consumer (the server task): the
-/// producer fills the slot at `head` and moves `head` on, the server task sends the slot at `tail` and moves `tail`
-/// on. Each index is written by one side only, and a slot belongs to one side at a time, so plain loads and stores
-/// do.
-pub struct RxSlots<const N: usize> {
-    slots: UnsafeCell<[RxSlot; N]>,
-    /// Slots filled so far, wrapping.
-    head: AtomicU32,
-    /// Slots freed so far, wrapping.
-    tail: AtomicU32,
-}
-
-// Safety: see the type; the slots between `tail` and `head` belong to the consumer, the others to the producer.
-unsafe impl<const N: usize> Sync for RxSlots<N> {}
-
-impl<const N: usize> RxSlots<N> {
-    pub const fn new() -> Self {
-        const { assert!(N.is_power_of_two(), "the slot index wraps by a mask") };
-        const EMPTY: RxSlot = RxSlot {
-            lost: 0,
-            len: 0,
-            tag: 0,
-            flags: 0,
-            data: [0; CHUNK_MAX],
-        };
-        RxSlots {
-            slots: UnsafeCell::new([EMPTY; N]),
-            head: AtomicU32::new(0),
-            tail: AtomicU32::new(0),
-        }
-    }
-
-    fn slot(&self, i: u32) -> *mut RxSlot {
-        // N is a power of two: no division
-        unsafe { (self.slots.get() as *mut RxSlot).add(i as usize % N) }
-    }
-
-    /// The producer's next slot to fill, `None` while all are full. Only the producer calls it.
-    #[expect(
-        clippy::mut_from_ref,
-        reason = "one producer: the slot at `head` is its own"
-    )]
-    pub fn free(&self) -> Option<&mut RxSlot> {
-        let head = self.head.load(Ordering::Relaxed);
-        if head.wrapping_sub(self.tail.load(Ordering::Acquire)) as usize >= N {
-            return None;
-        }
-        // Safety: the slot at `head` is the producer's until `fill` hands it over
-        Some(unsafe { &mut *self.slot(head) })
-    }
-
-    /// Hands the slot [RxSlots::free] gave to the consumer.
-    pub fn fill(&self) {
-        let head = self.head.load(Ordering::Relaxed);
-        self.head.store(head.wrapping_add(1), Ordering::Release);
-    }
-
-    /// The consumer's oldest slot. Only the server task calls it.
-    pub fn oldest(&self) -> Option<&RxSlot> {
-        let tail = self.tail.load(Ordering::Relaxed);
-        if tail == self.head.load(Ordering::Acquire) {
-            return None;
-        }
-        // Safety: the slot at `tail` is the consumer's until `release`
-        Some(unsafe { &*self.slot(tail) })
-    }
-
-    /// Frees the slot [RxSlots::oldest] gave.
-    pub fn release(&self) {
-        let tail = self.tail.load(Ordering::Relaxed);
-        self.tail.store(tail.wrapping_add(1), Ordering::Release);
-    }
-}
-
 /// Makes [wait_event] complete again: the server task left received bytes for its next turn.
 pub fn wake() {
     EVENT.signal(());
 }
 
-/// Completes when [take_tx_done] or [rx_chunk] have something.
+/// Completes when [take_tx_done] or `rx_pool::next` have something.
 pub async fn wait_event() {
     EVENT.wait().await
 }
@@ -460,18 +321,13 @@ async fn set_line(tx: &mut UartTx<'_, Async>, config: Config) {
 
 async fn rx_loop(rx: UartRx<'_, Async>, ring: &mut [u8]) -> core::convert::Infallible {
     let mut rx = rx.into_ring_buffered(ring);
-    // a read with no free slot goes here and is lost
-    let mut spill = [0u8; CHUNK_MAX];
+    let mut head = [0u8; HEAD];
     // bytes lost since the last slot filled
     let mut lost = 0u32;
     loop {
-        let mut slot = RX.free();
-        let buf: &mut [u8] = match slot.as_deref_mut() {
-            Some(s) => &mut s.data,
-            None => &mut spill,
-        };
-        let read = match select(APPLY.wait(), rx.read(buf)).await {
-            Either::First(config) => {
+        let read = match with_timeout(RX_WAIT, select(APPLY.wait(), rx.read(&mut head))).await {
+            Err(_) => continue,
+            Ok(Either::First(config)) => {
                 // what is still in the DMA ring goes: it was received on the old line
                 rx.stop();
                 if let Err(e) = rx.set_config(&config) {
@@ -493,34 +349,42 @@ async fn rx_loop(rx: UartRx<'_, Async>, ring: &mut [u8]) -> core::convert::Infal
                 APPLIED.signal(());
                 continue;
             }
-            Either::Second(read) => read,
+            Ok(Either::Second(read)) => read,
         };
         match read {
             Ok(n) => {
                 cnt::cnt!(uart_rx_reads: u32);
-                match slot {
-                    Some(s) => {
-                        s.lost = core::mem::take(&mut lost);
-                        s.len = n as u16;
-                        s.tag = 0;
-                        s.flags = 0;
-                        RX.fill();
-                        EVENT.signal(());
-                    }
-                    None => lost = lost.saturating_add(n as u32),
-                }
-                if n < CHUNK_MAX {
-                    // A read gives what is in the ring at once: on a busy line the next one would find a byte or two,
-                    // the task would spin and the host get tiny chunks (FW-42). So let the ring fill for a while; it
-                    // holds 7 ms at 5.8 Mbaud, and a line going idle still ends the wait of the read after it.
+                let chunk = rx_pool::begin(Stream::HeaderRx, 0, &mut 0, &mut lost, &head[..n]);
+                let full = match chunk {
+                    Some(mut chunk) => fill(&mut rx, chunk.slot()).await,
+                    None => n == head.len(),
+                };
+                if !full {
                     Timer::after(RX_GATHER).await;
                 }
             }
+            Err(e) => rx_error(e),
+        }
+    }
+}
+
+/// Reads what is in the ring into `slot`, without waiting; whether the slot is full. An error comes again at the next
+/// read of the caller.
+async fn fill(rx: &mut RingBufferedUartRx<'_>, slot: &mut rx_pool::RxSlot) -> bool {
+    while !slot.rest().is_empty() && rx.read_ready() == Ok(true) {
+        match rx.read(slot.rest()).await {
+            Ok(n) => slot.extend(n),
             Err(e) => {
-                // bytes were lost in the ring (or the line broke): the next read starts the receiver again
-                warn!("uart[1] rx: {:?}", e);
-                cnt::cnt!(uart_rx_errors: u32, warn);
+                rx_error(e);
+                return false;
             }
         }
     }
+    slot.rest().is_empty()
+}
+
+/// Bytes were lost in the ring (or the line broke): the next read starts the receiver again.
+fn rx_error(e: Error) {
+    warn!("uart[1] rx: {:?}", e);
+    cnt::cnt!(uart_rx_errors: u32, warn);
 }

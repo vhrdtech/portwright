@@ -21,6 +21,7 @@
 //! - [`plug_sink`]: whether the plug shows Rd: the board as a sink when it runs from the plug alone.
 //! - [`power`]: the VBUS switches, their modes and the guard.
 //! - [`ring`]: the bounded queues between a firmware task and the API server.
+//! - [`rx_pool`]: the received chunks of both UARTs on their way to the host, and which port may take a slot of them.
 //! - [`sbu`]: who holds the plug SBU lines, the cable orientation from their idle levels, the pins of `uart[0]`, the
 //!   order the level translators, pull-ups and USB switch are set in, the modes of `gpio[0]`.
 //! - [`shortcut`]: what a press of the button does on the device itself.
@@ -46,6 +47,7 @@ pub mod pins;
 pub mod plug_sink;
 pub mod power;
 pub mod ring;
+pub mod rx_pool;
 pub mod sbu;
 pub mod shortcut;
 pub mod soft_i2c;

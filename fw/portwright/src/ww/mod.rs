@@ -38,6 +38,7 @@ pub use meter::{MeterMarks, MeterSamples};
 pub(crate) use plug::expander_down;
 
 use crate::cmsis_dap::{self, Bridge, CmsisDap};
+use crate::rx_pool::Stream;
 use crate::{hub as hub_ctl, power, settings};
 use bedrock_usb::Usb;
 use bedrock_usb::buffer::Double;
@@ -136,7 +137,7 @@ pub struct ServerState {
     /// `uart[].rx`, the counted receive streams: `uart[1]`'s compresses for hosts that decode LZ4 (FW-42).
     uart_rx: [uart::RxState; uart::COUNT],
     /// `uart[0].monitor`: both SBU lines (API-14).
-    uart_monitor: Counted,
+    uart_monitor: uart::RxState,
     /// `pd_log`: the PD log of both ports (FW-58, `src/pd.rs`).
     pd_log: Counted,
     /// `inputs.events`: edges of the button and the slide switch (API-13, `src/button.rs`).
@@ -194,13 +195,14 @@ impl ServerState {
                 ),
             )
         });
+        uart::RxState::init_lz4();
         SERVER_STATE.init_with(|| ServerState {
             observe,
             active: Client::Usb,
             owners: StreamOwners::new(),
             stream_sessions,
             unopened: Counted::new(),
-            rx_refused: uart::RxState::Plain(Counted::new()),
+            rx_refused: uart::RxState::new(None),
             tx_refused: SinkCredit::new(0),
             log_frames: clients::LogFrames {
                 stream: log,
@@ -209,7 +211,7 @@ impl ServerState {
             // each accepts what its TX pipe holds, items of up to `UART_TX_MAX`
             uart_tx_credit: [
                 SinkCredit::sized_for(
-                    crate::sbu_uart::TX_BUF as u32,
+                    crate::uart::TX_BUF as u32,
                     Some(ww_uart::UART_TX_MAX.get().into()),
                 ),
                 SinkCredit::sized_for(
@@ -217,8 +219,11 @@ impl ServerState {
                     Some(ww_uart::UART_TX_MAX.get().into()),
                 ),
             ],
-            uart_rx: uart::RxState::new(),
-            uart_monitor: Counted::new(),
+            uart_rx: [
+                uart::RxState::new(Some(Stream::PlugRx)),
+                uart::RxState::new(Some(Stream::HeaderRx)),
+            ],
+            uart_monitor: uart::RxState::new(Some(Stream::PlugMonitor)),
             pd_log: Counted::new(),
             inputs_events: Counted::new(),
             uid: [UniqueId {

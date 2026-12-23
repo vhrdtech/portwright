@@ -65,6 +65,8 @@
 //!   door, under the firmware's rule of who has the UART.
 //! - `uart[1]` (the header): the `tx` credit sink takes 2048 bytes ahead and loops them back to the counted `rx`
 //!   stream, as a jumper between H1 and H2 does on the firmware.
+//! - What both ports receive goes through the firmware's shared slots (`portwright_board::rx_pool`): 8 KiB for a port
+//!   alone, 4 KiB each while both are open. [`MockState::uart_host_reads`] stops the host.
 //! - `i2c[]`, `gpio[]`, `adc`: the scene's devices and levels, under the firmware's rules of who holds a pin.
 //!
 //! A number of a type the firmware lacks, a float for one, is refused as the dongle refuses it (CORE-36): the write
@@ -83,6 +85,7 @@ mod serial;
 mod server;
 mod swd;
 mod target;
+mod uart_rx;
 
 use portwright_board::boot::image::PageInfo;
 use std::sync::Arc;
@@ -327,6 +330,9 @@ pub struct MockState {
     pub plug_uart: PlugUart,
     /// `uart[0]` as a serial port of the computer: [`MockState::serial_open`].
     pub terminal: serial::MockSerial,
+    /// The host takes what `uart[]` received. While `false` the bytes wait in the slots both ports share, and those that
+    /// find none are lost, as on a dongle whose host is busy.
+    pub uart_host_reads: bool,
     /// `uart[0].send_break` durations in ms, in call order.
     pub plug_breaks: Vec<u32>,
     /// The button and the slide switch: [`MockState::click_button`], [`MockState::move_switch`].
@@ -489,6 +495,7 @@ impl Default for MockState {
             target: PlugTarget::default(),
             plug_uart: PlugUart::Closed,
             terminal: serial::MockSerial::new(),
+            uart_host_reads: true,
             plug_breaks: Vec::new(),
             inputs: MockInputs::new(),
             hub: HubState {

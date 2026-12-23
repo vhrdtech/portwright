@@ -2,17 +2,19 @@
 
 use super::clients::{Servers, in_use_by_other, open_answer, owner_or_usb};
 use super::{Context, ServerState};
+use crate::rx_pool::{self, Port, RxSlot, Stream};
 use crate::sbu_uart::{self, PortError, PortMode};
 use crate::{pins, sbu_path, uart, vio};
+use core::cell::Cell;
+use embassy_sync::blocking_mutex::Mutex;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::Instant;
 use portwright_api::{Cause, UartOwner};
 use portwright_board::pins::Holder;
-#[cfg(feature = "header-uart")]
 use static_cell::StaticCell;
 use wire_weaver::prelude::*;
 use wire_weaver::shrink_wrap::Error as SwError;
 use ww_client_server::stream::{StreamCodec, StreamStatus};
-#[cfg(feature = "header-uart")]
 use ww_stream::codec::Compressed;
 use ww_stream::codec::CountedState;
 use ww_stream::tx::Counted;
@@ -31,57 +33,100 @@ pub(super) fn io_level() -> ww_si::Volt {
 
 /// Received bytes sent per turn of the server task: with the line faster than USB the receive slots never run empty,
 /// and requests and the other tasks (`rx_task` first) still get their turn (FW-42).
-const RX_BUDGET: usize = 2 * uart::CHUNK_MAX;
+const RX_BUDGET: usize = 2 * rx_pool::CHUNK_MAX;
 
 /// Indices of `uart[]`: 0 = plug SBU, 1 = header.
 pub(super) const COUNT: usize = 2;
 
-/// `uart[1].rx` with its LZ4 encoder (WireWeaver API-55, FW-42): 1024 hash entries (2 KiB) and 4 KiB of history and
-/// input, half of it kept when the buffer slides. Compresses for hosts that offer LZ4, sends as is to the others. The
-/// captures of `replay/` shrink 2.8 to 4.0 times; the fastest line needs 1.2.
-#[cfg(feature = "header-uart")]
-type HeaderRx = Compressed<ww_lz4::Encoder<1024, 4096>>;
+/// The one LZ4 encoder of both UARTs with the stream it is for (WireWeaver API-55, FW-42): 1024 hash entries (2 KiB)
+/// and 4 KiB of history and input, half of it kept when the buffer slides. The captures of `replay/` shrink 2.8 to
+/// 4.0 times; the fastest line needs 1.2.
+type Lz4 = Compressed<ww_lz4::Encoder<1024, 4096>>;
 /// Set up in place: as a const it would keep its 6 KiB as an initializer in flash.
-#[cfg(feature = "header-uart")]
-static HEADER_RX: StaticCell<HeaderRx> = StaticCell::new();
+static LZ4: StaticCell<Lz4> = StaticCell::new();
+/// The encoder while no stream has it.
+static LZ4_FREE: Mutex<CriticalSectionRawMutex, Cell<Option<&'static mut Lz4>>> =
+    Mutex::new(Cell::new(None));
 
-/// State of a `uart[].rx`: the header's compressed stream, or a plain one (the plug UART, and the header without
-/// its feature, never opened then).
-pub(super) enum RxState {
-    Plain(Counted),
-    #[cfg(feature = "header-uart")]
-    Header(&'static mut HeaderRx),
+/// State of a stream of received bytes, a `uart[].rx` or `uart[0].monitor`. Its port gets slots of the pool
+/// (`src/rx_pool.rs`) while a host has it open. The stream whose host opens or resumes it first and takes LZ4 gets the
+/// encoder until it closes; the others go plain, which each open and resume tells the host.
+pub(super) struct RxState {
+    /// `None`: what a client gets that may not have the stream, never open.
+    stream: Option<Stream>,
+    /// Positions and sessions, while the stream does not have the encoder.
+    plain: Counted,
+    lz4: Option<&'static mut Lz4>,
 }
 
 impl RxState {
-    /// The states of `uart[]`, by index; once only.
-    pub(super) fn new() -> [RxState; COUNT] {
-        [
-            RxState::Plain(Counted::new()),
-            #[cfg(feature = "header-uart")]
-            RxState::Header(Compressed::init(HEADER_RX.uninit(), |c| {
-                ww_lz4::Encoder::init(c, 2048)
-            })),
-            #[cfg(not(feature = "header-uart"))]
-            RxState::Plain(Counted::new()),
-        ]
+    pub(super) const fn new(stream: Option<Stream>) -> Self {
+        RxState {
+            stream,
+            plain: Counted::new(),
+            lz4: None,
+        }
+    }
+
+    /// Sets up the encoder; once only.
+    pub(super) fn init_lz4() {
+        let lz4 = Compressed::init(LZ4.uninit(), |c| ww_lz4::Encoder::init(c, 2048));
+        LZ4_FREE.lock(|free| free.set(Some(lz4)));
+    }
+
+    /// Takes the encoder if it is free.
+    fn take_lz4(&mut self) {
+        if self.lz4.is_none() && self.stream.is_some() {
+            self.lz4 = LZ4_FREE.lock(|free| free.take());
+            if let Some(lz4) = &mut self.lz4 {
+                lz4.stream = core::mem::replace(&mut self.plain, Counted::new());
+            }
+        }
+    }
+
+    /// Gives the encoder back if the stream has it.
+    fn free_lz4(&mut self) {
+        if let Some(lz4) = self.lz4.take() {
+            self.plain = core::mem::replace(&mut lz4.stream, Counted::new());
+            LZ4_FREE.lock(|free| free.set(Some(lz4)));
+        }
+    }
+
+    /// Counts what the port received while it was closed: into the position a host reads or resumes at.
+    fn count_missed(&mut self) {
+        if let Some(stream) = self.stream
+            && !self.counted().is_attached()
+        {
+            let missed = rx_pool::take_missed(stream);
+            if missed > 0 {
+                // without a host there is no head, only the count
+                _ = self.counted().head(u64::from(missed), None);
+            }
+        }
     }
 }
 
 impl CountedState for RxState {
     fn counted(&mut self) -> &mut Counted {
-        match self {
-            RxState::Plain(s) => s,
-            #[cfg(feature = "header-uart")]
-            RxState::Header(s) => s.counted(),
+        match &mut self.lz4 {
+            Some(lz4) => lz4.counted(),
+            None => &mut self.plain,
         }
     }
 
     fn open_session(&mut self, session: u32, raw: bool) -> (Opened, Option<StreamCodec>) {
-        match self {
-            RxState::Plain(s) => s.open_session(session, raw),
-            #[cfg(feature = "header-uart")]
-            RxState::Header(s) => s.open_session(session, raw),
+        self.count_missed();
+        if raw {
+            self.free_lz4();
+        } else {
+            self.take_lz4();
+        }
+        if let Some(stream) = self.stream {
+            rx_pool::open(stream);
+        }
+        match &mut self.lz4 {
+            Some(lz4) => lz4.open_session(session, raw),
+            None => self.plain.open_session(session, raw),
         }
     }
 
@@ -90,34 +135,42 @@ impl CountedState for RxState {
         cursor: StreamCursor,
         raw: bool,
     ) -> Result<(Opened, Option<StreamCodec>), ResumeError<()>> {
-        match self {
-            RxState::Plain(s) => s.resume_session(cursor, raw),
-            #[cfg(feature = "header-uart")]
-            RxState::Header(s) => s.resume_session(cursor, raw),
+        self.count_missed();
+        if raw {
+            self.free_lz4();
+        } else {
+            self.take_lz4();
         }
+        let opened = match &mut self.lz4 {
+            Some(lz4) => lz4.resume_session(cursor, raw),
+            None => self.plain.resume_session(cursor, raw),
+        };
+        if opened.is_err() {
+            // no session: the stream stays closed
+            self.free_lz4();
+        } else if let Some(stream) = self.stream {
+            rx_pool::open(stream);
+        }
+        opened
     }
 
     fn detach(&mut self) {
-        match self {
-            RxState::Plain(s) => CountedState::detach(s),
-            #[cfg(feature = "header-uart")]
-            RxState::Header(s) => s.detach(),
+        self.counted().detach();
+        self.free_lz4();
+        if let Some(stream) = self.stream {
+            rx_pool::close(stream);
         }
     }
 
     fn status(&mut self) -> StreamStatus {
-        match self {
-            RxState::Plain(s) => CountedState::status(s),
-            #[cfg(feature = "header-uart")]
-            RxState::Header(s) => s.status(),
-        }
+        self.count_missed();
+        self.counted().status()
     }
 
     fn head(&mut self, units: u64, t: Option<ww_si::Second>) -> Option<StreamHead> {
-        match self {
-            RxState::Plain(s) => CountedState::head(s, units, t),
-            #[cfg(feature = "header-uart")]
-            RxState::Header(s) => s.head(units, t),
+        match &mut self.lz4 {
+            Some(lz4) => lz4.head(units, t),
+            None => self.plain.head(units, t),
         }
     }
 
@@ -126,18 +179,16 @@ impl CountedState for RxState {
         buf: &mut [u8],
         item: impl FnOnce(&mut [u8]) -> Result<usize, SwError>,
     ) -> Result<usize, SwError> {
-        match self {
-            RxState::Plain(s) => s.write_item(buf, item),
-            #[cfg(feature = "header-uart")]
-            RxState::Header(s) => s.write_item(buf, item),
+        match &mut self.lz4 {
+            Some(lz4) => lz4.write_item(buf, item),
+            None => item(buf),
         }
     }
 
     fn unsent(&mut self, head: &StreamHead) {
-        match self {
-            RxState::Plain(s) => CountedState::unsent(s, head),
-            #[cfg(feature = "header-uart")]
-            RxState::Header(s) => s.unsent(head),
+        match &mut self.lz4 {
+            Some(lz4) => lz4.unsent(head),
+            None => self.plain.unsent(head),
         }
     }
 }
@@ -235,11 +286,6 @@ impl ServerState {
         index_chain: [ww_client_server::ResourceIndex; 1],
     ) -> RpcResult<ww_uart::Capabilities<'_>> {
         let plug = index_chain[0].get().0 as usize == PLUG;
-        let (rx_buffer, tx_buffer) = if plug {
-            (sbu_uart::RX_BUF, sbu_uart::TX_BUF)
-        } else {
-            (uart::RX_BUF, uart::TX_BUF)
-        };
         self.uart_levels = [io_level()];
         Ready(ww_uart::Capabilities {
             // USART3 runs on PCLK as USART5 does
@@ -255,8 +301,12 @@ impl ServerState {
             high_z_mode: plug,
             test_mode: plug,
             back_feed_detector: plug,
-            rx_buffer: ww_si::Bytes::new(rx_buffer as u32),
-            tx_buffer: ww_si::Bytes::new(tx_buffer as u32),
+            rx_buffer: ww_si::Bytes::new(rx_pool::capacity(if plug {
+                Port::Plug
+            } else {
+                Port::Header
+            }) as u32),
+            tx_buffer: ww_si::Bytes::new(uart::TX_BUF as u32),
         })
     }
 
@@ -426,11 +476,11 @@ impl ServerState {
     pub(super) fn stream_uart_monitor(
         &mut self,
         index_chain: [ww_client_server::ResourceIndex; 1],
-    ) -> &mut ww_stream::tx::Counted {
+    ) -> &mut RxState {
         if index_chain[0].get().0 as usize == PLUG && self.owners.uart_monitor.allows(self.active) {
             &mut self.uart_monitor
         } else {
-            &mut self.unopened
+            &mut self.rx_refused
         }
     }
 }
@@ -516,31 +566,22 @@ impl ServerState {
             }
         }
         let mut budget = RX_BUDGET;
-        for (i, chunk, release) in [
-            (
-                PLUG,
-                sbu_uart::rx_chunk as fn() -> _,
-                sbu_uart::rx_release as fn(),
-            ),
-            (HEADER, uart::rx_chunk, uart::rx_release),
-        ] {
-            while let Some(slot) = chunk() {
-                if budget == 0 {
-                    // more may be waiting: come back after the requests and the other tasks had their turn
-                    uart::wake();
-                    embassy_futures::yield_now().await;
-                    return;
-                }
-                budget = budget.saturating_sub(slot.bytes().len());
-                self.send_chunk(servers, i, slot).await;
-                release();
-            }
+        while budget > 0 {
+            let Some((port, slot)) = rx_pool::next() else {
+                return;
+            };
+            budget = budget.saturating_sub(slot.bytes().len());
+            self.send_chunk(servers, port as usize, slot).await;
+            rx_pool::release(port);
         }
+        // more may be waiting: come back after the requests and the other tasks had their turn
+        uart::wake();
+        embassy_futures::yield_now().await;
     }
 
     /// Sends one chunk of `uart[i]`: on its `rx`, on `monitor` for one of a monitor line, and on both while the
     /// monitor follows the serial port.
-    async fn send_chunk(&mut self, servers: &mut Servers, i: usize, slot: &uart::RxSlot) {
+    async fn send_chunk(&mut self, servers: &mut Servers, i: usize, slot: &RxSlot) {
         use sbu_uart::{TAG_LINE_A, TAG_LINE_B, TAG_RX_B};
         use ww_uart::MonitorLine;
         // the header's slots carry no tag
@@ -558,7 +599,7 @@ impl ServerState {
         }
     }
 
-    async fn send_rx(&mut self, servers: &mut Servers, i: usize, slot: &uart::RxSlot) {
+    async fn send_rx(&mut self, servers: &mut Servers, i: usize, slot: &RxSlot) {
         if slot.lost > 0 {
             self.uart_rx[i].counted().lost(u64::from(slot.lost));
         }
@@ -582,10 +623,10 @@ impl ServerState {
         &mut self,
         servers: &mut Servers,
         line: ww_uart::MonitorLine,
-        slot: &uart::RxSlot,
+        slot: &RxSlot,
     ) {
         if slot.lost > 0 {
-            self.uart_monitor.lost(u64::from(slot.lost));
+            self.uart_monitor.counted().lost(u64::from(slot.lost));
         }
         let mut out = servers.out(owner_or_usb(&self.owners.uart_monitor));
         let r = super::server_impl::stream_data_ser()
@@ -609,7 +650,7 @@ impl ServerState {
 
 /// The bytes and errors of `slot` for the host. Without a host (or with the link down) the send counts the bytes as
 /// lost, and the host sees how many it missed.
-fn rx_item(slot: &uart::RxSlot) -> RxChunk<'_> {
+fn rx_item(slot: &RxSlot) -> RxChunk<'_> {
     RxChunk {
         // the DMA ring is read in turns, not when the last byte arrived: no time of its own
         end: None,

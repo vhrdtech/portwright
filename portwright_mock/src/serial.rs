@@ -249,10 +249,11 @@ impl MockServer {
         }
     }
 
-    /// Sends the copies of what the terminal and the device on the plug said.
+    /// Sends the copies of what the terminal and the device on the plug said, and what waited for the host.
     pub(super) async fn send_serial_copies(&mut self, out: &mut impl EventOut) {
         for copied in core::mem::take(&mut self.state.terminal.copies) {
             self.send_plug_copy(copied.line, &copied.bytes, out).await;
         }
+        self.send_received(out).await;
     }
 }

@@ -24,6 +24,7 @@ mod plug_gpio;
 mod plug_sink;
 mod power;
 mod pwr_cut;
+mod rx_pool;
 mod sbu_buffers;
 mod sbu_path;
 mod sbu_uart;

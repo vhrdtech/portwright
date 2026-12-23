@@ -32,13 +32,14 @@
 //! sent while listening are lost as while parked.
 //!
 //! **Data.** As the header UART (`src/uart.rs`): the `tx` sink writes into [TX], the task sends from it by DMA and
-//! counts what went out in [take_tx_done]; received bytes go from the DMA ring into the slots of [RX]. A chunk ends on
-//! an idle line (one character time) or when half the ring filled, so chunks are bursts of the line without the
-//! header's gather time. A slot's tag says where its bytes came from ([TAG_RX_A], [TAG_RX_B], [TAG_LINE_A],
+//! counts what went out in [take_tx_done]; received bytes go from the DMA ring into slots of the pool both
+//! ports share (`src/rx_pool.rs`). A chunk ends on
+//! an idle line (one character time) or when half the ring filled, and `rx` gathers for the same
+//! time as the header; the monitor does not, to keep the order of its two lines. A slot's tag says where its bytes came from ([TAG_RX_A], [TAG_RX_B], [TAG_LINE_A],
 //! [TAG_LINE_B]); a line error marks the next chunk of that line.
 //!
 //! **Two owners** (API-20). A port session belongs to WireWeaver or to the serial port (`src/acm.rs`), [owner] says
-//! which. What the serial port's session receives goes to its terminal and, as a copy, into [RX]; [TAP] adds copies of
+//! which. What the serial port's session receives goes to its terminal and, as a copy, into the pool; [TAP] adds copies of
 //! both directions for the monitor. Bytes from the `tx` sink are dropped meanwhile.
 //!
 //! Errata (ES0548 Rev 4): 2.4.1, "DMA disable failure and error flag omission upon simultaneous transfer error and
@@ -58,7 +59,7 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::MutexGuard;
 use embassy_sync::pipe::Pipe;
 use embassy_sync::signal::Signal;
-use embassy_time::{Duration, Instant, Timer};
+use embassy_time::{Duration, Instant, Timer, with_timeout};
 use portable_atomic::AtomicU32;
 use portwright_api::{Orientation, UartOwner, VbusState};
 use portwright_board::acm::BREAK_MS_MIN;
@@ -67,21 +68,14 @@ use portwright_board::sbu;
 use portwright_board::sbu::path::{Direction, Lines, Status};
 use portwright_board::vio::target::LevelCheck;
 
+use crate::rx_pool::{self, HEAD, RX_FRAMING, RX_OVERRUN, RX_PARITY, Stream};
 use crate::sbu_buffers::{BUFFERS, Buffers};
 use crate::sbu_path::{self, Route, Source};
-use crate::uart::{CHUNK_MAX, RX_FRAMING, RX_OVERRUN, RX_PARITY, RxSlot, RxSlots};
+use crate::uart::{RX_GATHER, RX_WAIT, TX_BUF};
 use crate::{Irqs, pins, power, target, vio};
 
-/// Bytes the `tx` sink accepts ahead, its credit: the pipe [TX] holds all of them.
-pub const TX_BUF: usize = 1024;
-/// Received chunks held for the server task.
-const RX_SLOTS: usize = 4;
-/// Received bytes held for the server task, at most.
-pub const RX_BUF: usize = RX_SLOTS * CHUNK_MAX;
 /// Bytes taken out of [TX] for one DMA transfer.
 const TX_CHUNK: usize = 128;
-/// The first bytes of a received chunk, read before it gets a slot of [RX].
-const RX_HEAD: usize = 16;
 /// How often the back-feed guard looks at plug VBUS while the port drives or listens.
 const POLL_MS: u32 = 5;
 /// How often it looks at plug VBUS and the idle levels while parked: a DUT talks within a few ms of power-up.
@@ -94,13 +88,13 @@ const AF_USART3: u8 = 4;
 /// USART6 on PB8 and PB9.
 const AF_USART6: u8 = 8;
 
-/// [RxSlot::tag] of bytes of the port's `rx` from SBU1.
+/// `RxSlot::tag` of bytes of the port's `rx` from SBU1.
 pub const TAG_RX_A: u8 = 0;
-/// [RxSlot::tag] of bytes of the port's `rx` from SBU2.
+/// `RxSlot::tag` of bytes of the port's `rx` from SBU2.
 pub const TAG_RX_B: u8 = 3;
-/// [RxSlot::tag] of the monitor's line A (SBU1).
+/// `RxSlot::tag` of the monitor's line A (SBU1).
 pub const TAG_LINE_A: u8 = 1;
-/// [RxSlot::tag] of the monitor's line B (SBU2).
+/// `RxSlot::tag` of the monitor's line B (SBU2).
 pub const TAG_LINE_B: u8 = 2;
 
 /// What `uart[0]` does with its pins (`ww_uart::Mode`).
@@ -139,7 +133,7 @@ const RUN_MONITOR: u8 = 4;
 
 /// The session is the serial port's, not WireWeaver's.
 static SERIAL: AtomicBool = AtomicBool::new(false);
-/// The monitor follows the serial port's session: both directions are copied into [RX].
+/// The monitor follows the serial port's session: both directions are copied into the pool.
 static TAP: AtomicBool = AtomicBool::new(false);
 
 static COMMAND: Signal<CriticalSectionRawMutex, Command> = Signal::new();
@@ -169,7 +163,6 @@ static TX: Pipe<CriticalSectionRawMutex, TX_BUF> = Pipe::new();
 static TX_DONE: AtomicU32 = AtomicU32::new(0);
 /// Bytes taken out of [TX] and not sent yet.
 static IN_FLIGHT: AtomicU32 = AtomicU32::new(0);
-static RX: RxSlots<RX_SLOTS> = RxSlots::new();
 
 /// The controllers of the plug UART. Its pins, PB8 and PB9, are the claim table's.
 struct Usarts {
@@ -337,16 +330,6 @@ pub fn take_tx_done() -> u32 {
 /// Bytes queued and not sent yet.
 pub fn tx_pending() -> u32 {
     TX.len() as u32 + IN_FLIGHT.load(Ordering::Relaxed)
-}
-
-/// The oldest received chunk, `None` when there is none; [rx_release] frees it once sent.
-pub fn rx_chunk() -> Option<&'static RxSlot> {
-    RX.oldest()
-}
-
-/// Frees the chunk [rx_chunk] gave.
-pub fn rx_release() {
-    RX.release();
 }
 
 /// Refuses while the port is parked, with the reason.
@@ -888,7 +871,7 @@ async fn line(
     ended
 }
 
-/// One line's receiver, into [RX].
+/// One line's receiver, into the pool.
 struct Receiver<'a> {
     uart: RingBufferedUartRx<'a>,
     tag: u8,
@@ -908,25 +891,29 @@ impl<'a> Receiver<'a> {
         }
     }
 
-    /// Moves received bytes into [RX].
+    /// Moves received bytes into the pool.
     async fn forward(&mut self) -> core::convert::Infallible {
         loop {
             self.chunk().await;
         }
     }
 
-    /// Moves received bytes into [RX] until a chunk without a line error went.
+    /// Moves received bytes into the pool until a chunk without a line error went.
     async fn until_clean(&mut self) {
         while !self.chunk().await {}
     }
 
-    /// Waits for one chunk, or a line error, and moves it into [RX], or counts it as lost. Whether it came without a
+    /// Waits for one chunk, or a line error, and moves it into the pool, or counts it as lost. Whether it came without a
     /// line error.
     async fn chunk(&mut self) -> bool {
         #[cfg(feature = "acm")]
         crate::acm::wait_room().await;
-        let mut head = [0; RX_HEAD];
-        let got = self.uart.read(&mut head).await;
+        let mut head = [0; HEAD];
+        let got = loop {
+            if let Ok(got) = with_timeout(RX_WAIT, self.uart.read(&mut head)).await {
+                break got;
+            }
+        };
         LAST_RX_MS.store(Instant::now().as_millis() as u32, Ordering::Relaxed);
         let n = match got {
             Ok(n) => n,
@@ -937,38 +924,55 @@ impl<'a> Receiver<'a> {
         };
         let clean = self.flags == 0;
         to_terminal(&head[..n]);
-        // the slot is this receiver's until `fill`: with bytes in the ring `read` does not wait
-        let Some(slot) = RX.free() else {
-            self.lose(n);
-            return clean;
-        };
-        slot.set(&head[..n], self.tag, core::mem::take(&mut self.flags));
-        slot.lost = core::mem::take(&mut self.lost);
-        while self.uart.read_ready() == Ok(true) {
-            let rest = slot.rest();
-            let len = rest.len().min(terminal_room());
-            if len == 0 {
-                break;
-            }
-            match self.uart.read(&mut rest[..len]).await {
-                Ok(n) => {
-                    to_terminal(slot.rest().get(..n).unwrap_or_default());
-                    slot.extend(n);
-                }
-                Err(e) => {
-                    self.flags |= error_flag(e);
+        let chunk = rx_pool::begin(
+            stream(self.tag),
+            self.tag,
+            &mut self.flags,
+            &mut self.lost,
+            &head[..n],
+        );
+        let full = if let Some(mut chunk) = chunk {
+            let slot = chunk.slot();
+            // with bytes in the ring `read` does not wait
+            while self.uart.read_ready() == Ok(true) {
+                let rest = slot.rest();
+                let len = rest.len().min(terminal_room());
+                if len == 0 {
                     break;
                 }
+                match self.uart.read(&mut rest[..len]).await {
+                    Ok(n) => {
+                        to_terminal(slot.rest().get(..n).unwrap_or_default());
+                        slot.extend(n);
+                    }
+                    Err(e) => {
+                        self.flags |= error_flag(e);
+                        break;
+                    }
+                }
             }
+            slot.rest().is_empty()
+        } else {
+            if self.lost > 0 {
+                cnt::cnt!(sbu_uart_rx_lost: u32);
+            }
+            n == HEAD
+        };
+        if stream(self.tag) == Stream::PlugMonitor {
+            // no gathering: it would turn round the order of the two lines
+            embassy_futures::yield_now().await;
+        } else if !full {
+            Timer::after(RX_GATHER).await;
         }
-        RX.fill();
-        crate::uart::wake();
         clean
     }
+}
 
-    fn lose(&mut self, n: usize) {
-        cnt::cnt!(sbu_uart_rx_lost: u32);
-        self.lost = self.lost.saturating_add(n as u32);
+/// The stream the bytes of `tag` are for; those of `rx` go to the monitor too while it follows the serial port.
+fn stream(tag: u8) -> Stream {
+    match tag {
+        TAG_LINE_A | TAG_LINE_B => Stream::PlugMonitor,
+        _ => Stream::PlugRx,
     }
 }
 
@@ -993,7 +997,7 @@ fn to_terminal(bytes: &[u8]) {
 /// While `Auto` listens: what the host sends is lost, as while parked (its credit comes back), and asks the guard
 /// for a look at the idle levels.
 async fn drop_tx() -> core::convert::Infallible {
-    let mut buf = [0u8; RX_HEAD];
+    let mut buf = [0u8; 16];
     loop {
         let n = TX.read(&mut buf).await;
         cnt::cnt!(sbu_uart_tx_unresolved: u32);
@@ -1046,15 +1050,10 @@ impl Tap {
             return;
         }
         // one task fills the slots: the receiver holds none while it waits
-        let Some(slot) = RX.free() else {
+        let chunk = rx_pool::begin(Stream::PlugMonitor, self.tag, &mut 0, &mut self.lost, bytes);
+        if chunk.is_none() {
             cnt::cnt!(sbu_uart_tap_lost: u32);
-            self.lost = self.lost.saturating_add(bytes.len() as u32);
-            return;
-        };
-        slot.set(bytes, self.tag, 0);
-        slot.lost = core::mem::take(&mut self.lost);
-        RX.fill();
-        crate::uart::wake();
+        }
     }
 }
 
