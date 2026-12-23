@@ -1,13 +1,14 @@
-//! The firmware assets of a GitHub release (PKG-14) and their signature (CLI-61).
+//! The firmware assets of a GitHub release (PKG-14) and their signature (CLI-61): the checks and the files, without a
+//! person or the network.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::Context as _;
 use portwright_core::release;
-use portwright_core::signature::{self, RELEASE_KEYS, ReleaseKey};
+use portwright_core::signature::{self, ReleaseKey};
 
 /// The workspace version, when `tag` is its tag.
-fn version_of(tag: &str) -> anyhow::Result<semver::Version> {
+pub(crate) fn version_of(tag: &str) -> anyhow::Result<semver::Version> {
     let version: semver::Version = env!("CARGO_PKG_VERSION").parse()?;
     anyhow::ensure!(
         tag == format!("v{version}"),
@@ -22,10 +23,28 @@ fn read(path: &Path) -> anyhow::Result<Vec<u8>> {
 
 /// The bytes of a firmware ELF that passes the checks `pw fw update` makes before it writes: segments inside the
 /// flash, a valid header, and `version` in the image itself, so that an older build is not released as this one.
-fn read_firmware(elf: &Path, version: &semver::Version) -> anyhow::Result<Vec<u8>> {
+pub(crate) fn read_firmware(elf: &Path, version: &semver::Version) -> anyhow::Result<Vec<u8>> {
     let bytes = read(elf)?;
     release::release_image(&bytes, &elf.display().to_string(), version)?;
     Ok(bytes)
+}
+
+/// Where a release build of `checkout` writes the firmware ELF.
+const BUILT_ELF: &str = "fw/portwright/target/thumbv6m-none-eabi/release/portwright";
+
+/// Builds the firmware of `checkout` in release, with cargo's output on the terminal, and gives its ELF.
+pub(crate) fn build(checkout: &Path) -> anyhow::Result<PathBuf> {
+    let status = std::process::Command::new("cargo")
+        .current_dir(checkout.join("fw/portwright"))
+        // `--target-dir`: the ELF is written where it is read, whatever CARGO_TARGET_DIR says
+        .args(["build", "--release", "--locked", "--target-dir", "target"])
+        // the firmware has its own toolchain, and `cargo run` hands down the one of this program
+        .env_remove("RUSTUP_TOOLCHAIN")
+        .env_remove("CARGO")
+        .status()
+        .context("running cargo")?;
+    anyhow::ensure!(status.success(), "the firmware build failed");
+    Ok(checkout.join(BUILT_ELF))
 }
 
 /// Checks the tag and the image, then writes the image and its checksum file under the names `pw fw update` looks
@@ -54,58 +73,12 @@ pub(crate) fn fw_release(tag: &str, elf: &Path, out_dir: &Path) -> anyhow::Resul
     Ok(())
 }
 
-/// Signs the image in `out_dir` with the secret key in `key`, and writes the signature next to it.
-pub(crate) fn fw_sign(tag: &str, key: &Path, out_dir: &Path) -> anyhow::Result<()> {
-    let version = version_of(tag)?;
-    ensure_keys(RELEASE_KEYS)?;
-    ensure_checkout_is(tag)?;
-    let (elf_name, _) = release::asset_names(&version);
-    let bytes = read_firmware(&out_dir.join(&elf_name), &version)?;
-    let statement = signature::statement(&elf_name, &version);
-    // what the password is asked for, before it is asked
-    println!("xtask: signing `{statement}`");
-    let checksum = release::checksum_file(&elf_name, &bytes);
-    print!("xtask: SHA-256 {checksum}");
-    let secret = secret_key(key)?;
-    let (signature, signed_by) = sign(&secret, &bytes, &statement, RELEASE_KEYS)?;
-    let name = release::signature_name(&elf_name);
-    std::fs::write(out_dir.join(&name), signature)?;
-    println!(
-        "xtask: wrote {name} to {}, key {signed_by}",
-        out_dir.display()
-    );
-    Ok(())
-}
-
-/// The secret key in the file `key`, or from stdin for `-`: a program that pipes it in has asked for its own password
-/// by then. The key's password is asked on the terminal.
-fn secret_key(key: &Path) -> anyhow::Result<minisign::SecretKey> {
-    let text = if key.as_os_str() == "-" {
-        std::io::read_to_string(std::io::stdin()).context("reading the secret key from stdin")?
-    } else {
-        std::fs::read_to_string(key)
-            .with_context(|| format!("reading the secret key {}", key.display()))?
-    };
-    anyhow::ensure!(
-        !text.is_empty(),
-        "no secret key on stdin: the program before the pipe failed"
-    );
-    minisign::SecretKeyBox::from_string(&text)
-        .and_then(|sealed| sealed.into_secret_key(None))
-        .context("opening the secret key")
-}
-
-/// Checks the firmware files of the release `tag` in `dir`, as `pw` will once it is published.
-pub(crate) fn fw_check(tag: &str, dir: &Path) -> anyhow::Result<()> {
-    let version = version_of(tag)?;
-    ensure_keys(RELEASE_KEYS)?;
-    let signed_by = check(&version, dir, RELEASE_KEYS)?;
-    println!("xtask: {tag} can be published: all three files are there, signed by key {signed_by}");
-    Ok(())
-}
-
 /// The name of the key among `accepted` that signed the firmware files of release `version` in `dir`.
-fn check(version: &semver::Version, dir: &Path, accepted: &[ReleaseKey]) -> anyhow::Result<String> {
+pub(crate) fn check(
+    version: &semver::Version,
+    dir: &Path,
+    accepted: &[ReleaseKey],
+) -> anyhow::Result<String> {
     let (elf_name, checksum_name) = release::asset_names(version);
     let elf = read(&dir.join(&elf_name))?;
     let checksum = read(&dir.join(checksum_name))?;
@@ -115,7 +88,7 @@ fn check(version: &semver::Version, dir: &Path, accepted: &[ReleaseKey]) -> anyh
     Ok(checked.signed_by)
 }
 
-fn ensure_keys(keys: &[ReleaseKey]) -> anyhow::Result<()> {
+pub(crate) fn ensure_keys(keys: &[ReleaseKey]) -> anyhow::Result<()> {
     anyhow::ensure!(
         !keys.is_empty(),
         "RELEASE_KEYS in portwright-core/src/signature.rs is empty: no pw would accept the signature"
@@ -124,7 +97,7 @@ fn ensure_keys(keys: &[ReleaseKey]) -> anyhow::Result<()> {
 }
 
 /// The signature file of `image` with `statement`, and the name of the key among `accepted` that `pw` checks it with.
-fn sign(
+pub(crate) fn sign(
     secret: &minisign::SecretKey,
     image: &[u8],
     statement: &str,
@@ -144,16 +117,16 @@ fn sign(
     Ok((signature, key.name.clone().into_owned()))
 }
 
-/// Refuses to go on unless the checkout is the commit of `tag`, without changes.
-fn ensure_checkout_is(tag: &str) -> anyhow::Result<()> {
-    let changes = git(&["status", "--porcelain"])?;
+/// Refuses to go on unless `checkout` is the commit of `tag`, without changes.
+pub(crate) fn ensure_checkout_is(checkout: &Path, tag: &str) -> anyhow::Result<()> {
+    let changes = git(checkout, &["status", "--porcelain"])?;
     anyhow::ensure!(
         changes.is_empty(),
         "the checkout has uncommitted changes:\n{changes}"
     );
-    let head = git(&["rev-parse", "HEAD"])?;
+    let head = git(checkout, &["rev-parse", "HEAD"])?;
     let tag_commit = format!("refs/tags/{tag}^{{commit}}");
-    let tagged = git(&["rev-parse", "--verify", &tag_commit])?;
+    let tagged = git(checkout, &["rev-parse", "--verify", &tag_commit])?;
     anyhow::ensure!(
         head == tagged,
         "the checkout is at {head}, tag {tag} is {tagged}"
@@ -161,9 +134,10 @@ fn ensure_checkout_is(tag: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// What `git` prints for `args`, without the last line end.
-fn git(args: &[&str]) -> anyhow::Result<String> {
+/// What `git` prints for `args` in `dir`, without the last line end.
+pub(crate) fn git(dir: &Path, args: &[&str]) -> anyhow::Result<String> {
     let out = std::process::Command::new("git")
+        .current_dir(dir)
         .args(args)
         .output()
         .context("running git")?;
@@ -177,16 +151,14 @@ fn git(args: &[&str]) -> anyhow::Result<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::path::PathBuf;
-
+pub(crate) mod tests {
     use minisign::{KeyAlgorithm, KeyPair};
     use portwright_core::mock::release::mock_firmware_elf;
 
     use super::*;
 
     /// A key pair made for one test run only, and its public half as an accepted key.
-    fn test_key() -> (KeyPair, ReleaseKey) {
+    pub(crate) fn test_key() -> (KeyPair, ReleaseKey) {
         let pair = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap();
         let key = ReleaseKey {
             name: "test-only".into(),
@@ -224,10 +196,10 @@ mod tests {
         );
     }
 
-    const TAG: &str = concat!("v", env!("CARGO_PKG_VERSION"));
+    pub(crate) const TAG: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 
     /// A firmware ELF of `version` in `dir`.
-    fn firmware(dir: &Path, version: &semver::Version) -> PathBuf {
+    pub(crate) fn firmware(dir: &Path, version: &semver::Version) -> PathBuf {
         let number = |n: u64| u32::try_from(n).unwrap();
         let path = dir.join("portwright");
         let version = [version.major, version.minor, version.patch].map(number);
@@ -277,6 +249,50 @@ mod tests {
         let e = fw_release(TAG, &elf, &out).unwrap_err();
         assert!(e.to_string().contains("says it is version 0.0.1"), "{e}");
         assert!(!out.exists());
+    }
+
+    /// A repository at `dir` with one commit, tagged [TAG].
+    pub(crate) fn git_repo(dir: &Path) -> PathBuf {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join(".gitignore"), "target\n").unwrap();
+        let commit = ["-c", "user.name=test", "-c", "user.email=test@example.com"];
+        let commit = [
+            &commit[..],
+            &[
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+            ],
+            &["commit", "-qm", "test"],
+        ]
+        .concat();
+        for args in [&["init", "-q"][..], &["add", "."], &commit] {
+            git(dir, args).unwrap();
+        }
+        git(dir, &["update-ref", &format!("refs/tags/{TAG}"), "HEAD"]).unwrap();
+        dir.to_owned()
+    }
+
+    #[test]
+    fn only_the_unchanged_checkout_of_the_tag_is_signed() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = git_repo(dir.path());
+        ensure_checkout_is(&repo, TAG).unwrap();
+        assert!(ensure_checkout_is(&repo, "v0.0.1").is_err());
+
+        std::fs::write(repo.join("new"), "").unwrap();
+        let e = ensure_checkout_is(&repo, TAG).unwrap_err();
+        assert!(e.to_string().contains("uncommitted changes"), "{e}");
+        std::fs::remove_file(repo.join("new")).unwrap();
+
+        let tree = git(&repo, &["rev-parse", "HEAD^{tree}"]).unwrap();
+        let author = ["-c", "user.name=test", "-c", "user.email=test@example.com"];
+        let args = [&author[..], &["commit-tree", "-m", "other", &tree]].concat();
+        let other = git(&repo, &args).unwrap();
+        git(&repo, &["update-ref", &format!("refs/tags/{TAG}"), &other]).unwrap();
+        let e = ensure_checkout_is(&repo, TAG).unwrap_err();
+        assert!(e.to_string().contains("the checkout is at"), "{e}");
     }
 
     #[test]

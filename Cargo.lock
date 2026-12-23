@@ -3550,6 +3550,47 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
 
 [[package]]
+name = "vc_prompt"
+version = "0.3.2"
+source = "git+https://github.com/vhrdtech/vhrd_cli#436309317a59c2f3433f379769de4b6253d8a03c"
+dependencies = [
+ "rpassword",
+ "terminal_size",
+ "vc_ui",
+ "zeroize",
+]
+
+[[package]]
+name = "vc_release_key"
+version = "0.3.2"
+source = "git+https://github.com/vhrdtech/vhrd_cli#436309317a59c2f3433f379769de4b6253d8a03c"
+dependencies = [
+ "minisign",
+ "vc_prompt",
+ "vc_steps",
+]
+
+[[package]]
+name = "vc_steps"
+version = "0.3.2"
+source = "git+https://github.com/vhrdtech/vhrd_cli#436309317a59c2f3433f379769de4b6253d8a03c"
+dependencies = [
+ "indicatif",
+ "vc_ui",
+]
+
+[[package]]
+name = "vc_ui"
+version = "0.3.2"
+source = "git+https://github.com/vhrdtech/vhrd_cli#436309317a59c2f3433f379769de4b6253d8a03c"
+dependencies = [
+ "anstyle",
+ "clap",
+ "libc",
+ "unicode-width",
+]
+
+[[package]]
 name = "virtue"
 version = "0.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4446,6 +4487,9 @@ dependencies = [
  "portwright-core",
  "semver",
  "tempfile",
+ "vc_prompt",
+ "vc_release_key",
+ "vc_steps",
 ]
 
 [[package]]

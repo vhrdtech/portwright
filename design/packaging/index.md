@@ -120,8 +120,8 @@ On the maintainer's own computer, once:
 1. Run `minisign -G -E -p release.pub -s release.key` in a directory outside of the repository. `-E` makes an Ed25519
    key. minisign 0.12 and older do not have `-E` and make one without it. Choose a strong password. The second line of
    `release.pub` must start with `RW`; one that starts with `U0` is an SLH-DSA key.
-2. Attach `release.key` to an entry of a KeePassXC database, then delete the file. `just fw-sign` names the entry and
-   the attachment.
+2. Attach `release.key` to an entry of a KeePassXC database, then delete the file. `xtask/src/release_flow.rs` names
+   the entry and the attachment.
 3. Put `release.pub` into `deploy/release-keys/` under the key's name, and add it to `RELEASE_KEYS`.
 4. Make the next key the same way, and add it too.
 
@@ -132,16 +132,28 @@ The first `pw` release with the keys is the first one that accepts a downloaded 
 1. The pushed tag `vX.Y.Z` makes `.github/workflows/release.yml` build the firmware as a check and create a draft
    release. A draft is not the latest release, so `pw` does not see it yet.
 2. On the maintainer's computer, compare the tag's commit with the one that was reviewed: the tag comes from GitHub.
-3. Run `just release-sign X.Y.Z`. In its own checkout of the tag it builds the image, prints the statement and the
-   SHA-256, and asks for two passwords: that of the KeePassXC database and that of the key. It refuses a changed
-   checkout, another tag, an image that says another version, and a key that is not in `RELEASE_KEYS`.
-4. It then asks whether to publish. Before the answer, write the image to a board with
-   `pw fw update target/release-sign/X.Y.Z/target/dist/fw/portwright-fw-X.Y.Z.elf`, and check that it works.
-5. After a yes it uploads the files to the draft, downloads them again, makes the checks `pw` makes
-   (`just fw-check`), and publishes the draft only when they pass. After a no the signed files stay where they are,
-   and `just -d target/release-sign/X.Y.Z -f justfile fw-publish vX.Y.Z` goes on from here.
+3. Set `PORTWRIGHT_RELEASE_KDBX` to the path of the KeePassXC database and run `just release-sign X.Y.Z` in a terminal.
+   It makes a checkout of the tag in `target/release-sign/X.Y.Z` and runs the `xtask` of the tag there. Before the
+   build it checks the checkout, the database's path, `keepassxc-cli` and `gh`. It refuses a changed checkout, another
+   tag, an image that says another version, and a key that is not in `RELEASE_KEYS`.
+4. A yellow frame marks each point where you must act. The first one asks for the password of the database, and shows
+   the version, the file, the SHA-256 and the statement that is signed. The second one asks for the key's password.
+   Each typed character shows as `*`. A wrong password is asked again, three times at most. Opening the key takes a
+   second or two and 1 GiB of memory, on purpose.
+5. The third frame asks whether to publish. Before the answer, write the image to a board with the `pw fw update`
+   command printed above the frame, and check that it works.
+6. After `y` or `yes` it uploads the files to the draft, downloads them again, makes the checks `pw` makes, and
+   publishes the draft only when they pass. Then it removes the checkout. After any other answer the signed files stay
+   where they are, and it prints the `just fw-publish` command that goes on from here.
 
-`just release-sign` is `just fw-sign` and `just fw-publish`, one after the other.
+### Signing step by step
+
+The steps also run on their own in a checkout of the tag: `just fw-sign vX.Y.Z`, `just fw-publish vX.Y.Z`, which asks
+the same question, and `just fw-check vX.Y.Z`. Signing and publishing refuse to run without a terminal.
+
+The passwords and the key are never in a file, an argument, an environment variable or a message. The password of the
+database goes to `keepassxc-cli` through a pipe, and the key comes back the same way. The parts that talk to a person
+are crates of [vhrd_cli](https://github.com/vhrdtech/vhrd_cli): `vc_prompt`, `vc_steps` and `vc_release_key`.
 
 The maintainer's own build is signed, not CI's: a signature of a file downloaded from GitHub would vouch for whatever
 GitHub served.

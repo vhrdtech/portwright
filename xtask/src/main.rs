@@ -3,7 +3,7 @@
 //! package assets (PKG-3), the udev rule they install, and the firmware assets of a GitHub release (PKG-14) with their
 //! signature (CLI-61).
 //!
-//! Run via `just package`, `just fw-release`, `just fw-sign` and `just fw-check`; `xtask` is not installed anywhere.
+//! Run via `just package`, `just fw-release`, `just release-sign` and the recipes of its steps; `xtask` is not installed anywhere.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -15,6 +15,8 @@ use portwright_cli::completion;
 use portwright_core::udev;
 
 mod firmware;
+mod github;
+mod release_flow;
 
 /// The two names the same executable is installed under.
 const NAMES: [&str; 2] = ["portwright", "pw"];
@@ -47,34 +49,46 @@ enum Command {
         /// The release tag, refused unless it is `vX.Y.Z` of the workspace version
         #[arg(long)]
         tag: String,
-        /// The firmware ELF a release build wrote
-        #[arg(default_value = "fw/portwright/target/thumbv6m-none-eabi/release/portwright")]
-        elf: PathBuf,
-        #[arg(long, default_value = "target/dist/fw")]
+        /// The firmware ELF of a release build; without it, the firmware is built first
+        elf: Option<PathBuf>,
+        #[arg(long, default_value = release_flow::SIGNED_DIR)]
         out_dir: PathBuf,
+    },
+    /// Build, sign and publish a release's firmware, on the maintainer's computer only
+    ///
+    /// Runs in a checkout of the tag. Asks for the password of the KeePassXC database, the password of the signing key,
+    /// and whether to publish. A no is a normal end: the signed files stay, and `fw-publish` goes on from there.
+    /// After publishing, a checkout in `target/release-sign/` is removed.
+    #[command(after_help = release_flow::DATABASE_HELP)]
+    ReleaseSign {
+        /// The release tag, refused unless it is `vX.Y.Z` of the workspace version
+        #[arg(long)]
+        tag: String,
     },
     /// Sign the image `fw-release` wrote: `portwright-fw-X.Y.Z.elf.minisig`, on the maintainer's computer only
     ///
-    /// Asks for the key's password. Refuses a checkout that is not exactly the tag, and a key that is not in
+    /// Refuses a checkout that is not exactly the tag, and a key that is not in
     /// `portwright_core::signature::RELEASE_KEYS`: `pw` would refuse the signature.
+    #[command(after_help = release_flow::DATABASE_HELP)]
     FwSign {
         /// The release tag, refused unless it is `vX.Y.Z` of the workspace version
         #[arg(long)]
         tag: String,
-        /// The minisign secret key file, protected by a password; `-` reads it from stdin, a pipe from `keepassxc-cli`
+        /// A minisign secret key file, protected by a password, in place of the one in the KeePassXC database
         #[arg(long)]
-        key: PathBuf,
-        #[arg(long, default_value = "target/dist/fw")]
-        out_dir: PathBuf,
+        key: Option<PathBuf>,
     },
-    /// Check a release's three firmware files as `pw fw update` does, before the release is published
+    /// Upload the signed files to the draft release, check what GitHub then serves, and publish it after a question
+    FwPublish {
+        /// The release tag, refused unless it is `vX.Y.Z` of the workspace version
+        #[arg(long)]
+        tag: String,
+    },
+    /// Download a release's three firmware files, also of a draft, and check them as `pw fw update` does
     FwCheck {
         /// The release tag, refused unless it is `vX.Y.Z` of the workspace version
         #[arg(long)]
         tag: String,
-        /// Where the files were downloaded to
-        #[arg(long, default_value = "target/dist/fw-check")]
-        dir: PathBuf,
     },
 }
 
@@ -83,9 +97,17 @@ fn main() -> anyhow::Result<()> {
         Command::Man { out_dir } => man(&out_dir),
         Command::Completions { out_dir } => completions(&out_dir),
         Command::UdevRule { out_dir } => udev_rule(&out_dir),
-        Command::FwRelease { tag, elf, out_dir } => firmware::fw_release(&tag, &elf, &out_dir),
-        Command::FwSign { tag, key, out_dir } => firmware::fw_sign(&tag, &key, &out_dir),
-        Command::FwCheck { tag, dir } => firmware::fw_check(&tag, &dir),
+        Command::FwRelease { tag, elf, out_dir } => {
+            let elf = match elf {
+                Some(elf) => elf,
+                None => firmware::build(&std::env::current_dir()?)?,
+            };
+            firmware::fw_release(&tag, &elf, &out_dir)
+        }
+        Command::ReleaseSign { tag } => release_flow::release_sign(&tag),
+        Command::FwSign { tag, key } => release_flow::fw_sign(&tag, key),
+        Command::FwPublish { tag } => release_flow::fw_publish(&tag),
+        Command::FwCheck { tag } => release_flow::fw_check(&tag),
     }
 }
 

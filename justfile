@@ -229,45 +229,36 @@ update SERIAL:
 # xtask reads it, whatever CARGO_TARGET_DIR says
 [group: 'fw']
 fw-release TAG:
-    cd fw/portwright && cargo build --release --locked --target-dir target
     cargo run --locked -p xtask -- fw-release --tag {{ TAG }}
 
-# CLI-61, on the maintainer's computer only: `fw-sign`, then `fw-publish`, which asks before it publishes. Works from
-# any branch with this justfile's recipes, in a checkout of the tag under target/; a failed run leaves it for the next
+# CLI-61, on the maintainer's computer only: builds, signs and publishes with the xtask of the tag, in a checkout of the
+# tag under target/. It asks for two passwords, and before it publishes. The checkout is removed after publishing; a
+# failed run or a no leaves it for the next. Steps: design/packaging/index.md
 # Sign and publish the release VERSION
 [group: 'fw']
 release-sign VERSION:
     test -e target/release-sign/{{ VERSION }} || git worktree add --detach target/release-sign/{{ VERSION }} v{{ VERSION }}
-    {{ just_executable() }} -f {{ justfile() }} -d target/release-sign/{{ VERSION }} fw-sign v{{ VERSION }}
-    {{ just_executable() }} -f {{ justfile() }} -d target/release-sign/{{ VERSION }} fw-publish v{{ VERSION }}
-    git worktree remove target/release-sign/{{ VERSION }}
+    cd target/release-sign/{{ VERSION }} && cargo run --locked -p xtask -- release-sign --tag v{{ VERSION }}
 
 # CLI-61, on the maintainer's computer only: builds the firmware here, then writes its `.minisig` next to it. The key
-# is the attachment portwright-fw-2027.key of the entry "Portwright signing key" in the KeePassXC database at
-# PORTWRIGHT_RELEASE_KDBX, piped by keepassxc-cli, never a file. The database's password and the key's are asked.
-# Steps: design/packaging/index.md
+# comes from the KeePassXC database at PORTWRIGHT_RELEASE_KDBX. The database's password and the key's are asked
 # Sign the firmware of the release TAG with the key in KeePassXC
 [group: 'fw']
 fw-sign TAG: (fw-release TAG)
-    keepassxc-cli attachment-export --stdout "${PORTWRIGHT_RELEASE_KDBX:-${SCOPEWRIGHT_RELEASE_KDBX:?set PORTWRIGHT_RELEASE_KDBX to the KeePassXC database with the entry Portwright signing key}}" "Portwright signing key" portwright-fw-2027.key | cargo run --quiet --locked -p xtask -- fw-sign --tag {{ TAG }} --key -
+    cargo run --quiet --locked -p xtask -- fw-sign --tag {{ TAG }}
 
-# CLI-61: uploads what `fw-sign` wrote to the draft, checks what GitHub then serves, and publishes the draft. From then
-# on `pw fw update` takes it. Asks first: a published release reaches every user
+# CLI-61: asks first, since a published release reaches every user. Then uploads what `fw-sign` wrote to the draft,
+# checks what GitHub serves, and publishes the draft. From then on `pw fw update` takes it
 # Publish the release TAG with its signed firmware
-[confirm("Publish this release, so that `pw fw update` offers it to every user? [y/N]")]
 [group: 'fw']
 fw-publish TAG:
-    gh release upload {{ TAG }} --repo vhrdtech/portwright --clobber target/dist/fw/portwright-fw-{{ trim_start_match(TAG, "v") }}.elf*
-    {{ just_executable() }} fw-check {{ TAG }}
-    gh release edit {{ TAG }} --repo vhrdtech/portwright --draft=false
+    cargo run --locked -p xtask -- fw-publish --tag {{ TAG }}
 
 # Check the firmware files uploaded to the release TAG, before it is published (CLI-61): downloads them and makes the
 # checks `pw fw update` makes; a missing file or a wrong signature fails. Finds a draft too
 [group: 'fw']
 fw-check TAG:
-    rm -rf target/dist/fw-check
-    gh release download {{ TAG }} --repo vhrdtech/portwright --pattern 'portwright-fw-*' --dir target/dist/fw-check
-    cargo run --locked -p xtask -- fw-check --tag {{ TAG }} --dir target/dist/fw-check
+    cargo run --locked -p xtask -- fw-check --tag {{ TAG }}
 
 # Build firmware in release, print FLASH/RAM usage (limits from memory.x) and top 25 symbols; extra cargo arguments
 # pick the features: just fw-size --no-default-features --features debug-button

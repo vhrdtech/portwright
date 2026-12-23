@@ -19,6 +19,10 @@ clap_mangen = "0.2"
 anyhow.workspace = true
 # signs a release's image on the maintainer's computer (CLI-61)
 minisign.workspace = true
+# frames, passwords, the key in KeePassXC and the steps with their duration, while a person signs (CLI-61)
+vc_prompt.workspace = true
+vc_release_key.workspace = true
+vc_steps.workspace = true
 
 [dev-dependencies]
 # firmware images of any version for the tests of the release steps

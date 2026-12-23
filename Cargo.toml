@@ -45,6 +45,15 @@ tempfile = "3"
 # the book's generated outputs (docs/generated/): a test checks or writes them. A source of its own (branch master),
 # so it follows wire_weaver's master while the framework crates stay at their locked commit
 book_outputs = { git = "https://github.com/vhrdtech/wire_weaver", branch = "master" }
+# asking a person at the terminal for passwords and a yes, and the signing key in KeePassXC (xtask, CLI-61)
+vc_prompt = { git = "https://github.com/vhrdtech/vhrd_cli", default-features = false }
+vc_release_key = { git = "https://github.com/vhrdtech/vhrd_cli", default-features = false }
+vc_steps = { git = "https://github.com/vhrdtech/vhrd_cli", default-features = false }
+
+# `xtask` opens the release signing key (CLI-61): minisign's scrypt works over 1 GiB on purpose, and takes 36 s
+# unoptimised, 1.4 s with this
+[profile.dev.package.scrypt]
+opt-level = 3
 
 # just install: release, but incremental so a rebuild after a small change is quick
 [profile.deploy]

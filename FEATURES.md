@@ -2265,19 +2265,21 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   can be measured again: the constants in use are taken out of its readings. A file is refused when a point is left
   more than 20 mV or 20 mA off; points at 5 V alone, and values from a single point, give warnings. Not run on a
   board: steps at FW-9.
-- 🧪 **CLI-61 Signed firmware releases** (`portwright-core/src/signature.rs`, `release.rs`, `xtask fw-sign`,
-  `just release-sign VERSION` (`fw-sign`, `fw-publish`), `deploy/release-keys/`; threats, reasons and the maintainer's steps in `design/packaging/index.md`): `fw update` and
-  `fw first-flash` write a downloaded image only with a minisign signature of a key in `RELEASE_KEYS`, whose signed
-  comment names file, version, board and revision. Several keys are accepted, so a key can be changed. The secret key
-  is never on GitHub: the maintainer builds and signs, CI does not. A local ELF is written unsigned, stderr says so. A
-  dongle newer than the latest release is left alone without `--force`. Only Ed25519 keys are accepted. The ELF holds
-  its own version (`portwright_boot::image::version_record`), compared with the release when it is signed and when it
-  is downloaded. A release is refused on a board that reports another revision than the signed one, or none, also with
-  `--force`; today's firmware reports a constant. `pw` warns when the latest release is older than itself. `just
-  fw-check TAG` checks the uploaded files before the release is published. `RELEASE_KEYS` holds the key
-  `2027` and the next one, `spare` (made 23 Dec 2026). Tests make a key for each run. Tested with those keys and the
-  mock; no release signed yet. To do: sign and publish a release, check it with stock `minisign -V -H`; on a rev B board:
-  `pw fw update` takes it, and refuses it with nothing written after its `.minisig` was replaced by an older release's.
+- 🧪 **CLI-61 Signed firmware releases** (`portwright-core/src/signature.rs`, `release.rs`, `just release-sign
+  VERSION`: `xtask/src/release_flow.rs`, `deploy/release-keys/`; threats, reasons and the maintainer's steps in
+  `design/packaging/index.md`): `fw update` and `fw first-flash` write a downloaded image only with a minisign
+  signature of a key in `RELEASE_KEYS`, whose signed comment names file, version, board and revision. Several keys are
+  accepted, so a key can be changed. The secret key is never on GitHub: the maintainer builds and signs, CI does not.
+  A local ELF is written unsigned, stderr says so. A dongle newer than the latest release is left alone without
+  `--force`. Only Ed25519 keys are accepted. The ELF holds its own version (`portwright_boot::image::version_record`),
+  compared with the release when it is signed and when it is downloaded. A release is refused on a board that reports
+  another revision than the signed one, or none, also with `--force`; today's firmware reports a constant. `pw` warns
+  when the latest release is older than itself. `just fw-check TAG` checks the uploaded files before the release is
+  published. `release-sign` runs the whole way at the terminal: frames where a person must act, a `*` per typed
+  character, three tries, steps with their duration. `RELEASE_KEYS` holds the key `2027` and the next one, `spare`
+  (made 23 Dec 2026). Tests make a key for each run. Tested with those keys and the mock; no release signed yet. To
+  do: sign and publish a release, check it with stock `minisign -V -H`; on a rev B board: `pw fw update` takes it, and
+  refuses it with nothing written after its `.minisig` was replaced by an older release's.
 - 💡 **CLI-71 Commands register themselves**: each command group registers its clap subcommand and its dispatch in its
   own module (inventory, clap's builder API) instead of the central `Command` enum in `cli.rs` and the match in
   `commands/mod.rs`; help, completion, and the reference pages read the same registry, and a test checks the
