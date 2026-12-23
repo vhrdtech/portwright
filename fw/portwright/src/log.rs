@@ -15,13 +15,14 @@ use ww_stream::store::{FullPolicy, PersistentRamRing, RamArea};
 use ww_stream::tx::Reliable;
 
 /// The ring between the logging code and [pump]: holds what is logged between two pumps (the boot log until the
-/// server task runs, at most [PUMP_PERIOD] after that). A frame that doesn't fit is dropped and counted.
-const RING_LEN: usize = 4096;
+/// server task runs, at most [PUMP_PERIOD] after that). A frame that doesn't fit is dropped and counted. A boot logs
+/// about 1 KiB, 1.2 KiB after a crash, estimated from the source (API-10).
+const RING_LEN: usize = 2048;
 ww_defmt_logger::global_logger!(LOG, RING_LEN);
 
 /// Bytes of log the store keeps until a host acknowledges them; the oldest go first when full.
-/// 7 KiB, not 8: the stack needs the last one (FW-105).
-pub const STORE_LEN: usize = 7 * 1024;
+/// The stack has the rest (FW-105).
+pub const STORE_LEN: usize = 4096;
 pub type Store = PersistentRamRing<'static, STORE_LEN>;
 pub type Stream = Reliable<Store>;
 

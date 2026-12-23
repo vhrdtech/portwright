@@ -1135,7 +1135,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   runs. ^revB
 - ✅ **API-10 defmt log over WireWeaver**: `ww_log::LogDefmt` at `device.log` through `ww_defmt_logger` (WireWeaver
   STD-26), RTT kept as a tee (channel `defmt`, probe-rs / `cnt run` unchanged); the log store a `PersistentRamRing`
-  of 7 KiB in `.uninit` (DropOldest; 8 KiB before API-20), its session started at boot or continued after a soft reset, so the log from
+  of 4 KiB in `.uninit` (DropOldest; the stack has the rest, FW-105), its session started at boot or continued after
+  a soft reset, so the log from
   before a host connects and from before a crash arrives when a host resumes it; `device.log.DEFMT` with encoding
   and build id; `debug.log_flood` for the lost-count test (`portwright_api` 0.2.1). Code: `fw/portwright/src/log.rs`,
   server task in `ww/mod.rs`; host test tool `portwright-core/examples/device_log.rs` until CLI-19. Tested 16 Oct 2026
@@ -1143,6 +1144,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   blocking) all 1000; lines logged before a HardFault forced through the J-Link arrive after the reset, with the
   session continued and `last reset: Fault`. A live run arrives before the backfill, the tool prints in arrival
   order. See FW-26. ^revB
+  The ring before the store is 2 KiB. A normal boot logs 20 to 25 frames before the server task empties it, about 1 KiB,
+  1.2 KiB after a crash (estimated from the source). Check on rev B: `pw` reports no dropped log frame
+  over a boot and a crash.
 - 🧪 **API-11 Plug and header power**: `plug.vbus_mode` / `header.vbus_sw_mode` (`ForceOff`, `ForceOn { max_voltage }`,
   `Auto` with voltage, current and power limits, plug only) with the state in `plug.vbus` / `header.vbus_sw` (`Off`,
   `On`, `Fault`, `Tripped(..)`), `plug.vbus_cycle(off, release_sbu)` answered when VBUS is back on (deferred),
