@@ -120,10 +120,10 @@ On the maintainer's own computer, once:
 1. Run `minisign -G -E -p release.pub -s release.key` in a directory outside of the repository. `-E` makes an Ed25519
    key. minisign 0.12 and older do not have `-E` and make one without it. Choose a strong password. The second line of
    `release.pub` must start with `RW`; one that starts with `U0` is an SLH-DSA key.
-2. Copy `release.key` to an offline backup. Keep the password apart from it.
-3. Add the second line of `release.pub` to `RELEASE_KEYS` with a name, `ReleaseKey::new("2027", "RW...")`, and take the
-   note about the missing key out of `docs/basic/firmware_update.md`.
-4. Make the next key the same way, and keep its secret half only offline. Add its public half to `RELEASE_KEYS` too.
+2. Attach `release.key` to an entry of a KeePassXC database, then delete the file. `just fw-sign` names the entry and
+   the attachment.
+3. Put `release.pub` into `deploy/release-keys/` under the key's name, and add it to `RELEASE_KEYS`.
+4. Make the next key the same way, and add it too.
 
 The first `pw` release with the keys is the first one that accepts a downloaded firmware.
 
@@ -133,14 +133,12 @@ The first `pw` release with the keys is the first one that accepts a downloaded 
    release. A draft is not the latest release, so `pw` does not see it yet.
 2. On the maintainer's computer, check out the tag in a clean checkout. Compare its commit with the one that was
    reviewed: the tag comes from GitHub.
-3. Run `just fw-sign vX.Y.Z /path/to/release.key`. It builds the image, prints the statement and the SHA-256, asks for
-   the password, and writes the three files to `target/dist/fw`. It refuses a changed checkout, another tag, an image
-   that says another version, and a key that is not in `RELEASE_KEYS`.
+3. Run `just fw-sign vX.Y.Z`. It builds the image, prints the statement and the SHA-256, and asks for two passwords:
+   that of the KeePassXC database and that of the key. It writes the three files to `target/dist/fw`. It refuses a
+   changed checkout, another tag, an image that says another version, and a key that is not in `RELEASE_KEYS`.
 4. Write this image to a board with `pw fw update target/dist/fw/portwright-fw-X.Y.Z.elf`, and check that it works.
-5. Upload the files: `gh release upload vX.Y.Z target/dist/fw/portwright-fw-X.Y.Z.elf*`.
-6. Run `just fw-check vX.Y.Z`. It downloads the files from the draft and makes the checks `pw` makes. Go on only when
-   it says that the release can be published.
-7. Publish the draft: `gh release edit vX.Y.Z --draft=false`.
+5. Run `just fw-publish vX.Y.Z`. It uploads the files to the draft, downloads them again, makes the checks `pw` makes
+   (`just fw-check`), and publishes the draft only when they pass.
 
 The maintainer's own build is signed, not CI's: a signature of a file downloaded from GitHub would vouch for whatever
 GitHub served.

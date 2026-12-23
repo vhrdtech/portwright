@@ -232,11 +232,23 @@ fw-release TAG:
     cd fw/portwright && cargo build --release --locked --target-dir target
     cargo run --locked -p xtask -- fw-release --tag {{ TAG }}
 
-# Sign the firmware of the release TAG (CLI-61), on the maintainer's computer only: build it here, then write its
-# `.minisig` next to it. KEY is the minisign secret key file; its password is asked. Steps: design/packaging/index.md
+# CLI-61, on the maintainer's computer only: builds the firmware here, then writes its `.minisig` next to it. The key
+# is the attachment portwright-fw-2027.key of the entry "Portwright signing key" in the KeePassXC database at
+# PORTWRIGHT_RELEASE_KDBX, piped by keepassxc-cli, never a file. The database's password and the key's are asked.
+# Steps: design/packaging/index.md
+# Sign the firmware of the release TAG with the key in KeePassXC
 [group: 'fw']
-fw-sign TAG KEY: (fw-release TAG)
-    cargo run --locked -p xtask -- fw-sign --tag {{ TAG }} --key {{ quote(KEY) }}
+fw-sign TAG: (fw-release TAG)
+    keepassxc-cli attachment-export --stdout "${PORTWRIGHT_RELEASE_KDBX:-${SCOPEWRIGHT_RELEASE_KDBX:?set PORTWRIGHT_RELEASE_KDBX to the KeePassXC database with the entry Portwright signing key}}" "Portwright signing key" portwright-fw-2027.key | cargo run --quiet --locked -p xtask -- fw-sign --tag {{ TAG }} --key -
+
+# CLI-61: uploads what `fw-sign` wrote to the draft, checks what GitHub then serves, and publishes the draft. From then
+# on `pw fw update` takes it.
+# Publish the release TAG with its signed firmware
+[group: 'fw']
+fw-publish TAG:
+    gh release upload {{ TAG }} --repo vhrdtech/portwright --clobber target/dist/fw/portwright-fw-{{ trim_start_match(TAG, "v") }}.elf*
+    {{ just_executable() }} fw-check {{ TAG }}
+    gh release edit {{ TAG }} --repo vhrdtech/portwright --draft=false
 
 # Check the firmware files uploaded to the release TAG, before it is published (CLI-61): downloads them and makes the
 # checks `pw fw update` makes; a missing file or a wrong signature fails. Finds a draft too

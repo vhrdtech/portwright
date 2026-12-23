@@ -61,7 +61,7 @@ enum Command {
         /// The release tag, refused unless it is `vX.Y.Z` of the workspace version
         #[arg(long)]
         tag: String,
-        /// The minisign secret key file, protected by a password; keep it outside of the repository
+        /// The minisign secret key file, protected by a password; `-` reads it from stdin, a pipe from `keepassxc-cli`
         #[arg(long)]
         key: PathBuf,
         #[arg(long, default_value = "target/dist/fw")]
@@ -149,8 +149,7 @@ fn fw_sign(tag: &str, key: &Path, out_dir: &Path) -> anyhow::Result<()> {
     println!("xtask: signing `{statement}`");
     let checksum = release::checksum_file(&elf_name, &bytes);
     print!("xtask: SHA-256 {checksum}");
-    let secret = minisign::SecretKey::from_file(key, None)
-        .with_context(|| format!("reading the secret key {}", key.display()))?;
+    let secret = secret_key(key)?;
     let (signature, signed_by) = sign(&secret, &bytes, &statement, RELEASE_KEYS)?;
     let name = release::signature_name(&elf_name);
     std::fs::write(out_dir.join(&name), signature)?;
@@ -159,6 +158,24 @@ fn fw_sign(tag: &str, key: &Path, out_dir: &Path) -> anyhow::Result<()> {
         out_dir.display()
     );
     Ok(())
+}
+
+/// The secret key in the file `key`, or from stdin for `-`: a program that pipes it in has asked for its own password
+/// by then. The key's password is asked on the terminal.
+fn secret_key(key: &Path) -> anyhow::Result<minisign::SecretKey> {
+    let text = if key.as_os_str() == "-" {
+        std::io::read_to_string(std::io::stdin()).context("reading the secret key from stdin")?
+    } else {
+        std::fs::read_to_string(key)
+            .with_context(|| format!("reading the secret key {}", key.display()))?
+    };
+    anyhow::ensure!(
+        !text.is_empty(),
+        "no secret key on stdin: the program before the pipe failed"
+    );
+    minisign::SecretKeyBox::from_string(&text)
+        .and_then(|sealed| sealed.into_secret_key(None))
+        .context("opening the secret key")
 }
 
 /// Checks the firmware files of the release `tag` in `dir`, as `pw` will once it is published.

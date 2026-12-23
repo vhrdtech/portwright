@@ -24,14 +24,28 @@ use minisign_verify::{PublicKey, Signature};
 pub const RELEASE_KEYS: &[ReleaseKey] = &[
     ReleaseKey::new(
         "2027",
-        "RWS7ZJbw2sS9bnV8mGFjlo529n8k7aD2dHTCPUVCBjogOV7+zrkyqo4h",
+        key_line(include_str!("../../deploy/release-keys/2027.pub")),
     ),
-    // the next one: its secret half is only offline
+    // the next one
     ReleaseKey::new(
         "spare",
-        "RWR22wj6P53mvGEa1I/Qmt7UWpK5DNxKKgtKDjNA/vRVHco0+snN7YTi",
+        key_line(include_str!("../../deploy/release-keys/spare.pub")),
     ),
 ];
+
+/// The key in a minisign `.pub` file: its second line, after the comment.
+const fn key_line(file: &'static str) -> &'static str {
+    let mut start = 0;
+    while file.as_bytes()[start] != b'\n' {
+        start += 1;
+    }
+    start += 1;
+    let mut end = start;
+    while end < file.len() && !file.as_bytes()[end].is_ascii_whitespace() {
+        end += 1;
+    }
+    file.split_at(end).0.split_at(start).1
+}
 
 /// The board the firmware of this repository is for.
 pub const BOARD: &str = "b153";

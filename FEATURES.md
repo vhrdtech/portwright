@@ -2214,7 +2214,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   more than 20 mV or 20 mA off; points at 5 V alone, and values from a single point, give warnings. Not run on a
   board: steps at FW-9.
 - 🧪 **CLI-61 Signed firmware releases** (`portwright-core/src/signature.rs`, `release.rs`, `xtask fw-sign`,
-  `just fw-sign TAG KEY`; threats, reasons and the maintainer's steps in `design/packaging/index.md`): `fw update` and
+  `just fw-sign TAG`, `just fw-publish TAG`, `deploy/release-keys/`; threats, reasons and the maintainer's steps in `design/packaging/index.md`): `fw update` and
   `fw first-flash` write a downloaded image only with a minisign signature of a key in `RELEASE_KEYS`, whose signed
   comment names file, version, board and revision. Several keys are accepted, so a key can be changed. The secret key
   is never on GitHub: the maintainer builds and signs, CI does not. A local ELF is written unsigned, stderr says so. A
