@@ -13,10 +13,12 @@ portwright_boot = { path = "../portwright_boot" }
 ww_gpio = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 # `acm`: the line setting of the serial port as `uart[0]` takes it; `rx_pool`: the chunk size
 ww_uart = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
+# `can`: configuration, filters and frames of the CAN ports
+ww_can_bus = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 usb251xb = { version = "0.1.0", default-features = false }
 # MaxLen / RefVec of the PD log records (`pd`)
 shrink_wrap = { git = "https://github.com/romixlab/shrink_wrap", default-features = false }
-ww_si = { git = "https://github.com/vhrdtech/ww_base", default-features = false, features = ["time", "electrical", "u16", "u32", "i32"] }
+ww_si = { git = "https://github.com/vhrdtech/ww_base", default-features = false, features = ["time", "electrical", "dimensionless", "information", "counting", "u16", "u32", "i32"] }
 
 [dev-dependencies]
 embassy-futures = "0.1.2"

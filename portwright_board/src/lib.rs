@@ -33,6 +33,7 @@
 pub mod acm;
 pub mod button;
 pub mod calibration;
+pub mod can;
 pub mod clients;
 pub mod die_temperature;
 pub mod expander;

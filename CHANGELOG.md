@@ -25,6 +25,12 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - API: `trip_delay` in `VbusMode::Auto`, 0 by default; older firmware is reported (FW-114).
 - Trip delay also in `pw settings set plug_vbus_at_boot auto`, Python `power.on()` and `VbusMode.auto()`, and the mock (FW-114).
 - Tested: trip delay on the host and the mock, firmware built dev and release; not run on a rev B board (FW-114).
+- Firmware feature `can`: CAN and CAN FD on the plug and the header, in a build without the network interface (FW-36).
+- Bit rates that leave too little room for the clocks of two nodes are refused (FW-36).
+- Without a USB host for 10 s, or 2 K of drift, a CAN port stops sending and only listens (FW-36).
+- API: `can[]` with frames, filters, error state and the outcome of each send, in 0.13.3 / w4.7 (API-31).
+- `just fw-build` and a CI job link the default firmware and the CAN build, dev and release (FW-36).
+- Tested: CAN on the host and the mock, firmware built dev and release; not run on a rev B board (FW-36).
 - `pw sbu usb status | on | off` connects the plug's SBU lines to hub port 4; not run on a board (CLI-45).
 
 ### Changed

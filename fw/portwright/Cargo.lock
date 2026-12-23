@@ -136,6 +136,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "46afbd2983a5d5a7bd740ccb198caf5b82f45c40c09c0eed36052d91cb92e719"
 
 [[package]]
+name = "bitfield-struct"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3ca6739863c590881f038d033a146c51ddae239186a4327014839fd864f44ed5"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "bitflags"
 version = "1.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -173,6 +184,20 @@ name = "byteorder"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1fd0f2584146f6f2ef48085050886acf353beff7305ebd1ae69500e27c67f64b"
+
+[[package]]
+name = "canzone"
+version = "0.5.0"
+source = "git+https://github.com/romixlab/canzone?rev=6978c1b702a7b0a56e9565bb539e82e8780a1216#6978c1b702a7b0a56e9565bb539e82e8780a1216"
+dependencies = [
+ "bitfield-struct",
+ "critical-section",
+ "defmt 1.2.0",
+ "embassy-sync",
+ "exact_units",
+ "portable-atomic",
+ "static_cell",
+]
 
 [[package]]
 name = "cargo_toml"
@@ -1197,6 +1222,7 @@ dependencies = [
  "bedrock_led",
  "bedrock_sync",
  "bedrock_usb",
+ "canzone",
  "cnt",
  "cortex-m",
  "cortex-m-rt",
@@ -1224,6 +1250,7 @@ dependencies = [
  "wire_weaver",
  "ww_adc",
  "ww_board_info",
+ "ww_can_bus",
  "ww_client_server",
  "ww_counters",
  "ww_date_time",
@@ -1254,6 +1281,7 @@ dependencies = [
  "ww_adc",
  "ww_api",
  "ww_board_info",
+ "ww_can_bus",
  "ww_counters",
  "ww_dfu",
  "ww_firmware_info",
@@ -1277,6 +1305,7 @@ dependencies = [
  "portwright_boot",
  "shrink_wrap",
  "usb251xb",
+ "ww_can_bus",
  "ww_gpio",
  "ww_si",
  "ww_uart",
@@ -2141,6 +2170,15 @@ source = "git+https://github.com/vhrdtech/ww_stdlib#ef8ab3c95c3b80a94f8d76d8e7bf
 dependencies = [
  "ww_api",
  "ww_date_time",
+ "ww_si",
+]
+
+[[package]]
+name = "ww_can_bus"
+version = "0.3.0"
+source = "git+https://github.com/vhrdtech/ww_stdlib#ef8ab3c95c3b80a94f8d76d8e7bfa0d6bf0d5865"
+dependencies = [
+ "ww_api",
  "ww_si",
 ]
 

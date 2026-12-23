@@ -70,12 +70,15 @@
 //!   stream, as a jumper between H1 and H2 does on the firmware.
 //! - What both ports receive goes through the firmware's shared slots (`portwright_board::rx_pool`): 8 KiB for a port
 //!   alone, 4 KiB each while both are open. [`MockState::uart_host_reads`] stops the host.
+//! - `can[]` (module `can`): the plug and the header under the firmware's rules of bit timing, clock tolerance, pins and
+//!   back-feed. [`can::CanNode`] is the second node of each bus: it acknowledges, and answers a data frame on the next ID.
 //! - `i2c[]`, `gpio[]`, `adc`: the scene's devices and levels, under the firmware's rules of who holds a pin.
 //!
 //! A number of a type the firmware lacks, a float for one, is refused as the dongle refuses it (CORE-36): the write
 //! answers `PropertyDesFailed`, the call or stream `ArgsDesFailed`, and nothing changes. [FIRMWARE_NUMBERS] has the types
 //! it reads. There is no switch for this: a client that fails here fails on a dongle.
 
+pub mod can;
 mod charger;
 mod inputs;
 mod numbers;
@@ -382,6 +385,12 @@ pub struct MockState {
     pub settings_fault: Option<u32>,
     pub faults: BoardFaults,
     pub outside: Outside,
+    /// `can[]`: the plug and the header, each with a second node on its bus.
+    pub can: [can::CanPort; 2],
+    /// The CAN clock: only a dongle on a computer's USB has one good enough to send.
+    pub can_clock: portwright_board::can::trim::Clock,
+    /// The firmware is built with `can[]`.
+    pub can_built: bool,
     /// The bench scene on the receptacle, `None` for a bare dongle whose meter reads what the test puts in.
     pub scene: Option<scene::SceneState>,
 }
@@ -544,6 +553,9 @@ impl Default for MockState {
             settings_fault: None,
             faults: BoardFaults::default(),
             outside: Outside::default(),
+            can: Default::default(),
+            can_clock: portwright_board::can::trim::Clock::Locked,
+            can_built: true,
             scene: None,
         };
         state.header_bus_follows(None);
@@ -592,6 +604,9 @@ impl MockState {
         self.release_sbu();
         // the computer sees the device go, and the terminal with it
         self.terminal = serial::MockSerial::new();
+        for port in portwright_board::can::Port::ALL {
+            self.stop_can(port);
+        }
         self.start_vio();
         self.target.reset();
     }
@@ -1525,6 +1540,7 @@ async fn serve(
                         scene_us: backend.server.state.scene.as_ref().map(|scene| scene.now_us),
                     };
                     backend.server.send_serial_copies(&mut out).await;
+                    backend.server.send_can(&mut out).await;
                 }
                 None => break, // MockDevice dropped
             },
@@ -1537,6 +1553,7 @@ async fn serve(
                     backend.server.inputs_events_stream.detach();
                     backend.server.plug_rx.detach();
                     backend.server.plug_monitor.detach();
+                    backend.server.can.detach();
                 }
             }
             Some(ask) = ask_rx.recv() => {

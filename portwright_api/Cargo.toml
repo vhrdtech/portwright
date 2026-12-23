@@ -16,6 +16,7 @@ std = [
     "ww_si/std",
     "ww_adc/std",
     "ww_board_info/std",
+    "ww_can_bus/std",
     "ww_counters/std",
     "ww_dfu/std",
     "ww_firmware_info/std",
@@ -39,6 +40,7 @@ ww_si = { git = "https://github.com/vhrdtech/ww_base", default-features = false,
 # stdlib traits implemented by the API (device contract, indication, IO family)
 ww_adc = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_board_info = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
+ww_can_bus = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_counters = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_dfu = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_firmware_info = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }

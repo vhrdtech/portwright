@@ -2252,6 +2252,7 @@ dependencies = [
  "ww_api",
  "ww_board_info",
  "ww_boot_rom",
+ "ww_can_bus",
  "ww_client_server",
  "ww_counters",
  "ww_date_time",
@@ -2290,6 +2291,7 @@ dependencies = [
  "ww_adc",
  "ww_api",
  "ww_board_info",
+ "ww_can_bus",
  "ww_counters",
  "ww_dfu",
  "ww_firmware_info",
@@ -2363,6 +2365,7 @@ dependencies = [
  "usb251xb",
  "usbpd",
  "usbpd-traits",
+ "ww_can_bus",
  "ww_gpio",
  "ww_settings",
  "ww_si",
@@ -2393,6 +2396,7 @@ dependencies = [
  "wire_weaver_client",
  "ww_adc",
  "ww_board_info",
+ "ww_can_bus",
  "ww_client_server",
  "ww_counters",
  "ww_date_time",
@@ -4119,6 +4123,15 @@ source = "git+https://github.com/vhrdtech/wire_weaver#95d1449c82dab038176fc1ca53
 dependencies = [
  "futures-util",
  "wire_weaver",
+]
+
+[[package]]
+name = "ww_can_bus"
+version = "0.3.0"
+source = "git+https://github.com/vhrdtech/ww_stdlib#ef8ab3c95c3b80a94f8d76d8e7bfa0d6bf0d5865"
+dependencies = [
+ "ww_api",
+ "ww_si",
 ]
 
 [[package]]

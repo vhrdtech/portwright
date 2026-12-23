@@ -37,6 +37,7 @@ ww_si = { git = "https://github.com/vhrdtech/ww_base", features = ["std", "time"
 # stdlib traits of the API tree: the generated client names their types
 ww_adc = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 ww_board_info = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
+ww_can_bus = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 ww_counters = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 ww_dfu = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 # named by the generated client: `clock.set_time_of_day` takes a `ww_date_time::DateTime`

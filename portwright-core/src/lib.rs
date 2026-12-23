@@ -7,6 +7,7 @@
 
 pub mod adc;
 pub mod any_line;
+pub mod can;
 pub mod client;
 pub mod config;
 pub mod console;

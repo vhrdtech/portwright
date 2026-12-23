@@ -7,6 +7,8 @@ mod adc;
 mod board;
 mod boot;
 mod button;
+#[cfg(feature = "can")]
+mod can;
 mod cmsis_dap;
 mod cpu;
 mod expander;
@@ -42,6 +44,8 @@ use defmt::{error, info, unwrap};
 
 use assign_resources::assign_resources;
 use cortex_m_rt::exception;
+#[cfg(feature = "can")]
+use embassy_stm32::rcc::{PllQDiv, mux::Fdcansel};
 use embassy_stm32::{
     Peri, bind_interrupts, dma, i2c as i2c_drv, peripherals,
     rcc::{
@@ -119,6 +123,16 @@ assign_resources! {
         rx_dma: DMA1_CH4,
         tx_dma: DMA1_CH5,
     }
+    can: CanResources {
+        /// `can[0]` on the plug's SBU lines and `can[1]` on H0 / H3 (`src/can.rs`, FW-36). Their pins are the claim
+        /// table's.
+        fdcan1: FDCAN1,
+        fdcan2: FDCAN2,
+        /// Measures HSI16 against HSI48 (`src/can/trim.rs`)
+        tim14: TIM14,
+        /// Its vector runs the CAN tasks; the timer itself is not used
+        tim15: TIM15,
+    }
     settings: SettingsResources {
         /// The ww_settings store in the last 4 pages of bank 2 (`SETTINGS` in memory.x, API-19).
         flash: FLASH,
@@ -168,17 +182,27 @@ async fn boot(spawner: embassy_executor::Spawner, word: portwright_board::boot::
     );
     let mut config = embassy_stm32::Config::default();
     // SYSCLK 64 MHz (max): HSI16 / 1 * 8 = 128 MHz VCO, / 2. AHB and APB undivided, also 64 MHz.
+    #[cfg(not(feature = "can"))]
+    let (mul, divp, divq, divr) = (PllMul::Mul8, PllPDiv::Div4, None, PllRDiv::Div2);
+    // the same clocks from HSI16 * 20 = 320 MHz VCO, which also divides to the FDCANs' 40 MHz
+    #[cfg(feature = "can")]
+    let (mul, divp, divq, divr) = (
+        PllMul::Mul20,
+        PllPDiv::Div10,
+        Some(PllQDiv::Div8),
+        PllRDiv::Div5,
+    );
     config.rcc.hsi = Some(Hsi {
         sys_div: HsiSysDiv::Div1,
     });
     config.rcc.pll = Some(Pll {
         source: PllSource::Hsi,
         prediv: PllPreDiv::Div1,
-        mul: PllMul::Mul8,
+        mul,
         // ADC 32 MHz: the fastest clock at which the longest sample time still gives Vtemp its 5 us
-        divp: Some(PllPDiv::Div4),
-        divq: None,
-        divr: Some(PllRDiv::Div2),
+        divp: Some(divp),
+        divq,
+        divr: Some(divr),
     });
     config.rcc.sys = Sysclk::Pll1R;
     config.rcc.ahb_pre = AHBPrescaler::Div1;
@@ -189,6 +213,10 @@ async fn boot(spawner: embassy_executor::Spawner, word: portwright_board::boot::
     });
     config.rcc.mux.adcsel = Adcsel::Pll1P;
     config.rcc.mux.usbsel = Usbsel::Hsi48;
+    #[cfg(feature = "can")]
+    {
+        config.rcc.mux.fdcansel = Fdcansel::Pll1Q;
+    }
     // RTC from LSI, embassy's default, said here: the backup domain (TAMP registers: the boot word, bkp_cnt!)
     // survives a system reset only while this matches what BDCR holds, else embassy resets the domain to change it
     config.rcc.ls = LsConfig::default_lsi();
@@ -268,6 +296,10 @@ async fn boot(spawner: embassy_executor::Spawner, word: portwright_board::boot::
     let _ = r.uart;
     spawner.spawn(unwrap!(sbu_uart::plug_uart_task(r.plug_uart)));
     i2c::spawn(spawner, r.i2c);
+    #[cfg(feature = "can")]
+    can::start(spawner, r.can);
+    #[cfg(not(feature = "can"))]
+    let _ = r.can;
     // off until a host sets `plug.pd.source`
     pd::start(r.pd);
     ww::start(spawner, usb_driver, last_reset, settings).await;

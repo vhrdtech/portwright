@@ -95,7 +95,8 @@
 //!
 //! 0.13.3 adds the PD sink on the plug (API-24): `plug.pd.caps`, [`Cause::PdSink`] and [`PdSourceError::PdSink`]; and
 //! the trip delay of [`VbusMode::Auto`] (FW-114). [`Swd::port`] puts SWD on the plug or on the header (API-83), with
-//! [`HeaderFunction::Swd`], [`Cause::HeaderSwd`] and [`Cause::HeaderSwdReset`]. Wire `w4.7`.
+//! [`HeaderFunction::Swd`], [`Cause::HeaderSwd`] and [`Cause::HeaderSwdReset`]. `can[]` is CAN and CAN FD on the plug
+//! and the header (API-31), its causes name CAN. Wire `w4.7`.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -159,6 +160,12 @@ pub trait PortwrightApi {
     /// VIO, the signal level of the plug SBU lines and the header lines H1..H3 (FW-81).
     #[since = "w4.1"]
     ww_impl!(vio: Vio);
+    /// CAN and CAN FD at logic level: 0 = plug SBU (SBU1 RX, SBU2 TX, one plug orientation), 1 = header (H0 TX at
+    /// 3.3 V, H3 RX) (API-31). A real bus needs a transceiver. Optional: only a firmware with the cargo feature `can`
+    /// has the group, hosts see it missing in the introspection.
+    #[optional]
+    #[since = "w4.7"]
+    ww_impl!(can[]: ww_can_bus::Can);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1234,6 +1241,15 @@ pub enum Cause {
     /// the target's reset of an SWD session on the header (H3)
     #[since = "w4.7"]
     HeaderSwdReset,
+    /// the bit timing is outside the controller's limits
+    #[since = "w4.7"]
+    CanTiming,
+    /// delay compensation needs a data prescaler of 1 or 2, and an offset and filter of up to 127 clock periods
+    #[since = "w4.7"]
+    CanTdc,
+    /// not a CAN filter: IDs of one kind in rising order, FIFO 0 or 1
+    #[since = "w4.7"]
+    CanFilter,
 }
 
 /// The answer of [`Plug::vbus_pulse`]: the state after the pulse and its edges as the timer saw them.
