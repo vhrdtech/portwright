@@ -906,9 +906,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `meter.reading.vbus_out`: the DUT's real voltage, the switch drop, back-feed seen with the plug off. The divider is
   on the board, and `adc` reads it as `vbus_plug` (FW-99). Labs
   `plug-voltage-mod`, `daisy-chain`.
-- 💡 **FW-36 FDCAN on the plug**: FDCAN1 on SBU (PB8 / PB9) and FDCAN2 on A2 / B2 (PB13 / PB5), classic CAN and CAN
-  FD, logic level (a transceiver on the DUT side for a real bus); A2/B2 have no over-voltage protection. Lab
-  `can-on-the-plug`.
+- 💡 **FW-36 FDCAN on the plug**: FDCAN1 on SBU (one plug orientation only) and FDCAN2 on the header (H0 TX at
+  3.3 V, H3 RX), classic CAN and CAN FD, logic level (a transceiver on the DUT side for a real bus). Rev B does not
+  connect the plug's A2 / B2 to the MCU. Lab `can-on-the-plug`.
 - 💡 **FW-37 Logic analyzer on the header**: timer-paced DMA sampling of H0..H3 into a RAM buffer with a trigger and
   pre-trigger, streamed to the host; a few MS/s buffered, less continuous (USB FS). Lab `logic-analyzer`.
 - 🐛 **FW-40 Small-message throughput down with event-driven observe** (WireWeaver SRV-25, branch server-size):
@@ -1546,7 +1546,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   at 0.5 A and at 3 A, so the plan's stock-sink check did not pass; likely its stored voltage is not 5 V (it is set
   by the ZY's button): to check by hand, then ✅. Not yet: more PDOs, renegotiation, scripted scenarios, PD 3.0
   collision avoidance (FW-54), CLI-44, the ZY12PDN re-test on the FW-58 driver (owner, later). Labs `pd-both-sides`, `pd-edge-cases`.
-- 💡 **API-31 CAN levels**: `can[]` as `ww_can_bus::Can` (0 = SBU / FDCAN1, 1 = A2B2 / FDCAN2): bitrate, FD data
+- 💡 **API-31 CAN levels**: `can[]` as `ww_can_bus::Can` (0 = SBU / FDCAN1, 1 = header / FDCAN2): bitrate, FD data
   rate, frames as a stream with timestamps, send. Lab `can-on-the-plug`.
 - 💡 **API-32 Receptacle as a source**: Rp and a PD source on UCPD1 towards the computer, so a power bank on the plug
   can charge the computer, with a PD data-role swap so the computer stays the USB host (else it loses `pw`). Rev A
@@ -2106,7 +2106,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   file with a check after each, `--seed`, `--for`; `soak report`, `soak replay --from N`. Lab `soak-test`.
 - 💡 **CLI-44 `pw pd scenarios list | run`** (API-30): spec-conformant source scenarios against a DUT's PD sink, an
   HTML report. Lab `pd-edge-cases`.
-- 💡 **CLI-45 `pw sbu usb on | off`**: Plus variant, the SBU pair to hub port 4 (`sbu.route_usb`, API-14). Lab
+- 💡 **CLI-45 `pw sbu usb on | off`**: the SBU pair to hub port 4 (`sbu.route_usb`, API-14). Lab
   `usb-over-sbu`.
 - 💡 **CLI-46 `pw clients`**: who is connected (USB through the server, NCM), what they observe and which leases they
   hold (API-33). Lab `many-clients`.
@@ -2387,14 +2387,14 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   rule (`target/dist/udev/60-portwright.rules`) build in CI and are not installed yet. To check: `just package`, then
   `dpkg-deb -c` and `rpm -qlp` list `/usr/lib/udev/rules.d/60-portwright.rules`, then `pw fw update` on a board as a
   user who has only the package's rule. ^v1.0
-- 🚧 **PKG-5 Lab book**: 48 labs in six levels (first hour, bench, automation, developer, hacker, insane), one Typst
+- 🚧 **PKG-5 Lab book**: 53 labs in six levels (first hour, bench, automation, developer, hacker, insane), one Typst
   file each in `labs/` (goal, setup, steps in CLI / Python / GUI, what you should see, what next), built into one
   PDF (`just labs-book`) and HTML pages with per-lab PDFs (`just build-labs`, Typst 0.15 bundle export,
   experimental). Labs describe Portwright as it should be: each lists the feature IDs it relies on, the header shows
   their status read from FEATURES.md, and the book ends with a feature map, missing first. Most features they use
   are 💡 items added for them. Missing: photos, real output from a rev B board, publishing (docs CI needs Typst and
-  the vhrd package). Catalog and findings in our internal design notes. The labs' `pw` and Python lines were checked
-  against the clap definitions and the Python stubs, with rev B names; none was run on a rev B board. To check there:
+  the vhrd package). Catalog and findings in our internal design notes. Each lab was checked against the rev B
+  schematic, and the `pw` and Python lines that exist ran on the mock; none was run on a rev B board. To check there:
   - `serial-console`, `power-cut-test`: with a 3.3 V UART on SBU, the console shows text in both plug orientations, and
     a cut 0 to 200 ms after "writing" is followed by "boot ok".
   - `i2c-on-the-plug`: with a BME280 (SBU1 = SCL, SBU2 = SDA), `pw i2c scan` lists it, and after turning the plug, again
@@ -2403,6 +2403,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     is half of the cell's voltage.
   - `inrush`: two `pw` processes share the dongle, and `inrush.jsonl` has the samples from before and after switch-on.
   - `swd-over-usb-c`, `swd-memtest`, `portwright-debugs-portwright`: the `probe-rs` and `pw swd` lines as written.
+  - `target-level`: `pw vio detect` on a 1.2 V, a 1.8 V and a 3.3 V board. `power-back-feed`: a device that feeds back.
+  - `safe-first-power-on`: a healthy board trips at 0.3 A at most once, and stays on at 1 A.
+  - `shortest-dropout`: the dropout at the plug with an oscilloscope. `boot-time`: a real timeline.
+  - `hands-free-bootloader`: the relay on an STM32 board's BOOT button, then `dfu-util`.
+  - `usb-over-sbu`: a second USB device on the SBU lines enumerates after `pw.sbu.route_usb()`.
 - ✅ **PKG-4 License**: `MIT OR Apache-2.0` for the firmware, the libraries, the Python module and the CLI: the
   workspace's `license`, `fw/portwright/Cargo.toml`, `LICENSE-MIT` and `LICENSE-APACHE` at the root. The packages of
   PKG-3 read it from the workspace. The hardware is licensed separately (CERN-OHL-S-2.0).

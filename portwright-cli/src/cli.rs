@@ -196,7 +196,7 @@ pub enum Command {
     #[command(subcommand, display_order = 10)]
     Pd(crate::commands::pd::Pd),
 
-    /// Header J101: switched VBUS and the relay
+    /// Header J701: switched VBUS and the relay
     #[command(subcommand, display_order = 11)]
     Header(crate::commands::header::Header),
 

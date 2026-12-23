@@ -4,7 +4,7 @@
   title: [Serial console over the USB-C cable],
   time: "20 min",
   needs: ([Portwright], [a board with UART on its USB-C SBU pins, or the SBU breakout and two wires]),
-  features: ("FW-7", "FW-97", "API-14", "API-20", "CLI-20", "CLI-63", "CLI-77", "CORE-9", "PKG-6"),
+  features: ("FW-7", "FW-97", "API-14", "API-20", "CLI-20", "CLI-63", "CLI-77", "CLI-85", "CORE-9", "PKG-6"),
 )
 
 == Goal
@@ -55,7 +55,11 @@ lines itself. If the board's TX does not idle high, set the orientation with `pw
 #tip[The console, I2C, SWD, and `pw gpio` share the two SBU pins, one at a time. `pw sbu status` shows which function
   has them, and `pw sbu release` frees them.]
 
-#todo[The serial port that needs no `pw`, a CDC-ACM device such as `/dev/ttyACM0`, is not built (`API-20`).]
+#tip[If you do not know the board's I/O voltage, run `pw vio detect` in place of `pw vio set`. The lab "What voltage does
+  this board talk?" explains it.]
+
+#todo[Portwright also offers the console as a serial port of the computer, such as `/dev/ttyACM0`, so a terminal program
+  needs no `pw`. This was not run on a board yet (`API-20`).]
 
 == What next
 

@@ -13,6 +13,10 @@ Understand a USB Power Delivery negotiation by taking part in it: Portwright is 
 source towards your phone, logs both conversations and passes power through. You see what your own device asks for
 and why.
 
+#todo[The software for this lab is not built. Rev B has a Power Delivery controller on each port, but the firmware can only be
+  a source on the plug today. Missing are the sink on the receptacle (`API-23`), the bridge that runs without a computer
+  (`FW-28`), and `pw pd last` (`CLI-25`).]
+
 == Setup
 
 Portwright can't sit invisibly between a charger and a phone: it ends the CC line on both sides. Instead it negotiates

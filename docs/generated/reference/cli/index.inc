@@ -16,7 +16,7 @@ Commands:
                contract
   power        Plug VBUS, the power meter and the header's switched VBUS and
                relay
-  header       Header J101: switched VBUS and the relay
+  header       Header J701: switched VBUS and the relay
   hub          The USB hub: its state and a manual recovery
   input        The push button and the slide switch: their state, and each edge
                as it happens
@@ -103,7 +103,7 @@ Options:
 - [`usb`](cli/usb.md): USB data to the device under test (plug data switch)
 - [`power`](cli/power.md): Plug VBUS, the power meter and the header's switched VBUS and relay
 - [`pd`](cli/pd.md): USB PD source on the plug: offer 5 V to the DUT and show the contract
-- [`header`](cli/header.md): Header J101: switched VBUS and the relay
+- [`header`](cli/header.md): Header J701: switched VBUS and the relay
 - [`hub`](cli/hub.md): The USB hub: its state and a manual recovery
 - [`input`](cli/input.md): The push button and the slide switch: their state, and each edge as it happens
 - [`gpio`](cli/gpio.md): Read and drive general-purpose I/O pins

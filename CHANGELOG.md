@@ -9,9 +9,12 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Added
 
 - `just release-sign VERSION` signs a release and publishes it after a question, from any checkout (CLI-61).
+- Lab book: five new labs: I/O level, back-feed, boot time, short dropouts, hands-free bootloader (PKG-5).
 
 ### Changed
 
+- `pw header` help and the Python docs name the header J701, as on rev B (CLI-16).
+- Lab book: all labs checked against rev B, with corrected pins, limits and safety notes; not run on a board (PKG-5).
 - **Breaking:** `pw` 0.40.0 cannot use this firmware, update `pw`; the new `pw` works with firmware 0.40.0 (API-81).
 - API 0.13.2: the same API with the unit names of exact_units 0.2, wire w4.6 as before (API-81).
 - Libraries: exact_units 0.2.0, ww_base, ww_stdlib 0.21.0, wire_weaver 0.19.1, vhrd_cli 0.3.3, embedded_bedrock 0.14.0 (API-81).

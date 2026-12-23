@@ -4,7 +4,7 @@
   title: [How much does my phone charge with?],
   time: "15 min",
   needs: ([Portwright], [a phone with a USB-C port], [a USB-C charger or the computer's port]),
-  features: ("API-12", "CLI-11", "CORE-4"),
+  features: ("API-12", "CLI-11", "CORE-4", "FW-74"),
 )
 
 == Goal
@@ -45,6 +45,8 @@ the phone and measures it on the way.
   plt.plot(watts); plt.xlabel("time, s"); plt.ylabel("power, W"); plt.show()
   ```
 ])
+
+#cc-open()
 
 == What you should see
 

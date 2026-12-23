@@ -1,13 +1,13 @@
 ## `portwright header`
 
 ```help
-Header J101: switched VBUS and the relay
+Header J701: switched VBUS and the relay
 
 Usage: portwright header [OPTIONS] <COMMAND>
 
 Commands:
-  vbus   Header VBUS_SW (J101 pin 10)
-  relay  The isolated relay contact (J101 pins 11/12)
+  vbus   Header VBUS_SW (J701 pin 10)
+  relay  The isolated relay contact (J701 pins 11/12)
   help   Print this message or the help of the given subcommand(s)
 
 Options:
@@ -57,7 +57,7 @@ Options:
 ### `portwright header vbus`
 
 ```help
-Header VBUS_SW (J101 pin 10)
+Header VBUS_SW (J701 pin 10)
 
 Usage: portwright header vbus [OPTIONS] <COMMAND>
 
@@ -276,7 +276,7 @@ Options:
 ### `portwright header relay`
 
 ```help
-The isolated relay contact (J101 pins 11/12)
+The isolated relay contact (J701 pins 11/12)
 
 Usage: portwright header relay [OPTIONS] <COMMAND>
 

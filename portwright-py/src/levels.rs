@@ -533,7 +533,7 @@ impl Usb {
 // ---------------------------------------------------------------------------------------------------------------
 
 level!(
-    /// Header J101: its switched VBUS_SW and relay U101, as `pw header` drives them.
+    /// Header J701: its switched VBUS_SW and relay U101, as `pw header` drives them.
     Header,
     "Header"
 );

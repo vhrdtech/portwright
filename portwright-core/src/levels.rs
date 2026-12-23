@@ -811,7 +811,7 @@ impl Plug<'_> {
 const CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
 
 level!(
-    /// `header`: J101's VBUS_SW switch and the relay.
+    /// `header`: J701's VBUS_SW switch and the relay.
     Header
 );
 
