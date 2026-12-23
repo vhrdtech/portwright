@@ -92,7 +92,8 @@ def test_a_property_is_a_future_where_the_asyncio_stub_says_so():
         return futures
 
     async def main():
-        async with await MockDevice().open_async() as pw:
+        # the lab firmware has every part
+        async with await MockDevice(variant="lab").open_async() as pw:
             return await asyncio.gather(*read(pw), return_exceptions=True)
 
     answers = asyncio.run(main())

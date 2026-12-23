@@ -91,6 +91,8 @@ pub(crate) struct Info {
     pub variant: String,
     /// `"portwright 0.20.27"`.
     pub firmware: Option<String>,
+    /// Which firmware runs: `"standard"`, or `"lab"`, which has CAN and no network interface.
+    pub firmware_variant: Option<String>,
     /// `"Portwright B153 rev B"`.
     pub board: Option<String>,
     pub uid: Option<String>,
@@ -107,6 +109,7 @@ impl From<&DeviceSummary> for Info {
                 let v = &f.version;
                 format!("{} {}.{}.{}", f.name.as_str(), v.major, v.minor, v.patch)
             }),
+            firmware_variant: s.firmware_variant.map(|v| v.name().to_owned()),
             board: s
                 .board
                 .as_ref()
@@ -122,9 +125,10 @@ impl From<&DeviceSummary> for Info {
 impl Info {
     fn __repr__(&self) -> String {
         format!(
-            "Info(variant={:?}, firmware={}, board={}, uid={}, label={}, last_reset={})",
+            "Info(variant={:?}, firmware={}, firmware_variant={}, board={}, uid={}, label={}, last_reset={})",
             self.variant,
             py_opt(&self.firmware),
+            py_opt(&self.firmware_variant),
             py_opt(&self.board),
             py_opt(&self.uid),
             py_opt(&self.label),

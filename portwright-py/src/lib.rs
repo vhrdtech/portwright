@@ -348,7 +348,7 @@ impl PyDongle {
         pins::I2c::new(&self.shared)
     }
 
-    /// The CAN ports: `can.plug` (SBU) and `can.header` (H0, H3). A firmware build without CAN raises `Unimplemented`.
+    /// The CAN ports: `can.plug` (SBU) and `can.header` (H0, H3). The standard firmware raises `Unimplemented`.
     #[getter]
     fn can(&self) -> can::CanPorts {
         can::CanPorts::new(&self.shared)

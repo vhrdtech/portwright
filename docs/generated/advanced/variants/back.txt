@@ -1,0 +1,7 @@
+$ pw fw update --variant standard --yes
+release v0.25.0: portwright-fw-standard-0.25.0.elf, SHA-256 matches, signed (key test-only)
+0035002B3133510A37363436: portwright 0.25.0 lab (release) -> portwright 0.25.0 standard (release), 6200 bytes in 3.6 s
+portwright: 0035002B3133510A37363436: from the lab to the standard firmware
+portwright: gained: the USB network interface: the start page in a browser, and the API over WebSocket and UDP
+portwright: lost: CAN and CAN FD: `pw can`, and `pw.can` in Python
+portwright: the settings stay

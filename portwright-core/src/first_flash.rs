@@ -609,7 +609,10 @@ pub(crate) mod tests {
         .await
         .unwrap();
         assert_eq!(report.serial, board.serial);
-        assert_eq!(report.new.to_string(), "portwright-mock 0.25.0 (release)");
+        assert_eq!(
+            report.new.to_string(),
+            "portwright-mock 0.25.0 standard (release)"
+        );
         // page 0, the header and the firmware
         assert_eq!(report.bytes, 2048 + image().update_bytes());
         let button = BootButtonReport {

@@ -131,6 +131,11 @@ is refused, also with --force.
 An ELF given as a file is written without a signature check, and a line on
 stderr says so: only give one you trust.
 
+The dongle keeps the firmware variant it runs, standard or lab. --variant
+switches it: standard has the USB network interface, lab has CAN in its room. A
+switch says what is gained and lost and asks first; --yes answers for a script.
+The settings stay. An ELF of the other variant is refused without --variant.
+
 Reboots the dongle into the STM32 ROM bootloader, erases, writes and verifies
 the image, starts it and prints the old and the new version. Takes about 45
 seconds. The USB hub in the dongle stays up, so devices behind it are not
@@ -182,12 +187,21 @@ Options:
 
           [default: auto]
 
+      --variant <VARIANT>
+          Switch to this firmware variant: standard (USB network interface) or
+          lab (CAN) [default: the one that runs]
+
+          [possible values: standard, lab]
+
       --lock-wait <DURATION>
           Wait up to DURATION for a dongle another job holds (`device lock`)
           instead of failing at once
 
           [env: PORTWRIGHT_LOCK_WAIT=]
           [default: 0s]
+
+  -y, --yes
+          Switch the variant without asking; other updates never ask
 
   -v, --verbosity...
           Increase diagnostic detail on stderr (repeatable)
@@ -202,6 +216,8 @@ Examples:
   pw fw update                 the latest release on the selected dongle
   pw fw update --all           the latest release on every connected dongle, one
   after another
+  pw fw update --variant lab   switch to the lab firmware, which has CAN and no
+  network interface
   pw fw update portwright.elf  an ELF built here
   (fw/portwright/target/thumbv6m-none-eabi/release/portwright)
 ```
@@ -224,6 +240,9 @@ step: losing power inside it can lock the chip for good. Interrupted anywhere
 else, the board can be flashed again. The boot page is written too, unless the
 board has the same one. The bootloader does not tell the board's revision: flash
 revision B boards only.
+
+Nor does it tell which firmware variant the board had: without --variant the
+standard one is written, and a line on stderr says so.
 
 Usage: portwright fw first-flash [OPTIONS] [ELF]
 
@@ -251,6 +270,12 @@ Options:
 
           [env: PORTWRIGHT_OUTPUT=]
           [default: text]
+
+      --variant <VARIANT>
+          The firmware variant to write: standard (USB network interface) or lab
+          (CAN) [default: the ELF's, or standard]
+
+          [possible values: standard, lab]
 
       --color <WHEN>
           When to colourise output

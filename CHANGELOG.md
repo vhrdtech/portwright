@@ -25,18 +25,28 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - API: `trip_delay` in `VbusMode::Auto`, 0 by default; older firmware is reported (FW-114).
 - Trip delay also in `pw settings set plug_vbus_at_boot auto`, Python `power.on()` and `VbusMode.auto()`, and the mock (FW-114).
 - Tested: trip delay on the host and the mock, firmware built dev and release; not run on a rev B board (FW-114).
-- Firmware feature `can`: CAN and CAN FD on the plug and the header, in a build without the network interface (FW-36).
+- Firmware feature `can`: CAN and CAN FD on the plug and the header, in the lab firmware (FW-36).
 - Bit rates that leave too little room for the clocks of two nodes are refused (FW-36).
 - Without a USB host for 10 s, or 2 K of drift, a CAN port stops sending and only listens (FW-36).
 - API: `can[]` with frames, filters, error state and the outcome of each send, in 0.13.3 / w4.7 (API-31).
 - `pw can open | dump | send | status | recover | close`, frames as `cansend` and `candump` write them (CLI-41).
 - Python `pw.can` and a python-can interface `portwright`, installed with `portwright[can]` (CLI-41).
-- `just fw-build` and a CI job link the default firmware and the CAN build, dev and release (FW-36).
+- `just fw-build` and a CI job link both firmwares, dev and release (FW-36).
 - Tested: CAN on the host and the mock, firmware built dev and release; not run on a rev B board (FW-36).
+- Two firmwares: `standard` with the USB network, on every shipped board, and `lab` with CAN instead (FW-123).
+- API: `device.firmware_variant` says which firmware runs, in 0.13.3 / w4.7; Python: `pw.info().firmware_variant` (API-85).
+- `pw info` and `pw fw version` show the firmware variant, also in JSON (CLI-93).
+- `pw fw update --variant standard|lab` switches the firmware after a question or with `--yes`; settings stay (CLI-93).
+- `pw fw first-flash --variant`; without it, a line says that the standard firmware is written (CLI-93).
+- A command the running firmware lacks names the firmware that has it and the switch, also in Python (CORE-37).
+- Tested: both firmwares on the host and the mock, built dev and release; not run on a rev B board (FW-123).
 - `pw sbu usb status | on | off` connects the plug's SBU lines to hub port 4; not run on a board (CLI-45).
 
 ### Changed
 
+- `pw fw update` keeps the dongle's firmware variant and refuses a file of the other one without `--variant` (CLI-93).
+- Release files are named `portwright-fw-VARIANT-X.Y.Z.elf`; the signature also covers the variant (PKG-22).
+- `just fw-release`, `fw-sign`, `fw-check` and `release-sign` handle both firmwares with one key password (PKG-22).
 - `pw swd release` frees the port in use, and prints `header: uart` after a session on the header (CLI-89).
 - `pw swd orientation` prints `in use: none, no SWD session on the plug` without one (CLI-17).
 - Lab book: the SWD labs also work with four jumper wires to the header; the SBU breakout is dropped (PKG-6).

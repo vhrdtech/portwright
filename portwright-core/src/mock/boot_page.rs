@@ -49,8 +49,8 @@ impl ImageCheck for Flash<'_> {
 /// Where a chip whose flash is not empty ends up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Outcome {
-    /// A firmware runs, of this version when it is one of [super::release::mock_firmware_elf].
-    Firmware(Option<[u32; 3]>),
+    /// A firmware runs, this one when it is one of [super::release::mock_firmware_elf].
+    Firmware(Option<MockFirmware>),
     Rom,
 }
 
@@ -73,7 +73,7 @@ pub(super) fn start(flash: &SimStm32Dfu, mut entry: Entry, word: &mut BootWord) 
                 let firmware = MockFirmware::read(&flash.memory(IMAGE_START, MOCK_HEADER_BYTES));
                 if firmware.is_none_or(|f| !f.crashes) {
                     *word = word.healthy();
-                    return Outcome::Firmware(firmware.map(|f| f.version));
+                    return Outcome::Firmware(firmware);
                 }
             }
         }

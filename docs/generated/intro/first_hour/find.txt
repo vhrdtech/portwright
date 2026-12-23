@@ -6,7 +6,7 @@ path        3-2.1
 serial      0035002B3133510A37363436
 variant     Main
 board       Portwright B153 rev B
-firmware    portwright 0.24.0
+firmware    portwright 0.24.0 standard
 api         0.13.3
 uid         0035002B3133510A37363436
 label

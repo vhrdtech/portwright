@@ -107,7 +107,7 @@ impl SimBoards {
 
 impl SimBoard {
     /// What the chip does now, after the firmware's reboot requests and the boot page's decision; a firmware it runs
-    /// tells the version and the boot page written.
+    /// tells the version, the variant and the boot page written.
     async fn now(&self) -> Running {
         let reboots = self.mock.with(|s| s.reboots.len()).await;
         if self.reboots.swap(reboots, Ordering::Relaxed) < reboots {
@@ -128,16 +128,16 @@ impl SimBoard {
             boot.is_running = outcome != Outcome::Rom;
             outcome
         };
-        let Outcome::Firmware(version) = started else {
+        let Outcome::Firmware(firmware) = started else {
             self.chip.enter_bootloader();
             return Running::Bootloader;
         };
         let page = boot_page::page_in(self.chip.rom());
         self.mock.with(move |s| s.boot_page = page).await;
-        if let Some(version) = version
+        if let Some(f) = firmware
             && let Some(mock) = super::running(self.mock.path())
         {
-            mock.boot(version).await;
+            mock.boot(f.version, f.variant).await;
         }
         running
     }

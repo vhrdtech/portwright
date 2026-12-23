@@ -686,7 +686,8 @@ fn port_json(side: Side, state: &PortState) -> serde_json::Value {
 mod tests {
     use super::*;
     use crate::output::render;
-    use portwright_core::mock::{MockDevice, MockDeviceExt as _};
+    use portwright_core::FirmwareVariant;
+    use portwright_core::mock::{MockDevice, MockDeviceExt as _, MockState};
 
     #[test]
     fn recoveries() {
@@ -700,7 +701,13 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn states_name_the_sample_points_in_use() {
-        let mock = MockDevice::start("cli/can_states");
+        let mock = MockDevice::start_with(
+            "cli/can_states",
+            MockState {
+                firmware_variant: FirmwareVariant::Lab,
+                ..MockState::default()
+            },
+        );
         let dongle = mock.open().await.unwrap();
         let mut asked = Setup::fd(1_000_000, 5_000_000);
         asked.mode = Mode::InternalLoopback;

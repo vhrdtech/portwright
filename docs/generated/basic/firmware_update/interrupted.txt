@@ -4,6 +4,7 @@ in the ROM bootloader, as an interrupted update leaves a board; `pw fw first-fla
   61346B370A51 at 3-2.1
 [exit 3]
 $ pw fw first-flash
-release v0.25.0: portwright-fw-0.25.0.elf, SHA-256 matches, signed (key test-only)
-61346B370A51: portwright 0.25.0 (release), 6200 bytes in 3.6 s
+release v0.25.0: portwright-fw-standard-0.25.0.elf, SHA-256 matches, signed (key test-only)
+61346B370A51: portwright 0.25.0 standard (release), 6200 bytes in 3.6 s
 61346B370A51: boot button already set (FLASH_OPTR 0xfefffeaa)
+portwright: a board in the bootloader cannot say which firmware it had: writing the standard firmware (--variant lab for the other)

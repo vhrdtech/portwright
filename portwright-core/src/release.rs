@@ -1,10 +1,10 @@
 //! Firmware releases (CLI-60): the latest release's firmware image, downloaded and checked before anything is written.
 //!
-//! Every release on GitHub (`vhrdtech/portwright`) carries the firmware ELF as `portwright-fw-X.Y.Z.elf`, its SHA-256
-//! as `portwright-fw-X.Y.Z.elf.sha256`, in `sha256sum` format (PKG-14), and its signature as
-//! `portwright-fw-X.Y.Z.elf.minisig` (CLI-61). [download] fetches all three, compares the SHA-256, checks the signature
-//! and only then parses the image, which must say the release's version itself. After any failure nothing reaches the
-//! dongle.
+//! Every release on GitHub (`vhrdtech/portwright`) carries two firmwares, `standard` and `lab` ([crate::variant]). Each
+//! is an ELF `portwright-fw-VARIANT-X.Y.Z.elf` with its SHA-256 in `sha256sum` format as `.elf.sha256` (PKG-14) and its
+//! signature as `.elf.minisig` (CLI-61). [download] fetches the three files of one, compares the SHA-256, checks the
+//! signature and only then parses the image, which must say the release's version and the variant itself. After any
+//! failure nothing reaches the dongle.
 //!
 //! What is trusted: the keys in [crate::signature::RELEASE_KEYS]. The checksum tells a corrupted or cut download from a
 //! forged one. TLS to GitHub (rustls with the Mozilla roots of `webpki-roots`, HTTPS only, redirects too) and the
@@ -24,6 +24,7 @@ use crate::signature::{
     SignatureError,
 };
 use crate::update::FirmwareVersion;
+use crate::variant::FirmwareVariant;
 
 /// The repository whose releases carry the firmware.
 pub const GITHUB_REPO: &str = "vhrdtech/portwright";
@@ -40,7 +41,7 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Longest wait between two reads of an answer.
 pub const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Prefix and suffix of a firmware asset's name: `portwright-fw-0.25.0.elf`.
+/// Prefix and suffix of a firmware asset's name: `portwright-fw-lab-0.25.0.elf`.
 const ELF_PREFIX: &str = "portwright-fw-";
 const ELF_SUFFIX: &str = ".elf";
 const CHECKSUM_SUFFIX: &str = ".sha256";
@@ -85,11 +86,14 @@ pub enum ReleaseError {
         #[source]
         source: serde_json::Error,
     },
-    /// The release has no firmware ELF of the tag's version with its checksum file.
+    /// The release lacks the firmware ELF of a variant in the tag's version, or its checksum file.
     #[error(
-        "release {tag} has no firmware (`{ELF_PREFIX}X.Y.Z{ELF_SUFFIX}` and its `{CHECKSUM_SUFFIX}`)"
+        "release {tag} has no {variant} firmware (`{ELF_PREFIX}{variant}-X.Y.Z{ELF_SUFFIX}` and its `{CHECKSUM_SUFFIX}`)"
     )]
-    NoFirmware { tag: String },
+    NoFirmware {
+        tag: String,
+        variant: FirmwareVariant,
+    },
     /// An asset's address is not a download of [GITHUB_REPO] over HTTPS.
     #[error("{url} is not a release download of {repo}")]
     ForeignUrl { url: String, repo: String },
@@ -120,6 +124,13 @@ pub enum ReleaseError {
         expected: Box<semver::Version>,
         says: Option<Box<semver::Version>>,
     },
+    /// The image says it is the other variant than its name, or none.
+    #[error("{name} is not the {expected} firmware: the image {}", image_says_variant(*.says))]
+    ImageVariant {
+        name: String,
+        expected: FirmwareVariant,
+        says: Option<FirmwareVariant>,
+    },
     /// The image passed the checks but is not a firmware ELF that fits the dongle's flash.
     #[error("{name}")]
     Image {
@@ -136,6 +147,13 @@ fn image_says(version: Option<&semver::Version>) -> String {
     }
 }
 
+fn image_says_variant(variant: Option<FirmwareVariant>) -> String {
+    match variant {
+        Some(variant) => format!("says it is the {variant} firmware"),
+        None => "does not say its variant".to_owned(),
+    }
+}
+
 /// One file of a release.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Asset {
@@ -144,20 +162,35 @@ pub struct Asset {
     pub size_bytes: u64,
 }
 
-/// The firmware of a release: its tag, the firmware's version and its files.
+/// The files of one variant in a release.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct FirmwareRelease {
-    /// The release's tag, `v0.25.0`.
-    pub tag: String,
-    /// The firmware's version, from the tag. The image's name has the same one.
-    pub version: semver::Version,
+pub struct FirmwareFiles {
     pub elf: Asset,
     pub checksum: Asset,
     /// The image's signature, `None` for a release that is not signed.
     pub signature: Option<Asset>,
 }
 
+/// The firmware of a release: its tag, the firmware's version and the files of both variants.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct FirmwareRelease {
+    /// The release's tag, `v0.25.0`.
+    pub tag: String,
+    /// The firmware's version, from the tag. The image's name has the same one.
+    pub version: semver::Version,
+    pub standard: FirmwareFiles,
+    pub lab: FirmwareFiles,
+}
+
 impl FirmwareRelease {
+    /// The files of `variant`.
+    pub fn files(&self, variant: FirmwareVariant) -> &FirmwareFiles {
+        match variant {
+            FirmwareVariant::Standard => &self.standard,
+            FirmwareVariant::Lab => &self.lab,
+        }
+    }
+
     /// The release is older than `pw_version`, the version of the asking `pw`. The two are released together, so either
     /// this `pw` is a development build or an old release is offered as the latest. `false` for a version that is not
     /// `X.Y.Z`.
@@ -256,7 +289,7 @@ impl fmt::Display for Freshness {
     }
 }
 
-/// The signature file of `release`, when `source` has a key to check it with.
+/// The signature file of `variant` in `release`, when `source` has a key to check it with.
 ///
 /// # Errors
 ///
@@ -264,47 +297,53 @@ impl fmt::Display for Freshness {
 pub fn signature_asset<'r>(
     source: &dyn ReleaseSource,
     release: &'r FirmwareRelease,
+    variant: FirmwareVariant,
 ) -> Result<&'r Asset, SignatureError> {
     if source.accepted_keys().is_empty() {
         return Err(SignatureError::NoKeys);
     }
-    release
+    let files = release.files(variant);
+    files
         .signature
         .as_ref()
         .ok_or_else(|| SignatureError::Unsigned {
-            name: signature_name(&release.elf.name),
+            name: signature_name(&files.elf.name),
         })
 }
 
-/// The latest release's firmware: the checksum file and the signature, then the image, which is parsed only after both
-/// matched, and must say the release's version. `on_progress(done, total)` follows the image's bytes.
+/// The latest release's firmware `variant`: the checksum file and the signature, then the image, which is parsed only
+/// after both matched, and must say the release's version and the variant. `on_progress(done, total)` follows the image's bytes.
 ///
 /// # Errors
 ///
 /// [ReleaseError::Signature] when the image is not signed by an accepted key as this version's firmware; without a key
 /// or a signature file nothing is fetched. [ReleaseError::ChecksumMismatch] when the image's SHA-256 differs from the
-/// checksum file, [ReleaseError::ImageVersion] when the image says another version, the other [ReleaseError]s when a
-/// file can't be fetched or read.
+/// checksum file, [ReleaseError::ImageVersion] or [ReleaseError::ImageVariant] when the image says another version or
+/// variant, the other [ReleaseError]s when a file can't be fetched or read.
 pub fn download(
     source: &dyn ReleaseSource,
     release: &FirmwareRelease,
+    variant: FirmwareVariant,
     on_progress: &mut dyn FnMut(u64, u64),
 ) -> Result<Downloaded, ReleaseError> {
-    let signature = signature_asset(source, release).map_err(|source| ReleaseError::Signature {
-        name: release.elf.name.clone(),
-        source,
-    })?;
-    let checksum = source.fetch(&release.checksum, CHECKSUM_SIZE_MAX_BYTES, &mut |_, _| {})?;
+    let files = release.files(variant);
+    let signature =
+        signature_asset(source, release, variant).map_err(|source| ReleaseError::Signature {
+            name: files.elf.name.clone(),
+            source,
+        })?;
+    let checksum = source.fetch(&files.checksum, CHECKSUM_SIZE_MAX_BYTES, &mut |_, _| {})?;
     let signature = source.fetch(signature, SIGNATURE_SIZE_MAX_BYTES, &mut |_, _| {})?;
-    if release.elf.size_bytes > ELF_SIZE_MAX_BYTES {
+    if files.elf.size_bytes > ELF_SIZE_MAX_BYTES {
         return Err(ReleaseError::TooBig {
-            url: release.elf.url.clone(),
+            url: files.elf.url.clone(),
             max_bytes: ELF_SIZE_MAX_BYTES,
         });
     }
-    let elf = source.fetch(&release.elf, ELF_SIZE_MAX_BYTES, on_progress)?;
+    let elf = source.fetch(&files.elf, ELF_SIZE_MAX_BYTES, on_progress)?;
     check_files(
         source.accepted_keys(),
+        variant,
         &release.version,
         &elf,
         &checksum,
@@ -312,21 +351,22 @@ pub fn download(
     )
 }
 
-/// The firmware in the three files of release `version`, when they pass every check: `elf` against `checksum`, then
-/// `signature` by one of `keys`, then the version the image says. [download] ends here, and so does the check of a
-/// release before it is published.
+/// The firmware `variant` in its three files of release `version`, when they pass every check: `elf` against
+/// `checksum`, then `signature` by one of `keys`, then the version and the variant the image says. [download] ends
+/// here, and so does the check of a release before it is published.
 ///
 /// # Errors
 ///
 /// As [download], without those of fetching.
 pub fn check_files(
     keys: &[ReleaseKey],
+    variant: FirmwareVariant,
     version: &semver::Version,
     elf: &[u8],
     checksum: &[u8],
     signature: &[u8],
 ) -> Result<Downloaded, ReleaseError> {
-    let (name, checksum_name) = asset_names(version);
+    let (name, checksum_name) = asset_names(variant, version);
     let expected = parse_checksum(checksum, &checksum_name, &name)?;
     let actual = hex(&Sha256::digest(elf));
     if actual != expected {
@@ -338,7 +378,7 @@ pub fn check_files(
     }
     // bytes that are not UTF-8 fail the check as replacement characters
     let signature = String::from_utf8_lossy(signature);
-    let statement = signature::statement(&name, version);
+    let statement = signature::statement(&name, variant, version);
     let key = signature::verify(keys, elf, &signature, &statement).map_err(|source| {
         ReleaseError::Signature {
             name: name.clone(),
@@ -346,21 +386,22 @@ pub fn check_files(
         }
     })?;
     Ok(Downloaded {
-        image: release_image(elf, &name, version)?,
+        image: release_image(elf, &name, variant, version)?,
         signed_by: key.name.clone().into_owned(),
     })
 }
 
-/// The image `elf` named `name` as the firmware of release `version`, for boards of [REVISION]. Signatures are not
+/// The image `elf` named `name` as the firmware `variant` of release `version`, for boards of [REVISION]. Signatures are not
 /// checked here: [check_files] does.
 ///
 /// # Errors
 ///
 /// [ReleaseError::Image] when `elf` is not a firmware, [ReleaseError::ImageVersion] when it says another version than
-/// `version`, or none.
+/// `version`, or none, and [ReleaseError::ImageVariant] the same for `variant`.
 pub fn release_image(
     elf: &[u8],
     name: &str,
+    variant: FirmwareVariant,
     version: &semver::Version,
 ) -> Result<FirmwareImage, ReleaseError> {
     let image = FirmwareImage::from_elf(elf).map_err(|e| ReleaseError::Image {
@@ -374,12 +415,19 @@ pub fn release_image(
             says: image.version().cloned().map(Box::new),
         });
     }
+    if image.variant() != Some(variant) {
+        return Err(ReleaseError::ImageVariant {
+            name: name.to_owned(),
+            expected: variant,
+            says: image.variant(),
+        });
+    }
     Ok(image.signed_for(REVISION))
 }
 
-/// The names of a release's firmware assets for `version`: the image and its checksum file.
-pub fn asset_names(version: &semver::Version) -> (String, String) {
-    let elf = format!("{ELF_PREFIX}{version}{ELF_SUFFIX}");
+/// The names of a release's firmware assets for `variant` and `version`: the image and its checksum file.
+pub fn asset_names(variant: FirmwareVariant, version: &semver::Version) -> (String, String) {
+    let elf = format!("{ELF_PREFIX}{variant}-{version}{ELF_SUFFIX}");
     let checksum = format!("{elf}{CHECKSUM_SUFFIX}");
     (elf, checksum)
 }
@@ -421,12 +469,14 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The firmware of a release as the GitHub API lists it (`GET /repos/{repo}/releases/latest`): for the tag `vX.Y.Z` the
-/// asset `portwright-fw-X.Y.Z.elf`, its `.sha256` and its `.minisig` if it has one, downloads of `repo` over HTTPS.
+/// The firmware of a release as the GitHub API lists it (`GET /repos/{repo}/releases/latest`): for the tag `vX.Y.Z` and
+/// each variant the asset `portwright-fw-VARIANT-X.Y.Z.elf`, its `.sha256` and its `.minisig` if it has one, downloads of
+/// `repo` over HTTPS.
 ///
 /// # Errors
 ///
-/// [ReleaseError::Listing] when `json` is not a release, [ReleaseError::NoFirmware] without image or checksum,
+/// [ReleaseError::Listing] when `json` is not a release, [ReleaseError::NoFirmware] without the image or
+/// the checksum of either variant,
 /// [ReleaseError::ForeignUrl] when an asset is not a download of `repo`.
 pub fn parse_listing(json: &str, repo: &str) -> Result<FirmwareRelease, ReleaseError> {
     #[derive(serde::Deserialize)]
@@ -445,20 +495,17 @@ pub fn parse_listing(json: &str, repo: &str) -> Result<FirmwareRelease, ReleaseE
         repo: repo.to_owned(),
         source,
     })?;
-    let no_firmware = || ReleaseError::NoFirmware {
+    let no_firmware = |variant| ReleaseError::NoFirmware {
         tag: listing.tag_name.clone(),
+        variant,
     };
     // from the tag, so an image of another version attached to this release is not taken for this one
     let version = listing
         .tag_name
         .strip_prefix('v')
         .and_then(|v| semver::Version::parse(v).ok())
-        .ok_or_else(no_firmware)?;
-    let (elf_name, checksum_name) = asset_names(&version);
+        .ok_or_else(|| no_firmware(FirmwareVariant::Standard))?;
     let named = |name: &str| listing.assets.iter().find(|a| a.name == name);
-    let elf = named(&elf_name).ok_or_else(no_firmware)?;
-    let checksum = named(&checksum_name).ok_or_else(no_firmware)?;
-    let signature = named(&signature_name(&elf_name));
     let prefix = format!("https://github.com/{repo}/releases/download/");
     let asset = |a: &ListedAsset| {
         if a.browser_download_url.starts_with(&prefix) {
@@ -474,12 +521,22 @@ pub fn parse_listing(json: &str, repo: &str) -> Result<FirmwareRelease, ReleaseE
             })
         }
     };
+    let files = |variant| {
+        let (elf_name, checksum_name) = asset_names(variant, &version);
+        let elf = named(&elf_name).ok_or_else(|| no_firmware(variant))?;
+        let checksum = named(&checksum_name).ok_or_else(|| no_firmware(variant))?;
+        let signature = named(&signature_name(&elf_name));
+        Ok(FirmwareFiles {
+            elf: asset(elf)?,
+            checksum: asset(checksum)?,
+            signature: signature.map(asset).transpose()?,
+        })
+    };
     Ok(FirmwareRelease {
         tag: listing.tag_name.clone(),
+        standard: files(FirmwareVariant::Standard)?,
+        lab: files(FirmwareVariant::Lab)?,
         version,
-        elf: asset(elf)?,
-        checksum: asset(checksum)?,
-        signature: signature.map(asset).transpose()?,
     })
 }
 
@@ -597,9 +654,9 @@ mod tests {
 
     #[test]
     fn a_written_checksum_file_reads_back() {
-        let (elf, sums) = asset_names(&semver::Version::new(0, 25, 0));
-        assert_eq!(elf, "portwright-fw-0.25.0.elf");
-        assert_eq!(sums, "portwright-fw-0.25.0.elf.sha256");
+        let (elf, sums) = asset_names(FirmwareVariant::Lab, &semver::Version::new(0, 25, 0));
+        assert_eq!(elf, "portwright-fw-lab-0.25.0.elf");
+        assert_eq!(sums, "portwright-fw-lab-0.25.0.elf.sha256");
         let file = checksum_file(&elf, b"image");
         assert_eq!(
             parse_checksum(file.as_bytes(), &sums, &elf).unwrap(),
@@ -609,44 +666,51 @@ mod tests {
     }
 
     fn listing(elf_url: &str) -> String {
-        serde_json::json!({
-            "tag_name": "v0.25.0",
-            "draft": false,
-            "assets": [
-                {"name": "portwright-x86_64-linux.tar.gz", "size": 10,
-                 "browser_download_url": "https://github.com/vhrdtech/portwright/releases/download/v0.25.0/portwright-x86_64-linux.tar.gz"},
-                {"name": "portwright-fw-0.25.0.elf.sha256", "size": 90,
-                 "browser_download_url": "https://github.com/vhrdtech/portwright/releases/download/v0.25.0/portwright-fw-0.25.0.elf.sha256"},
-                {"name": "portwright-fw-0.25.0.elf.minisig", "size": 300,
-                 "browser_download_url": "https://github.com/vhrdtech/portwright/releases/download/v0.25.0/portwright-fw-0.25.0.elf.minisig"},
-                {"name": "portwright-fw-0.25.0.elf", "size": 4_000_000, "browser_download_url": elf_url},
-            ]
-        })
-        .to_string()
+        const DOWNLOADS: &str = "https://github.com/vhrdtech/portwright/releases/download/v0.25.0";
+        let other = "portwright-x86_64-linux.tar.gz";
+        let mut assets = vec![serde_json::json!({
+            "name": other, "size": 10, "browser_download_url": format!("{DOWNLOADS}/{other}"),
+        })];
+        for variant in FirmwareVariant::ALL {
+            let elf = format!("portwright-fw-{variant}-0.25.0.elf");
+            for (suffix, size) in [(".sha256", 90), (".minisig", 300), ("", 4_000_000)] {
+                let name = format!("{elf}{suffix}");
+                let url = match (variant, suffix) {
+                    (FirmwareVariant::Standard, "") => elf_url.to_owned(),
+                    _ => format!("{DOWNLOADS}/{name}"),
+                };
+                assets.push(serde_json::json!({
+                    "name": name, "size": size, "browser_download_url": url,
+                }));
+            }
+        }
+        serde_json::json!({"tag_name": "v0.25.0", "draft": false, "assets": assets}).to_string()
     }
 
-    const ELF_URL: &str =
-        "https://github.com/vhrdtech/portwright/releases/download/v0.25.0/portwright-fw-0.25.0.elf";
+    const ELF_URL: &str = "https://github.com/vhrdtech/portwright/releases/download/v0.25.0/portwright-fw-standard-0.25.0.elf";
 
     #[test]
     fn listing_gives_the_firmware_its_checksum_and_its_signature() {
         let r = parse_listing(&listing(ELF_URL), GITHUB_REPO).unwrap();
         assert_eq!(r.tag, "v0.25.0");
         assert_eq!(r.version, semver::Version::new(0, 25, 0));
-        assert_eq!(r.elf.name, "portwright-fw-0.25.0.elf");
-        assert_eq!(r.elf.size_bytes, 4_000_000);
-        assert_eq!(r.checksum.name, "portwright-fw-0.25.0.elf.sha256");
-        assert_eq!(
-            r.signature.unwrap().name,
-            "portwright-fw-0.25.0.elf.minisig"
-        );
+        for variant in FirmwareVariant::ALL {
+            let files = r.files(variant);
+            let elf = format!("portwright-fw-{variant}-0.25.0.elf");
+            assert_eq!(files.elf.name, elf);
+            assert_eq!(files.elf.size_bytes, 4_000_000);
+            assert_eq!(files.checksum.name, format!("{elf}.sha256"));
+            let signature = files.signature.as_ref().unwrap();
+            assert_eq!(signature.name, format!("{elf}.minisig"));
+        }
     }
 
     #[test]
     fn listing_without_a_signature_is_still_a_release() {
         let json = listing(ELF_URL).replace(".elf.minisig", ".elf.asc");
         let r = parse_listing(&json, GITHUB_REPO).unwrap();
-        assert_eq!(r.signature, None);
+        assert_eq!(r.standard.signature, None);
+        assert_eq!(r.lab.signature, None);
     }
 
     /// An image of another version than the tag, attached to a newer release, is not that release's firmware.
@@ -666,7 +730,7 @@ mod tests {
 
     #[test]
     fn listing_refuses_a_download_of_another_repository() {
-        let other = "https://github.com/someone/portwright/releases/download/v0.25.0/portwright-fw-0.25.0.elf";
+        let other = "https://github.com/someone/portwright/releases/download/v0.25.0/portwright-fw-standard-0.25.0.elf";
         let e = parse_listing(&listing(other), GITHUB_REPO).unwrap_err();
         assert!(matches!(e, ReleaseError::ForeignUrl { .. }), "{e}");
         let plain = ELF_URL.replace("https://", "http://");
@@ -680,8 +744,12 @@ mod tests {
         let e = parse_listing(json, GITHUB_REPO).unwrap_err();
         assert_eq!(
             e.to_string(),
-            "release v0.25.0 has no firmware (`portwright-fw-X.Y.Z.elf` and its `.sha256`)"
+            "release v0.25.0 has no standard firmware (`portwright-fw-standard-X.Y.Z.elf` and its `.sha256`)"
         );
+        // both or nothing: a release is not whole without the lab firmware
+        let json = listing(ELF_URL).replace("fw-lab-0.25.0.elf\"", "fw-lab-0.24.0.elf\"");
+        let e = parse_listing(&json, GITHUB_REPO).unwrap_err();
+        assert!(e.to_string().contains("has no lab firmware"), "{e}");
         let e = parse_listing("{\"message\": \"Not Found\"}", GITHUB_REPO).unwrap_err();
         assert!(matches!(e, ReleaseError::Listing { .. }), "{e}");
     }
@@ -741,6 +809,7 @@ mod tests {
             git: None,
             dirty,
             profile: profile.into(),
+            variant: None,
         }
     }
 

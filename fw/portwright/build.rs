@@ -1,4 +1,7 @@
-use portwright_boot::image::{HEADER_START, IMAGE_START, VERSION_START, version_record};
+use portwright_boot::image::{
+    FirmwareVariant, HEADER_START, IMAGE_START, VARIANT_START, VERSION_START, variant_record,
+    version_record,
+};
 use std::path::PathBuf;
 use std::{env, fs};
 
@@ -23,8 +26,26 @@ fn main() {
     let version = repo_version();
     // DAP_Info names it to a debugger
     println!("cargo:rustc-env=REPO_VERSION={version}");
+    let has = |feature: &str| env::var_os(format!("CARGO_FEATURE_{feature}")).is_some();
+    // a build with single features is neither: no release takes it, and `pw` reads that it cannot tell
+    let variant = match (has("STANDARD"), has("LAB")) {
+        (true, false) => Some(FirmwareVariant::Standard),
+        (false, true) => Some(FirmwareVariant::Lab),
+        _ => None,
+    };
+    if let Some(variant) = variant {
+        // `device.firmware_variant`
+        println!("cargo:rustc-env=FIRMWARE_VARIANT={variant}");
+    }
+    let mut script = boot_page_sections(&version, variant);
+    if has("NET") && has("CAN") {
+        // refused at the link and not by the compiler: `just fw-lint` checks every feature together
+        script.push_str(
+            "ASSERT(0, \"no firmware variant has both `net` (standard) and `can` (lab): build with one of them\")\n",
+        );
+    }
     // not into memory.x: lld takes the one in the current directory first
-    fs::write(out.join("boot_page.x"), boot_page_sections(&version)).unwrap();
+    fs::write(out.join("boot_page.x"), script).unwrap();
     let (core, pre) = version.split_once('-').unwrap_or((&version, ""));
     let mut parts = core.split('.');
     let mut part = || {
@@ -57,13 +78,17 @@ fn main() {
     println!("cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH");
 }
 
-/// The boot page, room for the image header and the version record behind it (a release is checked with it, CLI-61) as
-/// linker script data, so bins and examples get them alike.
-fn boot_page_sections(version: &str) -> String {
+/// The boot page, room for the image header and the version and variant records behind it (a release is checked with
+/// them, CLI-61) as linker script data, so bins and examples get them alike.
+fn boot_page_sections(version: &str, variant: Option<FirmwareVariant>) -> String {
     let mut header_area = [0xFF; (IMAGE_START - HEADER_START) as usize];
     let record = version_record(version)
         .unwrap_or_else(|| panic!("version {version} does not fit the version record"));
     header_area[(VERSION_START - HEADER_START) as usize..][..record.len()].copy_from_slice(&record);
+    if let Some(record) = variant.map(variant_record) {
+        header_area[(VARIANT_START - HEADER_START) as usize..][..record.len()]
+            .copy_from_slice(&record);
+    }
     let quads = |bytes: &[u8]| -> String {
         bytes
             .as_chunks::<8>()

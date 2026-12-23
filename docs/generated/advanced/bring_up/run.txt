@@ -26,7 +26,7 @@ sbu-open-drain ... pass
 sbu-adc ... measured
 sbu-i2c-scan ... measured
 
-Board 0049002A3133510B37363436 rev B, portwright-mock 0.2.0 (debug)
+Board 0049002A3133510B37363436 rev B, portwright-mock 0.2.0 standard (debug)
 Setup alone, pw 0.40.0 (1a2b3c4), started 2026-12-22T12:00:00Z
 
 measured    temperature [API-12]
@@ -35,7 +35,7 @@ pass        vdda [API-12]
             vdda_as_the_mcu_reads_it 3.300 V (3.135 to 3.465 V)
 pass        identity [FW-105]
             revision B
-            firmware portwright-mock 0.2.0 (debug)
+            firmware portwright-mock 0.2.0 standard (debug)
             variant Main
 pass        boot-record [FW-104]
             boot_page_layout 1

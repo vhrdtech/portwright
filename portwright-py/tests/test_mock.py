@@ -26,6 +26,7 @@ def test_version():
 def test_info(pw):
     info = pw.info()
     assert info.variant == "Main"
+    assert info.firmware_variant == "standard"
     assert info.uid == "0049002A3133510B37363436"
     assert pw.entry.serial == pw.serial
     assert "Dongle(" in repr(pw)

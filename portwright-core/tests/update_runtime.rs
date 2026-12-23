@@ -11,6 +11,7 @@ use portwright_core::mock::release::{MockReleases, mock_firmware_elf};
 use portwright_core::mock::{MockDevice, MockDeviceExt as _};
 use portwright_core::release::{ReleaseSource, download};
 use portwright_core::update::FirmwareImage;
+use portwright_core::variant::{FirmwareVariant, VariantChange};
 
 #[test]
 fn runtime_dropped_after_an_update_does_not_panic() {
@@ -22,7 +23,14 @@ fn runtime_dropped_after_an_update_does_not_panic() {
 
     let releases = MockReleases::new([0, 28, 0]);
     let latest = releases.latest().unwrap();
-    let image = download(&releases, &latest, &mut |_, _| {}).unwrap().image;
+    let image = download(
+        &releases,
+        &latest,
+        FirmwareVariant::Standard,
+        &mut |_, _| {},
+    )
+    .unwrap()
+    .image;
     assert_eq!(
         image.update_bytes(),
         FirmwareImage::from_elf(&mock_firmware_elf([0, 28, 0]))
@@ -39,7 +47,7 @@ fn runtime_dropped_after_an_update_does_not_panic() {
     let report = runtime.block_on(async {
         let dongle = AnyLine::open_entry(mock.entry()).await.unwrap();
         dongle
-            .update_firmware(&Boards::None, &image, |_, _, _| {})
+            .update_firmware(&Boards::None, &image, VariantChange::Refuse, |_, _, _| {})
             .await
     });
     report.unwrap();

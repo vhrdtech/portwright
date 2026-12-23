@@ -44,13 +44,14 @@ enum Command {
         #[arg(default_value = "target/dist/udev")]
         out_dir: PathBuf,
     },
-    /// Write a release's firmware assets: `portwright-fw-X.Y.Z.elf` and its `.sha256`, X.Y.Z the workspace version
+    /// Write a release's firmware assets: `portwright-fw-standard-X.Y.Z.elf`, `portwright-fw-lab-X.Y.Z.elf` and the
+    /// `.sha256` of each, X.Y.Z the workspace version
     FwRelease {
         /// The release tag, refused unless it is `vX.Y.Z` of the workspace version
         #[arg(long)]
         tag: String,
-        /// The firmware ELF of a release build; without it, the firmware is built first
-        elf: Option<PathBuf>,
+        /// A directory with the release builds `standard.elf` and `lab.elf`; without it, both are built first
+        built: Option<PathBuf>,
         #[arg(long, default_value = release_flow::SIGNED_DIR)]
         out_dir: PathBuf,
     },
@@ -65,7 +66,7 @@ enum Command {
         #[arg(long)]
         tag: String,
     },
-    /// Sign the image `fw-release` wrote: `portwright-fw-X.Y.Z.elf.minisig`, on the maintainer's computer only
+    /// Sign both images `fw-release` wrote, a `.minisig` for each, on the maintainer's computer only
     ///
     /// Refuses a checkout that is not exactly the tag, and a key that is not in
     /// `portwright_core::signature::RELEASE_KEYS`: `pw` would refuse the signature.
@@ -84,7 +85,7 @@ enum Command {
         #[arg(long)]
         tag: String,
     },
-    /// Download a release's three firmware files, also of a draft, and check them as `pw fw update` does
+    /// Download a release's six firmware files, also of a draft, and check them as `pw fw update` does
     FwCheck {
         /// The release tag, refused unless it is `vX.Y.Z` of the workspace version
         #[arg(long)]
@@ -97,12 +98,16 @@ fn main() -> anyhow::Result<()> {
         Command::Man { out_dir } => man(&out_dir),
         Command::Completions { out_dir } => completions(&out_dir),
         Command::UdevRule { out_dir } => udev_rule(&out_dir),
-        Command::FwRelease { tag, elf, out_dir } => {
-            let elf = match elf {
-                Some(elf) => elf,
+        Command::FwRelease {
+            tag,
+            built,
+            out_dir,
+        } => {
+            let built = match built {
+                Some(built) => built,
                 None => firmware::build(&std::env::current_dir()?)?,
             };
-            firmware::fw_release(&tag, &elf, &out_dir)
+            firmware::fw_release(&tag, &built, &out_dir)
         }
         Command::ReleaseSign { tag } => release_flow::release_sign(&tag),
         Command::FwSign { tag, key } => release_flow::fw_sign(&tag, key),

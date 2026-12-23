@@ -32,7 +32,7 @@ echo "Error while reading the database: Invalid credentials were provided, pleas
 exit 1
 "#;
 
-/// A checkout with a built image, and the programs the flow runs.
+/// A checkout with the built images, and the programs the flow runs.
 struct Bench {
     dir: TempDir,
     checkout: PathBuf,
@@ -51,8 +51,8 @@ impl Bench {
         std::fs::write(dir.path().join("key"), KEY).unwrap();
         std::fs::write(dir.path().join("db.kdbx"), "").unwrap();
         std::fs::create_dir(dir.path().join("served")).unwrap();
-        let elf = firmware(dir.path(), &firmware::version_of(TAG).unwrap());
-        firmware::fw_release(TAG, &elf, &checkout.join(SIGNED_DIR)).unwrap();
+        let built = firmware(dir.path(), &firmware::version_of(TAG).unwrap());
+        firmware::fw_release(TAG, &built, &checkout.join(SIGNED_DIR)).unwrap();
         Self {
             dir,
             checkout,
@@ -91,11 +91,14 @@ impl Bench {
         self.flow(&mut person).sign(&self.key()).unwrap();
     }
 
-    fn signature(&self) -> PathBuf {
-        let (elf, _) = release::asset_names(&firmware::version_of(TAG).unwrap());
-        self.checkout
-            .join(SIGNED_DIR)
-            .join(release::signature_name(&elf))
+    /// How many of the two signatures are there.
+    fn signatures(&self) -> usize {
+        let version = firmware::version_of(TAG).unwrap();
+        FirmwareVariant::ALL
+            .iter()
+            .map(|variant| release::signature_name(&release::asset_names(*variant, &version).0))
+            .filter(|name| self.checkout.join(SIGNED_DIR).join(name).exists())
+            .count()
     }
 
     /// The commands `gh` got.
@@ -116,12 +119,23 @@ fn two_passwords_and_a_yes_publish_a_release() {
     assert_eq!(bench.gh_log(), gh);
     // the first frame says what is signed
     let first = &person.seen[0];
-    let (elf, _) = release::asset_names(&firmware::version_of(TAG).unwrap());
-    for fact in [TAG, &elf, "SHA-256", "board=", "db.kdbx", ENTRY] {
+    let version = firmware::version_of(TAG).unwrap();
+    let [standard, lab] = FirmwareVariant::ALL.map(|v| release::asset_names(v, &version).0);
+    let facts = [
+        TAG,
+        &standard,
+        &lab,
+        "SHA-256",
+        "variant=standard",
+        "variant=lab",
+    ];
+    for fact in facts.into_iter().chain(["board=", "db.kdbx", ENTRY]) {
         assert!(first.contains(fact), "no {fact}:\n{first}");
     }
     let seen = person.seen.join("\n");
     assert!(!seen.contains("key password"), "{seen}");
+    let served = std::fs::read_dir(bench.dir.path().join("served")).unwrap();
+    assert_eq!(served.count(), 6);
 }
 
 #[test]
@@ -133,7 +147,7 @@ fn a_no_uploads_nothing_and_is_no_error() {
         bench.flow(&mut person).publish().unwrap();
     }
     assert_eq!(bench.gh_log(), "");
-    assert!(bench.signature().exists());
+    assert_eq!(bench.signatures(), 2);
 }
 
 #[test]
@@ -148,7 +162,7 @@ fn three_wrong_passwords_sign_nothing() {
         let e = format!("{e:#}");
         assert!(e.starts_with("nothing was signed: "), "{e}");
         assert!(e.ends_with("wrong 3 times") && !e.contains("wrong-"), "{e}");
-        assert!(!bench.signature().exists());
+        assert_eq!(bench.signatures(), 0);
     }
 }
 
@@ -159,7 +173,7 @@ fn a_key_pw_does_not_accept_leaves_no_signature() {
     let mut person = Script::new(["database password", "key password"]);
     let e = bench.flow(&mut person).sign(&bench.key()).unwrap_err();
     assert_eq!(e.to_string(), "pw would refuse this signature");
-    assert!(!bench.signature().exists());
+    assert_eq!(bench.signatures(), 0);
 }
 
 #[test]
@@ -169,6 +183,24 @@ fn what_is_not_signed_is_not_published() {
     let e = bench.flow(&mut person).publish().unwrap_err();
     assert!(e.to_string().ends_with("are not signed"), "{e}");
     assert_eq!(person.typed, ["yes"]);
+    assert_eq!(bench.gh_log(), "");
+}
+
+/// One of the two signatures is missing: neither variant goes out.
+#[test]
+fn one_variant_alone_is_not_published() {
+    let bench = Bench::plain();
+    bench.sign();
+    let version = firmware::version_of(TAG).unwrap();
+    let (lab, _) = release::asset_names(FirmwareVariant::Lab, &version);
+    let signature = bench
+        .checkout
+        .join(SIGNED_DIR)
+        .join(release::signature_name(&lab));
+    std::fs::remove_file(signature).unwrap();
+    let mut person = Script::new(["yes"]);
+    let e = bench.flow(&mut person).publish().unwrap_err();
+    assert!(e.to_string().ends_with("are not signed"), "{e}");
     assert_eq!(bench.gh_log(), "");
 }
 

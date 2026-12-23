@@ -65,6 +65,30 @@ impl Context {
         exit
     }
 
+    /// Someone can be asked: a person reads stderr and types on stdin.
+    pub fn can_ask(&self) -> bool {
+        self.format == Format::Text
+            && self.host.stdin.is_terminal()
+            && self.host.stderr.is_terminal()
+    }
+
+    /// Asks `question` with "no" as the default: only `y` or `yes` answers yes. Ask only when [Context::can_ask].
+    pub fn confirm(&self, question: impl Display) -> bool {
+        let prefix = self.stderr_theme().dim(PREFIX);
+        let mut stderr = self.host.stderr.writer();
+        _ = stderr.write_all(format!("{prefix} {question} [y/N] ").as_bytes());
+        _ = stderr.flush();
+        let mut pieces = self.host.stdin.pieces();
+        let mut answer = Vec::new();
+        while !answer.contains(&b'\n')
+            && let Some(piece) = pieces.blocking_recv()
+        {
+            answer.extend_from_slice(&piece);
+        }
+        let answer = String::from_utf8_lossy(&answer).trim().to_lowercase();
+        matches!(answer.as_str(), "y" | "yes")
+    }
+
     /// Reports the error the command ends with and answers its exit code `exit`.
     pub fn report(&self, err: &anyhow::Error, exit: ExitCode) -> ExitCode {
         let mut line = Vec::new();

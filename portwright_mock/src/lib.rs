@@ -94,6 +94,7 @@ mod swd;
 mod target;
 mod uart_rx;
 
+pub use portwright_board::boot::image::FirmwareVariant;
 use portwright_board::boot::image::PageInfo;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -389,8 +390,8 @@ pub struct MockState {
     pub can: [can::CanPort; 2],
     /// The CAN clock: only a dongle on a computer's USB has one good enough to send.
     pub can_clock: portwright_board::can::trim::Clock,
-    /// The firmware is built with `can[]`.
-    pub can_built: bool,
+    /// Which firmware runs: only the lab one has `can[]`.
+    pub firmware_variant: FirmwareVariant,
     /// The bench scene on the receptacle, `None` for a bare dongle whose meter reads what the test puts in.
     pub scene: Option<scene::SceneState>,
 }
@@ -555,7 +556,7 @@ impl Default for MockState {
             outside: Outside::default(),
             can: Default::default(),
             can_clock: portwright_board::can::trim::Clock::Locked,
-            can_built: true,
+            firmware_variant: FirmwareVariant::Standard,
             scene: None,
         };
         state.header_bus_follows(None);
@@ -1231,11 +1232,12 @@ impl MockHandle {
         .await
     }
 
-    /// The firmware `version` the ROM wrote starts. A mock on another wire line moves to this line's server: its
-    /// link is registered before this returns, so the host that looks for the dongle next finds the new firmware.
-    pub async fn boot(&self, version: [u32; 3]) {
+    /// The firmware `version` and `variant` the ROM wrote starts. A mock on another wire line moves to this line's
+    /// server: its link is registered before this returns, so the host that looks for the dongle next finds the new firmware.
+    pub async fn boot(&self, version: [u32; 3], variant: FirmwareVariant) {
         run_server_job(&self.0, move |server| {
             server.state.firmware_version = version;
+            server.state.firmware_variant = variant;
             server.state.firmware_release = true;
             if let Some((_, path)) = server.relink.take() {
                 server.next_link = Some(in_process::device(&path, MAX_MESSAGE_LEN));

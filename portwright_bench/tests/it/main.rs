@@ -16,6 +16,7 @@ mod labs;
 mod lock;
 mod one_output;
 mod pd_log;
+mod variants;
 
 use portwright_bench::{Bench, LATEST_RELEASE, MockReleases, Scene, Slot};
 use portwright_cli::exit::ExitCode;
@@ -699,7 +700,7 @@ fn fw_update_refuses_a_release_it_cannot_trust() {
         (releases().without_keys(), "this build has no release key"),
         (
             releases().unsigned(),
-            "no signature (`portwright-fw-0.25.0.elf.minisig`)",
+            "no signature (`portwright-fw-standard-0.25.0.elf.minisig`)",
         ),
         (
             releases().with_signature_of(&old),
@@ -708,7 +709,7 @@ fn fw_update_refuses_a_release_it_cannot_trust() {
         // the old release whole, only its names are the new ones
         (
             releases().with_files_of(&old),
-            "the signature is for `portwright firmware file=portwright-fw-0.24.0.elf version=0.24.0",
+            "the signature is for `portwright firmware file=portwright-fw-standard-0.24.0.elf variant=standard version=0.24.0",
         ),
         (
             releases().with_image_of([0, 24, 0]),

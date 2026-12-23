@@ -65,6 +65,7 @@ class DeviceInfo:
 class Info:
     variant: str
     firmware: str | None
+    firmware_variant: Literal["standard", "lab"] | None
     board: str | None
     uid: str | None
     label: str | None
@@ -642,7 +643,10 @@ class Dongle:
 
 class MockDevice:
     def __init__(
-        self, path: str | None = None, scene: Literal["phone", "booting-board", "i2c-sensor", "sensor-node", "charger"] | None = None
+        self,
+        path: str | None = None,
+        scene: Literal["phone", "booting-board", "i2c-sensor", "sensor-node", "charger"] | None = None,
+        variant: Literal["standard", "lab"] = "standard",
     ) -> None: ...
     @staticmethod
     def scenes() -> list[str]: ...

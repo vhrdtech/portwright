@@ -21,6 +21,7 @@ use crate::first_flash::{Boards, Site, dfu_progress, no_boards, reboot_to_rom, s
 pub use crate::image::FirmwareImage;
 use crate::image::read_page;
 use crate::release::{FIRST_FLASH_COMMAND, UPDATE_COMMAND};
+use crate::variant::{self, FirmwareVariant, VariantChange};
 use crate::{Error, Result};
 
 /// What a firmware says about itself (`device.firmware`).
@@ -33,9 +34,20 @@ pub struct FirmwareVersion {
     /// Uncommitted changes were present at build time.
     pub dirty: bool,
     pub profile: String,
+    /// Which firmware of the release it is, `None` when it does not tell.
+    #[serde(serialize_with = "variant_name")]
+    pub variant: Option<FirmwareVariant>,
+}
+
+fn variant_name<S: serde::Serializer>(
+    variant: &Option<FirmwareVariant>,
+    s: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    variant.map(FirmwareVariant::name).serialize(s)
 }
 
 impl FirmwareVersion {
+    /// Without the variant, which `device.firmware` does not have.
     pub fn from_summary(s: &ww_firmware_info::FirmwareSummaryOwned) -> Self {
         let v = &s.version;
         let (git, dirty) = match &s.git {
@@ -54,6 +66,7 @@ impl FirmwareVersion {
             git,
             dirty,
             profile,
+            variant: None,
         }
     }
 }
@@ -65,9 +78,13 @@ pub(crate) fn short_commit(commit: &[u8]) -> String {
 }
 
 impl fmt::Display for FirmwareVersion {
-    /// `portwright 0.20.18 (a1b2c3d-dirty, release)`
+    /// `portwright 0.20.18 lab (a1b2c3d-dirty, release)`
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} {} (", self.name, self.version)?;
+        write!(f, "{} {} ", self.name, self.version)?;
+        if let Some(variant) = self.variant {
+            write!(f, "{variant} ")?;
+        }
+        f.write_str("(")?;
         if let Some(git) = &self.git {
             write!(f, "{git}{}, ", if self.dirty { "-dirty" } else { "" })?;
         }
@@ -128,9 +145,12 @@ pub struct UpdateReport {
 }
 
 impl crate::levels::Device<'_> {
-    /// The running firmware's name, version and build.
+    /// The running firmware's name, version, variant and build.
     pub async fn firmware_version(&self) -> Result<FirmwareVersion> {
-        Ok(FirmwareVersion::from_summary(&self.firmware().await?))
+        Ok(FirmwareVersion {
+            variant: self.firmware_variant().await?,
+            ..FirmwareVersion::from_summary(&self.firmware().await?)
+        })
     }
 }
 
@@ -141,31 +161,34 @@ impl AnyLine {
     /// The image's header is erased first and written last: a board that loses power in between starts its ROM
     /// bootloader again, and [crate::first_flash] writes it from there. A rev A board and one whose boot page is missing
     /// or of another flash layout are refused before they reboot, and so is a release's image on a board whose firmware
-    /// tells another revision than the signed one, or none.
+    /// tells another revision than the signed one, or none. An image of the other variant than the board runs is refused
+    /// too, unless `change` allows the switch.
     ///
     /// `boards` is where the bootloader is looked for; an in-process mock dongle that is none of them has its own.
     pub async fn update_firmware(
         self,
         boards: &Boards,
         image: &FirmwareImage,
+        change: VariantChange,
         mut on_step: impl FnMut(UpdateStep, u64, u64),
     ) -> Result<UpdateReport> {
         let timeouts = Timeouts::default();
         #[cfg(feature = "mock")]
         if let Boards::Sim(sim) = boards {
             let site = &mut sim.clone();
-            let mut report = update_with(site, self, image, &timeouts, &mut on_step).await?;
+            let mut report =
+                update_with(site, self, (image, change), &timeouts, &mut on_step).await?;
             report.seconds = crate::mock::rom::rom_seconds(report.bytes);
             return Ok(report);
         }
         #[cfg(feature = "mock")]
         if let crate::device::ConnectTo::InProcess(path) = &self.entry().connect {
             let path = path.clone();
-            return crate::mock::rom::update(self, &path, image, &mut on_step).await;
+            return crate::mock::rom::update(self, &path, (image, change), &mut on_step).await;
         }
         match boards {
             Boards::None => Err(no_boards()),
-            _ => update_with(&mut UsbBus, self, image, &timeouts, &mut on_step).await,
+            _ => update_with(&mut UsbBus, self, (image, change), &timeouts, &mut on_step).await,
         }
     }
 }
@@ -208,7 +231,7 @@ fn start_again() -> String {
 pub(crate) async fn update_with(
     site: &mut impl Site,
     dongle: AnyLine,
-    image: &FirmwareImage,
+    (image, change): (&FirmwareImage, VariantChange),
     timeouts: &Timeouts,
     on_step: &mut impl FnMut(UpdateStep, u64, u64),
 ) -> Result<UpdateReport> {
@@ -219,6 +242,7 @@ pub(crate) async fn update_with(
     let serial = rom_serial(dongle.entry(), uid.as_deref());
 
     check_revision(&dongle, image.signed_revision()).await?;
+    variant::check(dongle.firmware_variant().await?, image.variant(), change)?;
     check_page(dongle.boot_page().await?)?;
     let mut dfu = reboot_to_rom(site, dongle, &serial, timeouts, on_step)
         .await
@@ -360,7 +384,7 @@ mod tests {
     use crate::mock::MockState;
     use crate::mock::blank::SimBoards;
     use crate::mock::boot_page::page_as;
-    use crate::mock::release::{crashing_firmware_elf, mock_firmware_elf};
+    use crate::mock::release::{crashing_firmware_elf, mock_firmware_elf, mock_firmware_elf_of};
     use portwright_board::boot::image::{FLASH_START, HEADER_START, IMAGE_START};
     use portwright_boot::BOOT_PAGE;
     use ww_boot_rom::sim::{Fault, Running};
@@ -424,7 +448,14 @@ mod tests {
         on_step: &mut impl FnMut(UpdateStep, u64, u64),
     ) -> Result<UpdateReport> {
         let dongle = AnyLine::open_entry(sim.dongles().await.remove(0)).await?;
-        update_with(&mut sim.clone(), dongle, image, &QUICK, on_step).await
+        update_with(
+            &mut sim.clone(),
+            dongle,
+            (image, VariantChange::Refuse),
+            &QUICK,
+            on_step,
+        )
+        .await
     }
 
     fn flashed(sim: &SimBoards, image: &FirmwareImage) -> bool {
@@ -451,9 +482,12 @@ mod tests {
         assert_eq!(report.bytes, image(26).update_bytes());
         assert_eq!(
             report.old.map(|v| v.to_string()).as_deref(),
-            Some("portwright-mock 0.25.0 (release)")
+            Some("portwright-mock 0.25.0 standard (release)")
         );
-        assert_eq!(report.new.to_string(), "portwright-mock 0.26.0 (release)");
+        assert_eq!(
+            report.new.to_string(),
+            "portwright-mock 0.26.0 standard (release)"
+        );
         assert_eq!(
             (report.old_api.line, report.new_api.line),
             (Line::ThisHost, Line::ThisHost)
@@ -470,6 +504,44 @@ mod tests {
             ]
         );
         assert_eq!(chip(&sim).option_writes(), 0);
+    }
+
+    /// API-85: the other variant than the board runs is written only when the switch is allowed. Refused, the board does
+    /// not even reboot.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_other_variant_is_written_only_when_asked() {
+        let sim = in_use("update/variant").await;
+        let old = image(25);
+        let lab = mock_firmware_elf_of(FirmwareVariant::Lab, [0, 26, 0]);
+        let lab = FirmwareImage::from_elf(&lab).unwrap();
+        let e = update(&sim, &lab, &mut |_, _, _| {}).await.unwrap_err();
+        assert!(matches!(e, Error::Incompatible(_)), "{e}");
+        assert_eq!(
+            e.to_string(),
+            "incompatible firmware: the board runs the standard firmware, and the image is the lab firmware; nothing \
+             was written; `--variant lab` switches"
+        );
+        assert!(flashed(&sim, &old), "nothing was written");
+        let reboots = sim.mocks()[0].with(|s| s.reboots.len()).await;
+        assert_eq!(reboots, 0);
+
+        let dongle = AnyLine::open_entry(sim.dongles().await.remove(0))
+            .await
+            .unwrap();
+        let allowed = (&lab, VariantChange::Allow);
+        let report = update_with(&mut sim.clone(), dongle, allowed, &QUICK, &mut |_, _, _| {})
+            .await
+            .unwrap();
+        assert_eq!(
+            report.old.and_then(|o| o.variant),
+            Some(FirmwareVariant::Standard)
+        );
+        assert_eq!(report.new.variant, Some(FirmwareVariant::Lab));
+        // the next one keeps it
+        let e = update(&sim, &image(27), &mut |_, _, _| {})
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("runs the lab firmware"), "{e}");
     }
 
     /// Power cut or link lost at every request of an update (FW-100): the board always comes back by itself, in its

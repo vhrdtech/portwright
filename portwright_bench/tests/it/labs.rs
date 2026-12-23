@@ -1,6 +1,6 @@
 //! The commands of the labs that wire a board to the header J701 (PKG-5), on the mock.
 
-use portwright_bench::{Bench, Scene};
+use portwright_bench::{Bench, FirmwareVariant, Scene};
 use portwright_cli::exit::ExitCode;
 
 #[track_caller]
@@ -44,7 +44,7 @@ fn i2c_on_the_header() {
 /// `can-on-the-plug`: the plug, then CAN FD on the header, the other node acknowledges on both.
 #[test]
 fn can_on_both_ports() {
-    let bench = Bench::new(Scene::BootingBoard);
+    let bench = Bench::new(Scene::BootingBoard).with_variant(FirmwareVariant::Lab);
     for line in [
         "pw power on",
         "pw vio set 3.3",

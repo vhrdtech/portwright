@@ -948,7 +948,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **FW-36 FDCAN on the plug and the header** (`fw/portwright/src/can.rs`, `can/driver.rs`, `src/ww/can.rs`, rules in
   `portwright_board::can`): FDCAN1 on SBU (SBU1 RX, SBU2 TX, one plug orientation only) and FDCAN2 on the header (H0 TX
   at 3.3 V, H3 RX, VIO of at least 3.0 V), classic CAN and CAN FD, logic level (a transceiver for a real bus). Cargo feature
-  `can`, off by default; it does not fit beside `net`, so it is a build of its own (`just fw-build`, CI job `firmware`).
+  `can`, part of the lab firmware (FW-123); it does not fit beside `net`.
   - Clock: 40 MHz from HSI16, trimmed against the USB start-of-frame one step at a time. Without it the port only
     listens after 10 s or 2 K. Rates that leave less than 0.65 % for the clocks of two nodes are refused (ISO 11898-1).
   - Delay compensation (TDC) from 1 Mbit/s of data on, bus-off recovery, filters in hardware, every lost frame counted.
@@ -958,6 +958,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     plug at 500 kbit/s and 500 kbit/s / 2 Mbit/s; B135 with a transceiver on the header, 1 Mbit/s classic and 1 / 2 Mbit/s
     FD at full load (counters of lost frames); bus-off by a short of the two lines and the recovery; a device without
     power on the plug (nothing driven). Lab `can-on-the-plug`.
+- 🧪 **FW-123 Two firmwares, `standard` and `lab`** (cargo features of the same names, `fw/portwright/Cargo.toml`): standard
+  has the USB network (API-21) and is on every shipped board, lab has CAN (FW-36) in its room, later the logic analyzer
+  (FW-37). `build.rs` writes a variant record behind the version record (`portwright_boot::image::variant_record`,
+  `0x08000860`), in the ELF only; the boot page and the image header are as before. A build with neither feature has no
+  record. `net` and `can` together compile, for clippy, and the linker script refuses them. Both have the same settings;
+  a slot that one firmware does not know outlives its writes (`portwright_board/tests/it/variant_settings.rs`). Release
+  images: standard 489.1 of 501.75 KiB of flash and 116.0 KiB of RAM, lab 456.4 and 119.4. Not run on
+  a rev B board, to check: `pw fw update --variant lab` and back, `pw info` after each, the settings and the label
+  unchanged, `pw can status` on lab, the start page on standard.
 - 💡 **FW-37 Logic analyzer on the header**: timer-paced DMA sampling of H0..H3 into a RAM buffer with a trigger and
   pre-trigger, streamed to the host; a few MS/s buffered, less continuous (USB FS). Lab `logic-analyzer`.
 - 🐛 **FW-40 Small-message throughput down with event-driven observe** (WireWeaver SRV-25, branch server-size):
@@ -1692,6 +1701,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `display` doc lines, shown by the same CLI and Python texts as before. Release flash 329.46 to 324.92 KiB (12 Dec 2026,
   includes the wire_weaver 0.7 / SRV-66 port). Tested on B153A rev A (12 Dec 2026): an `InUse` holder refusal reads as before; the `debug-api` pin refusals are mock-tested only.
 
+- 🧪 **API-85 `device.firmware_variant`**: `Standard` or `Lab`, constant for a build (FW-123); joined 0.13.3, wire w4.7. A
+  build that is neither answers `Unimplemented`. `device.variant` is something else, the board's variant (API-7). Built
+  and tested on the mock; not run on a board.
 - 🧪 **API-83 `swd.port`**: `SwdPort::Plug` (default) or `Header`, kept in the settings (slot 13); a change while a session
   runs or starts is `InUse`. `HeaderFunction::Swd` in `header.io_function`, `Cause::HeaderSwd` and `HeaderSwdReset`. Joined
   0.13.3, wire w4.7. In core, the mock (CORE-22 answers on both ports) and Python `pw.swd.port`. Not run on a board; to
@@ -1807,6 +1819,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   same command lines give the same transcript on any load: `scene_clock_ignores_the_hosts_pauses` in
   `portwright-core/tests/mock.rs` pauses the host between calls. A host that waits without receiving (`pw power
   measure -- CMD`) sees no scene time pass.
+- 🧪 **CORE-37 Updates know the firmware variant** (`portwright-core/src/variant.rs`): an update refuses an image of the other
+  variant before the reboot, unless the caller passes `VariantChange::Allow`. A release image must carry the variant of its
+  file name and of its signed statement (`image.rs`, `signature.rs`). An item the variant lacks is an error that names the
+  variant and the switch (`error.rs` `build_hint`). The mock is either (`MockState.firmware_variant`) and starts as the
+  image written to it. Not run against a board.
 - ✅ **CORE-36 Mock refuses numbers the firmware cannot read** (`portwright_mock/src/numbers.rs`): a float, `i16`, `u64`
   or any other type outside `FIRMWARE_NUMBERS` (`u8`, `u16`, `u32`, `i32`) answers `PropertyDesFailed` or
   `ArgsDesFailed` and changes nothing, also inside a struct, an enum or an `Option`. Always on. The mock makes the
@@ -2195,8 +2212,14 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   until text is readable. Lab `explore-an-accessory`.
 - 🧪 **CLI-41 `pw can open | dump | send | status | recover | close`** (`portwright-cli/src/commands/can.rs`, API-31): frames
   as `cansend` and `candump -L` write them. Python `pw.can` and the python-can interface `portwright`
-  (`portwright-py/src/can.rs`, `python/portwright/python_can.py`). Book page `docs/advanced/can.md`. Not run on a board, the
+  (`portwright-py/src/can.rs`, `python/portwright/python_can.py`). On the standard firmware both name the
+  switch to lab (CORE-37). Book page `docs/advanced/can.md`. Not run on a board, the
   checks are FW-36's. Lab `can-on-the-plug`.
+- 🧪 **CLI-93 `pw fw update --variant standard|lab`** (`portwright-cli/src/commands/fw.rs`, FW-123): an update keeps the variant
+  the dongle runs; `--variant` switches it, says what is gained and lost, and asks once, also for `--all`. `--yes` answers;
+  without a terminal and without it the command exits 2. A file of the other variant is refused without `--variant`.
+  `pw fw first-flash` takes `--variant`, else it says that it writes standard. `pw info` and `pw fw version` show the
+  variant. Tests `portwright_bench/tests/it/variants.rs`; book page `docs/advanced/variants.md`. Not run on a board.
 - 💡 **CLI-91 `pw can open --socketcan`**: the port as a network interface `can0` on Linux, for the usual tools
   (CLI-41).
 - 💡 **CLI-42 `pw la capture`** (FW-37): channels, rate, trigger, pre-trigger, sigrok `.sr` output for PulseView.
@@ -2359,7 +2382,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   the pty.
 - 🧪 **CLI-60 `fw update` from the latest release** (`portwright-core/src/release.rs`,
   `portwright-cli/src/commands/fw.rs`): `fw update` without ELF asks GitHub for the latest release of
-  `vhrdtech/portwright`, downloads `portwright-fw-X.Y.Z.elf` and its `.sha256` (PKG-14), and writes nothing unless
+  `vhrdtech/portwright`, downloads `portwright-fw-VARIANT-X.Y.Z.elf` of the variant that runs (PKG-22) and its `.sha256` (PKG-14), and writes nothing unless
   the SHA-256 matches. A dongle already on that release is skipped (`--force` writes it anyway). `--all` updates
   every listed dongle in turn, one line each (json: an array), keeps going after a failure and exits with the first
   failure's code. `fw version` adds a `latest` line (json `latest`, or `null` and `latest_error`); offline it says
@@ -2545,11 +2568,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - ✅ **PKG-13 Reference pages**: `docs/reference/` holds `python_api.md` (generated by `portwright-py/tests/api_reference.py` from the type stub and the runtime docstrings, `test_book_output_python_api`), `exit_codes.md` (table from `ExitCode::ALL` in `portwright-cli/src/exit.rs`, transcript of three failures, `book_output_exit_codes`), `led_and_button.md`, `pinout.md` (from datasheet preview 0.4, nothing measured on rev B) and `installation.md`. The button page says `button_action` is stored but not acted on (API-13). Glossary terms added at the end of `docs/glossary.toml`.
 - 🧪 **PKG-14 Firmware in every GitHub release** (`.github/workflows/release.yml`, `just fw-release TAG`, `xtask
   fw-release`): a pushed tag `vX.Y.Z` builds the firmware in release as a check and creates a draft release. The
-  maintainer attaches the signed `portwright-fw-X.Y.Z.elf`, its `.sha256` (`sha256sum` format) and its `.minisig`, and
+  maintainer attaches the signed `portwright-fw-VARIANT-X.Y.Z.elf` of both variants (PKG-22), its `.sha256` (`sha256sum` format) and its `.minisig`, and
   publishes the draft after `just fw-check TAG` (CLI-61). The tag must equal the workspace
   version, and the ELF must pass the checks `pw fw update` makes. The firmware reports the workspace version
   (`fw/portwright/build.rs`), so firmware and CLI share one version. Run locally for v0.24.0 (`sha256sum -c` OK);
   the workflow has not run on GitHub yet.
+- 🧪 **PKG-22 Both firmwares in every release** (`xtask/src/firmware.rs`, `release_flow.rs`): `just fw-release`, `fw-sign`,
+  `fw-publish` and `release-sign` handle `standard` and `lab` together, six files of one version, and the key is opened
+  once. The signed statement and the image both name the variant. `just fw-check` fails when any of the six is
+  missing. Each image must fit the flash and leave 14.3 KiB for the stack (FW-105). Tested with a throwaway key; no release made yet.
 - 🚧 **PKG-16 Book recordings**: a page plays a running command as a terminal recording, its transcript shown where
   the player cannot run (the kit's `/// cast` block, `vhrd_zensical.casts`). `Bench::record` in `portwright_bench`
   writes the session as asciicast v2 (`portwright_bench/src/cast.rs`): each piece of output at the scene time of the

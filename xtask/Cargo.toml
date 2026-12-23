@@ -17,6 +17,8 @@ semver.workspace = true
 clap = { workspace = true }
 clap_mangen = "0.2"
 anyhow.workspace = true
+# the RAM an image takes, from its ELF sections
+object = { version = "0.36", default-features = false, features = ["read_core", "elf", "std"] }
 # signs a release's image on the maintainer's computer (CLI-61)
 minisign.workspace = true
 # frames, passwords, the key in KeePassXC and the steps with their duration, while a person signs (CLI-61)
@@ -27,4 +29,5 @@ vc_steps.workspace = true
 [dev-dependencies]
 # firmware images of any version for the tests of the release steps
 portwright-core = { workspace = true, features = ["mock"] }
+portwright_boot = { path = "../portwright_boot" }
 tempfile.workspace = true
