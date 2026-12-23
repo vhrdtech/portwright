@@ -119,6 +119,34 @@ pub fn nets() -> Vec<CompletionCandidate> {
         .collect()
 }
 
+fn with_help(values: &[(&'static str, &'static str)]) -> Vec<CompletionCandidate> {
+    values
+        .iter()
+        .map(|&(v, h)| CompletionCandidate::new(v).help(help(h.into())))
+        .collect()
+}
+
+/// Common bit rates of CAN.
+pub fn can_bitrates() -> Vec<CompletionCandidate> {
+    with_help(&[
+        ("125k", "CANopen, long buses"),
+        ("250k", "J1939, NMEA 2000"),
+        ("500k", "cars, most test benches"),
+        ("1M", "short buses"),
+    ])
+}
+
+/// Common data bit rates of CAN FD.
+pub fn can_data_rates() -> Vec<CompletionCandidate> {
+    with_help(&[
+        ("1M", ""),
+        ("2M", "cars; the header's usual one"),
+        ("4M", "plug only"),
+        ("5M", "plug only"),
+        ("8M", "plug only, with a bit rate of 1M"),
+    ])
+}
+
 /// Common baud rates.
 pub fn bauds() -> Vec<CompletionCandidate> {
     [

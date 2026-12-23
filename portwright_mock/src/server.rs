@@ -54,6 +54,8 @@ pub struct MockServer {
     pub plug_monitor: ww_stream::tx::Counted,
     /// What `uart[]` received and the host has not got yet
     pub(crate) rx_queue: super::uart_rx::RxQueue,
+    /// The streams of `can[]`
+    pub(crate) can: super::can::CanStreams,
     /// Sessions of counted and reliable streams opened so far
     pub stream_sessions: u32,
     /// The mock's clock: 1 ms per [MockServer::tick], so what a host sees depends on nothing but its requests
@@ -125,6 +127,7 @@ impl MockServer {
             plug_rx: ww_stream::tx::Counted::new(),
             plug_monitor: ww_stream::tx::Counted::new(),
             rx_queue: super::uart_rx::RxQueue::new(),
+            can: super::can::CanStreams::new(),
             stream_sessions: 0,
             clock_us: 0,
             sent_us: Arc::default(),
@@ -3213,7 +3216,22 @@ pub mod api_impl {
         property_model = "_=get_set",
         const_model = "BOARD|IDS|INFO|FIRMWARE=fn",
         // as the firmware: no I2C slave mode (ww_i2c STD-35), its group answers Unimplemented; no board reworks list
-        omit = ["device.board.REWORKS", "device.board.set_reworks", "i2c.slave"],
+        omit = [
+            "device.board.REWORKS",
+            "device.board.set_reworks",
+            "i2c.slave",
+            "can.bus_errors",
+            "can.bus_load",
+            "can.detect_timing",
+            "can.set_layout",
+            "can.rx_buffer",
+            "can.tx_buffer",
+            "can.set_transceiver",
+            "can.transceiver_state",
+            "can.set_termination",
+            "can.termination",
+            "can.test_pins",
+        ],
         introspect = "with_docs",
         // as the firmware (FW-78): the bundle is kept as LZ4 blocks, the client decompresses (WireWeaver INT-16)
         introspect_compression = "lz4",

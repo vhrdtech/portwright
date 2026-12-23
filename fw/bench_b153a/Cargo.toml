@@ -44,6 +44,7 @@ ww_lz4 = { git = "https://github.com/vhrdtech/wire_weaver", features = ["ram"] }
 ww_si = { git = "https://github.com/vhrdtech/ww_base", default-features = false, features = ["time", "electrical", "mechanical", "thermal", "i32", "u32"] }
 ww_adc = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_board_info = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
+ww_can_bus = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_counters = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_dfu = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false, features = ["defmt"] }
 ww_firmware_info = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false, features = ["build-id", "cortex-m", "defmt"] }
@@ -65,9 +66,9 @@ usb251xb = { version = "0.1.0", default-features = false, features = ["async", "
 [package.metadata.wire_weaver]
 wire = "w1.0"
 
-# ww_date_time is named only by the generated server
+# named only by the generated server
 [package.metadata.cargo-machete]
-ignored = ["ww_date_time"]
+ignored = ["ww_can_bus", "ww_date_time"]
 
 [features]
 # the release firmware's defaults, and the `debug` level: the bench's own calls go through it (src/bench.rs)
@@ -84,7 +85,7 @@ acm = ["bedrock_usb/acm"]
 
 [lints.rust]
 # features of the release firmware that its modules ask for and the bench has no use for
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("api-docs", "debug-adc", "uart-replay"))'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("api-docs", "can", "debug-adc", "uart-replay"))'] }
 
 [build-dependencies]
 portwright_boot = { path = "../../portwright_boot", features = ["page"] }

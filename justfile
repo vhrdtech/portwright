@@ -159,15 +159,26 @@ py-build:
     uv build --wheel --out-dir target/dist portwright-py
     uv build --wheel --out-dir target/dist portwright-py/pytest-portwright
 
-# Firmware format check and clippy (warnings are errors): the default build, every feature, and no default
+# The firmware with CAN (FW-36): CAN takes the room of the network interface, so the two are separate builds
+fw-can-features := "--no-default-features --features debug-button,header-uart,meter-samples,adc-api,acm,can"
+
+# Firmware format check and clippy (warnings are errors): the default build, the CAN build, every feature, and no default
 # features, so a feature-gated path can't rot unnoticed (FW-23)
 [group: 'fw']
 [working-directory('fw/portwright')]
 fw-lint:
     cargo fmt --check
     cargo clippy --locked --bins --examples -- -D warnings
+    cargo clippy --locked --bins --examples {{ fw-can-features }} -- -D warnings
     cargo clippy --locked --bins --examples --all-features -- -D warnings
     cargo clippy --locked --bins --examples --no-default-features -- -D warnings
+
+# Build and link the default firmware and the one with CAN; `just fw-build --release` for the release profile
+[group: 'fw']
+[working-directory('fw/portwright')]
+fw-build *flags:
+    cargo build --locked {{ flags }}
+    cargo build --locked {{ fw-can-features }} {{ flags }}
 
 # Build the boot page (fw/boot_page, FW-104) into portwright_boot/boot_page.bin, which every firmware image takes in;
 # `just boot-page --check`: is the file what the source builds

@@ -13,7 +13,8 @@
 Talk CAN to a board over its USB-C connector or over three wires. The microcontroller in Portwright has two CAN FD
 controllers: one reaches the SBU lines of the plug, the other reaches the header J701.
 
-#todo[Rev B has the pins for this lab, but the firmware, `pw`, and Python have no CAN yet (`FW-36`, `API-31`, `CLI-41`).]
+CAN needs the firmware build with it, which has no network interface. The book's page "CAN and CAN FD" shows how to build
+it.
 
 == Setup
 
@@ -31,25 +32,27 @@ bus, put a transceiver at the board's side.
   ```sh
   pw power on
   pw vio set 3.3                                   # the board's I/O voltage
-  pw can open --pins sbu --bitrate 500k            # the SBU lines of the plug
+  pw can open --port plug --bitrate 500k           # the SBU lines of the plug
   pw can dump                                      # one frame per line, in candump format
   pw can send 321#0102030405060708
-  pw can open --pins header --bitrate 1M --fd 4M   # H0 and H3 on the header, CAN FD
+  pw can close
+  pw can open --port header --bitrate 1M --fd 2M   # H0 and H3 on the header, CAN FD
+  pw can send 321##10102030405060708
   ```
 ], python: [
   ```python
-  import portwright, can                  # python-can
-  pw = portwright.open()
-  bus = can.Bus(interface="portwright", channel="sbu", bitrate=500_000)
-  bus.send(can.Message(arbitration_id=0x321, data=[1, 2, 3]))
+  import can                              # pip install "portwright[can]"
+  bus = can.Bus(interface="portwright", channel="plug", bitrate=500_000)
+  bus.send(can.Message(arbitration_id=0x321, data=[1, 2, 3], is_extended_id=False), timeout=1.0)
   print(bus.recv(timeout=1.0))
+  bus.shutdown()
   ```
 ])
 
 == What you should see
 
-Frames from the board appear in `pw can dump` with timestamps; `send` reaches it. On Linux, `pw can open --socketcan`
-could expose it as `can0` for the usual tools.
+Frames from the board appear in `pw can dump` with timestamps. `pw can send` prints how many frames the board acknowledged,
+and ends with an error when it acknowledged none.
 
 #safety[These pins carry logic levels. Never connect them to CANH and CANL, the two wires of a real CAN bus: they need a
   transceiver. Turn the board's power on before Portwright drives its pins.]

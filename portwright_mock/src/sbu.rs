@@ -89,6 +89,12 @@ impl MockState {
             Some(Holder::SbuI2c) => Route::OpenDrain,
             Some(Holder::PlugSbu) => self.sbu_path.bank.route(),
             Some(Holder::SbuUsb) => Route::Usb,
+            // SBU1 receives, SBU2 sends; both listen while it may not drive
+            Some(Holder::PlugCan) if self.plug_can_drives() => Route::PushPull(Lines {
+                sbu2: Direction::Transmit,
+                ..Lines::RECEIVE
+            }),
+            Some(Holder::PlugCan) => Route::OpenDrain,
             // between two accesses the host drives both lines
             Some(Holder::Swd) => Route::PushPull(Lines::TRANSMIT),
             _ => Route::Idle,
@@ -261,6 +267,7 @@ impl MockState {
     pub(super) fn release_sbu(&mut self) {
         self.plug_uart = PlugUart::Closed;
         self.terminal.tapped = false;
+        self.can[0].stop();
         self.sbu_function = SbuFunction::Off;
         if self.swd_session_port != portwright_api::SwdPort::Header {
             self.swd_session = portwright_api::SwdSession::Idle;

@@ -9,6 +9,8 @@ use portwright_core::mock::scene::{Scene, UnknownScene};
 use pyo3::exceptions::PyValueError;
 
 use portwright_core::api::{DataPath, MeterReading, MeterTotals, SwitchPosition};
+use portwright_core::can::frame_text;
+use portwright_core::mock::can::{CanFrame, Port as CanSide};
 use portwright_core::mock::{self, MockDeviceExt as _};
 use pyo3::prelude::*;
 use ww_si::{Coulomb, Joule, Prefix, Second};
@@ -205,6 +207,37 @@ impl MockDevice {
         self.with(py, move |s| s.target.lines_mv = Some(lines_mv))
     }
 
+    /// The second node on the bus of `port`, `"plug"` or `"header"`: `connected`, it acknowledges what the dongle sends;
+    /// with `answers` it sends each data frame back on the next ID.
+    #[pyo3(signature = (port, connected=true, answers=true))]
+    fn set_can_node(
+        &self,
+        py: Python<'_>,
+        port: &str,
+        connected: bool,
+        answers: bool,
+    ) -> PyResult<()> {
+        let port = can_port(port)?;
+        self.with(py, move |s| {
+            let node = &mut s.can[port as usize].node;
+            (node.connected, node.answers) = (connected, answers);
+        })
+    }
+
+    /// The second node on the bus of `port` sends `frame`, as `cansend` takes it.
+    fn can_node_sends(&self, py: Python<'_>, port: &str, frame: &str) -> PyResult<()> {
+        let port = can_port(port)?;
+        let frame = frame_text::parse(frame).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.with(py, move |s| {
+            let frame = CanFrame {
+                id: frame.id,
+                kind: frame.kind,
+                data: frame.data.as_slice().to_vec(),
+            };
+            s.can_node_sends(port, frame, 0);
+        })
+    }
+
     /// The plug VBUS mode the mock holds.
     #[getter]
     fn plug_vbus_mode(&self, py: Python<'_>) -> PyResult<PyVbusMode> {
@@ -237,6 +270,16 @@ impl MockDevice {
     #[getter]
     fn identified(&self, py: Python<'_>) -> PyResult<u32> {
         self.with(py, |s| s.identified)
+    }
+}
+
+fn can_port(name: &str) -> PyResult<CanSide> {
+    match name {
+        "plug" => Ok(CanSide::Plug),
+        "header" => Ok(CanSide::Header),
+        _ => Err(PyValueError::new_err(format!(
+            "CAN port \"plug\" or \"header\", not {name:?}"
+        ))),
     }
 }
 

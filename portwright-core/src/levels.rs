@@ -1671,6 +1671,13 @@ impl crate::Dongle {
         }
     }
 
+    pub fn can(&self, side: Side) -> crate::can::Can<'_> {
+        crate::can::Can {
+            c: &self.client,
+            side,
+        }
+    }
+
     pub fn i2c(&self, side: Side) -> I2c<'_> {
         I2c {
             c: &self.client,

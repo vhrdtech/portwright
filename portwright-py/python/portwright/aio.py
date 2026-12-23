@@ -16,6 +16,9 @@ await an assignment, so `set_window(0.1)` stands in for `window = 0.1`, and so f
 
 from ._portwright import (
     Adc,
+    CanBus,
+    CanPort,
+    CanPorts,
     Console,
     Dongle,
     Gpio,
@@ -46,6 +49,9 @@ from ._portwright import open_async as open
 
 __all__ = [
     "Adc",
+    "CanBus",
+    "CanPort",
+    "CanPorts",
     "Console",
     "Dongle",
     "Gpio",

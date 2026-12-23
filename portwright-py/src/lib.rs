@@ -19,6 +19,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyTuple;
 
 mod calls;
+mod can;
 mod console;
 mod errors;
 mod feed;
@@ -189,7 +190,7 @@ fn open_async(py: Python<'_>, selector: Option<&Bound<'_, PyAny>>, lock_wait: f6
 }
 
 /// A connected Portwright: the levels as attributes (`power`, `meter`, `usb`, `header`, `vio`, `uart`, `sbu`, `gpio`,
-/// `i2c`, `adc`, `pd`, `inputs`, `settings`, `leds`).
+/// `i2c`, `can`, `adc`, `pd`, `inputs`, `settings`, `leds`).
 /// Closes on `close()`, at the end of a `with` block, or when garbage-collected.
 #[pyclass(name = "Dongle", module = "portwright", frozen)]
 pub(crate) struct PyDongle {
@@ -347,6 +348,12 @@ impl PyDongle {
         pins::I2c::new(&self.shared)
     }
 
+    /// The CAN ports: `can.plug` (SBU) and `can.header` (H0, H3). A firmware build without CAN raises `Unimplemented`.
+    #[getter]
+    fn can(&self) -> can::CanPorts {
+        can::CanPorts::new(&self.shared)
+    }
+
     /// The analog channels.
     #[getter]
     fn adc(&self) -> pins::Adc {
@@ -435,6 +442,7 @@ fn _portwright(m: &Bound<'_, PyModule>) -> PyResult<()> {
     values::register(m)?;
     levels::register(m)?;
     pins::register(m)?;
+    can::register(m)?;
     pd::register(m)?;
     inputs::register(m)?;
     errors::register(m)?;

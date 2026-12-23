@@ -457,7 +457,7 @@ fn finish() {
     STOPPED.signal(());
 }
 
-fn plug_vbus() -> bool {
+pub fn plug_vbus() -> bool {
     power::state(power::Which::Plug) == VbusState::On
 }
 
@@ -531,7 +531,8 @@ fn test_route() -> Route {
 }
 
 /// The idle levels of SBU1 and SBU2 on [quiet_route], `None` until the path is there.
-fn idle_levels() -> Option<(bool, bool)> {
+/// The levels of SBU1 and SBU2 while the path is there.
+pub fn idle_levels() -> Option<(bool, bool)> {
     (sbu_path::status() == Status::Ready).then(sbu_path::levels)
 }
 

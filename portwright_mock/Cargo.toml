@@ -28,6 +28,7 @@ ww_stream = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"
 # stdlib traits of the API tree: the generated server names their types
 ww_adc = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 ww_board_info = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
+ww_can_bus = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 ww_counters = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 ww_date_time = { git = "https://github.com/vhrdtech/ww_base", default-features = false, features = ["std"] }
 ww_dfu = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }

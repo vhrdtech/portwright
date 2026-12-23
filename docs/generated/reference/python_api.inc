@@ -338,6 +338,78 @@ An I2C bus. Each call takes the lines, does its transfer and gives them back, so
 - `read_reg(address: int, reg: int) -> int` (method): The byte in register `reg` of the device at `address`, as a number.
 - `write_reg(address: int, reg: int, value: int) -> None` (method): Writes the byte `value` to register `reg` of the device at `address`.
 
+### `CanFrame`
+
+A CAN frame. `str()` gives it as `candump` and `cansend` write it, and `parse()` reads that.
+
+Constructor: `CanFrame(id: int, data: bytes=b'', *, extended: bool=False, fd: bool=False, brs: bool=False, remote: bool=False, length: int=0)`
+
+- `static parse(text: str) -> CanFrame` (method): Reads a frame as `cansend` takes it: `"123#DEADBEEF"`, `"18FF0001#R4"`, `"123##1AABB"` (CAN FD).
+- `id: int` (property)
+- `extended: bool` (property): The ID has 29 bits.
+- `data: bytes` (property)
+- `length: int` (property): Data bytes, or the bytes a remote frame asks for.
+- `remote: bool` (property)
+- `fd: bool` (property)
+- `brs: bool` (property): The data phase of an FD frame ran at the data bit rate.
+- `esi: bool` (property): The sender of an FD frame was error passive.
+- `t: float | None` (property): Device time a frame was received at, in s; `None` for one that was not received.
+
+### `CanSent`
+
+What became of the frames given to a `CanBus`.
+
+- `acknowledged: int` (attribute): Acknowledged by another node, or sent in loopback.
+- `failed: int` (attribute): The one attempt of a `one_shot` port failed.
+- `aborted: int` (attribute): Dropped by `abort()`, or by opening or closing the port.
+- `rejected: int` (attribute): The port could not send them, as it only listens.
+- `unknown: int` (attribute): The answer whether they were sent was lost.
+- `waiting: int` (attribute): Not done yet.
+
+### `CanState`
+
+What a CAN port does now. A closed port has no rates.
+
+- `mode: str` (attribute): `"closed"`, `"normal"`, `"listen-only"`, `"internal-loopback"` or `"external-loopback"`: the mode in effect.
+- `bitrate: int | None` (attribute): bit/s.
+- `sample_point: float | None` (attribute): Percent of the bit, as the port really samples.
+- `data_bitrate: int | None` (attribute): bit/s of the data phase, `None` for classic CAN.
+- `data_sample_point: float | None` (attribute): Percent of the bit, as the port really samples.
+- `bus: str` (attribute): `"stopped"`, `"active"`, `"warning"`, `"passive"` or `"bus-off"`.
+- `tx_errors: int` (attribute): The transmit error counter.
+- `rx_errors: int` (attribute): The receive error counter.
+- `last_error: str | None` (attribute): The last error seen on the bus since `state` was read before.
+- `silenced: str | None` (attribute): Why the port only listens although it was opened to send.
+
+### `CanBus`
+
+A CAN port on the bus. One call may wait in `recv` while others send. Iterating gives each received frame.
+
+- `send(frame: CanFrame | str, timeout: float=1.0) -> None` (method): Queues `frame`, a `CanFrame` or its text as `cansend` takes it. While the dongle's queue is full it waits up to `timeout` s, then raises `Timeout`. `flush` says whether the frames were sent.
+- `flush(timeout: float=1.0) -> CanSent` (method): Waits until every frame given to `send` is done on the bus and answers what became of them. It ends early when none was done for `timeout` s: nobody acknowledges, and `waiting` counts what is left.
+- `recv(timeout: float | None=None) -> CanFrame | None` (method): The next received frame, `None` when none came within `timeout` s. Without `timeout` it waits for ever.
+- `lost: int` (property): Received frames that never came here: a queue in the dongle was full.
+- `port: CanPort` (property): The port this bus is on.
+- `close() -> None` (method): Ends the streams. The port stays on the bus, acknowledging frames, until `port.close()`.
+
+### `CanPort`
+
+A CAN port: `can.plug` or `can.header`.
+
+- `open(bitrate: int=500000, *, data_bitrate: int | None=None, sample_point: float=80.0, data_sample_point: float=80.0, mode: CanMode='normal', one_shot: bool=False, recovery: float | None=0.1, filters: builtins.list[str] | None=None) -> CanBus` (method): Puts the port on the bus and answers a `CanBus` to send and receive with. `bitrate` in bit/s; `data_bitrate` makes it CAN FD. Sample points in percent of the bit. `mode` is `"normal"`, `"listen-only"`, `"internal-loopback"` or `"external-loopback"`. `one_shot` sends each frame once, acknowledged or not. `recovery` is how long after a bus-off the port goes back on the bus, in s; `None` leaves it off until `recover()`. `filters` as in `set_filters`.
+- `close() -> None` (method): Takes the port off the bus and gives its pins back.
+- `state: CanState` (property): The rates in use, the error state and the error counters.
+- `set_filters(filters: builtins.list[str]) -> None` (method): Accepts only the frames that match one of `filters`, every frame when there is none: `"123"` (one ID), `"120:7F0"` (ID and mask) or `"100-1FF"` (a range). 3 hex digits are a standard ID, 8 an extended one.
+- `recover() -> None` (method): Goes back on the bus after a bus-off, now.
+- `abort() -> int` (method): Drops the frames that wait to be sent and answers how many.
+
+### `CanPorts`
+
+The CAN ports, both at logic level: a bus needs a transceiver.
+
+- `plug: CanPort` (property): CAN on the SBU lines of the plug: SBU1 receives, SBU2 sends. It needs VIO.
+- `header: CanPort` (property): CAN on the header: H0 sends, at 3.3 V only, H3 receives.
+
 ### `AdcChannel`
 
 An analog channel. `unit` is that of its samples: `"V"`, `"A"` or `"°C"`.
@@ -465,7 +537,7 @@ The push button and the slide switch of the dongle, as `pw input` shows them.
 
 ### `Dongle`
 
-A connected Portwright: the levels as attributes (`power`, `meter`, `usb`, `header`, `vio`, `uart`, `sbu`, `gpio`, `i2c`, `adc`, `pd`, `inputs`, `settings`, `leds`). Closes on `close()`, at the end of a `with` block, or when garbage-collected.
+A connected Portwright: the levels as attributes (`power`, `meter`, `usb`, `header`, `vio`, `uart`, `sbu`, `gpio`, `i2c`, `can`, `adc`, `pd`, `inputs`, `settings`, `leds`). Closes on `close()`, at the end of a `with` block, or when garbage-collected.
 
 - `entry: DeviceInfo` (property): Where it was found: serial, USB path, label as listed.
 - `serial: str` (property): The USB serial number (the chip UID in hex).
@@ -483,6 +555,7 @@ A connected Portwright: the levels as attributes (`power`, `meter`, `usb`, `head
 - `sbu: Sbu` (property): The plug SBU lines: what has them, their level and pull-ups.
 - `gpio: Gpio` (property): The general-purpose pins: `gpio.plug.sbu1`, `sbu2` and `gpio.header.h0` to `h3`.
 - `i2c: I2c` (property): The I2C buses, the dongle as master: `i2c.plug()` on the SBU lines and `i2c.header()` on the header.
+- `can: CanPorts` (property): The CAN ports: `can.plug` (SBU) and `can.header` (H0, H3). A firmware build without CAN raises `Unimplemented`.
 - `adc: Adc` (property): The analog channels.
 - `pd: Pd` (property): USB PD on the plug: what it sees on CC, and the dongle as a source.
 - `inputs: Inputs` (property): The button and the switch of the dongle.

@@ -240,6 +240,10 @@ pub enum Command {
     #[command(subcommand)]
     Uart(crate::commands::uart::Uart),
 
+    /// CAN and CAN FD on the plug (SBU) or the header: open a port, print and send frames in candump format
+    #[command(subcommand)]
+    Can(crate::commands::can::Can),
+
     /// The console and the meter on one time axis: record a trace, see the current of each console line
     #[command(subcommand)]
     Trace(crate::commands::trace::TraceCmd),

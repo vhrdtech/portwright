@@ -569,6 +569,8 @@ pub async fn release_all() {
     // one on the header goes on: it has nothing on these lines
     swd::release(SwdPort::Plug).await;
     plug_gpio::release();
+    #[cfg(feature = "can")]
+    crate::can::port::stop(portwright_board::can::Port::Plug).await;
     release(Holder::SbuUsb);
     pins::release_sbu();
     with(|s| {

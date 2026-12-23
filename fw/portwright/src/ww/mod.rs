@@ -13,6 +13,8 @@ mod acm;
 #[cfg(feature = "adc-api")]
 mod adc;
 mod boot;
+#[cfg(feature = "can")]
+mod can;
 mod clients;
 mod clock;
 mod debug;
@@ -142,6 +144,8 @@ pub struct ServerState {
     pd_log: Counted,
     /// `inputs.events`: edges of the button and the slide switch (API-13, `src/button.rs`).
     inputs_events: Counted,
+    #[cfg(feature = "can")]
+    can: can::CanStreams,
     /// `device.uid.IDS`: the STM32 96-bit UID.
     uid: [UniqueId<'static>; 1],
     /// `device.last_reset`: reset cause and crash record read at boot (`src/last_reset.rs`).
@@ -226,6 +230,8 @@ impl ServerState {
             uart_monitor: uart::RxState::new(Some(Stream::PlugMonitor)),
             pd_log: Counted::new(),
             inputs_events: Counted::new(),
+            #[cfg(feature = "can")]
+            can: can::CanStreams::new(),
             uid: [UniqueId {
                 kind: UidKind::ChipUnique,
                 source: UidSource::InternalIc,
@@ -278,7 +284,7 @@ mod server_impl {
                 // handlers that await (flash writes, ADC readings, the VBUS cycle, the log flood, clock.steer's time_map
                 // push) are async, all others plain `fn`s (SRV-21): an `async fn` that never awaits still costs flash as a
                 // state of the dispatcher
-                handler_model = "debug.log_flood|debug.hub_read|debug.hub_write|device.label.*|device.settings.*|sbu.release|header.release_io|i2c.i2c_configure|i2c.i2c_write|i2c.i2c_read|i2c.i2c_scan|i2c.i2c_transaction|i2c.i2c_lines_state|i2c.i2c_wiggle_clock|gpio.pin.set_mode|adc.read|plug.vbus_cycle|plug.usb_cycle|plug.vbus_pulse|meter.reading|meter.temperature|meter.vbus_plug|meter.store_calibration|clock.steer|vio.detect|plug.vbus_mode|plug.pd.source|header.vbus_sw_mode|swd.port=async, _=sync",
+                handler_model = "debug.log_flood|debug.hub_read|debug.hub_write|device.label.*|device.settings.*|sbu.release|header.release_io|i2c.i2c_configure|i2c.i2c_write|i2c.i2c_read|i2c.i2c_scan|i2c.i2c_transaction|i2c.i2c_lines_state|i2c.i2c_wiggle_clock|gpio.pin.set_mode|can.configure|can.set_mode|can.recover|can.tx_abort|can.set_filters|adc.read|plug.vbus_cycle|plug.usb_cycle|plug.vbus_pulse|meter.reading|meter.temperature|meter.vbus_plug|meter.store_calibration|clock.steer|vio.detect|plug.vbus_mode|plug.pd.source|header.vbus_sw_mode|swd.port=async, _=sync",
                 method_model = "plug_vbus_cycle=deferred, plug_usb_cycle=deferred, plug_vbus_pulse=deferred, plug_pd_caps=deferred, _=immediate",
                 property_model = "_=get_set",
                 const_model = "BOARD|IDS|INFO|BUILD_ID|DEFMT=fn",
@@ -288,10 +294,23 @@ mod server_impl {
                     "device.board.REWORKS",
                     "device.board.set_reworks",
                     "device.firmware.BUILD_RECORD",
-                    "i2c.slave"
+                    "i2c.slave",
+                    // no transceiver, termination or dedicated buffers on this board, and no use for the rest yet
+                    "can.bus_errors",
+                    "can.bus_load",
+                    "can.detect_timing",
+                    "can.set_layout",
+                    "can.rx_buffer",
+                    "can.tx_buffer",
+                    "can.set_transceiver",
+                    "can.transceiver_state",
+                    "can.set_termination",
+                    "can.termination",
+                    "can.test_pins"
                 ],
                 // its channel units pull the SIExpr decoder and the channel table, 18.9 KiB
                 omit_if(not(feature = "adc-api")) = ["adc"],
+                omit_if(not(feature = "can")) = ["can"],
                 introspect = $introspect,
                 // the bundle is kept as LZ4 blocks made at build time, no decoder on the device (WireWeaver INT-16);
                 // clients tell the formats apart and decompress, the API hashes stay those of the plain bundle
@@ -703,6 +722,8 @@ async fn server_task(servers: &'static mut Servers, state: &'static mut ServerSt
         state.pd_pump(servers).await;
         // the edges of the button and the switch, the same way
         state.inputs_pump(servers).await;
+        #[cfg(feature = "can")]
+        state.can_pump(servers).await;
         state.take_marks();
         for &client in Client::ALL {
             if !servers.is_up(client) {

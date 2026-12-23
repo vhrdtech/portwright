@@ -4,6 +4,7 @@ use portwright_api::{
     CcPolarity, CcPull, HeaderFunction, PdCapsEnd, PdState, RpCurrent, SbuFunction, SwdPort,
     UartOwner,
 };
+use ww_can_bus::{ErrorState, Mode as CanMode, ProtocolError};
 use ww_gpio::{Mode, Pull};
 
 /// The function that owns the plug SBU lines.
@@ -132,5 +133,45 @@ pub fn cc_pull(pull: CcPull) -> &'static str {
         CcPull::Ra => "Ra",
         CcPull::Rp => "Rp",
         _ => "unknown",
+    }
+}
+
+/// The mode of a CAN port; `closed` is a port whose pins are free.
+pub fn can_mode(mode: CanMode) -> &'static str {
+    match mode {
+        CanMode::Off => "closed",
+        CanMode::Config => "config",
+        CanMode::Normal => "normal",
+        CanMode::Restricted => "restricted",
+        CanMode::ListenOnly => "listen-only",
+        CanMode::InternalLoopback => "internal-loopback",
+        CanMode::ExternalLoopback => "external-loopback",
+        _ => "other",
+    }
+}
+
+/// The error state of a CAN port.
+pub fn can_error_state(state: ErrorState) -> &'static str {
+    match state {
+        ErrorState::Stopped => "stopped",
+        ErrorState::Active => "active",
+        ErrorState::Warning => "warning",
+        ErrorState::Passive => "passive",
+        ErrorState::BusOff => "bus-off",
+        _ => "other",
+    }
+}
+
+/// What went wrong with a frame on a CAN bus.
+pub fn can_error(error: ProtocolError) -> &'static str {
+    match error {
+        ProtocolError::Stuff => "stuff",
+        ProtocolError::Form => "form",
+        ProtocolError::Ack => "not acknowledged",
+        ProtocolError::Bit1 => "sent 1, read 0",
+        ProtocolError::Bit0 => "sent 0, read 1",
+        ProtocolError::Crc => "crc",
+        ProtocolError::Exception => "protocol exception",
+        _ => "other",
     }
 }

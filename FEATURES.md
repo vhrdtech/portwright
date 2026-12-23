@@ -952,9 +952,19 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `meter.reading.vbus_out`: the DUT's real voltage, the switch drop, back-feed seen with the plug off. The divider is
   on the board, and `adc` reads it as `vbus_plug` (FW-99). Labs
   `plug-voltage-mod`, `daisy-chain`.
-- 💡 **FW-36 FDCAN on the plug**: FDCAN1 on SBU (one plug orientation only) and FDCAN2 on the header (H0 TX at
-  3.3 V, H3 RX), classic CAN and CAN FD, logic level (a transceiver on the DUT side for a real bus). Rev B does not
-  connect the plug's A2 / B2 to the MCU. Lab `can-on-the-plug`.
+- 🧪 **FW-36 FDCAN on the plug and the header** (`fw/portwright/src/can.rs`, `can/driver.rs`, `src/ww/can.rs`, rules in
+  `portwright_board::can`): FDCAN1 on SBU (SBU1 RX, SBU2 TX, one plug orientation only) and FDCAN2 on the header (H0 TX
+  at 3.3 V, H3 RX, VIO of at least 3.0 V), classic CAN and CAN FD, logic level (a transceiver for a real bus). Cargo feature
+  `can`, off by default; it does not fit beside `net`, so it is a build of its own (`just fw-build`, CI job `firmware`).
+  - Clock: 40 MHz from HSI16, trimmed against the USB start-of-frame one step at a time. Without it the port only
+    listens after 10 s or 2 K. Rates that leave less than 0.65 % for the clocks of two nodes are refused (ISO 11898-1).
+  - Delay compensation (TDC) from 1 Mbit/s of data on, bus-off recovery, filters in hardware, every lost frame counted.
+  - To measure on a rev B board, first: HSI16 against the start-of-frame over temperature, how far one trim step moves it, and
+    the drift without a host. Until then no bus should rely on it.
+  - Then: the loop delay with a transceiver on the header at 2 Mbit/s of data (TDC value in `FDCAN_PSR`); B129A on the
+    plug at 500 kbit/s and 500 kbit/s / 2 Mbit/s; B135 with a transceiver on the header, 1 Mbit/s classic and 1 / 2 Mbit/s
+    FD at full load (counters of lost frames); bus-off by a short of the two lines and the recovery; a device without
+    power on the plug (nothing driven). Lab `can-on-the-plug`.
 - 💡 **FW-37 Logic analyzer on the header**: timer-paced DMA sampling of H0..H3 into a RAM buffer with a trigger and
   pre-trigger, streamed to the host; a few MS/s buffered, less continuous (USB FS). Lab `logic-analyzer`.
 - 🐛 **FW-40 Small-message throughput down with event-driven observe** (WireWeaver SRV-25, branch server-size):
@@ -1624,8 +1634,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   at 0.5 A and at 3 A, so the plan's stock-sink check did not pass; likely its stored voltage is not 5 V (it is set
   by the ZY's button): to check by hand, then ✅. Not yet: more PDOs, renegotiation, scripted scenarios, PD 3.0
   collision avoidance (FW-54), CLI-44, the ZY12PDN re-test on the FW-58 driver (owner, later). Labs `pd-both-sides`, `pd-edge-cases`.
-- 💡 **API-31 CAN levels**: `can[]` as `ww_can_bus::Can` (0 = SBU / FDCAN1, 1 = header / FDCAN2): bitrate, FD data
-  rate, frames as a stream with timestamps, send. Lab `can-on-the-plug`.
+- 🧪 **API-31 CAN levels**: `can[]` as `ww_can_bus::Can` (0 = SBU / FDCAN1, 1 = header / FDCAN2): bit timing, CAN FD,
+  modes, filters, frames as a counted stream with timestamps, sends with the outcome of each (`tx_events`), error state
+  and counters, recovery. Causes name CAN as the holder of its pins. API 0.13.3, wire w4.7. Host side in
+  `portwright-core/src/can.rs`; the mock has a second node (`portwright_mock/src/can.rs`). Checks on a board: FW-36.
 - 💡 **API-32 Receptacle as a source**: Rp and a PD source on UCPD1 towards the computer, so a power bank on the plug
   can charge the computer, with a PD data-role swap so the computer stays the USB host (else it loses `pw`). Rev A
   refuses Rp on UCPD1 (hw_b153a.md §14): rev B question. Lab `laptop-from-power-bank`.
@@ -2188,8 +2200,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 💡 **CLI-40 `pw probe pins` and `pw uart detect`**: measure each plug pin floating / with a weak pull-up / with a
   weak pull-down and name what it sees (CC role, idle UART, pull-ups); try common baud rates on a toggling line
   until text is readable. Lab `explore-an-accessory`.
-- 💡 **CLI-41 `pw can open | dump | send`** (API-31), candump format, `--socketcan` on Linux; a python-can
-  interface `portwright`. Lab `can-on-the-plug`.
+- 🧪 **CLI-41 `pw can open | dump | send | status | recover | close`** (`portwright-cli/src/commands/can.rs`, API-31): frames
+  as `cansend` and `candump -L` write them. Python `pw.can` and the python-can interface `portwright`
+  (`portwright-py/src/can.rs`, `python/portwright/python_can.py`). Book page `docs/advanced/can.md`. Not run on a board, the
+  checks are FW-36's. Lab `can-on-the-plug`.
+- 💡 **CLI-91 `pw can open --socketcan`**: the port as a network interface `can0` on Linux, for the usual tools
+  (CLI-41).
 - 💡 **CLI-42 `pw la capture`** (FW-37): channels, rate, trigger, pre-trigger, sigrok `.sr` output for PulseView.
   Lab `logic-analyzer`.
 - 💡 **CLI-43 `pw soak`**: a weighted random sequence of events (power cycle, USB cycle, pulse, idle) from a TOML

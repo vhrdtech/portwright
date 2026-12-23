@@ -62,6 +62,7 @@ ww_lz4 = { git = "https://github.com/vhrdtech/wire_weaver", features = ["ram"] }
 ww_si = { git = "https://github.com/vhrdtech/ww_base", default-features = false, features = ["time", "electrical", "mechanical", "thermal", "i32", "u32"] }
 ww_adc = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_board_info = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
+ww_can_bus = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_counters = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_dfu = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false, features = ["defmt"] }
 ww_firmware_info = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false, features = ["build-id", "cortex-m", "defmt"] }
@@ -88,6 +89,8 @@ usb251xb = { version = "0.1.0", default-features = false, features = ["async", "
 # (core::fmt's Debug, reached by its assert_ne!, kept ~0.8 KB of names); release flash shrank, API-73.
 usbpd = { version = "100", default-features = false, features = ["defmt"] }
 usbpd-traits = { version = "100", default-features = false }
+# `can[]` (FW-36, feature `can`, src/can.rs): the FDCAN driver, without its `rcc` feature as embassy-stm32 owns RCC
+canzone = { git = "https://github.com/romixlab/canzone", rev = "6978c1b702a7b0a56e9565bb539e82e8780a1216", default-features = false, features = ["g0", "embassy", "defmt"], optional = true }
 
 # the wire version of the settings record this crate stores in flash (UserSettings): a stored value outlives the build
 [package.metadata.wire_weaver]
@@ -124,6 +127,11 @@ meter-samples = []
 net = ["dep:embassy-net", "bedrock_usb/ncm", "ww_device/ws", "ww_device/udp", "ww_device/embassy-net"]
 # `uart[0]` as a serial port of the computer (CDC-ACM, API-20, src/acm.rs). The first one to drop when flash gets tight.
 acm = ["bedrock_usb/acm"]
+# `can[]` on the plug's SBU lines and the header's H0 / H3 (FW-36, src/can.rs). It moves the PLL to 320 MHz for the
+# FDCANs' 40 MHz, SYSCLK and the ADC clock stay as they are, and trims HSI16 against USB's start-of-frame.
+# About 49 KiB of flash and 40 KiB of RAM, 36 KiB of it queues (release, measured 23 Dec 2026): it does not fit
+# beside `net`.
+can = ["dep:canzone"]
 # periodic ADC readings in the debug log
 debug-adc = []
 # switch / button state changes in the debug log

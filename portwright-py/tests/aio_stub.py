@@ -32,6 +32,9 @@ FUNCTIONS = ("list", "open")
 
 CLASSES = {
     "Adc",
+    "CanBus",
+    "CanPort",
+    "CanPorts",
     "Console",
     "Dongle",
     "Gpio",
@@ -60,6 +63,8 @@ CLASSES = {
 """The classes that talk to the dongle. Every other one is a value, the same in both APIs."""
 
 PLAIN = {
+    ("CanBus", "close"),
+    ("CanBus", "lost"),
     ("Console", "close"),
     ("Console", "dropped"),
     ("Console", "log"),

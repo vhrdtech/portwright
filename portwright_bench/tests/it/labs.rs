@@ -41,6 +41,24 @@ fn i2c_on_the_header() {
     }
 }
 
+/// `can-on-the-plug`: the plug, then CAN FD on the header, the other node acknowledges on both.
+#[test]
+fn can_on_both_ports() {
+    let bench = Bench::new(Scene::BootingBoard);
+    for line in [
+        "pw power on",
+        "pw vio set 3.3",
+        "pw can open --port plug --bitrate 500k",
+        "pw can dump --for 50ms",
+        "pw can send 321#0102030405060708",
+        "pw can close",
+        "pw can open --port header --bitrate 1M --fd 2M",
+        "pw can send 321##10102030405060708",
+    ] {
+        ok(&bench, line);
+    }
+}
+
 /// `usb-over-sbu`: the lines carry USB, name it, and are free again.
 #[test]
 fn usb_on_the_sbu_lines() {

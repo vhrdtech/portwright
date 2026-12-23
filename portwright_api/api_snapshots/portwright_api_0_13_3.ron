@@ -1,6 +1,6 @@
 // portwright_api 0.13.3 traits and types, saved by `ww api save`.
 // Do not edit, bump the crate version and save a new snapshot instead.
-// shrink_wrap sha256: 21a3b200072c48835d448db605fe5d9fd2002e2ccde5d11e41c710cd23155a8f
+// shrink_wrap sha256: 479d7535242e3d8e1f3b46fa831361fce9b3fbc9e817955cefa396241bfbcd7b
 (magic: 2837124336, ww_self_version: (major: 0, minor: 17, patch: 0), root: (docs: [
     "WireWeaver API of the portwright firmware (`portwright_api/` in the repo root), served by `fw/portwright/src/ww/`.",
     "",
@@ -99,7 +99,8 @@
     "",
     "0.13.3 adds the PD sink on the plug (API-24): `plug.pd.caps`, [`Cause::PdSink`] and [`PdSourceError::PdSink`]; and",
     "the trip delay of [`VbusMode::Auto`] (FW-114). [`Swd::port`] puts SWD on the plug or on the header (API-83), with",
-    "[`HeaderFunction::Swd`], [`Cause::HeaderSwd`] and [`Cause::HeaderSwdReset`]. Wire `w4.7`.",
+    "[`HeaderFunction::Swd`], [`Cause::HeaderSwd`] and [`Cause::HeaderSwdReset`]. `can[]` is CAN and CAN FD on the plug",
+    "and the header (API-31), its causes name CAN. Wire `w4.7`.",
 ], crate_idx: 0, trait_name: "portwright_api", items: [
     (id: 0, kind: Trait(trait_idx: 0, omitted: None), multiplicity: Flat, since: None, ident: "Bringup", docs: [], optional: None, meta: None, identity: None),
     (id: 1, kind: Trait(trait_idx: 1, omitted: None), multiplicity: Flat, since: None, ident: "Device", docs: [], optional: None, meta: None, identity: None),
@@ -1928,6 +1929,15 @@
         (docs: [
             "the target\'s reset of an SWD session on the header (H3)",
         ], ident: "HeaderSwdReset", fields: Unit, discriminant: 75, since: Some((line: 4, revision: 7))),
+        (docs: [
+            "the bit timing is outside the controller\'s limits",
+        ], ident: "CanTiming", fields: Unit, discriminant: 76, since: Some((line: 4, revision: 7))),
+        (docs: [
+            "delay compensation needs a data prescaler of 1 or 2, and an offset and filter of up to 127 clock periods",
+        ], ident: "CanTdc", fields: Unit, discriminant: 77, since: Some((line: 4, revision: 7))),
+        (docs: [
+            "not a CAN filter: IDs of one kind in rising order, FIFO 0 or 1",
+        ], ident: "CanFilter", fields: Unit, discriminant: 78, since: Some((line: 4, revision: 7))),
     ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
     InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
         "Which start of packet a message came with.",
@@ -2460,6 +2470,11 @@
         (id: 16, kind: Trait(trait_idx: 13, omitted: None), multiplicity: Flat, since: Some((line: 4, revision: 1)), ident: "vio", docs: [
             "VIO, the signal level of the plug SBU lines and the header lines H1..H3 (FW-81).",
         ], optional: None, meta: None, identity: None),
+        (id: 17, kind: Trait(trait_idx: 29, omitted: None), multiplicity: Array(index_type_idx: None), since: Some((line: 4, revision: 7)), ident: "can", docs: [
+            "CAN and CAN FD at logic level: 0 = plug SBU (SBU1 RX, SBU2 TX, one plug orientation), 1 = header (H0 TX at",
+            "3.3 V, H3 RX) (API-31). A real bus needs a transceiver. Optional: only a firmware with the cargo feature `can`",
+            "has the group, hosts see it missing in the introspection.",
+        ], optional: Some((group: None)), meta: None, identity: None),
     ], compact_id: None, meta: None), crate_idx: 0),
     InLine(level: (docs: [
         "Power meter on the receptacle side: VBUS_IN and the current to the DUT, from one ADC window.",
@@ -2997,6 +3012,24 @@
         212,
         29,
     ]),
+    SkippedFullVersion(crate_idx: 16, trait_name: "Can", signature: [
+        129,
+        127,
+        15,
+        149,
+        70,
+        151,
+        187,
+        8,
+        98,
+        196,
+        133,
+        58,
+        233,
+        2,
+        10,
+        6,
+    ]),
 ], ext_crates: [
     (crate_id: "portwright_api", version: (major: 0, minor: 13, patch: 3, pre: None, build: None)),
     (crate_id: "ww_gpio", version: (major: 0, minor: 2, patch: 0, pre: None, build: None)),
@@ -3014,6 +3047,7 @@
     (crate_id: "ww_uart", version: (major: 0, minor: 3, patch: 0, pre: None, build: None)),
     (crate_id: "ww_i2c", version: (major: 0, minor: 3, patch: 0, pre: None, build: None)),
     (crate_id: "ww_adc", version: (major: 0, minor: 5, patch: 0, pre: None, build: None)),
+    (crate_id: "ww_can_bus", version: (major: 0, minor: 3, patch: 0, pre: None, build: None)),
 ], root_omitted: None, wire: Some((line: 4, revision: 7)), ext_wire: Some([
     Some((line: 4, revision: 7)),
     Some((line: 3, revision: 0)),
@@ -3031,4 +3065,5 @@
     Some((line: 2, revision: 0)),
     Some((line: 3, revision: 0)),
     Some((line: 4, revision: 0)),
+    Some((line: 3, revision: 0)),
 ]), settings: None, moved_types: None, detail: Some(OutOfLine(type_idx: 80)), short_name: None, bus: None)

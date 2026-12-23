@@ -4,7 +4,8 @@
 //! - requests are served one at a time, whichever client they come from; the last write of a property wins, and a
 //!   change is told to every client observing it, whoever made it ([ServerState::take_marks]);
 //! - each client has its own observe table;
-//! - a stream (`uart[].rx`, `uart[].tx`, `uart[].monitor`, `pd_log`, `inputs.events`, `device.log.frames`) belongs to
+//! - a stream (`uart[].rx`, `uart[].tx`, `uart[].monitor`, `pd_log`, `inputs.events`, `can[].rx`, `can[].tx`,
+//!   `device.log.frames`) belongs to
 //!   the client that opened it, until it closes it or its link goes down ([StreamOwners]). Another client opening it is
 //!   refused (`InUse`), and its other requests on the stream reach a closed stand-in, so they can't disturb the owner.
 
@@ -246,6 +247,8 @@ impl ServerState {
         owners
             .inputs_events
             .settle(client, self.inputs_events.is_attached());
+        #[cfg(feature = "can")]
+        self.can.settle(client);
     }
 
     /// The link of `client` went down: it observes nothing and its streams are closed, those of the other client go
@@ -280,6 +283,8 @@ impl ServerState {
         if owners.inputs_events.release(client) {
             self.inputs_events.detach();
         }
+        #[cfg(feature = "can")]
+        self.can.client_down(client);
     }
 
     /// Hands the changes marked in [OBSERVE](super::OBSERVE) to the observe table of every client.

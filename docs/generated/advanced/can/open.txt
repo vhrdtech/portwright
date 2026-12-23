@@ -1,0 +1,9 @@
+$ pw vio set 3.3
+level: 3.30 V
+range: 1.2..=3.3 V
+$ pw can open --bitrate 500k --fd 2M
+plug (can0) normal
+  rate     500 kbit/s, sampled at 80 %
+  data     2 Mbit/s, sampled at 80 %
+  bus      active, transmit errors 0, receive errors 0
+  bus-off  back on the bus after 100 ms

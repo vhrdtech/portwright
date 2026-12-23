@@ -57,6 +57,14 @@ fn clock_on(port: Port) -> bool {
     }
 }
 
+/// Either port is sending a packet: its half-bit clock is HSI16's, which must not step meanwhile (`src/can/trim.rs`).
+#[cfg(feature = "can")]
+pub fn transmits() -> bool {
+    [Port::Plug, Port::Host]
+        .into_iter()
+        .any(|port| clock_on(port) && regs(port).cr().read().txsend())
+}
+
 /// The UCPD part of the shared `USB_UCPD1_2` vector, bound beside USB's handler: masks what fired and wakes the
 /// port's task, which clears the flags and unmasks again.
 pub struct InterruptHandler;
