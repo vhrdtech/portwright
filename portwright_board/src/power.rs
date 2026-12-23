@@ -312,6 +312,8 @@ pub enum ModeError {
     CurrentNotMeasured,
     /// The board runs from the plug as a sink ([`Switch::set_dut_supplies`]).
     DutSupplies,
+    /// The PD sink on the plug has a charger's VBUS there, or waits for it ([`Switch::set_pd_sink`]).
+    PdSink,
     /// Plug VBUS is above the receptacle's ([`Switch::block_reverse`]).
     ReversePower { plug_mv: u16, vbus_mv: u16 },
 }
@@ -329,6 +331,8 @@ pub enum CycleError {
     InvalidAfter,
     /// As [`ModeError::DutSupplies`].
     DutSupplies,
+    /// As [`ModeError::PdSink`].
+    PdSink,
 }
 
 /// How the API answers a refused mode or cycle.
@@ -356,6 +360,7 @@ impl From<ModeError> for Refusal {
             ModeError::NoMeasurement => PowerError::NoMeasurement,
             ModeError::CurrentNotMeasured => PowerError::CurrentNotMeasured,
             ModeError::DutSupplies => return Self::Refused(Cause::PlugVbus),
+            ModeError::PdSink => return Self::Refused(Cause::PdSink),
             ModeError::ReversePower { plug_mv, vbus_mv } => PowerError::ReversePower {
                 plug: volt(plug_mv.into()),
                 receptacle: volt(vbus_mv.into()),
@@ -383,6 +388,7 @@ pub fn cycle_error(e: CycleError, off_range_us: (u32, u32)) -> Refusal {
             max: ww_si::Micros::new(AFTER_US_MAX),
         },
         CycleError::DutSupplies => return Refusal::Refused(Cause::PlugVbus),
+        CycleError::PdSink => return Refusal::Refused(Cause::PdSink),
     })
 }
 
@@ -454,6 +460,8 @@ pub struct Switch {
     watch_reverse: bool,
     /// The device on the plug supplies the board ([`Switch::set_dut_supplies`]).
     dut_supplies: bool,
+    /// The PD sink on the plug holds the switch open ([`Switch::set_pd_sink`]).
+    pd_sink: bool,
 }
 
 /// Receptacle VBUS this far from its level at switch-on is another PD contract, mV: fixed PDOs are at least 3 V apart
@@ -477,6 +485,7 @@ impl Switch {
             on_level_mv: 0,
             watch_reverse: false,
             dut_supplies: false,
+            pd_sink: false,
         }
     }
 
@@ -517,6 +526,12 @@ impl Switch {
         self.dut_supplies = dut_supplies;
     }
 
+    /// Whether the PD sink on the plug holds the switch open ([`crate::pd::session`]): nothing switches on, as with
+    /// [`Switch::set_dut_supplies`].
+    pub fn set_pd_sink(&mut self, pd_sink: bool) {
+        self.pd_sink = pd_sink;
+    }
+
     /// Sets `mode`. A guarded mode switches on when `sample` is under its `max_voltage`, else nothing changes.
     /// Any write re-arms a tripped or faulted switch (the enable pin went low when it tripped, so U601 sees the
     /// EN toggle it needs to leave its latch) and ends a running cycle.
@@ -528,6 +543,9 @@ impl Switch {
         if let Some(limits) = limits {
             if self.dut_supplies {
                 return Err(ModeError::DutSupplies);
+            }
+            if self.pd_sink {
+                return Err(ModeError::PdSink);
             }
             let s = sample.ok_or(ModeError::NoMeasurement)?;
             if s.above_rating {
@@ -648,6 +666,9 @@ impl Switch {
     pub fn cycle_arm(&mut self) -> Result<u32, CycleError> {
         if self.dut_supplies {
             return Err(CycleError::DutSupplies);
+        }
+        if self.pd_sink {
+            return Err(CycleError::PdSink);
         }
         if self.cycling {
             return Err(CycleError::Busy);
@@ -1448,6 +1469,43 @@ mod tests {
         sw.set_dut_supplies(false);
         assert_eq!(sw.set_mode(force_on(5500), s(5000, 0)), Ok(()));
         assert!(sw.enabled());
+    }
+
+    #[test]
+    fn nothing_switches_on_while_the_pd_sink_has_the_plug() {
+        let mut sw = Switch::new(true);
+        let mut data = DataSwitch::new();
+        sw.set_pd_sink(true);
+        // also without a measurement: the reason is the PD sink
+        for sample in [None, s(5000, 0)] {
+            assert_eq!(sw.set_mode(force_on(5500), sample), Err(ModeError::PdSink));
+            assert_eq!(
+                sw.set_mode(auto(5500, 1000, 5000), sample),
+                Err(ModeError::PdSink)
+            );
+        }
+        // the cycle, the pulse and the button's cycle all arm here
+        assert_eq!(sw.cycle_arm(), Err(CycleError::PdSink));
+        assert_eq!(sw.cycle_start(&ms(100)), Err(CycleError::PdSink));
+        assert!(!sw.enabled());
+        assert_eq!(sw.set_mode(VbusMode::ForceOff, None), Ok(()));
+        // data alone may be cycled, with VBUS not
+        assert_eq!(
+            usb_cycle_start(&mut data, &mut sw, &ms(100), true),
+            Err(CycleError::PdSink)
+        );
+        assert_eq!(data.path(), DataPath::Connected);
+        assert!(usb_cycle_start(&mut data, &mut sw, &ms(100), false).is_ok());
+        assert_eq!(
+            Refusal::from(ModeError::PdSink),
+            Refusal::Refused(Cause::PdSink)
+        );
+        assert_eq!(
+            cycle_error(CycleError::PdSink, (0, 1)),
+            Refusal::Refused(Cause::PdSink)
+        );
+        sw.set_pd_sink(false);
+        assert_eq!(sw.set_mode(force_on(5500), s(5000, 0)), Ok(()));
     }
 
     #[test]

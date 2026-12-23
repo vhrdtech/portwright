@@ -665,7 +665,7 @@ fn whatever_comes_in_it_ends_in_time() {
                         break;
                     }
                     assert!(until_us <= start + RUN_US, "seed {seed}: over the limit");
-                    if r.next() % 4 == 0 {
+                    if r.next().is_multiple_of(4) {
                         b.silence();
                         continue;
                     }

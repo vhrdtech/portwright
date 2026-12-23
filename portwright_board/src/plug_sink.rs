@@ -58,18 +58,22 @@ pub struct Levels {
 
 /// A debounced VBUS level.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Level {
+pub(crate) struct Level {
     on: bool,
     /// Updates in a row that say the opposite.
     against: u8,
 }
 
 impl Level {
-    const fn new(on: bool) -> Self {
+    pub(crate) const fn new(on: bool) -> Self {
         Level { on, against: 0 }
     }
 
-    fn update(&mut self, mv: i32) {
+    pub(crate) const fn is_on(self) -> bool {
+        self.on
+    }
+
+    pub(crate) fn update(&mut self, mv: i32) {
         let differs = if self.on { mv < OFF_MV } else { mv >= ON_MV };
         if !differs {
             self.against = 0;

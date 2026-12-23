@@ -8,6 +8,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
+- Firmware: `plug.pd.caps` reads what a charger on the plug offers; the plug switch stays open for it (API-24).
 - `just release-sign VERSION` signs a release and publishes it after a question, from any checkout (CLI-61).
 - Lab book: five new labs: I/O level, back-feed, boot time, short dropouts, hands-free bootloader (PKG-5).
 

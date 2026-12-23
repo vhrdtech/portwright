@@ -345,6 +345,8 @@ impl Sink {
         }
     }
 
+    // out of line: nearly every step ends here (flash)
+    #[inline(never)]
     fn listen(&self) -> Action {
         // the wait of the phase stands back until the message sent is through or lost
         let next = self.outgoing.map_or(self.until_us, |o| o.until_us);
@@ -353,6 +355,7 @@ impl Sink {
         }
     }
 
+    #[inline(never)]
     fn enter(&mut self, phase: Phase, until_us: u64) -> Action {
         self.phase = phase;
         self.until_us = until_us;
@@ -649,6 +652,7 @@ impl Sink {
         self.enter(Phase::Capabilities, now_us + CAPABILITIES_US)
     }
 
+    #[inline(never)]
     fn not_supported(&mut self) -> Action {
         let kind = if self.revision < 2 {
             kind::REJECT

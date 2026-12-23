@@ -10,6 +10,7 @@
 //! - [`sink`]: the sink's side of a contract as a state machine.
 
 pub mod safety;
+pub mod session;
 pub mod sink;
 
 use portwright_api::{

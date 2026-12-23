@@ -2357,7 +2357,6 @@ version = "0.40.0"
 dependencies = [
  "defmt",
  "embassy-futures",
- "heapless",
  "portwright_api",
  "portwright_boot",
  "shrink_wrap",

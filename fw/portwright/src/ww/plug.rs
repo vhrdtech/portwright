@@ -6,7 +6,8 @@ use crate::power::{self, CycleMethod, PowerRefused, UsbCycleRefused, Which};
 use crate::{pd, swd};
 use defmt::info;
 use portwright_api::Cause;
-use portwright_api::{DataPath, PdSourceError, PowerError};
+use portwright_api::{DataPath, PdCaps, PdCapsError, PdSourceError, PowerError};
+use portwright_board::pd::session::Report;
 use portwright_board::power::{
     CYCLE_OFF_RANGE_US, PULSE_OFF_RANGE_US, Refusal, Timed, cycle_error,
 };
@@ -170,6 +171,7 @@ impl ServerState {
         match pd::set(&value) {
             Ok(()) => Set,
             Err(pd::SetError::InUse(by)) => SetError(PdSourceError::InUse { by }.into()),
+            Err(pd::SetError::PdSink) => SetError(PdSourceError::PdSink.into()),
             Err(pd::SetError::Invalid(e)) => SetError(PdSourceError::from(e).into()),
             Err(pd::SetError::Unsafe(e)) => SetError(PdSourceError::from(e).into()),
             Err(pd::SetError::NoMeasurement) => SetError(PdSourceError::NoMeasurement.into()),
@@ -186,12 +188,39 @@ impl ServerState {
         Value(pd::setting())
     }
 
+    // deferred: answered by server_task with the result from pd::caps::take_done
+    pub(super) fn plug_pd_caps(
+        &mut self,
+        cx: &mut Context<'_, impl EventOut>,
+        wait: ww_si::Second,
+    ) -> RpcResult<Result<PdCaps<'_>, wire_weaver::Error<'_, PdCapsError, Cause>>> {
+        match pd::caps::start(&wait, cx.reply_to()) {
+            Ok(()) => Deferred,
+            Err(e) => Ready(Err(e.into())),
+        }
+    }
+
     pub(super) fn get_plug_pd_state(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<portwright_api::PdState, CommonError<'_, Cause>> {
         Value(pd::phase().to_api())
     }
+}
+
+/// The answer of a deferred `plug.pd.caps`.
+pub(super) fn caps_result(
+    report: &Report,
+) -> Result<PdCaps<'_>, wire_weaver::Error<'static, PdCapsError, Cause>> {
+    Ok(PdCaps {
+        rp: report.rp,
+        vbus: report.vbus(),
+        revision: report.revision,
+        objects: MaxLen::new_unchecked(RefVec::Slice {
+            slice: report.objects(),
+        }),
+        end: report.end()?,
+    })
 }
 
 /// The answer of a deferred `plug.vbus_pulse`: the state and the edges as TIM2 saw them.

@@ -16,12 +16,16 @@ use crate::pins;
 use embassy_stm32::pac;
 use embassy_stm32::pac::gpio::vals;
 use embassy_stm32::pac::ucpd::Ucpd;
+use portable_atomic::{AtomicBool, Ordering};
 use portwright_api::{CcRole, UcpdPort, UcpdState};
 use portwright_board::pins::{Denied, Holder};
 use portwright_board::ucpd::{CR_ROLE_MASK, DEBUG_ACCESSORY_CR, drives_rp, holder, role_fields};
 
 /// UCPD_CFGR1 without UCPDEN. The boot page (UCPD1) and `__pre_init` (UCPD2, `src/plug_sink.rs`) write the same.
 pub const CFGR1: u32 = portwright_board::boot::ucpd::CFGR1;
+
+/// The Rd on the plug is there for a charger (`src/pd/caps.rs`), and the board lives from the receptacle.
+pub static PD_SINK_RD: AtomicBool = AtomicBool::new(false);
 
 const fn regs(port: UcpdPort) -> Ucpd {
     match port {
@@ -177,12 +181,13 @@ pub fn debug_accessory_off() {
 }
 
 /// Takes every Rp off the plug from the panic and HardFault handlers, which cut its VBUS, by register writes only. PA15
-/// is an output only in [`debug_accessory`]. The Rd of a plug that supplies the board stays.
+/// is an output only in [`debug_accessory`]. The Rd for a charger goes too ([`PD_SINK_RD`]); the Rd of a plug that supplies
+/// the board stays.
 pub fn safe_state() {
     if pac::GPIOA.moder().read().moder(RP_DA_EN) == vals::Moder::Output {
         rp_da(false);
     }
-    if drives_rp(state(UcpdPort::Ucpd2).cr) {
+    if drives_rp(state(UcpdPort::Ucpd2).cr) || PD_SINK_RD.load(Ordering::Relaxed) {
         phy_off(UcpdPort::Ucpd2);
     }
 }

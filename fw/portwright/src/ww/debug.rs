@@ -244,6 +244,9 @@ impl ServerState {
         if port == portwright_api::UcpdPort::Ucpd2 && crate::power::plug_is_sink() {
             return Ready(Err(denied(Denied::Refused(Cause::CcHeld))));
         }
+        if port == portwright_api::UcpdPort::Ucpd2 && crate::power::pd_sink_holds() {
+            return Ready(Err(denied(Denied::Refused(Cause::PdSink))));
+        }
         let set = ucpd::set_role(port, role).map(|_| {
             // `off` gives the plug's CC back: the answer has the Rp of a plug with VBUS
             crate::power::follow_plug_cc();
