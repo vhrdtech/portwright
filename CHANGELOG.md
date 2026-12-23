@@ -8,6 +8,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
+- Dev firmware can load the browser app from another site: `PORTWRIGHT_DEV_APP_SITE` at build; a release refuses it (API-21).
 - `just release-sign VERSION` signs a release and publishes it after a question, from any checkout (CLI-61).
 - Lab book: five new labs: I/O level, back-feed, boot time, short dropouts, hands-free bootloader (PKG-5).
 
