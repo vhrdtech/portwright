@@ -31,6 +31,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - An SWD session ends after 5 s without a debugger packet while plug VBUS is off; counter `dap_silent_sessions` (FW-71).
 - If plug VBUS was never on in the session, that limit is 30 min; with VBUS on there is none (FW-71).
 - Tested: silence rules on the host and the mock; not run on a rev B board (FW-71).
+- The first request after a firmware update timed out in the `ww` hub, not on the board; `ww` 0.8.0 fixes it (FW-94).
 
 ## [0.40.0] - 2026-12-23
 
