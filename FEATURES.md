@@ -127,10 +127,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `pw power on` 10 of 10, no byte above 0x7F in the logs; echo works; `swapped` set by hand 3 of 3; pytest-portwright
   with `auto` (banner first, phases, echo, peak < 1 A, clean log) 5 of 5, twice. Not tested: the other cable
   orientation (bench wired swapped).
-- 🐛 **FW-94 First request after a flash can time out**: seen four times on B153A rev A (11 Dec 2026), always within
-  seconds of `pw fw update`: `pw power off` (0.34.0), `pw vio status` (a74ee05), `pw device info` twice (b992c66,
-  5a468df; the second one on the second request after the update). Each answered `Timeout` (exit 5). Later runs on
-  the same firmware: 0 of 60 and 0 of 60. Needs a loop of update, then requests every 100 ms, to find the window.
+- 🧪 **FW-94 First request after a flash can time out**: a fault of the host, not of the firmware. The `ww` hub took a
+  device's API apart on its only thread. New firmware has an API the hub does not know yet, so the first request waited
+  longer than its limit and answered `Timeout` (exit 5). Fixed in wire_weaver 0.15.0 (SRV-106, CLT-104), `ww` 0.8.0.
+  - **Shown on B153A rev A (23 Dec 2026)** with `pw` and firmware 0.34.0 and the `ww` of 11 Dec: the first request
+    after 3 of 3 updates timed out through the hub, and 0 of 12 requests did without it (`WW_HUB=off`). In one round
+    the timeouts lasted 25 s.
+  - **With `pw` 0.40.0 of `next` and `ww` 0.12.0** on the same board, empty definition cache, new hub: the first request
+    answered after 3.1 s, the next in 40 ms, 2 of 2 rounds. Without an update before it.
+  - **To check on rev B**: `pw device info` right after `pw fw update`, three times.
 - 🧪 **FW-88 LEDs on rev B pins**: the pins of the board's own circuits are named in one place,
   `fw/portwright/src/board.rs`. Rev B drives `LED_RED` on PD0 (TIM16_CH1) and `LED_GREEN`
   on PD1 (TIM17_CH1), active high; it holds PF0 `HUB_I2C_EN` low (hub bus pull-ups off, the hub in its default mode,
