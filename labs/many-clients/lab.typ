@@ -4,7 +4,7 @@
   title: [Many clients at once],
   time: "20 min",
   needs: ([Portwright], [a computer], [optionally a second computer on the same network]),
-  features: ("CLI-11", "API-21", "CORE-4", "CLI-77", "CORE-12", "API-33", "CLI-46", "GUI-1"),
+  features: ("CLI-11", "API-21", "CORE-4", "CLI-77", "CORE-15", "API-33", "CLI-46", "GUI-1"),
 )
 
 == Goal

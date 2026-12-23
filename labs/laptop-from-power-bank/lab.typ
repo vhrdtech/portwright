@@ -34,8 +34,8 @@ The laptop shows "charging" and `pw` keeps running on it. In USB-C, the side tha
 default; Portwright swaps the data role with PD (`DR_Swap`) so the laptop stays host while it sinks power.
 
 #safety[This sends tens of watts through a dongle. Stay at or below 3 A, which is 60 W at 20 V. The power switch
-  survives 5 A at most, and nothing above 3 A was tested. The hardware current limit of the switch works in the other
-  direction only, so the power guard is the only protection here: set it to the voltage and the current that you agreed.
+  survives 5 A at most, and nothing above 3 A was tested. The switch limits the current by itself only at 5.5 to 6.9 A,
+  which is too late, so set the power guard to the voltage and the current that you agreed.
   Keep Portwright in the open, and read the temperature of its microcontroller with `pw adc read temperature`.]
 
 A laptop that cannot swap the data role loses its USB link to Portwright, and the lab ends there.
