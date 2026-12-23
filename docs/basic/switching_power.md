@@ -49,6 +49,16 @@ A device that takes more than 5.5 V from a PD charger needs `--allow-voltage`. T
 too much current, add `--trip` with a current limit. [Limits and safety](../intro/limits.md) explains both options and
 the [[power guard]] that enforces them.
 
+### What a USB-C device sees
+
+A device with a USB-C connector looks for more than VBUS. It starts only when it also finds a pull-up resistor, called
+Rp, on the CC line of the connector. Portwright shows this pull-up while it gives the plug VBUS and removes it when VBUS
+goes off, so a USB-C device attaches as it does on a USB-A to USB-C cable.
+
+The value of the pull-up tells the device how much current it may take. Portwright always announces the default USB
+current: 500 mA for a USB 2.0 device and 900 mA for a USB 3 device. To announce more, use the [USB PD
+source](../advanced/pd_source.md).
+
 ## Power-cycling a device
 
 The `pw power cycle` command does a power cycle in one step. Portwright's firmware times the off period, so the time is

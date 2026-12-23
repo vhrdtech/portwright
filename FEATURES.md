@@ -149,9 +149,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     would allow 4.1 MHz at VIO 1.2 V, 5.1 at 1.5 V and 5.3 or more from 1.8 V up. `swd.session` reports the rate in use.
   - **Plug CC**: a session makes the plug the source of a debug accessory: Rp 3 A on A5 (UCPD2), 12K to 3.3 V on B5
     (Q202, PA15). It ends with the session, a panic, a HardFault and any reset. No VCONN, no VBUS of its own.
-  - **Who has the CC lines**: plug VBUS on or off changes nothing. While the PD source, a `debug.ucpd_role` or the plug
-    sink's Rd (FW-102) has them, the session runs without the drive (`swd_cc_held`). While a session has them, the PD
-    source and `debug.ucpd_role` on UCPD2, `off` too, are refused with `CcHeldBySwd`; the plug sink asks again.
+  - **Who has the CC lines**: in a session plug VBUS on or off changes nothing; the plug's own Rp (FW-74) gives way.
+    While the PD source, a `debug.ucpd_role` or the plug sink's Rd (FW-102) has them, the session runs without the drive
+    (`swd_cc_held`). While a session has them, the PD source and `debug.ucpd_role` on UCPD2, `off` too, are refused with
+    `CcHeldBySwd`; the plug sink asks again.
   - **Orientation**: `Auto` reads the levels at each connect while both lines receive: the target pulls SWCLK low and
     SWDIO high. Levels that tell nothing leave `Normal` (`swd_orientation_unknown`).
   - **Power**: without VIO or the I/O expander the connect fails (`swd_no_supply`); the path lets go when VIO goes.
@@ -411,9 +412,26 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   the CC into the state the target's debug mode asks for: debug accessory Rp or Rd, CC driven hard high or low, or
   a VDM over PD. It takes the CC from the role or PD source for the session and restores them after. Per target
   type, chosen by a setting or a target profile; ties in with API-24 and API-60.
-- 🐛 **FW-74 Plug presents no Rp while plug VBUS is on**: with plug VBUS on and no UCPD2 role, a USB-C device
-  on the plug did not work: nothing on its CC showed a source (B153A, 2 Dec 2026). Setting UCPD2 to Rp by hand
-  (`pw debug ucpd 2 --role rp0a9`) made it work. A source's Rp should come with VBUS (API-24 `Auto`, API-30).
+- 🧪 **FW-74 The plug presents Rp while it gives VBUS**: with plug VBUS on and no UCPD2 role, a USB-C device on the
+  plug did not work: nothing on its CC showed a source (B153A, 2 Dec 2026). Now UCPD2 shows an Rp on A5 while the
+  board gives the plug VBUS, and nothing otherwise. Not run on a rev B board.
+  - **Which line**: A5 alone, as the plug of a USB-A to USB-C cable has it (Type-C R2.0, table 3-13). A plug has one CC
+    contact; B5 is VCONN. An Rp on B5 too (Q202) makes the plug a debug accessory, which is the SWD session's (FW-89).
+  - **Which Rp**: default USB current, always. Nothing reads how much the receptacle carries, and the board and its hub
+    share it.
+  - **Who goes first**: the PD source, an SWD session and a role of `debug.ucpd_role` keep the CC. The Rp claims no pins,
+    so none of them is refused, and it is back within 15 ms after they end. `portwright_board::ucpd::plug_cr`.
+  - **Never as a sink**: no Rp while the plug supplies the board (FW-102), or with the switch on and no receptacle VBUS.
+    `PlugSink::gives_vbus`, tested over every event order.
+  - **Time**: the Rp follows VBUS with the ADC update, up to 15 ms later, and goes in every cycle. A sink attaches once
+    it has seen Rp and VBUS for 100 ms, in either order, so `power on`, `cycle` and `pulse` keep their times. A panic
+    or HardFault takes the Rp off with VBUS.
+  - **Not told apart**: a device that feeds VBUS back while the switch is on, below the margin of the reverse-power trip.
+  - **To check on rev B**: A5 reads about 0.4 V against a 5.1K Rd with plug VBUS on, 0 V with it off, and B5 stays at
+    0 V. A USB-C SSD enumerates after `pw power on` and after `pw power cycle`. On the plug alone A5 never rises. A
+    target that attached to the Rp as a sink may not open its debug port at an SWD connect before VBUS cycles: a Type-C
+    controller enters its debug state only from unattached. B129A has comparators and is not affected (FW-73).
+    `pw-bringup` compares the role with plug VBUS (`plug-vbus`).
 - 🧪 **FW-102 Run from the plug alone, as a 5 V sink**: without receptacle VBUS the board shows Rd on the plug, so a
   USB-C source there keeps VBUS on; with it, nothing changes: no Rd, a DUT is never asked for VBUS. Decided at every
   reset in `__pre_init` (`fw/portwright/src/plug_sink.rs`), before the RAM setup and the UCPD2 strobe, from one ADC

@@ -4,6 +4,12 @@
 //! The receptacle's DBCC1 / DBCC2 are tied to its CC: the dead-battery Rd asks the computer for VBUS, and the firmware
 //! hands it to UCPD1 as a sink at boot (notes_b153b.md N7). UCPD1 stays a sink: any other role takes the Rd away and
 //! the computer drops VBUS within 20 us.
+//!
+//! The plug shows an Rp while it gives VBUS ([`plug_cr`], FW-74), as the plug of a USB-A to USB-C cable does with its
+//! resistor from VBUS to A5 (USB Type-C R2.0 table 3-13). It is on A5 alone, the one CC
+//! contact of a plug: B5 is VCONN, and an Rp there as well would make the plug a debug accessory. It says default USB
+//! current, the lowest level: nothing on the board reads how much the receptacle carries. A sink attaches once it has
+//! seen both Rp and VBUS for tCCDebounce, in either order.
 
 use crate::pins::{Claims, Denied, Holder};
 use portwright_api::{Cause, CcRole, UcpdPort};
@@ -50,6 +56,29 @@ pub const DEBUG_ACCESSORY_CR: u32 = RoleFields {
     ccenable: cc_lines(UcpdPort::Ucpd2),
 }
 .cr();
+
+/// UCPD_CR of the plug while it gives VBUS: Rp for default USB current on A5.
+pub const PLUG_SOURCE_CR: u32 = RoleFields {
+    sink: false,
+    rp: 1,
+    ccenable: cc_lines(UcpdPort::Ucpd2),
+}
+.cr();
+
+/// The role bits UCPD2 has by itself: [`PLUG_SOURCE_CR`] while the board gives the plug VBUS
+/// ([`crate::plug_sink::PlugSink::gives_vbus`]), off otherwise. `None` while a function or a role of the `debug` level
+/// has the plug's CC. It claims no pins, so it is never in the way of one, and is back when that one ends.
+pub fn plug_cr(claims: &Claims, gives_vbus: bool) -> Option<u32> {
+    let taken = [Holder::PdSource, Holder::SwdCc, Holder::Ucpd2]
+        .into_iter()
+        .any(|h| claims.holds_any(h));
+    (!taken).then_some(if gives_vbus { PLUG_SOURCE_CR } else { 0 })
+}
+
+/// Whether UCPD_CR drives an Rp: a source with its CC PHY on.
+pub const fn drives_rp(cr: u32) -> bool {
+    (cr >> 10) & 3 != 0 && (cr >> 9) & 1 == 0
+}
 
 /// Why UCPD2 takes no role now, not even `Off`: the functions that drive it by themselves.
 pub fn ucpd2_driver(claims: &Claims) -> Option<Holder> {
@@ -142,6 +171,34 @@ mod tests {
     fn a_debug_accessory_sees_the_strongest_rp() {
         let rp = role_fields(UcpdPort::Ucpd2, CcRole::Rp3A0).unwrap();
         assert_eq!(DEBUG_ACCESSORY_CR, rp.cr());
+    }
+
+    #[test]
+    fn the_plug_shows_default_usb_current_while_it_gives_vbus() {
+        let free = Claims::boot();
+        let rp = role_fields(UcpdPort::Ucpd2, CcRole::Rp0A9).unwrap();
+        assert_eq!(plug_cr(&free, true), Some(rp.cr()));
+        assert_eq!(plug_cr(&free, false), Some(0));
+    }
+
+    #[test]
+    fn whoever_has_the_plug_cc_keeps_it_and_the_rp_comes_back() {
+        for h in [Holder::PdSource, Holder::SwdCc, Holder::Ucpd2] {
+            let mut c = Claims::boot();
+            c.claim(h).unwrap();
+            assert_eq!(plug_cr(&c, true), None, "{h:?}");
+            assert_eq!(plug_cr(&c, false), None, "{h:?}");
+            c.release(h);
+            assert_eq!(plug_cr(&c, true), Some(PLUG_SOURCE_CR), "{h:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_source_drives_rp() {
+        assert!(drives_rp(PLUG_SOURCE_CR));
+        assert!(drives_rp(DEBUG_ACCESSORY_CR));
+        assert!(!drives_rp(PLUG_SINK_CR), "a plug sink's Rd stays");
+        assert!(!drives_rp(0));
     }
 
     #[test]

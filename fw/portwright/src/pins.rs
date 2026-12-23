@@ -313,6 +313,11 @@ pub fn ucpd2_driver() -> Option<Holder> {
     CLAIMS.lock(|c| portwright_board::ucpd::ucpd2_driver(&c.borrow()))
 }
 
+/// The role bits UCPD2 has by itself (`portwright_board::ucpd::plug_cr`).
+pub fn plug_cr(gives_vbus: bool) -> Option<u32> {
+    CLAIMS.lock(|c| portwright_board::ucpd::plug_cr(&c.borrow(), gives_vbus))
+}
+
 /// The function that has the plug SBU lines.
 pub fn sbu_holder() -> Option<Holder> {
     CLAIMS.lock(|c| sbu::holder(&c.borrow()))

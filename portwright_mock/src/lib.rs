@@ -347,6 +347,7 @@ pub struct MockState {
     /// The hub's SMBus registers; none at boot, as the hub runs in its default mode and answers nothing on SMBus
     /// (FW-52): `debug.hub_read` / `hub_write` answer `Nack`. A test fills them for a hub that does answer.
     pub hub_regs: Vec<u8>,
+    /// What `debug.ucpd_role` or the sink on the plug set; [`MockState::plug_cc_role`] is what the plug shows.
     pub ucpd_role: [CcRole; 2],
     /// `debug.led_set`, by [Led] (power, status).
     pub leds: [LedMode; 2],
@@ -918,10 +919,36 @@ impl MockState {
         }
     }
 
+    /// The UCPD_CR bits of the role `debug.ucpd_role` set.
+    fn role_cr(&self, port: UcpdPort) -> u32 {
+        role_fields(port, self.ucpd_role[port as usize]).map_or(0, |f| f.cr())
+    }
+
+    /// The plug's: what has its CC, else the Rp that follows its VBUS (FW-74).
+    fn plug_cr(&self) -> u32 {
+        if self.swd_drives_cc() {
+            return ucpd::DEBUG_ACCESSORY_CR;
+        }
+        ucpd::plug_cr(&self.claims_now(), self.gives_plug_vbus())
+            .unwrap_or_else(|| self.role_cr(UcpdPort::Ucpd2))
+    }
+
+    /// The board gives the plug VBUS, from the receptacle.
+    pub(crate) fn gives_plug_vbus(&self) -> bool {
+        self.plug_sink.gives_vbus(self.plug_vbus == VbusState::On)
+    }
+
+    /// The CC role the plug shows now, its own Rp included.
+    pub fn plug_cc_role(&self) -> CcRole {
+        ucpd::role_of(self.plug_cr()).unwrap_or(CcRole::Off)
+    }
+
     fn ucpd(&self, port: UcpdPort) -> UcpdState {
-        let role = self.ucpd_role[port as usize];
         // the UCPD_CR bits the firmware writes
-        let cr = role_fields(port, role).map_or(0, |f| f.cr());
+        let cr = match port {
+            UcpdPort::Ucpd2 => self.plug_cr(),
+            UcpdPort::Ucpd1 => self.role_cr(port),
+        };
         let [cc1, cc2] = match port {
             UcpdPort::Ucpd1 => self.outside.ucpd1,
             UcpdPort::Ucpd2 => [0; 2],

@@ -9,7 +9,8 @@
 //! the same values. UCPD2 is a sink from the
 //! reset on when the board runs from the plug (`src/plug_sink.rs`).
 //!
-//! An SWD session makes UCPD2 the source of a debug accessory ([`debug_accessory`], FW-89).
+//! UCPD2 shows an Rp by itself while the board gives the plug VBUS ([`follow_vbus`], FW-74). An SWD session makes it the
+//! source of a debug accessory ([`debug_accessory`], FW-89).
 
 use crate::pins;
 use embassy_stm32::pac;
@@ -17,7 +18,7 @@ use embassy_stm32::pac::gpio::vals;
 use embassy_stm32::pac::ucpd::Ucpd;
 use portwright_api::{CcRole, UcpdPort, UcpdState};
 use portwright_board::pins::{Denied, Holder};
-use portwright_board::ucpd::{CR_ROLE_MASK, DEBUG_ACCESSORY_CR, holder, role_fields};
+use portwright_board::ucpd::{CR_ROLE_MASK, DEBUG_ACCESSORY_CR, drives_rp, holder, role_fields};
 
 /// UCPD_CFGR1 without UCPDEN. The boot page (UCPD1) and `__pre_init` (UCPD2, `src/plug_sink.rs`) write the same.
 pub const CFGR1: u32 = portwright_board::boot::ucpd::CFGR1;
@@ -75,6 +76,28 @@ pub fn set_role(port: UcpdPort, role: CcRole) -> Result<UcpdState, Denied> {
         pins::release(holder(port));
     }
     Ok(state(port))
+}
+
+/// Shows an Rp on the plug while the board gives it VBUS and nothing else has its CC, and takes it off otherwise. Called
+/// with every ADC update, so the Rp is there or gone within 15 ms, well inside the 100 ms a sink debounces.
+///
+/// The look at the claims and the register writes are one critical section: the PD source runs above this.
+pub fn follow_vbus(gives_vbus: bool) {
+    critical_section::with(|_| {
+        let Some(cr) = pins::plug_cr(gives_vbus) else {
+            return;
+        };
+        let port = UcpdPort::Ucpd2;
+        if state(port).cr & CR_ROLE_MASK == cr {
+            return;
+        }
+        if cr == 0 {
+            phy_off(port);
+        } else {
+            pins::set_analog(portwright_board::pins::holder_pins(holder(port)));
+            phy_on(port, cr);
+        }
+    });
 }
 
 fn phy_off(port: UcpdPort) {
@@ -153,11 +176,13 @@ pub fn debug_accessory_off() {
     pins::release(Holder::SwdCc);
 }
 
-/// Ends [`debug_accessory`] from the panic and HardFault handlers, by register writes only. PA15 is an output only
-/// then: the Rd of a plug that supplies the board stays.
+/// Takes every Rp off the plug from the panic and HardFault handlers, which cut its VBUS, by register writes only. PA15
+/// is an output only in [`debug_accessory`]. The Rd of a plug that supplies the board stays.
 pub fn safe_state() {
     if pac::GPIOA.moder().read().moder(RP_DA_EN) == vals::Moder::Output {
         rp_da(false);
+    }
+    if drives_rp(state(UcpdPort::Ucpd2).cr) {
         phy_off(UcpdPort::Ucpd2);
     }
 }

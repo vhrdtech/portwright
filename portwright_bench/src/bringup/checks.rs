@@ -8,13 +8,13 @@ use std::time::Duration;
 use portwright_board::vio::{Supply, dac};
 use portwright_core::any_line::AnyLine;
 use portwright_core::api::{
-    ButtonAction, DataPath, GainCorrection, HubPhase, MeterCalibration, Orientation, SbuFunction,
-    VbusMode,
+    ButtonAction, CcRole, DataPath, GainCorrection, HubPhase, MeterCalibration, Orientation,
+    SbuFunction, UcpdPort, VbusMode,
 };
 use portwright_core::levels::Side;
 use portwright_core::update::FirmwareVersion;
 use portwright_core::ww_gpio::{Level, Mode};
-use portwright_core::{Dongle, Error, adc, vbus};
+use portwright_core::{Dongle, Error, adc, debug, vbus};
 use ww_si::{Prefix, Second};
 
 use super::record::Record;
@@ -544,6 +544,19 @@ async fn plug_voltages(cx: &mut Cx, when: &str) -> Result<(), Halt> {
     Ok(())
 }
 
+/// The Rp on the plug, as UCPD2's registers have it: it is there exactly while the board gives VBUS.
+async fn plug_rp(cx: &mut Cx, when: &str, want: CcRole) -> Result<(), Halt> {
+    let port = cx.first()?.debug().ucpd(UcpdPort::Ucpd2).await?;
+    let role = |r: Option<CcRole>| r.map_or("none".to_owned(), |r| format!("{r:?}"));
+    cx.expect(
+        &format!("plug_cc_{when}"),
+        role(debug::role_of(port.cr)),
+        &role(Some(want)),
+        "FEATURES.md FW-74",
+    );
+    Ok(())
+}
+
 pub fn plug_vbus(cx: &mut Cx) -> Step<'_> {
     Box::pin(async move {
         cx.plug_on().await?;
@@ -551,8 +564,10 @@ pub fn plug_vbus(cx: &mut Cx) -> Step<'_> {
         plug_voltages(cx, "on").await?;
         let state = cx.first()?.plug().vbus().await?;
         cx.vbus_is("plug_vbus_stays_on", &state, "on");
+        plug_rp(cx, "on", CcRole::Rp0A9).await?;
         cx.plug_off().await?;
         cx.site.wait(SETTLE).await;
+        plug_rp(cx, "off", CcRole::Off).await?;
         plug_voltages(cx, "off").await
     })
 }

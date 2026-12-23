@@ -59,7 +59,7 @@ use ww_si::Second;
 
 use crate::expander::{self, ExpanderDown};
 use crate::pwr_cut::{CutPeripherals, PwrEn};
-use crate::{PwrResources, adc, board, button, led, pd, plug_sink, sbu_path};
+use crate::{PwrResources, adc, board, button, led, pd, plug_sink, sbu_path, ucpd};
 
 /// TIM2's count rate: one count per microsecond.
 pub const TIMER_HZ: u32 = 1_000_000;
@@ -646,6 +646,16 @@ pub fn plug_is_sink() -> bool {
     with(|p| p.sink.role() == Role::Sink)
 }
 
+/// Whether the board gives the plug VBUS now, from the receptacle.
+pub fn gives_plug_vbus() -> bool {
+    with(|p| p.sink.gives_vbus(p.plug.enabled()))
+}
+
+/// The plug's own Rp follows its VBUS (FW-74).
+pub fn follow_plug_cc() {
+    ucpd::follow_vbus(gives_plug_vbus());
+}
+
 /// Follows who supplies the board: takes Rd to the plug or off it, and with it the plug switch.
 fn follow_supply() {
     let Some(r) = adc::latest() else {
@@ -692,6 +702,7 @@ pub fn on_adc() {
             header.then_some(p.header.state()),
         )
     });
+    follow_plug_cc();
     if let (Some(st), _) | (_, Some(st)) = changed {
         match st {
             VbusState::Fault => {

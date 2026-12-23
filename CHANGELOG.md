@@ -19,6 +19,13 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Firmware release build: 1.4 KiB more flash; not run on a board (API-81).
 - Signing a release shows framed questions, `*` per password character, and steps with durations; the key opens in seconds (CLI-61).
 
+### Fixed
+
+- A USB-C device on the plug attaches: the plug shows Rp for default USB current while it gives VBUS (FW-74).
+- `debug.ucpd_role` with `off` on UCPD2 gives the CC line back to the firmware, which shows that Rp (FW-74).
+- `pw-bringup`: `plug-vbus` checks that the Rp comes and goes with plug VBUS (FW-74).
+- Tested: plug Rp logic on the host and the mock; not run on a rev B board (FW-74).
+
 ## [0.40.0] - 2026-12-23
 
 ### Added

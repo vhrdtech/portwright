@@ -253,7 +253,6 @@ pub fn plug_cc(cx: &mut Cx) -> Work<'_> {
     Box::pin(async move {
         const PLUG_2: &str = "verify_b153b.md PLUG-2";
         let port = UcpdPort::Ucpd2;
-        let before = debug::ucpd(&cx.board()?.debug().ucpd(port).await?).role;
         cx.board()?.debug().ucpd_role(port, CcRole::Rd).await?;
         cx.wait(SETTLE).await;
         pulls_down(cx, "a5_sink", PlugPin::A5, Some(RD_OHM), PLUG_2).await?;
@@ -263,8 +262,8 @@ pub fn plug_cc(cx: &mut Cx) -> Work<'_> {
         let ua = cx.jig().short_ua(Line::Plug(PlugPin::A5)).await?;
         cx.within("a5_source_3a", ua, "uA", percent(330.0, 8.0), PLUG_2);
         pulls_down(cx, "b5_source", PlugPin::B5, None, PLUG_2).await?;
-        let before = before.unwrap_or(CcRole::Off);
-        cx.board()?.debug().ucpd_role(port, before).await?;
+        // the firmware has the plug's CC again: its Rp follows VBUS
+        cx.board()?.debug().ucpd_role(port, CcRole::Off).await?;
         Ok(())
     })
 }

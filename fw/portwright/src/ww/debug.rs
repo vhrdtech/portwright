@@ -244,7 +244,12 @@ impl ServerState {
         if port == portwright_api::UcpdPort::Ucpd2 && crate::power::plug_is_sink() {
             return Ready(Err(denied(Denied::Refused(Cause::CcHeld))));
         }
-        Ready(ucpd::set_role(port, role).map_err(|d| match d {
+        let set = ucpd::set_role(port, role).map(|_| {
+            // `off` gives the plug's CC back: the answer has the Rp of a plug with VBUS
+            crate::power::follow_plug_cc();
+            ucpd::state(port)
+        });
+        Ready(set.map_err(|d| match d {
             // the CC pins of a running function: an SWD session's stopgap CC drive (FW-17)
             Denied::InUse(holder) => denied(Denied::Refused(match holder {
                 portwright_board::pins::Holder::SwdCc => Cause::CcHeldBySwd,

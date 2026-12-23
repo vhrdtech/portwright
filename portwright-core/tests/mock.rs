@@ -3053,6 +3053,52 @@ async fn swd_session_rules() {
     dongle.close().await.unwrap();
 }
 
+/// The plug shows an Rp for default USB current while Portwright gives it VBUS, and none otherwise (FW-74). An explicit
+/// role, an SWD session and the PD source have the CC first; the Rp is back once they end.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plug_rp_follows_vbus() {
+    let (mock, dongle) = start("core/plug_rp").await;
+    let shown = async || mock.with(|s| s.plug_cc_role()).await;
+    let (plug, debug) = (dongle.plug(), dongle.debug());
+    let port = UcpdPort::Ucpd2;
+    assert_eq!(shown().await, CcRole::Off);
+    plug.set_vbus_mode(portwright_core::vbus::force_on(5.5))
+        .await
+        .unwrap();
+    let cr = debug.ucpd(port).await.unwrap().cr;
+    assert_eq!(portwright_core::debug::role_of(cr), Some(CcRole::Rp0A9));
+
+    debug.ucpd_role(port, CcRole::Rp3A0).await.unwrap();
+    assert_eq!(shown().await, CcRole::Rp3A0);
+    let given_back = debug.ucpd_role(port, CcRole::Off).await.unwrap();
+    assert_eq!(given_back.cr, cr, "`off` gives the CC back to the firmware");
+
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
+    mock.with(|s| s.swd_connect(1_000_000).map_err(|e| e.to_string()))
+        .await
+        .unwrap();
+    assert!(
+        mock.with(|s| s.swd_drives_cc()).await,
+        "no claim in its way"
+    );
+    assert_eq!(shown().await, CcRole::Rp3A0, "a debug accessory's");
+    dongle.sbu().release().await.unwrap();
+    assert_eq!(shown().await, CcRole::Rp0A9);
+
+    let source = PdSource::Source {
+        max_current: Ampere::new(Prefix::Milli, 1_500),
+        sender_response: None,
+    };
+    plug.set_pd_source(source).await.unwrap();
+    plug.set_pd_source(PdSource::Off).await.unwrap();
+    assert_eq!(plug.vbus().await.unwrap(), VbusState::Off);
+    assert_eq!(shown().await, CcRole::Off);
+
+    mock.with(|s| s.boot_from_plug(5_000)).await;
+    assert_eq!(shown().await, CcRole::Rd, "a sink is never a source");
+    dongle.close().await.unwrap();
+}
+
 /// Every message of the phone's negotiation decodes without a rest or a note (CORE-18).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn records_decode_as_a_negotiation() {

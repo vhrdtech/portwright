@@ -108,7 +108,9 @@ pass        plug-vbus [FW-98]
             vbus_plug_on 5 V
             difference_on 0 V
             plug_vbus_stays_on on
+            plug_cc_on Rp0A9
             plug_vbus_off off
+            plug_cc_off Off
             vbus_in_off 5 V
             vbus_plug_off 0 V
             difference_off 5 V

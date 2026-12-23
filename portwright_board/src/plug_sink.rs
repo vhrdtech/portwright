@@ -105,6 +105,12 @@ impl PlugSink {
         self.role
     }
 
+    /// Whether the board gives the plug VBUS: its switch is on and there is receptacle VBUS to pass on. A switch left
+    /// on while only the device supplies gives nothing.
+    pub fn gives_vbus(&self, plug_switch_on: bool) -> bool {
+        plug_switch_on && self.receptacle.on && self.role == Role::Released
+    }
+
     /// Takes one ADC update and returns the role the board should change to, `None` while it has the right one. The
     /// answer repeats with every update until [`PlugSink::set_role`] confirms the change.
     pub fn update(&mut self, levels: Levels) -> Option<Role> {
@@ -293,6 +299,34 @@ mod tests {
         assert_eq!(s.update(off), None);
         assert_eq!(s.update(off), None);
         assert_eq!(s.update(off), Some(Role::Sink));
+    }
+
+    #[test]
+    fn a_plug_that_gets_vbus_is_never_a_sink() {
+        for (receptacle, plug) in [(true, false), (false, true), (true, true), (false, false)] {
+            let mut b = Bench::boot(receptacle, plug);
+            for e in EVENTS {
+                b.event(e);
+                let gives = b.sink.gives_vbus(true);
+                assert_eq!(gives, b.receptacle && b.sink.role() == Role::Released);
+                assert!(!b.sink.gives_vbus(false));
+            }
+        }
+    }
+
+    #[test]
+    fn a_switch_left_on_gives_nothing_once_the_receptacle_is_off() {
+        let mut s = PlugSink::new(Role::Released);
+        assert!(s.gives_vbus(true), "from the boot on");
+        let back_fed = Levels {
+            receptacle_mv: 0,
+            plug_mv: 5_000,
+            plug_switch_on: true,
+        };
+        for _ in 0..DEBOUNCE_UPDATES {
+            assert_eq!(s.update(back_fed), None);
+        }
+        assert!(!s.gives_vbus(true));
     }
 
     #[test]

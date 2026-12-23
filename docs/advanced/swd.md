@@ -114,7 +114,12 @@ convention](../nomicon/sbu_convention.md#opening-the-switch-over-cc) describes t
 The CC lines have one user at a time, too. While the USB PD source runs, or while Portwright itself takes its power
 from the plug, a session leaves the CC lines alone. A board that waits for them then keeps its debug port closed, and
 the debugger finds no target. In the other direction, the PD source does not start during an SWD session. Switching
-the plug's power on or off does not affect the CC lines.
+the plug's power on or off during a session does not affect the CC lines.
+
+Outside a session, Portwright pulls up one CC line while the plug's power is on, as [Switching
+power](../basic/switching_power.md#what-a-usb-c-device-sees) explains. A board with a USB-C controller chip may already
+have accepted Portwright as an ordinary power source by then, and may keep its debug port closed. If the debugger finds
+no target on such a board, cycle the plug's power during the session.
 
 ## Recovering a second Portwright
 

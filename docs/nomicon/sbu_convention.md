@@ -64,9 +64,12 @@ below both. The comparators of the CANnify Micro board switch at 0.7 V.
 Portwright releases the CC lines when the session ends, and also when its own firmware fails or restarts. A driven CC
 line would otherwise feed an unpowered board through its comparator inputs.
 
+Outside a session, Portwright pulls up A5 alone while it gives the plug VBUS, as a USB-A to USB-C cable does. B5 stays
+open, so the switch stays off.
+
 Two limits remain:
 
-- Only an SWD session drives the CC lines. The plug UART does not, so a board that opens its UART over CC gets no
+- Only an SWD session drives both CC lines. The plug UART does not, so a board that opens its UART over CC gets no
   console yet.
 - Pulling both CC lines up is the only way to ask. A choice per board is planned but not built.
 

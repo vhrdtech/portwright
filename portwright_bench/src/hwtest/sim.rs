@@ -301,7 +301,7 @@ impl Model<'_> {
         {
             return ohms;
         }
-        let [_, plug_role] = self.s.ucpd_role;
+        let plug_role = self.s.plug_cc_role();
         // without power the protection holds the Rd of a dead battery
         let has_rd = !self.is_powered() || (self.runs() && plug_role == CcRole::Rd);
         let has_ra = self.wires.source_v(Line::RaEnable).is_some_and(|v| v > 2.0);
@@ -313,7 +313,7 @@ impl Model<'_> {
     }
 
     fn short_ua(&self, line: Line) -> f64 {
-        let [_, plug_role] = self.s.ucpd_role;
+        let plug_role = self.s.plug_cc_role();
         match (line, plug_role) {
             (Line::Plug(PlugPin::A5), CcRole::Rp0A9) if self.runs() => 80.0,
             (Line::Plug(PlugPin::A5), CcRole::Rp1A5) if self.runs() => 180.0,
