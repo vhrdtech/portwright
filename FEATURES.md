@@ -1551,6 +1551,13 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   burst shorter than the interval keeps its charge. A firmware without the feature `meter-samples` gets the
   periodic reading, with a warning. Tests: `trace_record_every_10ms_keeps_every_reading` (bench, 300 of 300),
   `decimated_meter_samples_are_the_mean_of_their_interval` (mock). Built, not tested on a board.
+- 🧪 **API-81 On exact_units 0.2** (`portwright_api` 0.13.2, wire w4.6): the same API with the unit names of exact_units
+  0.2, on the libraries that take it. `api_0_13_1_and_0_13_2_are_the_same_on_the_wire`
+  (`portwright_api/tests/evolution.rs`) compares the two snapshots both ways. `pw` 0.40.0 connects to this firmware but
+  refuses most items as `Unimplemented`: the firmware leaves out definitions that `pw` 0.40.0 has no snapshot of, and its
+  client takes their items for missing. A `pw` with this version works with firmware 0.40.0. Release image: 482.3 KiB
+  flash (96.1 %, 480.9 before), 114.7 KiB RAM, 29.3 KiB room for the stack, the largest frames as before. Tested on the
+  mock; not run on a board.
 - 🧪 **API-79 the target's level** (`portwright_api` 0.13.1, wire w4.6): `vio.detect` measures the target on the plug SBU
   lines and sets VIO to its level, `vio.target` (observable) is the last measurement, `Cause::TargetLevel` the reason
   why `uart[0]` does not drive (FW-109). `TargetState` says why there is no level. `Vio::detect`, `target` and

@@ -90,6 +90,8 @@
 //! So are the button's actions (API-13): `inputs.button_action` takes every [`ButtonAction`], [`InputEvent::Acted`] says
 //! what came of a press, and [`PowerError::Latched`] is the refusal only a press gets.
 //! Wire `w4.6`.
+//!
+//! 0.13.2 is the same API with the unit names of exact_units 0.2. Wire `w4.6` as before.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
