@@ -31,7 +31,7 @@ other end: no debug header on the product, and the debug functions stay off for 
 4. Open the console with `pw uart open`, or connect a debugger, in both plug orientations. During an SWD session,
    `pw swd orientation` names the orientation Portwright found, and `pw sbu status` shows the function that has the pins.
 
-#tip[Only an SWD session pulls the CC lines up. A board that opens its UART over CC gets no console yet.]
+#tip[Only an SWD session pulls both CC lines up. A board that opens its UART over CC gets no console yet.]
 
 #todo[Reference schematic and KiCad snippet, from B129A's SWD_SEL circuit made general.]
 

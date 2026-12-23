@@ -37,8 +37,6 @@ Keep the computer awake for the night and on its charger: `pw` can only log whil
   ```
 ])
 
-#cc-open()
-
 #todo[Portwright does not keep a history of its own yet, so a computer that goes to sleep leaves a hole in the log
   (`FW-29`). `pw` cannot summarise or draw a log file either (`CLI-29`).]
 

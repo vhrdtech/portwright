@@ -31,8 +31,6 @@ The cable under test goes between the computer (or charger) and Portwright's rec
 The drop is the first voltage minus the second one. Divide it by the current to get the resistance of the port, the
 cable, and the connectors together.
 
-#cc-open()
-
 #todo[Portwright cannot read a cable's e-marker, the chip that names its current and speed, yet (`API-27`, `CLI-31`).]
 
 == What you should see

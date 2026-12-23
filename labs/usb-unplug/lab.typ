@@ -35,8 +35,6 @@ system and your application cope with a device that goes away.
   ```
 ])
 
-#cc-open()
-
 == What you should see
 
 On `disconnect` the file manager drops the drive; `dmesg` (Linux) shows a USB disconnect. With power kept on, a

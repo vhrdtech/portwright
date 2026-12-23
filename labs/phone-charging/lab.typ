@@ -46,8 +46,6 @@ the phone and measures it on the way.
   ```
 ])
 
-#cc-open()
-
 == What you should see
 
 At 5 V most phones take 0.5 to 2 A: 2.5 to 10 W. The current falls as the battery fills; a full phone takes only

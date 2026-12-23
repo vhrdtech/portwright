@@ -45,8 +45,6 @@ Portwright in the computer, a power bank (or a phone with reverse charging) on i
   ```
 ])
 
-#cc-open()
-
 #todo[Portwright cannot ask the power bank to be the source yet: choosing the role on the plug's CC lines is not built
   (`API-24`, `CLI-25`), and neither is a direction column in `pw power watch` (`CLI-28`).]
 

@@ -71,14 +71,6 @@
 /// Hardware changes: a board mod, an extra part, wires. Says what it costs and how to undo it.
 #let mod(body) = _note("error", [Board mod], body)
 
-/// For labs with a USB-C device on the plug: `pw power on` leaves the plug's CC line open (FW-74). Gone once FW-74 is ✅.
-#let cc-open() = if not built("FW-74") {
-  tip[Some USB-C devices, such as phones, take power only when the supply announces itself on the CC line. `pw power on`
-    does not do this yet (`FW-74`). If your device stays off, run `pw power off`, and then `pw pd source on`, which offers
-    5 V at 0.5 A. Add `--current 1.5` if your computer's port can give 1.5 A. While this source runs, Portwright refuses
-    `pw power on`, `pw power cycle`, and `pw power pulse`. The command `pw pd source off` ends it and turns the power off.]
-}
-
 /// A photo or screenshot of the setup. Without a path it is a placeholder box with the caption.
 #let photo(path: none, width: 100%, caption) = if path == none {
   _div("placeholder", [Photo to come: #caption],
