@@ -14,7 +14,7 @@ use ww_firmware_info::{BuildProfile, FirmwareSummary, Version};
 use super::scene::GUARD_UPDATE_US;
 use super::{
     MockSettings, MockState, PlugUart, Supply, VioFault, check_mode, check_window, common_error,
-    denied, sbu_holder,
+    denied, sbu_holder, without_trip_delay,
 };
 use portwright_board::calibration::{self, Calibration};
 use portwright_board::gpio::Bank;
@@ -664,10 +664,13 @@ impl MockServer {
     async fn set_device_settings_plug_vbus_at_boot(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        value: portwright_api::VbusMode,
+        mut value: portwright_api::VbusMode,
     ) -> SetResult<wire_weaver::Error<'_, PowerError, Cause>> {
         if let Some(code) = self.state.settings_fault {
             return SetError(CommonError::Fault { code }.into());
+        }
+        if self.state.faults.trip_delay_skipped {
+            value = without_trip_delay(value);
         }
         if let Err(e) = check_mode(&value) {
             return SetError(refusal(e.into()));

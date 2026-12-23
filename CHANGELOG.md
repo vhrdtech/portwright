@@ -10,9 +10,16 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - `just release-sign VERSION` signs a release and publishes it after a question, from any checkout (CLI-61).
 - Lab book: five new labs: I/O level, back-feed, boot time, short dropouts, hands-free bootloader (PKG-5).
+- `pw power on --trip 0.3 --trip-delay 50ms`: the current is not judged up to 1 s after each switch-on (FW-114).
+- API: `trip_delay` in `VbusMode::Auto`, 0 by default; older firmware is reported (FW-114).
+- Trip delay also in `pw settings set plug_vbus_at_boot auto`, Python `power.on()` and `VbusMode.auto()`, and the mock (FW-114).
+- Tested: trip delay on the host and the mock, firmware built dev and release; not run on a rev B board (FW-114).
 
 ### Changed
 
+- `pw power on` and `pw power cycle` wait about 0.1 s, report a trip with its peak, and exit 1 (CLI-87).
+- JSON: `peak_ma` in that report after a trip, and `trip_delay_ms` in an `auto` mode (CLI-87, FW-114).
+- Python: `power.on()` and `power.cycle()` wait the same way; `VbusStatus.peak` is the current that tripped it (CLI-87).
 - `pw header` help and the Python docs name the header J701, as on rev B (CLI-16).
 - Lab book: all labs checked against rev B, with corrected pins, limits and safety notes; not run on a board (PKG-5).
 - **Breaking:** `pw` 0.40.0 cannot use this firmware, update `pw`; the new `pw` works with firmware 0.40.0 (API-81).

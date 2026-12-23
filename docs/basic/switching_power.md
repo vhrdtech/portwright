@@ -41,12 +41,15 @@ draws current:
 --8<-- "docs/generated/basic/switching_power/on.txt"
 ```
 
-The `pw power on` command reads the switch back after it writes it. If VBUS did not turn on, `pw` says why and exits
-with a nonzero [[exit code]], so a script can stop there. The `pw power off` command turns VBUS off and checks it in
-the same way.
+The `pw power on` command waits about 0.1 s after the switch closes, until the [[power guard]] has judged the device's
+current, and then reads the switch back. If VBUS did not turn on or a limit cut it, `pw` says why and exits with a nonzero
+[[exit code]], so a script can stop there. After a cut because of the current, it also prints the peak current that it
+measured. A limit can still cut VBUS later, when the device draws more: `pw power status` shows that. The `pw power off`
+command turns VBUS off and reads it back.
 
 A device that takes more than 5.5 V from a PD charger needs `--allow-voltage`. To cut the power when the device draws
-too much current, add `--trip` with a current limit. [Limits and safety](../intro/limits.md) explains both options and
+too much current, add `--trip` with a current limit. With `--trip-delay`, the limit does not apply for a moment after the
+switch-on, while the device's input capacitors charge. [Limits and safety](../intro/limits.md) explains these options and
 the [[power guard]] that enforces them.
 
 ### What a USB-C device sees
@@ -62,7 +65,8 @@ source](../advanced/pd_source.md).
 ## Power-cycling a device
 
 The `pw power cycle` command does a power cycle in one step. Portwright's firmware times the off period, so the time is
-exact even when the computer is busy. The command returns when VBUS is back on:
+exact even when the computer is busy. The command returns when VBUS is back on and the [[power guard]] has judged the
+current, as after `pw power on`:
 
 ```console
 --8<-- "docs/generated/basic/switching_power/cycle.txt"

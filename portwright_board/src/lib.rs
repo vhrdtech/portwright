@@ -51,6 +51,7 @@ pub mod rx_pool;
 pub mod sbu;
 pub mod shortcut;
 pub mod soft_i2c;
+pub mod trip_delay;
 pub mod ucpd;
 pub mod vio;
 

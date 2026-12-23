@@ -8,4 +8,4 @@ plug    vbus   on
 header  vbus   off
         mode   off
         relay  open
-meter   8.994 V   49.8 mA   447.9 mW
+meter   8.994 V   50.5 mA   454.3 mW

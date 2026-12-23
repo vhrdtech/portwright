@@ -208,6 +208,11 @@ samples, as the readings of `pw power watch` without `--samples` show:
 The guard does not wait for a reading. It runs once per batch of 20 sequences, about every 14 ms, and looks at the
 peak values of that batch.
 
+With a trip delay (`pw power on --trip 0.3 --trip-delay 50ms`), the guard leaves the current and the power out while the
+delay runs. A batch that began before the delay ended can still hold the inrush, so the guard leaves them out there too.
+A delay shorter than a batch therefore acts until the end of the batch. The voltage checks, the check for a current from
+the device, and the hardware cut run from the first moment.
+
 One rule applies in every mode. When the computer's or the plug's VBUS stays above 22 V for 3 ms, the guard turns off
 the VBUS of the plug and of the header, because the switch on the board is made for no more than 23 V. With the
 batches, that takes 3 ms to 18 ms from the rise.

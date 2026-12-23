@@ -61,6 +61,20 @@ where
     p.call().await.map_err(|e| Error::call(item, e))
 }
 
+fn asks_trip_delay(mode: &VbusMode) -> bool {
+    matches!(mode, VbusMode::Auto { trip_delay, .. } if trip_delay.value > 0)
+}
+
+/// Whether the mode read back from `item` has a trip delay: an older firmware skips the field.
+fn trip_delay_taken(item: &str, kept: &VbusMode) -> Result<()> {
+    if asks_trip_delay(kept) {
+        return Ok(());
+    }
+    Err(Error::Unimplemented {
+        item: format!("the trip delay of {item}, set without it,"),
+    })
+}
+
 /// Subscribes to an observed level, see [crate::client::observe].
 /// Bytes per second asked for `meter.reading` samples: ~1.4 k samples/s of about 4 bytes each, with room for a busy
 /// DUT whose current changes every sample. The firmware grants up to 20 kB/s per level.
@@ -83,7 +97,7 @@ macro_rules! level {
         $(#[$doc])*
         #[derive(Copy, Clone)]
         pub struct $name<'a> {
-            c: &'a PortwrightClient,
+            pub(crate) c: &'a PortwrightClient,
         }
 
         impl<'a> $name<'a> {
@@ -314,8 +328,13 @@ impl Settings<'_> {
     }
 
     pub async fn set_plug_vbus_at_boot(&self, mode: VbusMode) -> Result<()> {
+        let asks_delay = asks_trip_delay(&mode);
         let p = self.c.device().settings().write_plug_vbus_at_boot(mode);
-        write::<PowerError>("Settings::plug_vbus_at_boot", p).await
+        write::<PowerError>("Settings::plug_vbus_at_boot", p).await?;
+        if asks_delay {
+            trip_delay_taken("plug_vbus_at_boot", &self.plug_vbus_at_boot().await?)?;
+        }
+        Ok(())
     }
 
     pub async fn button_action(&self) -> Result<ButtonAction> {
@@ -696,9 +715,15 @@ impl Plug<'_> {
         read("Plug::vbus_mode", self.c.plug().read_vbus_mode()).await
     }
 
-    /// How the firmware drives VBUS; the firmware keeps the limits.
+    /// How the firmware drives VBUS; the firmware keeps the limits. A firmware before the trip delay (FW-114) takes
+    /// a mode that has one without it: [Error::Unimplemented], with the mode set and its limit judged at once.
     pub async fn set_vbus_mode(&self, mode: VbusMode) -> Result<()> {
-        write::<PowerError>("Plug::vbus_mode", self.c.plug().write_vbus_mode(mode)).await
+        let asks_delay = asks_trip_delay(&mode);
+        write::<PowerError>("Plug::vbus_mode", self.c.plug().write_vbus_mode(mode)).await?;
+        if asks_delay {
+            trip_delay_taken("plug.vbus_mode", &self.vbus_mode().await?)?;
+        }
+        Ok(())
     }
 
     /// VBUS off for `off`, then back to the mode; with `release_sbu` SBU goes Hi-Z first. With `after` the off

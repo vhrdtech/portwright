@@ -29,7 +29,7 @@ The JSON output has four fields. The Python package reads the same totals, in SI
 | `peak_current_ma` | `peak_current` in A | The highest current since the reset |
 | `since_s` | `since` in s | The time since the reset, counted by the dongle |
 
-The 0.375 mWh in the transcript are 1.35 J, since 1 mWh is 3.6 J. The time of 7 s includes the time between the
+The 0.381 mWh in the transcript are 1.37 J, since 1 mWh is 3.6 J. The time of 7 s includes the time between the
 commands, so the board spent part of this energy idle. The peak of 620 mA is the board's start-up current, which lasts
 about 2 ms.
 

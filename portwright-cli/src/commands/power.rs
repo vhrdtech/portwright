@@ -12,13 +12,15 @@ use crate::exit::ExitCode;
 use crate::output::{Output, Render, Spinner};
 use crate::theme::Theme;
 use portwright_core::api::{
-    DataPath, GuardTrip, MeterReading, MeterTotals, Second, VbusMode, VbusPulse, VbusState, Volt,
+    Ampere, DataPath, GuardTrip, MeterReading, MeterTotals, Second, VbusMode, VbusPulse, VbusState,
+    Volt,
 };
 use portwright_core::client::observe::{
     BatchedOwned, ObserveEvent, Observer, PowerMeterObserve, PowerMeterUpdate,
     on_change as on_change_mode, periodic,
 };
 use portwright_core::levels::Measurement;
+use portwright_core::power_on::Judged;
 
 use super::power_plot::{Source, WINDOW_MAX, WINDOW_MIN};
 
@@ -34,6 +36,8 @@ const DEFAULT_CYCLE_OFF: &str = "500ms";
 const DEFAULT_PULSE_OFF: &str = "1ms";
 /// The longest `--after` of `power cycle` and `power pulse` (`portwright_board::power::AFTER_US_MAX`).
 const AFTER_MAX: Duration = Duration::from_secs(60);
+/// The longest `--trip-delay` (`portwright_board::trip_delay::MAX_TRIP_DELAY_MS`).
+const TRIP_DELAY_MAX: Duration = Duration::from_secs(1);
 /// The off times `power pulse` takes (`portwright_board::power::PULSE_OFF_US_MIN` and `_MAX`).
 const PULSE_OFF_MIN: Duration = Duration::from_micros(10);
 const PULSE_OFF_MAX: Duration = Duration::from_secs(1);
@@ -112,6 +116,23 @@ pub struct VbusOnArgs {
     /// Switch to Auto mode and cut above this current: `2` or `2A`
     #[arg(long, value_name = "AMPERE", value_parser = parse_ampere)]
     pub trip: Option<f64>,
+
+    /// With `--trip`, leave the current unjudged this long after the switch-on, for the device's input capacitors: up
+    /// to 1s
+    ///
+    /// Every switch-on counts, also the one after `pw power cycle`. Over-voltage, reverse current and the cut at 5 A
+    /// act at once. The firmware checks about every 15 ms, so a shorter delay lasts until the next check.
+    #[arg(long, value_name = "DURATION", value_parser = parse_trip_delay, requires = "trip")]
+    pub trip_delay: Option<Duration>,
+}
+
+/// A `--trip-delay`: 0 to 1 s.
+pub(crate) fn parse_trip_delay(duration: &str) -> Result<Duration, String> {
+    let delay = humantime::parse_duration(duration).map_err(|err| err.to_string())?;
+    if delay > TRIP_DELAY_MAX {
+        return Err("the trip delay must be from 0s to 1s".to_owned());
+    }
+    Ok(delay)
 }
 
 /// The mode `args` asks for: `ForceOn` at the voltage limit, or `Auto` once `--trip` gives a current limit too.
@@ -120,7 +141,11 @@ pub(crate) fn mode_from_args(args: &VbusOnArgs) -> VbusMode {
         .allow_voltage
         .unwrap_or(portwright_core::vbus::DEFAULT_MAX_VOLTAGE_V);
     match args.trip {
-        Some(max_current) => portwright_core::vbus::auto(max_voltage, max_current),
+        Some(max_current) => portwright_core::vbus::auto_delayed(
+            max_voltage,
+            max_current,
+            args.trip_delay.unwrap_or_default(),
+        ),
         None => portwright_core::vbus::force_on(max_voltage),
     }
 }
@@ -190,12 +215,19 @@ pub(crate) fn fmt_vbus_mode(mode: &VbusMode) -> String {
             max_voltage,
             max_current,
             max_power,
-        } => format!(
-            "auto, max {:.2} V / {:.3} A / {:.2} W",
-            max_voltage.to_f64(),
-            max_current.to_f64(),
-            max_power.to_f64()
-        ),
+            trip_delay,
+        } => {
+            let limits = format!(
+                "auto, max {:.2} V / {:.3} A / {:.2} W",
+                max_voltage.to_f64(),
+                max_current.to_f64(),
+                max_power.to_f64()
+            );
+            match trip_delay.value {
+                0 => limits,
+                ms => format!("{limits}, trip delay {ms} ms"),
+            }
+        }
         VbusMode::Unknown(_) => "unknown (newer firmware)".to_string(),
     }
 }
@@ -211,11 +243,13 @@ pub(crate) fn mode_json(mode: &VbusMode) -> serde_json::Value {
             max_voltage,
             max_current,
             max_power,
+            trip_delay,
         } => serde_json::json!({
             "mode": "auto",
             "max_voltage_v": max_voltage.to_f64(),
             "max_current_a": max_current.to_f64(),
             "max_power_w": max_power.to_f64(),
+            "trip_delay_ms": trip_delay.value,
         }),
         VbusMode::Unknown(_) => serde_json::json!({ "mode": "unknown" }),
     }
@@ -266,10 +300,18 @@ pub enum Power {
     /// Plug VBUS, header VBUS_SW and the meter in one table
     Status,
     /// Turn plug VBUS on (`ForceOn`, or `Auto` with `--trip`)
+    ///
+    /// Answers once the firmware has judged the load, about 100 ms after the switch-on or the trip delay: a trip shows
+    /// its reason and peak, and the exit code is 1.
+    #[command(
+        after_help = "Examples:\n  pw power on\n  pw power on --trip 0.3 --trip-delay 50ms\n  pw power on --allow-voltage 20 --trip 2"
+    )]
     On(VbusOnArgs),
     /// Turn plug VBUS off
     Off,
     /// Off for a while, then back to the mode it was in
+    ///
+    /// Answers once the firmware has judged the load, as `pw power on` does.
     Cycle {
         /// How long to stay off
         #[arg(long, value_name = "DURATION", default_value = DEFAULT_CYCLE_OFF, value_parser = parse_interval)]
@@ -516,21 +558,32 @@ impl Render for Status {
 pub(crate) struct VbusReport<'a> {
     pub label: &'a str,
     pub state: VbusState,
+    /// The peak that tripped it, where the meter read it.
+    pub peak: Option<Ampere>,
 }
 
 impl Render for VbusReport<'_> {
     fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
-        writeln!(
+        write!(
             out,
             "{} {}: {}",
             th.heading(self.label),
             th.key("vbus"),
             vbus_state_text(th, self.state)
-        )
+        )?;
+        if let Some(peak) = &self.peak {
+            let peak_ma = format!("{:.1}", peak.to_f64() * 1000.0);
+            write!(out, "   {} {} mA", th.key("peak"), th.value(peak_ma))?;
+        }
+        writeln!(out)
     }
 
     fn json(&self) -> serde_json::Value {
-        serde_json::json!({ "label": self.label, "vbus": state_json(self.state) })
+        let mut report = serde_json::json!({ "label": self.label, "vbus": state_json(self.state) });
+        if let Some(peak) = &self.peak {
+            report["peak_ma"] = serde_json::json!(peak.to_f64() * 1000.0);
+        }
+        report
     }
 }
 
@@ -542,12 +595,38 @@ pub(crate) fn report_vbus_state(
     state: VbusState,
     want_on: bool,
 ) -> anyhow::Result<ExitCode> {
-    Output::stdout(ctx).emit(&VbusReport { label, state })?;
     let ok = if want_on {
         matches!(state, VbusState::On)
     } else {
         matches!(state, VbusState::Off)
     };
+    report(
+        ctx,
+        &VbusReport {
+            label,
+            state,
+            peak: None,
+        },
+        ok,
+    )
+}
+
+/// [report_vbus_state] of plug VBUS switched on and judged: a trip comes with its peak.
+fn report_judged(ctx: &Context, judged: Judged) -> anyhow::Result<ExitCode> {
+    let ok = matches!(judged.state, VbusState::On);
+    report(
+        ctx,
+        &VbusReport {
+            label: "plug",
+            state: judged.state,
+            peak: judged.peak,
+        },
+        ok,
+    )
+}
+
+fn report(ctx: &Context, report: &VbusReport<'_>, ok: bool) -> anyhow::Result<ExitCode> {
+    Output::stdout(ctx).emit(report)?;
     Ok(if ok {
         ExitCode::Success
     } else {
@@ -557,11 +636,8 @@ pub(crate) fn report_vbus_state(
 
 fn on(ctx: &Context, args: VbusOnArgs) -> anyhow::Result<ExitCode> {
     let mode = mode_from_args(&args);
-    let state = super::with_dongle(ctx, async |dongle| {
-        dongle.plug().set_vbus_mode(mode).await?;
-        dongle.plug().vbus().await
-    })?;
-    report_vbus_state(ctx, "plug", state, true)
+    let judged = super::with_dongle(ctx, async |dongle| dongle.plug().switch_on(mode).await)?;
+    report_judged(ctx, judged)
 }
 
 fn off(ctx: &Context) -> anyhow::Result<ExitCode> {
@@ -579,13 +655,13 @@ fn cycle(
     after: Option<Duration>,
 ) -> anyhow::Result<ExitCode> {
     let off_s = portwright_core::vbus::milliseconds(off.as_secs_f64());
-    let state = with_countdown(ctx, off, after, async |dongle| {
+    let judged = with_countdown(ctx, off, after, async |dongle| {
         dongle
             .plug()
-            .vbus_cycle(off_s, release_sbu, after.map(micros))
+            .cycle_judged(off_s, release_sbu, after.map(micros))
             .await
     })?;
-    report_vbus_state(ctx, "plug", state, true)
+    report_judged(ctx, judged)
 }
 
 fn pulse(ctx: &Context, off: Duration, after: Option<Duration>) -> anyhow::Result<ExitCode> {
@@ -1105,6 +1181,7 @@ mod tests {
         let tripped = VbusReport {
             label: "plug",
             state: VbusState::Tripped(GuardTrip::OverCurrent),
+            peak: Some(Ampere::micro(620_400)),
         };
         insta::assert_snapshot!(crate::output::render(Format::Text, &tripped));
         insta::assert_snapshot!(crate::output::render(Format::Json, &tripped));
@@ -1131,6 +1208,7 @@ mod tests {
         let s = VbusReport {
             label: "plug",
             state: VbusState::On,
+            peak: None,
         };
         let mut out = crate::output::Output::new(Format::Text, Theme::new(true), Vec::new());
         out.emit(&s).unwrap();
@@ -1144,6 +1222,7 @@ mod tests {
         let args = VbusOnArgs {
             allow_voltage: None,
             trip: None,
+            trip_delay: None,
         };
         match mode_from_args(&args) {
             VbusMode::ForceOn { max_voltage } => assert_eq!(max_voltage.to_f64(), 5.5),
@@ -1156,15 +1235,18 @@ mod tests {
         let args = VbusOnArgs {
             allow_voltage: Some(20.0),
             trip: Some(2.0),
+            trip_delay: Some(Duration::from_millis(50)),
         };
         match mode_from_args(&args) {
             VbusMode::Auto {
                 max_voltage,
                 max_current,
+                trip_delay,
                 ..
             } => {
                 assert_eq!(max_voltage.to_f64(), 20.0);
                 assert_eq!(max_current.to_f64(), 2.0);
+                assert_eq!(trip_delay.value, 50);
             }
             other => panic!("{other:?}"),
         }
@@ -1177,6 +1259,8 @@ mod tests {
         assert_eq!(parse_ampere("2A"), Ok(2.0));
         assert!(parse_volt("-1").is_err());
         assert!(parse_volt("nope").is_err());
+        assert_eq!(parse_trip_delay("1s"), Ok(Duration::from_secs(1)));
+        assert!(parse_trip_delay("1001ms").is_err());
     }
 
     fn quiet_context() -> Context {

@@ -5,8 +5,11 @@ set -euo pipefail
 
 trip=${1:-1A}
 
-pw power on --trip "$trip" > /dev/null
 trap 'pw power off > /dev/null' EXIT
+if ! pw power on --trip "$trip" > /dev/null; then
+    echo "FAIL: the power did not stay on with a limit of $trip" >&2
+    exit 1
+fi
 
 pw power watch --interval 100ms --count 20 --format jsonl > current.jsonl
 echo "recorded $(wc -l < current.jsonl) readings in current.jsonl"

@@ -22,5 +22,6 @@ $ pw trace record --power-cycle --for 4s --out node.jsonl
     3.061 s  radio: no ack, retry 1
     3.102 s  radio: ack, rssi -61 dBm
     3.103 s  sleep
-portwright: 3.999 s of device time, 18 console line(s), 3999 meter reading(s) (every sample)
+    4.000 s  wake #4
+portwright: 4.000 s of device time, 19 console line(s), 4000 meter reading(s) (every sample)
 portwright: next: pw trace view node.jsonl

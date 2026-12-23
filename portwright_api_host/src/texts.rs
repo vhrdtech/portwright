@@ -90,7 +90,7 @@ fn power(item: &str, e: &PowerError) -> (DeviceErrorKind, String) {
         PowerError::InvalidMode => invalid(if item == "Settings::plug_vbus_at_boot" {
             "the mode must be one that plug.vbus_mode takes"
         } else {
-            "VBUS limits must be positive mV / mA / mW, in a known mode"
+            "VBUS limits must be positive mV / mA / mW and a trip delay up to 1 s, in a known mode"
         }),
         PowerError::VoltageAbove { max } => {
             invalid(&format!("allowed voltage must be up to {} V", max.to_f64()))
@@ -243,6 +243,12 @@ mod tests {
             },
         );
         assert_eq!(text, "trip current must be up to 3.3 A");
+        let (kind, text) = power("Plug::vbus_mode", &PowerError::InvalidMode);
+        assert_eq!(kind, DeviceErrorKind::InvalidArgument);
+        assert_eq!(
+            text,
+            "VBUS limits must be positive mV / mA / mW and a trip delay up to 1 s, in a known mode"
+        );
         let (_, text) = power(
             "Header::vbus_sw_mode",
             &PowerError::VoltageAbove {

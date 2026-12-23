@@ -4,7 +4,7 @@
 use portwright_core::api::{ButtonAction, DataPath, Orientation, SbuFunction, VbusMode};
 use portwright_core::{Dongle, Error, Result};
 use serde::{Deserialize, Serialize};
-use ww_si::{Ampere, Prefix, Second, Volt, Watt};
+use ww_si::{Ampere, Millis, Prefix, Second, Volt, Watt};
 
 /// A VBUS switch's mode, in the units of the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,6 +18,9 @@ pub enum Switch {
         max_mv: i32,
         max_ma: i32,
         max_mw: i32,
+        /// Missing in a file from before the trip delay (FW-114).
+        #[serde(default)]
+        trip_delay_ms: u32,
     },
 }
 
@@ -37,10 +40,12 @@ impl Switch {
                 max_voltage,
                 max_current,
                 max_power,
+                trip_delay,
             } => Switch::Auto {
                 max_mv: milli(max_voltage.to_f64()),
                 max_ma: milli(max_current.to_f64()),
                 max_mw: milli(max_power.to_f64()),
+                trip_delay_ms: trip_delay.value,
             },
             VbusMode::Unknown(_) => return Err(newer("VBUS mode")),
         })
@@ -64,10 +69,12 @@ impl From<Switch> for VbusMode {
                 max_mv,
                 max_ma,
                 max_mw,
+                trip_delay_ms,
             } => VbusMode::Auto {
                 max_voltage: volt(max_mv),
                 max_current: Ampere::new(Prefix::Milli, max_ma),
                 max_power: Watt::new(Prefix::Milli, max_mw),
+                trip_delay: Millis::new(trip_delay_ms),
             },
         }
     }

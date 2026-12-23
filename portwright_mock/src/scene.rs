@@ -29,6 +29,7 @@ use std::str::FromStr;
 
 use portwright_api::{GuardTrip, MeterReading, MeterTotals, VbusMode, VbusState};
 use portwright_board::power::{Limits, Sample};
+use portwright_board::trip_delay::SwitchOn;
 use wire_weaver_client::UsbId;
 use ww_si::{Ampere, Coulomb, Joule, Prefix, Second, Volt};
 
@@ -194,6 +195,8 @@ pub struct SceneState {
     pub now_us: u64,
     /// When plug VBUS last went on, `None` while it is off.
     powered_since_us: Option<u64>,
+    /// The same moment for the guard's trip delay (FW-114).
+    switch_on: SwitchOn,
     /// When the board last reset itself after a fault, `None` when it has run since power-on without one.
     fault_reset_us: Option<u64>,
     /// When plug data last connected, `None` while it is cut.
@@ -226,6 +229,7 @@ impl SceneState {
             scene,
             now_us: 0,
             powered_since_us: None,
+            switch_on: SwitchOn::at(0),
             fault_reset_us: None,
             data_since_us: None,
             attaches: 0,
@@ -677,8 +681,9 @@ impl MockState {
         if self.plug_vbus != VbusState::On {
             return;
         }
+        let on_us = scene.switch_on.update(counter_us(scene.now_us));
         if let Ok(Some(limits)) = Limits::from_mode(&self.plug_vbus_mode)
-            && let Some(trip) = limits.check(sample)
+            && let Some(trip) = limits.after_on(on_us).check(sample)
         {
             self.plug_vbus = VbusState::Tripped(trip);
         }
@@ -691,6 +696,7 @@ impl MockState {
         match (on, scene.powered_since_us) {
             (true, None) => {
                 scene.powered_since_us = Some(scene.now_us);
+                scene.switch_on = SwitchOn::at(counter_us(scene.now_us));
                 scene.fault_reset_us = None;
                 scene.log_sent = 0;
                 scene.console_line.clear();
@@ -742,6 +748,11 @@ impl MockState {
             _ => {}
         }
     }
+}
+
+/// The scene clock as the firmware's free-running 32-bit microsecond counter has it.
+fn counter_us(now_us: u64) -> u32 {
+    (now_us & u64::from(u32::MAX)) as u32
 }
 
 /// `value` in milli-units, rounded.
