@@ -75,6 +75,10 @@ nav = [
                     "advanced/crash_reports.md"
                 ]
             },
+            { "Buses" = [
+                    "advanced/can.md"
+                ]
+            },
             { "USB Power Delivery" = [
                     "advanced/pd_source.md",
                     "advanced/pd_charger.md",
@@ -116,6 +120,7 @@ nav = [
                 "reference/cli/input.md",
                 "reference/cli/adc.md",
                 "reference/cli/i2c.md",
+                "reference/cli/can.md",
                 "reference/cli/gpio.md",
                 "reference/cli/sbu.md",
                 "reference/cli/vio.md",

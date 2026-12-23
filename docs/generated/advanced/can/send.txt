@@ -1,0 +1,2 @@
+$ pw can send 321#0102030405060708 322##1DEADBEEF
+2 frames sent on can0

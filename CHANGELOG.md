@@ -29,6 +29,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Bit rates that leave too little room for the clocks of two nodes are refused (FW-36).
 - Without a USB host for 10 s, or 2 K of drift, a CAN port stops sending and only listens (FW-36).
 - API: `can[]` with frames, filters, error state and the outcome of each send, in 0.13.3 / w4.7 (API-31).
+- `pw can open | dump | send | status | recover | close`, frames as `cansend` and `candump` write them (CLI-41).
 - `just fw-build` and a CI job link the default firmware and the CAN build, dev and release (FW-36).
 - Tested: CAN on the host and the mock, firmware built dev and release; not run on a rev B board (FW-36).
 - `pw sbu usb status | on | off` connects the plug's SBU lines to hub port 4; not run on a board (CLI-45).

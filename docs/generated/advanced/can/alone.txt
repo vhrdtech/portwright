@@ -1,0 +1,8 @@
+$ pw can send 321#01 --timeout 100ms
+0 frames sent on can0, 1 not sent: not acknowledged
+[exit 5]
+$ pw can status --port plug
+plug (can0) normal
+  rate     500 kbit/s, sampled at 80 %
+  bus      passive, transmit errors 128, receive errors 0
+  bus-off  back on the bus after 100 ms
