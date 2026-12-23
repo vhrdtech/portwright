@@ -628,8 +628,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   checks. It also logs HSI16 against SOF, untouched and with the trim of FW-36 running. Image 1 ran on B153A on 23 Dec
   2026: flashing, crash loop into the ROM and back, label kept, USB, serial port, network and start page work, clock at
   rest measured (FW-36), then back to 0.38.0. Image 2 (boot page) has not run on a board. Open: WebSocket calls take up
-  to 1.8 s beside `ww usb-loopback` until the pinned WireWeaver has SRV-111 (API-21). Remove it when rev B boards have
-  run the same checks.
+  to 1.8 s beside `ww usb-loopback` until the pinned WireWeaver has SRV-111, commit 7072df6d90 (API-21). Remove it when
+  rev B boards have run the same checks.
 - 🧪 **FW-114 Trip delay** (`portwright_board::trip_delay`, `Limits::after_on`; API `VbusMode::Auto.trip_delay`): for 0 to
   1 s after a switch-on the guard does not judge the current and the power of an `Auto` mode, so input capacitors do not
   trip a low limit. 0, as before, is the default. Over-voltage, reverse power, U601's fault and the 5 A cut (FW-76) act
@@ -1534,10 +1534,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   UDP, and a http start page that loads the browser UI from our web server (cargo feature `net`, on by default).
   Not run on a rev B board; the same modules ran on B153A in the bench image (FW-120, 23 Dec 2026): interface, address,
   start page and refusals of wrong requests on Linux. API calls over WebSocket beside `ww usb-loopback` took up to
-  1.8 s. With WireWeaver SRV-110 and SRV-111, not pinned here yet: 154 of 154 answered, 66 to 114 ms while the device
-  sends, 348 ms at most, and USB alone 1.5 % slower from the device. The device is 10.x.y.1 of a /30 made from
-  the UID; DHCP hands out one address, no
-  router and no DNS server. Port 80: the page and `ws://10.x.y.1/ww`; UDP port 9000. Who gets in (Host and Origin) is in
+  1.8 s. The fix is WireWeaver 7072df6d90 (SRV-110, SRV-111), not pinned here: it needs link `w2.0`, so `pw`, `ww`
+  and the browser app move with it. A test image with the fix on 0.19.1: 154 of 154 answered, 66 to 114 ms while the
+  device sends, 348 ms at most, and USB alone 1.5 % slower from the device. The device is 10.x.y.1 of a /30 made from
+  the UID; DHCP hands out one address, no router and no DNS server. Port 80: the page and `ws://10.x.y.1/ww`; UDP port
+  9000. Who gets in (Host and Origin) is in
   `portwright_board/src/net/http.rs`, unit-tested; the interface in `fw/portwright/src/net/`; NCM on EP5 and EP7, EP1 and
   EP2 as before. USB and one network client side by side (`src/ww/clients.rs`): the last write wins, every change goes
   to both, a stream belongs to the client that opened it. Sizes and stack: FW-105. Counter RAM buffer 156 words. Book: `docs/advanced/network.md`.
