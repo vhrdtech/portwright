@@ -2182,7 +2182,7 @@ dependencies = [
 
 [[package]]
 name = "portwright-cli"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "anstream",
  "anyhow",
@@ -2206,7 +2206,7 @@ dependencies = [
 
 [[package]]
 name = "portwright-core"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2262,7 +2262,7 @@ dependencies = [
 
 [[package]]
 name = "portwright-py"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "portwright-core",
  "pyo3",
@@ -2296,7 +2296,7 @@ dependencies = [
 
 [[package]]
 name = "portwright_api_host"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "portwright_api",
  "portwright_board",
@@ -2317,7 +2317,7 @@ dependencies = [
 
 [[package]]
 name = "portwright_bench"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "anyhow",
  "book_outputs",
@@ -2343,7 +2343,7 @@ dependencies = [
 
 [[package]]
 name = "portwright_board"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "defmt",
  "embassy-futures",
@@ -2359,15 +2359,15 @@ dependencies = [
 
 [[package]]
 name = "portwright_boot"
-version = "0.39.0"
+version = "0.40.0"
 
 [[package]]
 name = "portwright_dap"
-version = "0.39.0"
+version = "0.40.0"
 
 [[package]]
 name = "portwright_mock"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "portwright_api",
  "portwright_api_host",
@@ -2400,7 +2400,7 @@ dependencies = [
 
 [[package]]
 name = "portwright_stamp"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "portwright_boot",
 ]
@@ -4436,7 +4436,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "anyhow",
  "clap",

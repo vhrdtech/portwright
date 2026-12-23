@@ -6,6 +6,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-23
+
 ### Added
 
 - `portwright_api_host::vbus`: `milliamps`, `milliwatts`, `milliseconds` and `microseconds` build whole-number values from `f64` (CORE-36).
