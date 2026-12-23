@@ -92,8 +92,9 @@
 //! Wire `w4.6`.
 //!
 //! 0.13.2 is the same API with the unit names of exact_units 0.2. Wire `w4.6` as before.
-//! New since is the PD sink on the plug (API-24): `plug.pd.caps`, [`Cause::PdSink`] and [`PdSourceError::PdSink`]. Wire
-//! `w4.7`.
+//!
+//! 0.13.3 adds the PD sink on the plug (API-24): `plug.pd.caps`, [`Cause::PdSink`] and [`PdSourceError::PdSink`]; and
+//! the trip delay of [`VbusMode::Auto`] (FW-114). Wire `w4.7`.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
