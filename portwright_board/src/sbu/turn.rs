@@ -5,6 +5,7 @@
 //! and [`transmit`] are the only two ways to turn, for a whole session as for SWDIO inside a transfer.
 
 use super::path::Direction;
+use portwright_api::SwdPort;
 
 /// The longest time from DIR low until the translator's output on the MCU's side is off, ns: `tdis` DIR to B at VCCA
 /// 1.2 V, VCCB 3.3 V (SCES934A, 6.7).
@@ -112,15 +113,53 @@ pub fn swclk_limit_hz(vio_mv: u16) -> u32 {
     1_000_000_000 / (d.out_ns + d.in_ns + CABLE_NS + SAMPLE_NS + TARGET_NS)
 }
 
+/// From the edge on H1 at the MCU to the target's data back on H2 at the MCU, without the target, ns, by the lowest VIO
+/// it holds for, mV. Worked out from the rates of the header's lines (notes_b153b.md N14, simulated), not measured:
+/// - half a clock of SPI where a rate is given: 20 MHz at 3.3 V, 10 MHz at 1.8 V;
+/// - half a bit of the UART's receive rate elsewhere: 2 Mbaud at 2.5 V, 3 Mbaud at 1.65 V;
+/// - below that no rate is given: the edge the pull-up makes from VIO to the MCU's threshold takes 1.5 times as long
+///   from 1.2 V as from 1.65 V, by its RC.
+const HEADER_ROUND_TRIP_NS: [(u16, u32); 5] = [
+    (3_000, 25),
+    (2_000, 250),
+    (1_710, 50),
+    (1_570, 167),
+    (0, 250),
+];
+
+/// [`swclk_limit_hz`] for H1 / H2 of the header, which have pass FETs in place of translators.
+pub fn header_swclk_limit_hz(vio_mv: u16) -> u32 {
+    let mut round_trip_ns = 0;
+    for (from_mv, ns) in HEADER_ROUND_TRIP_NS.iter().rev() {
+        if vio_mv >= *from_mv {
+            round_trip_ns = *ns;
+        }
+    }
+    1_000_000_000 / (round_trip_ns + CABLE_NS + SAMPLE_NS + TARGET_NS)
+}
+
+/// Whether an SWD session on the header has the pull-ups on the MCU's side on, at VIO `vio_mv`.
+pub fn header_pull_ups(vio_mv: u16) -> bool {
+    (1..HEADER_PULL_UPS_BELOW_MV).contains(&vio_mv)
+}
+
+/// Below this VIO the header's lines need the pull-ups on the MCU's side, mV: a pass FET lets a high through only up to
+/// VIO, and the MCU reads a high from 0.7 x 3.3 V = 2.31 V on.
+pub const HEADER_PULL_UPS_BELOW_MV: u16 = 3_000;
+
 /// The slowest SWCLK, Hz: slow enough that the jitter of the bit loop cannot matter.
 pub const SWCLK_MIN_HZ: u32 = 10_000;
 /// The fastest SWCLK of the firmware's bit loop: about 21 HCLK cycles a bit with
 /// both halves of the clock equal (scope, 13 Oct 2026), Hz.
 pub const SWCLK_LOOP_HZ: u32 = 3_000_000;
 
-/// The SWCLK to run at for `asked_hz`: not above what the bit loop and the lines at VIO `vio_mv` carry, Hz.
-pub fn swclk_hz(asked_hz: u32, vio_mv: u16) -> u32 {
-    asked_hz.clamp(SWCLK_MIN_HZ, SWCLK_LOOP_HZ.min(swclk_limit_hz(vio_mv)))
+/// The SWCLK to run at for `asked_hz`: not above what the bit loop and the lines of `port` at VIO `vio_mv` carry, Hz.
+pub fn swclk_hz(port: SwdPort, asked_hz: u32, vio_mv: u16) -> u32 {
+    let lines_hz = match port {
+        SwdPort::Header => header_swclk_limit_hz(vio_mv),
+        _ => swclk_limit_hz(vio_mv),
+    };
+    asked_hz.clamp(SWCLK_MIN_HZ, SWCLK_LOOP_HZ.min(lines_hz))
 }
 
 #[cfg(test)]
@@ -235,9 +274,21 @@ mod tests {
     #[test]
     fn a_rate_is_kept_within_the_limits() {
         for vio_mv in [1_200, 1_500, 1_800, 2_500, 3_300] {
-            assert_eq!(swclk_hz(0, vio_mv), SWCLK_MIN_HZ, "{vio_mv} mV");
-            assert_eq!(swclk_hz(1_000_000, vio_mv), 1_000_000, "{vio_mv} mV");
-            assert_eq!(swclk_hz(u32::MAX, vio_mv), SWCLK_LOOP_HZ, "{vio_mv} mV");
+            assert_eq!(
+                swclk_hz(SwdPort::Plug, 0, vio_mv),
+                SWCLK_MIN_HZ,
+                "{vio_mv} mV"
+            );
+            assert_eq!(
+                swclk_hz(SwdPort::Plug, 1_000_000, vio_mv),
+                1_000_000,
+                "{vio_mv} mV"
+            );
+            assert_eq!(
+                swclk_hz(SwdPort::Plug, u32::MAX, vio_mv),
+                SWCLK_LOOP_HZ,
+                "{vio_mv} mV"
+            );
         }
     }
 
@@ -251,6 +302,24 @@ mod tests {
             (1_200, 4_115_226),
         ] {
             assert_eq!(swclk_limit_hz(vio_mv), hz, "{vio_mv} mV");
+        }
+    }
+
+    #[test]
+    fn the_header_keeps_the_loops_rate_where_its_lines_carry_it() {
+        for (vio_mv, hz) in [
+            (3_300, SWCLK_LOOP_HZ),
+            (2_500, 2_487_562),
+            (1_800, SWCLK_LOOP_HZ),
+            (1_650, SWCLK_LOOP_HZ),
+            (1_200, 2_487_562),
+        ] {
+            assert_eq!(
+                swclk_hz(SwdPort::Header, u32::MAX, vio_mv),
+                hz,
+                "{vio_mv} mV"
+            );
+            assert_eq!(swclk_hz(SwdPort::Header, 0, vio_mv), SWCLK_MIN_HZ);
         }
     }
 }

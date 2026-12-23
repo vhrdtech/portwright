@@ -51,6 +51,7 @@ CLASSES = {
     "Power",
     "Sbu",
     "Settings",
+    "Swd",
     "UartPort",
     "Uarts",
     "Usb",

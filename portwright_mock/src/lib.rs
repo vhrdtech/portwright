@@ -51,7 +51,8 @@
 //!   [`MockState::click_button`], [`MockState::press_button`], [`MockState::release_button`] and
 //!   [`MockState::move_switch`]; the edges go out on `events` at once. A press does what
 //!   `button_action` says, through the code of the matching call.
-//! - `hub`, `swd`: state, recover, mode. The hub runs in its default mode (FW-52): it
+//! - `swd`: `mode`, `port`, and the session of [`MockState::swd_connect`] on SBU or on H1 / H2.
+//! - `hub`: state and `recover`. The hub runs in its default mode (FW-52): it
 //!   attaches by itself and its SMBus registers answer `Nack` unless a test fills `hub_regs`.
 //! - `debug`: a register model of the pins under the firmware's own rules (`portwright_board::pins`: refused pins,
 //!   the claim table with what runs at boot and an SWD session, the electrical rules), hub registers (`hub_write`
@@ -209,6 +210,8 @@ pub struct MockSettings {
     pub plug_vbus_cut_current: Ampere,
     pub vio_at_boot: Volt,
     pub plug_vbus_reverse_margin: Volt,
+    /// `swd.port`.
+    pub swd_port: SwdPort,
 }
 
 impl Default for MockSettings {
@@ -233,6 +236,7 @@ impl Default for MockSettings {
                 portwright_board::power::CUT_CURRENT_DEFAULT_MA,
             ),
             vio_at_boot: Volt::new(Prefix::Milli, 0i32),
+            swd_port: SwdPort::Plug,
             plug_vbus_reverse_margin: volt(REVERSE_MARGIN_DEFAULT_MV),
         }
     }
@@ -340,14 +344,16 @@ pub struct MockState {
     pub inputs: MockInputs,
     pub hub: HubState,
     pub swd_session: SwdSession,
+    /// Where the session is, or the last one was.
+    pub swd_session_port: SwdPort,
     /// The debugger's silence in the session; `None` without one of [`MockState::swd_connect`].
     pub swd_silence: Option<HostSilence>,
     /// A silent debugger's session ended, and the host was not told yet.
     pub swd_went_silent: bool,
     /// GPIOA..F, 16 pins each; `input` (IDR) is what the pin reads.
     pub pins: [[PinState; 16]; 6],
-    /// Functions holding pins, as the firmware's table ([Claims::boot] at start); an SWD session holds its pins
-    /// on top while `swd_session` is `Connected`.
+    /// Functions holding pins, as the firmware's table ([Claims::boot] at start); an SWD session on the plug holds its
+    /// pins on top while `swd_session` is `Connected`.
     pub claims: Claims,
     /// The hub's SMBus registers; none at boot, as the hub runs in its default mode and answers nothing on SMBus
     /// (FW-52): `debug.hub_read` / `hub_write` answer `Nack`. A test fills them for a hub that does answer.
@@ -510,6 +516,7 @@ impl Default for MockState {
                 last_cause: None,
             },
             swd_session: SwdSession::Idle,
+            swd_session_port: SwdPort::Plug,
             swd_silence: None,
             swd_went_silent: false,
             pins: pins_of(&reset_state()),
@@ -560,6 +567,9 @@ impl MockState {
     /// The microcontroller resets and starts the firmware again, as the reset line or a power cut does it from outside
     /// (CORE-30). The link of a host that has the dongle open stays.
     pub fn reset(&mut self, cause: ResetCause) {
+        if self.swd_connected() {
+            self.swd_disconnect();
+        }
         self.start_again(cause);
         self.drop_outputs();
         self.release_sbu();
@@ -736,7 +746,7 @@ impl MockState {
     /// The claim table the firmware has now: an SWD session and the PD source hold their pins while they run.
     fn claims_now(&self) -> Claims {
         let mut claims = self.claims;
-        if matches!(self.swd_session, SwdSession::Connected { .. }) {
+        if self.swd_connected() && self.swd_session_port != SwdPort::Header {
             let _held = claims.claim(Holder::Swd);
         }
         if self.pd_holds_vbus() {
@@ -809,7 +819,7 @@ impl MockState {
     }
 
     /// H1 / H2's registers as their function sets them up once it changed from `before` (`None`: at boot): USART5
-    /// (AF3) for `uart[1]`, I2C3 (AF6, open drain) for `i2c[1]`, both analog when the GPIO bank has just taken them,
+    /// (AF3) for `uart[1]`, I2C3 (AF6, open drain) for `i2c[1]`, push-pull outputs, low, for SWD, both analog when the GPIO bank has just taken them,
     /// as the firmware's `uart[1]` leaves them when it stops.
     pub(crate) fn header_bus_follows(&mut self, before: Option<HeaderFunction>) {
         let now = portwright_board::header::function(&self.claims);
@@ -822,8 +832,12 @@ impl MockState {
             (pin.moder, pin.af, pin.open_drain) = match now {
                 HeaderFunction::Uart => (MODE_ALTERNATE, 3, false),
                 HeaderFunction::I2c => (MODE_ALTERNATE, 6, true),
+                HeaderFunction::Swd => (MODE_OUTPUT, 0, false),
                 _ => (MODE_ANALOG, 0, false),
             };
+            if now == HeaderFunction::Swd {
+                pin.output = false;
+            }
             // the UART's TX idles high
             pin.input = now == HeaderFunction::Uart && p == portwright_board::header::H1;
         }

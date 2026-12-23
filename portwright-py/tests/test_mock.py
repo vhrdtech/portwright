@@ -191,6 +191,18 @@ def test_vio(pw):
     assert pw.vio.level == 0.0
 
 
+def test_swd_port(pw):
+    assert pw.swd.port == "plug"
+    pw.swd.port = "header"
+    assert pw.swd.port == "header"
+    assert pw.swd.clock is None
+    pw.swd.release()
+    with pytest.raises(ValueError, match="plug"):
+        pw.swd.port = "uart"
+    pw.swd.port = "plug"
+    assert pw.swd.port == "plug"
+
+
 def test_vio_detect(pw, mock):
     assert pw.vio.target is None
     mock.set_target_level(sbu1=0.0, sbu2=1.81)

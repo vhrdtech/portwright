@@ -41,6 +41,9 @@ const PINS_POLL_US: u32 = 1_000;
 const PIN_SWCLK: u8 = 1 << 0;
 const PIN_SWDIO: u8 = 1 << 1;
 const PIN_NRESET: u8 = 1 << 7;
+/// How long DAP_ResetTarget holds the target in reset, and how long the released line then has to rise, us: enough for
+/// an RC on the reset pin.
+const RESET_US: u32 = 10_000;
 
 /// One access to a DP or AP register, the low four bits of a transfer request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,6 +124,15 @@ pub enum Swdio {
     Target,
 }
 
+/// The levels of the pins a debugger can read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Levels {
+    pub swclk: bool,
+    pub swdio: bool,
+    /// High without a reset line.
+    pub nreset: bool,
+}
+
 /// The wire and the session around it. The calls that are not async clock at most one access or 32 bits.
 #[expect(
     async_fn_in_trait,
@@ -143,10 +155,12 @@ pub trait Host {
     fn clock_in(&mut self, bits: u32) -> Result<u32, Gone>;
     /// Turns SWDIO for [`clock_out`](Self::clock_out) or [`clock_in`](Self::clock_in).
     fn turn(&mut self, to: Swdio);
-    /// Sets the levels given.
-    fn set_levels(&mut self, swclk: Option<bool>, swdio: Option<bool>);
-    /// The levels of SWCLK and SWDIO.
-    fn levels(&self) -> (bool, bool);
+    /// Takes the target's reset line until the session ends. `false` without a session, on a port without that line,
+    /// and while another function has its pin.
+    fn take_reset(&mut self) -> bool;
+    /// Sets the levels given. `nreset` high lets go of the line, and does nothing before [`take_reset`](Self::take_reset).
+    fn set_levels(&mut self, swclk: Option<bool>, swdio: Option<bool>, nreset: Option<bool>);
+    fn levels(&self) -> Levels;
     /// Between two accesses: lets other tasks run when it is time.
     async fn pace(&mut self) -> Pace;
     /// Sleeps `us` at least.
@@ -274,12 +288,8 @@ impl<H: Host> Job<'_, H> {
         let done = match command {
             0x00 => self.info(),
             // the status LED shows the board's state, not the debugger's
-            0x01 | 0x0A => {
+            0x01 => {
                 self.r.put(&[OK]);
-                if command == 0x0A {
-                    // DAP_ResetTarget: no reset sequence of a device is known
-                    self.r.put(&[0]);
-                }
                 Some(())
             }
             0x02 => self.connect().await,
@@ -295,6 +305,7 @@ impl<H: Host> Job<'_, H> {
             0x07 => return 0,
             0x08 => self.write_abort().await,
             0x09 => self.delay().await,
+            0x0A => self.reset_target().await,
             0x10 => self.swj_pins().await,
             0x11 => self.swj_clock(),
             0x12 => self.swj_sequence().await,
@@ -520,14 +531,37 @@ impl<H: Host> Job<'_, H> {
         Some(())
     }
 
-    /// Sets the pins selected and waits until they have their levels. The device's reset is not wired: it reads high.
+    /// Pulses the target's reset line where there is one. The second byte says whether that was done.
+    async fn reset_target(&mut self) -> Option<()> {
+        if !self.host.take_reset() {
+            self.r.put(&[OK, 0]);
+            return Some(());
+        }
+        for high in [false, true] {
+            self.host.set_levels(None, None, Some(high));
+            self.host.sleep(RESET_US).await;
+        }
+        let high = self.host.levels().nreset;
+        self.r.put(&[status(high), 1]);
+        Some(())
+    }
+
+    /// Sets the pins selected and waits until they have their levels. nRESET reads high while the session has no reset
+    /// line, so a debugger that waits for it to go low sees that it did not.
     async fn swj_pins(&mut self) -> Option<()> {
         let (output, select, wait_us) = (self.q.u8()?, self.q.u8()?, self.q.u32()?);
         let level = |pin: u8| (select & pin != 0).then_some(output & pin != 0);
-        self.host.set_levels(level(PIN_SWCLK), level(PIN_SWDIO));
+        let mut nreset = level(PIN_NRESET);
+        if nreset == Some(false) && !self.host.take_reset() {
+            nreset = None;
+        }
+        self.host
+            .set_levels(level(PIN_SWCLK), level(PIN_SWDIO), nreset);
         let read = |host: &_| {
-            let (swclk, swdio) = Host::levels(host);
-            PIN_NRESET | (u8::from(swclk) * PIN_SWCLK) | (u8::from(swdio) * PIN_SWDIO)
+            let l = Host::levels(host);
+            (u8::from(l.nreset) * PIN_NRESET)
+                | (u8::from(l.swclk) * PIN_SWCLK)
+                | (u8::from(l.swdio) * PIN_SWDIO)
         };
         let mut left_us = wait_us.min(PINS_WAIT_MAX_US);
         let mut pins = read(self.host);

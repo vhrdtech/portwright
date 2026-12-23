@@ -4,6 +4,7 @@ use super::clients::{LogFrames, open_answer};
 use super::{Context, ServerState, meter};
 use crate::power;
 use crate::settings::UserSettings;
+use crate::swd;
 use crate::{hub, last_reset};
 use cnt::cnt;
 use core::sync::atomic::AtomicU32;
@@ -405,6 +406,7 @@ impl ServerState {
         crate::pwr_cut::set_threshold(CUT_CURRENT_DEFAULT_MA);
         crate::adc::set_reverse_margin_mv(REVERSE_MARGIN_DEFAULT_MV);
         crate::button::set_action(None);
+        swd::reset_port();
         Ready(self.persist_settings().await)
     }
 }
@@ -413,7 +415,7 @@ impl ServerState {
     /// Writes the record before answering, so `Ok` means the settings survive a power cut (what `ww_user_info`
     /// promises for the label; the same for every setting). One copy for every handler: they change the settings in
     /// RAM, then await this.
-    async fn persist_settings(&mut self) -> Result<(), CommonError<'static, Cause>> {
+    pub(super) async fn persist_settings(&mut self) -> Result<(), CommonError<'static, Cause>> {
         match self.user.persist(self.store).await {
             Ok(Persisted::Written(stats)) => {
                 info!("settings written: {}", stats);
@@ -447,6 +449,10 @@ impl ServerState {
         }
         if let Some(mv) = reverse_margin_mv(&self.user.get().plug_vbus_reverse_margin) {
             crate::adc::set_reverse_margin_mv(mv);
+        }
+        // the debug probe is not on USB yet: no session refuses it, and one only a newer firmware knows leaves the plug
+        if swd::set_port(self.user.get().swd_port).is_err() {
+            cnt::cnt!(swd_port_refused: u32, warn);
         }
         // one only a newer firmware knows leaves the button without an action
         crate::button::set_action(
@@ -490,7 +496,7 @@ impl ServerState {
     }
 }
 
-fn now_ms() -> u64 {
+pub(super) fn now_ms() -> u64 {
     Instant::now().as_millis()
 }
 

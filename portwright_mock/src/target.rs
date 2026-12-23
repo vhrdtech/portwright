@@ -12,7 +12,8 @@ use super::server::{expander_refused, no_vio};
 use super::{MockState, PlugUart, Supply, VioFault, common_error, sbu_holder};
 
 /// The functions on the header lines at VIO that keep `vio.detect` from changing it, as in the firmware.
-const HEADER: [Holder; 3] = [
+const HEADER: [Holder; 4] = [
+    Holder::HeaderSwd,
     Holder::HeaderI2c,
     Holder::HeaderGpioH1H2,
     Holder::HeaderGpioH3,

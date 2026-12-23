@@ -217,6 +217,7 @@ impl MockServer {
         // also one that ended in the off time of a cycle
         if std::mem::take(&mut self.state.swd_went_silent) {
             self.mark_changed_sbu_function();
+            self.mark_changed_header_io_function();
             self.mark_changed_swd_session();
         }
         self.clock_us
@@ -1466,6 +1467,11 @@ impl MockServer {
 
     async fn header_release_io(&mut self, _cx: &mut Context<'_, impl EventOut>) -> RpcResult<()> {
         self.i2c_release(I2cBus::Header);
+        if portwright_board::header::function(&self.state.claims) == HeaderFunction::Swd {
+            self.state.swd_disconnect();
+            self.mark_changed_swd_session();
+            self.mark_changed_header_io_function();
+        }
         if portwright_board::header::function(&self.state.claims) == HeaderFunction::Gpio {
             // H1 / H2 analog: the bank lets go, `uart[1]` has them again
             for index in [1, 2] {
@@ -1662,6 +1668,27 @@ impl MockServer {
         Value(portwright_api::SwdMode::BitBang)
     }
 
+    async fn set_swd_port(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+        value: portwright_api::SwdPort,
+    ) -> SetResult<CommonError<'_, Cause>> {
+        if let Some(code) = self.state.settings_fault {
+            return SetError(CommonError::Fault { code });
+        }
+        match self.state.set_swd_port(value) {
+            Ok(()) => Set,
+            Err(e) => SetError(e),
+        }
+    }
+
+    async fn get_swd_port(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> GetResult<portwright_api::SwdPort, CommonError<'_, Cause>> {
+        Value(self.state.settings.swd_port)
+    }
+
     async fn get_swd_session(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
@@ -1746,7 +1773,7 @@ impl MockServer {
         }
         self.uart_tx_credit[1].free(data.0.len() as u32);
         if portwright_board::header::function(&self.state.claims) != HeaderFunction::Uart {
-            // `i2c[1]` or the GPIO bank has H1 / H2: the bytes go nowhere, the host gets its credit back
+            // `i2c[1]`, the GPIO bank or an SWD session has H1 / H2: the bytes go nowhere, the host gets its credit back
             return;
         }
         self.header_received(data.0, cx).await;

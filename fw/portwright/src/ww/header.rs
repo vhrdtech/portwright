@@ -68,13 +68,15 @@ impl ServerState {
         Value(crate::pins::header_function())
     }
 
-    // `i2c[1]` ends, or the GPIO bank's H1 / H2 go analog, and `uart[1]` starts again with its last line setting.
+    // `i2c[1]` or an SWD session here ends, or the GPIO bank's H1 / H2 go analog, and `uart[1]` starts again with its
+    // last line setting.
     pub(super) async fn header_release_io(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> RpcResult<()> {
         cnt::cnt!(header_release_io_calls: u32);
         crate::i2c::release(portwright_board::i2c::Bus::Header).await;
+        crate::swd::release(portwright_api::SwdPort::Header).await;
         if crate::pins::holds(Holder::HeaderGpioH1H2) {
             let analog = Change::Mode {
                 mode: PinMode::Analog,

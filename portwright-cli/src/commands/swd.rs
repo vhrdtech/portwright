@@ -1,5 +1,5 @@
-//! `portwright swd` - the SWD-host pins on the plug SBU lines (FW-15): cable orientation, the Hi-Z release used
-//! by bench power-cut tests, and a memtest-style integrity check of the link (CLI-18). CMSIS-DAP itself is not a
+//! `portwright swd` - the SWD host on the plug SBU lines (FW-15) or the header J701 (FW-116): which of the two, the
+//! cable orientation, the Hi-Z release used by bench power-cut tests, and a memtest-style integrity check of the link (CLI-18). CMSIS-DAP itself is not a
 //! `portwright` subcommand: probe-rs talks to it directly over USB (see the hardware checklist in
 //! `docs/nomicon/building.md`).
 
@@ -12,7 +12,7 @@ use clap::{Args, Subcommand, ValueEnum};
 use portwright_core::swd_memtest::{
     MemtestTarget, PORTWRIGHT_PROBE, Pattern, PatternResult, ProbeSource, Region,
 };
-use portwright_core::{Dongle, Selector, api};
+use portwright_core::{Dongle, Selector, api, names};
 use std::io::{self, Write};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -35,6 +35,23 @@ impl From<Orientation> for api::Orientation {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Port {
+    /// The plug's SBU lines, SBU1 / SBU2
+    Plug,
+    /// Header J701: H1 = SWCLK, H2 = SWDIO, H3 = the target's reset (optional), at VIO
+    Header,
+}
+
+impl From<Port> for api::SwdPort {
+    fn from(p: Port) -> Self {
+        match p {
+            Port::Plug => api::SwdPort::Plug,
+            Port::Header => api::SwdPort::Header,
+        }
+    }
+}
+
 fn fmt_orientation(o: api::Orientation) -> &'static str {
     match o {
         api::Orientation::Auto => "auto",
@@ -45,9 +62,22 @@ fn fmt_orientation(o: api::Orientation) -> &'static str {
 
 #[derive(Debug, Subcommand)]
 pub enum Swd {
+    /// Show or set where SWD is: the plug's SBU lines or header J701, and the session there
+    ///
+    /// The dongle keeps the setting; `plug` is the default. The next connect of a debugger uses it; while a session
+    /// runs a change is refused. On the header H1 is SWCLK and H2 is SWDIO, both at VIO. H3 is the target's reset, taken
+    /// only when the debugger uses it. The plug's SBU lines stay free, for a console next to the debugger.
+    ///
+    /// Examples: `pw swd port`, `pw swd port header`, `pw swd port --format json`.
+    Port {
+        /// New port; omit to show the current one
+        #[arg(value_enum)]
+        port: Option<Port>,
+    },
+
     /// Show or set the cable orientation used for SWD-over-SBU, and the one a connected session uses
     ///
-    /// Takes effect on the next CMSIS-DAP `DAP_Connect`; does not affect an already connected probe-rs session.
+    /// For SWD on the plug; the header's lines do not turn. Takes effect on the next CMSIS-DAP `DAP_Connect`; does not affect an already connected probe-rs session.
     /// With `auto` the firmware detects it at each connect from the SBU levels of a target like B129A; `in use`
     /// shows the result while a session is connected.
     ///
@@ -58,11 +88,10 @@ pub enum Swd {
         orientation: Option<Orientation>,
     },
 
-    /// Release the SWD-host pins to Hi-Z (SWCLK, SWDIO and the SBU level shifter), independent of any
-    /// CMSIS-DAP session
+    /// Release the SWD-host pins to Hi-Z, whatever the debugger does
     ///
-    /// For a test harness to call right before cutting the DUT's power, so nothing on the plug SBU lines can
-    /// back-power it.
+    /// On the plug everything on the SBU lines ends, on the header only an SWD session (see `pw swd port`). For a test
+    /// harness to call right before cutting the DUT's power, so nothing on the lines can back-power it.
     Release,
 
     /// Check the SWD link end to end: crafted patterns written to the target's RAM and read back
@@ -143,8 +172,71 @@ impl From<PatternArg> for Pattern {
 pub fn run(ctx: &Context, cmd: Swd) -> anyhow::Result<ExitCode> {
     match cmd {
         Swd::Orientation { orientation } => orientation_cmd(ctx, orientation),
+        Swd::Port { port } => port_cmd(ctx, port),
         Swd::Release => release(ctx),
         Swd::Memtest(args) => memtest(ctx, args),
+    }
+}
+
+/// Shows, or sets and reads back, `swd.port`.
+fn port_cmd(ctx: &Context, wanted: Option<Port>) -> anyhow::Result<ExitCode> {
+    let report = super::with_dongle(ctx, async |dongle| port_on(dongle, wanted).await)?;
+    Output::stdout(ctx).emit(&report)?;
+    Ok(match wanted {
+        Some(w) if api::SwdPort::from(w) != report.port => ExitCode::Failure,
+        _ => ExitCode::Success,
+    })
+}
+
+async fn port_on(dongle: &Dongle, wanted: Option<Port>) -> portwright_core::Result<PortReport> {
+    let swd = dongle.swd();
+    if let Some(wanted) = wanted {
+        swd.set_port(wanted.into()).await?;
+    }
+    Ok(PortReport {
+        port: swd.port().await?,
+        session: swd.session().await?,
+    })
+}
+
+/// `swd port`: the setting, and the session that runs on it.
+struct PortReport {
+    port: api::SwdPort,
+    session: api::SwdSession,
+}
+
+impl PortReport {
+    /// SWCLK in Hz while a session runs.
+    fn swclk_hz(&self) -> Option<f64> {
+        match &self.session {
+            api::SwdSession::Connected { clock, .. } => Some(clock.to_f64()),
+            _ => None,
+        }
+    }
+}
+
+impl Render for PortReport {
+    fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+        let port = names::swd_port(self.port);
+        writeln!(out, "{}: {}", th.key("port"), th.value(port))?;
+        match self.swclk_hz() {
+            Some(hz) => writeln!(
+                out,
+                "{}: {} {}",
+                th.key("session"),
+                th.value("connected"),
+                th.dim(format!("(SWCLK {:.0} kHz)", hz / 1000.0))
+            ),
+            None => writeln!(out, "{}: {}", th.key("session"), th.dim("none")),
+        }
+    }
+
+    fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "port": names::swd_port(self.port),
+            "connected": self.swclk_hz().is_some(),
+            "swclk_hz": self.swclk_hz().map(|hz| hz.round() as u64),
+        })
     }
 }
 
@@ -155,7 +247,11 @@ pub(crate) fn orientation_cmd(
 ) -> anyhow::Result<ExitCode> {
     let report = super::with_dongle(ctx, async |dongle| {
         let setting = orientation_on(dongle, wanted).await?;
-        let session = super::optional(dongle.swd().session().await)?;
+        let mut session = super::optional(dongle.swd().session().await)?;
+        if dongle.swd().port().await? == api::SwdPort::Header {
+            // the setting is the plug's, a session on the header does not use it
+            session = Some(api::SwdSession::Idle);
+        }
         Ok(OrientationReport { setting, session })
     })?;
     Output::stdout(ctx).emit(&report)?;
@@ -214,7 +310,7 @@ impl Render for OrientationReport {
                 out,
                 "{}: {}",
                 th.key("in use"),
-                th.dim("none, no SWD session")
+                th.dim("none, no SWD session on the plug")
             ),
             (None, None) => writeln!(
                 out,
@@ -242,17 +338,39 @@ impl Render for OrientationReport {
     }
 }
 
-async fn release_on(dongle: &Dongle) -> portwright_core::Result<api::SbuFunction> {
-    dongle.sbu().release().await?;
-    dongle.sbu().function().await
+/// What has the lines of `swd.port` after a release.
+struct Released {
+    /// `sbu` or `header`.
+    lines: &'static str,
+    function: &'static str,
+    /// No SWD there, and nothing at all on SBU.
+    done: bool,
 }
 
-/// `sbu.release`, then reads back who owns SBU: anything but `off` is a failure.
+async fn release_on(dongle: &Dongle) -> portwright_core::Result<Released> {
+    dongle.swd().release().await?;
+    Ok(if dongle.swd().port().await? == api::SwdPort::Header {
+        let function = dongle.header().io_function().await?;
+        Released {
+            lines: "header",
+            function: names::header_function(function),
+            done: function != api::HeaderFunction::Swd,
+        }
+    } else {
+        let function = dongle.sbu().function().await?;
+        Released {
+            lines: "sbu",
+            function: names::sbu_function(function),
+            done: function == api::SbuFunction::Off,
+        }
+    })
+}
+
+/// Ends the session, then reads back who has the lines.
 fn release(ctx: &Context) -> anyhow::Result<ExitCode> {
-    let function = super::with_dongle(ctx, async |dongle| release_on(dongle).await)?;
-    let name = portwright_core::names::sbu_function(function);
-    Output::stdout(ctx).emit(&KeyValue("sbu", name))?;
-    Ok(if matches!(function, api::SbuFunction::Off) {
+    let released = super::with_dongle(ctx, async |dongle| release_on(dongle).await)?;
+    Output::stdout(ctx).emit(&KeyValue(released.lines, released.function))?;
+    Ok(if released.done {
         ExitCode::Success
     } else {
         ExitCode::Failure
@@ -660,7 +778,33 @@ mod tests {
         );
         // release puts SBU to Hi-Z, also while another function holds it
         mock.with(|s| s.sbu_function = api::SbuFunction::Swd).await;
-        assert_eq!(release_on(&dongle).await.unwrap(), api::SbuFunction::Off);
+        let released = release_on(&dongle).await.unwrap();
+        assert_eq!((released.lines, released.function), ("sbu", "off"));
+        assert!(released.done);
+        dongle.close().await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_port_is_set_and_shown_with_its_session() {
+        let mock = MockDevice::start("cli/swd_port");
+        let dongle = mock.open().await.unwrap();
+        let plug = port_on(&dongle, None).await.unwrap();
+        insta::assert_snapshot!(render(Format::Text, &plug));
+        dongle.vio().set_volts(3.3).await.unwrap();
+        port_on(&dongle, Some(Port::Header)).await.unwrap();
+        mock.with(|s| s.swd_connect(1_000_000).map_err(|e| e.to_string()))
+            .await
+            .unwrap();
+        let header = port_on(&dongle, None).await.unwrap();
+        insta::assert_snapshot!(render(Format::Text, &header));
+        insta::assert_snapshot!(render(Format::Json, &header));
+
+        let refused = port_on(&dongle, Some(Port::Plug)).await;
+        assert!(refused.is_err_and(|e| e.to_string().contains("SWD")));
+        let released = release_on(&dongle).await.unwrap();
+        assert_eq!((released.lines, released.function), ("header", "uart"));
+        assert!(released.done);
+        port_on(&dongle, Some(Port::Plug)).await.unwrap();
         dongle.close().await.unwrap();
     }
 

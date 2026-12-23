@@ -56,7 +56,6 @@ use embassy_stm32::pac;
 use embassy_stm32::usart::{self, OutputConfig, RingBufferedUartRx, Uart, UartRx, UartTx};
 use embassy_stm32::{Peri, peripherals};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_sync::mutex::MutexGuard;
 use embassy_sync::pipe::Pipe;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer, with_timeout};
@@ -67,11 +66,11 @@ use portwright_board::pins::{Holder, MODE_ALTERNATE, MODE_INPUT, PinWrite};
 use portwright_board::sbu;
 use portwright_board::sbu::path::{Direction, Lines, Status};
 use portwright_board::vio::target::LevelCheck;
+use static_cell::ConstStaticCell;
 
 use crate::rx_pool::{self, HEAD, RX_FRAMING, RX_OVERRUN, RX_PARITY, Stream};
-use crate::sbu_buffers::{BUFFERS, Buffers};
 use crate::sbu_path::{self, Route, Source};
-use crate::uart::{RX_GATHER, RX_WAIT, TX_BUF};
+use crate::uart::{RX_GATHER, RX_RING, RX_WAIT, TX_BUF};
 use crate::{Irqs, pins, power, target, vio};
 
 /// Bytes taken out of [TX] for one DMA transfer.
@@ -171,9 +170,19 @@ struct Usarts {
     tx_dma: Peri<'static, peripherals::DMA1_CH6>,
     rx3_dma: Peri<'static, peripherals::DMA1_CH7>,
     rx6_dma: Peri<'static, peripherals::DMA2_CH1>,
-    /// The receive rings, there while a session runs.
-    rings: Option<MutexGuard<'static, CriticalSectionRawMutex, Buffers>>,
+    rings: &'static mut Rings,
 }
+
+/// The receive rings, each as long as the header UART's.
+struct Rings {
+    usart3: [u8; RX_RING],
+    usart6: [u8; RX_RING],
+}
+
+static RINGS: ConstStaticCell<Rings> = ConstStaticCell::new(Rings {
+    usart3: [0; RX_RING],
+    usart6: [0; RX_RING],
+});
 
 /// Why a request to the port is refused.
 #[derive(Copy, Clone, PartialEq, Eq, defmt::Format)]
@@ -389,7 +398,7 @@ pub async fn plug_uart_task(r: crate::PlugUartResources) {
         tx_dma: r.tx_dma,
         rx3_dma: r.rx3_dma,
         rx6_dma: r.rx6_dma,
-        rings: None,
+        rings: RINGS.take(),
     };
     let mut next = COMMAND.wait().await;
     loop {
@@ -411,7 +420,6 @@ pub async fn plug_uart_task(r: crate::PlugUartResources) {
                 run_monitor(&mut usarts, line).await
             }
         };
-        usarts.rings = None;
         // what was not sent is lost
         let left = TX.len() as u32;
         TX.clear();
@@ -658,7 +666,6 @@ async fn port(r: &mut Usarts, p: Port) -> Command {
         set_route(Route::Idle, Source::Output);
         return COMMAND.wait().await;
     }
-    r.rings = Some(BUFFERS.lock().await);
     // why the last session ended, for the next one that starts at once without a settled look
     let mut found = None;
     loop {
@@ -727,7 +734,6 @@ struct Link<'a> {
 impl<'a> Link<'a> {
     /// `None` when a USART refused the setting, which the handler checked (`ww/uart.rs`).
     fn new(r: &'a mut Usarts, mut config: usart::Config, tags: (u8, u8)) -> Option<Self> {
-        let rings = r.rings.as_deref_mut()?;
         config.rx_pull = Pull::Up;
         // embassy puts a TX pin on the USART at once, while the translator still drives it: open drain, an idle TX lets
         // go of the line. The path makes the pin push-pull once it sends.
@@ -767,8 +773,8 @@ impl<'a> Link<'a> {
         let (tx, rx3) = uart3.split();
         Some(Self {
             tx,
-            rx6: Receiver::new(rx6.into_ring_buffered(&mut rings.second[..]), tags.0),
-            rx3: Receiver::new(rx3.into_ring_buffered(&mut rings.first[..]), tags.1),
+            rx6: Receiver::new(rx6.into_ring_buffered(&mut r.rings.usart6[..]), tags.0),
+            rx3: Receiver::new(rx3.into_ring_buffered(&mut r.rings.usart3[..]), tags.1),
         })
     }
 
@@ -1089,7 +1095,6 @@ fn error_flag(e: usart::Error) -> u8 {
 
 /// Runs the monitor until the next command: USART6 on SBU1 (line A) and USART3 on SBU2 (line B).
 async fn run_monitor(r: &mut Usarts, line: usart::Config) -> Command {
-    r.rings = Some(BUFFERS.lock().await);
     quiet_route();
     defmt::info!("uart[0] monitor at {} Bd", line.baudrate);
     let Some(mut link) = Link::new(r, line, (TAG_LINE_A, TAG_LINE_B)) else {

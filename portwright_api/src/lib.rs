@@ -666,11 +666,12 @@ pub trait Header {
     #[effect(actuate)]
     property!(rw+observe relay: bool);
     /// Who has H1 / H2 (PB3 / PB4, IO7 / IO8 on rev A) now: `uart[1]` from boot, `i2c[1]` while it is a master, the
-    /// GPIO bank while H1 or H2 is out of analog mode. `uart[1]` waits and restarts with its last line setting when
+    /// GPIO bank while H1 or H2 is out of analog mode, an SWD session on the header. `uart[1]` waits and restarts with its last line setting when
     /// the other lets go.
     #[since = "w3.1"]
     property!(ro+observe io_function: HeaderFunction);
-    /// Ends `i2c[1]`, or sets the GPIO bank's H1 / H2 to analog, and gives them back to `uart[1]`.
+    /// Ends `i2c[1]` or an SWD session on the header, or sets the GPIO bank's H1 / H2 to analog, and gives them back to
+    /// `uart[1]`.
     #[since = "w3.1"]
     #[effect(actuate)]
     fn release_io();
@@ -686,6 +687,9 @@ pub enum HeaderFunction {
     /// The GPIO bank `gpio[1]`: H1 or H2 is out of analog mode.
     #[since = "w3.2"]
     Gpio,
+    /// An SWD session with [`SwdPort::Header`]: H1 is SWCLK, H2 is SWDIO.
+    #[since = "w4.7"]
+    Swd,
 }
 
 /// State of a VBUS switch.
@@ -1105,6 +1109,12 @@ pub enum Cause {
     /// at most 3 Mbit/s on H0
     #[since = "w4.7"]
     CanLineRate,
+    /// an SWD session on the header (H1, H2)
+    #[since = "w4.7"]
+    HeaderSwd,
+    /// the target's reset of an SWD session on the header (H3)
+    #[since = "w4.7"]
+    HeaderSwdReset,
 }
 
 /// The answer of [`Plug::vbus_pulse`]: the state after the pulse and its edges as the timer saw them.
@@ -1439,7 +1449,7 @@ pub enum HubLoss {
     Requested,
 }
 
-/// SWD-host settings and session; the transfers go through the CMSIS-DAP v2 interface.
+/// SWD-host settings and session, on the plug's SBU lines or the header; the transfers go through the CMSIS-DAP v2 interface.
 #[ww_trait]
 pub trait Swd {
     /// How the SWD-host drives the plug SBU lines (FW-89): always `BitBang` on rev B, any other mode is refused.
@@ -1448,6 +1458,21 @@ pub trait Swd {
     property!(rw mode: SwdMode);
     /// CMSIS-DAP session, with the SWCLK in use: a request above the limit is lowered.
     property!(ro+observe session: SwdSession);
+    /// Where the next `DAP_Connect` starts its session, kept over a restart (FW-116). `InUse` while a session runs.
+    #[since = "w4.7"]
+    #[errors(CommonError(InUse, InvalidArgument))]
+    #[effect(actuate)]
+    property!(rw port: SwdPort);
+}
+
+/// The lines of an SWD session, see [`Swd::port`]. A port from a newer host arrives as `Unknown`.
+#[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Copy, Clone, Debug, PartialEq, Eq), ww_repr = nib)]
+pub enum SwdPort {
+    /// SBU1 / SBU2 of the plug, in the cable's orientation, with both CC lines high. The default. No reset line.
+    Plug,
+    /// J701: H1 is SWCLK, H2 is SWDIO, H3 the target's reset (open drain), taken only when the debugger uses it. No CC,
+    /// and the plug's SBU lines stay free, e.g. for `uart[0]`.
+    Header,
 }
 
 /// How the SWD-host drives the plug SBU lines, see [`Swd::mode`]. A mode from a newer host arrives as `Unknown`.
@@ -1463,7 +1488,7 @@ pub enum SwdMode {
 #[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Clone, Debug, PartialEq), ww_repr = nib)]
 pub enum SwdSession {
     Idle,
-    /// `orientation` is the one in use, never `Auto`.
+    /// `orientation` is the one in use, never `Auto`. On the header it is always `Normal`.
     Connected {
         clock: Hertz,
         orientation: Orientation,

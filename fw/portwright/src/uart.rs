@@ -76,7 +76,7 @@ static RX_RING_BUF: StaticCell<[u8; RX_RING]> = StaticCell::new();
 static LINE: Mutex<CriticalSectionRawMutex, Cell<Option<Config>>> = Mutex::new(Cell::new(None));
 /// The supervisor task runs (the feature `header-uart` is on).
 static ACTIVE: AtomicBool = AtomicBool::new(false);
-/// Stopped for `i2c[1]`, until [resume].
+/// Stopped for `i2c[1]`, the GPIO bank or SWD on the header, until [resume].
 static SUSPENDED_NOW: AtomicBool = AtomicBool::new(false);
 static SUSPEND: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static SUSPENDED: Signal<CriticalSectionRawMutex, ()> = Signal::new();

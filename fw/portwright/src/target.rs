@@ -27,7 +27,8 @@ use crate::{pins, sbu_path, sbu_uart, uart, vio, ww};
 /// The longest a measurement takes, ms: two changes of the ADC's inputs and every reading of [Steady].
 const MEASURE_MS: u32 = 300;
 /// The functions on the header lines at VIO that a change of VIO would disturb. `uart[1]` stops instead.
-const HEADER: [Holder; 3] = [
+const HEADER: [Holder; 4] = [
+    Holder::HeaderSwd,
     Holder::HeaderI2c,
     Holder::HeaderGpioH1H2,
     Holder::HeaderGpioH3,

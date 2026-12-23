@@ -228,7 +228,7 @@ pub enum Command {
     #[command(subcommand)]
     Vio(crate::commands::vio::Vio),
 
-    /// SWD-host pins on the plug SBU lines: cable orientation and the Hi-Z release
+    /// SWD for a debugger, on the plug SBU lines or header J701: port, orientation, link check, release
     #[command(subcommand)]
     Swd(crate::commands::swd::Swd),
 

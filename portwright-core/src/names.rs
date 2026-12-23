@@ -1,6 +1,8 @@
 //! The words `pw` and the Python package use for the API's enums, so both name a state alike.
 
-use portwright_api::{CcPolarity, CcPull, PdState, SbuFunction, UartOwner};
+use portwright_api::{
+    CcPolarity, CcPull, HeaderFunction, PdState, SbuFunction, SwdPort, UartOwner,
+};
 use ww_gpio::{Mode, Pull};
 
 /// The function that owns the plug SBU lines.
@@ -15,6 +17,27 @@ pub fn sbu_function(function: SbuFunction) -> &'static str {
         SbuFunction::Can => "can",
         // a function of a newer firmware
         SbuFunction::Unknown(_) => "unknown",
+    }
+}
+
+/// The function that has the header's H1 / H2.
+pub fn header_function(function: HeaderFunction) -> &'static str {
+    match function {
+        HeaderFunction::Uart => "uart",
+        HeaderFunction::I2c => "i2c",
+        HeaderFunction::Gpio => "gpio",
+        HeaderFunction::Swd => "swd",
+        // a function of a newer firmware
+        HeaderFunction::Unknown(_) => "unknown",
+    }
+}
+
+/// Where SWD is.
+pub fn swd_port(port: SwdPort) -> &'static str {
+    match port {
+        SwdPort::Plug => "plug",
+        SwdPort::Header => "header",
+        SwdPort::Unknown(_) => "unknown",
     }
 }
 

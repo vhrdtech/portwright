@@ -207,6 +207,10 @@ pub enum Holder {
     PlugCan,
     /// `can[1]`: FDCAN2 on H0 (PB1, sends) and H3 (PB5, receives).
     HeaderCan,
+    /// An SWD session on the header (FW-116): H1 (PB3) is SWCLK, H2 (PB4) is SWDIO.
+    HeaderSwd,
+    /// The target's reset of an SWD session on the header: H3 (PB5).
+    HeaderSwdReset,
 }
 
 impl Holder {
@@ -235,6 +239,8 @@ impl Holder {
             Holder::HeaderGpioH3 => Named::HeaderGpioH3,
             Holder::PlugCan => return Cause::PlugCan,
             Holder::HeaderCan => return Cause::HeaderCan,
+            Holder::HeaderSwd => return Cause::HeaderSwd,
+            Holder::HeaderSwdReset => return Cause::HeaderSwdReset,
         })
     }
 
@@ -249,7 +255,7 @@ impl Holder {
 }
 
 /// Every holder, in the order of their claim bytes.
-const HOLDERS: [Holder; 21] = [
+const HOLDERS: [Holder; 23] = [
     Holder::Leds,
     Holder::Meter,
     Holder::Button,
@@ -271,6 +277,8 @@ const HOLDERS: [Holder; 21] = [
     Holder::HeaderGpioH3,
     Holder::PlugCan,
     Holder::HeaderCan,
+    Holder::HeaderSwd,
+    Holder::HeaderSwdReset,
 ];
 
 /// A holder's byte in the claim table: 1-based, 0 is a free pin.
@@ -318,11 +326,13 @@ pub const fn holder_pins(holder: Holder) -> &'static [McuPin] {
         Holder::Leds => LEDS,
         Holder::Meter => METER,
         Holder::Button => BUTTON,
-        Holder::HeaderUart | Holder::HeaderI2c | Holder::HeaderGpioH1H2 => HEADER_BUS,
+        Holder::HeaderUart | Holder::HeaderI2c | Holder::HeaderGpioH1H2 | Holder::HeaderSwd => {
+            HEADER_BUS
+        }
         Holder::Ucpd1 => UCPD1,
         Holder::Ucpd2 | Holder::PdSource => UCPD2,
         Holder::HeaderGpioH0 => H0,
-        Holder::HeaderGpioH3 => H3,
+        Holder::HeaderGpioH3 | Holder::HeaderSwdReset => H3,
         Holder::Swd
         | Holder::PlugSbu
         | Holder::SbuUart

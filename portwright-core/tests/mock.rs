@@ -3053,6 +3053,85 @@ async fn swd_session_rules() {
     dongle.close().await.unwrap();
 }
 
+/// SWD on the header (FW-116): chosen by `swd.port`, H1 / H2 from `uart[1]`, H3 only with a reset, the plug left to
+/// others, and one session at a time.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn swd_on_the_header() {
+    let (mock, dongle) = start("core/swd_header").await;
+    let connect = async |hz: u32| {
+        mock.with(move |s| s.swd_connect(hz).map_err(|e| e.to_string()))
+            .await
+    };
+    let (swd, header) = (dongle.swd(), dongle.header());
+    assert_eq!(swd.port().await.unwrap(), SwdPort::Plug);
+    swd.set_port(SwdPort::Header).await.unwrap();
+    connect(1_000_000).await.expect_err("VIO is off");
+    assert_eq!(header.io_function().await.unwrap(), HeaderFunction::Uart);
+
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
+    // a console on the plug, next to the session
+    dongle
+        .uart(Side::Plug)
+        .configure(plug_line(false))
+        .await
+        .unwrap();
+    connect(1_000_000).await.unwrap();
+    assert_eq!(header.io_function().await.unwrap(), HeaderFunction::Swd);
+    assert!(!mock.with(|s| s.swd_drives_cc()).await);
+    assert!(mock.with(|s| s.swd_ready()).await);
+    let sbu = dongle.sbu().function().await.unwrap();
+    assert!(matches!(sbu, SbuFunction::Uart { .. }), "{sbu:?}");
+
+    let e = swd.set_port(SwdPort::Plug).await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::InUse);
+    swd.set_port(SwdPort::Header).await.unwrap();
+    let e = dongle.vio().detect().await.unwrap_err();
+    assert_eq!(device_kind(e), DeviceErrorKind::InUse);
+
+    // H3 is GPIO's until the debugger resets the target, then the session's
+    let gpio = dongle.gpio(Side::Header);
+    let output = ww_gpio::Mode::PushPullOutput;
+    gpio.set_mode(3, output, None).await.unwrap();
+    assert!(!mock.with(|s| s.swd_take_reset()).await);
+    gpio.set_mode(3, ww_gpio::Mode::Analog, None).await.unwrap();
+    assert!(mock.with(|s| s.swd_take_reset()).await);
+    let e = gpio.set_mode(3, output, None).await.unwrap_err();
+    assert!(e.to_string().contains("SWD"), "{e}");
+    let e = gpio.set_mode(1, output, None).await.unwrap_err();
+    assert!(e.to_string().contains("SWD"), "{e}");
+
+    // a release of the plug's lines leaves the session, `release_io` ends it
+    dongle.sbu().release().await.unwrap();
+    assert!(mock.with(|s| s.swd_ready()).await);
+    header.release_io().await.unwrap();
+    assert_eq!(swd.session().await.unwrap(), SwdSession::Idle);
+    assert_eq!(header.io_function().await.unwrap(), HeaderFunction::Uart);
+    gpio.set_mode(3, output, None).await.unwrap();
+    dongle.close().await.unwrap();
+}
+
+/// A session on the header has no CC drive to end, so a silent debugger keeps it for 30 min whatever plug VBUS does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_silent_debugger_loses_the_header_after_half_an_hour() {
+    use portwright_core::mock::scene::Scene;
+    let mock = MockDevice::start_scene("core/swd_header_silent", Scene::BootingBoard);
+    let dongle = mock.open().await.unwrap();
+    dongle.vio().set_level(mv(3_300)).await.unwrap();
+    dongle.swd().set_port(SwdPort::Header).await.unwrap();
+    mock.with(|s| s.swd_connect(1_000_000).map_err(|e| e.to_string()))
+        .await
+        .unwrap();
+    mock.advance(Duration::from_secs(29 * 60)).await;
+    assert!(mock.with(|s| s.swd_connected()).await);
+    mock.advance(Duration::from_secs(61)).await;
+    assert!(!mock.with(|s| s.swd_connected()).await);
+    assert_eq!(
+        dongle.header().io_function().await.unwrap(),
+        HeaderFunction::Uart
+    );
+    dongle.close().await.unwrap();
+}
+
 /// A debugger that is gone without a disconnect loses its session once it is silent for 5 s with plug VBUS off (FW-71).
 /// With VBUS on, or while it still sends, the session stays.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

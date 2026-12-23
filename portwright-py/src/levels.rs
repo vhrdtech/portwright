@@ -4,10 +4,11 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use portwright_core::api::{ButtonAction, DataPath, VbusMode};
+use portwright_core::api::{ButtonAction, DataPath, SwdPort, SwdSession, VbusMode};
 use portwright_core::client::observe::{PowerMeterObserve, on_change, periodic};
 use portwright_core::levels::Side;
 use portwright_core::meter_readings::MeterReadings;
+use portwright_core::names;
 use portwright_core::usb::{UsbId, UsbWait, WaitResult};
 use portwright_core::vbus;
 use pyo3::exceptions::PyValueError;
@@ -674,6 +675,65 @@ impl Vio {
 // ---------------------------------------------------------------------------------------------------------------
 
 level!(
+    /// SWD for a debugger over CMSIS-DAP, on the plug's SBU lines or header J701, as `pw swd` sets it.
+    Swd,
+    "Swd"
+);
+
+#[pymethods]
+impl Swd {
+    /// Where the next session starts: `"plug"` (SBU1 / SBU2, the default) or `"header"` (H1 = SWCLK, H2 = SWDIO, H3 =
+    /// the target's reset). The dongle keeps it. Setting it while a session runs on the other port raises
+    /// `DeviceError`.
+    #[getter]
+    fn port(&self, py: Python<'_>) -> Reply {
+        self.shared.run(
+            py,
+            |d| async move { d.swd().port().await.map(names::swd_port) },
+        )
+    }
+
+    /// Sets `port`: what an assignment does, as a call that asyncio can await.
+    fn set_port(&self, py: Python<'_>, port: &str) -> Reply {
+        let port = match port {
+            "plug" => SwdPort::Plug,
+            "header" => SwdPort::Header,
+            other => {
+                return Err(PyValueError::new_err(format!(
+                    "port \"plug\" or \"header\", not {other:?}"
+                )));
+            }
+        };
+        self.shared
+            .act(py, move |d| async move { d.swd().set_port(port).await })
+    }
+
+    #[setter(port)]
+    fn assign_port(&self, py: Python<'_>, port: &str) -> PyResult<()> {
+        self.shared.assign("set_port", || self.set_port(py, port))
+    }
+
+    /// SWCLK of the debugger's session in Hz, `None` without a session.
+    #[getter]
+    fn clock(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
+            Ok(match d.swd().session().await? {
+                SwdSession::Connected { clock, .. } => Some(clock.to_f64()),
+                _ => None,
+            })
+        })
+    }
+
+    /// Ends the session and lets go of the lines. On the plug every function on the SBU lines ends.
+    fn release(&self, py: Python<'_>) -> Reply {
+        self.shared
+            .act(py, |d| async move { d.swd().release().await })
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+level!(
     /// The UARTs: `plug` on the SBU lines (TX/RX flip by orientation) and `header` on H1/H2.
     Uarts,
     "Uarts"
@@ -1052,6 +1112,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Usb>()?;
     m.add_class::<Header>()?;
     m.add_class::<Vio>()?;
+    m.add_class::<Swd>()?;
     m.add_class::<Uarts>()?;
     m.add_class::<UartPort>()?;
     m.add_class::<Settings>()?;

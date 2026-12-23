@@ -317,6 +317,12 @@ impl PyDongle {
         levels::Vio::new(&self.shared)
     }
 
+    /// SWD for a debugger: on the plug or the header, its clock, its release.
+    #[getter]
+    fn swd(&self) -> levels::Swd {
+        levels::Swd::new(&self.shared)
+    }
+
     /// The UARTs: `uart.plug` (SBU) and `uart.header` (H1/H2).
     #[getter]
     fn uart(&self) -> levels::Uarts {

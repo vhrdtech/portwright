@@ -17,6 +17,7 @@
 
 use core::cell::RefCell;
 use core::marker::PhantomData;
+use core::ops::RangeInclusive;
 
 use cnt::cnt;
 use embassy_stm32::pac::gpio::{Gpio, vals};
@@ -24,7 +25,7 @@ use embassy_stm32::pac::{GPIOA, GPIOB};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::{Instant, Timer};
-use portwright_api::{Cause, McuPin};
+use portwright_api::{Cause, McuPin, SwdPort};
 use portwright_board::i2c::Bus;
 use portwright_board::pins::{Denied, Holder, PinWrite};
 use portwright_board::sbu;
@@ -62,6 +63,8 @@ struct State {
     lines: Lines,
     /// The path waits for something, [`poll`] is due.
     waiting: bool,
+    /// An SWD session runs on the header, whose lines share the pull-ups on the MCU's side.
+    header_swd: bool,
 }
 
 static STATE: Mutex<CriticalSectionRawMutex, RefCell<State>> = Mutex::new(RefCell::new(State {
@@ -70,6 +73,7 @@ static STATE: Mutex<CriticalSectionRawMutex, RefCell<State>> = Mutex::new(RefCel
     held_low: false,
     lines: Lines::RECEIVE,
     waiting: false,
+    header_swd: false,
 }));
 
 /// One line's translator.
@@ -97,7 +101,7 @@ const fn port(p: McuPin) -> Gpio {
     }
 }
 
-fn write_level(p: McuPin, high: bool) {
+pub fn write_level(p: McuPin, high: bool) {
     let n = p.pin as usize;
     port(p).bsrr().write(|w| {
         if high {
@@ -200,11 +204,13 @@ impl turn::Translator for Turn {
     }
 }
 
-/// SWDIO of a running SWD session, which turns round inside a transfer. It exists only while the path allows that
-/// ([`Path::swd_may_turn`]) and transmits again when it is dropped. Everything that moves the path runs in thread
-/// mode, as its owner does, so nothing changes the path while it lives: never hold it across an await.
+/// SWDIO of a running SWD session, which turns round inside a transfer and transmits again, low, when it is dropped.
+/// On the plug it exists only while the path allows that ([`Path::swd_may_turn`]). Everything that moves the path runs
+/// in thread mode, as its owner does, so nothing changes the path while it lives: never hold it across an await.
 pub struct Swdio {
-    line: Translator,
+    pin: McuPin,
+    /// The translator's direction pin. The header has no translator.
+    dir: Option<McuPin>,
     receives: bool,
     /// Not `Send`: it stays on the thread that asked.
     _thread: PhantomData<*const ()>,
@@ -212,15 +218,22 @@ pub struct Swdio {
 
 /// SWDIO on SBU1 (`on_sbu1`, a swapped cable) or SBU2, `None` while the path is not a ready SWD session's.
 pub fn swdio(on_sbu1: bool) -> Option<Swdio> {
+    let line = if on_sbu1 { SBU1 } else { SBU2 };
     // built only then: a drop drives the pin
-    with(|s| s.path.swd_may_turn()).then(|| Swdio {
-        line: if on_sbu1 { SBU1 } else { SBU2 },
-        receives: false,
-        _thread: PhantomData,
-    })
+    with(|s| s.path.swd_may_turn()).then(|| Swdio::new(line.pin, Some(line.dir)))
 }
 
 impl Swdio {
+    /// An output so far. A drop drives `pin`: only for a session that has it.
+    pub fn new(pin: McuPin, dir: Option<McuPin>) -> Self {
+        Self {
+            pin,
+            dir,
+            receives: false,
+            _thread: PhantomData,
+        }
+    }
+
     /// The target may drive SWDIO.
     #[inline]
     pub fn receive(&mut self) {
@@ -233,7 +246,7 @@ impl Swdio {
     /// The host drives SWDIO, starting at `high`.
     #[inline]
     pub fn transmit(&mut self, high: bool) {
-        write_level(self.line.pin, high);
+        write_level(self.pin, high);
         if self.receives {
             turn::transmit(self);
             self.receives = false;
@@ -249,19 +262,24 @@ impl Drop for Swdio {
 
 impl turn::Translator for Swdio {
     fn mcu_lets_go(&mut self) {
-        critical_section::with(|_| set_mode(self.line.pin, vals::Moder::Input));
+        critical_section::with(|_| set_mode(self.pin, vals::Moder::Input));
     }
 
     fn mcu_drives(&mut self) {
-        critical_section::with(|_| set_mode(self.line.pin, vals::Moder::Output));
+        critical_section::with(|_| set_mode(self.pin, vals::Moder::Output));
     }
 
+    #[inline(always)]
     fn set_direction(&mut self, to: Direction) {
-        write_level(self.line.dir, to == Direction::Receive);
+        if let Some(dir) = self.dir {
+            write_level(dir, to == Direction::Receive);
+        }
     }
 
     fn wait_disabled(&mut self) {
-        cortex_m::asm::delay(TURN_ROUND_CYCLES);
+        if self.dir.is_some() {
+            cortex_m::asm::delay(TURN_ROUND_CYCLES);
+        }
     }
 }
 
@@ -296,7 +314,8 @@ impl State {
             }
         }
         expander::set_sbu(drive.expander, drive.adc_may_open);
-        mcu_pull_ups(drive.mcu_pull_ups);
+        let header = self.header_swd && turn::header_pull_ups(vio::line_mv());
+        mcu_pull_ups(drive.mcu_pull_ups || header);
         for (translator, was, to) in &lines {
             if *was == Direction::Receive && *to == Direction::Transmit {
                 translator.transmit(self.source, self.held_low);
@@ -357,12 +376,22 @@ fn directions_receive() {
     }
 }
 
-/// Nothing on the SBU lines, from the panic and HardFault handlers: every pin of the path analog, then both translators
-/// receive. The expander keeps its outputs until the reset that follows. Only register writes, which do nothing before
-/// the clocks of the ports are on.
+/// Switches the pull-ups on the MCU's side for an SWD session on the header, as far as VIO needs them. The plug's SBU
+/// path keeps them when it needs them itself.
+pub fn header_swd(on: bool) {
+    with(|s| {
+        s.header_swd = on;
+        s.step();
+    });
+}
+
+/// Nothing on the SBU lines and on H1 to H3, from the panic and HardFault handlers: every pin of the path and of the
+/// header at VIO analog, then both translators receive. The expander keeps its outputs until the reset that follows.
+/// Only register writes, which do nothing before the clocks of the ports are on.
 pub fn safe_state() {
     critical_section::with(|_| {
-        pins_analog();
+        pins_analog(6..=11);
+        pins_analog(3..=5);
         GPIOB
             .moder()
             .modify(|w| w.set_moder(MCU_PU_EN, vals::Moder::Analog));
@@ -370,15 +399,15 @@ pub fn safe_state() {
     });
 }
 
-/// The MCU's pins on both sides of the path, PB6 to PB11, analog without a pull.
-fn pins_analog() {
+/// Pins of port B analog without a pull: PB6 to PB11 are the MCU's on both sides of the path. Inside a critical section.
+pub fn pins_analog(pins: RangeInclusive<usize>) {
     GPIOB.moder().modify(|w| {
-        for n in 6..=11 {
+        for n in pins.clone() {
             w.set_moder(n, vals::Moder::Analog);
         }
     });
     GPIOB.pupdr().modify(|w| {
-        for n in 6..=11 {
+        for n in pins {
             w.set_pupdr(n, vals::Pupdr::Floating);
         }
     });
@@ -414,7 +443,7 @@ pub fn release(holder: Holder) {
         s.held_low = false;
         s.path.release();
         s.step();
-        pins_analog();
+        pins_analog(6..=11);
     });
     pins::release(holder);
 }
@@ -456,9 +485,12 @@ pub fn listen() {
 
 /// The levels of SBU1 and SBU2 behind the translators: they mean something while the path is [`Status::Ready`].
 pub fn levels() -> (bool, bool) {
-    let idr = GPIOB.idr().read();
-    let high = |p: McuPin| idr.idr(p.pin as usize) == vals::Idr::High;
-    (high(sbu::SBU1_PP), high(sbu::SBU2_PP))
+    (is_high(sbu::SBU1_PP), is_high(sbu::SBU2_PP))
+}
+
+/// The level of a pin of port B, where the lines at VIO are.
+pub fn is_high(p: McuPin) -> bool {
+    GPIOB.idr().read().idr(p.pin as usize) == vals::Idr::High
 }
 
 pub fn status() -> Status {
@@ -534,7 +566,8 @@ pub fn route_usb(on: bool) -> Result<(), CommonError<'static, Cause>> {
 pub async fn release_all() {
     sbu_uart::stop().await;
     i2c::release(Bus::Plug).await;
-    swd::release().await;
+    // one on the header goes on: it has nothing on these lines
+    swd::release(SwdPort::Plug).await;
     plug_gpio::release();
     release(Holder::SbuUsb);
     pins::release_sbu();

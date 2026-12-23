@@ -11,10 +11,10 @@ use std::time::Duration;
 use portwright_api::DieTemperature;
 use portwright_api::{
     Ampere, BoardVariant, ButtonAction, ButtonState, CcRole, CcState, DataPath, DebugError,
-    HubState, Led, LedMode, McuPin, MeterCalibration, MeterDeadband, MeterError, MeterReading,
-    MeterTotals, Orientation, PdSourceError, PinDumpOwned, PinMode, PinState, PowerError,
-    SbuFunction, SwdMode, SwdSession, SwitchPosition, TargetLevel, TargetState, UcpdPort,
-    UcpdState, VbusMode, VbusPulse, VbusState, VioError, VioRange,
+    HeaderFunction, HubState, Led, LedMode, McuPin, MeterCalibration, MeterDeadband, MeterError,
+    MeterReading, MeterTotals, Orientation, PdSourceError, PinDumpOwned, PinMode, PinState,
+    PowerError, SbuFunction, SwdMode, SwdPort, SwdSession, SwitchPosition, TargetLevel,
+    TargetState, UcpdPort, UcpdState, VbusMode, VbusPulse, VbusState, VioError, VioRange,
 };
 use wire_weaver::prelude::DeserializeShrinkWrapOwned;
 use wire_weaver::shrink_wrap::MaxLen;
@@ -832,12 +832,12 @@ impl Header<'_> {
         .await
     }
 
-    /// What has H1 / H2: `uart[1]` (the default), `i2c[1]` or the GPIO bank `gpio[1]`.
-    pub async fn io_function(&self) -> Result<portwright_api::HeaderFunction> {
+    /// What has H1 / H2: `uart[1]` (the default), `i2c[1]`, the GPIO bank `gpio[1]` or an SWD session.
+    pub async fn io_function(&self) -> Result<HeaderFunction> {
         read("Header::io_function", self.c.header().read_io_function()).await
     }
 
-    /// Ends `i2c[1]` or the GPIO bank's hold and gives H1 / H2 back to `uart[1]`.
+    /// Ends `i2c[1]`, an SWD session on the header or the GPIO bank's hold and gives H1 / H2 back to `uart[1]`.
     pub async fn release_io(&self) -> Result<()> {
         call_plain("Header::release_io", self.c.header().release_io()).await
     }
@@ -1116,6 +1116,29 @@ impl Swd<'_> {
         let vio = Vio { c: self.c };
         if vio.level().await?.to_f64() == 0.0 {
             return Err(crate::Error::vio_off("Swd::session"));
+        }
+        Ok(())
+    }
+
+    /// Where the next session starts: the plug's SBU lines or the header (FW-116). Kept over a restart.
+    pub async fn port(&self) -> Result<SwdPort> {
+        read("Swd::port", self.c.swd().read_port()).await
+    }
+
+    /// Sets [`Self::port`]. `InUse` while a session runs on the other port.
+    pub async fn set_port(&self, port: SwdPort) -> Result<()> {
+        write_plain("Swd::port", self.c.swd().write_port(port)).await
+    }
+
+    /// Ends a session on [`Self::port`] and lets go of its lines. On the plug every function on the SBU lines ends
+    /// (`sbu.release`); on the header `uart[1]` gets H1 / H2 back, and another function there goes on.
+    pub async fn release(&self) -> Result<()> {
+        if self.port().await? != SwdPort::Header {
+            return Sbu { c: self.c }.release().await;
+        }
+        let header = Header { c: self.c };
+        if header.io_function().await? == HeaderFunction::Swd {
+            header.release_io().await?;
         }
         Ok(())
     }

@@ -1,0 +1,5 @@
+---
+source: portwright-cli/src/commands/swd.rs
+expression: "render(Format::Json, &header)"
+---
+{"connected":true,"port":"header","swclk_hz":1000000}

@@ -39,6 +39,14 @@ struct Target {
     paces: usize,
     slept_us: u32,
     levels: (bool, bool),
+    /// There is a reset line to take, and whether the session has it.
+    reset_wired: bool,
+    reset_taken: bool,
+    nreset: bool,
+    /// The levels nRESET was given.
+    resets: Vec<bool>,
+    /// Something else holds the target in reset.
+    reset_stuck: bool,
     /// SWDIO reads this whatever is driven.
     swdio_stuck: Option<bool>,
     clock_hz: u32,
@@ -60,6 +68,11 @@ impl Default for Target {
             paces: 0,
             slept_us: 0,
             levels: (false, false),
+            reset_wired: false,
+            reset_taken: false,
+            nreset: true,
+            resets: vec![],
+            reset_stuck: false,
             swdio_stuck: None,
             clock_hz: 0,
         }
@@ -135,13 +148,28 @@ impl Host for Target {
         self.wire.push(Wire::Turn(to));
     }
 
-    fn set_levels(&mut self, swclk: Option<bool>, swdio: Option<bool>) {
+    fn take_reset(&mut self) -> bool {
+        self.reset_taken |= self.connected && self.reset_wired;
+        self.reset_taken
+    }
+
+    fn set_levels(&mut self, swclk: Option<bool>, swdio: Option<bool>, nreset: Option<bool>) {
+        if let Some(high) = nreset
+            && self.reset_taken
+        {
+            self.nreset = high;
+            self.resets.push(high);
+        }
         self.levels.0 = swclk.unwrap_or(self.levels.0);
         self.levels.1 = swdio.unwrap_or(self.levels.1);
     }
 
-    fn levels(&self) -> (bool, bool) {
-        (self.levels.0, self.swdio_stuck.unwrap_or(self.levels.1))
+    fn levels(&self) -> Levels {
+        Levels {
+            swclk: self.levels.0,
+            swdio: self.swdio_stuck.unwrap_or(self.levels.1),
+            nreset: self.nreset && !(self.reset_stuck && self.reset_taken),
+        }
     }
 
     async fn pace(&mut self) -> Pace {
@@ -518,6 +546,57 @@ fn pins() {
     assert_eq!(t.slept_us, PINS_WAIT_MAX_US);
 }
 
+/// DAP_SWJ_Pins for nRESET alone, as probe-rs sends it.
+fn nreset(high: bool, us: u32) -> Vec<u8> {
+    let mut q = vec![0x10, u8::from(high) << 7, 0x80];
+    q.extend(us.to_le_bytes());
+    q
+}
+
+#[test]
+fn nreset_goes_low_and_high_on_a_port_with_a_reset_line() {
+    let mut t = Target {
+        reset_wired: true,
+        ..Target::default()
+    };
+    // deasserting alone takes no pin
+    assert_eq!(once(&mut t, &nreset(true, 0)), [0x10, 0x80]);
+    assert!(!t.reset_taken);
+    assert_eq!(once(&mut t, &nreset(false, 0)), [0x10, 0]);
+    assert_eq!(once(&mut t, &nreset(true, 0)), [0x10, 0x80]);
+    assert_eq!(t.resets, [false, true]);
+}
+
+#[test]
+fn nreset_reads_high_without_a_reset_line() {
+    let mut t = Target::default();
+    assert_eq!(once(&mut t, &nreset(false, 100)), [0x10, 0x80]);
+    assert_eq!(t.slept_us, 100, "waited for a low that never came");
+    assert!(t.resets.is_empty());
+}
+
+#[test]
+fn reset_target_pulses_the_line() {
+    let mut t = Target {
+        reset_wired: true,
+        ..Target::default()
+    };
+    assert_eq!(once(&mut t, &[0x0A]), [0x0A, OK, 1]);
+    assert_eq!(t.resets, [false, true]);
+    assert_eq!(t.slept_us, 2 * RESET_US);
+
+    // the line stays low: the command says so
+    t.reset_stuck = true;
+    assert_eq!(once(&mut t, &[0x0A]), [0x0A, ERROR, 1]);
+
+    let mut t = Target {
+        connected: false,
+        reset_wired: true,
+        ..Target::default()
+    };
+    assert_eq!(once(&mut t, &[0x0A]), [0x0A, OK, 0], "no session");
+}
+
 #[test]
 fn no_request_panics_and_every_answer_fits_its_shape() {
     let mut seed = 1u32;
@@ -536,6 +615,7 @@ fn no_request_panics_and_every_answer_fits_its_shape() {
         let mut t = Target {
             connected: random() & 1 == 0,
             late_after: Some(100),
+            reset_wired: random() & 1 == 0,
             ..Target::default()
         };
         let answer = once(&mut t, &q);

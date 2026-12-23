@@ -1,5 +1,6 @@
 //! The SWD target of a bench scene (CORE-22): the board of [Scene::BootingBoard] behind the mock dongle's CMSIS-DAP
-//! probe, so `pw swd memtest` runs on a bench as it does through probe-rs on a real one.
+//! probe, so `pw swd memtest` runs on a bench as it does through probe-rs on a real one. Its SWD is on the plug's SBU
+//! lines and, over jumper wires, on H1 / H2 of the header: it answers on the port of `swd.port`.
 //!
 //! The probe connects under the firmware's rules ([MockState::swd_connect]). The board is an STM32G0B1 with 144 KiB of
 //! RAM. It answers only while it has power, and its RAM keeps what the memtest writes. Its SWD lines carry a clock up to [CLEAN_KHZ_MAX] without errors; above it,
@@ -11,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, bail, ensure};
-use portwright_api::SbuFunction;
+use portwright_api::SwdPort;
 use wire_weaver::CommonError;
 
 use super::scene::Scene;
@@ -84,18 +85,26 @@ impl ProbeSource for MockProbes {
         let answer = self.with(move |s| {
             match s.swd_connect(asked_hz) {
                 Err(CommonError::InUse { .. }) => {
-                    return Err(
-                        "the probe cannot connect: another function holds SBU (`pw sbu release`)",
-                    );
+                    return Err(match s.settings.swd_port {
+                        SwdPort::Header => {
+                            "the probe cannot connect: another function holds H1 / H2 of the header"
+                        }
+                        _ => {
+                            "the probe cannot connect: another function holds SBU (`pw sbu release`)"
+                        }
+                    });
                 }
                 Err(_) => return Err("the probe cannot connect"),
                 Ok(()) => {}
             }
             let scene = s.scene.as_ref().map(|sc| sc.scene);
             if scene != Some(Scene::BootingBoard) {
-                return Err(
-                    "no target answers on SWD: the device under test has no SWD on its SBU pins",
-                );
+                return Err(match s.swd_session_port {
+                    SwdPort::Header => "no target answers on SWD: nothing is on H1 / H2 of the header",
+                    _ => {
+                        "no target answers on SWD: the device under test has no SWD on its SBU pins"
+                    }
+                });
             }
             if !matches!(s.plug_vbus, portwright_api::VbusState::On) {
                 return Err("the target does not answer: it has no power (`pw power on`)");
@@ -107,7 +116,7 @@ impl ProbeSource for MockProbes {
             Err(reason) => {
                 // without a session of this probe there is nothing to end
                 self.with(|s| {
-                    if s.sbu_function == SbuFunction::Swd {
+                    if s.swd_connected() {
                         s.swd_disconnect();
                     }
                 })?;
@@ -173,7 +182,7 @@ impl MemtestTarget for Target {
     ) -> anyhow::Result<Vec<PatternResult>> {
         ensure!(
             self.probes.with(MockState::swd_ready)?,
-            "the target does not answer: the probe lost the SBU lines"
+            "the target does not answer: the probe lost the SWD lines"
         );
         let saved = self.ram.clone();
         let mut link = Link {

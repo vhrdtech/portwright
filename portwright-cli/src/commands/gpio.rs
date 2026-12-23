@@ -230,7 +230,7 @@ struct PinReport {
     pull: WwPull,
     output: WwLevel,
     input: WwLevel,
-    /// The function that has the pin while it is on an alternate function: `uart` or `i2c` for H1 / H2.
+    /// The function other than GPIO that has the pin: `uart`, `i2c` or `swd` for H1 / H2.
     used_by: Option<&'static str>,
 }
 
@@ -239,11 +239,12 @@ async fn report(dongle: &Dongle, pin: Pin) -> Result<PinReport> {
     let gpio = dongle.gpio(side);
     let mode = gpio.mode(index).await?;
     let used_by = match (pin, mode) {
-        (Pin::H1 | Pin::H2, WwMode::Custom(_)) => match dongle.header().io_function().await? {
-            HeaderFunction::Uart => Some("uart"),
-            HeaderFunction::I2c => Some("i2c"),
-            _ => None,
-        },
+        (Pin::H1 | Pin::H2, mode) if mode != WwMode::Analog => {
+            match dongle.header().io_function().await? {
+                HeaderFunction::Gpio => None,
+                function => Some(names::header_function(function)),
+            }
+        }
         _ => None,
     };
     Ok(PinReport {

@@ -4,8 +4,7 @@
 //! Where a request ends, what happens to a truncated one and when an answer gets a zero-length packet is
 //! `portwright_dap`'s, with the reasoning and the unit tests.
 //!
-//! The 512-byte buffers are the memory of the function on SBU (`src/sbu_buffers.rs`), so only a session has them.
-//! Without one the commands that work fit in 64 bytes, and a longer request gets its command's refusal.
+//! The two 512-byte buffers are the bridge's own: a session on either port leaves the UARTs their memory.
 //!
 //! [FUNCTION] is a function of the composite USB device (`src/ww/mod.rs`, bedrock_usb); its endpoints are taken from
 //! the driver by [CmsisDap::new].
@@ -15,15 +14,13 @@ use bedrock_usb::desc::{Endpoint, Function, Interface, Item, MsOsFeature, RegVal
 use bedrock_usb::v4::{BulkIn, BulkOut, EndpointError, Mmio};
 use cnt::cnt;
 use embassy_futures::select::{Either, Either4, select, select4};
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_sync::mutex::MutexGuard;
 use embassy_time::{Duration, Timer, with_timeout};
 use portwright_dap::dap::{self, Dap, Host};
 use portwright_dap::silence::{Silence, TICK_MS};
 use portwright_dap::{Assembler, DAP_PACKET_SIZE, Dropped, Event, response_needs_zlp};
+use static_cell::ConstStaticCell;
 
 use crate::power;
-use crate::sbu_buffers::{self, BUFFERS, Buffers};
 use crate::swd::{self, SwdHost};
 use crate::ww::UsbDriver;
 
@@ -131,11 +128,6 @@ async fn silence_tick(session: bool) {
     }
 }
 
-const _: () = assert!(DAP_PACKET_SIZE <= sbu_buffers::LEN, "a DAP packet fits");
-
-/// The longest answer without a session: `DAP_Info`'s firmware version.
-const IDLE_ANSWER: usize = 16;
-const _: () = assert!(VERSION.len() + 3 <= IDLE_ANSWER, "the version fits");
 const VERSION: &str = env!("REPO_VERSION");
 
 /// The CMSIS-DAP v2 interface with its SWD host. A static: as arguments of async functions its parts would be in their
@@ -144,29 +136,18 @@ pub struct Bridge {
     usb: CmsisDap,
     host: SwdHost,
     dap: Dap,
-    packets: Packets,
+    packets: &'static mut Packets,
 }
 
-/// A request and its answer.
 struct Packets {
-    /// Without a session.
-    request: [u8; MAX_PACKET_SIZE],
-    answer: [u8; IDLE_ANSWER],
-    /// With one.
-    session: Option<MutexGuard<'static, CriticalSectionRawMutex, Buffers>>,
+    request: [u8; DAP_PACKET_SIZE],
+    answer: [u8; DAP_PACKET_SIZE],
 }
 
-impl Packets {
-    fn both(&mut self) -> (&mut [u8], &mut [u8]) {
-        match self.session.as_deref_mut() {
-            Some(Buffers { first, second }) => (
-                &mut first[..DAP_PACKET_SIZE],
-                &mut second[..DAP_PACKET_SIZE],
-            ),
-            None => (&mut self.request, &mut self.answer),
-        }
-    }
-}
+static PACKETS: ConstStaticCell<Packets> = ConstStaticCell::new(Packets {
+    request: [0; DAP_PACKET_SIZE],
+    answer: [0; DAP_PACKET_SIZE],
+});
 
 impl Bridge {
     /// Before any function has the SBU pins ([`SwdHost::new`]).
@@ -175,11 +156,7 @@ impl Bridge {
             usb,
             host: SwdHost::new(),
             dap: Dap::new(VERSION),
-            packets: Packets {
-                request: [0; MAX_PACKET_SIZE],
-                answer: [0; IDLE_ANSWER],
-                session: None,
-            },
+            packets: PACKETS.take(),
         }
     }
 
@@ -188,12 +165,13 @@ impl Bridge {
     async fn serve(&mut self) {
         let session = self.host.connected();
         let mut assembler = Assembler::new();
-        let mut silence = Silence::new(power::gives_plug_vbus());
+        let mut silence = Silence::new(swd::silence_target(), power::gives_plug_vbus());
         // a request that is half there is finished first: its rest is no request of its own
         while self.host.connected() == session || assembler.pending().is_some() {
             // Always room for a packet: an incomplete request is a whole number of packets short of the buffer.
-            let request = self.packets.both().0;
-            let packet = self.usb.read_packet(&mut request[assembler.len()..]);
+            let packet = self
+                .usb
+                .read_packet(&mut self.packets.request[assembler.len()..]);
             let event = match select4(
                 swd::wait_release_request(),
                 packet,
@@ -210,7 +188,7 @@ impl Bridge {
                 }
                 Either4::Second(Ok(n)) => {
                     silence.packet(power::gives_plug_vbus());
-                    assembler.packet(self.packets.both().0, n, MAX_PACKET_SIZE)
+                    assembler.packet(&self.packets.request, n, MAX_PACKET_SIZE)
                 }
                 Either4::Second(Err(EndpointError::Disabled)) => {
                     self.host.disconnect();
@@ -225,15 +203,13 @@ impl Bridge {
                 Either4::Fourth(()) => {
                     if silence.tick(power::gives_plug_vbus()) {
                         cnt!(dap_silent_sessions: u32, warn);
-                        defmt::warn!(
-                            "SWD session ended: the debugger is silent and plug VBUS is off"
-                        );
+                        defmt::warn!("SWD session ended: the debugger is silent");
                         self.host.disconnect();
                     }
                     continue;
                 }
             };
-            let (request, answer) = self.packets.both();
+            let (request, answer) = (&self.packets.request, &mut self.packets.answer);
             let len = match event {
                 Event::Continue => continue,
                 Event::Execute(n) => {
@@ -252,7 +228,7 @@ impl Bridge {
             if len == 0 {
                 continue;
             }
-            let answer = &self.packets.both().1[..len];
+            let answer = &self.packets.answer[..len];
             match with_timeout(RESPONSE_TIMEOUT, self.usb.write_response(answer)).await {
                 Ok(Ok(())) => {}
                 Ok(Err(_)) => {
@@ -279,20 +255,18 @@ impl Bridge {
 #[embassy_executor::task]
 pub async fn dap_task(bridge: &'static mut Bridge) -> ! {
     loop {
-        if bridge.host.connected() {
-            bridge.packets.session = Some(BUFFERS.lock().await);
-        } else if let Either::First(()) =
-            select(swd::wait_release_request(), bridge.usb.wait_connection()).await
+        if !bridge.host.connected()
+            && let Either::First(()) =
+                select(swd::wait_release_request(), bridge.usb.wait_connection()).await
         {
             swd::signal_release_done();
             continue;
         }
         bridge.serve().await;
-        bridge.packets.session = None;
     }
 }
 
-/// The answer to a request that does not fit the buffers, as without a session: its length.
+/// The answer to a request that does not fit the buffer: its length.
 fn refuse(command: u8, answer: &mut [u8]) -> usize {
     cnt!(dap_too_long: u32);
     let refusal = dap::refusal(command).unwrap_or(&[dap::INVALID]);

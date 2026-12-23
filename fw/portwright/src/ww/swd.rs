@@ -5,7 +5,7 @@ use crate::swd;
 use cnt::cnt;
 use defmt::warn;
 use portwright_api::Cause;
-use portwright_api::SwdMode;
+use portwright_api::{SwdMode, SwdPort};
 use wire_weaver::prelude::*;
 
 impl ServerState {
@@ -33,6 +33,30 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<SwdMode, CommonError<'_, Cause>> {
         Value(SwdMode::BitBang)
+    }
+
+    pub(super) async fn set_swd_port(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+        value: SwdPort,
+    ) -> SetResult<CommonError<'_, Cause>> {
+        if let Err(denied) = swd::set_port(value) {
+            cnt!(swd_port_refused: u32);
+            return SetError(super::common_error(denied));
+        }
+        self.user
+            .set(super::device::now_ms(), |s| s.swd_port = value);
+        match self.persist_settings().await {
+            Ok(()) => Set,
+            Err(e) => SetError(e),
+        }
+    }
+
+    pub(super) async fn get_swd_port(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> GetResult<SwdPort, CommonError<'_, Cause>> {
+        Value(swd::port())
     }
 
     pub(super) fn get_swd_session(

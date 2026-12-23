@@ -1,24 +1,30 @@
-//! SWD host on the plug's SBU lines (FW-15, FW-89), for probe-rs over CMSIS-DAP v2. `src/cmsis_dap.rs` carries the USB
-//! side, `portwright_dap::dap` runs the commands against [`SwdHost`].
+//! SWD host for probe-rs over CMSIS-DAP v2, on the plug's SBU lines (FW-15, FW-89) or the header J701 (FW-116).
+//! `src/cmsis_dap.rs` carries the USB side, `portwright_dap::dap` runs the commands against [`SwdHost`].
 //!
 //! **A session** starts with `DAP_Connect` ([`SwdHost::connect`]) and ends with `DAP_Disconnect`, a USB reset or
-//! suspend, a debugger that is silent while plug VBUS is off (`portwright_dap::silence`), or [`release`]
-//! (`sbu.release`, a power cycle that lets go of SBU). It claims the SBU pins, makes the plug the source of a debug
-//! accessory ([`ucpd::debug_accessory`]) and takes the push-pull way of the SBU path (`src/sbu_path.rs`) for
-//! [`Holder::Swd`]: both lines receive first, then both transmit. Without VIO or while another function has the lines
-//! the connect fails. When VIO or the I/O expander goes, the path lets go of the lines and every access is a protocol
-//! error until it is back.
+//! suspend, a debugger that is silent for too long (`portwright_dap::silence`), or [`release`]. `swd.port` says where
+//! the next one starts ([`set_port`]); there is one at a time. Without VIO or while another function has the lines
+//! the connect fails.
 //!
-//! **SWDIO turns round** inside every access through [`sbu_path::swdio`]: the MCU lets go before the translator
-//! drives, and drives only once the translator is off. Between two accesses the host drives both lines low.
+//! **On the plug** it claims the SBU pins, makes the plug the source of a debug accessory ([`ucpd::debug_accessory`])
+//! and takes the push-pull way of the SBU path (`src/sbu_path.rs`) for [`Holder::Swd`]: both lines receive first, then
+//! both transmit. When VIO or the I/O expander goes, the path lets go of the lines and every access is a protocol error
+//! until it is back. `sbu.release` and a power cycle that lets go of SBU end it.
+//!
+//! **On the header** (`src/swd_header.rs`) it has H1 / H2, and H3 once the debugger uses the reset. It has nothing on
+//! the plug, whose SBU lines and CC are free for other functions. `header.release_io` ends it.
+//!
+//! **SWDIO turns round** inside every access ([`sbu_path::Swdio`]). On the plug the MCU lets go before the translator
+//! drives, and drives only once the translator is off; the header has no translator. Between two accesses the host
+//! drives both lines low.
 //!
 //! **Plug CC (FW-17)**: a target such as B129A switches its SBU lines to its SWD only while both CC lines are high. When
 //! a UCPD2 role or the PD source has the CC lines, the session goes on without that, which a target without such a
 //! switch does not need. CC is driven only in a session: it feeds an unpowered target through its CC pins.
 //!
-//! **Orientation** is a setting (`plug.orientation`). `Auto` is resolved at each connect (FW-70) while both lines
-//! receive: the target pulls its SWCLK low and its SWDIO high (`portwright_board::sbu`). Levels that tell nothing (no
-//! target, an unpowered one) count `swd_orientation_unknown` and leave `Normal`.
+//! **Orientation** is a setting of the plug (`plug.orientation`). `Auto` is resolved at each connect (FW-70) while both
+//! lines receive: the target pulls its SWCLK low and its SWDIO high (`portwright_board::sbu`). Levels that tell nothing
+//! (no target, an unpowered one) count `swd_orientation_unknown` and leave `Normal`.
 
 use core::arch::asm;
 use core::ptr::write_volatile;
@@ -30,16 +36,17 @@ use embassy_stm32::pac::GPIOB;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
-use portwright_api::{McuPin, Orientation};
-use portwright_board::pins::{Holder, MODE_INPUT, PinWrite};
+use portwright_api::{Cause, McuPin, Orientation, SwdPort};
+use portwright_board::pins::{Denied, Holder, MODE_INPUT, PinWrite};
 use portwright_board::sbu;
 use portwright_board::sbu::path::Lines;
 use portwright_board::sbu::turn;
-use portwright_dap::dap::{Access, Fault, Gone, Host, Pace, Swdio};
+use portwright_dap::dap::{Access, Fault, Gone, Host, Levels, Pace, Swdio};
+use portwright_dap::silence;
 use portwright_dap::swclk::{Halves, KernelCost};
 
 use crate::sbu_path::{self, Route, Source};
-use crate::{pins, ucpd, vio};
+use crate::{pins, swd_header, ucpd, vio};
 
 /// Default SWCLK before the host sends `DAP_SWJ_Clock`.
 const DEFAULT_FREQUENCY_HZ: u32 = 400_000;
@@ -82,6 +89,78 @@ static RESOLVED: AtomicU8 = AtomicU8::new(0);
 
 /// A session runs (`swd.session`).
 static SESSION: AtomicBool = AtomicBool::new(false);
+/// One is starting: its lines are not all taken yet.
+static CONNECTING: AtomicBool = AtomicBool::new(false);
+
+/// `swd.port` is the header.
+static HEADER_NEXT: AtomicBool = AtomicBool::new(false);
+/// The session, or the last one, is on the header. Taken from [HEADER_NEXT] when a session starts.
+static ON_HEADER: AtomicBool = AtomicBool::new(false);
+
+fn port_of(header: bool) -> SwdPort {
+    if header {
+        SwdPort::Header
+    } else {
+        SwdPort::Plug
+    }
+}
+
+/// Where the next session starts (`swd.port`).
+pub fn port() -> SwdPort {
+    port_of(HEADER_NEXT.load(Ordering::Relaxed))
+}
+
+/// Where the session is, or the last one was.
+pub fn session_port() -> SwdPort {
+    port_of(ON_HEADER.load(Ordering::Relaxed))
+}
+
+/// The session's lines in the claim table.
+fn session_holder() -> Holder {
+    if ON_HEADER.load(Ordering::Relaxed) {
+        Holder::HeaderSwd
+    } else {
+        Holder::Swd
+    }
+}
+
+/// A session runs or starts.
+fn busy() -> bool {
+    SESSION.load(Ordering::Relaxed) || CONNECTING.load(Ordering::Relaxed)
+}
+
+/// Sets where the next session starts. Refused while one runs or starts, unless it is there already.
+pub fn set_port(to: SwdPort) -> Result<(), Denied> {
+    let header = match to {
+        SwdPort::Plug => false,
+        SwdPort::Header => true,
+        SwdPort::Unknown(_) => {
+            return Err(Denied::Invalid {
+                arg: 0,
+                reason: Cause::UnknownMode,
+            });
+        }
+    };
+    if header != HEADER_NEXT.load(Ordering::Relaxed) && busy() {
+        return Err(Denied::InUse(session_holder()));
+    }
+    HEADER_NEXT.store(header, Ordering::Relaxed);
+    Ok(())
+}
+
+/// `swd.port` back to the plug. A session that runs stays where it is.
+pub fn reset_port() {
+    HEADER_NEXT.store(false, Ordering::Relaxed);
+}
+
+/// What the lines of the session feed, for the limit on a silent debugger.
+pub fn silence_target() -> silence::Target {
+    if ON_HEADER.load(Ordering::Relaxed) {
+        silence::Target::Header
+    } else {
+        silence::Target::Plug
+    }
+}
 
 /// SWCLK the write kernel runs at, in Hz (`swd.session`).
 static CLOCK_HZ: AtomicU32 = AtomicU32::new(0);
@@ -100,7 +179,7 @@ pub fn session() -> Option<(Orientation, u32)> {
     if !SESSION.load(Ordering::Relaxed) {
         return None;
     }
-    let orientation = if swapped() {
+    let orientation = if !ON_HEADER.load(Ordering::Relaxed) && swapped() {
         Orientation::Swapped
     } else {
         Orientation::Normal
@@ -111,10 +190,11 @@ pub fn session() -> Option<(Orientation, u32)> {
 static RELEASE_REQUEST: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static RELEASE_DONE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
-/// Ends the session, whatever the debugger does (`sbu.release`, FW-15). It is over on return, so a caller may cut the
-/// DUT's power. The debugger gets errors until it connects again.
-pub async fn release() {
-    if !SESSION.load(Ordering::Relaxed) && !pins::holds(Holder::Swd) {
+/// Ends a session on `port`, whatever the debugger does (`sbu.release`, `header.release_io`, FW-15). It is over on
+/// return, so a caller may cut the DUT's power. The debugger gets errors until it connects again.
+pub async fn release(port: SwdPort) {
+    let header = matches!(port, SwdPort::Header);
+    if header != ON_HEADER.load(Ordering::Relaxed) || !busy() {
         return;
     }
     RELEASE_DONE.reset();
@@ -342,9 +422,9 @@ impl Calibration {
         })
     }
 
-    /// For `asked_hz` at most, within what the kernels and the translators at `vio_mv` can do.
-    fn timing(&self, asked_hz: u32, vio_mv: u16) -> Timing {
-        let hz = turn::swclk_hz(asked_hz, vio_mv);
+    /// For `asked_hz` at most, within what the kernels and the lines of the session's port can do at VIO as it is.
+    fn timing(&self, asked_hz: u32) -> Timing {
+        let hz = turn::swclk_hz(session_port(), asked_hz, vio::line_mv());
         let period = crate::HCLK_HZ.div_ceil(hz);
         let (out, out_period) = self.out.halves(period);
         let (inp, _) = self.inp.halves(period);
@@ -377,19 +457,14 @@ struct Bus {
 }
 
 impl Bus {
-    /// SWCLK on the push-pull pin of one line and SWDIO on the other's, both of port B.
-    const fn new(clk: McuPin, dio: McuPin) -> Self {
+    /// The session's lines, all on port B.
+    fn now() -> Self {
+        let (clk, dio) = lines();
         Self {
             clk: 1 << (clk.pin & 15),
             dio: 1 << (dio.pin & 15),
             dio_pin: (dio.pin & 15) as u32,
         }
-    }
-
-    /// For the orientation in use.
-    fn now() -> Self {
-        let (clk, dio) = lines();
-        Self::new(clk, dio)
     }
 
     fn bsrr(&self) -> *mut u32 {
@@ -401,24 +476,31 @@ impl Bus {
     }
 }
 
-/// The MCU's pins of SWCLK and SWDIO for the orientation in use.
+/// The MCU's pins of SWCLK and SWDIO: the header's, or on the plug those for the orientation in use.
 fn lines() -> (McuPin, McuPin) {
-    if swapped() {
+    if ON_HEADER.load(Ordering::Relaxed) {
+        (swd_header::SWCLK, swd_header::SWDIO)
+    } else if swapped() {
         (sbu::SBU2_PP, sbu::SBU1_PP)
     } else {
         (sbu::SBU1_PP, sbu::SBU2_PP)
     }
 }
 
-/// SWDIO of one access, `Err` while the SBU path is not up (counted).
+/// SWDIO of the session's port, `Err` while its lines are not up (counted).
 fn swdio() -> Result<sbu_path::Swdio, Gone> {
-    sbu_path::swdio(swapped()).ok_or_else(|| {
+    let line = if ON_HEADER.load(Ordering::Relaxed) {
+        swd_header::swdio()
+    } else {
+        sbu_path::swdio(swapped())
+    };
+    if line.is_none() {
         cnt!(swd_path_lost: u32);
-        Gone
-    })
+    }
+    line.ok_or(Gone)
 }
 
-/// The output level of `p`, for a line that transmits now or next.
+/// The output level of `p` on the plug, for a line that transmits now or next.
 fn set_level(p: McuPin, high: bool) {
     sbu_path::write_pin(
         p,
@@ -445,10 +527,11 @@ pub struct SwdHost {
 }
 
 impl SwdHost {
-    /// Times the kernels: before any function has the SBU pins.
+    /// Times the kernels: before any function has the SBU pins. The header's lines are on the same GPIO port, so the
+    /// numbers hold for them too.
     pub fn new() -> Self {
         let cal = Calibration::measure(Bus::now());
-        let timing = cal.timing(DEFAULT_FREQUENCY_HZ, vio::line_mv());
+        let timing = cal.timing(DEFAULT_FREQUENCY_HZ);
         CLOCK_HZ.store(timing.real_hz, Ordering::Relaxed);
         let Calibration { out, inp } = cal;
         defmt::info!(
@@ -457,7 +540,7 @@ impl SwdHost {
             out.per_spin,
             inp.base,
             inp.per_spin,
-            cal.timing(turn::SWCLK_LOOP_HZ, vio::line_mv()).real_hz
+            cal.timing(turn::SWCLK_LOOP_HZ).real_hz
         );
         let now = Instant::now();
         Self {
@@ -477,21 +560,31 @@ impl SwdHost {
     }
 
     fn retime(&mut self) {
-        self.timing = self.cal.timing(self.asked_hz, vio::line_mv());
+        self.timing = self.cal.timing(self.asked_hz);
         CLOCK_HZ.store(self.timing.real_hz, Ordering::Relaxed);
         crate::ww::OBSERVE.mark_changed_swd_session();
     }
 
-    /// The lines and the plug CC for a new session, `false` when they are not to be had (counted).
-    async fn take_lines(&mut self) -> bool {
+    /// The header's lines for a new session, `false` when they are not to be had (counted).
+    async fn take_header(&mut self) -> bool {
+        if vio::check_on().is_err() {
+            cnt!(swd_no_supply: u32, warn);
+            return false;
+        }
+        if let Err(by) = swd_header::take().await {
+            return refused(Denied::InUse(by));
+        }
+        true
+    }
+
+    /// The SBU lines and the plug CC for a new session, `false` when they are not to be had (counted).
+    async fn take_plug(&mut self) -> bool {
         if sbu_path::check_supplies().is_err() {
             cnt!(swd_no_supply: u32, warn);
             return false;
         }
         if let Err(d) = pins::claim(Holder::Swd) {
-            cnt!(swd_pins_refused: u32, warn);
-            defmt::warn!("SWD connect refused: pins {}", d);
-            return false;
+            return refused(d);
         }
         if !ucpd::debug_accessory() {
             cnt!(swd_cc_held: u32);
@@ -569,6 +662,13 @@ impl SwdHost {
     }
 }
 
+/// Another function has pins of the session: always `false`.
+pub fn refused(d: Denied) -> bool {
+    cnt!(swd_pins_refused: u32, warn);
+    defmt::warn!("SWD refused: pins {}", d);
+    false
+}
+
 /// Resolves `Auto` from the levels the target gives the SBU lines, both of which receive (FW-70).
 fn resolve_orientation() {
     let (sbu1_high, sbu2_high) = sbu_path::levels();
@@ -592,19 +692,32 @@ fn resolve_orientation() {
 impl Host for SwdHost {
     async fn connect(&mut self) -> bool {
         self.disconnect();
-        if !self.take_lines().await {
+        CONNECTING.store(true, Ordering::Relaxed);
+        let header = HEADER_NEXT.load(Ordering::Relaxed);
+        ON_HEADER.store(header, Ordering::Relaxed);
+        let taken = if header {
+            self.take_header().await
+        } else {
+            self.take_plug().await
+        };
+        if taken {
+            SESSION.store(true, Ordering::Relaxed);
+            self.retime();
+        } else {
             self.disconnect();
-            return false;
         }
-        SESSION.store(true, Ordering::Relaxed);
-        self.retime();
-        true
+        CONNECTING.store(false, Ordering::Relaxed);
+        taken
     }
 
     fn disconnect(&mut self) {
         self.target_drives = None;
-        sbu_path::release(Holder::Swd);
-        ucpd::debug_accessory_off();
+        if ON_HEADER.load(Ordering::Relaxed) {
+            swd_header::let_go();
+        } else {
+            sbu_path::release(Holder::Swd);
+            ucpd::debug_accessory_off();
+        }
         RESOLVED.store(0, Ordering::Relaxed);
         if SESSION.load(Ordering::Relaxed) {
             SESSION.store(false, Ordering::Relaxed);
@@ -652,21 +765,30 @@ impl Host for SwdHost {
         };
     }
 
-    fn set_levels(&mut self, swclk: Option<bool>, swdio: Option<bool>) {
+    fn take_reset(&mut self) -> bool {
+        swd_header::take_reset()
+    }
+
+    fn set_levels(&mut self, swclk: Option<bool>, swdio: Option<bool>, nreset: Option<bool>) {
+        // the output levels only: the modes are the path's or were set by the connect
         let (clk, dio) = lines();
-        for (pin, level) in [(clk, swclk), (dio, swdio)] {
-            if let Some(high) = level {
-                set_level(pin, high);
-            }
+        if let Some(high) = swclk {
+            sbu_path::write_level(clk, high);
+        }
+        if let Some(high) = swdio {
+            sbu_path::write_level(dio, high);
+        }
+        if let Some(high) = nreset {
+            swd_header::set_reset(high);
         }
     }
 
-    fn levels(&self) -> (bool, bool) {
-        let (sbu1, sbu2) = sbu_path::levels();
-        if swapped() {
-            (sbu2, sbu1)
-        } else {
-            (sbu1, sbu2)
+    fn levels(&self) -> Levels {
+        let (clk, dio) = lines();
+        Levels {
+            swclk: sbu_path::is_high(clk),
+            swdio: sbu_path::is_high(dio),
+            nreset: swd_header::reset_high(),
         }
     }
 
