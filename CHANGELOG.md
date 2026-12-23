@@ -9,6 +9,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Added
 
 - Firmware: `plug.pd.caps` reads what a charger on the plug offers; the plug switch stays open for it (API-24).
+- `pw pd caps` shows what a charger on the plug offers: fixed, PPS and AVS, or its Type-C current without PD (CLI-25).
+- Python `pw.pd.caps()`, mock scene `charger`, a book page and the lab "Charger inspector" for the same (API-24).
+- Until the charger's VBUS is gone, everything that switches plug VBUS on is refused, naming the PD sink (API-24).
+- Tested: PD sink on the host, against usbpd's source, and on the mock; not run on a rev B board (API-24).
 - `just release-sign VERSION` signs a release and publishes it after a question, from any checkout (CLI-61).
 - Lab book: five new labs: I/O level, back-feed, boot time, short dropouts, hands-free bootloader (PKG-5).
 - `pw power on --trip 0.3 --trip-delay 50ms`: the current is not judged up to 1 s after each switch-on (FW-114).

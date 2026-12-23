@@ -207,7 +207,7 @@ The kind `wrong_state` means that the call is valid but not now: a cycle needs V
 ## Testing with a simulated dongle
 
 The class `portwright.mock.MockDevice` runs a simulated [[dongle]] in the same process. A scene picks the device on its
-[[plug]]: `"phone"`, `"booting-board"`, `"i2c-sensor"`, or `"sensor-node"`. The scene's clock is simulated too. It
+[[plug]]: `"phone"`, `"booting-board"`, `"i2c-sensor"`, `"sensor-node"`, or `"charger"`. The scene's clock is simulated too. It
 moves while a script watches the meter, and when the test calls `advance(seconds)`. A test therefore takes the same
 time on every computer and gives the same result.
 

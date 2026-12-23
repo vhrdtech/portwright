@@ -1,5 +1,6 @@
 //! `portwright pd` - the USB PD source on the plug (`plug.pd`, API-30): start and stop it, show where it stands, log
-//! the messages of both ports (`pd_log`, FW-58) decoded (CORE-14), as text or JSON lines.
+//! the messages of both ports (`pd_log`, FW-58) decoded (CORE-14), as text or JSON lines. And `pd caps`: what a charger
+//! on the plug offers (`plug.pd.caps`, API-24).
 
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
@@ -9,14 +10,14 @@ use std::time::{Duration, UNIX_EPOCH};
 use crate::cli::Format;
 use crate::context::Context;
 use crate::exit::ExitCode;
-use crate::output::{Output, Render};
+use crate::output::{Output, Render, Spinner};
 use crate::theme::Theme;
 use clap::{Args, Subcommand};
 use portwright_core::Dongle;
-use portwright_core::api::{PdSource, PdState};
+use portwright_core::api::{PdCapsEnd, PdSource, PdState, RpCurrent};
 use portwright_core::client::observe::StreamEvent;
 use portwright_core::names::{cc_polarity as cc, pd_state};
-use portwright_core::pd::{Direction, LogEntry, LogItem, LogReader, Outcome, PortEvent};
+use portwright_core::pd::{Charger, Direction, LogEntry, LogItem, LogReader, Outcome, PortEvent};
 use ww_si::{Ampere, Second};
 
 #[derive(Debug, Subcommand)]
@@ -26,6 +27,19 @@ pub enum Pd {
     /// Start or stop the PD source on the plug
     #[command(subcommand)]
     Source(SourceCmd),
+    /// Show what a charger offers: the dongle's plug goes into the charger's port
+    ///
+    /// The computer stays connected to the receptacle. The dongle waits for the charger, asks it for 5 V at 100 mA, and
+    /// lets go again. Switch plug VBUS off first (`pw power off`). Until the charger's VBUS is gone, the dongle refuses
+    /// to switch plug VBUS on, so that two supplies never meet. Offers above 20 V (EPR) are not read.
+    #[command(
+        after_help = "Examples:\n  pw pd caps\n  pw pd caps --wait 30s\n  pw --format json pd caps"
+    )]
+    Caps {
+        /// How long to wait for a charger, 1s to 60s
+        #[arg(long, value_name = "DURATION", default_value = "10s", value_parser = parse_wait)]
+        wait: Duration,
+    },
     /// Log the PD messages of both ports, decoded
     ///
     /// Each message comes with the dongle's time, this computer's time (UTC), the port, the direction, the SOP, the
@@ -454,14 +468,139 @@ fn log(ctx: &Context, args: &LogArgs) -> anyhow::Result<ExitCode> {
     })
 }
 
+/// How long `pd caps` waits for a charger: what the firmware takes.
+fn parse_wait(duration: &str) -> Result<Duration, String> {
+    let wait = humantime::parse_duration(duration).map_err(|err| err.to_string())?;
+    if !(WAIT_MIN..=WAIT_MAX).contains(&wait) {
+        return Err("the wait must be from 1s to 60s".to_owned());
+    }
+    Ok(wait)
+}
+
+const WAIT_MIN: Duration = Duration::from_secs(1);
+const WAIT_MAX: Duration = Duration::from_secs(60);
+
+/// `pd caps`: a charger and what it offers.
+struct Caps(Charger);
+
+impl Caps {
+    /// What the end of the exchange means for the user, where it is not the contract.
+    fn note(&self) -> Option<String> {
+        Some(match &self.0.end {
+            PdCapsEnd::Contract | PdCapsEnd::NoPd => return None,
+            PdCapsEnd::Refused => "the charger refused 5 V at 100 mA".to_owned(),
+            PdCapsEnd::NoFit => {
+                "the charger offers no 5 V at 100 mA, nothing was requested".to_owned()
+            }
+            PdCapsEnd::NoAnswer => "the charger stopped answering".to_owned(),
+            PdCapsEnd::Disconnected => "the charger went away during the exchange".to_owned(),
+            PdCapsEnd::OverVoltage { .. } => format!(
+                "the charger gave {:.2} V, more than the 5 V of the request: the dongle let go at once",
+                self.0.vbus_v
+            ),
+            _ => "the exchange ended for a reason this version of pw does not know".to_owned(),
+        })
+    }
+
+    fn rp_text(&self) -> &'static str {
+        match self.0.rp {
+            RpCurrent::DefaultUsb => "USB default, 0.5 A",
+            RpCurrent::A1_5 => "1.5 A",
+            RpCurrent::A3_0 => "3 A",
+            RpCurrent::None => "none",
+            _ => "unknown",
+        }
+    }
+}
+
+impl Render for Caps {
+    fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+        let charger = &self.0;
+        let pd = match charger.revision {
+            Some(revision) => th.ok(format!("yes, revision {revision}")),
+            None => th.warn("no".to_owned()),
+        };
+        writeln!(out, "{}: {pd}", th.key("USB PD"))?;
+        writeln!(
+            out,
+            "{}: {}",
+            th.key("Type-C current"),
+            th.value(self.rp_text())
+        )?;
+        writeln!(
+            out,
+            "{}: {}",
+            th.key("VBUS"),
+            th.value(format!("{:.2} V", charger.vbus_v))
+        )?;
+        if !charger.offers.is_empty() {
+            let rows: Vec<[String; 5]> = charger
+                .offers
+                .iter()
+                .map(|offer| {
+                    [
+                        offer.position.to_string(),
+                        offer.object.kind().to_owned(),
+                        offer.voltage_text(),
+                        offer.current_text(),
+                        offer.power_text(),
+                    ]
+                })
+                .collect();
+            let heads = ["#", "kind", "voltage", "current", "power"];
+            let widths: [usize; 5] = std::array::from_fn(|i| {
+                rows.iter()
+                    .map(|row| row[i].len())
+                    .fold(heads[i].len(), usize::max)
+            });
+            let [n, kind, volts, amps, _] = widths;
+            writeln!(
+                out,
+                "{:n$}  {:kind$}  {:volts$}  {:amps$}  {}",
+                th.key(heads[0]),
+                th.key(heads[1]),
+                th.key(heads[2]),
+                th.key(heads[3]),
+                th.key(heads[4])
+            )?;
+            for [a, b, c, d, e] in &rows {
+                writeln!(out, "{a:n$}  {b:kind$}  {c:volts$}  {d:amps$}  {e}")?;
+            }
+        }
+        if charger.epr_capable {
+            let text =
+                "the charger has offers above 20 V too (EPR), which the dongle does not read";
+            writeln!(out, "{}: {text}", th.key("note"))?;
+        }
+        if let Some(note) = self.note() {
+            writeln!(out, "{}: {}", th.key("note"), th.warn(note))?;
+        }
+        Ok(())
+    }
+
+    fn json(&self) -> serde_json::Value {
+        serde_json::json!(self.0)
+    }
+}
+
+fn caps(ctx: &Context, wait: Duration) -> anyhow::Result<ExitCode> {
+    let spinner = Spinner::new(ctx, "waiting for the charger on the plug");
+    let charger = super::with_dongle(ctx, async |dongle| dongle.plug().pd_caps(wait).await)?;
+    drop(spinner);
+    Output::stdout(ctx).emit(&Caps(charger))?;
+    Ok(ExitCode::Success)
+}
+
 pub fn run(ctx: &Context, command: Pd) -> anyhow::Result<ExitCode> {
-    if let Pd::Log(args) = &command {
-        return log(ctx, args);
+    match &command {
+        Pd::Log(args) => return log(ctx, args),
+        Pd::Caps { wait } => return caps(ctx, *wait),
+        Pd::Status | Pd::Source(_) => {}
     }
     let status = super::with_dongle(ctx, async |dongle| {
         let plug = dongle.plug();
         match command {
-            Pd::Status | Pd::Log(_) => {}
+            Pd::Status | Pd::Log(_) | Pd::Caps { .. } => {}
             Pd::Source(SourceCmd::On {
                 current,
                 sender_response_ms,
@@ -515,6 +654,51 @@ mod tests {
         let text = format!("{err:#}");
         assert!(text.starts_with("the PD source was stopped"), "{text}");
         assert!(text.contains("`portwright pd source on`"), "{text}");
+    }
+
+    fn a_charger(end: PdCapsEnd, revision: Option<u8>) -> Caps {
+        Caps(Charger {
+            rp: RpCurrent::A1_5,
+            rp_current_ma: Some(1_500),
+            vbus_v: 5.08,
+            revision,
+            epr_capable: false,
+            end,
+            offers: Vec::new(),
+        })
+    }
+
+    fn caps_text(caps: &Caps) -> String {
+        let mut text = Vec::new();
+        caps.text(&mut text, &Theme::plain()).unwrap();
+        String::from_utf8(text).unwrap()
+    }
+
+    #[test]
+    fn a_charger_without_pd_shows_its_type_c_current() {
+        let caps = a_charger(PdCapsEnd::NoPd, None);
+        assert_eq!(
+            caps_text(&caps),
+            "USB PD: no\nType-C current: 1.5 A\nVBUS: 5.08 V\n"
+        );
+        let json = caps.json();
+        assert_eq!(
+            (&json["end"], &json["rp"]),
+            (&"no-pd".into(), &"1.5A".into())
+        );
+        assert_eq!(json["revision"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn an_exchange_without_a_contract_says_why() {
+        let refused = caps_text(&a_charger(PdCapsEnd::Refused, Some(2)));
+        assert!(
+            refused.contains("note: the charger refused 5 V"),
+            "{refused}"
+        );
+        let mut caps = a_charger(PdCapsEnd::Contract, Some(3));
+        caps.0.epr_capable = true;
+        assert!(caps_text(&caps).contains("does not read"));
     }
 
     fn text(item: &LogItem) -> String {

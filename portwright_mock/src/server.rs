@@ -1219,6 +1219,9 @@ impl MockServer {
                     CYCLE_OFF_RANGE_US,
                 )));
             }
+            if self.state.pd_sink_holds() {
+                return Ready(Err(cycle_refused(CycleError::PdSink, CYCLE_OFF_RANGE_US)));
+            }
             if matches!(self.state.plug_vbus_mode, VbusMode::ForceOff) {
                 return Ready(Err(cycle_refused(
                     portwright_board::power::CycleError::WrongState,
@@ -1297,7 +1300,7 @@ impl MockServer {
         Value(self.state.cc)
     }
 
-    // ---- portwright_api::PlugPd at plug.pd (API-30): the source, and the phone scene's sink (pd_sink) ----
+    // ---- portwright_api::PlugPd at plug.pd (API-30): the source, the phone scene's sink (pd_sink), the charger (charger) ----
 
     async fn set_plug_pd_source(
         &mut self,
@@ -1320,6 +1323,30 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<portwright_api::PdSource, wire_weaver::Error<'_, PdSourceError, Cause>> {
         Value(self.state.pd_source.clone())
+    }
+
+    async fn plug_pd_caps(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+        wait: ww_si::Second,
+    ) -> RpcResult<Result<PdCaps<'_>, wire_weaver::Error<'_, PdCapsError, Cause>>> {
+        let report = match self.state.pd_caps(&wait) {
+            Ok(report) => self.state.pd_report.insert(report),
+            Err(e) => return Ready(Err(e.into())),
+        };
+        let end = match report.end() {
+            Ok(end) => end,
+            Err(e) => return Ready(Err(e.into())),
+        };
+        Ready(Ok(PdCaps {
+            rp: report.rp,
+            vbus: report.vbus(),
+            revision: report.revision,
+            objects: MaxLen::new_unchecked(RefVec::Slice {
+                slice: report.objects(),
+            }),
+            end,
+        }))
     }
 
     async fn get_plug_pd_state(
@@ -2808,6 +2835,9 @@ impl MockServer {
     > {
         if port == UcpdPort::Ucpd2 && self.state.plug_is_sink() {
             return Ready(Err(denied(Denied::Refused(Cause::CcHeld))));
+        }
+        if port == UcpdPort::Ucpd2 && self.state.pd_sink_holds() {
+            return Ready(Err(denied(Denied::Refused(Cause::PdSink))));
         }
         Ready(self.state.ucpd_role(port, role).map_err(|d| match d {
             Denied::InUse(Holder::SwdCc) => denied(Denied::Refused(Cause::CcHeldBySwd)),

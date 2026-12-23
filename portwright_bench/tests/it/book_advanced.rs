@@ -38,6 +38,21 @@ fn book_output_pd_source() {
 }
 
 #[test]
+fn book_output_pd_charger() {
+    check_session(
+        Scene::Charger,
+        &[],
+        &[
+            ("advanced/pd_charger/caps.txt", &["pw pd caps"]),
+            (
+                "advanced/pd_charger/refused.txt",
+                &["pw power on", "pw pd caps"],
+            ),
+        ],
+    );
+}
+
+#[test]
 fn book_output_pd_limits_inrush() {
     check_session(
         Scene::BootingBoard,

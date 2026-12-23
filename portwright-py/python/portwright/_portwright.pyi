@@ -417,6 +417,24 @@ class PdOffer:
     max_current: float
     sender_response: float | None
 
+class ChargerOffer:
+    position: int
+    kind: Literal["fixed", "PPS", "AVS", "variable", "battery", "EPR AVS", "unused", "unknown"]
+    min_voltage: float | None
+    max_voltage: float | None
+    max_current: float | None
+    max_power: float | None
+
+class Charger:
+    type_c_current: float | None
+    voltage: float
+    revision: int | None
+    epr_capable: bool
+    end: Literal[
+        "contract", "no-pd", "refused", "no-fit", "no-answer", "disconnected", "over-voltage", "unknown"
+    ]
+    offers: builtins.list[ChargerOffer]
+
 class Cc:
     line: Literal["CC1", "CC2", "unknown"]
     pull: Literal["open", "Rd", "Ra", "Rp", "unknown"]
@@ -424,6 +442,7 @@ class Cc:
 class Pd:
     def source_on(self, max_current: float = 0.5, sender_response: float | None = None) -> PdState: ...
     def source_off(self) -> None: ...
+    def caps(self, wait: float = 10.0) -> Charger: ...
     @property
     def source(self) -> PdOffer | None: ...
     @property
@@ -513,7 +532,7 @@ class Dongle:
 
 class MockDevice:
     def __init__(
-        self, path: str | None = None, scene: Literal["phone", "booting-board", "i2c-sensor", "sensor-node"] | None = None
+        self, path: str | None = None, scene: Literal["phone", "booting-board", "i2c-sensor", "sensor-node", "charger"] | None = None
     ) -> None: ...
     @staticmethod
     def scenes() -> list[str]: ...

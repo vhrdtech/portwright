@@ -8,6 +8,8 @@ Usage: portwright pd [OPTIONS] <COMMAND>
 Commands:
   status  Show the PD source's setting and where it stands
   source  Start or stop the PD source on the plug
+  caps    Show what a charger offers: the dongle's plug goes into the charger's
+          port
   log     Log the PD messages of both ports, decoded
   help    Print this message or the help of the given subcommand(s)
 
@@ -273,6 +275,73 @@ Options:
 
   -h, --help
           Print help (see a summary with '-h')
+```
+
+### `portwright pd caps`
+
+```help
+Show what a charger offers: the dongle's plug goes into the charger's port
+
+The computer stays connected to the receptacle. The dongle waits for the
+charger, asks it for 5 V at 100 mA, and lets go again. Switch plug VBUS off
+first (`pw power off`). Until the charger's VBUS is gone, the dongle refuses to
+switch plug VBUS on, so that two supplies never meet. Offers above 20 V (EPR)
+are not read.
+
+Usage: portwright pd caps [OPTIONS]
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index, USB path or label)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+      --wait <DURATION>
+          How long to wait for a charger, 1s to 60s
+
+          [default: 10s]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Examples:
+  pw pd caps
+  pw pd caps --wait 30s
+  pw --format json pd caps
 ```
 
 ### `portwright pd log`

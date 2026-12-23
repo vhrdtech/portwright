@@ -1482,7 +1482,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   router and no DNS server. Port 80: the page and `ws://10.x.y.1/ww`; UDP port 9000. Who gets in (Host and Origin) is in
   `portwright_board/src/net/http.rs`, unit-tested; the interface in `fw/portwright/src/net/`; NCM on EP5 and EP7, EP1 and
   EP2 as before. USB and one network client side by side (`src/ww/clients.rs`): the last write wins, every change goes
-  to both, a stream belongs to the client that opened it. Sizes and stack: FW-105. Counter RAM buffer 152 words. Book: `docs/advanced/network.md`.
+  to both, a stream belongs to the client that opened it. Sizes and stack: FW-105. Counter RAM buffer 156 words. Book: `docs/advanced/network.md`.
   Not run, on a rev B board:
   - Linux: NetworkManager gets 10.x.y.2 without configuration; `ip route` and `resolvectl` are the same before and after.
   - `ww --websocket ws://10.x.y.1/ww info`, and the same API over UDP port 9000 with a `wire_weaver_client` program
@@ -1503,14 +1503,41 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   FW-28) and a `messages` stream of decoded PD messages. Lab `charger-inspector`, `pd-sniffing`. 📋 planned (2 Nov
   2026): on the FW-58 runtime, caps incl. PPS / AVS / EPR (EPR entered only to read caps, never a
   request above 20 V: the VBUS path is 20 V), PPS keep-alive, extended and status messages; rev A only out of spec
-  (the fixed 5K1, hw_b153a.md §0).
-- 💡 **API-24 Plug CC role**: `plug.cc_role` = `Off` / `Sink` (Rd) / `Source { current }` (Rp 0.9 / 1.5 / 3 A) /
+  (the fixed 5K1, hw_b153a.md §0). The exchange of API-24 (`portwright_board::pd::sink`) is the one to use.
+- 🚧 **API-24 Plug CC role**: `plug.cc_role` = `Off` / `Sink` (Rd) / `Source { current }` (Rp 0.9 / 1.5 / 3 A) /
   `Auto` (follow the computer side, the default), replacing FW-17's hardcoded drive. Lets a DUT be a source (power
   bank, phone with reverse charging) and is what back-feeding needs: the guard opens the switch while both sides
-  source. Lab `who-feeds-whom`. 📋 planned: with `Drp` (toggling in firmware) and a PD sink on
-  the plug against a charger DUT, U601 open; rev A cannot read plug VBUS (rev B ask). Rev B hardware for the
+  source. Lab `who-feeds-whom`. 📋 planned: with `Drp` (toggling in firmware). Rev B hardware for the
   debug-accessory modes (datasheet "Debug accessory"): UCPD2 on A5, a switched 12 kΩ Rp and a switched 4.7 kΩ + 100 Ω
-  Rd on B5, B5 on an ADC input, Ra on B5 with JP201 closed. No API item yet, so the mock does not model them.
+  Rd on B5, B5 on an ADC input, Ra on B5 with JP201 closed. No API item for the role yet.
+  - 🧪 **PD sink on the plug** (`portwright_api` 0.13.3, wire w4.7): `plug.pd.caps(wait)` reads a charger's offers while the
+    computer stays on the receptacle. Rd on A5, wait 1 to 60 s for VBUS, Source_Capabilities, a request of 5 V at 100 mA,
+    Rd off. Answers the Rp current, the highest VBUS, the PD revision, up to 7 raw PDOs and how it ended. `pw pd caps`,
+    Python `pw.pd.caps()`, mock scene `charger`, book `docs/advanced/pd_charger.md`, lab `charger-inspector`.
+  - **Code**: the exchange `portwright_board/src/pd/sink.rs` and the hold of the plug `pd/session.rs` have no register or
+    port in them, so API-23 uses the same ones. `fw/portwright/src/pd/caps.rs` drives UCPD2.
+  - **Two PD implementations**: the source runs on usbpd (API-30), the sink on its own exchange. usbpd's sink engine beside the
+    source cost 9,652 B of flash, the own exchange 2,648 B, measured on prototypes. The flash is kept for CAN and
+    the receptacle side. A host test runs the sink against usbpd's source engine, so two independent codes agree.
+  - **The switch U601 stays open** from before Rd until the charger's VBUS is gone, also over a reset. Until then plug VBUS
+    modes, cycles, pulses, the button, the boot setting and the PD source are refused (`Cause::PdSink`).
+  - **The reading is refused** while the plug gives VBUS, while the device already supplies VBUS, in an SWD session, while the PD
+    source or `debug.ucpd_role` has UCPD2, and while the board runs from the plug (FW-102).
+  - **Above 5.5 V**: Rd off, reported as `OverVoltage`. A panic, a HardFault and a reset take Rd off, unless the board runs
+    from the plug.
+  - **Missing**: requests above 5 V and PPS with keep-alive (the request is already a value of the exchange). EPR offers need
+    the EPR mode entry with its keep-alive and chunked messages; only the charger's EPR flag is reported.
+  - **Known limit**: the board draws about 200 mA from the higher of its two VBUS. A charger with a higher VBUS than the
+    computer may supply that, against a contract of 100 mA.
+  - **Not run on a rev B board.** To check, with a 65 W PD 3 charger with PPS, an AVS charger (PD 3.2), an EPR charger, a PD 2
+    charger, a USB-C charger without PD and a USB-A one with an A-to-C adapter:
+    - `pw pd caps` shows each charger's label, ten times in a row, and `pw pd log` no Hard Reset.
+    - Scope on A5 and plug VBUS: Rd before VBUS, VBUS below 0.8 V within 1 s after Rd is off, U601 open throughout.
+    - `TYPEC_VSTATE_CC` as a sink reads 1, 2, 3 for Rp default, 1.5 A, 3 A. This was not checked against RM0444.
+    - The current from the charger during a reading, and whether a charger minds about 200 mA.
+    - `pw power on` while the charger's VBUS falls is refused, and works afterwards. The plug's Rp is back then (FW-74).
+    - A reset during a reading: Rd off, the switch stays open until VBUS is gone.
+    - The computer unplugged during a reading: the board goes on from the charger with its Rd, or restarts clean.
 - 💡 **API-25 Meter zero and averages with uncertainty**: `meter.zero()` learns the current offset while the plug is
   off (the INA181's offset is worth tens of mA on a 5 mΩ shunt), `meter.average(window)` returns mean / min / max and
   a one-sigma error. One ADC step is ~3 mA: the docs say what the meter can and can't resolve. Lab `standby-current`.
@@ -2012,9 +2039,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `portwright_core::debug`, insta snapshots against the mock; refusals exit 4 with the firmware's reason. Net names
   are the B153B's (`portwright_core::nets`); a name not on it exits 2, a board of another revision is refused. Docs `docs/advanced/swd.md`. Not run against a board yet (API-18's check list).
 - 💡 **CLI-24 `pw top`**: one live screen of every observed level.
-- 💡 **CLI-25 `pw cc` and `pw pd`**: `cc status` (role and Type-C current on both sides), `cc plug --role
-  source|sink|off|auto` (API-24); `pd caps | request V | watch | last` on the receptacle side (API-23). Labs
-  `who-feeds-whom`, `charger-inspector`.
+- 🚧 **CLI-25 `pw cc` and `pw pd`**: `cc status` (role and Type-C current on both sides), `cc plug --role
+  source|sink|off|auto` (API-24); `pd request V | watch | last` and `pd caps --port receptacle` on the receptacle side
+  (API-23). Labs `who-feeds-whom`, `charger-inspector`.
+  - 🧪 `pw pd caps [--wait 10s]`: the offers of a charger on the plug as a table or JSON (`portwright-cli/src/commands/pd.rs`,
+    `portwright_core::pd::Charger`). Tested on the mock; the checks for a board are under API-24.
 - 🧪 **CLI-26 `pw usb cycle`**: `--off DURATION` (500 ms, at most 60 s), `--with-power` (data and VBUS together, a
   real unplug), `--wait VID:PID` with `--timeout` (5 s): waits until the OS lists the device again, prints the time
   it took, exit code 5 when it doesn't; exit 1 when `--with-power` leaves VBUS other than on. The dongle times the

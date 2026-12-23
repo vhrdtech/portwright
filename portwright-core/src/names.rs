@@ -1,6 +1,6 @@
 //! The words `pw` and the Python package use for the API's enums, so both name a state alike.
 
-use portwright_api::{CcPolarity, CcPull, PdState, SbuFunction, UartOwner};
+use portwright_api::{CcPolarity, CcPull, PdCapsEnd, PdState, RpCurrent, SbuFunction, UartOwner};
 use ww_gpio::{Mode, Pull};
 
 /// The function that owns the plug SBU lines.
@@ -28,6 +28,31 @@ pub fn uart_owner(function: SbuFunction) -> Option<&'static str> {
         } => Some("acm"),
         SbuFunction::Uart { .. } => Some("unknown"),
         _ => None,
+    }
+}
+
+/// The current a Type-C source announces with its Rp.
+pub fn rp_current(rp: RpCurrent) -> &'static str {
+    match rp {
+        RpCurrent::None => "none",
+        RpCurrent::DefaultUsb => "default",
+        RpCurrent::A1_5 => "1.5A",
+        RpCurrent::A3_0 => "3A",
+        _ => "unknown",
+    }
+}
+
+/// How a reading of a charger ended.
+pub fn pd_caps_end(end: &PdCapsEnd) -> &'static str {
+    match end {
+        PdCapsEnd::Contract => "contract",
+        PdCapsEnd::NoPd => "no-pd",
+        PdCapsEnd::Refused => "refused",
+        PdCapsEnd::NoFit => "no-fit",
+        PdCapsEnd::NoAnswer => "no-answer",
+        PdCapsEnd::Disconnected => "disconnected",
+        PdCapsEnd::OverVoltage { .. } => "over-voltage",
+        _ => "unknown",
     }
 }
 

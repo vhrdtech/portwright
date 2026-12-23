@@ -3,48 +3,51 @@
 #show: lab.with(
   title: [Charger inspector],
   time: "15 min",
-  needs: ([Portwright], [a USB-C PD charger with a C-to-C cable], [a computer to read the result]),
-  features: ("API-23", "API-24", "CLI-25", "FW-28", "API-11", "API-12"),
+  needs: ([Portwright], [one or more USB-C chargers], [a computer and its cable to the receptacle]),
+  features: ("API-24", "CLI-25", "API-23", "FW-28"),
 )
 
 == Goal
 
-Find out what a USB Power Delivery charger offers: which voltages and currents, fixed or programmable (PPS), and
-whether it keeps its promise under load.
-
-#todo[The software for this lab is not built. Rev B can do it: both of its USB-C ports have a Power Delivery controller. The
-  firmware cannot ask a charger for its offers yet, neither on the receptacle (`API-23`) nor on the plug (`API-24`), and
-  it cannot work through a task without a computer (`FW-28`).]
+Find out what a USB Power Delivery charger offers: which voltages and currents, and whether they are fixed or
+programmable (PPS). Compare the answer with the label.
 
 == Setup
 
-A charger has no USB data, and the receptacle is Portwright's only way to a computer. So Portwright inspects on its own:
-plug the charger's cable into Portwright's receptacle, Portwright runs from the charger's 5 V, asks for its capabilities,
-shows the result on its LEDs and keeps it. Then move Portwright back to the computer and read the record.
+Leave the receptacle connected to the computer. Switch the plug's VBUS off, then push Portwright's plug into the
+charger's port. Portwright asks for the offers on its plug, and its switch between the two sides stays open.
 
-Rev B also allows a second way, with a live view: push Portwright's plug into the charger's port, and leave the receptacle
-connected to the computer. Portwright then asks for the offers on its plug, and the plug's switch stays off.
-
-#photo[A 65 W charger feeding Portwright on the desk, the LEDs blinking the result]
+#photo[Portwright's plug in a 65 W charger, the receptacle connected to a laptop]
 
 == Steps
 
 #steps(cli: [
   ```sh
-  pw settings set standalone pd-inspect   # what Portwright does when it wakes up without a computer
-  # plug the charger in: the status LED blinks once per fixed supply, red if PPS is offered too
-  # move Portwright back to the computer, then:
-  pw pd last                    # the last charger seen, with time since
-  pw pd last -f json > charger.json
+  pw power off                             # the plug's VBUS must be off
+  pw pd caps --wait 30s                    # push the plug into the charger within 30 s
+  pw --format json pd caps > charger.json  # the same for a script
+  ```
+], python: [
+  ```python
+  import portwright
+  pw = portwright.open()
+  pw.power.off()
+  charger = pw.pd.caps(wait=30)
+  for offer in charger.offers:
+      print(offer.kind, offer.max_voltage, offer.max_current, offer.max_power)
   ```
 ])
+
+#todo[Not built: a test of the charger under load and requests above 5 V (`API-24`), offers above 20 V and a charger on
+  the receptacle (`API-23`), and an inspection without a computer, with the result on the LEDs (`FW-28`).]
 
 == What you should see
 
 A 65 W charger lists four or five fixed supplies and often a PPS range. A cheap 5 V-only adapter shows no PD at all,
 only the current it announces with its Rp pull-up.
 
-#safety[In this mode Portwright never asks for more than 5 V and keeps the plug off, whatever the settings say.]
+#safety[Portwright never asks for more than 5 V here. It refuses to switch the plug on until the charger's VBUS is gone, whatever
+  the settings say.]
 
 == What next
 

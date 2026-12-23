@@ -12,6 +12,8 @@ use portwright_core::mock::{MockDevice, MockDeviceExt as _, MockState, Supply, V
 use portwright_core::{DeviceErrorKind, Dongle, Error};
 use ww_si::Prefix;
 
+#[path = "mock/pd_caps.rs"]
+mod pd_caps;
 #[path = "mock/power_on.rs"]
 mod power_on;
 #[path = "mock/serial.rs"]

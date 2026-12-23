@@ -12,14 +12,15 @@ use portwright_api::DieTemperature;
 use portwright_api::{
     Ampere, BoardVariant, ButtonAction, ButtonState, CcRole, CcState, DataPath, DebugError,
     HubState, Led, LedMode, McuPin, MeterCalibration, MeterDeadband, MeterError, MeterReading,
-    MeterTotals, Orientation, PdSourceError, PinDumpOwned, PinMode, PinState, PowerError,
-    SbuFunction, SwdMode, SwdSession, SwitchPosition, TargetLevel, TargetState, UcpdPort,
-    UcpdState, VbusMode, VbusPulse, VbusState, VioError, VioRange,
+    MeterTotals, Orientation, PdCapsError, PdSourceError, PinDumpOwned, PinMode, PinState,
+    PowerError, SbuFunction, SwdMode, SwdSession, SwitchPosition, TargetLevel, TargetState,
+    UcpdPort, UcpdState, VbusMode, VbusPulse, VbusState, VioError, VioRange,
 };
+use portwright_board::pd::session;
 use wire_weaver::prelude::DeserializeShrinkWrapOwned;
 use wire_weaver::shrink_wrap::MaxLen;
 use wire_weaver_client::{CallError, PreparedCall, PreparedRead, PreparedWrite};
-use ww_si::{Second, Volt};
+use ww_si::{Prefix, Second, Volt};
 
 use crate::client::PortwrightClient;
 use crate::client::generated::portwright_api_portwright_api as generated;
@@ -829,6 +830,21 @@ impl Plug<'_> {
     /// Where the PD source stands: attach, contract, a sink without PD.
     pub async fn pd_state(&self) -> Result<portwright_api::PdState> {
         read("PlugPd::state", self.c.plug().pd().read_state()).await
+    }
+
+    /// What the charger on the plug offers (`plug.pd.caps`, API-24). The dongle shows a sink there, waits up to `wait` (1
+    /// to 60 s) for the charger's VBUS, asks for 5 V at 100 mA, and lets go again. Refused while plug VBUS is on or
+    /// something else has the plug. Until the charger's VBUS is gone, the dongle refuses to switch plug VBUS on.
+    pub async fn pd_caps(&self, wait: Duration) -> Result<crate::pd::Charger> {
+        // 32 bits: the firmware reads no 64-bit number
+        let wait_ms = i32::try_from(wait.as_millis()).unwrap_or(i32::MAX);
+        let timeout = wait
+            + Duration::from_micros(session::RUN_US)
+            + Duration::from_micros(session::LEAVE_US)
+            + CALL_TIMEOUT;
+        let p = self.c.plug().pd().caps(Second::new(Prefix::Milli, wait_ms));
+        let caps = call::<_, PdCapsError>("PlugPd::caps", p.with_timeout(timeout)).await?;
+        Ok(caps.into())
     }
 }
 

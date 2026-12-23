@@ -46,6 +46,9 @@ impl MockState {
         if self.plug_is_sink() {
             return Err(CycleError::DutSupplies.into());
         }
+        if self.pd_sink_holds() {
+            return Err(CycleError::PdSink.into());
+        }
         if self.plug_vbus_mode == VbusMode::ForceOff {
             return Err(CycleError::WrongState.into());
         }

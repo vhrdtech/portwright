@@ -381,6 +381,28 @@ What the PD source offers: 5 V at `max_current`.
 - `max_current: float` (attribute): In A.
 - `sender_response: float | None` (attribute): The time the sink has to answer, in s, where it is not the 30 ms of the default.
 
+### `ChargerOffer`
+
+One supply a charger offers.
+
+- `position: int` (attribute): Its number in the charger's list, from 1.
+- `kind: Literal['fixed', 'PPS', 'AVS', 'variable', 'battery', 'EPR AVS', 'unused', 'unknown']` (attribute): `"fixed"`, `"PPS"`, `"AVS"`, `"variable"`, `"battery"`, `"EPR AVS"`, `"unused"` or `"unknown"`.
+- `min_voltage: float | None` (attribute): The lowest voltage, in V: the same as `max_voltage` for a fixed supply. `None` where the kind is not known.
+- `max_voltage: float | None` (attribute): The highest voltage, in V.
+- `max_current: float | None` (attribute): The most current, in A. `None` for a battery, which gives a power.
+- `max_power: float | None` (attribute): The most power, in W.
+
+### `Charger`
+
+A charger on the plug and what it offers.
+
+- `type_c_current: float | None` (attribute): The current it announces for a device without PD, in A: 0.5, 1.5 or 3.0. `None` where it announces none.
+- `voltage: float` (attribute): The highest plug VBUS while it was connected, in V.
+- `revision: int | None` (attribute): The major revision of USB PD it speaks, `None` for a charger without PD.
+- `epr_capable: bool` (attribute): It has offers above 20 V too (EPR). They are not in `offers`.
+- `end: Literal['contract', 'no-pd', 'refused', 'no-fit', 'no-answer', 'disconnected', 'over-voltage', 'unknown']` (attribute): How the exchange ended: `"contract"`, `"no-pd"`, `"refused"`, `"no-fit"`, `"no-answer"`, `"disconnected"`, `"over-voltage"` or `"unknown"`.
+- `offers: builtins.list[ChargerOffer]` (attribute): Empty for a charger without PD.
+
 ### `Cc`
 
 What the plug's CC lines show.
@@ -394,6 +416,7 @@ USB PD on the plug, as `pw pd` drives it: the dongle as a 5 V source, and what t
 
 - `source_on(max_current: float=0.5, sender_response: float | None=None) -> PdState` (method): Starts the source: Rp on the CC lines, and 5 V at up to `max_current` (0.1 to 3 A) once a sink attaches. An offer above what the computer side gives is refused. `sender_response` (0.024 to 1 s) gives a slow sink more time to answer than the specification does. While the source runs, `power` cannot switch VBUS. Answers the state right after.
 - `source_off() -> None` (method): Stops the source: CC open, plug VBUS off.
+- `caps(wait: float=10.0) -> Charger` (method): Reads what the charger on the plug offers. The dongle's plug goes into the charger's port, and the computer stays connected to the receptacle. Waits up to `wait` (1 to 60 s) for the charger, asks it for 5 V at 100 mA, and lets go again. Refused while plug VBUS is on. Until the charger's VBUS is gone, `power` cannot switch VBUS on.
 - `source: PdOffer | None` (property): What the source offers, `None` while it is off.
 - `state: PdState` (property): Where the source stands, with the contract once there is one.
 - `cc: Cc` (property): What the plug's CC lines show.

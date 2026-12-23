@@ -25,7 +25,7 @@ const VBUS_ON_US: u64 = 200;
 /// From the attach to the end of Source_Capabilities: the 50 ms VBUS settle, then the message.
 const CAPS_US: u64 = 51_000;
 /// From the end of a message to the end of its GoodCRC.
-const GOOD_CRC_US: u64 = 250;
+pub(super) const GOOD_CRC_US: u64 = 250;
 /// From the GoodCRC of Source_Capabilities to the end of the Request.
 const REQUEST_US: u64 = 1_900;
 /// From the Request to the end of Accept.
@@ -39,11 +39,11 @@ const SINK_MAX_10MA: u16 = 300;
 const CONTRACT_SHARE: f64 = 0.9;
 
 /// PD message types of the header (PD 3.2 Tab. 6.5 and 6.6).
-const GOOD_CRC: u16 = 0x01;
-const ACCEPT: u16 = 0x03;
-const PS_RDY: u16 = 0x06;
-const SOURCE_CAPABILITIES: u16 = 0x01;
-const REQUEST: u16 = 0x02;
+pub(super) const GOOD_CRC: u16 = 0x01;
+pub(super) const ACCEPT: u16 = 0x03;
+pub(super) const PS_RDY: u16 = 0x06;
+pub(super) const SOURCE_CAPABILITIES: u16 = 0x01;
+pub(super) const REQUEST: u16 = 0x02;
 /// Specification Revision 3.x in the header.
 const SPEC_REVISION_3: u16 = 0b10;
 
@@ -221,6 +221,13 @@ pub(crate) struct PdPlug {
     log: VecDeque<Record>,
 }
 
+impl PdPlug {
+    /// Records of the PD sink on the plug, after those of the source.
+    pub(super) fn log_records(&mut self, records: Vec<Record>) {
+        self.log.extend(records);
+    }
+}
+
 impl MockState {
     /// `plug.pd.source`, as the firmware's `pd::set` and its task take it: VBUS off whatever drove it, then a
     /// new attach, after tSrcRecover when an offer replaces a running one.
@@ -230,6 +237,9 @@ impl MockState {
             return Err(PdSourceError::InUse {
                 by: portwright_api::Holder::Ucpd2,
             });
+        }
+        if offer.is_some() && self.pd_sink_holds() {
+            return Err(PdSourceError::PdSink);
         }
         if offer.is_some() {
             safety::check_plug(self.check_reverse().is_err()).map_err(PdSourceError::from)?;
@@ -383,8 +393,13 @@ impl MockServer {
     }
 }
 
-/// A message header (PD 3.2 Tab. 6.1) on SOP: the source is DFP, the phone UFP.
-fn header(message_type: u16, from_source: bool, message_id: u16, data_objects: u16) -> u16 {
+/// A message header (PD 3.2 Tab. 6.1) on SOP: the source is DFP, the sink UFP.
+pub(super) fn header(
+    message_type: u16,
+    from_source: bool,
+    message_id: u16,
+    data_objects: u16,
+) -> u16 {
     let source = u16::from(from_source);
     message_type
         | (source << 5)

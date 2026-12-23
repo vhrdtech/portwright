@@ -350,7 +350,7 @@ def test_dongle_keeps_its_mock():
 
 
 def test_scenes():
-    assert MockDevice.scenes() == ["phone", "booting-board", "i2c-sensor", "sensor-node"]
+    assert MockDevice.scenes() == ["phone", "booting-board", "i2c-sensor", "sensor-node", "charger"]
     assert MockDevice().scene is None
     with pytest.raises(ValueError, match="phone"):
         MockDevice(scene="toaster")

@@ -93,6 +93,7 @@ fn messages_under_json_are_json() {
         ("config show nosuch", "error", ExitCode::BadArgs),
         ("debug pin set PA5 high low", "error", ExitCode::BadArgs),
         ("no-such-plugin", "error", ExitCode::BadArgs),
+        ("pd caps", "error", ExitCode::DeviceError),
     ] {
         let run = bench.run(&format!("pw --format json --color always {line}"));
         assert_eq!(run.code, code, "{line}: {run:?}");

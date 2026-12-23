@@ -14,6 +14,7 @@ from ._portwright import (
     Button,
     ButtonAction,
     Cc,
+    Charger,
     Deadband,
     DeviceInfo,
     Flow,
@@ -278,6 +279,7 @@ class Adc:
 class Pd:
     def source_on(self, max_current: float = 0.5, sender_response: float | None = None) -> Future[PdState]: ...
     def source_off(self) -> Future[None]: ...
+    def caps(self, wait: float = 10.0) -> Future[Charger]: ...
     @property
     def source(self) -> Future[PdOffer | None]: ...
     @property
