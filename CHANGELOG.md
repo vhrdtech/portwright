@@ -25,6 +25,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - API: `trip_delay` in `VbusMode::Auto`, 0 by default; older firmware is reported (FW-114).
 - Trip delay also in `pw settings set plug_vbus_at_boot auto`, Python `power.on()` and `VbusMode.auto()`, and the mock (FW-114).
 - Tested: trip delay on the host and the mock, firmware built dev and release; not run on a rev B board (FW-114).
+- Bench image `fw/bench_b153a` runs the release's shared code on a rev A board; not run on a board (FW-120).
 - `pw sbu usb status | on | off` connects the plug's SBU lines to hub port 4; not run on a board (CLI-45).
 
 ### Changed

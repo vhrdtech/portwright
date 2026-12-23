@@ -3,8 +3,8 @@ name: CI
 # The standard workflow, the same in every repository: `lint` runs `just lint`, `test` runs `just test`, so a PC and
 # CI run the same recipe. The toolchain is rust-toolchain.toml's; tools are prebuilt binaries at the versions named
 # here. A run by hand picks the system (Linux, macOS, Windows) and the toolchain of these two. Jobs beyond them have
-# their own names below: the .deb and .rpm packages (PKG-3, artifacts only, never published from here) and the
-# commit hooks.
+# their own names below: the .deb and .rpm packages (PKG-3, artifacts only, never published from here), the bench image
+# for a rev A board, and the commit hooks.
 
 on:
   push:
@@ -94,6 +94,22 @@ jobs:
         with:
           name: portwright-rpm
           path: target/generate-rpm/*.rpm
+
+  # The bench image for a rev A board links, and the boot page starts it (FW-120); `just lint` has its clippy
+  fw-bench:
+    name: just fw-bench-b153a
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+      # the firmware's pinned nightly, its target and components
+      - run: rustup toolchain install
+        working-directory: fw/bench_b153a
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: just@1.59.0,flip-link@0.1.12
+      - run: just fw-bench-b153a
 
   # The git hooks of a commit: the checks that are not Rust; `lint` and `test` cover the Rust ones
   hooks:

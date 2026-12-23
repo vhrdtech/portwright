@@ -1,0 +1,163 @@
+[package]
+name = "bench_b153a"
+description = "Bench image for the one rev A board (B153A): the release firmware's USB, boot and settings code, no rev A power"
+# not reported: the image reports the repository's version (root Cargo.toml, build.rs)
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# standalone crate: keeps an enclosing Cargo workspace from claiming it
+[workspace]
+
+# The dependencies, features and profiles are those of ../portwright/Cargo.toml, whose modules src/main.rs takes by
+# path; the reasons are there.
+
+[dependencies]
+defmt = "1.1"
+ww_defmt_logger = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["rtt"] }
+rtt-target = "0.6"
+cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
+cortex-m-rt = "0.7"
+critical-section = "1.2"
+portable-atomic = { version = "1.11", features = ["critical-section"] }
+embassy-stm32 = { version = "0.6.0", features = ["defmt", "stm32g0b1ce", "unstable-pac", "exti", "time", "time-driver-tim4"] }
+embassy-executor = { version = "0.10.0", features = ["platform-cortex-m", "executor-thread", "executor-interrupt", "defmt"] }
+embassy-time = { version = "0.5.1", features = ["defmt", "defmt-timestamp-uptime"] }
+embassy-sync = { version = "0.8.0", features = ["defmt"] }
+embassy-futures = { version = "0.1.2" }
+static_cell = "2.1"
+assign-resources = "0.5.0"
+cnt = "0.5"
+bedrock_crash = { git = "https://github.com/romixlab/embedded_bedrock", features = ["cortex-m", "defmt"] }
+bedrock_led = { git = "https://github.com/romixlab/embedded_bedrock", features = ["embassy", "ww-indication", "defmt"] }
+bedrock_sync = { git = "https://github.com/romixlab/embedded_bedrock", features = ["embassy", "ww-timebase", "defmt"] }
+bedrock_usb = { git = "https://github.com/romixlab/embedded_bedrock", features = ["embassy-stm32", "ww", "embassy-time", "defmt"] }
+embassy-net = { version = "0.9.1", features = ["defmt", "medium-ethernet", "proto-ipv4", "udp", "tcp", "auto-icmp-echo-reply"], optional = true }
+portwright_dap = { path = "../../portwright_dap" }
+portwright_board = { path = "../../portwright_board", features = ["defmt"] }
+portwright_api = { path = "../../portwright_api", features = ["defmt"] }
+wire_weaver = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false, features = ["defmt"] }
+ww_client_server = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
+ww_stream = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false, features = ["persistent-ram", "lz4"] }
+ww_lz4 = { git = "https://github.com/vhrdtech/wire_weaver", features = ["ram"] }
+ww_si = { git = "https://github.com/vhrdtech/ww_base", default-features = false, features = ["time", "electrical", "mechanical", "thermal", "i32", "u32"] }
+ww_adc = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
+ww_board_info = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
+ww_counters = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
+ww_dfu = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false, features = ["defmt"] }
+ww_firmware_info = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false, features = ["build-id", "cortex-m", "defmt"] }
+ww_gpio = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
+ww_i2c = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
+ww_indication = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
+ww_log = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
+ww_timebase = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
+ww_date_time = { git = "https://github.com/vhrdtech/ww_base", default-features = false }
+ww_uart = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
+ww_uid = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
+ww_user_info = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
+ww_device = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false, features = ["embassy-time", "defmt"] }
+ww_settings = { git = "https://github.com/vhrdtech/wire_weaver", features = ["defmt"] }
+ww_ecc_flash = { git = "https://github.com/vhrdtech/wire_weaver", features = ["nmi-handler", "defmt"] }
+usb251xb = { version = "0.1.0", default-features = false, features = ["async", "defmt"] }
+
+# the wire version of the settings record (../portwright/src/settings.rs)
+[package.metadata.wire_weaver]
+wire = "w1.0"
+
+# ww_date_time is named only by the generated server
+[package.metadata.cargo-machete]
+ignored = ["ww_date_time"]
+
+[features]
+# the release firmware's defaults, and the `debug` level: the bench's own calls go through it (src/bench.rs)
+default = ["debug-button", "header-uart", "meter-samples", "adc-api", "net", "acm", "debug-api"]
+# image 2: linked behind the boot page, with the page in it. Without it image 1, which starts at 0x08000000
+boot-page = []
+debug-api = []
+debug-button = []
+header-uart = []
+adc-api = []
+meter-samples = []
+net = ["dep:embassy-net", "bedrock_usb/ncm", "ww_device/ws", "ww_device/udp", "ww_device/embassy-net"]
+acm = ["bedrock_usb/acm"]
+
+[lints.rust]
+# features of the release firmware that its modules ask for and the bench has no use for
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("api-docs", "debug-adc", "uart-replay"))'] }
+
+[build-dependencies]
+portwright_boot = { path = "../../portwright_boot", features = ["page"] }
+ww_firmware_info = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["build"] }
+
+[[bin]]
+name = "bench_b153a"
+path = "src/main.rs"
+test = false
+doctest = false
+bench = false
+
+[profile.dev]
+codegen-units = 1
+debug = 2
+debug-assertions = false
+incremental = false
+lto = "fat"
+opt-level = "z"
+overflow-checks = true
+trim-paths = "all"
+
+[profile.dev.package."*"]
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev.package.portwright_board]
+debug-assertions = false
+overflow-checks = true
+
+[profile.dev.package.portwright_api]
+debug-assertions = false
+overflow-checks = true
+
+[profile.dev.package.portwright_dap]
+debug-assertions = false
+overflow-checks = true
+
+[profile.release]
+codegen-units = 1
+debug = 2
+debug-assertions = false
+incremental = false
+lto = "fat"
+trim-paths = "all"
+opt-level = "z"
+overflow-checks = false
+
+[profile.dev.build-override]
+codegen-units = 8
+debug = false
+debug-assertions = false
+opt-level = 0
+overflow-checks = false
+
+[profile.release.build-override]
+codegen-units = 8
+debug = false
+debug-assertions = false
+opt-level = 0
+overflow-checks = false
+
+# embassy from our fork, as in ../portwright/Cargo.toml
+[patch.crates-io]
+embassy-stm32 = { git = "https://github.com/romixlab/embassy" }
+embassy-hal-internal = { git = "https://github.com/romixlab/embassy" }
+embassy-embedded-hal = { git = "https://github.com/romixlab/embassy" }
+embassy-sync = { git = "https://github.com/romixlab/embassy" }
+embassy-time = { git = "https://github.com/romixlab/embassy" }
+embassy-time-driver = { git = "https://github.com/romixlab/embassy" }
+embassy-time-queue-utils = { git = "https://github.com/romixlab/embassy" }
+embassy-executor = { git = "https://github.com/romixlab/embassy" }
+embassy-executor-macros = { git = "https://github.com/romixlab/embassy" }
+embassy-executor-timer-queue = { git = "https://github.com/romixlab/embassy" }
+embassy-futures = { git = "https://github.com/romixlab/embassy" }
+embassy-usb-synopsys-otg = { git = "https://github.com/romixlab/embassy" }

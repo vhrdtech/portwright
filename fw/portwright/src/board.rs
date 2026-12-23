@@ -14,6 +14,11 @@ use embassy_stm32::gpio::{Input, Level, OutputOpenDrain, Pull, Speed};
 use embassy_stm32::peripherals::ADC1;
 use embassy_stm32::{Peri, peripherals};
 
+/// The USB product string.
+pub const PRODUCT: &str = "Portwright";
+/// The board revision in `device.board`, which hosts check.
+pub const REVISION: &str = "B";
+
 /// The ADC inputs of the board's circuits (`src/adc.rs`). The channels only name converter inputs: who may use H0 and the SBU pins is the claim table's to say.
 pub struct AdcBoardInputs {
     /// The header's H0.

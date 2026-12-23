@@ -619,6 +619,13 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   - `pw power on` 100 times into 10 µF and into a phone, at 5, 9 and 20 V: no `reverse_power`. The same while the
     computer's VBUS sags from 5 V to 4.5 V under a 3 A load.
   - `pw power status` with VBUS on and no load: the two VBUS readings differ by less than 3.5 %.
+- 🧪 **FW-120 Bench image for a rev A board** (`fw/bench_b153a`, its README has the pin states, the ways back and the
+  run list): the release's own USB, network, boot, settings and ADC modules by path on B153A, every power switch held
+  off and every request for a pin refused. Two images: without the boot page, then with it. Product
+  `Portwright bench B153A`, revision A, version `-bench.b153a`: `pw fw update` refuses the board, core refuses the image
+  for a Portwright (`portwright-core/src/image.rs`). `just fw-bench-b153a` builds both and runs `just boot-check`
+  (`portwright_boot`'s `file` test on the emulated core) on the second; CI does the same. `check.py` has the automatic
+  checks. Not run on a board. Remove it when rev B boards have run the same checks.
 - 🧪 **FW-114 Trip delay** (`portwright_board::trip_delay`, `Limits::after_on`; API `VbusMode::Auto.trip_delay`): for 0 to
   1 s after a switch-on the guard does not judge the current and the power of an `Auto` mode, so input capacitors do not
   trip a low limit. 0, as before, is the default. Over-voltage, reverse power, U601's fault and the 5 A cut (FW-76) act

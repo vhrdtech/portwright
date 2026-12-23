@@ -184,9 +184,32 @@ fw-lint-console-target:
     cargo fmt --check
     cargo clippy --locked --bins -- -D warnings
 
+# Format check and clippy (warnings are errors) of the bench image for a rev A board, without and with the boot page
+[group: 'fw']
+[working-directory('fw/bench_b153a')]
+fw-lint-bench-b153a:
+    cargo fmt --check
+    cargo clippy --locked --bins -- -D warnings
+    cargo clippy --locked --bins --features boot-page -- -D warnings
+
+# The files to flash are fw/bench_b153a/target/images/1-no-page.bin and 2-boot-page.bin, see its README.md.
+# Build the two bench images for a rev A board (FW-120), and run boot-check on the one with the boot page
+[group: 'fw']
+fw-bench-b153a: && (boot-check "fw/bench_b153a/target/images/2-boot-page.bin")
+    cd fw/bench_b153a && cargo build --locked --release -Zunstable-options --artifact-dir target/images/1-no-page
+    cd fw/bench_b153a && cargo build --locked --release --features boot-page -Zunstable-options --artifact-dir target/images/2-boot-page
+    cargo run --locked -q -p portwright_stamp -- flash fw/bench_b153a/target/images/1-no-page/bench_b153a fw/bench_b153a/target/images/1-no-page.bin
+    cargo run --locked -q -p portwright_stamp -- flash fw/bench_b153a/target/images/2-boot-page/bench_b153a fw/bench_b153a/target/images/2-boot-page.bin
+
+# FILE holds the flash from 0x08000000: the page must start its firmware after every reset, and refuse one wrong bit.
+# Run the boot page of a flash file on an emulated core (FW-104)
+[group: 'fw']
+boot-check FILE:
+    PORTWRIGHT_FLASH_FILE="$(realpath {{ quote(FILE) }})" cargo test --release --locked -p portwright_boot --features page --test it -- --ignored file::
+
 # Format check and clippy of the host workspace and the firmware, the boot page as built, the static part of verify
 [group: 'rust']
-lint: format-check clippy fw-lint fw-lint-console-target (boot-page "--check")
+lint: format-check clippy fw-lint fw-lint-console-target fw-lint-bench-b153a (boot-page "--check")
 
 # Format check, lint and test
 [group: 'rust']

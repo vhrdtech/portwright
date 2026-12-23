@@ -444,7 +444,7 @@ const MS_OS_20: MsOs20 = MsOs20 {
 /// One IAD per function, as Windows needs for a composite device.
 const DEVICE: Device = Device {
     manufacturer: Str::Const("vhrd.tech"),
-    product: Str::Const("Portwright"),
+    product: Str::Const(crate::board::PRODUCT),
     serial: Str::Runtime,
     ms_os_20: Some(MS_OS_20),
     functions: FUNCTIONS,

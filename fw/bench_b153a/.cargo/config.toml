@@ -1,0 +1,30 @@
+[target.thumbv6m-none-eabi]
+# no runner: the board is flashed through its ROM bootloader, see README.md
+# Stack overflow protection: the stack goes below .data/.bss and overflows fault (cargo install flip-link).
+# The script stamps the image header too when the image has a boot page (FW-104)
+linker = "scripts/flip-link-bench.sh"
+
+[build]
+target = "thumbv6m-none-eabi"
+
+[env]
+DEFMT_LOG = "debug"
+DEFMT_RTT_BUFFER_SIZE = "1024"
+CNT_RAM_BUFFER_SIZE_WORDS = "164"
+CNT_BKP_BUFFER_SIZE_WORDS = "4" # must fit into BKPSRAM in memory.x (the fifth register is the boot word, FW-12)
+
+# No panic locations (file, line and column of every panic site, FW-63, FW-105) in the release and the dev image: a
+# panic record keeps the return addresses instead (bedrock_crash), and `portwright device reset-cause` names the site
+# from the ELF
+[profile.release]
+rustflags = ["-Zlocation-detail=none"]
+
+[profile.dev]
+rustflags = ["-Zlocation-detail=none"]
+
+[unstable]
+profile-rustflags = true
+# core built with the firmware (opt-level z, inside fat LTO) instead of the prebuilt one, with its size-first code
+# paths (FW-63)
+build-std = ["core"]
+build-std-features = ["optimize_for_size"]
