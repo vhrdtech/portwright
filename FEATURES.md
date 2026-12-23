@@ -962,6 +962,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   - Clock: 40 MHz from HSI16, trimmed against the USB start-of-frame one step at a time. Without it the port only
     listens after 10 s or 2 K. Rates that leave less than 0.65 % for the clocks of two nodes are refused (ISO 11898-1).
   - Delay compensation (TDC) from 1 Mbit/s of data on, bus-off recovery, filters in hardware, every lost frame counted.
+  - A decision is the average of 16 readings, one a second when locked. A single reading has a standard deviation of
+    215 ppm, 390 at most (B153A, bench image, 23 Dec 2026).
   - To measure on a rev B board, first: HSI16 against the start-of-frame over temperature, how far one trim step moves it, and
     the drift without a host. Until then no bus should rely on it.
   - Then: the loop delay with a transceiver on the header at 2 Mbit/s of data (TDC value in `FDCAN_PSR`); B129A on the

@@ -277,7 +277,7 @@ uv run check.py clock --serial $S --release-trim --seconds 900 -o trimmed.csv
 | Question | How |
 |---|---|
 | Offset and noise | The summary of the first run, or `check.py run` |
-| Noise of the trim's own readings | `reading_noise_ppm`: the trim averages four of them, and its budget has 300 ppm for this and drift |
+| Noise of the trim's own readings | `reading_noise_ppm`: the trim averages 16 of them, and its budget has 300 ppm for this and drift |
 | Drift over temperature | `error_ppm` against `temperature_c` in `untrimmed.csv`; `hsi_trim` never changes there |
 | Step size | `check.py steps`: 0.2 % to 0.4 % per step is the datasheet's range |
 | Does the trim hold its bound | The last run passes when the error stays within 2,500 ppm while `trim_state` is `locked`. Records with a step in them do not count |

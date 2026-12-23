@@ -35,12 +35,13 @@ pub const HOLD_KELVIN: i16 = 2;
 /// reading of its temperature that is older says little.
 pub const HOLD_MS: u32 = 10_000;
 
-/// Readings behind one decision.
-const AVERAGE: u8 = 4;
-/// Between two readings while the clock is not locked, ms.
-const FAST_MS: u32 = 10;
-/// Between two readings on a locked clock, ms.
-const SLOW_MS: u32 = 250;
+/// Readings behind one decision. A single one has a standard deviation of 215 ppm, 390 at most (B153A), so three of the
+/// average's are 160 ppm, 290 at most: within the budget's 300.
+const AVERAGE: u8 = 16;
+/// Between two readings while the clock is not locked, ms. Each spans a start-of-frame of its own.
+const FAST_MS: u32 = 2;
+/// Between two readings on a locked clock, ms: a decision a second.
+const SLOW_MS: u32 = 62;
 /// A reading further off than this is no HSI16. Low enough that [`relative_ppm`] cannot take one period too many for an
 /// error.
 const PLAUSIBLE_PPM: i32 = 30_000;
@@ -298,6 +299,34 @@ mod tests {
                 let (steps, _) = run(&mut chip, &mut trim, 2_000, 200);
                 assert_eq!(steps, 0, "{base_ppm} {step_ppm:?}");
                 assert_eq!(trim.clock(), Clock::Locked);
+            }
+        }
+    }
+
+    /// The noise of B153A: its average must not use more than the budget's 300 ppm, so a clock anywhere below the
+    /// threshold is neither stepped nor lost.
+    #[test]
+    fn noisy_readings_stay_within_the_budget() {
+        let mut seed = 7;
+        for base_ppm in [-1_900, -1_800, 0, 1_800, 1_900] {
+            let mut trim = Trim::new();
+            let chip = Chip {
+                base_ppm,
+                step_ppm: [4_000; 4],
+                factory: 32,
+                trim: 64,
+            };
+            for i in 0..u32::from(AVERAGE) * 2_000 {
+                // three of 215 ppm each way make a standard deviation of 215
+                let sum: i32 = (0..3).map(|_| noise(&mut seed, 215)).sum();
+                assert_eq!(
+                    trim.read(&chip.reading(i * SLOW_MS, sum)),
+                    None,
+                    "{base_ppm}"
+                );
+                if i >= u32::from(AVERAGE) {
+                    assert_eq!(trim.clock(), Clock::Locked, "{base_ppm}");
+                }
             }
         }
     }
