@@ -96,7 +96,8 @@
 //! 0.13.3 adds the PD sink on the plug (API-24): `plug.pd.caps`, [`Cause::PdSink`] and [`PdSourceError::PdSink`]; and
 //! the trip delay of [`VbusMode::Auto`] (FW-114). [`Swd::port`] puts SWD on the plug or on the header (API-83), with
 //! [`HeaderFunction::Swd`], [`Cause::HeaderSwd`] and [`Cause::HeaderSwdReset`]. `can[]` is CAN and CAN FD on the plug
-//! and the header (API-31), its causes name CAN. Wire `w4.7`.
+//! and the header (API-31), its causes name CAN. `device.firmware_variant` says which of the two firmwares of a release
+//! runs (API-85). Wire `w4.7`.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -203,6 +204,19 @@ pub trait Device {
     /// it, so its version can differ from the one the firmware was built with.
     #[since = "w4.5"]
     property!(ro boot_page: BootPage);
+    /// Which firmware of the release runs (API-85); an update keeps it. `Unimplemented` from a build that is neither.
+    #[since = "w4.7"]
+    property!(ro firmware_variant: FirmwareVariant);
+}
+
+/// The firmware variant, see [`Device::firmware_variant`]. Every board runs either; not to be confused with the
+/// [`BoardVariant`].
+#[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Copy, Clone, Debug, PartialEq, Eq), ww_repr = nib, future_version = Other)]
+pub enum FirmwareVariant {
+    /// With the USB network interface, without `can[]`: what boards are shipped with.
+    Standard,
+    /// With `can[]`, without the USB network interface.
+    Lab,
 }
 
 /// What the boot page says about itself, see [`Device::boot_page`].

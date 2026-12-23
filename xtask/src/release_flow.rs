@@ -5,6 +5,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context as _;
+use portwright_core::FirmwareVariant;
 use portwright_core::release;
 use portwright_core::signature::{self, RELEASE_KEYS, ReleaseKey};
 use vc_prompt::{Frame, Person, Terminal, confirm};
@@ -14,7 +15,7 @@ use vc_steps::Step;
 use crate::firmware;
 use crate::github::{self, GitHub};
 
-/// Where the image, its checksum and its signature are, in a checkout.
+/// Where the images of both variants, their checksums and their signatures are, in a checkout.
 pub(crate) const SIGNED_DIR: &str = "target/dist/fw";
 /// Where the files that GitHub serves are downloaded to.
 const DOWNLOAD_DIR: &str = "target/dist/fw-check";
@@ -41,9 +42,9 @@ pub(crate) fn release_sign(tag: &str) -> anyhow::Result<()> {
     flow.github.check()?;
 
     let step = Step::start_with_output(format!("Building the firmware of {tag}"));
-    let elf = firmware::build(&flow.checkout)?;
-    firmware::fw_release(tag, &elf, &flow.signed_dir())?;
-    step.done("Built the firmware");
+    let built = firmware::build(&flow.checkout)?;
+    firmware::fw_release(tag, &built, &flow.signed_dir())?;
+    step.done("Built both variants of the firmware");
 
     firmware::ensure_checkout_is(&flow.checkout, tag)?;
     flow.sign(&Key::Database(key))?;
@@ -91,7 +92,7 @@ fn check_uploaded(
     github.download(&format!("v{version}"), &dir)?;
     let signed_by = firmware::check(version, &dir, keys)?;
     step.done(&format!(
-        "GitHub serves all three files of v{version}, signed by key {signed_by}"
+        "GitHub serves all six files of v{version}, signed by key {signed_by}"
     ));
     Ok(())
 }
@@ -120,7 +121,7 @@ enum Key {
 /// What a password that never came right means for the release.
 const NOT_SIGNED: &str = "nothing was signed";
 
-/// One release on its way from the image to GitHub.
+/// One release on its way from the images to GitHub.
 struct Flow<'a> {
     tag: String,
     version: semver::Version,
@@ -149,22 +150,29 @@ impl<'a> Flow<'a> {
         self.checkout.join(SIGNED_DIR)
     }
 
-    /// Signs the image in [SIGNED_DIR], and writes the signature next to it.
+    /// Signs the images of both variants in [SIGNED_DIR] with one opening of the key, and writes each signature next to
+    /// its image. None is written unless both are signed.
     fn sign(&mut self, key: &Key) -> anyhow::Result<()> {
-        let (elf_name, _) = release::asset_names(&self.version);
-        let elf = self.signed_dir().join(&elf_name);
-        let image = firmware::read_firmware(&elf, &self.version)?;
-        let statement = signature::statement(&elf_name, &self.version);
-        let checksum = release::checksum_file(&elf_name, &image);
-        // `sha256sum` format: the hash, then the name
-        let hash = checksum.split_whitespace().next().unwrap_or_default();
+        let mut images = Vec::new();
         // what the passwords are asked for, in the first frame
+        let mut facts = vec![("Release", self.tag.clone())];
+        for variant in FirmwareVariant::ALL {
+            let (elf_name, _) = release::asset_names(variant, &self.version);
+            let elf = self.signed_dir().join(&elf_name);
+            let image = firmware::read_firmware(&elf, variant, &self.version)?;
+            let statement = signature::statement(&elf_name, variant, &self.version);
+            let checksum = release::checksum_file(&elf_name, &image);
+            // `sha256sum` format: the hash, then the name
+            let hash = checksum.split_whitespace().next().unwrap_or_default();
+            facts.push(("File", elf_name.clone()));
+            facts.push(("SHA-256", hash.to_owned()));
+            facts.push(("Signs", statement.clone()));
+            images.push((elf_name, image, statement));
+        }
         let with_facts = |frame: Frame| {
-            frame
-                .field("Release", &self.tag)
-                .field("File", &elf_name)
-                .field("SHA-256", hash)
-                .field("Signs", &statement)
+            facts
+                .iter()
+                .fold(frame, |frame, (name, value)| frame.field(*name, value))
         };
 
         let key_frame = Frame::new("Your turn: the password of the signing key").text(
@@ -198,12 +206,21 @@ impl<'a> Flow<'a> {
             .context(NOT_SIGNED)?;
         drop(key_text);
 
-        let step = Step::start("Signing the image");
-        let (signature, signed_by) = firmware::sign(&secret, &image, &statement, self.keys)?;
+        let step = Step::start("Signing both images");
+        let mut signatures = Vec::new();
+        for (elf_name, image, statement) in &images {
+            let (signature, signed_by) = firmware::sign(&secret, image, statement, self.keys)?;
+            signatures.push((release::signature_name(elf_name), signature, signed_by));
+        }
         drop(secret);
-        let name = release::signature_name(&elf_name);
-        std::fs::write(self.signed_dir().join(&name), signature)?;
-        step.done(&format!("Signed {elf_name} with key {signed_by}"));
+        let mut signed_by = String::new();
+        for (name, signature, key) in signatures {
+            std::fs::write(self.signed_dir().join(name), signature)?;
+            signed_by = key;
+        }
+        step.done(&format!(
+            "Signed the standard and the lab firmware with key {signed_by}"
+        ));
         Ok(())
     }
 
@@ -212,22 +229,22 @@ impl<'a> Flow<'a> {
     fn publish(&mut self) -> anyhow::Result<()> {
         let tag = &self.tag;
         let dir = self.signed_dir();
-        let (elf_name, checksum_name) = release::asset_names(&self.version);
         firmware::check(&self.version, &dir, self.keys)
             .with_context(|| format!("the files in {} are not signed", dir.display()))?;
-        let files = [
-            elf_name.clone(),
-            checksum_name,
-            release::signature_name(&elf_name),
-        ]
-        .map(|name| dir.join(name));
+        let mut files = Vec::new();
 
         // outside of the frame, so that it can be copied
-        eprintln!("\nTo try the image on a board before the answer:");
-        eprintln!("  pw fw update {}", shell_word(&files[0]));
+        eprintln!("\nTo try the images on a board before the answer:");
+        for variant in FirmwareVariant::ALL {
+            let (elf_name, checksum_name) = release::asset_names(variant, &self.version);
+            let elf = dir.join(&elf_name);
+            eprintln!("  pw fw update --variant {variant} {}", shell_word(&elf));
+            let signature = dir.join(release::signature_name(&elf_name));
+            files.extend([elf, dir.join(checksum_name), signature]);
+        }
         let frame = Frame::new(format!("Your turn: publish {tag}?"))
             .text(format!(
-                "A yes uploads the three files to the draft release, checks what GitHub then serves, and publishes. \
+                "A yes uploads the six files to the draft release, checks what GitHub then serves, and publishes. \
                  From then on `pw fw update` offers {tag} to every user."
             ))
             .text("Only y or yes publishes. After any other answer the signed files stay for later.");

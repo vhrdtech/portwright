@@ -6,13 +6,19 @@ use portwright_core::can::{
     parse_filter,
 };
 
+use portwright_core::FirmwareVariant;
+
 use super::*;
 
 const LIMIT: Duration = Duration::from_millis(100);
 
 /// A dongle at VIO 3.3 V with VBUS on the plug, and a node on the bus of `side` that answers.
 async fn ready(path: &str, side: Side) -> (MockDevice, Dongle) {
-    let mock = MockDevice::start(path);
+    let lab = MockState {
+        firmware_variant: FirmwareVariant::Lab,
+        ..MockState::default()
+    };
+    let mock = MockDevice::start_with(path, lab);
     let dongle = mock.open().await.unwrap();
     dongle.vio().set_level(mv(3_300)).await.unwrap();
     let on = VbusMode::ForceOn {
@@ -236,4 +242,20 @@ async fn a_port_holds_its_pins() {
     assert_eq!(device_kind(e), DeviceErrorKind::InUse);
     dongle.can(Side::Plug).disable().await.unwrap();
     assert_eq!(dongle.sbu().function().await.unwrap(), SbuFunction::Off);
+}
+
+/// The standard firmware has no CAN (API-85): the error names it and the command that switches.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_standard_firmware_names_the_switch_to_lab() {
+    let mock = MockDevice::start("core/can_standard");
+    let dongle = mock.open().await.unwrap();
+    let variant = dongle.device().firmware_variant().await.unwrap();
+    assert_eq!(variant, Some(FirmwareVariant::Standard));
+    let e = dongle.can(Side::Plug).status().await.unwrap_err();
+    let text = e.to_string();
+    assert!(
+        text.contains("the standard firmware has no CAN; `pw fw update --variant lab` switches"),
+        "{text}"
+    );
+    assert_eq!(text.lines().count(), 1, "{text}");
 }

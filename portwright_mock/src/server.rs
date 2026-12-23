@@ -13,8 +13,8 @@ use ww_firmware_info::{BuildProfile, FirmwareSummary, Version};
 
 use super::scene::GUARD_UPDATE_US;
 use super::{
-    MockSettings, MockState, PlugUart, Supply, VioFault, check_mode, check_window, common_error,
-    denied, sbu_holder, without_trip_delay,
+    FirmwareVariant, MockSettings, MockState, PlugUart, Supply, VioFault, check_mode, check_window,
+    common_error, denied, sbu_holder, without_trip_delay,
 };
 use portwright_board::calibration::{self, Calibration};
 use portwright_board::gpio::Bank;
@@ -437,6 +437,16 @@ impl MockServer {
             }
             None => GetResult::Unimplemented,
         }
+    }
+
+    async fn get_device_firmware_variant(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> GetResult<portwright_api::FirmwareVariant, CommonError<'_, Cause>> {
+        Value(match self.state.firmware_variant {
+            FirmwareVariant::Standard => portwright_api::FirmwareVariant::Standard,
+            FirmwareVariant::Lab => portwright_api::FirmwareVariant::Lab,
+        })
     }
 
     // ---- ww_firmware_info::FirmwareInfo at device.firmware ----

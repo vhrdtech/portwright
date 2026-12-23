@@ -101,9 +101,13 @@ wire = "w1.0"
 ignored = ["ww_date_time"]
 
 [features]
-# On by default: each fits with room to spare since the release build is at opt-level z (FW-57). Each is still a build
-# choice (`--no-default-features --features debug-button` drops the others, `just fw-size` shows the room).
-default = ["debug-button", "header-uart", "meter-samples", "adc-api", "net", "acm"]
+# The standard firmware. Its features fit since the release build is at opt-level z (FW-57). Each is still a build choice
+# (`--no-default-features --features debug-button` drops the others, `just fw-size` shows the room).
+default = ["standard"]
+# The two released firmwares (FW-123): a build has one of these two features, and says which one in its image and in
+# `device.firmware_variant`. Together they compile, for clippy, and do not link (build.rs).
+standard = ["debug-button", "header-uart", "meter-samples", "adc-api", "acm", "net"]
+lab = ["debug-button", "header-uart", "meter-samples", "adc-api", "acm", "can"]
 # the `debug` level of the API (bring-up and production test, API-18); without it the level answers Unimplemented,
 # the API stays the same (decision D2). Off by default since FW-78: 4.7 KiB of flash (measured on 0.29.0 release).
 debug-api = []

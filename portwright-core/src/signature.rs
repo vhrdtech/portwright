@@ -4,9 +4,9 @@
 //! key is never on GitHub or in the repository. `pw` holds the public keys it accepts ([RELEASE_KEYS]) and writes a
 //! downloaded image only when one of them signed it.
 //!
-//! The signature file is `portwright-fw-X.Y.Z.elf.minisig`. It covers the image and minisign's trusted comment, which
-//! holds the [statement]: file name, version, board and revision. A valid signature of another image, version or board
-//! therefore does not pass for this one.
+//! The signature file is `portwright-fw-VARIANT-X.Y.Z.elf.minisig`. It covers the image and minisign's trusted
+//! comment, which holds the [statement]: file name, variant, version, board and revision. A valid signature of another
+//! image, variant, version or board therefore does not pass for this one.
 //!
 //! Only Ed25519 keys are accepted: the one kind every version of the stock `minisign` can check. minisign 2 makes them
 //! with `minisign -G -E`.
@@ -16,6 +16,8 @@
 use std::borrow::Cow;
 
 use minisign_verify::{PublicKey, Signature};
+
+use crate::variant::FirmwareVariant;
 
 /// The public keys that release images are signed with: the key in use and, before a change of keys, the next one.
 ///
@@ -149,10 +151,11 @@ pub enum SignatureError {
     OtherFirmware { signed: String, expected: String },
 }
 
-/// What a signature says about the image `elf_name` of `version`, minisign's trusted comment: one line, compared whole.
-pub fn statement(elf_name: &str, version: &semver::Version) -> String {
+/// What a signature says about the image `elf_name` of `variant` and `version`, minisign's trusted comment: one line,
+/// compared whole.
+pub fn statement(elf_name: &str, variant: FirmwareVariant, version: &semver::Version) -> String {
     format!(
-        "portwright firmware file={elf_name} version={version} board={BOARD} revision={REVISION}"
+        "portwright firmware file={elf_name} variant={variant} version={version} board={BOARD} revision={REVISION}"
     )
 }
 
@@ -220,16 +223,17 @@ mod tests {
 
     fn of(version: &str) -> String {
         statement(
-            &format!("portwright-fw-{version}.elf"),
+            &format!("portwright-fw-standard-{version}.elf"),
+            FirmwareVariant::Standard,
             &version.parse().unwrap(),
         )
     }
 
     #[test]
-    fn the_statement_names_file_version_board_and_revision() {
+    fn the_statement_names_file_variant_version_board_and_revision() {
         assert_eq!(
             of("0.25.0"),
-            "portwright firmware file=portwright-fw-0.25.0.elf version=0.25.0 board=b153 revision=B"
+            "portwright firmware file=portwright-fw-standard-0.25.0.elf variant=standard version=0.25.0 board=b153 revision=B"
         );
     }
 
@@ -321,6 +325,17 @@ mod tests {
         let e = verify(&[key], b"old image", &signature, &of("0.25.0")).unwrap_err();
         assert!(matches!(e, SignatureError::OtherFirmware { .. }), "{e}");
         assert!(e.to_string().contains("version=0.24.0"), "{e}");
+    }
+
+    /// The lab image with its genuine signature is not the standard one, whatever name its file has.
+    #[test]
+    fn an_image_signed_as_the_other_variant_is_refused() {
+        let (pair, key) = test_key("test");
+        let lab = of("0.25.0").replace("variant=standard", "variant=lab");
+        let signature = sign(&pair, b"lab image", &lab);
+        let e = verify(&[key], b"lab image", &signature, &of("0.25.0")).unwrap_err();
+        assert!(matches!(e, SignatureError::OtherFirmware { .. }), "{e}");
+        assert!(e.to_string().contains("variant=lab"), "{e}");
     }
 
     #[test]

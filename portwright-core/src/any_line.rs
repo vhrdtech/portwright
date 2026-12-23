@@ -18,6 +18,7 @@ use crate::device::DeviceEntry;
 use crate::error::{WireLine, version_triplet};
 use crate::lock::{DongleLock, LockOptions};
 use crate::update::FirmwareVersion;
+use crate::variant::FirmwareVariant;
 use crate::{Error, Result};
 use portwright_board::boot::image::PageInfo;
 
@@ -191,11 +192,15 @@ impl AnyLine {
             .map_err(|e| Error::client(path, e))
     }
 
-    /// The running firmware's name, version and build (`device.firmware.FIRMWARE`).
+    /// The running firmware's name, version, variant and build (`device.firmware.FIRMWARE`).
     pub async fn firmware_version(&self) -> Result<FirmwareVersion> {
         const PATH: &str = "device.firmware.FIRMWARE";
         let value = self.read(PATH).await?;
-        firmware_version(&value).ok_or_else(|| unexpected(PATH, &value))
+        let version = firmware_version(&value).ok_or_else(|| unexpected(PATH, &value))?;
+        Ok(FirmwareVersion {
+            variant: self.firmware_variant().await?,
+            ..version
+        })
     }
 
     /// The chip UID as hex (`device.uid.IDS`, the first id).
@@ -244,6 +249,23 @@ impl AnyLine {
             (Some(layout), Some(version)) => Ok(Some(PageInfo { layout, version })),
             _ => Err(unexpected(PATH, &value)),
         }
+    }
+
+    /// Which firmware of the release runs (`device.firmware_variant`), `None` from one that does not tell.
+    pub async fn firmware_variant(&self) -> Result<Option<FirmwareVariant>> {
+        const PATH: &str = "device.firmware_variant";
+        let value = match self.read(PATH).await {
+            Ok(value) => value,
+            Err(Error::Unimplemented { .. }) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let variant = match inner(&value) {
+            ValueOwned::Enum { variant, .. } => variant,
+            _ => return Err(unexpected(PATH, &value)),
+        };
+        FirmwareVariant::from_name(&variant.to_lowercase())
+            .map(Some)
+            .ok_or_else(crate::variant::unknown)
     }
 
     /// `device.boot.reboot(target)`: [ww_dfu::BootTarget::Updater] starts the STM32 ROM bootloader.
@@ -376,6 +398,7 @@ fn firmware_version(v: &ValueOwned) -> Option<FirmwareVersion> {
         git,
         dirty,
         profile,
+        variant: None,
     })
 }
 

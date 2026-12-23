@@ -159,26 +159,26 @@ py-build:
     uv build --wheel --out-dir target/dist portwright-py
     uv build --wheel --out-dir target/dist portwright-py/pytest-portwright
 
-# The firmware with CAN (FW-36): CAN takes the room of the network interface, so the two are separate builds
-fw-can-features := "--no-default-features --features debug-button,header-uart,meter-samples,adc-api,acm,can"
+# The lab firmware (FW-123): CAN in the room of the network interface; fw/portwright/Cargo.toml lists its features
+fw-lab := "--no-default-features --features lab"
 
-# Firmware format check and clippy (warnings are errors): the default build, the CAN build, every feature, and no default
-# features, so a feature-gated path can't rot unnoticed (FW-23)
+# Firmware format check and clippy (warnings are errors): the standard firmware, the lab firmware, every feature, and
+# no default features, so a feature-gated path can't rot unnoticed (FW-23)
 [group: 'fw']
 [working-directory('fw/portwright')]
 fw-lint:
     cargo fmt --check
     cargo clippy --locked --bins --examples -- -D warnings
-    cargo clippy --locked --bins --examples {{ fw-can-features }} -- -D warnings
+    cargo clippy --locked --bins --examples {{ fw-lab }} -- -D warnings
     cargo clippy --locked --bins --examples --all-features -- -D warnings
     cargo clippy --locked --bins --examples --no-default-features -- -D warnings
 
-# Build and link the default firmware and the one with CAN; `just fw-build --release` for the release profile
+# Build and link the standard and the lab firmware; `just fw-build --release` for the release profile
 [group: 'fw']
 [working-directory('fw/portwright')]
 fw-build *flags:
     cargo build --locked {{ flags }}
-    cargo build --locked {{ fw-can-features }} {{ flags }}
+    cargo build --locked {{ fw-lab }} {{ flags }}
 
 # Build the boot page (fw/boot_page, FW-104) into portwright_boot/boot_page.bin, which every firmware image takes in;
 # `just boot-page --check`: is the file what the source builds
@@ -252,14 +252,15 @@ hooks-update:
     prek update
 
 # Update the firmware over USB without a probe (FW-12): build, then `pw fw update` with the built ELF. SERIAL as in
-# `pw device list`.
+# `pw device list`, VARIANT `standard` or `lab`.
 [group: 'fw']
-update SERIAL:
-    cd fw/portwright && cargo build --release
-    cargo run -p portwright-cli --bin portwright -- --device {{ SERIAL }} fw update fw/portwright/target/thumbv6m-none-eabi/release/portwright
+update SERIAL VARIANT="standard":
+    cd fw/portwright && cargo build --release --no-default-features --features {{ VARIANT }}
+    cargo run -p portwright-cli --bin portwright -- --device {{ SERIAL }} fw update --variant {{ VARIANT }} fw/portwright/target/thumbv6m-none-eabi/release/portwright
 
-# Firmware assets of the GitHub release TAG (PKG-14): release build, then `portwright-fw-X.Y.Z.elf` and its
-# `.sha256` in target/dist/fw/, the files `pw fw update` downloads (CLI-60). `--target-dir`: the ELF is written where
+# Firmware assets of the GitHub release TAG (PKG-14, PKG-22): release builds of both variants, then
+# `portwright-fw-standard-X.Y.Z.elf`, `portwright-fw-lab-X.Y.Z.elf` and the `.sha256` of each in target/dist/fw/, the
+# files `pw fw update` downloads (CLI-60). `--target-dir`: the ELF is written where
 # xtask reads it, whatever CARGO_TARGET_DIR says
 [group: 'fw']
 fw-release TAG:
@@ -274,7 +275,7 @@ release-sign VERSION:
     test -e target/release-sign/{{ VERSION }} || git worktree add --detach target/release-sign/{{ VERSION }} v{{ VERSION }}
     cd target/release-sign/{{ VERSION }} && cargo run --locked -p xtask -- release-sign --tag v{{ VERSION }}
 
-# CLI-61, on the maintainer's computer only: builds the firmware here, then writes its `.minisig` next to it. The key
+# CLI-61, on the maintainer's computer only: builds both variants here, then writes a `.minisig` next to each. The key
 # comes from the KeePassXC database at PORTWRIGHT_RELEASE_KDBX. The database's password and the key's are asked
 # Sign the firmware of the release TAG with the key in KeePassXC
 [group: 'fw']

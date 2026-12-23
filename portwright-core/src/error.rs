@@ -180,13 +180,14 @@ impl fmt::Debug for DeviceError {
 }
 
 /// What a lean firmware build leaves out (FW-78): the `debug` level is a feature off in the default build, and a
-/// build can leave out the `adc` group too, as the default build does `can[]`, so their items answer `Unimplemented` on a firmware that is up to date.
+/// build can leave out the `adc` group too, so their items answer `Unimplemented` on a firmware that is up to date. `can[]`
+/// is in the lab firmware only ([crate::variant]).
 /// Empty for any other item.
 pub fn build_hint(item: &str) -> &'static str {
     if item.starts_with("Adc::") {
         " (this firmware is built without the ADC channels; the default build has them, feature `adc-api`)"
     } else if item.starts_with("Can::") {
-        " (this firmware is built without CAN; it needs a build with the feature `can`)"
+        " (the standard firmware has no CAN; `pw fw update --variant lab` switches to the lab firmware)"
     } else if item.starts_with("Bringup::") {
         " (the debug level is left out of the default firmware build; it needs a build with the feature `debug-api`)"
     } else {

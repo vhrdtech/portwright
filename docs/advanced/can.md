@@ -11,16 +11,11 @@ script can then listen to a board, send it commands, or stand in for a node that
 shows how to open a port, send and receive frames, and use a port from Python. It also explains which bit rates
 Portwright refuses, and how many frames per second it can carry. CAN has not been tried on a board yet.
 
-!!! note "A firmware build of its own"
+!!! note "CAN needs the lab firmware"
 
     The CAN ports take the place of the [network interface](network.md): one firmware image doesn't have room for both.
-    The standard firmware has no CAN, and `pw can` reports that it is not available. Build the firmware with
-    CAN from the source:
-
-    ```sh
-    cd fw/portwright
-    cargo run --release --no-default-features --features debug-button,header-uart,meter-samples,adc-api,acm,can
-    ```
+    The standard firmware, which every board is shipped with, has no CAN. Change to the lab firmware with
+    `pw fw update --variant lab`. The page about [the two firmwares](variants.md) says what else changes.
 
 ## What CAN is
 

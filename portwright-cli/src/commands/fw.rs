@@ -1,10 +1,13 @@
 //! `portwright fw` - firmware version and update over USB, no debug probe (CLI-10, FW-12), from the latest release
 //! (CLI-60), and the first flash of a board without firmware (CLI-82).
 
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::io::{self, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use clap::builder::{PossibleValuesParser, TypedValueParser};
 use clap::{Args, Subcommand};
 use clap_complete::engine::ArgValueCompleter;
 use indicatif::{ProgressBar, ProgressStyle};
@@ -19,6 +22,7 @@ use portwright_core::release::{
 };
 use portwright_core::signature::SignatureError;
 use portwright_core::update::{FirmwareImage, FirmwareVersion, UpdateReport, UpdateStep};
+use portwright_core::variant::{self, FirmwareVariant, SHIPPED, VariantChange};
 
 use crate::cli::Format;
 use crate::completion;
@@ -44,6 +48,10 @@ pub enum Fw {
     /// An ELF given as a file is written without a signature check, and a line on stderr says so: only give one you
     /// trust.
     ///
+    /// The dongle keeps the firmware variant it runs, standard or lab. --variant switches it: standard has the USB
+    /// network interface, lab has CAN in its room. A switch says what is gained and lost and asks first; --yes answers
+    /// for a script. The settings stay. An ELF of the other variant is refused without --variant.
+    ///
     /// Reboots the dongle into the STM32 ROM bootloader, erases, writes and verifies the image, starts it and prints
     /// the old and the new version. Takes about 45 seconds. The USB hub in the dongle stays
     /// up, so devices behind it are not disturbed until the new firmware starts.
@@ -54,6 +62,7 @@ pub enum Fw {
     #[command(after_help = "Examples:
   pw fw update                 the latest release on the selected dongle
   pw fw update --all           the latest release on every connected dongle, one after another
+  pw fw update --variant lab   switch to the lab firmware, which has CAN and no network interface
   pw fw update portwright.elf  an ELF built here (fw/portwright/target/thumbv6m-none-eabi/release/portwright)")]
     Update(Update),
     /// Flash a board that has no firmware yet, over USB: it waits in the STM32 ROM bootloader
@@ -68,6 +77,9 @@ pub enum Fw {
     /// Interrupted anywhere else, the board can be flashed again. The boot page is written too, unless the board has the
     /// same one. The bootloader does not tell the board's revision:
     /// flash revision B boards only.
+    ///
+    /// Nor does it tell which firmware variant the board had: without --variant the standard one is written, and a line
+    /// on stderr says so.
     #[command(after_help = "Examples:
   pw fw first-flash                   the latest release on the only board in the bootloader
   pw --device 2038 fw first-flash     one of several, by the start of its serial
@@ -90,6 +102,9 @@ pub struct FirstFlash {
     /// Leave the chip's option bytes alone: the boot button does nothing until `pw fw boot-button`
     #[arg(long)]
     no_boot_button: bool,
+    /// The firmware variant to write: standard (USB network interface) or lab (CAN) [default: the ELF's, or standard]
+    #[arg(long, value_name = "VARIANT", value_parser = variant_parser())]
+    variant: Option<FirmwareVariant>,
 }
 
 #[derive(Debug, Args)]
@@ -103,6 +118,19 @@ pub struct Update {
     /// Write the latest release also to a dongle that already runs it, or a newer version
     #[arg(long)]
     force: bool,
+    /// Switch to this firmware variant: standard (USB network interface) or lab (CAN) [default: the one that runs]
+    #[arg(long, value_name = "VARIANT", value_parser = variant_parser())]
+    variant: Option<FirmwareVariant>,
+    /// Switch the variant without asking; other updates never ask
+    #[arg(short = 'y', long)]
+    yes: bool,
+}
+
+/// `standard` or `lab`.
+fn variant_parser() -> impl TypedValueParser<Value = FirmwareVariant> {
+    PossibleValuesParser::new(FirmwareVariant::ALL.map(FirmwareVariant::name)).try_map(|name| {
+        FirmwareVariant::from_name(&name).ok_or_else(|| format!("no firmware variant {name}"))
+    })
 }
 
 pub fn run(ctx: &Context, cmd: Fw) -> anyhow::Result<ExitCode> {
@@ -122,14 +150,29 @@ fn first_flash(ctx: &Context, args: &FirstFlash) -> anyhow::Result<ExitCode> {
     let board = runtime.block_on(first_flash::find_rom_board(boards, selector.as_ref()))?;
     let mut out = Output::stdout(ctx);
     let (image, release) = match &args.elf {
-        Some(path) => (local_image(ctx, path)?, None),
+        Some(path) => {
+            let image = local_image(ctx, path)?;
+            if let Err(why) = is_the_variant_asked_for(&image, args.variant) {
+                return Ok(ctx.fail(ExitCode::BadArgs, why));
+            }
+            (image, None)
+        }
         None => {
             let latest = latest(ctx)?;
             warn_of_an_old_release(ctx, &latest);
-            let downloaded = download(ctx, &latest)?;
+            let variant = args.variant.unwrap_or_else(|| {
+                ctx.explain(format!(
+                    "a board in the bootloader cannot say which firmware it had: writing the {SHIPPED} firmware \
+                     (--variant {} for the other)",
+                    other(SHIPPED)
+                ));
+                SHIPPED
+            });
+            let downloaded = download(ctx, &latest, variant)?;
             if ctx.format == Format::Text {
                 out.record(&Checked {
                     release: &latest,
+                    variant,
                     signed_by: &downloaded.signed_by,
                 })?;
             }
@@ -324,7 +367,9 @@ fn version(ctx: &Context) -> anyhow::Result<ExitCode> {
     })?;
     let latest = latest(ctx);
     let refused = match (&latest, ctx.host.releases.as_deref()) {
-        (Ok(r), Some(source)) => release::signature_asset(source, r).err(),
+        (Ok(r), Some(source)) => {
+            release::signature_asset(source, r, fw.variant.unwrap_or(SHIPPED)).err()
+        }
         _ => None,
     };
     Output::stdout(ctx).emit(&Version {
@@ -463,44 +508,70 @@ fn line_note(api: &ApiLine, th: &Theme) -> String {
 enum Source {
     File(FirmwareImage),
     /// The latest release, downloaded once a dongle needs it.
-    Release(FirmwareRelease),
+    Release(Box<FirmwareRelease>),
 }
 
 fn update(ctx: &Context, args: &Update) -> anyhow::Result<ExitCode> {
     let source = match &args.elf {
-        Some(path) => Source::File(local_image(ctx, path)?),
+        Some(path) => {
+            let image = local_image(ctx, path)?;
+            if let Err(why) = is_the_variant_asked_for(&image, args.variant) {
+                return Ok(ctx.fail(ExitCode::BadArgs, why));
+            }
+            Source::File(image)
+        }
         None => {
             let latest = latest(ctx)?;
             warn_of_an_old_release(ctx, &latest);
-            Source::Release(latest)
+            Source::Release(Box::new(latest))
         }
     };
     let runtime = super::runtime()?;
     let entries = runtime.block_on(targets(ctx, args.all))?;
-    let planned = plan(&runtime, &entries, &source, args.force);
+    let planned: Vec<Planned> = entries
+        .iter()
+        .map(|entry| plan(ctx, &runtime, entry, &source, args))
+        .collect();
+    if let Some(to) = args.variant
+        && let Err(exit) = agree_to_switch(ctx, &entries, &planned, to, args.yes)
+    {
+        return Ok(exit);
+    }
 
     let mut out = Output::stdout(ctx);
-    let downloaded;
-    let (image, release) = match &source {
-        Source::File(image) => (Some(image), None),
-        Source::Release(r) if planned.iter().any(Option::is_none) => {
-            downloaded = download(ctx, r)?;
-            if ctx.format == Format::Text {
-                out.record(&Checked {
-                    release: r,
-                    signed_by: &downloaded.signed_by,
-                })?;
+    let mut downloaded = BTreeMap::new();
+    if let Source::Release(release) = &source {
+        for planned in &planned {
+            let Planned::Write { variant, .. } = *planned else {
+                continue;
+            };
+            if let Entry::Vacant(slot) = downloaded.entry(variant) {
+                let files = slot.insert(download(ctx, release, variant)?);
+                if ctx.format == Format::Text {
+                    out.record(&Checked {
+                        release,
+                        variant,
+                        signed_by: &files.signed_by,
+                    })?;
+                }
             }
-            (Some(&downloaded.image), Some(r))
         }
-        Source::Release(_) => (None, None),
-    };
+    }
 
+    let change = match args.variant {
+        Some(_) => VariantChange::Allow,
+        None => VariantChange::Refuse,
+    };
     let mut outcomes = entries.iter().zip(planned).map(|(entry, planned)| {
-        planned.unwrap_or_else(|| {
-            let image = image.expect("an image is ready when a dongle needs one");
-            write(ctx, &runtime, entry, image, release)
-        })
+        let variant = match planned {
+            Planned::Leave(outcome) => return *outcome,
+            Planned::Write { variant, .. } => variant,
+        };
+        let (image, release) = match &source {
+            Source::File(image) => (image, None),
+            Source::Release(release) => (&downloaded[&variant].image, Some(release.as_ref())),
+        };
+        write(ctx, &runtime, entry, (image, change), release)
     });
     if args.all {
         report_all(ctx.format, &mut out, outcomes)
@@ -557,41 +628,164 @@ async fn or_in_bootloader(
     ))
 }
 
-/// What happens to each dongle before anything is written: `None` gets the image. With a release and without
-/// `--force`, a dongle already on it or on a newer version is left alone.
+/// What an update does with one dongle, before anything is written.
+enum Planned {
+    /// Nothing is written, for this reason.
+    Leave(Box<Outcome>),
+    /// It gets the image of `variant`.
+    Write {
+        variant: FirmwareVariant,
+        /// It runs the other variant now.
+        is_switch: bool,
+    },
+}
+
+/// What happens to the dongle `entry`. It keeps the variant it runs, unless `--variant` names one. With a release and
+/// without `--force`, a dongle already on it or on a newer version is left alone, a switch to the other variant of the
+/// same version excepted.
 fn plan(
+    ctx: &Context,
     runtime: &tokio::runtime::Runtime,
-    entries: &[DeviceEntry],
+    entry: &DeviceEntry,
     source: &Source,
-    force: bool,
-) -> Vec<Option<Outcome>> {
-    let Source::Release(latest) = source else {
-        return entries.iter().map(|_| None).collect();
+    args: &Update,
+) -> Planned {
+    let leave = |skip| {
+        Planned::Leave(Box::new(Outcome {
+            serial: entry.serial.clone(),
+            result: Err(skip),
+            release: None,
+        }))
     };
-    if force {
-        return entries.iter().map(|_| None).collect();
-    }
-    entries
-        .iter()
-        .map(|entry| {
-            let skip = match runtime.block_on(running_version(entry)) {
-                Ok(fw) => match Freshness::of(&fw, latest) {
-                    f if f.wants_update() => return None,
-                    Freshness::Newer => Skip::Newer {
-                        runs: fw,
-                        latest: latest.tag.clone(),
-                    },
-                    _ => Skip::UpToDate(fw),
-                },
-                Err(e) => Skip::Failed(e.into()),
+    let runs = match runtime.block_on(running_version(entry)) {
+        Ok(fw) => Some(fw),
+        // a file, or --force, is also for a firmware that cannot say what it is; a switch is not
+        Err(_) if args.variant.is_none() && (args.force || matches!(source, Source::File(_))) => {
+            None
+        }
+        Err(e) => return leave(Skip::Failed(e.into())),
+    };
+    let old = runs.as_ref().and_then(|fw| fw.variant);
+    let is_switch = args.variant.is_some() && old.is_some() && args.variant != old;
+    let latest = match source {
+        Source::File(image) => {
+            return Planned::Write {
+                // only to tell a switch: the image is there, and the update refuses the other variant itself
+                variant: image.variant().unwrap_or(SHIPPED),
+                is_switch,
             };
-            Some(Outcome {
-                serial: entry.serial.clone(),
-                result: Err(skip),
-                release: None,
-            })
+        }
+        Source::Release(latest) => latest,
+    };
+    if let Some(fw) = runs
+        && !args.force
+    {
+        match Freshness::of(&fw, latest) {
+            Freshness::Newer => {
+                return leave(Skip::Newer {
+                    runs: fw,
+                    latest: latest.tag.clone(),
+                });
+            }
+            f if is_current(f, old, args.variant) => return leave(Skip::UpToDate(fw)),
+            _ => {}
+        }
+    }
+    let variant = args.variant.or(old).unwrap_or_else(|| {
+        ctx.explain(format!(
+            "{}: its firmware does not say which variant it is: writing the {SHIPPED} firmware (--variant {} for the \
+             other)",
+            entry.serial,
+            other(SHIPPED)
+        ));
+        SHIPPED
+    });
+    Planned::Write { variant, is_switch }
+}
+
+/// Nothing to write: the latest release runs, as the variant `asked` for. A firmware that does not say its variant is not
+/// known to be that one.
+fn is_current(
+    freshness: Freshness,
+    runs: Option<FirmwareVariant>,
+    asked: Option<FirmwareVariant>,
+) -> bool {
+    !freshness.wants_update() && asked.is_none_or(|asked| runs == Some(asked))
+}
+
+/// The variant that is not `variant`.
+fn other(variant: FirmwareVariant) -> FirmwareVariant {
+    match variant {
+        FirmwareVariant::Standard => FirmwareVariant::Lab,
+        FirmwareVariant::Lab => FirmwareVariant::Standard,
+    }
+}
+
+/// Tells what the switch to `to` changes, for all dongles that switch at once, and asks for it unless `is_agreed`
+/// (`--yes`). The exit code when it is not to be.
+fn agree_to_switch(
+    ctx: &Context,
+    entries: &[DeviceEntry],
+    planned: &[Planned],
+    to: FirmwareVariant,
+    is_agreed: bool,
+) -> Result<(), ExitCode> {
+    let switching: Vec<&str> = entries
+        .iter()
+        .zip(planned)
+        .filter(|(_, p)| {
+            matches!(
+                p,
+                Planned::Write {
+                    is_switch: true,
+                    ..
+                }
+            )
         })
-        .collect()
+        .map(|(entry, _)| entry.serial.as_str())
+        .collect();
+    if switching.is_empty() {
+        return Ok(());
+    }
+    let from = other(to);
+    let boards = switching.join(", ");
+    ctx.explain(format!("{boards}: from the {from} to the {to} firmware"));
+    ctx.explain(format!("gained: {}", variant::only_in(to)));
+    ctx.explain(format!("lost: {}", variant::only_in(from)));
+    ctx.explain("the settings stay");
+    if is_agreed {
+        return Ok(());
+    }
+    if !ctx.can_ask() {
+        return Err(ctx.fail(
+            ExitCode::BadArgs,
+            "a switch of the variant needs --yes where nobody can be asked; nothing was written",
+        ));
+    }
+    if ctx.confirm(format!("write the {to} firmware to {boards}?")) {
+        Ok(())
+    } else {
+        Err(ctx.fail(ExitCode::Failure, "nothing was written"))
+    }
+}
+
+/// Refuses a file that is not the variant `--variant` names, with the reason.
+fn is_the_variant_asked_for(
+    image: &FirmwareImage,
+    asked: Option<FirmwareVariant>,
+) -> Result<(), String> {
+    let Some(asked) = asked else {
+        return Ok(());
+    };
+    match image.variant() {
+        Some(is) if is == asked => Ok(()),
+        Some(is) => Err(format!(
+            "the ELF is the {is} firmware, not the {asked} one; nothing was written"
+        )),
+        None => Err(format!(
+            "the ELF does not say that it is the {asked} firmware; nothing was written"
+        )),
+    }
 }
 
 /// Writes `image` to the listed dongle `entry`, with a progress bar on stderr.
@@ -599,14 +793,14 @@ fn write(
     ctx: &Context,
     runtime: &tokio::runtime::Runtime,
     entry: &DeviceEntry,
-    image: &FirmwareImage,
+    (image, change): (&FirmwareImage, VariantChange),
     release: Option<&FirmwareRelease>,
 ) -> Outcome {
     let bar = Bar::new(ctx);
     let report = runtime.block_on(async {
         let dongle = AnyLine::open_entry(entry.clone()).await?;
         dongle
-            .update_firmware(&ctx.host.rom_boards, image, |step, done, total| {
+            .update_firmware(&ctx.host.rom_boards, image, change, |step, done, total| {
                 bar.step(step, done, total)
             })
             .await
@@ -658,11 +852,15 @@ async fn running_version(entry: &DeviceEntry) -> portwright_core::Result<Firmwar
 }
 
 /// The release's image, its SHA-256 and its signature checked.
-fn download(ctx: &Context, r: &FirmwareRelease) -> anyhow::Result<Downloaded> {
+fn download(
+    ctx: &Context,
+    r: &FirmwareRelease,
+    variant: FirmwareVariant,
+) -> anyhow::Result<Downloaded> {
     let source = ctx.host.releases.as_deref().ok_or(ReleaseError::NoSource)?;
     let bar = Bar::new(ctx);
-    let downloaded = release::download(source, r, &mut |done, total| {
-        bar.download(&r.elf.name, done, total);
+    let downloaded = release::download(source, r, variant, &mut |done, total| {
+        bar.download(&r.files(variant).elf.name, done, total);
     });
     bar.finish();
     Ok(downloaded.map_err(portwright_core::Error::from)?)
@@ -671,6 +869,7 @@ fn download(ctx: &Context, r: &FirmwareRelease) -> anyhow::Result<Downloaded> {
 /// A downloaded release that passed its checks: the first line of `--format text`, before any dongle's.
 struct Checked<'a> {
     release: &'a FirmwareRelease,
+    variant: FirmwareVariant,
     /// The key that signed it.
     signed_by: &'a str,
 }
@@ -682,7 +881,7 @@ impl Render for Checked<'_> {
             "{} {}: {}, SHA-256 {}, {} {}",
             th.key("release"),
             th.value(&self.release.tag),
-            self.release.elf.name,
+            self.release.files(self.variant).elf.name,
             th.ok("matches"),
             th.ok("signed"),
             th.dim(format!("(key {})", self.signed_by))
@@ -929,7 +1128,24 @@ mod tests {
             git: Some("841ef1f".into()),
             dirty: true,
             profile: "release".into(),
+            variant: Some(FirmwareVariant::Lab),
         }
+    }
+
+    #[test]
+    fn the_latest_version_is_current_only_as_the_variant_asked_for() {
+        use FirmwareVariant::{Lab, Standard};
+        let up_to_date = |runs, asked| is_current(Freshness::UpToDate, runs, asked);
+        assert!(up_to_date(Some(Standard), None));
+        assert!(up_to_date(None, None));
+        assert!(up_to_date(Some(Lab), Some(Lab)));
+        assert!(!up_to_date(Some(Standard), Some(Lab)));
+        assert!(!up_to_date(None, Some(Lab)), "it does not say what it is");
+        assert!(!is_current(
+            Freshness::UpdateAvailable,
+            Some(Lab),
+            Some(Lab)
+        ));
     }
 
     fn release(version: &str) -> FirmwareRelease {
@@ -940,12 +1156,19 @@ mod tests {
             name,
             size_bytes: 1,
         };
+        let files = |variant| {
+            let (elf, checksum) = release::asset_names(variant, &version.parse().unwrap());
+            release::FirmwareFiles {
+                signature: Some(asset(format!("{elf}.minisig"))),
+                elf: asset(elf),
+                checksum: asset(checksum),
+            }
+        };
         FirmwareRelease {
             tag: format!("v{version}"),
             version: version.parse().unwrap(),
-            elf: asset(format!("portwright-fw-{version}.elf")),
-            checksum: asset(format!("portwright-fw-{version}.elf.sha256")),
-            signature: Some(asset(format!("portwright-fw-{version}.elf.minisig"))),
+            standard: files(FirmwareVariant::Standard),
+            lab: files(FirmwareVariant::Lab),
         }
     }
 
@@ -974,11 +1197,12 @@ mod tests {
         };
         assert_eq!(
             render(Format::Text, &v),
-            "portwright 0.20.18 (841ef1f-dirty, release)\nportwright_api 0.5.1\nboot page 1\nlatest 0.20.19 (v0.20.19), update available: pw fw update\n"
+            "portwright 0.20.18 lab (841ef1f-dirty, release)\nportwright_api 0.5.1\nboot page 1\nlatest 0.20.19 (v0.20.19), update available: pw fw update\n"
         );
         let v: serde_json::Value = serde_json::from_str(&render(Format::Json, &v)).unwrap();
         assert_eq!(v["version"], "0.20.18");
         assert_eq!(v["git"], "841ef1f");
+        assert_eq!(v["variant"], "lab");
         assert_eq!(v["api_version"], "0.5.1");
         assert_eq!(v["api_line"], "this_host");
         assert_eq!(v["boot_page"]["version"], 1);
@@ -1103,7 +1327,7 @@ mod tests {
         };
         assert_eq!(
             render(Format::Text, &Report(&r)),
-            "204B319B5431: portwright 0.20.18 (841ef1f-dirty, release) -> portwright 0.20.19 (841ef1f, release), 415000 bytes in 43.2 s\n"
+            "204B319B5431: portwright 0.20.18 lab (841ef1f-dirty, release) -> portwright 0.20.19 lab (841ef1f, release), 415000 bytes in 43.2 s\n"
         );
         let v: serde_json::Value =
             serde_json::from_str(&render(Format::Json, &Report(&r))).unwrap();

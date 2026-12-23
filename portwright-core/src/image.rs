@@ -12,11 +12,13 @@ use std::path::Path;
 pub use portwright_board::boot::image::PageInfo;
 use portwright_board::boot::image::{
     BENCH_VERSION, BOOT_PAGE_BYTES, FLASH_PAGE_BYTES, FLASH_START, HEADER_BYTES, HEADER_START,
-    Header, IMAGE_END, IMAGE_START, LAYOUT, VERSION_START, read_version,
+    Header, IMAGE_END, IMAGE_START, LAYOUT, VARIANT_START, VERSION_START, read_variant,
+    read_version,
 };
 use ww_boot_rom::stm32g0::{self, DOUBLEWORD_BYTES};
 use ww_boot_rom::ww_stm32_dfu::{self, DfuIo, Dfuse, FlashOptions, Image, Progress};
 
+use crate::variant::FirmwareVariant;
 use crate::{Error, Result};
 
 /// Longest ELF read from a file.
@@ -31,6 +33,7 @@ pub struct FirmwareImage {
     /// The firmware from [IMAGE_START] on, as long as the header says.
     body: Vec<u8>,
     version: Option<semver::Version>,
+    variant: Option<FirmwareVariant>,
     /// The board revision a release's image is signed for, `None` for a file nobody vouches for.
     signed_revision: Option<&'static str>,
 }
@@ -41,6 +44,7 @@ impl fmt::Debug for FirmwareImage {
             .field("bytes", &self.body.len())
             .field("boot_page", &self.page)
             .field("version", &self.version)
+            .field("variant", &self.variant)
             .finish_non_exhaustive()
     }
 }
@@ -96,6 +100,7 @@ impl FirmwareImage {
                 "is a bench image for one board ({version}), its pins are not those of this one"
             ));
         }
+        let variant = read_variant(&head[(VARIANT_START - HEADER_START) as usize..]);
         let stamp = match Header::from_bytes(&header).and_then(|h| h.check(body).map(|()| h)) {
             Ok(stamp) => stamp,
             Err(why) => {
@@ -114,6 +119,7 @@ impl FirmwareImage {
             header,
             body: body.to_vec(),
             version,
+            variant,
             signed_revision: None,
         })
     }
@@ -131,6 +137,11 @@ impl FirmwareImage {
     /// The version the image says it is, `None` when it does not say one: built before the version record.
     pub fn version(&self) -> Option<&semver::Version> {
         self.version.as_ref()
+    }
+
+    /// Which firmware of a release the image says it is, `None` when it does not say.
+    pub fn variant(&self) -> Option<FirmwareVariant> {
+        self.variant
     }
 
     /// The same image as the firmware of a release signed for boards of `revision`.
@@ -268,14 +279,17 @@ mod tests {
         assert_eq!(image.page().layout, LAYOUT);
         assert!(image.update_bytes() > HEADER_BYTES);
         assert_eq!(image.version(), Some(&semver::Version::new(0, 25, 0)));
+        assert_eq!(image.variant(), Some(FirmwareVariant::Standard));
         assert_eq!(image.signed_revision(), None);
     }
 
     /// A firmware from before the version record is still a firmware: only a release needs the version.
     #[test]
-    fn an_image_without_a_version_is_taken() {
+    fn an_image_without_a_version_or_a_variant_is_taken() {
         let image = FirmwareImage::from_segments(&flipped(VERSION_START)).unwrap();
         assert_eq!(image.version(), None);
+        let image = FirmwareImage::from_segments(&flipped(VARIANT_START)).unwrap();
+        assert_eq!(image.variant(), None);
     }
 
     /// Its pins are those of one bench board: `pw` must not write it, by name of a file either.

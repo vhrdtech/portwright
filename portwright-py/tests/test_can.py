@@ -13,7 +13,7 @@ from portwright.mock import MockDevice
 
 @pytest.fixture
 def mock():
-    return MockDevice()
+    return MockDevice(variant="lab")
 
 
 @pytest.fixture
@@ -124,7 +124,7 @@ def test_filters(pw, mock):
 
 def test_asyncio():
     async def main():
-        mock = MockDevice()
+        mock = MockDevice(variant="lab")
         async with await mock.open_async() as pw:
             await pw.vio.set_level(3.3)
             await pw.power.on()
@@ -212,3 +212,9 @@ def test_python_can_refusals(pw):
         assert pw.can.plug.state.mode == "listen-only"
         with pytest.raises(can.CanOperationError, match="listen-only"):
             bus.send(message())
+
+
+def test_the_standard_firmware_names_the_switch():
+    with MockDevice().open() as pw:
+        with pytest.raises(portwright.Unimplemented, match="pw fw update --variant lab"):
+            pw.can.plug.state

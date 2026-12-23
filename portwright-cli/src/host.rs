@@ -142,6 +142,8 @@ pub enum Source {
     Stdin,
     /// These bytes, then the end of the input.
     Bytes(Arc<Mutex<Vec<u8>>>),
+    /// What a person types at a terminal, a line at a time, for a test of a question.
+    Typed(Arc<Mutex<Vec<u8>>>),
 }
 
 impl Source {
@@ -155,6 +157,7 @@ impl Source {
         match self {
             Source::Stdin => io::stdin().is_terminal(),
             Source::Bytes(_) => false,
+            Source::Typed(_) => true,
         }
     }
 
@@ -195,6 +198,16 @@ impl Source {
                 );
                 if !bytes.is_empty() {
                     _ = tx.try_send(bytes);
+                }
+            }
+            Source::Typed(buf) => {
+                let mut typed = buf
+                    .lock()
+                    .expect("a reader never panics holding the buffer");
+                let line_end = typed.iter().position(|&b| b == b'\n');
+                let line: Vec<u8> = typed.drain(..line_end.map_or(0, |end| end + 1)).collect();
+                if !line.is_empty() {
+                    _ = tx.try_send(line);
                 }
             }
         }

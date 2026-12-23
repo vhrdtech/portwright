@@ -12,6 +12,7 @@ expression: "serde_json::to_string_pretty(&json).unwrap()"
     "git": null,
     "name": "portwright",
     "profile": "release",
+    "variant": "standard",
     "version": "0.25.0"
   },
   "new_api": {

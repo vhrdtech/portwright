@@ -5,6 +5,7 @@ use std::time::Duration;
 use portwright_core::any_line::AnyLine;
 use portwright_core::api::{Led, LedMode};
 use portwright_core::first_flash::{BootButton, BootButtonChoice, first_flash};
+use portwright_core::variant::VariantChange;
 use portwright_core::vbus::{DEFAULT_MAX_VOLTAGE_V, force_on};
 
 use super::header::is_relay_open;
@@ -42,7 +43,11 @@ pub fn firmware(cx: &mut Cx) -> Work<'_> {
                 cx.noted("bootloader_behind_the_hub", "not seen: it has a firmware");
                 cx.serial = Some(entry.serial.clone());
                 let link = AnyLine::open_entry(*entry).await?;
-                let r = link.update_firmware(&boards, &image, |_, _, _| {}).await?;
+                // the tester names the image: it may be either variant
+                let change = VariantChange::Allow;
+                let r = link
+                    .update_firmware(&boards, &image, change, |_, _, _| {})
+                    .await?;
                 cx.measured("flash_seconds", r.seconds, "s");
                 r.new
             }

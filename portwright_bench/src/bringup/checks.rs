@@ -13,6 +13,7 @@ use portwright_core::api::{
 };
 use portwright_core::levels::Side;
 use portwright_core::update::FirmwareVersion;
+use portwright_core::variant::{FirmwareVariant, VariantChange, switch_command};
 use portwright_core::ww_gpio::{Level, Mode};
 use portwright_core::{Dongle, Error, adc, debug, vbus};
 use ww_si::{Prefix, Second};
@@ -77,7 +78,13 @@ pub fn identity(cx: &mut Cx) -> Step<'_> {
             .map_or_else(String::new, |b| b.revision.as_str().trim().to_owned());
         cx.expect("revision", revision, "B", "AGENTS.md: rev B only");
         match s.firmware {
-            Some(f) => cx.noted("firmware", FirmwareVersion::from_summary(&f).to_string()),
+            Some(f) => {
+                let runs = FirmwareVersion {
+                    variant: s.firmware_variant,
+                    ..FirmwareVersion::from_summary(&f)
+                };
+                cx.noted("firmware", runs.to_string());
+            }
             None => cx.noted("firmware", "not answered"),
         }
         cx.noted("variant", format!("{:?}", s.variant));
@@ -174,6 +181,12 @@ fn uid_bytes(hex: &str) -> Option<[u8; 12]> {
 pub fn network(cx: &mut Cx) -> Step<'_> {
     Box::pin(async move {
         const API_21: &str = "FEATURES.md API-21";
+        if cx.first()?.device().firmware_variant().await? == Some(FirmwareVariant::Lab) {
+            return Err(Halt::NotRun(format!(
+                "the lab firmware has no network interface; `{}` switches to the standard firmware",
+                switch_command(FirmwareVariant::Standard)
+            )));
+        }
         let uid = cx.first()?.device().uid().await?;
         let uid = uid_bytes(&uid).ok_or_else(|| Error::Link(format!("chip UID {uid:?}")))?;
         let device = portwright_board::net::Addresses::from_uid(&uid).device;
@@ -828,7 +841,7 @@ pub fn firmware_update(cx: &mut Cx) -> Step<'_> {
         cx.close(board).await;
         let link = AnyLine::open_entry(entry).await?;
         let report = link
-            .update_firmware(&cx.boards, &image, |_, _, _| {})
+            .update_firmware(&cx.boards, &image, VariantChange::Refuse, |_, _, _| {})
             .await?;
         cx.connect(board).await?;
         if let Some(old) = &report.old {

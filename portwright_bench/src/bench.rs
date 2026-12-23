@@ -19,12 +19,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::cast;
 use portwright_cli::exit::ExitCode;
-use portwright_cli::host::{Clock, Host, Sink, Tap, TapTerminal};
+use portwright_cli::host::{Clock, Host, Sink, Source, Tap, TapTerminal};
 use portwright_core::first_flash::Boards;
 use portwright_core::mock::blank::SimBoards;
 pub use portwright_core::mock::release::MockReleases;
 pub use portwright_core::mock::scene::Scene;
 use portwright_core::mock::{BENCH_USB_PATH, MockDevice, MockDeviceExt as _, MockState, OtherLine};
+pub use portwright_core::variant::FirmwareVariant;
 
 /// Scene time between the end of one command line and the start of the next: about how long a person takes to
 /// read the output and type the next command.
@@ -348,6 +349,24 @@ impl Bench {
     #[must_use]
     pub fn with_releases(mut self, releases: MockReleases) -> Self {
         self.host.releases = Some(Arc::new(releases));
+        self
+    }
+
+    /// The same bench with the firmware `variant` on every dongle.
+    #[must_use]
+    pub fn with_variant(self, variant: FirmwareVariant) -> Self {
+        for mock in &self.mocks {
+            self.runtime
+                .block_on(mock.with(move |s| s.firmware_variant = variant));
+        }
+        self
+    }
+
+    /// The same bench on a terminal where a person types `lines`, one for each question `pw` asks.
+    #[must_use]
+    pub fn with_typed(mut self, lines: &str) -> Self {
+        self.host.stdin = Source::Typed(Arc::new(Mutex::new(lines.as_bytes().to_vec())));
+        self.set_terminal(Some(TERMINAL));
         self
     }
 

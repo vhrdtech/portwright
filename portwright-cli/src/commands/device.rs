@@ -16,7 +16,7 @@ use portwright_core::any_line::Line;
 use portwright_core::device::TreeNode;
 use portwright_core::levels::DeviceSummary;
 use portwright_core::release::UPDATE_COMMAND;
-use portwright_core::{DeviceEntry, Dongle, Selector};
+use portwright_core::{DeviceEntry, Dongle, FirmwareVariant, Selector};
 
 mod counters;
 mod label;
@@ -347,6 +347,7 @@ pub(crate) struct Info {
     variant: String,
     board: Option<String>,
     firmware: Option<String>,
+    firmware_variant: Option<FirmwareVariant>,
     uid: Option<String>,
     label: Option<String>,
     last_reset: Option<String>,
@@ -367,6 +368,7 @@ impl Info {
                 let v = &f.version;
                 format!("{} {}.{}.{}", f.name.as_str(), v.major, v.minor, v.patch)
             }),
+            firmware_variant: s.firmware_variant,
             uid: s.uid.as_ref().map(ToString::to_string),
             label: s.label.as_ref().map(ToString::to_string),
             last_reset: s.last_reset.as_ref().map(|r| format!("{:?}", r.cause)),
@@ -391,7 +393,11 @@ impl Render for Info {
         row(out, "serial", Some(&self.serial))?;
         row(out, "variant", Some(&self.variant))?;
         row(out, "board", self.board.as_deref())?;
-        row(out, "firmware", self.firmware.as_deref())?;
+        let firmware = match (&self.firmware, self.firmware_variant) {
+            (Some(firmware), Some(variant)) => Some(format!("{firmware} {variant}")),
+            (firmware, _) => firmware.clone(),
+        };
+        row(out, "firmware", firmware.as_deref())?;
         writeln!(
             out,
             "{:<12}{}",
@@ -410,6 +416,7 @@ impl Render for Info {
             "variant": self.variant,
             "board": self.board,
             "firmware": self.firmware,
+            "firmware_variant": self.firmware_variant.map(FirmwareVariant::name),
             "api_version": self.api_version,
             "uid": self.uid,
             "label": self.label,

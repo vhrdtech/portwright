@@ -39,6 +39,7 @@ pub mod trace;
 pub mod udev;
 pub mod update;
 pub mod usb;
+pub mod variant;
 
 pub use device::{DeviceEntry, Dongle, Selector, set_client_kind};
 pub use error::{DeviceError, DeviceErrorKind, Error, Result};
@@ -48,6 +49,8 @@ pub use wire_weaver_client::ClientKind;
 pub use ww_gpio;
 pub use ww_i2c;
 pub use ww_indication;
+
+pub use variant::FirmwareVariant;
 
 /// Power into the DUT of a meter reading, in W: `vbus_in` x `current` (the device doesn't send it, it is exactly
 /// this product; the U601 drop is not measured).

@@ -1,0 +1,10 @@
+$ pw fw update --variant lab --yes
+release v0.25.0: portwright-fw-lab-0.25.0.elf, SHA-256 matches, signed (key test-only)
+0035002B3133510A37363436: portwright 0.24.0 standard (release) -> portwright 0.25.0 lab (release), 6200 bytes in 3.6 s
+portwright: 0035002B3133510A37363436: from the standard to the lab firmware
+portwright: gained: CAN and CAN FD: `pw can`, and `pw.can` in Python
+portwright: lost: the USB network interface: the start page in a browser, and the API over WebSocket and UDP
+portwright: the settings stay
+$ pw can status
+plug (can0) closed
+header (can1) closed

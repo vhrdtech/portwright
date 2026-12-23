@@ -6,7 +6,7 @@ path        cli/device_info
 serial
 variant     Main
 board       Portwright B153 rev B
-firmware    portwright-mock 0.2.0
+firmware    portwright-mock 0.2.0 standard
 api         ?
 uid         0049002A3133510B37363436
 label       bench

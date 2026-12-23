@@ -12,6 +12,7 @@ use defmt::{info, warn};
 use embassy_time::Instant;
 use portwright_api::BoardVariant;
 use portwright_api::Cause;
+use portwright_board::boot::image;
 use portwright_board::power::{
     CUT_CURRENT_DEFAULT_MA, Limits, REVERSE_MARGIN_DEFAULT_MV, cut_current_error, cut_current_ma,
     reverse_margin_error, reverse_margin_mv,
@@ -50,6 +51,21 @@ impl ServerState {
                 version: info.version,
             }),
             // flashed without a boot page, by a tool of its own
+            None => GetResult::Unimplemented,
+        }
+    }
+
+    pub(super) fn get_device_firmware_variant(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> GetResult<portwright_api::FirmwareVariant, CommonError<'_, Cause>> {
+        // set by build.rs from the cargo features, as the record in the image is
+        match option_env!("FIRMWARE_VARIANT").and_then(image::FirmwareVariant::from_name) {
+            Some(image::FirmwareVariant::Standard) => {
+                Value(portwright_api::FirmwareVariant::Standard)
+            }
+            Some(image::FirmwareVariant::Lab) => Value(portwright_api::FirmwareVariant::Lab),
+            // a build of a developer that is neither
             None => GetResult::Unimplemented,
         }
     }

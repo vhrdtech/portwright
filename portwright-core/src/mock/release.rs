@@ -1,42 +1,57 @@
 //! Firmware releases for tests and the book (CLI-60): [MockReleases] serves one release from memory, as GitHub
-//! serves `vhrdtech/portwright`'s, with an image a mock dongle boots ([mock_firmware_elf]). Its signature (CLI-61) is
+//! serves `vhrdtech/portwright`'s, with images a mock dongle boots ([mock_firmware_elf]). Their signatures (CLI-61) are
 //! made with a key pair of its own, forgotten once the release is signed: no other source accepts it.
 
 use crate::release::{
-    Asset, FirmwareRelease, GITHUB_REPO, ReleaseError, ReleaseSource, asset_names, checksum_file,
-    signature_name,
+    Asset, FirmwareFiles, FirmwareRelease, GITHUB_REPO, ReleaseError, ReleaseSource, asset_names,
+    checksum_file, signature_name,
 };
 use crate::signature::{ReleaseKey, statement};
+use crate::variant::FirmwareVariant;
 use minisign::{KeyAlgorithm, KeyPair};
-use portwright_board::boot::image::{FLASH_START, Header, IMAGE_START, version_record};
+use portwright_board::boot::image::{
+    FLASH_START, Header, IMAGE_START, variant_record, version_record,
+};
 use portwright_boot::BOOT_PAGE;
 
-/// The first bytes of a mock firmware; the version follows as three little-endian `u32`.
+/// The first bytes of a mock firmware; the version follows as three little-endian `u32`, then the variant as one, its
+/// place in [FirmwareVariant::ALL].
 const MOCK_FIRMWARE_MARKER: &[u8; 8] = b"PWMOCKFW";
 /// The first bytes of one that crashes at every start.
 const CRASHING_FIRMWARE_MARKER: &[u8; 8] = b"PWMOCKCR";
-/// Bytes of the marker and the version.
-pub(super) const MOCK_HEADER_BYTES: usize = 20;
+/// Bytes of the marker, the version and the variant.
+pub(super) const MOCK_HEADER_BYTES: usize = 24;
 
-/// Bytes of a mock firmware after marker and version: enough for the progress bar to move, and whole doublewords.
-const MOCK_IMAGE_FILL_BYTES: usize = 6 * 1024 + 4;
+/// Bytes of a mock firmware behind that: enough for the progress bar to move, and whole doublewords.
+const MOCK_IMAGE_FILL_BYTES: usize = 6 * 1024;
 
-/// A firmware ELF a mock dongle boots as `version`: one load segment at the start of the flash with the boot page, the
-/// image header, the version record and the firmware, which starts with the marker and the version.
+/// A firmware ELF a mock dongle boots as the standard firmware `version`: one load segment at the start of the flash
+/// with the boot page, the image header, the version and variant records and the firmware, which starts with the marker,
+/// the version and the variant.
 pub fn mock_firmware_elf(version: [u32; 3]) -> Vec<u8> {
-    elf_of(MOCK_FIRMWARE_MARKER, version)
+    mock_firmware_elf_of(FirmwareVariant::Standard, version)
+}
+
+/// The same for either variant.
+pub fn mock_firmware_elf_of(variant: FirmwareVariant, version: [u32; 3]) -> Vec<u8> {
+    elf_of(MOCK_FIRMWARE_MARKER, variant, version)
 }
 
 /// The same for a firmware that crashes at every start, so that the boot page gives up on it.
 pub fn crashing_firmware_elf(version: [u32; 3]) -> Vec<u8> {
-    elf_of(CRASHING_FIRMWARE_MARKER, version)
+    elf_of(CRASHING_FIRMWARE_MARKER, FirmwareVariant::Standard, version)
 }
 
-fn elf_of(marker: &[u8; 8], version: [u32; 3]) -> Vec<u8> {
+fn elf_of(marker: &[u8; 8], variant: FirmwareVariant, version: [u32; 3]) -> Vec<u8> {
     let mut firmware = marker.to_vec();
     for part in version {
         firmware.extend_from_slice(&part.to_le_bytes());
     }
+    let code = match variant {
+        FirmwareVariant::Standard => 0u32,
+        FirmwareVariant::Lab => 1,
+    };
+    firmware.extend_from_slice(&code.to_le_bytes());
     firmware.extend((0..MOCK_IMAGE_FILL_BYTES).map(|i| (i % 251) as u8));
     let header = Header::of(&firmware).expect("a mock firmware is a few KiB of whole doublewords");
     let mut payload = BOOT_PAGE.to_vec();
@@ -44,6 +59,7 @@ fn elf_of(marker: &[u8; 8], version: [u32; 3]) -> Vec<u8> {
     let [major, minor, patch] = version;
     let record = version_record(&format!("{major}.{minor}.{patch}"));
     payload.extend_from_slice(&record.expect("three numbers fit the version record"));
+    payload.extend_from_slice(&variant_record(variant));
     payload.resize((IMAGE_START - FLASH_START) as usize, 0xFF);
     payload.extend_from_slice(&firmware);
     let len = u32::try_from(payload.len()).expect("a mock image is a few KiB");
@@ -82,6 +98,7 @@ fn elf_of(marker: &[u8; 8], version: [u32; 3]) -> Vec<u8> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct MockFirmware {
     pub(super) version: [u32; 3],
+    pub(super) variant: FirmwareVariant,
     pub(super) crashes: bool,
 }
 
@@ -99,7 +116,12 @@ impl MockFirmware {
             Some(u32::from_le_bytes(bytes.try_into().ok()?))
         };
         let version = [word(0)?, word(1)?, word(2)?];
-        Some(MockFirmware { version, crashes })
+        let variant = *FirmwareVariant::ALL.get(word(3)? as usize)?;
+        Some(MockFirmware {
+            version,
+            variant,
+            crashes,
+        })
     }
 }
 
@@ -112,63 +134,95 @@ enum Behaviour {
     Serve,
     /// Every request fails as without network.
     Offline,
-    /// The image differs from what the checksum file says.
+    /// The images differ from what the checksum files say.
     CorruptImage,
 }
 
-/// One release served from memory: the latest, with a mock firmware image, its `sha256sum` file and its signature.
+/// The bytes of the three files of one variant.
 #[derive(Clone, Debug)]
-pub struct MockReleases {
-    release: FirmwareRelease,
+struct Contents {
     elf: Vec<u8>,
     checksum: Vec<u8>,
     signature: Vec<u8>,
+}
+
+impl Contents {
+    /// `elf` under the name `variant` and `version` give, signed by `pair` as that firmware.
+    fn signed(
+        elf: Vec<u8>,
+        variant: FirmwareVariant,
+        version: &semver::Version,
+        pair: &KeyPair,
+    ) -> Self {
+        let (elf_name, _) = asset_names(variant, version);
+        let statement = statement(&elf_name, variant, version);
+        let signature = minisign::sign(Some(&pair.pk), &pair.sk, &*elf, Some(&statement), None)
+            .expect("a new key signs bytes in memory");
+        Contents {
+            checksum: checksum_file(&elf_name, &elf).into_bytes(),
+            signature: signature.into_string().into_bytes(),
+            elf,
+        }
+    }
+}
+
+/// One release served from memory: the latest, with a mock firmware image of each variant, their `sha256sum` files and
+/// their signatures, all by one key.
+#[derive(Clone, Debug)]
+pub struct MockReleases {
+    release: FirmwareRelease,
+    standard: Contents,
+    lab: Contents,
     keys: Vec<ReleaseKey>,
     behaviour: Behaviour,
 }
 
 impl MockReleases {
-    /// The latest release is `v{version}` with the mock firmware `version`, signed with a new key for tests.
+    /// The latest release is `v{version}` with the mock firmwares `version`, signed with a new key for tests.
     ///
     /// # Panics
     ///
     /// When the system has no random numbers for the key.
     pub fn new(version: [u32; 3]) -> Self {
+        Self::with_images(version, |variant| mock_firmware_elf_of(variant, version))
+    }
+
+    /// The release `version` with the image `elf` gives for each variant, signed as that.
+    fn with_images(version: [u32; 3], elf: impl Fn(FirmwareVariant) -> Vec<u8>) -> Self {
         let [major, minor, patch] = version;
         let tag = format!("v{major}.{minor}.{patch}");
-        let release_version = semver::Version::new(major.into(), minor.into(), patch.into());
-        let (elf_name, checksum_name) = asset_names(&release_version);
-        let signature_name = signature_name(&elf_name);
-        let elf = mock_firmware_elf(version);
-        let checksum = checksum_file(&elf_name, &elf).into_bytes();
-        let (signature, key) = sign_for_tests(&elf, &statement(&elf_name, &release_version));
-        let url =
-            |name: &str| format!("https://github.com/{GITHUB_REPO}/releases/download/{tag}/{name}");
-        let release = FirmwareRelease {
-            tag: tag.clone(),
-            version: release_version,
-            elf: Asset {
-                url: url(&elf_name),
-                name: elf_name,
-                size_bytes: elf.len() as u64,
-            },
-            checksum: Asset {
-                url: url(&checksum_name),
-                name: checksum_name,
-                size_bytes: checksum.len() as u64,
-            },
-            signature: Some(Asset {
-                url: url(&signature_name),
-                name: signature_name,
-                size_bytes: signature.len() as u64,
-            }),
+        let version = semver::Version::new(major.into(), minor.into(), patch.into());
+        let pair = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519)
+            .expect("the system has random numbers");
+        let contents = |variant| Contents::signed(elf(variant), variant, &version, &pair);
+        let asset = |name: String, bytes: &[u8]| Asset {
+            url: format!("https://github.com/{GITHUB_REPO}/releases/download/{tag}/{name}"),
+            name,
+            size_bytes: bytes.len() as u64,
         };
+        let files = |variant, contents: &Contents| {
+            let (elf_name, checksum_name) = asset_names(variant, &version);
+            FirmwareFiles {
+                signature: Some(asset(signature_name(&elf_name), &contents.signature)),
+                elf: asset(elf_name, &contents.elf),
+                checksum: asset(checksum_name, &contents.checksum),
+            }
+        };
+        let standard = contents(FirmwareVariant::Standard);
+        let lab = contents(FirmwareVariant::Lab);
         MockReleases {
-            release,
-            elf,
-            checksum,
-            signature,
-            keys: vec![key],
+            release: FirmwareRelease {
+                tag: tag.clone(),
+                standard: files(FirmwareVariant::Standard, &standard),
+                lab: files(FirmwareVariant::Lab, &lab),
+                version: version.clone(),
+            },
+            standard,
+            lab,
+            keys: vec![ReleaseKey {
+                name: MOCK_KEY_NAME.into(),
+                public_key: pair.pk.to_base64().into(),
+            }],
             behaviour: Behaviour::Serve,
         }
     }
@@ -180,17 +234,18 @@ impl MockReleases {
         self
     }
 
-    /// The same release with an image that differs from its checksum file, as a corrupted download.
+    /// The same release with images that differ from their checksum files, as a corrupted download.
     #[must_use]
     pub fn with_corrupt_image(mut self) -> Self {
         self.behaviour = Behaviour::CorruptImage;
         self
     }
 
-    /// The same release without a signature file.
+    /// The same release without signature files.
     #[must_use]
     pub fn unsigned(mut self) -> Self {
-        self.release.signature = None;
+        self.release.standard.signature = None;
+        self.release.lab.signature = None;
         self
     }
 
@@ -201,40 +256,95 @@ impl MockReleases {
         self
     }
 
-    /// The same release with the signature file of `other`, and `other`'s key accepted too.
+    /// The same release with the signature files of `other`, and `other`'s key accepted too.
     #[must_use]
     pub fn with_signature_of(mut self, other: &MockReleases) -> Self {
-        self.signature.clone_from(&other.signature);
+        self.standard
+            .signature
+            .clone_from(&other.standard.signature);
+        self.lab.signature.clone_from(&other.lab.signature);
         self.keys.extend_from_slice(&other.keys);
         self
     }
 
-    /// The same release with the files of `other` under this release's names: `other`'s image, its checksum and its
-    /// signature by an accepted key. An old signed release offered as a new one.
+    /// The same release with the files of `other` under this release's names: `other`'s images, their checksums and
+    /// their signatures by an accepted key. An old signed release offered as a new one.
     #[must_use]
     pub fn with_files_of(mut self, other: &MockReleases) -> Self {
-        self.elf.clone_from(&other.elf);
-        self.checksum = checksum_file(&self.release.elf.name, &self.elf).into_bytes();
+        self.standard.elf.clone_from(&other.standard.elf);
+        self.lab.elf.clone_from(&other.lab.elf);
+        self.write_checksums();
         self.with_signature_of(other)
     }
 
-    /// The same release with the mock firmware `version` in its image, signed as this release's: an old build that was
+    /// The same release with the mock firmwares `version` in its images, signed as this release's: an old build that was
     /// signed under a new version.
     ///
     /// # Panics
     ///
     /// When the system has no random numbers for the key.
     #[must_use]
-    pub fn with_image_of(mut self, version: [u32; 3]) -> Self {
-        self.elf = mock_firmware_elf(version);
-        let FirmwareRelease {
-            elf, version: of, ..
-        } = &self.release;
-        self.checksum = checksum_file(&elf.name, &self.elf).into_bytes();
-        let (signature, key) = sign_for_tests(&self.elf, &statement(&elf.name, of));
-        self.signature = signature;
-        self.keys = vec![key];
+    pub fn with_image_of(self, version: [u32; 3]) -> Self {
+        Self::with_images(self.numbers(), |variant| {
+            mock_firmware_elf_of(variant, version)
+        })
+    }
+
+    /// The same release with the lab image under the name of the standard one, its checksum right for that name, and
+    /// `signature` in the place of the standard signature.
+    #[must_use]
+    pub fn with_lab_as_standard(mut self, signature: LabAsStandard) -> Self {
+        if signature == LabAsStandard::SignedAsStandard {
+            return Self::with_images(self.numbers(), |_| self.lab.elf.clone());
+        }
+        self.standard.elf.clone_from(&self.lab.elf);
+        if signature == LabAsStandard::ItsOwnSignature {
+            self.standard.signature.clone_from(&self.lab.signature);
+        }
+        self.write_checksums();
         self
+    }
+
+    /// The release's version as a mock firmware tells it.
+    fn numbers(&self) -> [u32; 3] {
+        let v = &self.release.version;
+        [v.major, v.minor, v.patch].map(|n| u32::try_from(n).expect("made of three u32"))
+    }
+
+    /// Checksum files that match the images and their names.
+    fn write_checksums(&mut self) {
+        for (contents, files) in [
+            (&mut self.standard, &self.release.standard),
+            (&mut self.lab, &self.release.lab),
+        ] {
+            contents.checksum = checksum_file(&files.elf.name, &contents.elf).into_bytes();
+        }
+    }
+
+    /// The bytes of `asset`, `None` when this release has no such file.
+    fn content(&self, asset: &Asset) -> Option<Vec<u8>> {
+        [
+            (&self.release.standard, &self.standard),
+            (&self.release.lab, &self.lab),
+        ]
+        .into_iter()
+        .find_map(|(files, contents)| {
+            if *asset == files.elf {
+                let mut elf = contents.elf.clone();
+                if self.behaviour == Behaviour::CorruptImage
+                    && let Some(last) = elf.last_mut()
+                {
+                    *last ^= 0xFF;
+                }
+                Some(elf)
+            } else if *asset == files.checksum {
+                Some(contents.checksum.clone())
+            } else if Some(asset) == files.signature.as_ref() {
+                Some(contents.signature.clone())
+            } else {
+                None
+            }
+        })
     }
 
     fn unreachable(url: &str) -> ReleaseError {
@@ -248,17 +358,15 @@ impl MockReleases {
     }
 }
 
-/// The signature file of `elf` with `statement`, made with a new key pair, and that pair's public key.
-fn sign_for_tests(elf: &[u8], statement: &str) -> (Vec<u8>, ReleaseKey) {
-    let pair = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519)
-        .expect("the system has random numbers");
-    let signature = minisign::sign(Some(&pair.pk), &pair.sk, elf, Some(statement), None)
-        .expect("a new key signs bytes in memory");
-    let key = ReleaseKey {
-        name: MOCK_KEY_NAME.into(),
-        public_key: pair.pk.to_base64().into(),
-    };
-    (signature.into_string().into_bytes(), key)
+/// What signs the lab image that has the standard one's name ([MockReleases::with_lab_as_standard]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LabAsStandard {
+    /// The lab image's signature, renamed with it.
+    ItsOwnSignature,
+    /// The signature of the standard image it replaces.
+    TheStandardSignature,
+    /// A new signature that calls it the standard firmware: only the image itself says what it is.
+    SignedAsStandard,
 }
 
 impl ReleaseSource for MockReleases {
@@ -280,13 +388,7 @@ impl ReleaseSource for MockReleases {
         if self.behaviour == Behaviour::Offline {
             return Err(Self::unreachable(&asset.url));
         }
-        let mut bytes = if *asset == self.release.elf {
-            self.elf.clone()
-        } else if *asset == self.release.checksum {
-            self.checksum.clone()
-        } else if Some(asset) == self.release.signature.as_ref() {
-            self.signature.clone()
-        } else {
+        let Some(bytes) = self.content(asset) else {
             return Err(ReleaseError::Http {
                 url: asset.url.clone(),
                 source: "404 Not Found".into(),
@@ -297,12 +399,6 @@ impl ReleaseSource for MockReleases {
                 url: asset.url.clone(),
                 max_bytes,
             });
-        }
-        if self.behaviour == Behaviour::CorruptImage
-            && *asset == self.release.elf
-            && let Some(last) = bytes.last_mut()
-        {
-            *last ^= 0xFF;
         }
         let total = bytes.len() as u64;
         on_progress(total, total);
@@ -320,7 +416,9 @@ mod tests {
     use crate::release::{ReleaseSource, download, release_image};
     use crate::signature::SignatureError;
     use crate::update::FirmwareImage;
-    use portwright_board::boot::image::{HEADER_BYTES, VERSION_BYTES, VERSION_START};
+    use portwright_board::boot::image::{
+        HEADER_BYTES, VARIANT_BYTES, VARIANT_START, VERSION_BYTES, VERSION_START,
+    };
 
     const UPDATE_BYTES: usize = HEADER_BYTES + MOCK_HEADER_BYTES + MOCK_IMAGE_FILL_BYTES;
 
@@ -340,12 +438,18 @@ mod tests {
         let releases = MockReleases::new([0, 25, 0]);
         let latest = releases.latest().unwrap();
         assert_eq!(latest.tag, "v0.25.0");
-        let downloaded = download(&releases, &latest, &mut |_, _| {}).unwrap();
+        let downloaded = download(
+            &releases,
+            &latest,
+            FirmwareVariant::Standard,
+            &mut |_, _| {},
+        )
+        .unwrap();
         assert_eq!(downloaded.image.update_bytes(), UPDATE_BYTES);
         assert_eq!(downloaded.signed_by, MOCK_KEY_NAME);
 
         let corrupt = releases.clone().with_corrupt_image();
-        let e = download(&corrupt, &latest, &mut |_, _| {}).unwrap_err();
+        let e = download(&corrupt, &latest, FirmwareVariant::Standard, &mut |_, _| {}).unwrap_err();
         assert!(matches!(e, ReleaseError::ChecksumMismatch { .. }), "{e}");
         assert!(
             e.to_string().ends_with("nothing was written to the dongle"),
@@ -356,9 +460,9 @@ mod tests {
     /// What a download of `releases` is refused for.
     fn refused(releases: &MockReleases) -> SignatureError {
         let latest = releases.latest().unwrap();
-        match download(releases, &latest, &mut |_, _| {}).unwrap_err() {
+        match download(releases, &latest, FirmwareVariant::Standard, &mut |_, _| {}).unwrap_err() {
             ReleaseError::Signature { name, source } => {
-                assert_eq!(name, latest.elf.name);
+                assert_eq!(name, latest.standard.elf.name);
                 source
             }
             other => panic!("not refused for its signature: {other}"),
@@ -397,22 +501,70 @@ mod tests {
     fn download_refuses_an_old_image_signed_as_the_new_version() {
         let releases = MockReleases::new([0, 25, 0]).with_image_of([0, 24, 0]);
         let latest = releases.latest().unwrap();
-        let e = download(&releases, &latest, &mut |_, _| {}).unwrap_err();
+        let e = download(
+            &releases,
+            &latest,
+            FirmwareVariant::Standard,
+            &mut |_, _| {},
+        )
+        .unwrap_err();
         assert_eq!(
             e.to_string(),
-            "portwright-fw-0.25.0.elf is not firmware 0.25.0: the image says it is version 0.24.0"
+            "portwright-fw-standard-0.25.0.elf is not firmware 0.25.0: the image says it is version 0.24.0"
         );
     }
 
     #[test]
-    fn a_release_image_without_a_version_is_refused() {
+    fn a_release_image_without_a_version_or_a_variant_is_refused() {
         let mut elf = mock_firmware_elf([0, 25, 0]);
         let record = 84 + (VERSION_START - FLASH_START) as usize;
         elf[record..record + VERSION_BYTES].fill(0xFF);
-        let e = release_image(&elf, "fw.elf", &semver::Version::new(0, 25, 0)).unwrap_err();
+        let variant = FirmwareVariant::Standard;
+        let version = semver::Version::new(0, 25, 0);
+        let e = release_image(&elf, "fw.elf", variant, &version).unwrap_err();
         assert_eq!(
             e.to_string(),
             "fw.elf is not firmware 0.25.0: the image does not say its version"
+        );
+        let mut elf = mock_firmware_elf([0, 25, 0]);
+        let record = 84 + (VARIANT_START - FLASH_START) as usize;
+        elf[record..record + VARIANT_BYTES].fill(0xFF);
+        let e = release_image(&elf, "fw.elf", variant, &version).unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "fw.elf is not the standard firmware: the image does not say its variant"
+        );
+    }
+
+    #[test]
+    fn each_variant_is_downloaded_as_itself() {
+        let releases = MockReleases::new([0, 25, 0]);
+        let latest = releases.latest().unwrap();
+        for variant in FirmwareVariant::ALL {
+            let image = download(&releases, &latest, variant, &mut |_, _| {})
+                .unwrap()
+                .image;
+            assert_eq!(image.variant(), Some(variant));
+        }
+    }
+
+    /// The lab image under the standard name: its own signature names the lab firmware, the standard one does not match
+    /// it, and with a signature that calls it standard the image still says what it is.
+    #[test]
+    fn download_refuses_the_lab_image_under_the_standard_name() {
+        let releases = MockReleases::new([0, 25, 0]);
+        let as_standard = |signature| releases.clone().with_lab_as_standard(signature);
+        let e = refused(&as_standard(LabAsStandard::ItsOwnSignature));
+        assert!(matches!(e, SignatureError::OtherFirmware { .. }), "{e}");
+        assert!(e.to_string().contains("variant=lab"), "{e}");
+        let e = refused(&as_standard(LabAsStandard::TheStandardSignature));
+        assert!(matches!(e, SignatureError::Mismatch { .. }), "{e}");
+        let signed = as_standard(LabAsStandard::SignedAsStandard);
+        let latest = signed.latest().unwrap();
+        let e = download(&signed, &latest, FirmwareVariant::Standard, &mut |_, _| {}).unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "portwright-fw-standard-0.25.0.elf is not the standard firmware: the image says it is the lab firmware"
         );
     }
 

@@ -1,0 +1,3 @@
+$ pw can status
+portwright: error: the device's firmware does not support this (Can::config is not implemented) (the standard firmware has no CAN; `pw fw update --variant lab` switches to the lab firmware)
+[exit 4]

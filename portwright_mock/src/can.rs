@@ -21,7 +21,7 @@ use ww_stream::sink::SinkCredit;
 use ww_stream::tx::Counted;
 
 use super::server::{MockServer, api_impl, no_vio};
-use super::{MockState, common_error};
+use super::{FirmwareVariant, MockState, common_error};
 
 /// Credit of `can[].tx` in bytes, as the firmware's.
 pub(crate) const TX_CREDIT: u32 = 2048;
@@ -516,7 +516,12 @@ impl CanStreams {
 
 impl MockServer {
     pub(super) fn valid_indices_root_can(&mut self) -> ValidIndices<'_> {
-        ValidIndices::range_u32(0..if self.state.can_built { 2 } else { 0 })
+        ValidIndices::range_u32(0..2)
+    }
+
+    /// The standard firmware leaves `can[]` out: every item answers `Unimplemented`.
+    fn is_can_left_out(&self) -> bool {
+        self.state.firmware_variant != FirmwareVariant::Lab
     }
 
     pub(super) async fn can_capabilities(
@@ -524,6 +529,9 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         _index_chain: [ResourceIndex; 1],
     ) -> RpcResult<Capabilities<'_>> {
+        if self.is_can_left_out() {
+            return RpcResult::Unimplemented;
+        }
         Ready(rules::capabilities(RX_FRAMES, TX_FRAMES))
     }
 
@@ -533,6 +541,9 @@ impl MockServer {
         index_chain: [ResourceIndex; 1],
         config: CanConfig,
     ) -> RpcResult<Result<CanConfig, Error>> {
+        if self.is_can_left_out() {
+            return RpcResult::Unimplemented;
+        }
         let port = port(index_chain);
         let hw = match rules::resolve(port, &config) {
             Ok(hw) => hw,
@@ -562,6 +573,9 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ResourceIndex; 1],
     ) -> RpcResult<CanConfig> {
+        if self.is_can_left_out() {
+            return RpcResult::Unimplemented;
+        }
         let port = port(index_chain);
         let hw = self.state.can[port as usize].hw;
         Ready(hw.to_config(self.state.can_mode(port)))
@@ -572,6 +586,9 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ResourceIndex; 1],
     ) -> GetResult<Status, CommonError<'_, Cause>> {
+        if self.is_can_left_out() {
+            return GetResult::Unimplemented;
+        }
         let port = port(index_chain);
         match self.state.can_silenced(port) {
             Err(why) => GetError(why),
@@ -584,6 +601,9 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         _index_chain: [ResourceIndex; 1],
     ) -> RpcResult<()> {
+        if self.is_can_left_out() {
+            return RpcResult::Unimplemented;
+        }
         Ready(())
     }
 
@@ -603,6 +623,9 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         _index_chain: [ResourceIndex; 1],
     ) -> RpcResult<()> {
+        if self.is_can_left_out() {
+            return RpcResult::Unimplemented;
+        }
         Ready(())
     }
 
@@ -671,6 +694,9 @@ impl MockServer {
         index_chain: [ResourceIndex; 1],
         mode: Mode,
     ) -> RpcResult<Result<Mode, Error>> {
+        if self.is_can_left_out() {
+            return RpcResult::Unimplemented;
+        }
         let port = port(index_chain);
         let hw = self.state.can[port as usize].hw;
         if hw == HwConfig::OFF && mode != Mode::Off {
@@ -689,6 +715,9 @@ impl MockServer {
         cx: &mut Context<'_, impl EventOut>,
         index_chain: [ResourceIndex; 1],
     ) -> RpcResult<Result<(), Error>> {
+        if self.is_can_left_out() {
+            return RpcResult::Unimplemented;
+        }
         let port = port(index_chain);
         let p = &mut self.state.can[port as usize];
         if !p.errors.bus_off {
@@ -704,6 +733,9 @@ impl MockServer {
         cx: &mut Context<'_, impl EventOut>,
         index_chain: [ResourceIndex; 1],
     ) -> RpcResult<ww_si::Fixed<ww_si::units::Frame, ww_si::prefix::One, u32>> {
+        if self.is_can_left_out() {
+            return RpcResult::Unimplemented;
+        }
         let p = &mut self.state.can[port(index_chain) as usize];
         let dropped = p.drop_pending(TxOutcome::Aborted, self.clock_us);
         self.send_can(cx).await;
@@ -715,6 +747,9 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ResourceIndex; 1],
     ) -> RpcResult<ProtocolStatus> {
+        if self.is_can_left_out() {
+            return RpcResult::Unimplemented;
+        }
         /// `PSR.ACT` of a controller on an idle bus
         const IDLE: u8 = 1;
         let port = port(index_chain);
@@ -739,6 +774,9 @@ impl MockServer {
         index_chain: [ResourceIndex; 1],
         filters: FilterConfig<'_>,
     ) -> RpcResult<Result<(), Error>> {
+        if self.is_can_left_out() {
+            return RpcResult::Unimplemented;
+        }
         let mut filled = HwFilters::ACCEPT_ALL;
         if let Err(e) = filled.fill(&filters) {
             return Ready(Err(config_error(e)));

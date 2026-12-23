@@ -12,11 +12,11 @@ writes anything. It ends with what to do when an update fails, and how to flash 
 
 ## Checking the version
 
-The `pw fw version` command shows the firmware that runs now. The first line names the firmware, its version, and
-how it was built. The second line is the version of the interface between the firmware and `pw`, the API version.
-The third line is the version of the boot page, a small program at the start of the flash that checks the firmware
-before it starts it. The fourth line compares the firmware with the latest release on GitHub and says whether an
-update is available:
+The `pw fw version` command shows the firmware that runs now. The first line names the firmware, its version, whether
+it is the standard or the lab firmware, and how it was built. The second line is the version of the interface between
+the firmware and `pw`, the API version. The third line is the version of the boot page, a small program at the start
+of the flash that checks the firmware before it starts it. The fourth line compares the firmware with the latest
+release on GitHub and says whether an update is available:
 
 ```console
 --8<-- "docs/generated/basic/firmware_update/version.txt"
@@ -57,6 +57,9 @@ The firmware and `pw` are released together. When the latest release is older th
 standard error and goes on. Then either your `pw` is a development build, or someone offers an old release as the
 latest. After the update, `pw` also warns you when the new firmware reports another version than the release.
 
+An update keeps the kind of firmware that the dongle has, standard or lab. The page about
+[the two firmwares](../advanced/variants.md) shows how to change from one to the other.
+
 An update needs the network, unless you give it a file:
 
 ```console
@@ -72,9 +75,10 @@ is an ELF file, the format the Rust compiler writes. Pass its path, or `-` to re
 $ pw fw update fw/portwright/target/thumbv6m-none-eabi/release/portwright
 ```
 
-That path is the release build in a checkout of the repository. A file is always written, whatever version it carries,
-and neither a checksum nor a signature is checked. The command says so on standard error. Only write a file that you
-built yourself or that comes from someone you trust. The file must still fit the flash, as the next sections explain.
+That path is the release build in a checkout of the repository. A file is written whatever version it carries. A lab
+firmware for a dongle that runs the standard one, or the other way around, needs `--variant` as well. For a file,
+neither a checksum nor a signature is checked. The command says so on standard error. Only write a file that you built
+yourself or that comes from someone you trust. The file must still fit the flash, as the next sections explain.
 
 ## Updating several dongles
 
@@ -128,8 +132,9 @@ an image that comes from the Portwright project. It relies on four checks:
 3. **The checksum.** Each release carries the image's SHA-256 checksum in its own file. The `pw` tool downloads both
    and compares them before anything reaches the dongle.
 4. **The signature.** The maintainer signs each image on their own computer, with a secret key that is never on GitHub.
-   The matching public key is built into `pw`. The signature covers the image, its file name, its version, and the board
-   and revision it is for. The image also holds its version, and `pw` refuses one that differs from the release's.
+   The matching public key is built into `pw`. The signature covers the image, its file name, its version, whether it is
+   the standard or the lab firmware, and the board and revision it is for. The image also holds its version and its
+   kind, and `pw` refuses one that differs from the release's.
 
 <figure class="vz-figure" id="fig:update-checks" markdown="0">
 --8<-- "docs/figures/firmware_update_checks.svg"
@@ -255,7 +260,8 @@ If no Portwright and no bootloader shows up, hold the button while you connect t
 
 A board that comes straight from assembly has an empty flash. Its microcontroller then starts the ROM bootloader,
 so the board shows up on USB as `0483:df11` and not as a Portwright. The `pw fw first-flash` command finds such a
-board, writes the latest release, and connects to the firmware that starts. It needs no debug probe:
+board, writes the latest release, and connects to the firmware that starts. It needs no debug probe. It writes the
+standard firmware, unless you add `--variant lab`:
 
 ```console
 --8<-- "docs/generated/basic/firmware_update/first_flash.txt"

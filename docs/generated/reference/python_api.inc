@@ -52,6 +52,7 @@ A dongle as `list()` sees it on USB, before it is opened.
 
 - `variant: str` (attribute): Board variant from the hub: `"Main"`, `"Plus"` or `"Unknown"`.
 - `firmware: str | None` (attribute): `"portwright 0.20.27"`.
+- `firmware_variant: Literal['standard', 'lab'] | None` (attribute): Which firmware runs: `"standard"`, or `"lab"`, which has CAN and no network interface.
 - `board: str | None` (attribute): `"Portwright B153 rev B"`.
 - `uid: str | None` (attribute)
 - `label: str | None` (attribute)
@@ -555,7 +556,7 @@ A connected Portwright: the levels as attributes (`power`, `meter`, `usb`, `head
 - `sbu: Sbu` (property): The plug SBU lines: what has them, their level and pull-ups.
 - `gpio: Gpio` (property): The general-purpose pins: `gpio.plug.sbu1`, `sbu2` and `gpio.header.h0` to `h3`.
 - `i2c: I2c` (property): The I2C buses, the dongle as master: `i2c.plug()` on the SBU lines and `i2c.header()` on the header.
-- `can: CanPorts` (property): The CAN ports: `can.plug` (SBU) and `can.header` (H0, H3). A firmware build without CAN raises `Unimplemented`.
+- `can: CanPorts` (property): The CAN ports: `can.plug` (SBU) and `can.header` (H0, H3). The standard firmware raises `Unimplemented`.
 - `adc: Adc` (property): The analog channels.
 - `pd: Pd` (property): USB PD on the plug: what it sees on CC, and the dongle as a source.
 - `inputs: Inputs` (property): The button and the switch of the dongle.

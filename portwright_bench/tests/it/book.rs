@@ -99,8 +99,17 @@ fn book_output_exit_codes() {
 /// checks each part's transcript against `docs/generated/<name>`, after a second bench printed the same. A page that
 /// shows one session in several blocks takes one part per block.
 pub(super) fn check_session(scene: Scene, setup: &[&str], parts: &[(&str, &[&str])]) {
+    check_session_on(|| Bench::new(scene), setup, parts);
+}
+
+/// The same on a bench from `bench`.
+pub(super) fn check_session_on(
+    bench: impl Fn() -> Bench,
+    setup: &[&str],
+    parts: &[(&str, &[&str])],
+) {
     let session = || {
-        let bench = Bench::new(scene);
+        let bench = bench();
         for line in setup {
             let run = bench.run(line);
             assert_eq!(run.code, ExitCode::Success, "setup `{line}`: {run:?}");
@@ -111,11 +120,7 @@ pub(super) fn check_session(scene: Scene, setup: &[&str], parts: &[(&str, &[&str
             .collect::<Vec<_>>()
     };
     let transcripts = session();
-    assert_eq!(
-        transcripts,
-        session(),
-        "two benches with {scene} print the same"
-    );
+    assert_eq!(transcripts, session(), "two benches print the same");
     for ((name, _), transcript) in parts.iter().zip(&transcripts) {
         book_outputs::check(name, transcript);
     }

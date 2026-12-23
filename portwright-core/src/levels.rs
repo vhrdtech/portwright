@@ -25,6 +25,7 @@ use ww_si::{Prefix, Second, Volt};
 use crate::client::PortwrightClient;
 use crate::client::generated::portwright_api_portwright_api as generated;
 use crate::client::observe::*;
+use crate::variant::FirmwareVariant;
 use crate::{DeviceErrorKind, Error, Result};
 
 pub(crate) async fn read<T: DeserializeShrinkWrapOwned + fmt::Debug>(
@@ -121,6 +122,8 @@ level!(
 #[derive(Clone, Debug)]
 pub struct DeviceSummary {
     pub variant: BoardVariant,
+    /// Which firmware of the release runs; `variant` is the board's.
+    pub firmware_variant: Option<FirmwareVariant>,
     pub firmware: Option<ww_firmware_info::FirmwareSummaryOwned>,
     pub board: Option<ww_board_info::BoardSummaryOwned>,
     /// The STM32 96-bit UID, hex.
@@ -142,6 +145,17 @@ impl<'a> Device<'a> {
     /// Board variant from the hub PID (FW-22).
     pub async fn variant(&self) -> Result<BoardVariant> {
         read("Device::variant", self.c.device().read_variant()).await
+    }
+
+    /// Which firmware of the release runs (API-85), `None` from a build that is neither or older than the item.
+    pub async fn firmware_variant(&self) -> Result<Option<FirmwareVariant>> {
+        let variant = read(
+            "Device::firmware_variant",
+            self.c.device().read_firmware_variant(),
+        );
+        optional(variant.await)?
+            .map(crate::variant::of_api)
+            .transpose()
     }
 
     pub async fn firmware(&self) -> Result<ww_firmware_info::FirmwareSummaryOwned> {
@@ -292,6 +306,7 @@ impl<'a> Device<'a> {
     pub async fn summary(&self) -> Result<DeviceSummary> {
         Ok(DeviceSummary {
             variant: self.variant().await?,
+            firmware_variant: self.firmware_variant().await?,
             firmware: optional(self.firmware().await)?,
             board: optional(self.board().await)?,
             uid: optional(self.uid().await)?,

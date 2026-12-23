@@ -5,6 +5,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use portwright_core::FirmwareVariant;
 use portwright_core::mock::scene::{Scene, UnknownScene};
 use pyo3::exceptions::PyValueError;
 
@@ -63,21 +64,31 @@ impl MockDevice {
 impl MockDevice {
     /// Starts a mock dongle in its state at boot, or with `scene` on its receptacle (`MockDevice.scenes()`: a
     /// charging phone, a booting board, an I2C sensor) as a board with a release firmware. `path` names it
-    /// (each mock needs its own, one is made up).
+    /// (each mock needs its own, one is made up). `variant` is its firmware: `standard`, or `lab`, which has CAN.
     #[new]
-    #[pyo3(signature = (path=None, scene=None))]
-    fn py_new(path: Option<String>, scene: Option<&str>) -> PyResult<Self> {
+    #[pyo3(signature = (path=None, scene=None, variant="standard"))]
+    fn py_new(path: Option<String>, scene: Option<&str>, variant: &str) -> PyResult<Self> {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let path = path.unwrap_or_else(|| format!("py/{}", NEXT.fetch_add(1, Ordering::Relaxed)));
-        let inner = match scene {
+        let firmware_variant = FirmwareVariant::from_name(variant).ok_or_else(|| {
+            PyValueError::new_err(format!("no firmware variant {variant:?}: standard or lab"))
+        })?;
+        let state = match scene {
             Some(name) => {
                 let scene: Scene = name
                     .parse()
                     .map_err(|e: UnknownScene| PyValueError::new_err(e.to_string()))?;
-                mock::MockDevice::start_scene(&path, scene)
+                scene.state()
             }
-            None => mock::MockDevice::start(&path),
+            None => mock::MockState::default(),
         };
+        let inner = mock::MockDevice::start_with(
+            &path,
+            mock::MockState {
+                firmware_variant,
+                ..state
+            },
+        );
         Ok(MockDevice { inner })
     }
 

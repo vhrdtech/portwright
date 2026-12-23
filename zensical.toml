@@ -93,6 +93,10 @@ nav = [
             { "Network" = [
                     "advanced/network.md"
                 ]
+            },
+            { "Firmwares" = [
+                    "advanced/variants.md"
+                ]
             }
         ]
     },

@@ -1,8 +1,8 @@
 //! The STM32 ROM bootloader of a mock dongle (CLI-60): a firmware update of an in-process dongle runs the same
 //! [update_with] as over USB, with a simulated ROM that shows up after `device.boot.reboot(Updater)`. When the ROM
 //! leaves, the boot page decides ([super::boot_page]) and the mock boots what was written: an image of
-//! [super::release::mock_firmware_elf] makes it report that image's version as a release build; any other image leaves
-//! the version as it was.
+//! [super::release::mock_firmware_elf] makes it report that image's version and variant as a release build; any other
+//! image leaves them as they were.
 
 use portwright_board::boot::image::FLASH_START;
 use portwright_board::boot::{BootWord, Entry};
@@ -18,6 +18,7 @@ use crate::any_line::AnyLine;
 use crate::device::DeviceEntry;
 use crate::first_flash::Site;
 use crate::update::{FirmwareImage, UpdateReport, UpdateStep, rom_serial, update_with};
+use crate::variant::VariantChange;
 use crate::{Error, Result};
 
 /// The STM32G0B1CE's ROM DFU alternate setting 0: 256 pages of 2 KiB.
@@ -30,7 +31,7 @@ const FLASH_WORD_BYTES: usize = 8;
 pub(crate) async fn update(
     dongle: AnyLine,
     path: &str,
-    image: &FirmwareImage,
+    image: (&FirmwareImage, VariantChange),
     on_step: &mut impl FnMut(UpdateStep, u64, u64),
 ) -> Result<UpdateReport> {
     let mock = super::running(path)
@@ -101,10 +102,10 @@ impl RomBus {
         }
         match boot_page::start(&self.sim, Entry::Jump, &mut BootWord::default()) {
             Outcome::Rom => self.sim.reset(),
-            Outcome::Firmware(version) => {
+            Outcome::Firmware(firmware) => {
                 self.booted = true;
-                if let Some(version) = version {
-                    self.mock.boot(version).await;
+                if let Some(f) = firmware {
+                    self.mock.boot(f.version, f.variant).await;
                 }
             }
         }
@@ -178,6 +179,7 @@ mod tests {
     use crate::mock::{MockDevice, MockDeviceExt as _, OtherLine};
     use crate::update::came_back;
     use crate::update::{FirmwareImage, UpdateStep};
+    use crate::variant::VariantChange;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn mock_dongle_updates_to_a_mock_image() {
@@ -193,18 +195,26 @@ mod tests {
         let report = AnyLine::open_entry(mock.entry())
             .await
             .unwrap()
-            .update_firmware(&Boards::None, &image, |step, _, _| {
-                if steps.last() != Some(&step) {
-                    steps.push(step);
-                }
-            })
+            .update_firmware(
+                &Boards::None,
+                &image,
+                VariantChange::Refuse,
+                |step, _, _| {
+                    if steps.last() != Some(&step) {
+                        steps.push(step);
+                    }
+                },
+            )
             .await
             .unwrap();
         assert_eq!(
             report.old.map(|o| o.to_string()).as_deref(),
-            Some("portwright-mock 0.2.0 (debug)")
+            Some("portwright-mock 0.2.0 standard (debug)")
         );
-        assert_eq!(report.new.to_string(), "portwright-mock 0.25.0 (release)");
+        assert_eq!(
+            report.new.to_string(),
+            "portwright-mock 0.25.0 standard (release)"
+        );
         assert_eq!(report.bytes, image.update_bytes());
         assert_eq!(steps.first(), Some(&UpdateStep::Reboot));
         assert!(steps.contains(&UpdateStep::Write), "{steps:?}");
@@ -218,7 +228,7 @@ mod tests {
         let image = FirmwareImage::from_elf(&again).unwrap();
         let dongle = AnyLine::open_entry(mock.entry()).await.unwrap();
         let report = dongle
-            .update_firmware(&Boards::None, &image, |_, _, _| {})
+            .update_firmware(&Boards::None, &image, VariantChange::Refuse, |_, _, _| {})
             .await
             .unwrap();
         assert_eq!(report.new.version, "0.26.0");
@@ -246,7 +256,7 @@ mod tests {
         assert_eq!(dongle.api().line, line);
         let image = FirmwareImage::from_elf(&mock_firmware_elf([0, 30, 0])).unwrap();
         let report = dongle
-            .update_firmware(&Boards::None, &image, |_, _, _| {})
+            .update_firmware(&Boards::None, &image, VariantChange::Refuse, |_, _, _| {})
             .await
             .unwrap();
         assert_eq!(
@@ -262,7 +272,10 @@ mod tests {
             Some("portwright-mock 0.2.0 (debug)")
         );
         assert_eq!(report.new_api.line, Line::ThisHost);
-        assert_eq!(report.new.to_string(), "portwright-mock 0.30.0 (release)");
+        assert_eq!(
+            report.new.to_string(),
+            "portwright-mock 0.30.0 standard (release)"
+        );
         assert_eq!(mock.state().await.reboots, [ww_dfu::BootTarget::Updater]);
         assert_eq!(mock.bench_entry().await.api_line(), Some(Line::ThisHost));
 
