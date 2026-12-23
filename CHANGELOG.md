@@ -6,6 +6,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Added
+
+- `just release-sign VERSION` signs a release and publishes it after a question, from any checkout (CLI-61).
+
 ## [0.40.0] - 2026-12-23
 
 ### Added

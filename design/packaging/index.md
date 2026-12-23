@@ -131,14 +131,17 @@ The first `pw` release with the keys is the first one that accepts a downloaded 
 
 1. The pushed tag `vX.Y.Z` makes `.github/workflows/release.yml` build the firmware as a check and create a draft
    release. A draft is not the latest release, so `pw` does not see it yet.
-2. On the maintainer's computer, check out the tag in a clean checkout. Compare its commit with the one that was
-   reviewed: the tag comes from GitHub.
-3. Run `just fw-sign vX.Y.Z`. It builds the image, prints the statement and the SHA-256, and asks for two passwords:
-   that of the KeePassXC database and that of the key. It writes the three files to `target/dist/fw`. It refuses a
-   changed checkout, another tag, an image that says another version, and a key that is not in `RELEASE_KEYS`.
-4. Write this image to a board with `pw fw update target/dist/fw/portwright-fw-X.Y.Z.elf`, and check that it works.
-5. Run `just fw-publish vX.Y.Z`. It uploads the files to the draft, downloads them again, makes the checks `pw` makes
-   (`just fw-check`), and publishes the draft only when they pass.
+2. On the maintainer's computer, compare the tag's commit with the one that was reviewed: the tag comes from GitHub.
+3. Run `just release-sign X.Y.Z`. In its own checkout of the tag it builds the image, prints the statement and the
+   SHA-256, and asks for two passwords: that of the KeePassXC database and that of the key. It refuses a changed
+   checkout, another tag, an image that says another version, and a key that is not in `RELEASE_KEYS`.
+4. It then asks whether to publish. Before the answer, write the image to a board with
+   `pw fw update target/release-sign/X.Y.Z/target/dist/fw/portwright-fw-X.Y.Z.elf`, and check that it works.
+5. After a yes it uploads the files to the draft, downloads them again, makes the checks `pw` makes
+   (`just fw-check`), and publishes the draft only when they pass. After a no the signed files stay where they are,
+   and `just -d target/release-sign/X.Y.Z -f justfile fw-publish vX.Y.Z` goes on from here.
+
+`just release-sign` is `just fw-sign` and `just fw-publish`, one after the other.
 
 The maintainer's own build is signed, not CI's: a signature of a file downloaded from GitHub would vouch for whatever
 GitHub served.

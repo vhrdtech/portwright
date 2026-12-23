@@ -232,6 +232,16 @@ fw-release TAG:
     cd fw/portwright && cargo build --release --locked --target-dir target
     cargo run --locked -p xtask -- fw-release --tag {{ TAG }}
 
+# CLI-61, on the maintainer's computer only: `fw-sign`, then `fw-publish`, which asks before it publishes. Works from
+# any branch with this justfile's recipes, in a checkout of the tag under target/; a failed run leaves it for the next
+# Sign and publish the release VERSION
+[group: 'fw']
+release-sign VERSION:
+    test -e target/release-sign/{{ VERSION }} || git worktree add --detach target/release-sign/{{ VERSION }} v{{ VERSION }}
+    {{ just_executable() }} -f {{ justfile() }} -d target/release-sign/{{ VERSION }} fw-sign v{{ VERSION }}
+    {{ just_executable() }} -f {{ justfile() }} -d target/release-sign/{{ VERSION }} fw-publish v{{ VERSION }}
+    git worktree remove target/release-sign/{{ VERSION }}
+
 # CLI-61, on the maintainer's computer only: builds the firmware here, then writes its `.minisig` next to it. The key
 # is the attachment portwright-fw-2027.key of the entry "Portwright signing key" in the KeePassXC database at
 # PORTWRIGHT_RELEASE_KDBX, piped by keepassxc-cli, never a file. The database's password and the key's are asked.
@@ -242,8 +252,9 @@ fw-sign TAG: (fw-release TAG)
     keepassxc-cli attachment-export --stdout "${PORTWRIGHT_RELEASE_KDBX:-${SCOPEWRIGHT_RELEASE_KDBX:?set PORTWRIGHT_RELEASE_KDBX to the KeePassXC database with the entry Portwright signing key}}" "Portwright signing key" portwright-fw-2027.key | cargo run --quiet --locked -p xtask -- fw-sign --tag {{ TAG }} --key -
 
 # CLI-61: uploads what `fw-sign` wrote to the draft, checks what GitHub then serves, and publishes the draft. From then
-# on `pw fw update` takes it.
+# on `pw fw update` takes it. Asks first: a published release reaches every user
 # Publish the release TAG with its signed firmware
+[confirm("Publish this release, so that `pw fw update` offers it to every user? [y/N]")]
 [group: 'fw']
 fw-publish TAG:
     gh release upload {{ TAG }} --repo vhrdtech/portwright --clobber target/dist/fw/portwright-fw-{{ trim_start_match(TAG, "v") }}.elf*
