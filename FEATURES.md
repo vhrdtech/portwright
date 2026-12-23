@@ -2115,8 +2115,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   file with a check after each, `--seed`, `--for`; `soak report`, `soak replay --from N`. Lab `soak-test`.
 - 💡 **CLI-44 `pw pd scenarios list | run`** (API-30): spec-conformant source scenarios against a DUT's PD sink, an
   HTML report. Lab `pd-edge-cases`.
-- 💡 **CLI-45 `pw sbu usb on | off`**: the SBU pair to hub port 4 (`sbu.route_usb`, API-14). Lab
-  `usb-over-sbu`.
+- 🧪 **CLI-45 `pw sbu usb status / on / off`** (`portwright-cli/src/commands/sbu.rs`): the SBU pair to hub port 4
+  (`sbu.route_usb`, API-14); `sbu status` names it `usb`. `off` leaves another function's lines alone. Not run on a
+  board: a USB device on the plug's SBU lines enumerates after `on` and is gone after `off`. Lab `usb-over-sbu`.
 - 💡 **CLI-46 `pw clients`**: who is connected (USB through the server, NCM), what they observe and which leases they
   hold (API-33). Lab `many-clients`.
 - ✅ **CLI-47 `pw settings show / set KEY VALUE / reset`** (`portwright-cli/src/commands/settings.rs`, API-19):

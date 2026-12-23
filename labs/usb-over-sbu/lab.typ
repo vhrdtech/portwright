@@ -19,6 +19,7 @@ SBU. Portwright can route the SBU pair to its hub's fourth port, so both show up
   pw power on
   pw sbu usb on                  # SBU1/2 -> hub port 4
   lsusb                          # the board's own device and its debug device, both behind Portwright
+  pw sbu status                  # function: usb
   pw sbu usb off                 # SBU back to Hi-Z
   ```
 ], python: [
@@ -33,8 +34,9 @@ SBU. Portwright can route the SBU pair to its hub's fourth port, so both show up
   ```
 ])
 
-#todo[`pw sbu usb` is not built (`CLI-45`), so use the Python steps today. They were not run with a real board on the SBU
-  lines.]
+#todo[The steps ran on the simulated board only. Try them on rev B with a board that has a USB device on its SBU pins.]
+
+#tip[`pw sbu status` shows the function `usb` while the SBU pins carry USB.]
 
 == What you should see
 

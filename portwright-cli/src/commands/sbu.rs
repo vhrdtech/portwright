@@ -1,13 +1,13 @@
 //! `portwright sbu` - who owns the plug SBU lines (CLI-20, API-14): SWD, the plug UART, its monitor, GPIO, I2C or
 //! the Plus hub port; the V_SBU level and the pull-ups; the cable orientation; and the release of all of them to
-//! Hi-Z. `sbu pullups` is CLI-72.
+//! Hi-Z. `sbu pullups` is CLI-72, `sbu usb` CLI-45.
 
 use std::io::{self, Write};
 
 use clap::Subcommand;
 use portwright_core::api::SbuFunction;
 use portwright_core::levels::SbuStatus;
-use portwright_core::names;
+use portwright_core::{Dongle, names};
 
 use crate::context::Context;
 use crate::exit::ExitCode;
@@ -38,6 +38,14 @@ pub enum Sbu {
     #[command(subcommand)]
     Pullups(Pullups),
 
+    /// Show or switch the USB link of the SBU lines to port 4 of Portwright's hub
+    ///
+    /// For a board with a second USB device on its SBU pins, such as a debug probe.
+    ///
+    /// Examples: `pw sbu usb on`, `pw sbu usb status --format json`.
+    #[command(subcommand)]
+    Usb(Usb),
+
     /// Release everything on SBU to Hi-Z: ends an SWD session, the plug UART and its monitor
     ///
     /// For a test harness to call right before cutting the DUT's power, so nothing on the plug SBU lines can
@@ -58,6 +66,19 @@ pub enum Pullups {
     Off,
 }
 
+/// `pw sbu usb` (CLI-45).
+#[derive(Debug, Clone, Copy, Subcommand)]
+pub enum Usb {
+    /// Whether the SBU lines carry USB
+    Status,
+    /// Connect the SBU lines to hub port 4; refused while another function has them (exit 4)
+    ///
+    /// It needs no VIO. The console, I2C, SWD and `pw gpio` cannot use the lines until `pw sbu usb off`.
+    On,
+    /// Disconnect the SBU lines from the hub; another function on them keeps running
+    Off,
+}
+
 pub fn run(ctx: &Context, command: Sbu) -> anyhow::Result<ExitCode> {
     match command {
         Sbu::Orientation { orientation } => super::swd::orientation_cmd(ctx, orientation),
@@ -73,6 +94,16 @@ pub fn run(ctx: &Context, command: Sbu) -> anyhow::Result<ExitCode> {
         }
         Sbu::Pullups(Pullups::On) => pullups_set(ctx, true),
         Sbu::Pullups(Pullups::Off) => pullups_set(ctx, false),
+        Sbu::Usb(command) => {
+            let status = super::with_dongle(ctx, async |dongle| usb(dongle, command).await)?;
+            Output::stdout(ctx).emit(&Status(status))?;
+            let on = status.function == SbuFunction::Usb;
+            Ok(match command {
+                Usb::On if !on => ExitCode::Failure,
+                Usb::Off if on => ExitCode::Failure,
+                Usb::Status | Usb::On | Usb::Off => ExitCode::Success,
+            })
+        }
         Sbu::Release => {
             let status = super::with_dongle(ctx, async |dongle| {
                 dongle.sbu().release().await?;
@@ -86,6 +117,16 @@ pub fn run(ctx: &Context, command: Sbu) -> anyhow::Result<ExitCode> {
             })
         }
     }
+}
+
+/// Does what `command` asks and reads the SBU lines back.
+async fn usb(dongle: &Dongle, command: Usb) -> portwright_core::Result<SbuStatus> {
+    match command {
+        Usb::Status => {}
+        Usb::On => dongle.sbu().route_usb(true).await?,
+        Usb::Off => dongle.sbu().route_usb(false).await?,
+    }
+    dongle.sbu().status().await
 }
 
 /// Switches the pull-ups and reads them back: exit 1 when they did not change.
@@ -177,6 +218,25 @@ mod tests {
         dongle.sbu().release().await.unwrap();
         let released = Status(dongle.sbu().status().await.unwrap());
         insta::assert_snapshot!(crate::output::render(crate::cli::Format::Text, &released));
+        dongle.close().await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn usb_takes_free_lines_and_leaves_others_alone() {
+        let mock = MockDevice::start("cli/sbu-usb");
+        let dongle = mock.open().await.unwrap();
+        let on = usb(&dongle, Usb::On).await.unwrap();
+        assert_eq!(on.function, SbuFunction::Usb, "without VIO");
+        let text = crate::output::render(crate::cli::Format::Text, &Status(on));
+        assert!(text.starts_with("function: usb\n"), "{text}");
+        let off = usb(&dongle, Usb::Off).await.unwrap();
+        assert_eq!(off.function, SbuFunction::Off);
+
+        mock.with(|s| s.sbu_function = SbuFunction::Swd).await;
+        let refused = usb(&dongle, Usb::On).await.unwrap_err();
+        assert!(refused.to_string().contains("In use"), "{refused}");
+        let kept = usb(&dongle, Usb::Off).await.unwrap();
+        assert_eq!(kept.function, SbuFunction::Swd, "off is only for USB");
         dongle.close().await.unwrap();
     }
 
