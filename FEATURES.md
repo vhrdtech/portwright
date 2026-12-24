@@ -991,6 +991,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   | `standard` | 491.05 KiB (97.9 %), 491.76 | 118.24 KiB, 118.24 |
   | `lab` | 459.42 KiB (91.6 %), 460.20 | 121.67 KiB, 121.65 |
   | bench B153A with the boot page (FW-120) | 384.64 KiB (76.7 %), 385.27 | 96.20 KiB, 96.18 |
+
+  On WireWeaver 0.21.0 and ww_stdlib 0.23.0, with the board in the USB text (API-19): `standard` 492.28 KiB flash and
+  118.27 KiB RAM, `lab` 458.36 and 121.67 KiB. `portwright_api` leaves its own definitions out of the API bundle.
 - 🧪 **FW-124 `clock.now` has 32 bits, and the host counts its turns**: decided on 24 Dec 2026, 32-bit times are enough.
   `to_second` (`fw/portwright/src/ww/clock.rs`) and every event time are `U32` us, which start over every 71.6 min. The
   host follows them during a connection (`portwright-core/src/device_time.rs`), so its times never jump back in `pw gpio
@@ -1524,7 +1527,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   after the answer (~25 ms). Code: `fw/portwright/src/settings.rs`, handlers in `ww/device.rs`. +2.3 KiB RAM, +38 KiB
   flash (half of it the served properties' serdes, linked now that they answer; FLASH 351 of 504 KiB). The label
   at boot also goes into the WireWeaver interface's USB string descriptor (`ww list` LABEL column, a new label
-  shows after the next boot). The factory key has the meter's calibration (FW-9). CLI: `pw settings` (CLI-47).
+  shows after the next boot). The board goes there too, `b=b153b` (WireWeaver SRV-112; `board::NUMBER` and
+  `REVISION`, `start` in `ww/mod.rs`), and `pw device list` shows it; the longest label still fits, tested on the
+  host and the mock, not run on a rev B board. The factory key has the meter's calibration (FW-9). CLI: `pw settings` (CLI-47).
   Tested 19 Oct 2026 on B153A + B129A (Python bindings, J-Link on a dev PC): a store left by an earlier bench test
   (label "bench-1") loaded as is; every setting and the label written (3-6 ms per write, the record programmed
   before the answer), out-of-range `meter_window` and a 0 V `plug_vbus_at_boot` refused with `InvalidArgument` and
@@ -2052,7 +2057,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (`info_from_the_mock`, `project_config::tests`) and 16 Oct 2026 on B153A rev A: `info` and `device info` (text and
   json) agree, `device select 0` pins the serial in `portwright.toml` and is picked up as the device default on the
   next invocation, `device info --device serial:<bogus>` exits `NoDevice` (3), an unknown subcommand exits
-  `BadArgs` (2).
+  `BadArgs` (2). The BOARD column (`board` in JSON) is the board of the USB text (API-19), tested on the mock only.
 - ✅ **CLI-8 `udev`** (`portwright-cli/src/commands/udev.rs`, logic in `portwright-core/src/udev.rs`): `generate` prints
   the rule (uaccess / group / all; the dongle `c0de:cafe` and the STM32 ROM bootloader `0483:df11` for `fw update`).
   Since API-20 it also covers the dongle's serial port (tty) and sets `ID_MM_DEVICE_IGNORE`: ModemManager's default

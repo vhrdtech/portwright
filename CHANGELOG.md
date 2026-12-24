@@ -50,6 +50,9 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Python: `pin.events()` iterates over the edges of a pin, sync and with asyncio; `MockDevice.drive_pin()` for tests (API-15).
 - `pw-hwtest` checks pin events in SBU-3 and HDR-1 (CORE-30).
 - Tested: pin events on host and mock, firmware built dev and release; not run on a rev B board (API-15).
+- Firmware: the USB description text names the board, `b=b153b`; `ww list` shows it from `ww` with WireWeaver 0.21 (API-19).
+- `pw device list` has a BOARD column, `board` in JSON; `-` or null for firmware that names none (CLI-7).
+- Tested: the board text on the host and the mock, firmware built; not run on a rev B board (API-19).
 - Python `MockDevice(uptime=...)`: a mock that has run for that long, for tests of device times (API-15).
 
 ### Changed

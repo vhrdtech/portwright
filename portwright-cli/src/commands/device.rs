@@ -168,6 +168,7 @@ fn entry_json(e: &DeviceEntry) -> serde_json::Value {
         "path": e.path,
         "api_version": e.api_version,
         "api_line": line,
+        "board": e.board,
         "label": e.label,
     })
 }
@@ -195,6 +196,14 @@ fn api_cell<'a>(e: &'a DeviceEntry, th: &Theme) -> Painted<&'a str> {
     }
 }
 
+/// The BOARD column: `-` for a firmware that names no board.
+fn board_cell<'a>(e: &'a DeviceEntry, th: &Theme) -> Painted<&'a str> {
+    match e.board.as_deref() {
+        Some(board) => th.value(board),
+        None => th.dim("-"),
+    }
+}
+
 /// `device list`: a table in text (nothing at all when no dongle is connected), an array in json, a line per
 /// dongle in jsonl.
 struct List<'a>(&'a [DeviceEntry]);
@@ -217,22 +226,31 @@ impl Render for List<'_> {
             .max()
             .unwrap_or(0)
             .max(6);
+        let board_w = entries
+            .iter()
+            .filter_map(|e| e.board.as_deref())
+            .map(str::len)
+            .max()
+            .unwrap_or(0)
+            .max(5);
         writeln!(
             out,
-            "{:<5} {:<serial_w$} {:<path_w$} {:<7} {}",
+            "{:<5} {:<serial_w$} {:<path_w$} {:<7} {:<board_w$} {}",
             th.heading("INDEX"),
             th.heading("SERIAL"),
             th.heading("PATH"),
             th.heading("API"),
+            th.heading("BOARD"),
             th.heading("LABEL")
         )?;
         for e in entries {
             let api = api_cell(e, th);
-            // no trailing spaces: an empty label ends the line after the API column
+            let board = board_cell(e, th);
+            // no trailing spaces: an empty label ends the line after the BOARD column
             if e.label.is_empty() {
                 writeln!(
                     out,
-                    "{:<5} {:<serial_w$} {:<path_w$} {api}",
+                    "{:<5} {:<serial_w$} {:<path_w$} {api:<7} {board}",
                     th.dim(e.index),
                     th.value(&e.serial),
                     th.value(&e.path)
@@ -240,7 +258,7 @@ impl Render for List<'_> {
             } else {
                 writeln!(
                     out,
-                    "{:<5} {:<serial_w$} {:<path_w$} {api:<7} {}",
+                    "{:<5} {:<serial_w$} {:<path_w$} {api:<7} {board:<board_w$} {}",
                     th.dim(e.index),
                     th.value(&e.serial),
                     th.value(&e.path),
@@ -446,6 +464,18 @@ mod tests {
         let info = Info::new(&entry, &summary);
         insta::assert_snapshot!(render(Format::Text, &info));
         insta::assert_snapshot!(render(Format::Json, &info));
+    }
+
+    #[test]
+    fn list_shows_the_board() {
+        let mock = MockDevice::start("cli/device_list_board");
+        let mut entry = runtime().unwrap().block_on(mock.bench_entry());
+        let list = render(Format::Text, &List(std::slice::from_ref(&entry)));
+        assert!(list.lines().nth(1).unwrap().ends_with(" b153b"), "{list}");
+        assert_eq!(entry_json(&entry)["board"], "b153b");
+        entry.board = None;
+        let list = render(Format::Text, &List(std::slice::from_ref(&entry)));
+        assert!(list.lines().nth(1).unwrap().ends_with(" -"), "{list}");
     }
 
     #[test]

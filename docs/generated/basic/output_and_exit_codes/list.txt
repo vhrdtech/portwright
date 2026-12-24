@@ -1,4 +1,4 @@
 $ pw device list --format json
-[{"api_line":"this_host","api_version":"0.13.3","index":0,"label":"","path":"3-2.1","serial":"0035002B3133510A37363436"}]
+[{"api_line":"this_host","api_version":"0.13.3","board":"b153b","index":0,"label":"","path":"3-2.1","serial":"0035002B3133510A37363436"}]
 $ pw device list --format jsonl
-{"api_line":"this_host","api_version":"0.13.3","index":0,"label":"","path":"3-2.1","serial":"0035002B3133510A37363436"}
+{"api_line":"this_host","api_version":"0.13.3","board":"b153b","index":0,"label":"","path":"3-2.1","serial":"0035002B3133510A37363436"}

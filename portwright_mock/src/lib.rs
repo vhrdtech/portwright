@@ -108,6 +108,7 @@ pub use portwright_board::vio::Supply;
 use tokio::sync::{mpsc, oneshot};
 use wire_weaver::CommonError;
 use wire_weaver::WireWeaverAsyncApiBackend;
+use wire_weaver::api_id::Board;
 use wire_weaver::prelude::*;
 use wire_weaver_client::in_process::{self, TokioClock};
 /// Why the mock says it last reset, as a test sets it in [MockState::last_reset_cause].
@@ -580,6 +581,12 @@ impl MockState {
             peak_current: Ampere::new(Prefix::Milli, 0i32),
             since: Second::new(Prefix::Milli, 0i32),
         }
+    }
+
+    /// The board in the USB description text, `b153b`, as the firmware names it; `None` for a [`revision`](Self::revision)
+    /// that makes no board name.
+    fn usb_board(&self) -> Option<Board> {
+        Board::new("B153", &self.revision).ok()
     }
 
     /// What a VBUS switch does in `mode` with the receptacle at `reading.vbus_in`, as `portwright_board::power`'s
@@ -1239,6 +1246,15 @@ impl MockHandle {
         .await
     }
 
+    /// The board the mock's USB descriptors would name, `b153b`. A firmware of the line before names none.
+    pub async fn usb_board(&self) -> Option<String> {
+        run_server_job(&self.0, |server| match &server.relink {
+            Some((OtherLine::Previous, _)) => None,
+            _ => server.state.usb_board().map(|b| b.as_str().to_owned()),
+        })
+        .await
+    }
+
     /// The firmware `version` and `variant` the ROM wrote starts. A mock on another wire line moves to this line's
     /// server: its link is registered before this returns, so the host that looks for the dongle next finds the new firmware.
     pub async fn boot(&self, version: [u32; 3], variant: FirmwareVariant) {
@@ -1733,5 +1749,38 @@ impl WireWeaverAsyncApiBackend for Backend {
 
     fn version(&self) -> wire_weaver::ww_version::FullVersion<'_> {
         PORTWRIGHT_API_FULL_GID
+    }
+}
+
+#[cfg(test)]
+mod usb_text_tests {
+    use super::MockState;
+    use super::server::api_impl::API_ID;
+    use wire_weaver::api_id::{USB_STRING_MAX_CHARS, parse, with_board};
+    use ww_user_info::MAX_NAME_LEN;
+
+    /// The firmware's own call (`fw/portwright/src/ww/mod.rs`, `start`), its buffer size included.
+    fn usb_text<'b>(state: &MockState, label: &str, buf: &'b mut [u8; 256]) -> &'b str {
+        with_board(API_ID, state.usb_board(), label, buf)
+    }
+
+    #[test]
+    fn the_usb_text_has_the_board_and_the_longest_label() {
+        let label = "L".repeat(MAX_NAME_LEN.get() as usize);
+        let mut buf = [0; 256];
+        let text = usb_text(&MockState::default(), &label, &mut buf);
+        assert_eq!(text, format!("{API_ID} b=b153b l={label}"));
+        assert!(text.encode_utf16().count() <= USB_STRING_MAX_CHARS);
+        let id = parse(text).unwrap();
+        assert_eq!((id.board, id.label), (Some("b153b"), Some(label.as_str())));
+    }
+
+    #[test]
+    fn without_a_revision_the_usb_text_names_no_board() {
+        let state = MockState {
+            revision: String::new(),
+            ..MockState::default()
+        };
+        assert_eq!(usb_text(&state, "", &mut [0; 256]), API_ID);
     }
 }

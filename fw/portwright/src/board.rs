@@ -16,6 +16,8 @@ use embassy_stm32::{Peri, peripherals};
 
 /// The USB product string.
 pub const PRODUCT: &str = "Portwright";
+/// The board's number, in the USB description text with [`REVISION`].
+pub const NUMBER: &str = "B153";
 /// The board revision in `device.board`, which hosts check.
 pub const REVISION: &str = "B";
 

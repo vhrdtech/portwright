@@ -58,6 +58,7 @@ impl MockDeviceExt for MockDevice {
         let state = self.state().await;
         let mut entry = DeviceEntry::bench(self.path(), &state.serial, &state.label, usb_path);
         entry.api_version = Some(self.handle().api_version().await);
+        entry.board = self.handle().usb_board().await;
         entry
     }
 

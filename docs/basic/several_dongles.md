@@ -18,9 +18,10 @@ say which one to use stops with [[exit code]] 3 and lists the candidates:
 --8<-- "docs/generated/basic/several_dongles/list.txt"
 ```
 
-Each line shows a [[dongle]]'s index, serial number, USB path, API version, and label. The index is the position in
-the list, sorted by USB path. The USB path names the port of the computer and of any hubs on the way. It stays the
-same as long as the cables stay in the same ports.
+Each line shows a [[dongle]]'s index, serial number, USB path, API version, board, and label. The index is the position
+in the list, sorted by USB path. The USB path names the port of the computer and of any hubs on the way. It stays the
+same as long as the cables stay in the same ports. The board is its number and revision, `b153b` for a B153 of revision
+B, and `-` when the firmware is too old to name it.
 
 <figure class="vz-figure" id="fig:two-dongles" markdown="0">
 --8<-- "docs/figures/two_dongles.svg"

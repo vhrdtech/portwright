@@ -8,6 +8,8 @@ use embassy_stm32::{Peri, peripherals};
 
 /// The USB product string: hosts and people tell the bench image from a Portwright by it.
 pub const PRODUCT: &str = "Portwright bench B153A";
+/// The board's number, in the USB description text with [`REVISION`].
+pub const NUMBER: &str = "B153";
 /// `device.board`: `pw` refuses every revision but "B".
 pub const REVISION: &str = "A";
 

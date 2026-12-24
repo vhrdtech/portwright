@@ -33,6 +33,8 @@ pub struct DeviceEntry {
     pub path: String,
     /// `portwright_api` version the firmware reports.
     pub api_version: Option<String>,
+    /// Number and revision of the board from the descriptors, `b153b`; `None` if the firmware names none.
+    pub board: Option<String>,
     /// User label from the descriptors, empty if not set.
     pub label: String,
     /// Where it is, as wire_weaver_client says (`usb 3-1.2 c0de:cafe`, `in_process sim/0`).
@@ -93,8 +95,8 @@ impl DeviceEntry {
         self.api_version.as_deref().and_then(Line::from_descriptor)
     }
 
-    /// This entry as a listing now gives it: the `portwright_api` version of the descriptors follows the firmware,
-    /// which an update changes. A USB entry is returned as it is (`list` reads the bus again); an in-process mock's
+    /// This entry as a listing now gives it: the `portwright_api` version and the board of the descriptors follow the
+    /// firmware, which an update changes. A USB entry is returned as it is (`list` reads the bus again); an in-process mock's
     /// names the API the mock serves now.
     pub async fn relisted(self) -> DeviceEntry {
         #[cfg(feature = "mock")]
@@ -103,8 +105,10 @@ impl DeviceEntry {
             && let Some(mock) = crate::mock::running(path)
         {
             let api_version = Some(mock.api_version().await);
+            let board = mock.usb_board().await;
             return DeviceEntry {
                 api_version,
+                board,
                 ..self
             };
         }
@@ -124,6 +128,7 @@ impl DeviceEntry {
             serial: info.serials.first().cloned().unwrap_or_default(),
             path: usb_path(path),
             api_version: Some(api.version.to_string()),
+            board: api.board.clone(),
             label: info.user_label.clone(),
             location: info.location.clone(),
             connect: ConnectTo::Usb(path.clone()),
@@ -138,6 +143,7 @@ impl DeviceEntry {
             serial: String::new(),
             path: path.to_string(),
             api_version: None,
+            board: None,
             label: String::new(),
             location: format!("in_process {path}"),
             connect: ConnectTo::InProcess(path.to_string()),
@@ -145,7 +151,7 @@ impl DeviceEntry {
     }
 
     /// An in-process device (a mock scene) shown as a dongle on a bench: `serial`, the USB path `usb_path` and the
-    /// API version of this build, still reached under `path`.
+    /// API version of this build, no board, still reached under `path`.
     #[cfg(feature = "mock")]
     pub fn bench(path: &str, serial: &str, label: &str, usb_path: &str) -> Self {
         DeviceEntry {
@@ -155,6 +161,7 @@ impl DeviceEntry {
             api_version: Some(portwright_api_host::line::triplet(
                 portwright_api::PORTWRIGHT_API_FULL_GID.version,
             )),
+            board: None,
             label: label.to_owned(),
             location: format!("usb {usb_path} {USB_VID:04x}:{USB_PID:04x}"),
             connect: ConnectTo::InProcess(path.to_string()),
@@ -584,6 +591,7 @@ mod tests {
             serial: serial.into(),
             path: path.into(),
             api_version: Some("0.2.0".into()),
+            board: None,
             label: String::new(),
             location: format!("usb {path}"),
             connect: ConnectTo::Usb(UsbPath::new("3", &[1, index as u8]).unwrap()),
@@ -756,12 +764,13 @@ mod tests {
 
     #[test]
     fn only_portwright_listed_sorted_by_path() {
-        let devices = vec![
+        let mut devices = vec![
             info(USB_VID, API_GID, "B", vec![1, 3]),
             info(USB_VID, "report_api", "X", vec![1, 1]),
             info(0x1234, API_GID, "Y", vec![1, 2]),
             info(USB_VID, API_GID, "A", vec![1, 2]),
         ];
+        devices[3].api.as_mut().unwrap().board = Some("b153b".into());
         let e = entries(&devices);
         assert_eq!(e.len(), 2);
         assert_eq!(
@@ -773,5 +782,7 @@ mod tests {
             (1, "B", "3-1.3")
         );
         assert_eq!(e[0].api_version.as_deref(), Some("0.2.0"));
+        assert_eq!(e[0].board.as_deref(), Some("b153b"));
+        assert_eq!(e[1].board, None, "an older firmware names no board");
     }
 }

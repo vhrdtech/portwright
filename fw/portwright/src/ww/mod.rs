@@ -386,7 +386,7 @@ pub(crate) fn link_config() -> LinkConfig<'static> {
 /// the device has been configured, any later bus reset or loss of the configuration means something upstream
 /// bounced the link without the host asking for it: exactly what the hub's own reset does to its downstream ports.
 /// Also serves the strings only known at run time: the serial number and the WireWeaver interface's API id with
-/// the user label.
+/// the board and the user label.
 struct UsbControl {
     serial: &'static str,
     api_id: &'static str,
@@ -427,7 +427,7 @@ impl Handler for UsbControl {
 
 const MAX_USB_PACKET_LEN: usize = 64; // Full Speed
 
-/// The WireWeaver function: vendor interface, API id as its string (with the label, so `Str::Runtime`), the
+/// The WireWeaver function: vendor interface, API id as its string (with board and label, so `Str::Runtime`), the
 /// double-buffered bulk endpoints: the USB peripheral takes the next packet while the previous one is processed,
 /// instead of making the host retry (through the board's hub that costs ~half the throughput, FW-24).
 const WW_FUNCTION: Function = bedrock_usb::ww_function! {
@@ -521,7 +521,7 @@ static SERVER_BUFFERS: ConstStaticCell<ServerBuffers> = ConstStaticCell::new(Ser
 });
 static USB: StaticCell<UsbDevice> = StaticCell::new();
 static SERVER_STATE: StaticCell<ServerState> = StaticCell::new();
-/// `server_impl::API_ID` with the user label (API-19), as the WireWeaver interface's string descriptor.
+/// `server_impl::API_ID` with the board and the user label (API-19), as the WireWeaver interface's string descriptor.
 static API_ID_LABELED: StaticCell<[u8; 256]> = StaticCell::new();
 
 /// Takes the endpoints of the composite USB device from `driver`, connects it and spawns the USB and WireWeaver
@@ -553,9 +553,12 @@ pub async fn start(
     state.apply_boot_settings().await;
 
     // server_impl::API_ID is reported in a USB string descriptor, `ww list` shows it without opening the device,
-    // with the label from the settings (as it was at boot: a new label shows after the next one)
-    let api_id = wire_weaver::api_id::with_label(
+    // with the board, and the label from the settings (as it was at boot: a new label shows after the next one).
+    // The longest label fits whole: portwright_mock's `the_usb_text_has_the_board_and_the_longest_label`
+    let board = wire_weaver::api_id::Board::new(crate::board::NUMBER, crate::board::REVISION).ok();
+    let api_id = wire_weaver::api_id::with_board(
         server_impl::API_ID,
+        board,
         state.user.get().label.as_str(),
         API_ID_LABELED.init([0; 256]),
     );
