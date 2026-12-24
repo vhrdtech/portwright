@@ -318,6 +318,19 @@ impl Error {
 mod tests {
     use super::*;
 
+    /// The link is closed, as after an unplug: the same error, with what the device did in its text.
+    #[test]
+    fn a_device_that_floods_the_host_is_a_link_error() {
+        let what = wire_weaver_client::Overrun::Loopback { limit: 4 };
+        let e = Error::client("uart rx", wire_weaver_client::Error::DeviceOverrun(what));
+        assert!(matches!(e, Error::Link(_)), "{e:?}");
+        let text = e.to_string();
+        assert!(
+            text.contains("uart rx: The device sent more than 4"),
+            "{text}"
+        );
+    }
+
     /// As a `pw` from before `Cause::UartAcm` reads that cause.
     #[test]
     fn a_cause_of_a_newer_firmware_reads_as_text() {

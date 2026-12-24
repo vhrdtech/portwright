@@ -115,7 +115,7 @@ pub type DieTemperature = ww_si::Point<
 pub type GainCorrection = ww_si::Fixed<ww_si::units::Ratio, ww_si::prefix::Micro, i32>;
 
 /// Portwright: USB Type-C dongle with a hub, power switch and meter, and SWD / UART / I2C / GPIO on the plug SBU lines.
-#[ww_api_root(detail = Cause)]
+#[ww_api_root(detail = Cause, own_definitions = "left_out")]
 pub trait PortwrightApi {
     /// Device contract: firmware, last reset, board, ids, label, counters, log, settings (API-9, API-10, API-19).
     ww_impl!(device: Device);

@@ -133,6 +133,7 @@ impl Bus for RomBus {
                     version: semver::Version::new(0, 0, 0),
                     signature: wire_weaver_client::ww_version::ApiHashOwned { hash: vec![] },
                     short_name: None,
+                    board: None,
                 }),
                 usb: None,
             }]);

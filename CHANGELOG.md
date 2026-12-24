@@ -76,7 +76,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Tested: refused connects on the mock, both firmwares and the bench image built; not run on a board (FW-125).
 - API 0.13.3, wire w4.7: `plug.pd.caps` and `trip_delay` (API-24, FW-114).
 - API 0.13.2: the same API with the unit names of exact_units 0.2, wire w4.6 as before (API-81).
-- Libraries: exact_units 0.2.0, ww_base, ww_stdlib 0.22.0, wire_weaver 0.20.1, vhrd_cli 0.3.3, embedded_bedrock 0.14.0 (API-81, FW-125).
+- Libraries: exact_units 0.2.0, ww_base, ww_stdlib 0.23.0, wire_weaver 0.21.0, vhrd_cli 0.3.3, embedded_bedrock 0.14.0 (API-81, FW-125).
+- `pw` closes the link to a device that floods it, with an error naming what it sent; exit 1 (FW-125).
 - `pw` calls newer firmware on the same wire line without its snapshots, with one warning (API-81).
 - Firmware release build: 1.4 KiB more flash; not run on a board (API-81).
 - Signing a release shows framed questions, `*` per password character, and steps with durations; the key opens in seconds (CLI-61).

@@ -161,6 +161,7 @@ impl SimBoard {
                     version: semver::Version::new(0, 0, 0),
                     signature: wire_weaver_client::ww_version::ApiHashOwned { hash: vec![] },
                     short_name: None,
+                    board: None,
                 }),
             ),
             Running::Crashed | Running::Locked | Running::Off => return None,

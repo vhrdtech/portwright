@@ -744,6 +744,7 @@ mod tests {
                 version: "0.2.0".parse().unwrap(),
                 signature: wire_weaver_client::ww_version::ApiHashOwned { hash: vec![] },
                 short_name: None,
+                board: None,
             }),
             usb: Some(wire_weaver_client::UsbDevice {
                 id: UsbId::new(vid, USB_PID),
