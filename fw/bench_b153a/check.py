@@ -503,7 +503,7 @@ def main() -> int:
 
 def board_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--serial", required=True, help="the board's USB serial number")
-    parser.add_argument("--ww", default="ww", help="the ww binary, 0.8.0 or later")
+    parser.add_argument("--ww", default="ww", help="the ww binary, 0.13.0 or later")
 
 
 if __name__ == "__main__":

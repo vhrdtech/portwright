@@ -17,7 +17,7 @@ code that drives those pins: every power switch is held off, and every request t
 | Part | State on 23 December 2026 |
 |---|---|
 | Image 1 | Has run: flashing, the crash loop into the ROM bootloader and back, `check.py run`, and the clock at rest |
-| Return to firmware 0.38.0 | Has run: the settings and the label are as before |
+| Return to the firmware from before | Has run with 0.38.0: the settings and the label are as before |
 | Image 2, with the boot page | Has **not** run on a board. Only the boot check on the emulated core has passed |
 | Clock over temperature, one trim step, and time without SOF | Not measured |
 | Update that is interrupted (step 10) | Not run |
@@ -177,10 +177,9 @@ Never remove the power while a tool writes to the board.
 
 ### 1. Prepare the computer (5 min)
 
-You need two versions of `ww`: 0.13.0 or later for the images here, and 0.12.0 for the first command of step 2. The
-firmware 0.38.0 on the board uses the link protocol before the one of `ww` 0.13.0. The API of this firmware is not
-released yet, so `ww` does not know all its types by itself. `ww api cache` copies their descriptions from this
-checkout. Without it, calls fail with "trait not inlined".
+You need `ww` 0.13.0 or later. It talks to the images here and to the firmware 0.38.1 on the board (branch `rev-a`),
+which both use link `w2.0`. The API of this firmware is not released yet, so `ww` does not know all its types by itself.
+`ww api cache` copies their descriptions from this checkout. Without it, calls fail with "trait not inlined".
 
 ```sh
 export S=204B319B5431
@@ -194,7 +193,7 @@ The last command ends with the boot check of image 2, which must pass. Close eve
 ### 2. Read the board before the first write (5 min)
 
 ```sh
-ww dfu reboot -s $S   # with ww 0.12.0
+ww dfu reboot -s $S
 ww dfu stm32 list
 ww dfu stm32 read 0x1FFF7800 0x80 -o options.bin -s $S
 uv run check.py options options.bin
@@ -204,8 +203,8 @@ ww dfu stm32 read 0x0807E000 0x2000 -o settings-before.bin -s $S
 
 | Expected | Otherwise |
 |---|---|
-| `list` shows one bootloader with the serial number | Unplug the board and plug it in: 0.38.0 starts again |
-| `check.py` prints `GO` and `FLASH_OPTR 0xfffffeaa` | Stop. Nothing was written, and a power cycle starts 0.38.0 |
+| `list` shows one bootloader with the serial number | Unplug the board and plug it in: 0.38.1 starts again |
+| `check.py` prints `GO` and `FLASH_OPTR 0xfffffeaa` | Stop. Nothing was written, and a power cycle starts 0.38.1 |
 | `before.bin` has 524,288 bytes | Stop. This file is the exact way back |
 
 ### 3. Write image 1 and test the way into the bootloader (5 min)
@@ -359,7 +358,7 @@ The test shows that the bootloader accepts a new write after a lost connection. 
 be tested on revision A: the boot page would send the board to a bootloader that the hub hides. That test, and the
 update order of `pw fw update`, need a revision B board.
 
-### 11. Return to firmware 0.38.0 (3 min)
+### 11. Return to firmware 0.38.1 (3 min)
 
 ```sh
 ww dfu stm32 read 0x0807E000 0x2000 -o settings-after.bin -s $S
@@ -367,13 +366,12 @@ ww dfu stm32 flash before.bin --wait 10 -s $S
 ww list
 ```
 
-`ww list` shows the product name `Portwright` again. Only `ww` 0.12.0 can talk to 0.38.0, and its `ww dfu reboot` works
-with it.
+`ww list` shows the product name `Portwright` again.
 
 `before.bin` is the whole flash from step 2, so it also restores the settings of that moment. To keep the settings
-that changed since, write the ELF file of the 0.38.0 release instead.
+that changed since, write the ELF file of firmware 0.38.1 instead, built from the branch `rev-a`.
 
-After image 1, firmware 0.38.0 goes back to the ROM bootloader once, because it reads the boot word of the newer
+After image 1, firmware 0.38.1 goes back to the ROM bootloader once, because it reads the boot word of the newer
 firmware as a request for it. It clears the word on the way, so the next start works. If `ww list` does not show the
 board and `ww dfu stm32 list` does, write the settings again and leave the bootloader. This takes about 1 s and does not
 touch page 0:
