@@ -1,0 +1,7 @@
+$ pw gpio mode h0 input --pull up
+h0    input      pull up                 reads high
+$ pw gpio watch h0 --count 4
+     1.200000s  h0    falling
+     1.200180s  h0    rising
+     1.200420s  h0    falling
+     1.310000s  h0    rising

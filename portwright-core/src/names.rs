@@ -7,6 +7,8 @@ use portwright_api::{
 use ww_can_bus::{ErrorState, Mode as CanMode, ProtocolError};
 use ww_gpio::{Mode, Pull};
 
+use crate::levels::Side;
+
 /// The function that owns the plug SBU lines.
 pub fn sbu_function(function: SbuFunction) -> &'static str {
     match function {
@@ -78,6 +80,20 @@ pub fn pd_caps_end(end: &PdCapsEnd) -> &'static str {
         PdCapsEnd::NoAnswer => "no-answer",
         PdCapsEnd::Disconnected => "disconnected",
         PdCapsEnd::OverVoltage { .. } => "over-voltage",
+        _ => "unknown",
+    }
+}
+
+/// A pin of the banks by its index there: `sbu1`, `h0`.
+pub fn gpio_pin((side, index): (Side, u32)) -> &'static str {
+    match (side, index) {
+        (Side::Plug, 0) => "sbu1",
+        (Side::Plug, 1) => "sbu2",
+        (Side::Header, 0) => "h0",
+        (Side::Header, 1) => "h1",
+        (Side::Header, 2) => "h2",
+        (Side::Header, 3) => "h3",
+        // the banks have no other
         _ => "unknown",
     }
 }

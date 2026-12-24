@@ -11,7 +11,8 @@ Commands:
   write   Drive a pin high or low
   toggle  Flip an output's level
   mode    Set a pin's mode: input, output, open-drain, or off to let go of it
-  watch   Print the input levels of pins whenever one changes, until Ctrl-C
+  watch   Print each edge on the pins with the dongle's time, until Ctrl-C,
+          `--count` or `--duration`
   help    Print this message or the help of the given subcommand(s)
 
 Options:
@@ -394,10 +395,18 @@ Examples:
 ### `portwright gpio watch`
 
 ```help
-Print the input levels of pins whenever one changes, until Ctrl-C
+Print each edge on the pins with the dongle's time, until Ctrl-C, `--count` or
+`--duration`
 
-Samples the pins at the interval. Combine with `--format jsonl` to append the
-stream to a log file.
+The dongle catches the edges itself and stamps them in µs since it started, so a
+short pulse is not missed. A pin needs a mode first (`pw gpio mode h0 input`);
+an output reports its own edges. Edges that come faster than the dongle takes
+them are lost, and a warning says how many at least. The watch ends with an
+error when a pin is set to off or another function takes it.
+
+With `--interval` it reads the levels at that interval instead and prints them
+whenever one changed. That works for a pin of another function too, such as the
+UART's, and on firmware without edge events.
 
 Usage: portwright gpio watch [OPTIONS] <PIN>...
 
@@ -419,11 +428,15 @@ Options:
 
           [env: PORTWRIGHT_DEVICE=]
 
-  -i, --interval <DURATION>
-          Delay between two samples, e.g. `250ms`, `1s` or `1m30s`
+      --edge <EDGE>
+          The edges to print
 
-          [env: PORTWRIGHT_GPIO_INTERVAL=]
-          [default: 100ms]
+          Possible values:
+          - rising:  Low to high
+          - falling: High to low
+          - both
+
+          [default: both]
 
   -f, --format <FORMAT>
           Output format
@@ -436,6 +449,9 @@ Options:
           [env: PORTWRIGHT_OUTPUT=]
           [default: text]
 
+  -n, --count <COUNT>
+          Stop after this many lines
+
       --color <WHEN>
           When to colourise output
 
@@ -445,6 +461,17 @@ Options:
           - never:  Never emit colour escape sequences
 
           [default: auto]
+
+      --duration <DURATION>
+          Stop after this long, e.g. `500ms`, `10s` or `1m30s`
+
+          [alias: --for]
+
+  -i, --interval <DURATION>
+          Read the levels at this interval instead of catching edges, e.g.
+          `100ms`
+
+          [env: PORTWRIGHT_GPIO_INTERVAL=]
 
       --lock-wait <DURATION>
           Wait up to DURATION for a dongle another job holds (`device lock`)
@@ -462,5 +489,9 @@ Options:
   -h, --help
           Print help (see a summary with '-h')
 
-Example: pw gpio watch sbu1 h0 -i 50ms
+Examples:
+  pw gpio watch h0
+  pw gpio watch h0 h3 --edge falling --count 10
+  pw gpio watch sbu1 --duration 5s --format jsonl
+  pw gpio watch h1 h2 --interval 50ms
 ```

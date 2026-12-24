@@ -32,7 +32,7 @@ H1 to H3 work at the VIO level, which is off after a start, so set VIO before yo
   pw gpio write h3 high                 # LED on; `write` makes the pin an output
   pw gpio write h3 low                  # LED off
   pw gpio mode h2 input --pull up       # H1 and H2 now belong to pw gpio, not to the header UART
-  pw gpio watch h2                      # prints a line at every change; Ctrl+C to stop
+  pw gpio watch h2                      # prints a line at every edge; Ctrl+C to stop
   pw adc read h0                        # the middle of the divider: half of the cell's voltage
   pw gpio mode h2 off                   # gives H1 and H2 back to the header UART
   ```
@@ -55,8 +55,8 @@ H1 to H3 work at the VIO level, which is off after a start, so set VIO before yo
 
 == What you should see
 
-The LED follows `pw gpio write`, and `pw gpio watch` shows each press and release. It samples the pin every 100 ms, so
-hold the button a little longer, or pass a shorter `--interval`. Twice the voltage on H0 is the voltage of the cell.
+The LED follows `pw gpio write`, and `pw gpio watch` shows each press and release with its time. A
+button that bounces gives a few more edges within the first milliseconds. Twice the voltage on H0 is the voltage of the cell.
 
 #safety[The header pins are 3.3 V logic. Use a divider for anything higher. The pins withstand ±20 V from outside, but the
   ADC reads only up to 3.0 V.]

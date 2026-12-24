@@ -20,6 +20,7 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use portwright_core::levels::Side;
+use portwright_core::pin_watch::{Edges, PinChange};
 use portwright_core::ww_gpio::{Level, Mode};
 
 use super::jig::{Drive, Line, Node};
@@ -81,6 +82,11 @@ async fn receives(
         .gpio(side)
         .set_mode(pin, Mode::Input, None)
         .await?;
+    // low before the watch starts, so that a floating pin adds no edges
+    cx.jig().drive(line, through_1k(0.0)).await?;
+    cx.wait(SETTLE).await;
+    let pins = [(side, pin)];
+    let mut watch = cx.board()?.watch_pins(&pins, Edges::Both).await?;
     for is_high in [true, false] {
         let v = if is_high { volts } else { 0.0 };
         cx.jig().drive(line, through_1k(v)).await?;
@@ -90,6 +96,20 @@ async fn receives(
         let value = format!("{name}_reads_{level}_{}", at_volts(volts));
         cx.expect(&value, level_name(read), level, source);
     }
+    // the board sent the edges before its last answer
+    let mut edges = Vec::new();
+    while let Ok(Some(event)) = watch.try_recv_event() {
+        edges.push(match event.change {
+            PinChange::Edge {
+                is_rising: true, ..
+            } => "rising",
+            PinChange::Edge { .. } => "falling",
+            PinChange::Lost(_) => "lost",
+            PinChange::Ended => "ended",
+        });
+    }
+    let value = format!("{name}_edges_{}", at_volts(volts));
+    cx.expect(&value, edges.join(" "), "rising falling", source);
     cx.jig().drive(line, Drive::Open).await?;
     Ok(())
 }

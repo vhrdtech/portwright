@@ -50,6 +50,7 @@ CLASSES = {
     "MeterWatch",
     "Pd",
     "Pin",
+    "PinEvents",
     "PlugPins",
     "Power",
     "Sbu",
@@ -79,6 +80,7 @@ PLAIN = {
     ("Meter", "measuring"),
     ("MeterWatch", "close"),
     ("Pin", "name"),
+    ("PinEvents", "close"),
 }
 """Members that answer without the dongle, so there is nothing to await. A property that is one of [CLASSES] is too."""
 

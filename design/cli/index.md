@@ -225,7 +225,7 @@ Example pipelines:
 pw power meter -f json | jq .current_ma
 
 # Stream GPIO changes into a log
-pw gpio watch 3 -f jsonl >> gpio.log
+pw gpio watch h3 -f jsonl >> gpio.log
 ```
 
 ## Configuration

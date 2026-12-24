@@ -1,0 +1,3 @@
+$ pw gpio watch h0 --edge falling --count 2 --format jsonl
+{"edge":"falling","pin":"h0","t_s":2.51}
+{"edge":"falling","pin":"h0","t_s":2.51042}

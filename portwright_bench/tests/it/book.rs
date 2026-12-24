@@ -119,9 +119,16 @@ pub(super) fn check_session_on(
             .map(|(_, lines)| bench.transcript(lines))
             .collect::<Vec<_>>()
     };
+    let names: Vec<&str> = parts.iter().map(|(name, _)| *name).collect();
+    check_transcripts(&names, session);
+}
+
+/// Checks the transcripts that `session` gives, one for each of `names`, on two new benches.
+pub(super) fn check_transcripts(names: &[&str], session: impl Fn() -> Vec<String>) {
     let transcripts = session();
     assert_eq!(transcripts, session(), "two benches print the same");
-    for ((name, _), transcript) in parts.iter().zip(&transcripts) {
+    assert_eq!(transcripts.len(), names.len(), "a transcript for each name");
+    for (name, transcript) in names.iter().zip(&transcripts) {
         book_outputs::check(name, transcript);
     }
 }

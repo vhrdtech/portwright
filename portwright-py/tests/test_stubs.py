@@ -101,4 +101,4 @@ def test_a_property_is_a_future_where_the_asyncio_stub_says_so():
     unexpected = [a for a in answers if isinstance(a, BaseException) and not isinstance(a, portwright.DeviceError)]
     assert unexpected == []
     # the others are what a call answers, not a property
-    assert set(ASYNCIO) - seen == {"CanBus", "Console", "I2cBus", "InputEvents", "Measuring", "MeterWatch"}
+    assert set(ASYNCIO) - seen == {"CanBus", "Console", "I2cBus", "InputEvents", "Measuring", "MeterWatch", "PinEvents"}

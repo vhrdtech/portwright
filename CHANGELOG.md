@@ -45,10 +45,15 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Tested: both firmwares on the host and the mock, built dev and release; not run on a rev B board (FW-123).
 - `pw sbu usb status | on | off` connects the plug's SBU lines to hub port 4; not run on a board (CLI-45).
 - Firmware: `gpio[].pin[].event` streams the edges of SBU1, SBU2 and H0..H3 with the device time (API-15).
-- A pin gets at most 64 interrupts per 10 ms; edges past that are counted as lost, at least that many (API-15).
+- A pin gets at most 64 interrupts per 10 ms; edges past that count as lost, a lower bound (API-15).
+- `pw gpio watch PIN... --edge rising|falling|both --count N --duration T` prints every edge with the device time (CLI-5).
+- Python: `pin.events()` iterates over the edges of a pin, sync and with asyncio; `MockDevice.drive_pin()` for tests (API-15).
+- `pw-hwtest` checks pin events in SBU-3 and HDR-1 (CORE-30).
+- Tested: pin events on host and mock, firmware built dev and release; not run on a rev B board (API-15).
 
 ### Changed
 
+- **Breaking:** `pw gpio watch` prints edges, also in JSON lines; `--interval` prints sampled levels as before (CLI-5).
 - `pw fw update` keeps the dongle's firmware variant and refuses a file of the other one without `--variant` (CLI-93).
 - Release files are named `portwright-fw-VARIANT-X.Y.Z.elf`; the signature also covers the variant (PKG-22).
 - `just fw-release`, `fw-sign`, `fw-check` and `release-sign` handle both firmwares with one key password (PKG-22).

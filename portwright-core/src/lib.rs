@@ -30,6 +30,7 @@ pub mod names;
 pub mod nets;
 pub mod paced;
 pub mod pd;
+pub mod pin_watch;
 pub mod power_on;
 pub mod release;
 pub mod signature;

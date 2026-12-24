@@ -304,7 +304,7 @@ pub static STEPS: &[Step] = &[
         id: "SBU-3",
         covers: "SBU-3",
         title: "Signal lines, send and receive",
-        what: "both SBU lines drive and read at 1.2, 1.8 and 3.3 V",
+        what: "both SBU lines drive, read and catch edges at 1.2, 1.8 and 3.3 V",
         how: How::Run(steps::push_pull),
         ..BASE
     },
@@ -340,7 +340,7 @@ pub static STEPS: &[Step] = &[
         id: "HDR-1",
         covers: "HDR-1",
         title: "Header lines",
-        what: "H1 to H3 at 1.8 and 3.3 V, H0 at 3.3 V: drive and read; H0's voltage reading at 1.0 and 2.5 V",
+        what: "H1 to H3 at 1.8 and 3.3 V, H0 at 3.3 V: drive, read and catch edges; H0's voltage reading at 1.0 and 2.5 V",
         how: How::Run(steps::lines),
         left_out: &[Part {
             what: "the 1.8 kohm pull-ups of H1 to H3",

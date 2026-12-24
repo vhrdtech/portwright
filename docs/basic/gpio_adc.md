@@ -83,6 +83,43 @@ The commands are the same as on the SBU pins:
 - `pw gpio mode` with `input --pull up` makes it an input with the internal pull-up.
 - `pw gpio mode` with `off` lets go of it.
 
+## Watching pins for edges
+
+A test often needs to know when a signal changed, not only its level now. Examples are the length of a reset pulse, the
+time between two events, or a pulse that is too short to catch with `pw gpio read`. The command `pw gpio watch` prints a
+line for every edge, which is a change of the level from low to high or from high to low. Portwright catches the edges
+itself and stamps each one with its own clock, so the delays of USB and of the computer do not change the times.
+
+Below, a push button connects H0 to ground. The first command makes H0 an input with a pull-up, so the pin reads high
+until the button is pressed. The option `--count 4` ends the watch after four edges:
+
+```console
+--8<-- "docs/generated/basic/gpio_adc/watch.txt"
+```
+
+The first column is the time in seconds since Portwright started. The button was pressed once, but its contact bounced:
+it opened again after 180 µs and closed for good 240 µs later. The last line is the release, about 110 ms after the
+press.
+
+The option `--edge falling` or `--edge rising` prints only the edges in that direction, and `--duration 10s` ends the
+watch after a time. With several pins, such as `pw gpio watch h0 h3`, each line names its pin. For a script,
+`--format jsonl` prints a JSON object per line:
+
+```console
+--8<-- "docs/generated/basic/gpio_adc/watch_jsonl.txt"
+```
+
+A pin gives its edges in the modes `input`, `output`, and `open-drain`. An output reports its own edges. When a pin is
+set to `off`, or another function takes it, the watch ends with an error.
+
+Portwright limits how fast it takes edges, so that a fast signal cannot delay its other work. It takes at most 64 edges
+of a pin in 10 ms and keeps up to 32 of them while the USB link is busy. It drops the edges beyond that, and `pw` prints
+a warning such as `at least 12 edge(s) on h0 lost`. The number is a lower limit, because the hardware cannot count
+pulses that come faster than Portwright handles them.
+
+The option `--interval 100ms` reads the levels every 100 ms instead and prints them when one has changed. It misses
+shorter pulses, but it also works for a pin that another function uses, such as the header UART's H1.
+
 ## Reading the analog inputs
 
 The ADC measures the voltages that Portwright watches for itself, the [[plug]]'s SBU pins, and the header's H0. Each

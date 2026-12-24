@@ -17,11 +17,9 @@ use clap::{Args, Subcommand, ValueEnum};
 use portwright_core::api::HeaderFunction;
 use portwright_core::levels::Side;
 use portwright_core::names;
+use portwright_core::pin_watch::{Edges, PinAt, PinChange};
 use portwright_core::ww_gpio::{Level as WwLevel, Mode as WwMode, Pull as WwPull};
-use portwright_core::{Dongle, Result};
-
-/// Default delay between two samples of `gpio watch`.
-const DEFAULT_WATCH_INTERVAL: &str = "100ms";
+use portwright_core::{DeviceErrorKind, Dongle, Result};
 
 /// Parse a human-readable duration (e.g. `250ms`, `1s`, `1m30s`) and reject zero.
 ///
@@ -64,14 +62,7 @@ impl Pin {
     }
 
     fn name(self) -> &'static str {
-        match self {
-            Pin::Sbu1 => "sbu1",
-            Pin::Sbu2 => "sbu2",
-            Pin::H0 => "h0",
-            Pin::H1 => "h1",
-            Pin::H2 => "h2",
-            Pin::H3 => "h3",
-        }
+        names::gpio_pin(self.at())
     }
 }
 
@@ -197,25 +188,72 @@ pub enum Gpio {
         pull: Option<Pull>,
     },
 
-    /// Print the input levels of pins whenever one changes, until Ctrl-C
+    /// Print each edge on the pins with the dongle's time, until Ctrl-C, `--count` or `--duration`
     ///
-    /// Samples the pins at the interval. Combine with `--format jsonl` to append the stream to a log file.
-    #[command(after_help = "Example: pw gpio watch sbu1 h0 -i 50ms")]
-    Watch {
-        #[command(flatten)]
-        pins: Pins,
+    /// The dongle catches the edges itself and stamps them in µs since it started, so a short pulse is not missed. A
+    /// pin needs a mode first (`pw gpio mode h0 input`); an output reports its own edges. Edges that come faster than
+    /// the dongle takes them are lost, and a warning says how many at least. The watch ends with an error when a pin
+    /// is set to off or another function takes it.
+    ///
+    /// With `--interval` it reads the levels at that interval instead and prints them whenever one changed. That works
+    /// for a pin of another function too, such as the UART's, and on firmware without edge events.
+    #[command(
+        after_help = "Examples:\n  pw gpio watch h0\n  pw gpio watch h0 h3 --edge falling --count 10\n  \
+                      pw gpio watch sbu1 --duration 5s --format jsonl\n  pw gpio watch h1 h2 --interval 50ms"
+    )]
+    Watch(Watch),
+}
 
-        /// Delay between two samples, e.g. `250ms`, `1s` or `1m30s`
-        #[arg(
-            short,
-            long,
-            value_name = "DURATION",
-            env = "PORTWRIGHT_GPIO_INTERVAL",
-            default_value = DEFAULT_WATCH_INTERVAL,
-            value_parser = parse_interval,
-        )]
-        interval: Duration,
-    },
+#[derive(Debug, Clone, Args)]
+pub struct Watch {
+    #[command(flatten)]
+    pins: Pins,
+
+    /// The edges to print
+    #[arg(long, value_enum, default_value = "both", conflicts_with = "interval")]
+    edge: Edge,
+
+    /// Stop after this many lines
+    #[arg(short = 'n', long, value_parser = clap::value_parser!(u64).range(1..))]
+    count: Option<u64>,
+
+    /// Stop after this long, e.g. `500ms`, `10s` or `1m30s`
+    #[arg(
+        long,
+        visible_alias = "for",
+        value_name = "DURATION",
+        value_parser = super::uart::parse_duration,
+    )]
+    duration: Option<Duration>,
+
+    /// Read the levels at this interval instead of catching edges, e.g. `100ms`
+    #[arg(
+        short,
+        long,
+        value_name = "DURATION",
+        env = "PORTWRIGHT_GPIO_INTERVAL",
+        value_parser = parse_interval,
+    )]
+    interval: Option<Duration>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Edge {
+    /// Low to high
+    Rising,
+    /// High to low
+    Falling,
+    Both,
+}
+
+impl Edge {
+    fn edges(self) -> Edges {
+        match self {
+            Edge::Rising => Edges::Rising,
+            Edge::Falling => Edges::Falling,
+            Edge::Both => Edges::Both,
+        }
+    }
 }
 
 fn level_name(level: WwLevel) -> &'static str {
@@ -304,7 +342,7 @@ fn pin_json(r: &PinReport) -> serde_json::Value {
     pin
 }
 
-/// Input levels of `gpio read` and `gpio watch`.
+/// Input levels of `gpio read` and `gpio watch --interval`.
 struct Levels {
     levels: Vec<(Pin, WwLevel)>,
     elapsed: Option<Duration>,
@@ -379,7 +417,130 @@ async fn status(dongle: &Dongle) -> Result<Vec<PinReport>> {
     Ok(reports)
 }
 
-fn watch(ctx: &Context, pins: &[Pin], interval: Duration) -> anyhow::Result<ExitCode> {
+/// One line of `gpio watch`.
+struct EdgeLine {
+    pin: PinAt,
+    is_rising: bool,
+    /// Device time since the dongle started.
+    t_s: Option<f64>,
+}
+
+impl EdgeLine {
+    fn edge_name(&self) -> &'static str {
+        if self.is_rising { "rising" } else { "falling" }
+    }
+
+    /// The time, rounded to the µs the dongle counts in.
+    fn t_us(&self) -> Option<f64> {
+        self.t_s.map(|t| (t * 1e6).round() / 1e6)
+    }
+}
+
+impl Render for EdgeLine {
+    fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+        let time = match self.t_us() {
+            Some(t) => format!("{t:>13.6}s"),
+            None => format!("{:>14}", "?"),
+        };
+        writeln!(
+            out,
+            "{}  {:<4}  {}",
+            th.dim(time),
+            th.key(names::gpio_pin(self.pin)),
+            th.value(self.edge_name())
+        )
+    }
+
+    fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "t_s": self.t_us(),
+            "pin": names::gpio_pin(self.pin),
+            "edge": self.edge_name(),
+        })
+    }
+}
+
+/// What to do about a pin that gives no edges.
+fn explain(e: portwright_core::Error) -> anyhow::Error {
+    let hint = if e.is_unimplemented() {
+        "no edge events in this firmware: update it, or read the levels with `--interval 100ms`"
+    } else {
+        match e.device_kind() {
+            Some(DeviceErrorKind::WrongState) => {
+                "a pin gives edges once it has a mode, e.g. `pw gpio mode h0 input`"
+            }
+            Some(DeviceErrorKind::InUse) => {
+                "another function has the pin: `--interval 100ms` reads its level meanwhile"
+            }
+            _ => return e.into(),
+        }
+    };
+    anyhow::Error::from(e).context(hint)
+}
+
+/// Prints edges until `count` of them.
+async fn watch_edges(
+    ctx: &Context,
+    dongle: &Dongle,
+    args: &Watch,
+    out: &mut Output<Box<dyn Write + Send>>,
+) -> anyhow::Result<()> {
+    let pins: Vec<PinAt> = args.pins.pins.iter().map(|pin| pin.at()).collect();
+    let watch = dongle.watch_pins(&pins, args.edge.edges()).await;
+    let mut watch = watch.map_err(explain)?;
+    let mut left = args.count.unwrap_or(u64::MAX);
+    while left > 0 {
+        let Ok(event) = watch.recv_event().await else {
+            anyhow::bail!("the link to the dongle went down");
+        };
+        let pin = names::gpio_pin(event.pin);
+        match event.change {
+            PinChange::Edge { is_rising, t_s } => {
+                out.record(&EdgeLine {
+                    pin: event.pin,
+                    is_rising,
+                    t_s,
+                })?;
+                left -= 1;
+            }
+            PinChange::Lost(count) => {
+                ctx.warn_loss(format!("at least {count} edge(s) on {pin} lost"));
+            }
+            PinChange::Ended => anyhow::bail!(
+                "{pin} gives no more edges: it was set to off, or another function took it"
+            ),
+        }
+    }
+    Ok(())
+}
+
+/// Prints the levels whenever one changed, until `count` lines.
+async fn watch_levels(
+    dongle: &Dongle,
+    args: &Watch,
+    interval: Duration,
+    out: &mut Output<Box<dyn Write + Send>>,
+) -> anyhow::Result<()> {
+    let started = std::time::Instant::now();
+    let mut last = None;
+    let mut ticks = tokio::time::interval(interval);
+    let mut left = args.count.unwrap_or(u64::MAX);
+    while left > 0 {
+        ticks.tick().await;
+        let levels = read_levels(dongle, &args.pins.pins).await?;
+        if last.as_ref() != Some(&levels) {
+            out.record(&Levels {
+                levels: levels.clone(),
+                elapsed: Some(started.elapsed()),
+            })?;
+            last = Some(levels);
+            left -= 1;
+        }
+    }
+    Ok(())
+}
+
+fn watch(ctx: &Context, args: &Watch) -> anyhow::Result<ExitCode> {
     if matches!(ctx.format, Format::Json) {
         anyhow::bail!("`gpio watch` streams data: use `--format text` or `--format jsonl`");
     }
@@ -387,20 +548,15 @@ fn watch(ctx: &Context, pins: &[Pin], interval: Duration) -> anyhow::Result<Exit
     let selector = super::selector(ctx)?;
     super::runtime()?.block_on(async {
         let dongle = super::open(ctx, selector.as_ref()).await?;
-        let started = std::time::Instant::now();
-        let mut last = None;
-        let mut ticks = tokio::time::interval(interval);
-        loop {
-            tokio::select! {
-                _ = ticks.tick() => {
-                    let levels = read_levels(&dongle, pins).await?;
-                    if last.as_ref() != Some(&levels) {
-                        out.record(&Levels { levels: levels.clone(), elapsed: Some(started.elapsed()) })?;
-                        last = Some(levels);
-                    }
-                }
-                _ = tokio::signal::ctrl_c() => break,
+        let lines = async {
+            match args.interval {
+                Some(interval) => watch_levels(&dongle, args, interval, &mut out).await,
+                None => watch_edges(ctx, &dongle, args, &mut out).await,
             }
+        };
+        tokio::select! {
+            done = lines => done?,
+            () = super::uart::stop_on(args.duration) => {}
         }
         dongle.close().await?;
         Ok(ExitCode::Success)
@@ -440,7 +596,7 @@ pub fn run(ctx: &Context, cmd: Gpio) -> anyhow::Result<ExitCode> {
                 set_mode(dongle, pin, mode, pull).await
             })?]
         }
-        Gpio::Watch { pins, interval } => return watch(ctx, &pins.pins, interval),
+        Gpio::Watch(args) => return watch(ctx, &args),
     };
     Output::stdout(ctx).emit(&Reports(reports))?;
     Ok(ExitCode::Success)
@@ -511,6 +667,21 @@ mod tests {
             assert_eq!(off.mode, WwMode::Analog);
         }
         dongle.close().await.unwrap();
+    }
+
+    #[test]
+    fn edges_as_text_and_json() {
+        let edge = EdgeLine {
+            pin: Pin::H0.at(),
+            is_rising: true,
+            t_s: Some(12.345_678),
+        };
+        assert_eq!(
+            render(Format::Text, &edge).trim_end(),
+            "    12.345678s  h0    rising"
+        );
+        let json = serde_json::json!({ "t_s": 12.345_678, "pin": "h0", "edge": "rising" });
+        assert_eq!(edge.json(), json);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -174,7 +174,7 @@ impl MockServer {
         }
     }
 
-    /// Sends what is due now: the log, PD records and observed properties.
+    /// Sends what is due now: the log, PD records, edges of pins and observed properties.
     async fn send_due<E: EventOut>(
         &mut self,
         out: &mut Counting<'_, E>,
@@ -184,6 +184,7 @@ impl MockServer {
         out.scene_us = self.state.scene.as_ref().map(|scene| scene.now_us);
         self.send_due_log(out).await;
         self.send_due_pd(out).await;
+        self.send_pin_events(out).await;
         if self.observe.is_active() {
             _ = self
                 .poll_properties(out, (), self.clock_us, observe_buf, observe_scratch)
@@ -200,7 +201,7 @@ impl MockServer {
     }
 
     /// How far the clock moves before the next look: `None` when nothing can come without a request. A host waiting
-    /// for PD records only jumps to the next one.
+    /// for PD records or edges only jumps to the next one.
     fn next_step_us(&mut self) -> Option<u64> {
         let scene = self.state.scene.is_some();
         let observed = self.observe.is_active()
@@ -213,15 +214,17 @@ impl MockServer {
                 .scene
                 .as_ref()
                 .is_some_and(|s| s.log_pending() || s.node_log_pending());
+        let pins_us = self.pins_next_us();
         if observed || log {
-            return Some(STEP_US);
+            return Some(pins_us.map_or(STEP_US, |us| us.min(STEP_US)));
         }
         let next_us = self
             .pd_log
             .is_attached()
             .then(|| self.state.pd_next_us())
-            .flatten()?;
+            .flatten();
         let now_us = self.state.scene.as_ref().map_or(0, |s| s.now_us);
-        Some(next_us.saturating_sub(now_us).div_ceil(STEP_US).max(1) * STEP_US)
+        let pd_us = next_us.map(|us| us.saturating_sub(now_us).div_ceil(STEP_US).max(1) * STEP_US);
+        pd_us.into_iter().chain(pins_us).min()
     }
 }

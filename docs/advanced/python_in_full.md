@@ -130,6 +130,7 @@ The remaining parts of the [[dongle]] each have a short set of calls:
 | Console on the plug or the header | `pw.uart.plug.open()` returns a console with `expect()`, `send()`, `sendline()`, and `log` |
 | UART settings | `pw.uart.plug.configure(baud=115200, ...)` returns the settings in use, with the baud rate that the dongle reached |
 | Pins | `pw.gpio.header.h0` to `h3`, `pw.gpio.plug.sbu1`, and `sbu2`, each with `mode`, `pull`, `value`, and `toggle()` |
+| Edges on a pin | The iterator `pw.gpio.header.h0.events("falling")` gives each edge with its `kind` and its time `t` on Portwright's clock; without an argument, it gives both directions |
 | I2C | `pw.i2c.plug(pullups=True)` or `pw.i2c.header()` returns a bus with `scan()`, `read()`, `write()`, `write_read()`, `read_reg()`, and `write_reg()` |
 | Analog inputs | `pw.adc.channels()`, and `pw.adc.read("h0")` returns a sample with its `value` and `unit` |
 | USB PD source on the plug | `pw.pd.source_on(max_current=1.5)`, `pw.pd.source_off()`, `pw.pd.state`, and `pw.pd.cc` |

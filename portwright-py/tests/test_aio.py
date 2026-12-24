@@ -156,6 +156,20 @@ def test_a_cancelled_iterator_goes_on():
     run(test)
 
 
+def test_edges_of_two_pins_at_once():
+    async def test(pw, mock):
+        header = pw.gpio.header
+        await header.h0.set_mode("input")
+        await header.h3.set_mode("output", False)
+        with await header.h0.events("rising") as ins, await header.h3.events() as outs:
+            mock.drive_pin("h0", True)
+            await header.h3.toggle()
+            first, second = await asyncio.gather(anext(ins), anext(outs))
+            assert (first.kind, second.kind) == ("rising", "rising")
+
+    run(test)
+
+
 def test_close_ends_a_waiting_loop():
     async def test(pw, mock):
         events = await pw.inputs.events()

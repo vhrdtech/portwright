@@ -320,6 +320,21 @@ One pin. It keeps its mode when the script ends: set `mode` to `"off"` to let go
 - `pull: str` (attribute): The pin's own pull resistor: `"none"`, `"up"` or `"down"`.
 - `value: bool` (attribute): The level on the line, `True` for high, in any mode. Setting it drives the line: an open-drain output stays one, any other pin becomes an `"output"`. Power the device under test first, or the pin feeds it.
 - `toggle() -> None` (method): Flips an output. A pin in another mode is left alone and raises `Error`.
+- `events(edge: Literal['rising', 'falling', 'both']='both') -> PinEvents` (method): Each edge on the pin from now on, as an iterator of `PinEvent`: `edge` is `"rising"`, `"falling"` or `"both"`. The dongle stamps the edges itself, in any mode but `"off"`; an output gives its own. It runs until `close()` or the end of its `with` block. A pin set to `"off"` or taken by another function, and a lost link, raise `LinkError`. Ctrl-C works while it waits.
+
+### `PinEvent`
+
+An edge on a pin. `kind` is `"rising"`, `"falling"` or `"lost"`: edges that came faster than the dongle takes them, at least `count` before the next one.
+
+- `kind: Literal['rising', 'falling', 'lost']` (attribute)
+- `t: float | None` (attribute): Device time in s since the dongle started, exact to the µs; `None` of `"lost"`.
+- `count: int` (attribute): Edges this one stands for: 1, or the least number of `"lost"` ones.
+
+### `PinEvents`
+
+The iterator of `pin.events()`.
+
+- `close() -> None` (method): Stops observing. A loop that waits for the next item ends.
 
 ### `I2c`
 

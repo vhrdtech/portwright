@@ -39,7 +39,7 @@ pub struct MockServer {
     pub device_log_frames_stream: ww_stream::tx::Reliable<ww_stream::store::RamRing<4096>>,
     /// `inputs.events`
     pub inputs_events_stream: ww_stream::tx::Counted,
-    /// Counted streams of `uart[]` and `gpio[].pin[]`, never opened (`Unimplemented`)
+    /// Counted streams this mock never opens (`Unimplemented`)
     pub unopened: ww_stream::tx::Counted,
     /// `uart[].tx` credit: each takes [UART_TX_BUF] bytes, and `uart[1]` (the header, as in the firmware)
     /// loops them back to its `rx` stream at once
@@ -54,6 +54,8 @@ pub struct MockServer {
     pub plug_monitor: ww_stream::tx::Counted,
     /// What `uart[]` received and the host has not got yet
     pub(crate) rx_queue: super::uart_rx::RxQueue,
+    /// `gpio[].pin[].event`, by [portwright_board::pin_events::index]
+    pub(crate) pin_streams: [ww_stream::tx::Counted; portwright_board::pin_events::LINES],
     /// The streams of `can[]`
     pub(crate) can: super::can::CanStreams,
     /// Sessions of counted and reliable streams opened so far
@@ -127,6 +129,7 @@ impl MockServer {
             plug_rx: ww_stream::tx::Counted::new(),
             plug_monitor: ww_stream::tx::Counted::new(),
             rx_queue: super::uart_rx::RxQueue::new(),
+            pin_streams: Default::default(),
             can: super::can::CanStreams::new(),
             stream_sessions: 0,
             clock_us: 0,
@@ -223,6 +226,7 @@ impl MockServer {
             self.mark_changed_header_io_function();
             self.mark_changed_swd_session();
         }
+        self.state.pins_until(self.clock_us);
         self.clock_us
     }
 
@@ -2529,12 +2533,19 @@ impl MockServer {
     async fn gpio_pin_event(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-        _index_chain: [ww_client_server::ResourceIndex; 2],
-        _enabled: ww_gpio::IoPinEnabledEvents<'_>,
+        index_chain: [ww_client_server::ResourceIndex; 2],
+        enabled: ww_gpio::IoPinEnabledEvents<'_>,
     ) -> RpcResult<Result<(), wire_weaver::Error<'_, ww_gpio::GpioError, Cause>>> {
-        Unimplemented.into()
+        let Some(at) = bank_index(index_chain).filter(|(bank, i)| bank.pin(*i).is_some()) else {
+            return Unimplemented.into();
+        };
+        Ready(
+            self.open_pin_events(at, &enabled)
+                .map_err(wire_weaver::Error::Common),
+        )
     }
 
+    // the pin's line is freed in `send_pin_changes`
     async fn close_gpio_pin_event(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
@@ -2544,9 +2555,14 @@ impl MockServer {
 
     async fn stream_gpio_pin_event(
         &mut self,
-        _index_chain: [ww_client_server::ResourceIndex; 2],
+        index_chain: [ww_client_server::ResourceIndex; 2],
     ) -> &mut ww_stream::tx::Counted {
-        &mut self.unopened
+        let index = bank_index(index_chain)
+            .and_then(|(bank, pin)| portwright_board::pin_events::index(bank, pin as usize));
+        match index {
+            Some(index) => &mut self.pin_streams[index],
+            None => &mut self.unopened,
+        }
     }
 
     async fn gpio_pin_set_mode(
@@ -2660,7 +2676,7 @@ impl MockServer {
             speeds: MaxLen::new_unchecked(RefVec::Slice {
                 slice: &[Speed::Slow, Speed::Medium, Speed::Fast, Speed::VeryFast],
             }),
-            events: false,
+            events: true,
             name: MaxLen::new_unchecked(p.name),
         })
     }

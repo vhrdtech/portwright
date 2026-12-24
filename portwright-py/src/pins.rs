@@ -6,6 +6,7 @@ use std::sync::Arc;
 use portwright_core::adc::{self, Channel, Sample};
 use portwright_core::levels::{SbuStatus, Side};
 use portwright_core::names;
+use portwright_core::pin_watch::{Edges, PinChange, PinWatch};
 use portwright_core::ww_gpio::{Level, Mode, Pull};
 use portwright_core::ww_i2c::{I2cAddress, MAX_READ_LEN, MAX_WRITE_LEN, MAX_WRITE_READ_LEN};
 use portwright_core::{Dongle, Error, Result};
@@ -15,6 +16,7 @@ use pyo3::prelude::*;
 use crate::Shared;
 use crate::calls::{Nothing, Reply};
 use crate::errors::{PortwrightError, to_py};
+use crate::feed::{Source, iterator};
 use crate::levels::level;
 
 level!(
@@ -339,10 +341,97 @@ impl Pin {
         })
     }
 
+    /// Each edge on the pin from now on, as an iterator of `PinEvent`: `edge` is `"rising"`, `"falling"` or `"both"`.
+    /// The dongle stamps the edges itself, in any mode but `"off"`; an output gives its own. It runs until `close()` or
+    /// the end of its `with` block. A pin set to `"off"` or taken by another function, and a lost link, raise
+    /// `LinkError`. Ctrl-C works while it waits.
+    #[pyo3(signature = (edge="both"))]
+    fn events(&self, py: Python<'_>, edge: &str) -> Reply {
+        let edges = edges_of(edge)?;
+        let pin = (self.side, self.index);
+        let shared = self.shared.clone();
+        self.shared.run(py, move |d| async move {
+            let watch = d.watch_pins(&[pin], edges).await?;
+            Ok(PinEvents::new(shared, PinSource(watch)))
+        })
+    }
+
     fn __repr__(&self) -> String {
         format!("Pin({:?})", self.name)
     }
 }
+
+fn edges_of(name: &str) -> PyResult<Edges> {
+    match name {
+        "rising" => Ok(Edges::Rising),
+        "falling" => Ok(Edges::Falling),
+        "both" => Ok(Edges::Both),
+        _ => Err(PyValueError::new_err(format!(
+            "edge \"rising\", \"falling\" or \"both\", not {name:?}"
+        ))),
+    }
+}
+
+/// An edge on a pin. `kind` is `"rising"`, `"falling"` or `"lost"`: edges that came faster than the dongle takes them,
+/// at least `count` before the next one.
+#[pyclass(module = "portwright", frozen, get_all, skip_from_py_object)]
+#[derive(Clone)]
+pub(crate) struct PinEvent {
+    pub kind: &'static str,
+    /// Device time in s since the dongle started, exact to the µs; `None` of `"lost"`.
+    pub t: Option<f64>,
+    /// Edges this one stands for: 1, or the least number of `"lost"` ones.
+    pub count: u64,
+}
+
+#[pymethods]
+impl PinEvent {
+    fn __repr__(&self) -> String {
+        match self.t {
+            Some(t) => format!("PinEvent({:?}, t={t:.6})", self.kind),
+            None => format!("PinEvent({:?}, count={})", self.kind, self.count),
+        }
+    }
+}
+
+/// The edges of one pin.
+pub(crate) struct PinSource(PinWatch);
+
+impl Source for PinSource {
+    type Item = PinEvent;
+
+    async fn next(&mut self) -> PyResult<Option<PinEvent>> {
+        let Ok(event) = self.0.recv_event().await else {
+            let why = "the link to the dongle went down".to_owned();
+            return Err(to_py(Error::Link(why)));
+        };
+        Ok(Some(match event.change {
+            PinChange::Edge { is_rising, t_s } => PinEvent {
+                kind: if is_rising { "rising" } else { "falling" },
+                t: t_s,
+                count: 1,
+            },
+            PinChange::Lost(count) => PinEvent {
+                kind: "lost",
+                t: None,
+                count,
+            },
+            PinChange::Ended => {
+                return Err(to_py(Error::Link(format!(
+                    "{} gives no more edges: it was set to \"off\", or another function took it",
+                    names::gpio_pin(event.pin)
+                ))));
+            }
+        }))
+    }
+}
+
+iterator!(
+    /// The iterator of `pin.events()`.
+    PinEvents,
+    PinSource,
+    PinEvent
+);
 
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -653,6 +742,8 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PlugPins>()?;
     m.add_class::<HeaderPins>()?;
     m.add_class::<Pin>()?;
+    m.add_class::<PinEvent>()?;
+    m.add_class::<PinEvents>()?;
     m.add_class::<I2c>()?;
     m.add_class::<I2cBus>()?;
     m.add_class::<Adc>()?;

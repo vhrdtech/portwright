@@ -1,0 +1,190 @@
+//! The edges on GPIO pins (API-15): each with its device time, a lower bound for those that did not fit, and the end
+//! of the events when the pin leaves its bank. The refusals are tested through `pw` in `portwright_bench`: strict error
+//! lists, on in this binary, know only one of them (API-86).
+
+use std::time::Duration;
+
+use portwright_core::Dongle;
+use portwright_core::api::HeaderFunction;
+use portwright_core::levels::Side;
+use portwright_core::mock::{Bank, MockState};
+use portwright_core::pin_watch::{Edges, PinAt, PinChange, PinEvent, PinWatch};
+use portwright_core::ww_gpio::{Level, Mode, Pull};
+
+use super::start;
+
+const H0: PinAt = (Side::Header, 0);
+const H1: PinAt = (Side::Header, 1);
+const H3: PinAt = (Side::Header, 3);
+const SBU1: PinAt = (Side::Plug, 0);
+
+async fn next(watch: &mut PinWatch) -> PinEvent {
+    tokio::time::timeout(Duration::from_secs(10), watch.recv_event())
+        .await
+        .expect("an event is on its way")
+        .expect("the link is up")
+}
+
+/// The next edge: its pin, its direction, and its time in µs.
+async fn next_edge(watch: &mut PinWatch) -> (PinAt, bool, u64) {
+    match next(watch).await {
+        PinEvent {
+            pin,
+            change: PinChange::Edge { is_rising, t_s },
+        } => {
+            let us = t_s.expect("the dongle stamps its edges") * 1e6;
+            (pin, is_rising, us.round() as u64)
+        }
+        other => panic!("not an edge: {other:?}"),
+    }
+}
+
+async fn make_input(dongle: &Dongle, (side, pin): PinAt) {
+    dongle
+        .gpio(side)
+        .set_mode(pin, Mode::Input, None)
+        .await
+        .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn every_edge_comes_with_its_time() {
+    let (mock, dongle) = start("core/pin-events").await;
+    make_input(&dongle, H0).await;
+    // before the open: not for this host
+    mock.with(|s| s.drive_pin(Bank::Header, 0, true)).await;
+    let mut watch = dongle.watch_pins(&[H0, H0], Edges::Both).await.unwrap();
+    mock.with(|s| s.play_pin(Bank::Header, 0, false, &[1_000, 1_007, 250_000]))
+        .await;
+    let (pin, is_rising, start_us) = next_edge(&mut watch).await;
+    assert_eq!((pin, is_rising), (H0, false));
+    assert_eq!(next_edge(&mut watch).await, (H0, true, start_us + 7));
+    assert_eq!(next_edge(&mut watch).await, (H0, false, start_us + 249_000));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_the_edges_asked_for() {
+    let (mock, dongle) = start("core/pin-events-one-way").await;
+    make_input(&dongle, H0).await;
+    make_input(&dongle, H3).await;
+    let mut rising = dongle.watch_pins(&[H0], Edges::Rising).await.unwrap();
+    let mut falling = dongle.watch_pins(&[H3], Edges::Falling).await.unwrap();
+    mock.with(|s| {
+        for is_high in [true, false, true, false] {
+            s.drive_pin(Bank::Header, 0, is_high);
+            s.drive_pin(Bank::Header, 3, is_high);
+        }
+    })
+    .await;
+    for _ in 0..2 {
+        assert!(next_edge(&mut rising).await.1, "rising only");
+        assert!(!next_edge(&mut falling).await.1, "falling only");
+    }
+}
+
+/// A jumper from H0 to H3: the output reports its own edges, the input the same ones, in the order of their times.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_jumper_carries_the_edges_of_an_output() {
+    let (mock, dongle) = start("core/pin-events-jumper").await;
+    let header = dongle.gpio(Side::Header);
+    mock.with(|s| s.jumper_header_pins(0, 3)).await;
+    header
+        .set_mode(0, Mode::PushPullOutput, Some(Level::Low))
+        .await
+        .unwrap();
+    make_input(&dongle, H3).await;
+    let mut watch = dongle.watch_pins(&[H3, H0], Edges::Both).await.unwrap();
+    for is_high in [true, false, true] {
+        header.toggle(0).await.unwrap();
+        let mut both = [next_edge(&mut watch).await, next_edge(&mut watch).await];
+        both.sort_by_key(|(pin, ..)| pin.1);
+        assert_eq!((both[0].0, both[0].1), (H0, is_high));
+        assert_eq!((both[1].0, both[1].1), (H3, is_high));
+    }
+}
+
+/// The firmware keeps 32 edges of a pin for a busy link. What came after is lost, and the count is a lower bound.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn edges_that_do_not_fit_are_a_loss() {
+    let (mock, dongle) = start("core/pin-events-loss").await;
+    make_input(&dongle, H0).await;
+    let mut watch = dongle.watch_pins(&[H0], Edges::Both).await.unwrap();
+    mock.with(|s| {
+        for n in 0..100 {
+            s.drive_pin(Bank::Header, 0, n % 2 == 0);
+        }
+    })
+    .await;
+    for n in 0..32 {
+        assert_eq!(next_edge(&mut watch).await.1, n % 2 == 0, "edge {n}");
+    }
+    // the line is open again a moment later
+    mock.with(|s| s.play_pin(Bank::Header, 0, true, &[50_000]))
+        .await;
+    let PinChange::Lost(lost) = next(&mut watch).await.change else {
+        panic!("a loss comes before the next edge");
+    };
+    assert!((1..=68).contains(&lost), "68 were lost, not {lost}");
+    assert!(next_edge(&mut watch).await.1, "the pin is watched again");
+}
+
+/// Edges from before the end arrive before it, and the pin can be watched again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pin_that_leaves_the_bank_ends_its_events() {
+    let (mock, dongle) = start("core/pin-events-end").await;
+    let header = dongle.gpio(Side::Header);
+    for end in ["analog", "release_io"] {
+        make_input(&dongle, H1).await;
+        let mut watch = dongle.watch_pins(&[H1], Edges::Both).await.unwrap();
+        mock.with(|s| s.drive_pin(Bank::Header, 1, true)).await;
+        if end == "analog" {
+            header.set_mode(1, Mode::Analog, None).await.unwrap();
+        } else {
+            dongle.header().release_io().await.unwrap();
+        }
+        assert!(next_edge(&mut watch).await.1, "{end}: the edge before it");
+        assert_eq!(next(&mut watch).await.change, PinChange::Ended, "{end}");
+        watch.recv_event().await.unwrap_err();
+        let function = dongle.header().io_function().await.unwrap();
+        assert_eq!(function, HeaderFunction::Uart, "{end}");
+    }
+}
+
+/// Closing a watch frees the pin for the next one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_dropped_watch_frees_its_pin() {
+    let (mock, dongle) = start("core/pin-events-again").await;
+    make_input(&dongle, H0).await;
+    for is_high in [true, false] {
+        let mut watch = dongle.watch_pins(&[H0], Edges::Both).await.unwrap();
+        mock.with(move |s| s.drive_pin(Bank::Header, 0, is_high))
+            .await;
+        assert_eq!(next_edge(&mut watch).await.1, is_high);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plug_pins_need_vio_all_the_time() {
+    let (mock, dongle) = start("core/pin-events-plug").await;
+    dongle.vio().set_volts(3.3).await.unwrap();
+    make_input(&dongle, SBU1).await;
+    let mut watch = dongle.watch_pins(&[SBU1], Edges::Both).await.unwrap();
+    mock.with(|s: &mut MockState| s.drive_pin(Bank::Plug, 0, true))
+        .await;
+    assert_eq!(next_edge(&mut watch).await.0, SBU1);
+    dongle.sbu().release().await.unwrap();
+    assert_eq!(next(&mut watch).await.change, PinChange::Ended);
+}
+
+/// A pull-up holds the pin until something drives it, and a mode change that moves the level is an edge.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_change_of_the_pull_is_an_edge() {
+    let (_mock, dongle) = start("core/pin-events-pull").await;
+    make_input(&dongle, H0).await;
+    let mut watch = dongle.watch_pins(&[H0], Edges::Both).await.unwrap();
+    let header = dongle.gpio(Side::Header);
+    header.set_pull(0, Pull::Up).await.unwrap();
+    assert!(next_edge(&mut watch).await.1);
+    header.set_pull(0, Pull::Down).await.unwrap();
+    assert!(!next_edge(&mut watch).await.1);
+}

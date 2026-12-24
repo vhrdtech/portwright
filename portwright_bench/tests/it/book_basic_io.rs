@@ -3,8 +3,9 @@
 
 use portwright_bench::{Bench, Scene};
 use portwright_cli::exit::ExitCode;
+use portwright_core::mock::Bank;
 
-use super::book::{check_session, check_transcript};
+use super::book::{check_session, check_transcript, check_transcripts};
 
 /// The serial console: a development board's shell on the plug UART, its line settings, the console as JSON lines,
 /// waiting for its boot log, a break, the saved line settings, and the header UART with a wire from H1 to H2.
@@ -167,6 +168,68 @@ fn book_output_gpio_adc_pins() {
             ),
         ],
     );
+}
+
+/// A push button on H0 whose contact bounces when it closes: every edge as text, then the presses alone as JSON
+/// lines.
+#[test]
+fn book_output_gpio_watch() {
+    let press = |bench: &Bench| {
+        let edges_us = [1_200_000, 1_200_180, 1_200_420, 1_310_000];
+        bench.with_state(move |s| s.play_pin(Bank::Header, 0, false, &edges_us));
+    };
+    let session = || {
+        let bench = Bench::new(Scene::BootingBoard);
+        let mode = bench.transcript(&["pw gpio mode h0 input --pull up"]);
+        press(&bench);
+        let edges = bench.transcript(&["pw gpio watch h0 --count 4"]);
+        press(&bench);
+        let falling = "pw gpio watch h0 --edge falling --count 2 --format jsonl";
+        vec![mode + &edges, bench.transcript(&[falling])]
+    };
+    check_transcripts(
+        &["basic/gpio_adc/watch.txt", "basic/gpio_adc/watch_jsonl.txt"],
+        session,
+    );
+}
+
+/// `gpio watch` says what to do about a pin that gives no edges, reports losses as a lower bound, and ends with an
+/// error when the pin is set to off (CLI-5, API-15).
+#[test]
+fn gpio_watch_says_why_it_ends() {
+    let bench = Bench::new(Scene::BootingBoard);
+    let refused = |line: &str, hint: &str| {
+        let run = bench.run(line);
+        assert_ne!(run.code, ExitCode::Success, "{run:?}");
+        assert!(run.stderr.contains(hint), "{run:?}");
+        assert!(!run.stderr.contains("#[errors("), "{run:?}");
+    };
+    refused("pw gpio watch h0", "pw gpio mode h0 input");
+    refused("pw gpio watch h1", "--interval 100ms");
+    refused("pw gpio watch sbu1", "analog mode");
+    refused("pw gpio watch h0 --edge rising --interval 1s", "--interval");
+
+    // the levels of a pin of another function can still be read
+    let levels = bench.run("pw gpio watch h1 --interval 100ms --count 1");
+    assert_eq!(levels.code, ExitCode::Success, "{levels:?}");
+
+    bench.run("pw gpio mode h0 input");
+    let quiet = bench.run("pw gpio watch h0 --duration 50ms");
+    assert_eq!(
+        (quiet.code, quiet.stdout.as_str()),
+        (ExitCode::Success, ""),
+        "{quiet:?}"
+    );
+
+    // 100 edges in 50 us, 64 of them are taken in 10 ms, then one more edge
+    bench.with_state(|s| {
+        let mut edges_us: Vec<u64> = (0..100).map(|n| 1_000_000 + n / 2).collect();
+        edges_us.push(1_100_000);
+        s.play_pin(Bank::Header, 0, true, &edges_us);
+    });
+    let fast = bench.run("pw gpio watch h0 --count 65");
+    assert_eq!(fast.stdout.lines().count(), 65, "{fast:?}");
+    assert!(fast.stderr.contains("at least"), "{fast:?}");
 }
 
 /// `pw sbu pullups` (CLI-72) switches the pull-ups and reads them back; `status` shows them, `sbu release` switches

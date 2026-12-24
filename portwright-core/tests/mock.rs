@@ -16,6 +16,8 @@ use ww_si::Prefix;
 mod can;
 #[path = "mock/pd_caps.rs"]
 mod pd_caps;
+#[path = "mock/pin_events.rs"]
+mod pin_events;
 #[path = "mock/power_on.rs"]
 mod power_on;
 #[path = "mock/serial.rs"]

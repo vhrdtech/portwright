@@ -242,6 +242,11 @@ impl Line {
         self.state != State::Off
     }
 
+    /// Closed by the limit until the server took everything.
+    pub fn is_limited(&self) -> bool {
+        self.state == State::Limited
+    }
+
     /// The level after the last edge.
     pub fn is_high(&self) -> bool {
         self.high
@@ -335,7 +340,6 @@ mod tests {
 
     use super::*;
     use std::string::{String, ToString};
-    use std::vec::Vec;
 
     const BOTH: Sources = Sources {
         rising: true,
@@ -382,11 +386,11 @@ mod tests {
     fn every_pin_has_a_line_of_its_own() {
         assert_eq!(EXTI_LINES, [8, 9, 1, 3, 4, 5], "not 7: PA7 is the button's");
         assert_eq!(LINE_MASK, 0b11_0011_1010);
-        for i in 0..LINES {
+        for (i, mcu) in PINS.iter().enumerate() {
             let (bank, pin) = at(i);
             let bank = Bank::at(bank).unwrap();
             assert_eq!(index(bank, pin as usize), Some(i));
-            assert_eq!(bank.pin(pin).unwrap().mcu, PINS[i]);
+            assert_eq!(bank.pin(pin).unwrap().mcu, *mcu);
         }
         assert_eq!(index(Bank::Plug, 2), None);
         assert_eq!(index(Bank::Header, 4), None);

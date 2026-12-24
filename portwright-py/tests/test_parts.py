@@ -100,6 +100,37 @@ def test_gpio_plug(pw):
     assert plug.sbu1.mode == "off"
 
 
+def test_pin_events(pw, mock):
+    pin = pw.gpio.header.h0
+    with pytest.raises(portwright.DeviceError) as e:
+        pin.events()
+    assert e.value.kind == "wrong_state"
+    pin.mode = "input"
+    with pin.events() as events:
+        mock.drive_pin("h0", True)
+        mock.drive_pin("h0", False)
+        rising, falling = next(events), next(events)
+        assert (rising.kind, falling.kind) == ("rising", "falling")
+        assert falling.t >= rising.t
+        for _ in range(50):
+            mock.drive_pin("h0", True)
+            mock.drive_pin("h0", False)
+        assert {event.kind for event in (next(events) for _ in range(32))} == {"rising", "falling"}
+    with pytest.raises(StopIteration):
+        next(events)
+    with pin.events("falling") as events:
+        pin.value = True
+        pin.value = False
+        assert next(events).kind == "falling"
+        pin.mode = "off"
+        with pytest.raises(portwright.LinkError, match="h0 gives no more edges"):
+            next(events)
+    with pytest.raises(ValueError, match="edge"):
+        pin.events("up")
+    with pytest.raises(ValueError, match="pin"):
+        mock.drive_pin("h4", True)
+
+
 def test_gpio_bad_names(pw):
     pin = pw.gpio.header.h1
     with pytest.raises(ValueError, match="pin mode"):

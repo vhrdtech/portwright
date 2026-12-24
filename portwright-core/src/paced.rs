@@ -79,6 +79,10 @@ impl<R: Receive> Paced<R> {
         self.inner.recv_event().await
     }
 
+    pub(crate) fn inner_mut(&mut self) -> &mut R {
+        &mut self.inner
+    }
+
     /// The wire_weaver_client receiver, which no longer paces a mock.
     pub fn into_inner(self) -> R {
         self.inner

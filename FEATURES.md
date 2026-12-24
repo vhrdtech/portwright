@@ -1431,6 +1431,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     one edge. The dropped count is therefore a lower bound, "at least".
   - Limit per pin: 32 edges wait, 64 interrupts per 10 ms at priority P3. Past either the line closes until the queue
     is empty and the 10 ms are over. The over-current cut is hardware, and its interrupt preempts these.
+  - Host: `Dongle::watch_pins` (`portwright-core/src/pin_watch.rs`), `pw gpio watch` (CLI-5), Python `pin.events()`, sync and
+    asyncio. The mock keeps the same limits (`portwright_mock/src/pin_events.rs`).
   - Losses right before the end of a stream are not reported: no later event carries them.
   - Not run on a rev B board. To check there: (1) jumper H0 to H3, `pw gpio watch h3` and toggle H0: one edge per
     toggle; (2) a 1 kHz square wave on H1 for 10 s: 20,000 edges plus losses, times 500 us apart; (3) 1 MHz on all six
@@ -1750,6 +1752,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   0.13.3, wire w4.7. In core, the mock (CORE-22 answers on both ports) and Python `pw.swd.port`. Not run on a board; to
   check: the setting outlives a power cycle, and `pw swd port plug` during a session on the header is refused.
 
+- 📋 **API-86 error list of pin events**: `ww_gpio` `Pin::event` lists only `Unsupported`, but the firmware also answers
+  `WrongState` (analog mode), `InUse`, `Busy` and `NoPower`, so the host logs a warning at each refusal, as in API-76.
+  The longer list belongs in ww_stdlib and comes with the next move of its pin.
+
 ## Host library (`CORE`)
 
 - 🧪 **CORE-15 Programs share the dongle through the ww hub**: `wire_weaver_client`'s `hub` feature is on, so a `pw`
@@ -1917,6 +1923,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   FAIL, the step and what to do with the board, and hears one beep or three. Files: one per test of a board, and
   `batch.json` with its summary. The jig is a trait (`jig.rs`) with a simulated one (`sim.rs`).
   Tests (`tests/it/hwtest.rs`): a good board, a fault for every step with a limit, stop, jig faults, a batch gone on with.
+  SBU-3 and HDR-1 also expect one rising and one falling pin event (API-15) while the jig drives a line; the jig has no
+  jumper between header pins, so the loopback stays with API-15.
   Not run on a jig or a board. To check once CORE-31 is there:
   1. `pw-hwtest run --batch check --firmware portwright.elf --boards 1` with no board in the jig: PLUG-7 fails and no
      supply comes on (meter on both VBUS).
@@ -1993,8 +2001,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `portwright help` lists the plugins found. Host-only, tested with fake plugins.
 - 🧪 **CLI-5 `gpio status / read / write / toggle / mode / watch`** (`portwright-cli/src/commands/gpio.rs`): pins
   `sbu1 sbu2` (plug, API-15) and `h0..h3` (header, CLI-70). `write` makes a pin a push-pull output at that level unless it is an output already; `toggle` refuses a pin
-  that is not an output; `mode PIN input|output|open-drain|off [--pull up|down|none]`; `watch` samples inputs and
-  prints changes. Tested against the mock (snapshots) and on B153A (status, read, write, toggle, mode, json).
+  that is not an output; `mode PIN input|output|open-drain|off [--pull up|down|none]`; `watch`
+  prints every edge with the device time (API-15), with `--edge`, `--count` and `--duration`; `watch --interval` samples the levels
+  instead. Tested against the mock and on B153A (status, read, write, toggle, mode, json); edges not run on a board.
 - ✅ **CLI-70 Header pins by their rev B names**: `pw gpio` takes `h0..h3` (the header bank `gpio[1]`, API-15) and
   drops rev A's `a2` / `b2` and `io7..io10`; `gpio status` lists both banks and says `used by uart` / `used by i2c`
   for H1 / H2 while a bus has them (json `used_by`). `pw adc` names the header channel `h0` (was `io7`, `io9`,

@@ -11,8 +11,10 @@ use pyo3::exceptions::PyValueError;
 
 use portwright_core::api::{DataPath, MeterReading, MeterTotals, SwitchPosition};
 use portwright_core::can::frame_text;
+use portwright_core::levels::Side;
 use portwright_core::mock::can::{CanFrame, Port as CanSide};
 use portwright_core::mock::{self, MockDeviceExt as _};
+use portwright_core::names;
 use pyo3::prelude::*;
 use ww_si::{Coulomb, Joule, Prefix, Second};
 
@@ -206,6 +208,24 @@ impl MockDevice {
             }
         };
         self.with(py, move |s| s.move_switch(to))
+    }
+
+    /// The device under test puts the pin `pin` (`"sbu1"`, `"h0"`, ...) to a level. A plug pin needs VIO.
+    fn drive_pin(&self, py: Python<'_>, pin: &str, high: bool) -> PyResult<()> {
+        let banks = [mock::Bank::Plug, mock::Bank::Header];
+        let pins = banks.into_iter().flat_map(|b| (0..4).map(move |i| (b, i)));
+        let found = pins.filter(|(bank, i)| bank.pin(*i).is_some()).find(|at| {
+            let side = match at.0 {
+                mock::Bank::Plug => Side::Plug,
+                mock::Bank::Header => Side::Header,
+            };
+            names::gpio_pin((side, at.1)) == pin
+        });
+        let Some((bank, index)) = found else {
+            let why = format!("pin \"sbu1\", \"sbu2\" or \"h0\" to \"h3\", not {pin:?}");
+            return Err(PyValueError::new_err(why));
+        };
+        self.with(py, move |s| s.drive_pin(bank, index, high))
     }
 
     /// The voltages in V the target holds SBU1 and SBU2 at, over what the scene's board does.

@@ -85,6 +85,7 @@ mod numbers;
 mod other_line;
 pub mod pace;
 mod pd_sink;
+mod pin_events;
 mod plug_switch;
 mod sbu;
 pub mod scene;
@@ -96,6 +97,7 @@ mod uart_rx;
 
 pub use portwright_board::boot::image::FirmwareVariant;
 use portwright_board::boot::image::PageInfo;
+pub use portwright_board::gpio::Bank;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -112,7 +114,6 @@ pub use ww_firmware_info::ResetCause;
 use ww_si::{Ampere, Baud, Coulomb, Fixed, Joule, Point, Prefix, Second, Volt};
 
 use portwright_board::calibration::Calibration;
-use portwright_board::gpio::Bank;
 use portwright_board::pd::session::{self, Report, Session};
 use portwright_board::pins::{
     Change, Claims, Denied, Holder, MODE_ALTERNATE, MODE_ANALOG, MODE_INPUT, MODE_OUTPUT, PORTS,
@@ -130,6 +131,7 @@ pub use charger::Charger;
 pub use inputs::MockInputs;
 pub use numbers::FIRMWARE_NUMBERS;
 pub use other_line::OtherLine;
+pub use pin_events::PinWires;
 pub use sbu::SbuPath;
 pub use server::MockServer;
 pub use swd::HostSilence;
@@ -388,6 +390,8 @@ pub struct MockState {
     pub outside: Outside,
     /// `can[]`: the plug and the header, each with a second node on its bus.
     pub can: [can::CanPort; 2],
+    /// The edges on `gpio[]` and what is wired to the pins, see [MockState::drive_pin].
+    pub pin_wires: pin_events::PinWires,
     /// The CAN clock: only a dongle on a computer's USB has one good enough to send.
     pub can_clock: portwright_board::can::trim::Clock,
     /// Which firmware runs: only the lab one has `can[]`.
@@ -555,6 +559,7 @@ impl Default for MockState {
             faults: BoardFaults::default(),
             outside: Outside::default(),
             can: Default::default(),
+            pin_wires: Default::default(),
             can_clock: portwright_board::can::trim::Clock::Locked,
             firmware_variant: FirmwareVariant::Standard,
             scene: None,
@@ -1534,6 +1539,7 @@ async fn serve(
                     job(&mut backend.server);
                     let mut sink = server.sink();
                     backend.server.send_input_events(&mut sink, &backend.sent).await;
+                    backend.server.send_pin_changes(&mut sink, &backend.sent).await;
                     let mut out = pace::Counting {
                         inner: &mut sink,
                         count: &backend.sent,
@@ -1556,7 +1562,10 @@ async fn serve(
                     backend.server.plug_rx.detach();
                     backend.server.plug_monitor.detach();
                     backend.server.can.detach();
+                    backend.server.detach_pin_events();
                 }
+                let mut sink = server.sink();
+                backend.server.send_pin_changes(&mut sink, &backend.sent).await;
             }
             Some(ask) = ask_rx.recv() => {
                 let is_raced = |seen| backend.sent.get() != seen;
