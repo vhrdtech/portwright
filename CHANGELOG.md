@@ -6,6 +6,17 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+Rev A maintenance branch: firmware 0.38.1 only, no release.
+
+### Changed
+
+- Firmware for rev A speaks link w2.0 (wire_weaver 0.20.0, ww_stdlib 0.22.0): hosts of 0.38.0 no longer connect (FW-126).
+- API 0.12.3, wire w4.3 unchanged: units in it are named by identity, no call or type changed (FW-126).
+- The first boot after the update reports no crash from before it: the crash record's layout changed (FW-126).
+- Settings keep their format and flash pages: a page written by 0.38.0 loads with every value (FW-126).
+- `pw`, the mock, Python and the bench are left out of the workspace on this branch (FW-126).
+- Tested: firmware builds and lints, board logic tests, settings pages of both versions; not run on a board (FW-126).
+
 ## [0.38.0] - 2026-12-14
 
 ### Added

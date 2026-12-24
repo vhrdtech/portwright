@@ -47,7 +47,7 @@ use embassy_futures::select::{Either5, select5};
 use embassy_time::{Duration, Instant, Timer};
 use static_cell::{ConstStaticCell, StaticCell};
 use wire_weaver::prelude::*;
-use wire_weaver::{EventQueue, NoopRawMutex, WireWeaverAsyncApiBackend};
+use wire_weaver::{CallContext, EventQueue, NoopRawMutex, WireWeaverAsyncApiBackend};
 use ww_device::{EmbassyClock, FramedRx, FramedTx, LinkConfig, LinkEvent, RxBuffer};
 use ww_stream::observe::ObserveLimits;
 use ww_stream::sink::SinkCredit;
@@ -103,7 +103,7 @@ const OBSERVE_SCRATCH: usize =
 #[cfg(feature = "meter-samples")]
 static SCRATCH: StaticCell<ww_stream::batch::Scratch<OBSERVE_SCRATCH>> = StaticCell::new();
 /// Biggest item of a reliable stream: `device.log.frames`' `DefmtFrames` (512 B of frames and its length).
-const STREAM_BUF_LEN: usize = ww_log::MAX_FRAMES_LEN + 16;
+const STREAM_BUF_LEN: usize = ww_log::MAX_FRAMES_LEN.get() as usize + 16;
 /// Bytes of stream items sent per turn of the server task (at least one event), so requests keep being served.
 const STREAM_BUDGET: usize = 2048;
 
@@ -180,11 +180,11 @@ impl ServerState {
             uart_tx_credit: [
                 SinkCredit::sized_for(
                     crate::sbu_uart::TX_BUF as u32,
-                    Some(ww_uart::UART_TX_MAX as u32),
+                    Some(crate::uart::TX_ITEM_MAX as u32),
                 ),
                 SinkCredit::sized_for(
                     crate::uart::TX_BUF as u32,
-                    Some(ww_uart::UART_TX_MAX as u32),
+                    Some(crate::uart::TX_ITEM_MAX as u32),
                 ),
             ],
             uart_rx: uart::RxState::new(),
@@ -391,12 +391,14 @@ impl WireWeaverAsyncApiBackend for ServerState {
 
     async fn process_bytes<'a>(
         &mut self,
+        origin: &CallContext,
         out: &mut EventQueue<'_, Self::Lock>,
         medium: (),
         data: &[u8],
         scratch: &'a mut [u8],
     ) -> Result<&'a [u8], shrink_wrap::Error> {
-        self.process_request_bytes(data, scratch, out, medium).await
+        self.process_request_from(origin, data, scratch, out, medium)
+            .await
     }
 
     fn version(&self) -> FullVersion<'_> {
@@ -637,8 +639,8 @@ async fn server_task(mut server: UsbServer, state: &'static mut ServerState) {
             // a due `Ready` (observe_at came) leaves `handle` nothing to do
             Either5::First(ready) => {
                 if let Some(event) = server.handle(ready, state).await {
-                    info!("{:?}", event);
-                    if matches!(event, LinkEvent::Down(_)) {
+                    info!("{:?}", event.event);
+                    if matches!(event.event, LinkEvent::Down(_)) {
                         state.observe.reset();
                         state.log_frames.detach();
                         for rx in &mut state.uart_rx {

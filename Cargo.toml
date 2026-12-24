@@ -1,9 +1,11 @@
 [workspace]
 resolver = "3"
-members = ["portwright-cli", "portwright-core", "portwright-py", "portwright_api", "portwright_api_w2", "portwright_bench", "portwright_board", "portwright_dap", "xtask"]
+# rev A maintenance branch: only what the firmware builds from follows wire_weaver 0.20, the host tools do not
+members = ["portwright_api", "portwright_board", "portwright_dap"]
+exclude = ["portwright-cli", "portwright-core", "portwright-py", "portwright_api_w2", "portwright_bench", "xtask"]
 
 [workspace.package]
-version = "0.38.0"
+version = "0.38.1"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 

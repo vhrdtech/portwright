@@ -18,7 +18,7 @@ use ww_stream::codec::Compressed;
 use ww_stream::codec::CountedState;
 use ww_stream::tx::Counted;
 use ww_stream::{Opened, ResumeError, StreamCursor, StreamHead};
-use ww_uart::{RxChunk, UART_CHUNK_MAX};
+use ww_uart::RxChunk;
 
 /// `uart[]` index of the plug UART, on SBU.
 const PLUG: usize = 0;
@@ -33,7 +33,7 @@ const IO_LEVEL: ww_si::Volt = ww_si::Volt::from_parts(
 
 /// Received bytes sent per turn of the server task: with the line faster than USB the receive slots never run empty,
 /// and requests and the other tasks (`rx_task` first) still get their turn (FW-42).
-const RX_BUDGET: usize = 2 * UART_CHUNK_MAX;
+const RX_BUDGET: usize = 2 * crate::uart::CHUNK_MAX;
 
 /// Indices of `uart[]`: 0 = plug SBU, 1 = header.
 pub(super) const COUNT: usize = 2;

@@ -168,6 +168,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🚧 **FW-98 Rev B sense inputs**: PA5 `VBUS_PLUG_S` (plug VBUS, 10K / 1K62 as PA3) and PA0 `VIO_S` (VIO through
   1K). Since FW-99 both are sampled in the ADC's larger sets: `adc` reads plug VBUS as `vbus_plug`, and VIO gates the
   SBU reads. Open: the meter and the VBUS guard don't use plug VBUS, and VIO is not an `adc` channel.
+- 🧪 **FW-126 Rev A on link w2.0**: the code of 0.38.0 on wire_weaver 0.20.0 and ww_stdlib 0.22.0, so that current hosts
+  connect to a rev A board. Same functions, pins, flash layout and settings; API 0.12.3, wire w4.3. On a branch of its
+  own, without `pw`. On B153A check: `ww list`, the settings after the update, both UARTs, `adc` and SWD.
 - ✅ **FW-99 ADC on the pins in the default build**: `adc-api` is a default feature again, and `adc` reads the plug's
   SBU lines on both revisions (`sbu1` / `sbu2`: PA1 / PA0 on rev A, PB10 / PB11 behind the LSF0102 on rev B) and the
   plug's VBUS on rev B (`vbus_plug`, PA5). A read switches the ADC task to a larger set: H0 and plug VBUS, then SBU1,

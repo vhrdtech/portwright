@@ -42,10 +42,10 @@ pub type User = ww_settings::Settings<UserSettings, RECORD_LEN>;
 pub struct UserSettings {
     /// `device.label.name`.
     #[setting(slot = 0, default = ArrayString::new())]
-    pub label: ArrayString<MAX_NAME_LEN>,
+    pub label: ArrayString<{ MAX_NAME_LEN.get() as usize }>,
     /// `device.label.notes`.
     #[setting(slot = 1, default = ArrayString::new())]
-    pub notes: ArrayString<MAX_NOTES_LEN>,
+    pub notes: ArrayString<{ MAX_NOTES_LEN.get() as usize }>,
     /// `plug.vbus_mode` at boot.
     #[setting(slot = 2, default = VbusMode::ForceOff)]
     pub plug_vbus_at_boot: VbusMode,
