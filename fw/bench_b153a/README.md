@@ -14,17 +14,17 @@ code that drives those pins: every power switch is held off, and every request t
 
 ## What has run on the board
 
-| Part | State on 23 December 2026 |
+| Part | State on 24 December 2026 |
 |---|---|
 | Image 1 | Has run: flashing, the crash loop into the ROM bootloader and back, `check.py run`, and the clock at rest |
-| Return to the firmware from before | Has run with 0.38.0: the settings and the label are as before |
-| Image 2, with the boot page | Has **not** run on a board. Only the boot check on the emulated core has passed |
+| Return to the firmware from before | Has run with 0.38.0 and 0.38.1: the settings and the label are as before |
+| Image 2, with the boot page | Has run: `check.py run`, 25 software resets, six power-ups, and the crash loop into the ROM bootloader |
 | Clock over temperature, one trim step, and time without SOF | Not measured |
-| Update that is interrupted (step 10) | Not run |
+| Update that is interrupted (step 10) | Has run with image 2: the boot page refuses the half-written image, and a second write repairs it |
 
 On 23 December, with WireWeaver 0.19.1, a WebSocket call took up to 1.8 s while `ww usb-loopback` ran. A test image with
-the fix (WireWeaver SRV-111) answered every call within 0.35 s. The images here now contain the fix. They have not run
-on the board since.
+the fix (WireWeaver SRV-111) answered every call within 0.35 s. The images here contain the fix. On 24
+December, image 2 served WebSocket clients beside the USB loopback without a loss; the time per call was not measured.
 
 ## What is the same code as in the release
 
@@ -371,7 +371,7 @@ ww list
 `before.bin` is the whole flash from step 2, so it also restores the settings of that moment. To keep the settings
 that changed since, write the ELF file of firmware 0.38.1 instead, built from the branch `rev-a`.
 
-After image 1, firmware 0.38.1 goes back to the ROM bootloader once, because it reads the boot word of the newer
+After either image, firmware 0.38.1 goes back to the ROM bootloader once, because it reads the boot word of the newer
 firmware as a request for it. It clears the word on the way, so the next start works. If `ww list` does not show the
 board and `ww dfu stm32 list` does, write the settings again and leave the bootloader. This takes about 1 s and does not
 touch page 0:

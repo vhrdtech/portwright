@@ -519,7 +519,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   header or of another layout before the reboot, and `pw fw version` shows the page (`device.boot_page`).
   Host tests: every state and a fault at every instruction on an emulated core (`portwright_boot/tests/it`), power and
   link cut at every request of an update and a first flash (`portwright-core`). `just boot-page --check` compares the
-  committed binary with the source. **Not run on a board**, to do on a rev B: (1) `cargo run --release` starts and
+  committed binary with the source. Ran on B153A in bench image 2 on 24 Dec 2026 (FW-120): six power-ups and 25
+  software resets start the firmware, a crash loop and a cut update end in the ROM, a second write repairs the update.
+  **Not run on a rev B board**, to do there: (1) `cargo run --release` starts and
   logs. (2) `pw fw update` of a second image, then `pw fw version`. (3) Cut the power while it writes: `0483:df11`
   shows up at power-on, `pw fw first-flash` ends in the firmware. (4) The `crash-loop-test` image reaches the ROM after
   three starts, `device.dfu.node` then says `Recovery`. (5) `loop {}` in a task resets after about 8 s, cause
@@ -627,9 +629,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (`portwright_boot`'s `file` test on the emulated core) on the second; CI does the same. `check.py` has the automatic
   checks. It also logs HSI16 against SOF, untouched and with the trim of FW-36 running. Image 1 ran on B153A on 23 Dec
   2026: flashing, crash loop into the ROM and back, label kept, USB, serial port, network and start page work, clock at
-  rest measured (FW-36), then back to 0.38.0. Image 2 (boot page) has not run on a board. WebSocket calls took up
-  to 1.8 s beside `ww usb-loopback` on that day. The images now have WireWeaver's fix SRV-111 (API-21), not run on the
-  board since. Remove it when rev B boards have run the same checks.
+  rest measured (FW-36), then back to 0.38.0. Image 2 (boot page) ran on 24 Dec 2026: `check.py run`
+  passes, also USB beside WebSocket with WireWeaver's fix SRV-111 (API-21), call times not measured; 25 software resets back in 0.45 s each, six
+  power-ups, crash loop into the ROM after 0.6 s, a killed update refused by the page and repaired by a second write,
+  then back to 0.38.1. Remove it when rev B boards have run the same checks.
 - 🧪 **FW-114 Trip delay** (`portwright_board::trip_delay`, `Limits::after_on`; API `VbusMode::Auto.trip_delay`): for 0 to
   1 s after a switch-on the guard does not judge the current and the power of an `Auto` mode, so input capacitors do not
   trip a low limit. 0, as before, is the default. Over-voltage, reverse power, U601's fault and the 5 A cut (FW-76) act

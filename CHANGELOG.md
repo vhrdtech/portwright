@@ -25,7 +25,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - API: `trip_delay` in `VbusMode::Auto`, 0 by default; older firmware is reported (FW-114).
 - Trip delay also in `pw settings set plug_vbus_at_boot auto`, Python `power.on()` and `VbusMode.auto()`, and the mock (FW-114).
 - Tested: trip delay on the host and the mock, firmware built dev and release; not run on a rev B board (FW-114).
-- Bench image `fw/bench_b153a` runs the release's shared code on a rev A board; image 1 tested on B153A, image 2 not (FW-120).
+- Bench image `fw/bench_b153a` runs the release's shared code on a rev A board; both images tested on B153A (FW-120).
 - Firmware feature `can`: CAN and CAN FD on the plug and the header, in the lab firmware (FW-36).
 - Bit rates that leave too little room for the clocks of two nodes are refused (FW-36).
 - Without a USB host for 10 s, or 2 K of drift, a CAN port stops sending and only listens (FW-36).
@@ -127,7 +127,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Firmware: a watchdog resets a hung main executor after 8 s; early hangs count as failed starts (FW-104).
 - API 0.13.0: `device.boot_page`, flash layout and boot page version; `pw fw version` shows them (FW-104).
 - `pw fw update` JSON has `boot_page_version` and `image_boot_page_version`; an update never writes the boot page (FW-104).
-- Tested: boot page on an emulated core, cut updates on a simulated ROM; not run on a board (FW-104).
+- Tested: boot page on an emulated core and on a rev A board with the bench image; not run on a rev B board (FW-104).
 - `pw fw update` that finds no dongle lists boards in the ROM bootloader and names `pw fw first-flash` (FW-100).
 - Firmware: `vio.level` drives VIO, 1.2 to 3.3 V; it is off after a start and 0 V switches it off (FW-81).
 - Firmware: VIO out of tolerance, or without its I/O expander, goes off with an error until the next write (FW-81).
