@@ -62,19 +62,15 @@ impl ServerState {
             if lost > 0 {
                 self.inputs_events.lost(u64::from(lost));
             }
-            let mut out = servers.out(owner_or_usb(&self.owners.inputs_events));
-            if super::server_impl::stream_data_ser()
-                .inputs()
-                .events_send(
-                    &mut self.inputs_events,
-                    &edge.to_api(),
-                    1,
-                    Some(edge.time()),
-                    &mut out,
-                )
-                .await
-                .is_err()
-            {
+            let Some(head) = self.inputs_events.head(1, Some(edge.time())) else {
+                continue;
+            };
+            let client = owner_or_usb(&self.owners.inputs_events);
+            let stream = super::server_impl::stream_data_ser().inputs();
+            let event = edge.to_api();
+            let mut ser = |buf: &mut [u8]| Ok(stream.events(&head, &event, buf)?.len());
+            let item = Some((&mut self.inputs_events, &head));
+            if servers.send_event(client, item, &mut ser).await.is_err() {
                 cnt!(input_send_errors: u32);
             }
         }

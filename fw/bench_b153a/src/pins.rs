@@ -134,6 +134,10 @@ pub fn holds(holder: Holder) -> bool {
     CLAIMS.lock(|c| c.borrow().holds_any(holder))
 }
 
+pub fn holder_of(p: McuPin) -> Option<Holder> {
+    CLAIMS.lock(|c| c.borrow().holder(p))
+}
+
 pub fn sbu_holder() -> Option<Holder> {
     CLAIMS.lock(|c| sbu::holder(&c.borrow()))
 }

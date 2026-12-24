@@ -74,6 +74,20 @@ fn apply(bank: &PlugBank) {
     }
 }
 
+/// Whether the levels at the MCU are those of the lines now.
+pub fn path_ready() -> Outcome {
+    sbu_path::check()?;
+    match sbu_path::status() {
+        Status::Ready => Ok(()),
+        _ => Err(CommonError::Busy),
+    }
+}
+
+/// The path went down under the bank: the levels at the MCU are not those of the lines any more.
+pub fn path_lost() -> bool {
+    !matches!(sbu_path::status(), Status::Ready | Status::Changing)
+}
+
 /// The level of line `index`: low while it is analog, as a pin in that mode reads.
 pub fn level(index: usize) -> Result<bool, CommonError<'static, Cause>> {
     if bank().mode(index) == PinMode::Analog {

@@ -190,6 +190,9 @@ pub fn write(p: McuPin, write: PinWrite) {
 fn apply(p: McuPin, write: PinWrite) {
     let r = regs(p.port);
     let pin = p.pin as usize;
+    if !matches!(write.mode, rules::MODE_INPUT | rules::MODE_OUTPUT) {
+        crate::pin_events::leave(p);
+    }
     {
         // in the order of PinWrite's doc: ODR, OTYPER, PUPDR, AFR, MODER
         if let Some(high) = write.output {
@@ -316,6 +319,11 @@ pub fn ucpd2_driver() -> Option<Holder> {
 /// The role bits UCPD2 has by itself (`portwright_board::ucpd::plug_cr`).
 pub fn plug_cr(gives_vbus: bool) -> Option<u32> {
     CLAIMS.lock(|c| portwright_board::ucpd::plug_cr(&c.borrow(), gives_vbus))
+}
+
+/// The function that holds `p`.
+pub fn holder_of(p: McuPin) -> Option<Holder> {
+    CLAIMS.lock(|c| c.borrow().holder(p))
 }
 
 /// The function that has the plug SBU lines.

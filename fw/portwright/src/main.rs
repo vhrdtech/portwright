@@ -21,6 +21,7 @@ mod log;
 #[cfg(feature = "net")]
 mod net;
 mod pd;
+mod pin_events;
 mod pins;
 mod plug_gpio;
 mod plug_sink;
@@ -263,6 +264,7 @@ async fn boot(spawner: embassy_executor::Spawner, word: portwright_board::boot::
     vio::init(b.vio);
     // both SBU lines receive, before the first poll of the path (FW-97)
     sbu_path::init(b.sbu);
+    pin_events::init();
     spawner.spawn(unwrap!(vio::vio_task()));
 
     spawner.spawn(unwrap!(adc::adc_task(r.adc, board::adc_inputs(b.adc))));

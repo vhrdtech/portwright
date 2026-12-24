@@ -23,6 +23,14 @@ pub async fn settled(_index: usize) -> Outcome {
     Ok(())
 }
 
+pub fn path_ready() -> Outcome {
+    Err(refused())
+}
+
+pub fn path_lost() -> bool {
+    true
+}
+
 pub fn level(_index: usize) -> Result<bool, CommonError<'static, Cause>> {
     Ok(false)
 }

@@ -5,7 +5,7 @@
 //!   change is told to every client observing it, whoever made it ([ServerState::take_marks]);
 //! - each client has its own observe table;
 //! - a stream (`uart[].rx`, `uart[].tx`, `uart[].monitor`, `pd_log`, `inputs.events`, `can[].rx`, `can[].tx`,
-//!   `device.log.frames`) belongs to
+//!   `device.log.frames`, `gpio[].pin[].event`) belongs to
 //!   the client that opened it, until it closes it or its link goes down ([StreamOwners]). Another client opening it is
 //!   refused (`InUse`), and its other requests on the stream reach a closed stand-in, so they can't disturb the owner.
 
@@ -16,12 +16,12 @@ use wire_weaver::prelude::*;
 use wire_weaver::shrink_wrap::Error as SwError;
 use wire_weaver::{EventOut, EventWriter, Route, SendError};
 use ww_client_server::StreamSideband;
-use ww_client_server::stream::StreamStatus;
+use ww_client_server::stream::{StreamHead, StreamStatus};
 use ww_device::{EmbassyClock, LinkEvent, MessageRx, Ready as LinkReady};
 use ww_stream::codec::CountedState;
 use ww_stream::sched::StreamReady;
 use ww_stream::sink::SinkCredit;
-use ww_stream::tx::Outgoing;
+use ww_stream::tx::{Counted, Outgoing};
 use ww_stream::{Opened, ResumeError, Run, StreamCursor};
 
 /// Which client a request came from: the medium of the servers, in every handler's context.
@@ -76,6 +76,21 @@ impl Servers {
             #[cfg(feature = "net")]
             Client::Net => ClientOut::Net(self.net.sink()),
         }
+    }
+
+    /// Sends one event to `client`, `item` the stream and the head it took for it: what cannot be sent counts as lost
+    /// there. The pumps of the counted streams share this one future, about 500 bytes of flash each of its own.
+    pub(super) async fn send_event(
+        &mut self,
+        client: Client,
+        item: Option<(&mut Counted, &StreamHead)>,
+        ser: &mut dyn FnMut(&mut [u8]) -> Result<usize, SwError>,
+    ) -> Result<(), SendError> {
+        let sent = self.out(client).send_erased(Route::EVENT, ser).await;
+        if let (Err(_), Some((stream, head))) = (&sent, item) {
+            stream.unsent(head);
+        }
+        sent
     }
 
     /// Waits for something to [handle](Self::handle) on any server, or until `at`. Cancel-safe.
@@ -247,6 +262,7 @@ impl ServerState {
         owners
             .inputs_events
             .settle(client, self.inputs_events.is_attached());
+        self.pin_events.settle(client);
         #[cfg(feature = "can")]
         self.can.settle(client);
     }
@@ -283,6 +299,7 @@ impl ServerState {
         if owners.inputs_events.release(client) {
             self.inputs_events.detach();
         }
+        self.pin_events.client_down(client);
         #[cfg(feature = "can")]
         self.can.client_down(client);
     }

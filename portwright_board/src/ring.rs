@@ -44,6 +44,13 @@ impl<T: Copy, const N: usize> Ring<T, N> {
         Some((entry, core::mem::take(&mut self.lost)))
     }
 
+    /// Drops every entry, uncounted.
+    pub fn clear(&mut self) {
+        self.head = 0;
+        self.len = 0;
+        self.lost = 0;
+    }
+
     /// Entries waiting.
     pub fn len(&self) -> usize {
         self.len

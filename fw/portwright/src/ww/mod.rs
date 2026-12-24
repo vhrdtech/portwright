@@ -126,8 +126,8 @@ pub struct ServerState {
     owners: StreamOwners,
     /// Sessions of counted and reliable streams opened so far, see `new_stream_session`.
     stream_sessions: u32,
-    /// State handed out for every counted stream not implemented yet: their open answers `Unimplemented`, so it is
-    /// never opened.
+    /// State handed out for a counted stream that this client may not have or that is not implemented: its open is
+    /// refused, so this one is never opened.
     unopened: Counted,
     /// Closed stand-ins of `uart[].rx` and `uart[].tx` for a client while another one has them open.
     rx_refused: uart::RxState,
@@ -144,6 +144,8 @@ pub struct ServerState {
     pd_log: Counted,
     /// `inputs.events`: edges of the button and the slide switch (API-13, `src/button.rs`).
     inputs_events: Counted,
+    /// `gpio[].pin[].event`: edges of the bank pins (API-15, `src/pin_events.rs`).
+    pin_events: gpio::PinStreams,
     #[cfg(feature = "can")]
     can: can::CanStreams,
     /// `device.uid.IDS`: the STM32 96-bit UID.
@@ -230,6 +232,7 @@ impl ServerState {
             uart_monitor: uart::RxState::new(Some(Stream::PlugMonitor)),
             pd_log: Counted::new(),
             inputs_events: Counted::new(),
+            pin_events: gpio::PinStreams::new(),
             #[cfg(feature = "can")]
             can: can::CanStreams::new(),
             uid: [UniqueId {
@@ -666,16 +669,10 @@ async fn server_task(servers: &'static mut Servers, state: &'static mut ServerSt
                     };
                     let mut out = servers.out(reply_to.medium);
                     let sent = match done.method {
-                        power::CycleMethod::VbusCycle => {
+                        // one arm: an answer is the call's number and the value, and both return the same type.
+                        // Each `_send_return` of its own is 500 bytes of flash.
+                        power::CycleMethod::VbusCycle | power::CycleMethod::UsbCycle => {
                             ServerState::plug_vbus_cycle_send_return(
-                                &mut out,
-                                reply_to,
-                                plug::cycle_result(done.result),
-                            )
-                            .await
-                        }
-                        power::CycleMethod::UsbCycle => {
-                            ServerState::plug_usb_cycle_send_return(
                                 &mut out,
                                 reply_to,
                                 plug::cycle_result(done.result),
@@ -722,6 +719,7 @@ async fn server_task(servers: &'static mut Servers, state: &'static mut ServerSt
         state.pd_pump(servers).await;
         // the edges of the button and the switch, the same way
         state.inputs_pump(servers).await;
+        state.pin_events_pump(servers).await;
         #[cfg(feature = "can")]
         state.can_pump(servers).await;
         state.take_marks();

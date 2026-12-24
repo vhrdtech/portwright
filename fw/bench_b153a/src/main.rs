@@ -43,6 +43,7 @@ mod log;
 #[path = "../../portwright/src/net/mod.rs"]
 mod net;
 mod pd;
+mod pin_events;
 mod pins;
 mod plug_gpio;
 mod power;

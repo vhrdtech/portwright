@@ -983,7 +983,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `0x08000860`), in the ELF only; the boot page and the image header are as before. A build with neither feature has no
   record. `net` and `can` together compile, for clippy, and the linker script refuses them. Both have the same settings;
   a slot that one firmware does not know outlives its writes (`portwright_board/tests/it/variant_settings.rs`). Release
-  images: standard 489.1 of 501.75 KiB of flash and 116.0 KiB of RAM, lab 456.4 and 119.4. Not run on
+  images: standard 491.8 of 501.75 KiB of flash and 118.2 KiB of RAM, lab 460.2 and 121.7. Not run on
   a rev B board, to check: `pw fw update --variant lab` and back, `pw info` after each, the settings and the label
   unchanged, `pw can status` on lab, the start page on standard.
 - 💡 **FW-37 Logic analyzer on the header**: timer-paced DMA sampling of H0..H3 into a RAM buffer with a trigger and
@@ -1419,7 +1419,24 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   Not run: a jumper loopback between header pins, `adc read h0` (in the default build since FW-99),
   `header.release_io`. `adc` reads `sbu1` / `sbu2` only while neither bank pin is held (FW-99).
   IO7 and PB1 never drive together (NT201).
-  Still to come: the pin events (`Unimplemented`). Plug bank tested on B153A with a B129A on the plug: SBU1
+  🧪 Pin events (`gpio[].pin[].event`; `portwright_board::pin_events` has the rules, `fw/portwright/src/pin_events.rs`
+  the registers):
+  - EXTI lines on port B: SBU1 8, SBU2 9, H0 1, H1 3, H2 4, H3 5. No other function of rev B uses a GPIO line: the
+    button (PA7) is read by the ADC, UART, I2C and USB wake-ups have direct lines from 19 up. A line that is open
+    already, or on another port, answers `InUse`.
+  - Every mode but analog gives events, so an output reports its own edges. Analog mode, `header.release_io`, another
+    function on the pin, a lost SBU path, or the client's link going down ends the stream and closes the line.
+  - The time is read in the interrupt after its pending bit: never before the edge, late by higher priorities and
+    critical sections (not measured). EXTI keeps one bit per direction, so a pulse pair during the handler looks like
+    one edge. The dropped count is therefore a lower bound, "at least".
+  - Limit per pin: 32 edges wait, 64 interrupts per 10 ms at priority P3. Past either the line closes until the queue
+    is empty and the 10 ms are over. The over-current cut is hardware, and its interrupt preempts these.
+  - Losses right before the end of a stream are not reported: no later event carries them.
+  - Not run on a rev B board. To check there: (1) jumper H0 to H3, `pw gpio watch h3` and toggle H0: one edge per
+    toggle; (2) a 1 kHz square wave on H1 for 10 s: 20,000 edges plus losses, times 500 us apart; (3) 1 MHz on all six
+    pins: USB answers, `pw power on --limit` still cuts a short, no watchdog reset, `cnt read` shows `pin_event_limited`;
+    (4) `pw gpio mode h3 off` and `header.release_io` during a watch end it; (5) `sbu1` and `sbu2` on a B129A.
+  Plug bank tested on B153A with a B129A on the plug: SBU1
   and SBU2 drive and read back, `cnt read` and `probe-rs info` refused while the bank holds SBU2, SWD works again
   after `gpio mode sbu2 off`. Again 12 Dec 2026 with a NUCLEO-G0B1RE on the plug (its USART1 TX on SBU1): SBU1 as
   an input with pull-down reads the NUCLEO's idle TX high, and low with plug VBUS off; SBU2 drives and pulls;

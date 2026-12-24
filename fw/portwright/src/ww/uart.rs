@@ -555,12 +555,9 @@ impl ServerState {
             if servers.is_up(client)
                 && let Some(ack) = self.uart_tx_credit[i].take_ack()
             {
-                let mut out = servers.out(client);
-                let r = super::server_impl::stream_data_ser()
-                    .uart(i as u32)
-                    .tx_sideband_send(ack, &mut out)
-                    .await;
-                if r.is_err() {
+                let stream = super::server_impl::stream_data_ser().uart(i as u32);
+                let mut ser = |buf: &mut [u8]| Ok(stream.tx_sideband(ack, buf)?.len());
+                if servers.send_event(client, None, &mut ser).await.is_err() {
                     cnt::cnt!(uart_ack_errors: u32);
                 }
             }

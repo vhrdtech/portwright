@@ -442,6 +442,9 @@ pub fn release(holder: Holder) {
     with(|s| {
         s.held_low = false;
         s.path.release();
+        // before the translators turn: an edge of that is not the target's
+        crate::pin_events::leave(sbu::SBU1_PP);
+        crate::pin_events::leave(sbu::SBU2_PP);
         s.step();
         pins_analog(6..=11);
     });

@@ -38,13 +38,14 @@ impl ServerState {
             }
             let item = record.to_api();
             let t = item.time;
-            let mut out = servers.out(owner_or_usb(&self.owners.pd_log));
-            if super::server_impl::stream_data_ser()
-                .pd_log_send(&mut self.pd_log, &item, 1, Some(t), &mut out)
-                .await
-                .is_err()
-            {
-                cnt::cnt!(pd_send_errors: u32);
+            if let Some(head) = self.pd_log.head(1, Some(t)) {
+                let client = owner_or_usb(&self.owners.pd_log);
+                let ser = super::server_impl::stream_data_ser();
+                let mut ser = |buf: &mut [u8]| Ok(ser.pd_log(&head, &item, buf)?.len());
+                let stream = Some((&mut self.pd_log, &head));
+                if servers.send_event(client, stream, &mut ser).await.is_err() {
+                    cnt::cnt!(pd_send_errors: u32);
+                }
             }
             budget -= 1;
             if budget == 0 {

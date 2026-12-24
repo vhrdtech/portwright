@@ -44,6 +44,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - A command the running firmware lacks names the firmware that has it and the switch, also in Python (CORE-37).
 - Tested: both firmwares on the host and the mock, built dev and release; not run on a rev B board (FW-123).
 - `pw sbu usb status | on | off` connects the plug's SBU lines to hub port 4; not run on a board (CLI-45).
+- Firmware: `gpio[].pin[].event` streams the edges of SBU1, SBU2 and H0..H3 with the device time (API-15).
+- A pin gets at most 64 interrupts per 10 ms; edges past that are counted as lost, at least that many (API-15).
 
 ### Changed
 

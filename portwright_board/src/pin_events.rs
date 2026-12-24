@@ -88,15 +88,16 @@ pub const fn at(index: usize) -> (u32, u32) {
     }
 }
 
-/// The EXTI line of `index`: the pin's number on port B.
-pub fn exti_line(index: usize) -> Option<u8> {
-    PINS.get(index).map(|p| p.pin)
-}
-
-/// The index of the pin on `line` of port B.
-pub fn on_line(line: u8) -> Option<usize> {
-    PINS.iter().position(|p| p.pin == line)
-}
+/// The EXTI line of each pin: its number on port B.
+pub const EXTI_LINES: [u8; LINES] = {
+    let mut lines = [0; LINES];
+    let mut i = 0;
+    while i < LINES {
+        lines[i] = PINS[i].pin;
+        i += 1;
+    }
+    lines
+};
 
 /// The edges a host asked for.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -117,7 +118,7 @@ pub enum SourcesError {
 impl Sources {
     /// Reads `enabled` of `gpio[].pin[].event`.
     pub fn from_api(enabled: &IoPinEnabledEvents<'_>) -> Result<Self, SourcesError> {
-        if enabled.custom.iter().next().is_some() {
+        if !enabled.custom.is_empty() {
             return Err(SourcesError::Custom);
         }
         if !enabled.rising && !enabled.falling {
@@ -218,7 +219,7 @@ impl Line {
 
     /// Starts over for a new stream, with the pin at `high` when its EXTI line opened.
     pub fn open(&mut self, sources: Sources, high: bool, now_us: u32) {
-        while self.queue.pop().is_some() {}
+        self.queue.clear();
         self.lost = 0;
         self.sources = sources;
         self.resume(high, now_us);
@@ -379,18 +380,14 @@ mod tests {
 
     #[test]
     fn every_pin_has_a_line_of_its_own() {
-        let lines: Vec<_> = (0..LINES).map(|i| exti_line(i).unwrap()).collect();
-        assert_eq!(lines, [8, 9, 1, 3, 4, 5]);
+        assert_eq!(EXTI_LINES, [8, 9, 1, 3, 4, 5], "not 7: PA7 is the button's");
         assert_eq!(LINE_MASK, 0b11_0011_1010);
-        assert_eq!(exti_line(LINES), None);
         for i in 0..LINES {
-            assert_eq!(on_line(exti_line(i).unwrap()), Some(i));
             let (bank, pin) = at(i);
             let bank = Bank::at(bank).unwrap();
             assert_eq!(index(bank, pin as usize), Some(i));
             assert_eq!(bank.pin(pin).unwrap().mcu, PINS[i]);
         }
-        assert_eq!(on_line(7), None, "PA7 is the button's");
         assert_eq!(index(Bank::Plug, 2), None);
         assert_eq!(index(Bank::Header, 4), None);
     }
