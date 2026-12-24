@@ -87,7 +87,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Tested: silence rules on the host and the mock; not run on a rev B board (FW-71).
 - `pw input watch` and Python `inputs.events()`: times no longer jump back during a watch, every 71.6 min (API-15).
 - `pw pd log`: the computer's times stay right after the dongle's clock starts over, every 71.6 min (FW-124).
-- Known: on a dongle that ran over 71.6 min before the watch, times are too low by whole 71.6 min turns (FW-124).
+- Device times count from the last 71.6 min turn before the connection; earlier turns stay unknown (FW-124).
 - The first request after a firmware update timed out in the `ww` hub, not on the board; `ww` 0.8.0 fixes it (FW-94).
 
 ## [0.40.0] - 2026-12-23

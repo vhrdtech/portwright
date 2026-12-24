@@ -977,13 +977,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     plug at 500 kbit/s and 500 kbit/s / 2 Mbit/s; B135 with a transceiver on the header, 1 Mbit/s classic and 1 / 2 Mbit/s
     FD at full load (counters of lost frames); bus-off by a short of the two lines and the recovery; a device without
     power on the plug (nothing driven). Lab `can-on-the-plug`.
-- 🐛 **FW-124 `clock.now` wraps every 71.6 min**: `to_second` (`fw/portwright/src/ww/clock.rs`) answers `U32` us, while
-  `ww_timebase` promises the full width. A host cannot tell how many wraps came before its first reading, so the times
-  of `pw gpio watch`, `pw input watch`, `pw pd log` and `pw trace` start in the wrong turn on a board that ran longer.
-  `U64` there needs the `u64` feature of `ww_numeric`, and that alone adds 7.6 KiB of flash and 2.2 KiB of RAM (lab:
-  460.2 to 467.8 and 121.7 to 123.9 KiB); standard then misses its flash by 448 bytes. It needs a cheaper `u64` in
-  `ww_numeric` first. All of `to_second` must change at once: hosts steer in the storage `now()` answered with. The
-  mock answers `U32` as well.
+- 🧪 **FW-124 `clock.now` has 32 bits, and the host counts its turns**: decided on 24 Dec 2026, 32-bit times are enough.
+  `to_second` (`fw/portwright/src/ww/clock.rs`) and every event time are `U32` us, which start over every 71.6 min. The
+  host follows them during a connection (`portwright-core/src/device_time.rs`), so its times never jump back in `pw gpio
+  watch`, `pw input watch`, `pw pd log` and `pw trace`. Only the turns before a connection stay unknown: on a board that
+  ran longer, all times are too low by the same whole number of turns, and their differences are right. Tested on the
+  mock with a clock that wrapped three times before the watch, and during it; not run on a rev B board.
 - 🧪 **FW-123 Two firmwares, `standard` and `lab`** (cargo features of the same names, `fw/portwright/Cargo.toml`): standard
   has the USB network (API-21) and is on every shipped board, lab has CAN (FW-36) in its room, later the logic analyzer
   (FW-37). `build.rs` writes a variant record behind the version record (`portwright_boot::image::variant_record`,
@@ -1443,8 +1442,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   - Device time on the host: edges carry 32-bit us, which start over every 71.6 min. `DeviceClock`
     (`portwright-core/src/device_time.rs`) reads `clock.now` once at the start of a watch, follows it with the host's
     clock and gives each edge the nearest full time. A pin may be quiet for any time; an edge must be taken within
-    35 min. All pins of a watch share it, so their order holds across a wrap. `inputs.events` uses it too. On a board
-    that ran longer than 71.6 min before the watch, all times are too low by whole wraps until FW-124.
+    35 min. All pins of a watch share it, so their order holds across a wrap. `inputs.events` uses it too. The
+    wraps before the watch are not known (FW-124): on a board that ran longer, all times are too low by the same amount.
   - Losses right before the end of a stream are not reported: no later event carries them.
   - Not run on a rev B board. To check there: (1) jumper H0 to H3, `pw gpio watch h3` and toggle H0: one edge per
     toggle; (2) a 1 kHz square wave on H1 for 10 s: 20,000 edges plus losses, times 500 us apart; (3) 1 MHz on all six

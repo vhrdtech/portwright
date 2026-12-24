@@ -14,8 +14,8 @@ use ww_si::ww_numeric::NumericValue;
 use ww_si::{Prefix, Second};
 use ww_timebase::{ClockInfo, DateTime, SteerPoint, SyncConfig, SyncSource, SyncStatus};
 
-/// Local or shared time as the API's `Clock` writes it: `U32` microseconds, which start over every 71.6 minutes, while
-/// `ww_timebase` promises the full width (FW-124: `ww_numeric`'s `u64` does not fit in the flash).
+/// Local or shared time as the API's `Clock` writes it: `U32` microseconds, which start over every 71.6 minutes, and
+/// the host counts the turns during a connection (FW-124).
 /// `now()`, `info()`, `time_map` and `sync_status` share this function on purpose: a host writes its `steer` points in
 /// the prefix and storage that `now()` answered with, and refuses a clock that changes them.
 fn to_second(us: u64) -> Second {
