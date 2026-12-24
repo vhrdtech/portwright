@@ -42,9 +42,8 @@ shlex = "1"
 tokio = "1"
 insta = "1"
 tempfile = "3"
-# the book's generated outputs (docs/generated/): a test checks or writes them. A source of its own (branch master),
-# so it follows wire_weaver's master while the framework crates stay at their locked commit
-book_outputs = { git = "https://github.com/vhrdtech/wire_weaver", branch = "master" }
+# the book's generated outputs (docs/generated/): a test checks or writes them
+book_outputs = { git = "https://github.com/vhrdtech/wire_weaver" }
 # asking a person at the terminal for passwords and a yes, and the signing key in KeePassXC (xtask, CLI-61)
 vc_prompt = { git = "https://github.com/vhrdtech/vhrd_cli", default-features = false }
 vc_release_key = { git = "https://github.com/vhrdtech/vhrd_cli", default-features = false }

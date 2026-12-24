@@ -83,6 +83,7 @@ mod charger;
 mod inputs;
 mod numbers;
 mod other_line;
+mod other_protocol;
 pub mod pace;
 mod pd_sink;
 mod pin_events;
@@ -131,6 +132,7 @@ pub use charger::Charger;
 pub use inputs::MockInputs;
 pub use numbers::FIRMWARE_NUMBERS;
 pub use other_line::OtherLine;
+pub use other_protocol::OtherProtocol;
 pub use pin_events::PinWires;
 pub use sbu::SbuPath;
 pub use server::MockServer;
@@ -1344,6 +1346,16 @@ impl MockDevice {
         MockDevice::spawn(path, state, Serve::OtherLine(line))
     }
 
+    /// Starts a mock whose firmware speaks another version of WireWeaver's own protocol, of `state`: every client of
+    /// this build, a dynamic one too, is refused at link setup.
+    pub fn start_other_protocol(
+        path: &str,
+        state: MockState,
+        protocol: OtherProtocol,
+    ) -> MockDevice {
+        MockDevice::spawn(path, state, Serve::OtherProtocol(protocol))
+    }
+
     fn start_as(
         path: &str,
         state: MockState,
@@ -1394,6 +1406,10 @@ impl MockDevice {
                             Some((link, server)) => (link, server, server::api_impl::image_facts()),
                             None => return, // MockDevice dropped
                         }
+                    }
+                    Serve::OtherProtocol(protocol) => {
+                        let (jobs, asks) = (&mut job_rx, &mut ask_rx);
+                        return other_protocol::serve(protocol, link, server, jobs, asks).await;
                     }
                 };
                 let backend = Backend {
@@ -1504,6 +1520,8 @@ enum Serve {
     ThisLine(wire_weaver::ww_version::ImageFacts),
     /// Another line's, until an update.
     OtherLine(OtherLine),
+    /// Nothing: its protocol is not this build's.
+    OtherProtocol(OtherProtocol),
 }
 
 /// The two halves of an in-process device link.

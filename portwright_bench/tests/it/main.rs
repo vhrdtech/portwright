@@ -21,7 +21,7 @@ mod variants;
 
 use portwright_bench::{Bench, LATEST_RELEASE, MockReleases, Scene, Slot};
 use portwright_cli::exit::ExitCode;
-use portwright_core::mock::OtherLine;
+use portwright_core::mock::{OtherLine, OtherProtocol};
 use portwright_core::release::{FIRST_FLASH_COMMAND, UPDATE_COMMAND};
 
 /// The transcript of `lines` on a fresh bench with `scene`, checked to come out the same on a second bench.
@@ -527,6 +527,42 @@ fn fw_update_brings_another_line_to_this_line() {
         let json: serde_json::Value =
             serde_json::from_str(&bench.run("pw fw version --format json").stdout).unwrap();
         assert_eq!(json["api_line"], "this_host", "{json}");
+    }
+}
+
+/// A firmware whose protocol is not this pw's refuses each command, also an update, with what fixes it (CLI-66).
+#[test]
+fn another_protocol_says_what_to_update() {
+    for (protocol, side, fix) in [
+        (
+            OtherProtocol::Older,
+            "firmware is too old for this pw",
+            FIRST_FLASH_COMMAND,
+        ),
+        (
+            OtherProtocol::BeforeHello,
+            "firmware is too old for this pw",
+            FIRST_FLASH_COMMAND,
+        ),
+        (
+            OtherProtocol::Newer,
+            "firmware is newer than this pw",
+            "update pw",
+        ),
+        (
+            OtherProtocol::Unreadable,
+            "cannot tell which side is older",
+            "update pw first",
+        ),
+    ] {
+        let bench = Bench::other_protocol(protocol);
+        for args in ["pw power status", "pw fw update"] {
+            let refused = bench.run(args);
+            assert_eq!(refused.code, ExitCode::DeviceError, "{refused:?}");
+            for part in [side, fix] {
+                assert!(refused.stderr.contains(part), "{part}: {refused:?}");
+            }
+        }
     }
 }
 

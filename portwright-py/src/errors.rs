@@ -1,7 +1,7 @@
 //! `portwright.Error` and its subclasses, one per [portwright_core::Error] category, so scripts catch what they can handle
 //! (`except portwright.Timeout:`) the way the CLI maps the same categories to exit codes.
 
-use portwright_core::{DeviceErrorKind, Error};
+use portwright_core::{DeviceErrorKind, Error, HostProgram};
 use pyo3::create_exception;
 use pyo3::exceptions::PyException;
 use pyo3::prelude::*;
@@ -98,7 +98,10 @@ pub(crate) fn to_py(e: Error) -> PyErr {
         }
         Error::Unimplemented { .. } => Unimplemented::new_err(message),
         Error::Timeout(_) => Timeout::new_err(message),
-        Error::Incompatible(_) | Error::WireLine(_) => Incompatible::new_err(message),
+        Error::Incompatible(_) => Incompatible::new_err(message),
+        Error::Mismatch(mismatch) => {
+            Incompatible::new_err(mismatch.text(HostProgram::PythonPackage))
+        }
         Error::Locked { serial, holder, .. } => {
             let err = Locked::new_err(message);
             let (serial, holder) = (serial.clone(), holder.as_ref().map(ToString::to_string));

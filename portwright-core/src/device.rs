@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 
 use wire_weaver_client::{ClientConfig, ClientKind, ClientMeta, DeviceInfo, UsbId, UsbPath};
 
-use crate::any_line::{AnyLine, Line};
+use crate::any_line::Line;
 use crate::client::PortwrightClient;
 use crate::lock::{DongleLock, LockOptions};
 use crate::{Error, Result};
@@ -72,23 +72,6 @@ impl ConnectTo {
             }
         }
     }
-}
-
-/// The error for `entry` when link setup failed with `e`: [Error::WireLine] when the firmware is on another wire line
-/// than this host's client, `e` otherwise. The generated client names the line in its text only (CLI-66), so the
-/// dynamic client asks the device.
-async fn connect_error(entry: &DeviceEntry, e: anyhow::Error) -> Error {
-    use wire_weaver_client::Error::ConnectFailed;
-    if let Some(ConnectFailed { .. }) = e.downcast_ref()
-        && let Ok(any) = AnyLine::open_entry(entry.clone()).await
-    {
-        let line = any.wire_line();
-        let _closed = any.close().await;
-        if let Some(line) = line {
-            return Error::WireLine(line);
-        }
-    }
-    Error::connect(&entry.location, e)
 }
 
 /// The API snapshots of the crates in this build's `Cargo.lock`: the definitions a firmware leaves out of its
@@ -539,7 +522,7 @@ impl Dongle {
     }
 
     /// Opens a listed dongle. Link setup checks the firmware's wire line: one on another line than this host's is
-    /// refused with [Error::WireLine]; [crate::any_line::AnyLine] reaches it for a firmware update.
+    /// refused with [crate::Mismatch::WireLine]; [crate::any_line::AnyLine] reaches it for a firmware update.
     pub async fn open_entry(entry: DeviceEntry) -> Result<Dongle> {
         let connect = entry.connect.clone();
         #[cfg_attr(
@@ -551,7 +534,7 @@ impl Dongle {
             .await
         {
             Ok(client) => client,
-            Err(e) => return Err(connect_error(&entry, e).await),
+            Err(e) => return Err(Error::connect(&entry.location, e)),
         };
         #[cfg(feature = "mock")]
         if let ConnectTo::InProcess(path) = &entry.connect {

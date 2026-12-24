@@ -106,7 +106,7 @@ when you want its new features, not because `pw` changed.
 Until then, a `pw` talks only to a firmware on its own wire line. After a `pw` upgrade, an older firmware refuses
 every command except the firmware commands.
 
-The `pw fw update` command works with a firmware on any wire line from version 0.40 on. It uses only the part of the
+The `pw fw update` command works with a firmware on any wire line from version 0.41 on. It uses only the part of the
 API that every firmware keeps: the version, the serial number, the boot page, and the restart into the ROM bootloader.
 The other commands say which side to update, and `pw fw version` and `pw device list` point at `pw fw update`:
 
@@ -117,8 +117,10 @@ The other commands say which side to update, and `pw fw version` and `pw device 
 In JSON, `pw fw version` gives the wire line in the field `api_line`: `this_host`, `older`, or `newer`. A firmware
 on a newer wire line than `pw` needs a newer `pw`, so update `pw` itself.
 
-A `pw` from version 0.40 on cannot connect to a firmware older than 0.40. Hold the boot button of such a dongle while
-you plug it in, and write the firmware with `pw fw first-flash`.
+A `pw` from version 0.41 on cannot connect to a firmware older than 0.41. An older `pw` cannot connect to a firmware
+from 0.41 on. To update a dongle with such an old firmware, hold its boot button while you plug it in.
+Then write the firmware with `pw fw first-flash`. Do this only with a revision B board: a revision A board stays on
+version 0.38.0.
 
 ## What pw checks before it writes
 

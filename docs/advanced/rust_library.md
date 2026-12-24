@@ -87,8 +87,8 @@ A `portwright_core::Error` names what went wrong, in the same categories as the 
 | `Device` | The dongle refused the call. `device_kind()` gives the category, such as `WrongState` or `InUse`. |
 | `Unimplemented` | The firmware does not have this item yet. `is_unimplemented()` checks for it. |
 | `Timeout` | The dongle did not answer in time. |
-| `Incompatible` | The firmware's API is too old or too new for this library. |
-| `WireLine` | The firmware is on another wire line of the API. `is_older()` says whether a firmware update fixes it. |
+| `Incompatible` | The firmware connects, but lacks or changed what was asked for. |
+| `Mismatch` | The firmware is too old or too new to connect. The `Mismatch` says which side is older and what to update. |
 | `Link` | The USB link failed, or the dongle was unplugged. |
 
 An observer's `recv_event()` returns an error of the WireWeaver client instead, the protocol library under

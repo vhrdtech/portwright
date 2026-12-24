@@ -24,7 +24,9 @@ use portwright_core::first_flash::Boards;
 use portwright_core::mock::blank::SimBoards;
 pub use portwright_core::mock::release::MockReleases;
 pub use portwright_core::mock::scene::Scene;
-use portwright_core::mock::{BENCH_USB_PATH, MockDevice, MockDeviceExt as _, MockState, OtherLine};
+use portwright_core::mock::{
+    BENCH_USB_PATH, MockDevice, MockDeviceExt as _, MockState, OtherLine, OtherProtocol,
+};
 pub use portwright_core::variant::FirmwareVariant;
 
 /// Scene time between the end of one command line and the start of the next: about how long a person takes to
@@ -261,6 +263,23 @@ impl Bench {
         };
         Self::build(&[slot], |path, state| {
             MockDevice::start_other_line(path, state, line)
+        })
+    }
+
+    /// A bench with a dongle whose firmware speaks another version of WireWeaver's own protocol: `pw` lists it, and
+    /// every connect is refused.
+    ///
+    /// # Panics
+    ///
+    /// When the thread cannot get a tokio runtime or the system has no temporary folder.
+    pub fn other_protocol(protocol: OtherProtocol) -> Self {
+        let slot = Slot {
+            scene: Scene::Phone,
+            label: "",
+            usb_path: BENCH_USB_PATH,
+        };
+        Self::build(&[slot], |path, state| {
+            MockDevice::start_other_protocol(path, state, protocol)
         })
     }
 

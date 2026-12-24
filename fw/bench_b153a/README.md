@@ -22,8 +22,9 @@ code that drives those pins: every power switch is held off, and every request t
 | Clock over temperature, one trim step, and time without SOF | Not measured |
 | Update that is interrupted (step 10) | Not run |
 
-With the released WireWeaver 0.19.1, a WebSocket call takes up to 1.8 s while `ww usb-loopback` runs. A test image with
-the fix (WireWeaver SRV-111) answered every call within 0.35 s. The images here do not contain the fix yet.
+On 23 December, with WireWeaver 0.19.1, a WebSocket call took up to 1.8 s while `ww usb-loopback` ran. A test image with
+the fix (WireWeaver SRV-111) answered every call within 0.35 s. The images here now contain the fix. They have not run
+on the board since.
 
 ## What is the same code as in the release
 
@@ -176,8 +177,10 @@ Never remove the power while a tool writes to the board.
 
 ### 1. Prepare the computer (5 min)
 
-You need `ww` 0.8.0 or later. The API of this firmware is not released yet, so `ww` does not know all its types by
-itself. `ww api cache` copies their descriptions from this checkout. Without it, calls fail with "trait not inlined".
+You need two versions of `ww`: 0.13.0 or later for the images here, and 0.12.0 for the first command of step 2. The
+firmware 0.38.0 on the board uses the link protocol before the one of `ww` 0.13.0. The API of this firmware is not
+released yet, so `ww` does not know all its types by itself. `ww api cache` copies their descriptions from this
+checkout. Without it, calls fail with "trait not inlined".
 
 ```sh
 export S=204B319B5431
@@ -191,7 +194,7 @@ The last command ends with the boot check of image 2, which must pass. Close eve
 ### 2. Read the board before the first write (5 min)
 
 ```sh
-ww dfu reboot -s $S
+ww dfu reboot -s $S   # with ww 0.12.0
 ww dfu stm32 list
 ww dfu stm32 read 0x1FFF7800 0x80 -o options.bin -s $S
 uv run check.py options options.bin
@@ -364,8 +367,8 @@ ww dfu stm32 flash before.bin --wait 10 -s $S
 ww list
 ```
 
-`ww list` shows the product name `Portwright` again. The API of 0.38.0 is older than what `ww` 0.8.0 calls, but
-`ww dfu reboot` works with it.
+`ww list` shows the product name `Portwright` again. Only `ww` 0.12.0 can talk to 0.38.0, and its `ww dfu reboot` works
+with it.
 
 `before.bin` is the whole flash from step 2, so it also restores the settings of that moment. To keep the settings
 that changed since, write the ELF file of the 0.38.0 release instead.

@@ -188,7 +188,7 @@ let the others stop it:
 | `DeviceError` | The dongle refused the call. `kind` names the category, and `item` names the part that refused. |
 | `Unimplemented` | The firmware does not have this call yet. Update the firmware. |
 | `Timeout` | The dongle did not answer in time. |
-| `Incompatible` | The firmware's API is too old or too new for this package. |
+| `Incompatible` | The firmware is too old or too new for this package. The message says which side to update. |
 | `LinkError` | The USB link failed, the dongle was unplugged, or the script closed it. |
 
 A value that cannot be right, such as a negative interval, raises `ValueError` before anything is sent. This script

@@ -171,7 +171,6 @@ mod tests {
 
     use portwright_board::calibration::{Calibration, Constants};
 
-    use crate::Error;
     use crate::any_line::{AnyLine, Line};
     use crate::device::Dongle;
     use crate::first_flash::Boards;
@@ -180,6 +179,7 @@ mod tests {
     use crate::update::came_back;
     use crate::update::{FirmwareImage, UpdateStep};
     use crate::variant::VariantChange;
+    use crate::{Error, Mismatch};
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn mock_dongle_updates_to_a_mock_image() {
@@ -288,7 +288,7 @@ mod tests {
     }
 
     fn assert_wire_line(refused: Option<&Error>, version: &str, wire: &str) {
-        let Some(Error::WireLine(line)) = refused else {
+        let Some(Error::Mismatch(Mismatch::WireLine(line))) = refused else {
             panic!("{refused:?}");
         };
         assert_eq!(line.device_version, version);

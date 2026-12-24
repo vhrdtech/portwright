@@ -1,7 +1,7 @@
 //! A dongle whatever wire line its `portwright_api` is on (CLI-66).
 //!
 //! [Dongle] talks through the client generated from this build's `portwright_api`, and link setup refuses a firmware
-//! on another wire line ([Error::WireLine]). [AnyLine] connects with WireWeaver's dynamic client instead: it reads
+//! on another wire line ([Mismatch::WireLine](crate::Mismatch::WireLine)). [AnyLine] connects with WireWeaver's dynamic client instead: it reads
 //! the firmware's API from its introspection data and reaches the device contract by path (`device.firmware`,
 //! `device.uid`, `device.boot`), which every line has. That is what a firmware update needs, so an update never
 //! depends on the line the dongle runs.
@@ -15,7 +15,7 @@ use wire_weaver_client::ww_self::{ApiBundleOwned, FieldsValueOwned, ValueOwned};
 use wire_weaver_client::{ClientConfig, DeviceApiInfo, DynClient, DynResource};
 
 use crate::device::DeviceEntry;
-use crate::error::{WireLine, version_triplet};
+use crate::error::version_triplet;
 use crate::lock::{DongleLock, LockOptions};
 use crate::update::FirmwareVersion;
 use crate::variant::FirmwareVariant;
@@ -166,16 +166,6 @@ impl AnyLine {
     /// The `portwright_api` the firmware speaks.
     pub fn api(&self) -> &ApiLine {
         &self.api
-    }
-
-    /// Why this host's client would be refused, from the firmware's link setup: `None` on this host's line.
-    pub(crate) fn wire_line(&self) -> Option<WireLine> {
-        let info = self.client.device_api_info();
-        (Line::of(info.user_api_wire) != Line::ThisHost).then(|| WireLine {
-            device_version: version_triplet(&info.user_api_version.version),
-            device_wire: info.user_api_wire,
-            host_wire: portwright_api::PORTWRIGHT_API_WIRE_VERSION,
-        })
     }
 
     /// The item at `path` (`device.boot.reboot`), [Error::Unimplemented] when the firmware's API has none.

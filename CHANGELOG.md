@@ -68,16 +68,22 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Lab book: UART, I2C and I/O level labs use the header J701 first and need no SBU breakout (PKG-5).
 - `pw header` help and the Python docs name the header J701, as on rev B (CLI-16).
 - Lab book: all labs checked against rev B, with corrected pins, limits and safety notes; not run on a board (PKG-5).
-- **Breaking:** `pw` 0.40.0 cannot use this firmware, update `pw`; the new `pw` works with firmware 0.40.0 (API-81).
+- **Breaking:** New link protocol `w2.0`: firmware, `pw`, Python and the browser app connect only to the same generation (FW-125).
+- **Breaking:** Update a dongle with firmware 0.40.0 or older by its boot button and `pw fw first-flash` (FW-125).
+- **Breaking:** `ww` 0.13.0 or later is for this firmware, `ww` 0.12.0 for firmware 0.40.0 (FW-125).
+- A refused connect says in `pw` and Python which side is older and what to update; `pw` exits 4 (CLI-66).
+- **Breaking:** Core has `Error::Mismatch` in place of `Error::WireLine`; its `text()` words it for each program (CLI-66).
+- Tested: refused connects on the mock, both firmwares and the bench image built; not run on a board (FW-125).
 - API 0.13.3, wire w4.7: `plug.pd.caps` and `trip_delay` (API-24, FW-114).
 - API 0.13.2: the same API with the unit names of exact_units 0.2, wire w4.6 as before (API-81).
-- Libraries: exact_units 0.2.0, ww_base, ww_stdlib 0.21.0, wire_weaver 0.19.1, vhrd_cli 0.3.3, embedded_bedrock 0.14.0 (API-81).
+- Libraries: exact_units 0.2.0, ww_base, ww_stdlib 0.22.0, wire_weaver 0.20.1, vhrd_cli 0.3.3, embedded_bedrock 0.14.0 (API-81, FW-125).
 - `pw` calls newer firmware on the same wire line without its snapshots, with one warning (API-81).
 - Firmware release build: 1.4 KiB more flash; not run on a board (API-81).
 - Signing a release shows framed questions, `*` per password character, and steps with durations; the key opens in seconds (CLI-61).
 
 ### Fixed
 
+- WebSocket calls no longer take up to 1.8 s while USB is busy; not run on a board (API-21).
 - A USB-C device on the plug attaches: the plug shows Rp for default USB current while it gives VBUS (FW-74).
 - `debug.ucpd_role` with `off` on UCPD2 gives the CC line back to the firmware, which shows that Rp (FW-74).
 - `pw-bringup`: `plug-vbus` checks that the Rp comes and goes with plug VBUS (FW-74).

@@ -1,3 +1,4 @@
+use portwright_core::HostProgram;
 use portwright_core::release::UPDATE_COMMAND;
 
 /// The exit status of `portwright`: a public contract, documented in `design/cli/index.md` ("Exit codes") and
@@ -117,7 +118,7 @@ impl From<&anyhow::Error> for ExitCode {
                 portwright_core::Error::Device { .. }
                 | portwright_core::Error::Unimplemented { .. }
                 | portwright_core::Error::Incompatible(_)
-                | portwright_core::Error::WireLine(_),
+                | portwright_core::Error::Mismatch(_),
             ) => ExitCode::DeviceError,
             Some(
                 portwright_core::Error::Timeout(_)
@@ -129,30 +130,11 @@ impl From<&anyhow::Error> for ExitCode {
     }
 }
 
-/// A firmware on another wire line of `portwright_api` (CLI-66): what fixes it, from this CLI's side.
-fn wire_line(line: &portwright_core::error::WireLine) -> String {
-    let wire = line
-        .device_wire
-        .map_or_else(|| "no wire version".to_owned(), |w| format!("wire {w}"));
-    let device = format!("portwright_api {} ({wire})", line.device_version);
-    if line.is_older() {
-        format!(
-            "the dongle's firmware speaks {device}, an older line than this pw (wire {}): update it with `{UPDATE_COMMAND}`, which works on any line",
-            line.host_wire
-        )
-    } else {
-        format!(
-            "the dongle's firmware speaks {device}, a newer line than this pw (wire {}): update pw",
-            line.host_wire
-        )
-    }
-}
-
 /// The line `portwright: error:` prints for `err`: the error with its causes, and for an item the firmware doesn't
 /// implement yet (`Unimplemented`, exit code 4) a plain "firmware does not support this yet" instead of the API item.
 pub fn message(err: &anyhow::Error) -> String {
     match err.downcast_ref::<portwright_core::Error>() {
-        Some(portwright_core::Error::WireLine(line)) => wire_line(line),
+        Some(portwright_core::Error::Mismatch(mismatch)) => mismatch.text(HostProgram::Pw),
         Some(portwright_core::Error::Unimplemented { item }) => {
             let hint = portwright_core::error::build_hint(item);
             if hint.is_empty() {
@@ -248,14 +230,16 @@ mod tests {
 
     #[test]
     fn another_wire_line_says_what_to_update() {
-        use portwright_core::error::WireLine;
+        use portwright_core::mismatch::{Mismatch, WireLine};
         use wire_weaver::ww_version::WireVersion;
         let line = |device_wire| {
-            anyhow::Error::new(portwright_core::Error::WireLine(WireLine {
-                device_version: "0.9.0".into(),
-                device_wire,
-                host_wire: WireVersion::new(3, 0),
-            }))
+            anyhow::Error::new(portwright_core::Error::Mismatch(Mismatch::WireLine(
+                WireLine {
+                    device_version: "0.9.0".into(),
+                    device_wire,
+                    host_wire: WireVersion::new(3, 0),
+                },
+            )))
         };
         let older = line(Some(WireVersion::new(2, 2)));
         assert_eq!(ExitCode::from(&older), ExitCode::DeviceError);

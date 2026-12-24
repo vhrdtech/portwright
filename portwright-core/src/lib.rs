@@ -25,6 +25,7 @@ pub mod log;
 pub mod meter_calibration;
 pub mod meter_readings;
 pub mod meter_trace;
+pub mod mismatch;
 #[cfg(feature = "mock")]
 pub mod mock;
 pub mod names;
@@ -45,6 +46,7 @@ pub mod variant;
 
 pub use device::{DeviceEntry, Dongle, Selector, set_client_kind};
 pub use error::{DeviceError, DeviceErrorKind, Error, Result};
+pub use mismatch::{HostProgram, Mismatch};
 pub use portwright_api as api;
 pub use portwright_api_host::{action_refusal, vbus};
 pub use wire_weaver_client::ClientKind;

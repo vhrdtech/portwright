@@ -627,9 +627,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (`portwright_boot`'s `file` test on the emulated core) on the second; CI does the same. `check.py` has the automatic
   checks. It also logs HSI16 against SOF, untouched and with the trim of FW-36 running. Image 1 ran on B153A on 23 Dec
   2026: flashing, crash loop into the ROM and back, label kept, USB, serial port, network and start page work, clock at
-  rest measured (FW-36), then back to 0.38.0. Image 2 (boot page) has not run on a board. Open: WebSocket calls take up
-  to 1.8 s beside `ww usb-loopback` until the pinned WireWeaver has SRV-111, commit 7072df6d90 (API-21). Remove it when
-  rev B boards have run the same checks.
+  rest measured (FW-36), then back to 0.38.0. Image 2 (boot page) has not run on a board. WebSocket calls took up
+  to 1.8 s beside `ww usb-loopback` on that day. The images now have WireWeaver's fix SRV-111 (API-21), not run on the
+  board since. Remove it when rev B boards have run the same checks.
 - 🧪 **FW-114 Trip delay** (`portwright_board::trip_delay`, `Limits::after_on`; API `VbusMode::Auto.trip_delay`): for 0 to
   1 s after a switch-on the guard does not judge the current and the power of an `Auto` mode, so input capacitors do not
   trip a low limit. 0, as before, is the default. Over-voltage, reverse power, U601's fault and the 5 A cut (FW-76) act
@@ -977,6 +977,17 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     plug at 500 kbit/s and 500 kbit/s / 2 Mbit/s; B135 with a transceiver on the header, 1 Mbit/s classic and 1 / 2 Mbit/s
     FD at full load (counters of lost frames); bus-off by a short of the two lines and the recovery; a device without
     power on the plug (nothing driven). Lab `can-on-the-plug`.
+- 🧪 **FW-125 On link `w2.0`** (WireWeaver 0.20.1, ww_stdlib 0.22.0; every `Cargo.lock`): a link message says which side
+  sent it. Firmware, `pw`, Python, `ww` and the browser app connect only to the same link generation, so all move
+  together. `ww` 0.13.0 or later has it. A firmware up to 0.40.0 needs the boot button and `pw fw first-flash` (CLI-66).
+  The firmware's own code stays as it is, the CAN bridge, the hub and the network link (`src/net/transport.rs`)
+  included. Release images of 501.75 KiB flash and 144 KiB RAM; not run on a board:
+
+  | Image | FLASH, before | RAM, before |
+  |---|---|---|
+  | `standard` | 491.05 KiB (97.9 %), 491.76 | 118.24 KiB, 118.24 |
+  | `lab` | 459.42 KiB (91.6 %), 460.20 | 121.67 KiB, 121.65 |
+  | bench B153A with the boot page (FW-120) | 384.64 KiB (76.7 %), 385.27 | 96.20 KiB, 96.18 |
 - 🧪 **FW-124 `clock.now` has 32 bits, and the host counts its turns**: decided on 24 Dec 2026, 32-bit times are enough.
   `to_second` (`fw/portwright/src/ww/clock.rs`) and every event time are `U32` us, which start over every 71.6 min. The
   host follows them during a connection (`portwright-core/src/device_time.rs`), so its times never jump back in `pw gpio
@@ -1573,9 +1584,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   UDP, and a http start page that loads the browser UI from our web server (cargo feature `net`, on by default).
   Not run on a rev B board; the same modules ran on B153A in the bench image (FW-120, 23 Dec 2026): interface, address,
   start page and refusals of wrong requests on Linux. API calls over WebSocket beside `ww usb-loopback` took up to
-  1.8 s. The fix is WireWeaver 7072df6d90 (SRV-110, SRV-111), not pinned here: it needs link `w2.0`, so `pw`, `ww`
-  and the browser app move with it. A test image with the fix on 0.19.1: 154 of 154 answered, 66 to 114 ms while the
-  device sends, 348 ms at most, and USB alone 1.5 % slower from the device. The device is 10.x.y.1 of a /30 made from
+  1.8 s. The fix is in the pinned WireWeaver (SRV-110, SRV-111, FW-125). A test image with the fix on 0.19.1: 154 of
+  154 answered, 66 to 114 ms while the device sends, 348 ms at most, and USB alone 1.5 % slower from the device. The device is 10.x.y.1 of a /30 made from
   the UID; DHCP hands out one address, no router and no DNS server. Port 80: the page and `ws://10.x.y.1/ww`; UDP port
   9000. Who gets in (Host and Origin) is in
   `portwright_board/src/net/http.rs`, unit-tested; the interface in `fw/portwright/src/net/`; NCM on EP5 and EP7, EP1 and
@@ -1730,9 +1740,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   (`portwright_api/tests/evolution.rs`) compares the two snapshots both ways. `pw` 0.40.0 connects to this firmware but
   refuses most items as `Unimplemented`: the firmware leaves out definitions that `pw` 0.40.0 has no snapshot of, and its
   client takes their items for missing. From wire_weaver 0.19.1 (CLT-116) on, `pw` sends such calls and names the
-  definitions in one warning. A `pw` with this version works with firmware 0.40.0. Release image: 482.3 KiB
-  flash (96.1 %, 480.9 before), 114.7 KiB RAM, 29.3 KiB room for the stack, the largest frames as before. Tested on the
-  mock; not run on a board.
+  definitions in one warning. A `pw` with this version works with firmware 0.40.0, until link `w2.0` (FW-125). Release
+  image: 482.3 KiB flash (96.1 %, 480.9 before), 114.7 KiB RAM, 29.3 KiB room for the stack, the largest frames as
+  before. Tested on the mock; not run on a board.
 - 🧪 **API-79 the target's level** (`portwright_api` 0.13.1, wire w4.6): `vio.detect` measures the target on the plug SBU
   lines and sets VIO to its level, `vio.target` (observable) is the last measurement, `Cause::TargetLevel` the reason
   why `uart[0]` does not drive (FW-109). `TargetState` says why there is no level. `Vio::detect`, `target` and
@@ -2418,15 +2428,17 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 
   After the write the dongle is reopened with this host's client on this host's line and with the dynamic one on any
   other, whose version is the update's result, not an error. The read is tried again for as long as the ROM's wait
-  for the firmware (`Timeouts::to_app`). Every other command gives `Error::WireLine` (exit 4) for an older and for a
-  newer line and says which side to update: when link setup fails, core asks the dynamic client for the line. `fw
+  for the firmware (`Timeouts::to_app`). Every other command gives `Error::Mismatch` (exit 4) for an older and for a
+  newer line and says which side to update, from the client's typed refusal (`portwright-core/src/mismatch.rs`). `fw
   version` and `device list` name an older line and `pw fw update`. Mock tests: `portwright_api_update` (test-only)
   has an API root on the line before and one on the line after this host's, with the items above only;
   `MockDevice::start_other_line` serves either until an update brings the mock to this line
   (`mock_on_the_line_before_is_updated_to_this_line`, `mock_on_the_line_after_is_updated_to_this_line`, bench
   `fw_update_brings_another_line_to_this_line`). Tested on B153A rev A (9 Dec 2026, 6bf9f25): this line to 0.29.0
-  (wire w2.2) and back, both exit 0 with the old and the new version. Not for a firmware up to 0.39.0: WireWeaver's
-  own protocol changed (FW-105).
+  (wire w2.2) and back, both exit 0 with the old and the new version. Not for a firmware up to 0.40.0: WireWeaver's
+  own protocol changed (FW-105, FW-125). No client reaches such a firmware, so `pw` and Python name the boot button and
+  `pw fw first-flash`; a firmware with a newer protocol asks for a newer `pw` or package. Tests per case:
+  `portwright-core/tests/mock/mismatch.rs`, bench `another_protocol_says_what_to_update`.
 - 🧪 **CLI-72 `pw sbu pullups status / on / off`** (`portwright-cli/src/commands/sbu.rs`): the switched pull-ups to the
   SBU level over `sbu.pullups` (API-14), for an I2C target without its own; reads them back after a switch (exit 1 when
   they did not change); an SWD session refuses them (exit 4); `sbu release` switches them off. Mock-tested

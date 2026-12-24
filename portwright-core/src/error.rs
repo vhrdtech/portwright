@@ -11,9 +11,10 @@ use portwright_api_host::texts::{self, common_text};
 use wire_weaver::ww_api::ww_error::{
     CommonErrorOwned, DetailOwned, RawCommonErrorOwned, RawDetailOwned,
 };
-use wire_weaver::ww_version::WireVersion;
 use wire_weaver_client::CallError;
 use wire_weaver_client::CommonReply;
+
+use crate::mismatch::Mismatch;
 
 /// Convenience alias
 pub type Result<T> = std::result::Result<T, Error>;
@@ -46,14 +47,14 @@ pub enum Error {
     #[error("timed out: {0}")]
     Timeout(String),
 
-    /// The firmware speaks an API this host can't talk to (`portwright_api` major.minor differ).
+    /// The firmware connects, and lacks or changed what was asked for.
     #[error("incompatible firmware: {0}")]
     Incompatible(String),
 
-    /// The firmware's `portwright_api` is on another wire line than this host's: an older line is updated with a
-    /// firmware update, which works on every line ([crate::any_line]); a newer one needs a newer host.
+    /// The firmware and this host cannot talk to each other: connecting was refused. [Mismatch] says which side is
+    /// older and what to update.
     #[error("{0}")]
-    WireLine(WireLine),
+    Mismatch(Mismatch),
 
     /// The link to the dongle failed: USB, disconnect, protocol.
     #[error("link to the device failed: {0}")]
@@ -86,46 +87,6 @@ pub enum Error {
     /// The latest firmware release could not be found, fetched or trusted (CLI-60).
     #[error("firmware release")]
     Release(#[from] crate::release::ReleaseError),
-}
-
-/// The `portwright_api` of a firmware on another wire line than this host's (WireWeaver EVO-25).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WireLine {
-    /// The firmware's `portwright_api` version, e.g. `0.9.0`.
-    pub device_version: String,
-    /// The firmware's wire version; `None` from a firmware built before wire versions, as old as an older line.
-    pub device_wire: Option<WireVersion>,
-    /// This host's wire version, [portwright_api::PORTWRIGHT_API_WIRE_VERSION].
-    pub host_wire: WireVersion,
-}
-
-impl WireLine {
-    /// The firmware is on an older line than this host: a firmware update brings it to this host's line.
-    pub fn is_older(&self) -> bool {
-        self.device_wire
-            .is_none_or(|w| w.line.0 < self.host_wire.line.0)
-    }
-}
-
-impl fmt::Display for WireLine {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let wire = self
-            .device_wire
-            .map_or_else(|| "no wire version".to_owned(), |w| format!("wire {w}"));
-        let (age, fix) = if self.is_older() {
-            (
-                "an older",
-                "a firmware update brings it to this host's line",
-            )
-        } else {
-            ("a newer", "it needs a newer host")
-        };
-        write!(
-            f,
-            "the firmware speaks portwright_api {} ({wire}), {age} wire line than this host's (wire {}): {fix}",
-            self.device_version, self.host_wire
-        )
-    }
 }
 
 /// `major.minor.patch` of a crate version from link setup.
@@ -254,7 +215,7 @@ impl Error {
         match self {
             Error::Device { error, .. } => Some(error.kind.name()),
             Error::Unimplemented { .. } => Some("unimplemented"),
-            Error::Incompatible(_) | Error::WireLine(_) => Some("incompatible"),
+            Error::Incompatible(_) | Error::Mismatch(_) => Some("incompatible"),
             _ => None,
         }
     }
@@ -276,21 +237,13 @@ impl Error {
             E::DeviceNotFound { .. } | E::AmbiguousDeviceChoice(_) => {
                 Error::NoDevice(e.to_string())
             }
-            E::IncompatibleDeviceProtocol {
-                device,
-                device_wire,
-                host,
-                host_wire,
-                ..
-            } if device.crate_id == host.crate_id => Error::WireLine(WireLine {
-                device_version: version_triplet(&device.version),
-                device_wire,
-                host_wire,
-            }),
-            E::IncompatibleDeviceProtocol { .. }
-            | E::OlderProtocol { .. }
-            | E::IncompatibleResource { .. } => Error::Incompatible(e.to_string()),
-            e => Error::Link(format!("{item}: {e}")),
+            E::OlderProtocol { .. } | E::IncompatibleResource { .. } => {
+                Error::Incompatible(e.to_string())
+            }
+            e => match Mismatch::from_client(e) {
+                Ok(mismatch) => Error::Mismatch(mismatch),
+                Err(e) => Error::Link(format!("{item}: {e}")),
+            },
         }
     }
 
