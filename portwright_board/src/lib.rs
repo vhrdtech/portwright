@@ -44,6 +44,7 @@ pub mod i2c;
 pub mod meter;
 pub mod net;
 pub mod pd;
+pub mod pin_events;
 pub mod pins;
 pub mod plug_sink;
 pub mod power;
