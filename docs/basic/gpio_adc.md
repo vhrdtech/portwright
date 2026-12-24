@@ -97,7 +97,8 @@ until the button is pressed. The option `--count 4` ends the watch after four ed
 --8<-- "docs/generated/basic/gpio_adc/watch.txt"
 ```
 
-The first column is the time in seconds since Portwright started. The button was pressed once, but its contact bounced:
+The first column is the time in seconds since Portwright started. If it ran for more than 71 minutes before the
+watch, the count begins at a later point; the times between edges are right in any case. The button was pressed once, but its contact bounced:
 it opened again after 180 µs and closed for good 240 µs later. The last line is the release, about 110 ms after the
 press.
 

@@ -33,7 +33,7 @@ struct Change {
 pub struct PinWires {
     lines: [Line; LINES],
     /// The mock's clock, [MockServer::clock_us].
-    now_us: u64,
+    pub(crate) now_us: u64,
     /// By time.
     changes: VecDeque<Change>,
     /// Two header pins on one wire.
@@ -52,6 +52,13 @@ fn line_of(bank: Bank, pin: u32) -> usize {
 }
 
 impl MockState {
+    /// The dongle has run this long when the mock starts: for a state that no mock runs yet. Its event times are
+    /// 32-bit µs, which start over every 71.6 min.
+    pub fn set_uptime(&mut self, uptime: std::time::Duration) {
+        self.pin_wires.now_us = uptime.as_micros() as u64;
+        self.inputs.set_now_ms(uptime.as_millis() as u32);
+    }
+
     /// The device under test puts pin `pin` of `bank` to a level now. An output keeps its own level. On the plug it
     /// needs VIO, and what the scene drives there ends.
     ///

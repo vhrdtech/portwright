@@ -50,6 +50,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Python: `pin.events()` iterates over the edges of a pin, sync and with asyncio; `MockDevice.drive_pin()` for tests (API-15).
 - `pw-hwtest` checks pin events in SBU-3 and HDR-1 (CORE-30).
 - Tested: pin events on host and mock, firmware built dev and release; not run on a rev B board (API-15).
+- Python `MockDevice(uptime=...)`: a mock that has run for that long, for tests of device times (API-15).
 
 ### Changed
 
@@ -84,6 +85,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - An SWD session ends after 5 s without a debugger packet while plug VBUS is off; counter `dap_silent_sessions` (FW-71).
 - If plug VBUS was never on in the session, that limit is 30 min; with VBUS on there is none (FW-71).
 - Tested: silence rules on the host and the mock; not run on a rev B board (FW-71).
+- `pw input watch` and Python `inputs.events()`: times no longer jump back during a watch, every 71.6 min (API-15).
+- Known: on a dongle that ran over 71.6 min before the watch, times are too low by whole 71.6 min turns (FW-124).
 - The first request after a firmware update timed out in the `ww` hub, not on the board; `ww` 0.8.0 fixes it (FW-94).
 
 ## [0.40.0] - 2026-12-23

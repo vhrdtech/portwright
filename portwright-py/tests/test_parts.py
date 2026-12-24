@@ -267,6 +267,20 @@ def test_inputs(pw, mock):
         mock.move_switch("C")
 
 
+def test_event_times_count_from_the_start():
+    """The dongle stamps events with 32-bit us, which start over every 71.6 min: here three times so far."""
+    uptime = 4 * 60 * 60
+    mock = MockDevice(uptime=uptime)
+    with mock.open() as pw:
+        with pw.inputs.events() as events:
+            mock.click_button(0.3)
+            assert next(events).t == pytest.approx(uptime, abs=1)
+        pw.gpio.header.h0.mode = "input"
+        with pw.gpio.header.h0.events() as events:
+            mock.drive_pin("h0", True)
+            assert next(events).t == pytest.approx(uptime, abs=1)
+
+
 def test_input_events(pw, mock):
     with pw.inputs.events() as events:
         mock.click_button(0.3)

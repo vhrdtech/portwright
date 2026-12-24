@@ -48,7 +48,11 @@ fn position_name(position: SwitchPosition) -> &'static str {
 
 /// Seconds, rounded to the ms the dongle counts in.
 fn seconds(t: &Second) -> f64 {
-    (t.to_f64() * 1e3).round() / 1e3
+    to_ms(t.to_f64())
+}
+
+fn to_ms(t_s: f64) -> f64 {
+    (t_s * 1e3).round() / 1e3
 }
 
 /// `pw input status`; `None`: the dongle can't tell.
@@ -186,13 +190,15 @@ fn watch(ctx: &Context, count: Option<u64>) -> anyhow::Result<ExitCode> {
     let selector = super::selector(ctx)?;
     super::runtime()?.block_on(async {
         let dongle = super::open(ctx, selector.as_ref()).await?;
+        let mut clock = dongle.device().clock().await?;
         let mut events = dongle.inputs().events().await?;
         let mut left = count.unwrap_or(u64::MAX);
         while left > 0 {
             tokio::select! {
                 event = events.recv_event() => match event {
                     Ok(StreamEvent::Item { t, value, .. }) => {
-                        out.record(&Edge { t_s: t.as_ref().map(seconds), event: value })?;
+                        let t_s = t.and_then(|t| clock.time_s(&t)).map(to_ms);
+                        out.record(&Edge { t_s, event: value })?;
                         left -= 1;
                     }
                     Ok(StreamEvent::Gap { units, .. }) => {

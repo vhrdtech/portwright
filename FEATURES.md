@@ -977,6 +977,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     plug at 500 kbit/s and 500 kbit/s / 2 Mbit/s; B135 with a transceiver on the header, 1 Mbit/s classic and 1 / 2 Mbit/s
     FD at full load (counters of lost frames); bus-off by a short of the two lines and the recovery; a device without
     power on the plug (nothing driven). Lab `can-on-the-plug`.
+- 🐛 **FW-124 `clock.now` wraps every 71.6 min**: `to_second` (`fw/portwright/src/ww/clock.rs`) answers `U32` us, while
+  `ww_timebase` promises the full width. A host cannot tell how many wraps came before its first reading, so the times
+  of `pw gpio watch`, `pw input watch`, `pw pd log` and `pw trace` start in the wrong turn on a board that ran longer.
+  The mock answers `U64`, which hides it. `clock.info`, `time_map` and `sync_status` share the function.
 - 🧪 **FW-123 Two firmwares, `standard` and `lab`** (cargo features of the same names, `fw/portwright/Cargo.toml`): standard
   has the USB network (API-21) and is on every shipped board, lab has CAN (FW-36) in its room, later the logic analyzer
   (FW-37). `build.rs` writes a variant record behind the version record (`portwright_boot::image::variant_record`,
@@ -1433,6 +1437,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     is empty and the 10 ms are over. The over-current cut is hardware, and its interrupt preempts these.
   - Host: `Dongle::watch_pins` (`portwright-core/src/pin_watch.rs`), `pw gpio watch` (CLI-5), Python `pin.events()`, sync and
     asyncio. The mock keeps the same limits (`portwright_mock/src/pin_events.rs`).
+  - Device time on the host: edges carry 32-bit us, which start over every 71.6 min. `DeviceClock`
+    (`portwright-core/src/device_time.rs`) reads `clock.now` once at the start of a watch, follows it with the host's
+    clock and gives each edge the nearest full time. A pin may be quiet for any time; an edge must be taken within
+    35 min. All pins of a watch share it, so their order holds across a wrap. `inputs.events` uses it too. On a board
+    that ran longer than 71.6 min before the watch, all times are too low by whole wraps until FW-124.
   - Losses right before the end of a stream are not reported: no later event carries them.
   - Not run on a rev B board. To check there: (1) jumper H0 to H3, `pw gpio watch h3` and toggle H0: one edge per
     toggle; (2) a 1 kHz square wave on H1 for 10 s: 20,000 edges plus losses, times 500 us apart; (3) 1 MHz on all six
@@ -1866,6 +1875,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   same command lines give the same transcript on any load: `scene_clock_ignores_the_hosts_pauses` in
   `portwright-core/tests/mock.rs` pauses the host between calls. A host that waits without receiving (`pw power
   measure -- CMD`) sees no scene time pass.
+- 🐛 **CORE-38 Meter sample times start over**: `Meter` samples (`portwright-core/src/meter_readings.rs`), `pw power watch`
+  samples and `pw power plot` take the 32-bit us of the dongle as they come. Use `DeviceClock`
+  (`portwright-core/src/device_time.rs`), as API-15 does.
 - 🧪 **CORE-37 Updates know the firmware variant** (`portwright-core/src/variant.rs`): an update refuses an image of the other
   variant before the reboot, unless the caller passes `VariantChange::Allow`. A release image must carry the variant of its
   file name and of its signed statement (`image.rs`, `signature.rs`). An item the variant lacks is an error that names the

@@ -13,6 +13,7 @@ use super::{Event, Line, Reading};
 use crate::api::MeterReading;
 use crate::client::observe::{Observer, PowerMeterUpdate};
 use crate::console::{MonitorSplitter, RxErrors};
+use crate::device_time;
 use crate::error::{Error, Result};
 use crate::levels::UartPort;
 
@@ -310,11 +311,7 @@ struct Clock {
 
 impl Clock {
     fn new(start: &Second, span: Option<Duration>) -> Self {
-        let start_us = start.to_in::<u32>(
-            ww_si::Prefix::Micro,
-            ww_si::Rounding::Floor,
-            ww_si::Overflow::Wrap,
-        );
+        let start_us = device_time::low_us(start);
         Clock {
             span_s: span.map(|s| s.as_secs_f64()),
             start_s: start.to_f64(),
@@ -369,12 +366,7 @@ fn since_s(t_s: f64, start_us: u32) -> f64 {
         reason = "the low 32 bits of the µs count, as the device's wrapping clock has them"
     )]
     let t_us = (t_s * 1e6).round() as i64 as u32;
-    #[expect(
-        clippy::cast_possible_wrap,
-        reason = "a wrapping difference read as signed: before or after"
-    )]
-    let delta_us = t_us.wrapping_sub(start_us) as i32;
-    f64::from(delta_us) / 1e6
+    f64::from(device_time::since_us(t_us, start_us)) / 1e6
 }
 
 #[cfg(test)]

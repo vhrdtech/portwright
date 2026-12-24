@@ -327,7 +327,7 @@ One pin. It keeps its mode when the script ends: set `mode` to `"off"` to let go
 An edge on a pin. `kind` is `"rising"`, `"falling"` or `"lost"`: edges that came faster than the dongle takes them, at least `count` before the next one.
 
 - `kind: Literal['rising', 'falling', 'lost']` (attribute)
-- `t: float | None` (attribute): Device time in s since the dongle started, exact to the µs; `None` of `"lost"`.
+- `t: float | None` (attribute): Device time in s, exact to the µs; `None` of `"lost"`. It counts from the dongle's start, or from a later turn of its 71.6 min clock if it ran longer than that before `events()`.
 - `count: int` (attribute): Edges this one stands for: 1, or the least number of `"lost"` ones.
 
 ### `PinEvents`
@@ -530,7 +530,7 @@ The push button. The presses are counted by the dongle, so none is missed betwee
 An edge of the button or the slide switch, or what a press did. `kind` is `"pressed"`, `"released"`, `"switched"`, `"acted"` (the action of `settings.button_action`), `"lost"` (events that did not arrive, `count` says how many) or `"unknown"` (a newer firmware's).
 
 - `kind: Literal['pressed', 'released', 'switched', 'acted', 'lost', 'unknown']` (attribute)
-- `t: float | None` (attribute): Device time in s, `None` when the dongle sends none.
+- `t: float | None` (attribute): Device time in s, `None` when the dongle sends none. It counts from the dongle's start, or from a later turn of its 71.6 min clock if it ran longer than that before `events()`.
 - `held: float | None` (attribute): How long the button was held, in s, of `"released"`.
 - `to: Literal['A', 'B'] | None` (attribute): The position the switch moved to, `"A"` or `"B"`, of `"switched"`.
 - `action: ButtonAction | None` (attribute): What the press did, a value of `settings.button_action`, of `"acted"`.

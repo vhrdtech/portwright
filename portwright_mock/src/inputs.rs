@@ -50,6 +50,11 @@ impl MockInputs {
         inputs
     }
 
+    /// The dongle has run for `ms` when the mock starts.
+    pub(crate) fn set_now_ms(&mut self, ms: u32) {
+        self.now_ms = ms;
+    }
+
     /// `ms` of readings, `pin_mv` in place of what the inputs give. Answers when the button went down in them.
     fn hold(&mut self, ms: u32, pin_mv: Option<u16>) -> Option<u32> {
         let mut pressed_ms = None;

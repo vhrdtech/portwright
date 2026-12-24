@@ -643,6 +643,23 @@ async fn next_input(
     }
 }
 
+/// The button's 32-bit time started over three times before the click.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn input_events_get_full_times_from_the_clock() {
+    let uptime = Duration::from_secs(4 * 60 * 60);
+    let mut state = MockState::default();
+    state.set_uptime(uptime);
+    let (mock, dongle) = start_at("core/input-events-old", state).await;
+    let mut clock = dongle.device().clock().await.unwrap();
+    let mut events = dongle.inputs().events().await.unwrap();
+    mock.with(|s| s.click_button(300)).await;
+    let (pressed, pressed_ms) = next_input(&mut events).await;
+    assert_eq!(pressed, Some(InputEvent::Pressed));
+    let t_s = clock.time_s(&Second::milli(pressed_ms)).unwrap();
+    let since_s = t_s - uptime.as_secs_f64();
+    assert!((0.0..1.0).contains(&since_s), "{since_s} s after the start");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn input_events_carry_every_edge() {
     let (mock, dongle) = start("core/input-events").await;

@@ -109,6 +109,7 @@ impl MockServer {
     pub fn new(state: MockState) -> Self {
         let uid: &'static [u8] = Box::leak(state.uid.to_vec().into_boxed_slice());
         MockServer {
+            clock_us: state.pin_wires.now_us,
             state,
             device_counters_watch_stream: ww_stream::tx::Counted::new(),
             device_log_frames_stream: ww_stream::tx::Reliable::new(ww_stream::store::RamRing::new()),
@@ -132,7 +133,6 @@ impl MockServer {
             pin_streams: Default::default(),
             can: super::can::CanStreams::new(),
             stream_sessions: 0,
-            clock_us: 0,
             sent_us: Arc::default(),
             i2c: [None; 2],
             vio_levels: [ww_si::Volt::milli(0)],

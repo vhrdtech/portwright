@@ -2,6 +2,7 @@
 
 use portwright_core::api::{ButtonState, InputEvent, SwitchPosition};
 use portwright_core::client::observe::{Stream, StreamEvent};
+use portwright_core::device_time::DeviceClock;
 use portwright_core::{Error, action_refusal};
 use pyo3::prelude::*;
 
@@ -68,7 +69,8 @@ impl Button {
 #[derive(Clone)]
 pub(crate) struct Edge {
     pub kind: &'static str,
-    /// Device time in s, `None` when the dongle sends none.
+    /// Device time in s, `None` when the dongle sends none. It counts from the dongle's start, or from a later turn
+    /// of its 71.6 min clock if it ran longer than that before `events()`.
     pub t: Option<f64>,
     /// How long the button was held, in s, of `"released"`.
     pub held: Option<f64>,
@@ -143,7 +145,10 @@ impl Edge {
 }
 
 /// The edges the dongle sends.
-pub(crate) struct EdgeSource(Stream<InputEvent>);
+pub(crate) struct EdgeSource {
+    stream: Stream<InputEvent>,
+    clock: DeviceClock,
+}
 
 impl Source for EdgeSource {
     type Item = Edge;
@@ -151,13 +156,16 @@ impl Source for EdgeSource {
     async fn next(&mut self) -> PyResult<Option<Edge>> {
         loop {
             let event = self
-                .0
+                .stream
                 .recv_event()
                 .await
                 .map_err(|e| to_py(Error::Link(format!("Inputs::events: {e}"))))?;
             match event {
                 StreamEvent::Item { t, value, .. } => {
-                    return Ok(Some(Edge::new(&value, t.as_ref().map(|t| t.to_f64()))));
+                    return Ok(Some(Edge::new(
+                        &value,
+                        t.and_then(|t| self.clock.time_s(&t)),
+                    )));
                 }
                 StreamEvent::Gap { units, .. } => return Ok(Some(Edge::lost(units))),
                 StreamEvent::Disconnected => {
@@ -209,8 +217,9 @@ impl Inputs {
     fn events(&self, py: Python<'_>) -> Reply {
         let shared = self.shared.clone();
         self.shared.run(py, move |d| async move {
+            let clock = d.device().clock().await?;
             let stream = d.inputs().events().await?;
-            Ok(InputEvents::new(shared, EdgeSource(stream)))
+            Ok(InputEvents::new(shared, EdgeSource { stream, clock }))
         })
     }
 }

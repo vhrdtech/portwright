@@ -665,6 +665,7 @@ class MockDevice:
         path: str | None = None,
         scene: Literal["phone", "booting-board", "i2c-sensor", "sensor-node", "charger"] | None = None,
         variant: Literal["standard", "lab"] = "standard",
+        uptime: float = 0.0,
     ) -> None: ...
     @staticmethod
     def scenes() -> list[str]: ...

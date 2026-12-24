@@ -15,6 +15,7 @@ pub mod counters;
 pub mod crash;
 pub mod debug;
 pub mod device;
+pub mod device_time;
 pub mod error;
 pub mod first_flash;
 pub mod image;

@@ -66,16 +66,24 @@ impl MockDevice {
 impl MockDevice {
     /// Starts a mock dongle in its state at boot, or with `scene` on its receptacle (`MockDevice.scenes()`: a
     /// charging phone, a booting board, an I2C sensor) as a board with a release firmware. `path` names it
-    /// (each mock needs its own, one is made up). `variant` is its firmware: `standard`, or `lab`, which has CAN.
+    /// (each mock needs its own, one is made up). `variant` is its firmware: `standard`, or `lab`, which has CAN. `uptime` is
+    /// how long it has run already, in s: the device times count from its start.
     #[new]
-    #[pyo3(signature = (path=None, scene=None, variant="standard"))]
-    fn py_new(path: Option<String>, scene: Option<&str>, variant: &str) -> PyResult<Self> {
+    #[pyo3(signature = (path=None, scene=None, variant="standard", uptime=0.0))]
+    fn py_new(
+        path: Option<String>,
+        scene: Option<&str>,
+        variant: &str,
+        uptime: f64,
+    ) -> PyResult<Self> {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let path = path.unwrap_or_else(|| format!("py/{}", NEXT.fetch_add(1, Ordering::Relaxed)));
         let firmware_variant = FirmwareVariant::from_name(variant).ok_or_else(|| {
             PyValueError::new_err(format!("no firmware variant {variant:?}: standard or lab"))
         })?;
-        let state = match scene {
+        let uptime = Duration::try_from_secs_f64(uptime)
+            .map_err(|e| PyValueError::new_err(format!("uptime: {e}")))?;
+        let mut state = match scene {
             Some(name) => {
                 let scene: Scene = name
                     .parse()
@@ -84,6 +92,9 @@ impl MockDevice {
             }
             None => mock::MockState::default(),
         };
+        if !uptime.is_zero() {
+            state.set_uptime(uptime);
+        }
         let inner = mock::MockDevice::start_with(
             &path,
             mock::MockState {

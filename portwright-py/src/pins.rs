@@ -378,7 +378,8 @@ fn edges_of(name: &str) -> PyResult<Edges> {
 #[derive(Clone)]
 pub(crate) struct PinEvent {
     pub kind: &'static str,
-    /// Device time in s since the dongle started, exact to the µs; `None` of `"lost"`.
+    /// Device time in s, exact to the µs; `None` of `"lost"`. It counts from the dongle's start, or from a later turn
+    /// of its 71.6 min clock if it ran longer than that before `events()`.
     pub t: Option<f64>,
     /// Edges this one stands for: 1, or the least number of `"lost"` ones.
     pub count: u64,

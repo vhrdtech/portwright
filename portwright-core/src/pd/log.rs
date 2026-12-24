@@ -10,6 +10,7 @@ use ww_si::{Overflow, Prefix, Rounding, Second};
 use super::bits::HexBytes;
 use super::decoder::{Decoder, Direction, Message, Packet};
 use super::header::Sop;
+use crate::device_time;
 use crate::meter_trace::ClockMap;
 
 /// The label of the plug's records.
@@ -121,13 +122,11 @@ impl HostClock {
     /// A record's `time` in full width, µs: records carry the low 32 bits, which start over every 71.6 min. The
     /// full time is the one nearest to the latest seen. `None` for a time that is no number.
     fn full_width_us(&self, time: &Second) -> Option<u64> {
-        let low = time.to_in::<u32>(Prefix::Micro, Rounding::Floor, Overflow::Wrap)?;
-        let Some(newest_us) = self.newest_us else {
-            return Some(low.into());
-        };
-        // the wrapping difference read as signed: before or after
-        let since_us = low.wrapping_sub(newest_us as u32) as i32;
-        Some(newest_us.saturating_add_signed(since_us.into()))
+        let low_us = device_time::low_us(time)?;
+        Some(match self.newest_us {
+            Some(newest_us) => device_time::nearest_us(low_us, newest_us),
+            None => low_us.into(),
+        })
     }
 
     /// The device's clock read `device_us`, and the computer knew at `received`.

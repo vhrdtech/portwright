@@ -6,7 +6,7 @@
 //! calls Portwright's tools use here, and the generated client of the level through `raw()` for everything else.
 
 use std::fmt;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use portwright_api::DieTemperature;
 use portwright_api::{
@@ -25,6 +25,7 @@ use ww_si::{Prefix, Second, Volt};
 use crate::client::PortwrightClient;
 use crate::client::generated::portwright_api_portwright_api as generated;
 use crate::client::observe::*;
+use crate::device_time::DeviceClock;
 use crate::variant::FirmwareVariant;
 use crate::{DeviceErrorKind, Error, Result};
 
@@ -185,6 +186,13 @@ impl<'a> Device<'a> {
     /// wraps around it.
     pub async fn now(&self) -> Result<Second> {
         call_plain("Clock::now", self.c.clock().now()).await
+    }
+
+    /// The device's clock for this host to follow: it gives the times of stream events in full width.
+    pub async fn clock(&self) -> Result<DeviceClock> {
+        let now = self.now().await?;
+        DeviceClock::new(&now, Instant::now())
+            .ok_or_else(|| Error::Link(format!("Clock::now: {now:?} is not a time")))
     }
 
     /// The chip UID as hex, also the USB serial number.
