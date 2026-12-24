@@ -182,8 +182,8 @@ impl<'a> Device<'a> {
         }
     }
 
-    /// The device's clock now, full width (`clock.now`): the device time of every stream event and observe update
-    /// wraps around it.
+    /// The device's clock now (`clock.now`), the time that stream events and observe updates are stamped with. Firmware
+    /// answers its low 32 bits in µs, which start over every 71.6 min (FW-124).
     pub async fn now(&self) -> Result<Second> {
         call_plain("Clock::now", self.c.clock().now()).await
     }

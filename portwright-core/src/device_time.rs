@@ -1,5 +1,6 @@
 //! Device times in full width. The dongle stamps events with the low 32 bits of its µs clock, which start over every
-//! 71.6 min; `clock.now` ([crate::levels::Device::now]) reads the whole clock.
+//! 71.6 min. `clock.now` ([crate::levels::Device::now]) is to read the whole clock, but firmware answers the low 32
+//! bits there too (FW-124).
 
 use std::time::{Duration, Instant};
 
@@ -37,7 +38,7 @@ pub(crate) fn nearest_us(low_us: u32, near_us: u64) -> u64 {
     }
 }
 
-/// The dongle's clock as this host follows it: one full reading, moved on by the host's own clock. It gives the times
+/// The dongle's clock as this host follows it: one reading, moved on by the host's own clock. It gives the times
 /// of all streams of the dongle in full width, however long a stream was quiet and without another request.
 ///
 /// The count starts with the dongle, if `clock.now` reads in full width. Firmware answers 32 bits (FW-124): the count

@@ -295,8 +295,8 @@ fn micros(t: &Second) -> Option<i64> {
 /// The recording's view of the device clock: where it started, the latest time seen, and the end.
 ///
 /// Each stream gives its times on its own scale: the device's 32-bit µs unwrapped from the first time it saw.
-/// The start is full width (`clock.now`); at the first timed event the clock finds the start on the streams' scale
-/// by its low 32 bits, and from then on gives every time full width, as `clock.now` counts.
+/// The start is `clock.now`, 32 bits from today's firmware (FW-124); at the first timed event the clock finds the start on the streams' scale
+/// by its low 32 bits, and from then on counts every time on from `clock.now`.
 struct Clock {
     span_s: Option<f64>,
     /// [RecordOptions::start], s; the first event's time without `start_us`.

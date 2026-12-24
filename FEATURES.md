@@ -980,7 +980,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🐛 **FW-124 `clock.now` wraps every 71.6 min**: `to_second` (`fw/portwright/src/ww/clock.rs`) answers `U32` us, while
   `ww_timebase` promises the full width. A host cannot tell how many wraps came before its first reading, so the times
   of `pw gpio watch`, `pw input watch`, `pw pd log` and `pw trace` start in the wrong turn on a board that ran longer.
-  The mock answers `U64`, which hides it. `clock.info`, `time_map` and `sync_status` share the function.
+  `U64` there needs the `u64` feature of `ww_numeric`, and that alone adds 7.6 KiB of flash and 2.2 KiB of RAM (lab:
+  460.2 to 467.8 and 121.7 to 123.9 KiB); standard then misses its flash by 448 bytes. It needs a cheaper `u64` in
+  `ww_numeric` first. All of `to_second` must change at once: hosts steer in the storage `now()` answered with. The
+  mock answers `U32` as well.
 - 🧪 **FW-123 Two firmwares, `standard` and `lab`** (cargo features of the same names, `fw/portwright/Cargo.toml`): standard
   has the USB network (API-21) and is on every shipped board, lab has CAN (FW-36) in its room, later the logic analyzer
   (FW-37). `build.rs` writes a variant record behind the version record (`portwright_boot::image::variant_record`,

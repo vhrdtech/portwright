@@ -877,7 +877,8 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> RpcResult<ww_si::Second> {
-        RpcResult::Ready(Second::micro(self.clock_us))
+        // 32 bits, as the firmware's `to_second` answers: the turns before are not told (FW-124)
+        RpcResult::Ready(Second::micro(self.clock_us as u32))
     }
 
     async fn clock_info(

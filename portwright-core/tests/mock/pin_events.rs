@@ -202,18 +202,20 @@ async fn start_after(path: &str, uptime_us: u64) -> (MockDevice, Dongle) {
     (mock, dongle)
 }
 
+/// The low 32 bits, as the firmware answers (FW-124).
 async fn now_us(dongle: &Dongle) -> u64 {
     (dongle.device().now().await.unwrap().to_f64() * 1e6).round() as u64
 }
 
-/// The time counts from the dongle's start, also after its 32-bit time started over three times.
+/// After three turns of the 32-bit clock the times go on from what `clock.now` answers: the turns before are not known
+/// (FW-124).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn times_are_full_after_three_wraps() {
+async fn times_go_on_from_the_clock_after_three_wraps() {
     let uptime_us = 3 * WRAP_US + 5_000_000;
     let (mock, dongle) = start_after("core/pin-events-old", uptime_us).await;
     let mut watch = dongle.watch_pins(&[H0], Edges::Both).await.unwrap();
     let before_us = now_us(&dongle).await;
-    assert!(before_us >= uptime_us);
+    assert!((5_000_000..60_000_000).contains(&before_us), "{before_us}");
     mock.with(|s| s.play_pin(Bank::Header, 0, true, &[1_000, 251_000]))
         .await;
     let (_, _, first_us) = next_edge(&mut watch).await;
@@ -226,8 +228,8 @@ async fn times_are_full_after_three_wraps() {
 /// order they happened, their times count on.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn edges_of_two_pins_keep_their_order_across_a_wrap() {
-    let uptime_us = 3 * WRAP_US - 1_000_000;
-    let (mock, dongle) = start_after("core/pin-events-wrap", uptime_us).await;
+    let start_us = WRAP_US - 1_000_000;
+    let (mock, dongle) = start_after("core/pin-events-wrap", 2 * WRAP_US + start_us).await;
     let mut watch = dongle.watch_pins(&[H1, H0], Edges::Both).await.unwrap();
     mock.with(|s| {
         s.play_pin(Bank::Header, 0, true, &[500_000, 1_500_000]);
@@ -239,12 +241,12 @@ async fn edges_of_two_pins_keep_their_order_across_a_wrap() {
     now_us(&dongle).await;
     let (pin, _, first_us) = next_edge(&mut watch).await;
     assert_eq!(pin, H0);
-    assert!((uptime_us..3 * WRAP_US).contains(&first_us), "{first_us}");
+    assert!((start_us..WRAP_US).contains(&first_us), "{first_us}");
     assert_eq!(next_edge(&mut watch).await, (H1, true, first_us + 100_000));
     assert_eq!(next_edge(&mut watch).await, (H1, false, first_us + 900_000));
     assert_eq!(
         next_edge(&mut watch).await,
         (H0, false, first_us + 1_000_000)
     );
-    assert!(first_us + 900_000 > 3 * WRAP_US, "a wrap is between them");
+    assert!(first_us + 900_000 > WRAP_US, "a wrap is between them");
 }

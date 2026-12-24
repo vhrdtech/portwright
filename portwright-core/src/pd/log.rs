@@ -190,7 +190,12 @@ impl LogReader {
     pub fn sync(&mut self, device: Second, received: SystemTime) {
         let device_us = device.to_in::<u64>(Prefix::Micro, Rounding::Floor, Overflow::Checked);
         if let Some(device_us) = device_us {
-            self.clock.observe(device_us, received);
+            // firmware answers the low 32 bits (FW-124); a full reading in the first turn is the same number
+            let full_us = match (u32::try_from(device_us), self.clock.newest_us) {
+                (Ok(low_us), Some(newest_us)) => device_time::nearest_us(low_us, newest_us),
+                _ => device_us,
+            };
+            self.clock.observe(full_us, received);
         }
     }
 
@@ -407,6 +412,27 @@ mod tests {
         }
         let entry = message(log.read(&accept(600_000), at(2_000_000)));
         assert_eq!(entry.host_time_us, 1_800_000_001_600_000);
+    }
+
+    /// `clock.now` of today's firmware has 32 bits too. No record for 100 min: the readings alone keep the turn.
+    #[test]
+    fn readings_that_start_over_keep_the_clock_going() {
+        const WRAP_US: u64 = 1 << 32;
+        const TEN_MIN_US: u64 = 10 * 60 * 1_000_000;
+        let start_us = WRAP_US - TEN_MIN_US;
+        let mut log = LogReader::new();
+        for n in 0..=10 {
+            let now_us = start_us + n * TEN_MIN_US;
+            log.sync(Second::micro(now_us as u32), at(n * TEN_MIN_US));
+        }
+        let full_us = start_us + 10 * TEN_MIN_US + 500_000;
+        let accept = record(full_us as u32, PdPort::Plug, rx(PdSop::Sop, &[0xA3, 0x03]));
+        let entry = message(log.read(&accept, at(10 * TEN_MIN_US + 900_000)));
+        assert_eq!(entry.device_time_us, Some(full_us));
+        assert_eq!(
+            entry.host_time_us,
+            1_800_000_000_000_000 + 10 * TEN_MIN_US + 500_000
+        );
     }
 
     #[test]
