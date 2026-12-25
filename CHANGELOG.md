@@ -8,6 +8,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
+- API: snapshot of 0.12.3, so apps know the items of the rev A development firmware 0.38.1 (FW-125).
 - Firmware: `plug.pd.caps` reads what a charger on the plug offers; the plug switch stays open for it (API-24).
 - `pw pd caps` shows what a charger on the plug offers: fixed, PPS and AVS, or its Type-C current without PD (CLI-25).
 - Python `pw.pd.caps()`, mock scene `charger`, a book page and the lab "Charger inspector" for the same (API-24).
