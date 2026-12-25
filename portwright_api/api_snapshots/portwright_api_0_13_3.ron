@@ -1,6 +1,6 @@
 // portwright_api 0.13.3 traits and types, saved by `ww api save`.
 // Do not edit, bump the crate version and save a new snapshot instead.
-// shrink_wrap sha256: 29c4531a19ddb3ce6070aab2633dab5caddc1b3430a2f87fe3d4be808e01eca4
+// shrink_wrap sha256: 3b7b4e6175d70002364f32b465cf564b05c1acd1fefa49d3125a39252be47062
 (magic: 2837124336, ww_self_version: (major: 0, minor: 17, patch: 0), root: (docs: [
     "WireWeaver API of the portwright firmware (`portwright_api/` in the repo root), served by `fw/portwright/src/ww/`.",
     "",
@@ -2928,14 +2928,14 @@
         40,
         221,
         144,
-        106,
-        211,
         35,
-        223,
-        51,
-        238,
-        119,
-        44,
+        123,
+        145,
+        59,
+        203,
+        0,
+        124,
+        151,
     ]),
     SkippedFullVersion(crate_idx: 12, trait_name: "Indication", signature: [
         118,
