@@ -108,6 +108,8 @@ and hardware changes were tested on a board, or you say clearly that they weren'
 - **Firmware API changes**: edit `PortwrightApi` in `portwright_api/src/lib.rs`, implement it in `fw/portwright/src/ww.rs`,
   bump the `portwright_api` version, and follow WireWeaver's `docs/evolution/rules.md`. Update the CLI in the same
   piece of work, or add a FEATURES.md item for it.
+- **API snapshots**: firmware that leaves its API definitions out is only put on a board or released once that API
+  version's snapshot (`portwright_api/api_snapshots/`) is on `next`. This also holds for side branches such as `rev-a`.
 - **Firmware**: no panics on host input; count unexpected events with `cnt!` (and `bkp_cnt!` for ones that must
   survive a reset); watch flash and RAM with `just fw-size` (512K flash, Cortex-M0+: avoid pulling in 64-bit
   division and float formatting). `time-driver-tim4` is on purpose: the LEDs run on TIM16 / TIM17.
