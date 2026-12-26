@@ -58,6 +58,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Changed
 
+- `pw fw update` uses ring for HTTPS instead of aws-lc-rs, so a build no longer needs cmake (CLI-60).
 - **Breaking:** `pw gpio watch` prints edges, also in JSON lines; `--interval` prints sampled levels as before (CLI-5).
 - `pw fw update` keeps the dongle's firmware variant and refuses a file of the other one without `--variant` (CLI-93).
 - Release files are named `portwright-fw-VARIANT-X.Y.Z.elf`; the signature also covers the variant (PKG-22).
