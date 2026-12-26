@@ -1895,6 +1895,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   same command lines give the same transcript on any load: `scene_clock_ignores_the_hosts_pauses` in
   `portwright-core/tests/mock.rs` pauses the host between calls. A host that waits without receiving (`pw power
   measure -- CMD`) sees no scene time pass.
+- ✅ **CORE-39 Core without decoders** (`portwright-core/Cargo.toml`): the default feature `elf` holds `counters`, `crash`
+  and `log`, which decode with the firmware's ELF. An app that finds and updates dongles takes the crate without it and
+  builds no `cnt_core`, `defmt-decoder` or `ww_report`. HTTPS uses ring, so no build needs cmake. Tested:
+  `portwright-core/tests/mock/dependencies.rs`.
 - 🐛 **CORE-38 Meter sample times start over**: `Meter` samples (`portwright-core/src/meter_readings.rs`), `pw power watch`
   samples and `pw power plot` take the 32-bit us of the dongle as they come. Use `DeviceClock`
   (`portwright-core/src/device_time.rs`), as API-15 does.
