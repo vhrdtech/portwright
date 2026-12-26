@@ -11,7 +11,9 @@ pub mod can;
 pub mod client;
 pub mod config;
 pub mod console;
+#[cfg(feature = "elf")]
 pub mod counters;
+#[cfg(feature = "elf")]
 pub mod crash;
 pub mod debug;
 pub mod device;
@@ -21,6 +23,7 @@ pub mod first_flash;
 pub mod image;
 pub mod levels;
 pub mod lock;
+#[cfg(feature = "elf")]
 pub mod log;
 pub mod meter_calibration;
 pub mod meter_readings;

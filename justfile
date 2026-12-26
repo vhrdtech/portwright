@@ -116,6 +116,7 @@ format-check *FILES:
 [group: 'rust']
 clippy:
     cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+    cargo clippy -p portwright-core --no-default-features --locked -- -D warnings
 
 # Run check on the workspace
 [group: 'rust']

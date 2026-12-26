@@ -19,6 +19,15 @@ fn crates(flags: &[&str]) -> Vec<String> {
 }
 
 #[test]
+fn without_elf_no_decoder_is_built() {
+    let crates = crates(&["--no-default-features"]);
+    for banned in ["cnt_core", "defmt-decoder", "gimli", "ww_report"] {
+        let found = crates.iter().any(|name| name == banned);
+        assert!(!found, "{banned} is built without the feature elf");
+    }
+}
+
+#[test]
 fn https_brings_ring_and_no_cmake() {
     let crates = crates(&[]);
     assert!(crates.iter().any(|name| name == "ring"), "{crates:?}");

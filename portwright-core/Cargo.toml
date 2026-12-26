@@ -11,7 +11,7 @@ regex.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 # layered config files (CLI-9)
-toml = "0.9"
+toml = "1"
 portwright_api.workspace = true
 # the texts of the API's errors, shared with clients that do not use this crate (CORE-35)
 portwright_api_host.workspace = true
@@ -54,10 +54,10 @@ ww_user_info = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std
 # CMSIS-DAP v2 only: the default cmsisdap_v1 pulls in hidapi (C)
 probe-rs = { version = "0.32", optional = true, default-features = false, features = ["builtin-targets"] }
 # `device.counters` and `device.log` decoded with the firmware's ELF, found by its build id (CLI-19)
-cnt_core = "0.5.1"
+cnt_core = { version = "0.5.1", optional = true }
 # a crash record's call chain as file:line frames (CLT-59), src/crash.rs
-ww_report = { git = "https://github.com/vhrdtech/ww_stdlib" }
-defmt-decoder = "1.1"
+ww_report = { git = "https://github.com/vhrdtech/ww_stdlib", optional = true }
+defmt-decoder = { version = "1.1", optional = true }
 # the latest firmware release (CLI-60): listing, download, SHA-256 check, version compare
 ureq.workspace = true
 rustls.workspace = true
@@ -83,6 +83,10 @@ rustix = { version = "1", features = ["pty", "termios", "fs"] }
 ignored = ["ww_date_time", "ww_timebase", "ww_uid", "ww_user_info"]
 
 [features]
+default = ["elf"]
+# `counters`, `crash` and `log`: what the firmware reports, decoded with its ELF. An app that only finds and updates
+# dongles leaves it out
+elf = ["dep:cnt_core", "dep:defmt-decoder", "dep:ww_report"]
 # Run the SWD memtest (CORE-5) through a debug probe
 probe-rs = ["dep:probe-rs"]
 # A PortwrightApi server in the same process (`mock`): the test double for the CLI, GUI and Python (CORE-3)
@@ -94,6 +98,10 @@ mock = [
   "dep:ww_stm32_dfu",
   "ww_boot_rom/sim",
 ]
+
+[[example]]
+name = "device_log"
+required-features = ["elf"]
 
 [dev-dependencies]
 tempfile = "3"

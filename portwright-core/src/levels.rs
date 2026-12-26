@@ -257,6 +257,7 @@ impl<'a> Device<'a> {
     }
 
     /// `device.counters`, decoded with the firmware's ELF found by its build id (CLI-19): [crate::counters].
+    #[cfg(feature = "elf")]
     pub async fn counters(
         &self,
         elf: Option<&std::path::Path>,
@@ -267,6 +268,7 @@ impl<'a> Device<'a> {
 
     /// `device.log`'s stored defmt frames so far, decoded with the firmware's ELF found by its build id (CLI-19):
     /// [crate::log].
+    #[cfg(feature = "elf")]
     pub async fn log_dump(
         &self,
         elf: Option<&std::path::Path>,
@@ -277,6 +279,7 @@ impl<'a> Device<'a> {
 
     /// Like [Device::log_dump], then keeps streaming new lines to `on_line` until the link drops or the device
     /// closes the log. `on_warning` runs once first if the ELF couldn't be checked or doesn't match (`--force`).
+    #[cfg(feature = "elf")]
     pub async fn log_follow(
         &self,
         elf: Option<&std::path::Path>,
