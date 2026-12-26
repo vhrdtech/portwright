@@ -14,6 +14,8 @@ use ww_si::Prefix;
 
 #[path = "mock/can.rs"]
 mod can;
+#[path = "mock/dependencies.rs"]
+mod dependencies;
 #[path = "mock/mismatch.rs"]
 mod mismatch;
 #[path = "mock/pd_caps.rs"]

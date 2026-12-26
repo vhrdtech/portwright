@@ -7,16 +7,18 @@
 //! failure nothing reaches the dongle.
 //!
 //! What is trusted: the keys in [crate::signature::RELEASE_KEYS]. The checksum tells a corrupted or cut download from a
-//! forged one. TLS to GitHub (rustls with the Mozilla roots of `webpki-roots`, HTTPS only, redirects too) and the
-//! repository [GITHUB_REPO], a constant of the build and not a setting, stand in front of that: a config file cannot
+//! forged one. TLS to GitHub (rustls with ring and the Mozilla roots of `webpki-roots`, HTTPS only, redirects too) and
+//! the repository [GITHUB_REPO], a constant of the build and not a setting, stand in front of that: a config file cannot
 //! point a download elsewhere.
 
 use std::fmt;
 use std::io::Read;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::image::FirmwareImage;
 use crate::signature::{
@@ -555,8 +557,19 @@ impl fmt::Debug for GithubReleases {
 
 impl GithubReleases {
     /// A client that sends `user_agent` (GitHub's API refuses requests without one).
+    #[expect(
+        deprecated,
+        reason = "ring lacks post-quantum key exchange; the image's signature carries the trust, not TLS, and \
+                  aws-lc-rs, the provider that has it, builds C with cmake"
+    )]
     pub fn new(user_agent: &str) -> Self {
+        let tls = TlsConfig::builder()
+            .provider(TlsProvider::Rustls)
+            .root_certs(RootCerts::WebPki)
+            .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .build();
         let agent = ureq::Agent::config_builder()
+            .tls_config(tls)
             .https_only(true)
             .user_agent(user_agent)
             .timeout_connect(Some(CONNECT_TIMEOUT))

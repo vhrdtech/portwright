@@ -2471,7 +2471,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   every listed dongle in turn, one line each (json: an array), keeps going after a failure and exits with the first
   failure's code. `fw version` adds a `latest` line (json `latest`, or `null` and `latest_error`); offline it says
   it could not check and exits 0. Every ELF, also a local one, must lie inside the 512 KiB flash. Trust: TLS to
-  GitHub (rustls, webpki roots, HTTPS only, redirects included) and a repository pinned in the code, plus the
+  GitHub (rustls with ring, webpki roots, HTTPS only, redirects included) and a repository pinned in the code, plus the
   checksum, which catches a corrupt or truncated download but not a forged release; the signature does (CLI-61). The
   firmware reports the repository's version (`fw/portwright/build.rs`), so it compares with the release tag. Mock:
   the in-process dongle updates through a simulated ROM (`portwright_core::mock::rom`), `MockReleases` serves

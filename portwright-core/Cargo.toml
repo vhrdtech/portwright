@@ -60,6 +60,7 @@ ww_report = { git = "https://github.com/vhrdtech/ww_stdlib" }
 defmt-decoder = "1.1"
 # the latest firmware release (CLI-60): listing, download, SHA-256 check, version compare
 ureq.workspace = true
+rustls.workspace = true
 sha2.workspace = true
 # the release's signature (CLI-61)
 minisign-verify.workspace = true
