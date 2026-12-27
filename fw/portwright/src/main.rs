@@ -12,6 +12,7 @@ mod can;
 mod cmsis_dap;
 mod cpu;
 mod expander;
+mod fault;
 mod hub;
 mod i2c;
 mod init;
@@ -314,29 +315,4 @@ unsafe fn DefaultHandler(irqn: i16) {
     cnt!(unhandled_exceptions: u32, warn);
     cnt::bkp_cnt!(unhandled_exceptions_total: u32, warn);
     error!("unhandled exception, IRQn = {}", irqn);
-}
-
-#[exception]
-unsafe fn HardFault(ef: &cortex_m_rt::ExceptionFrame) -> ! {
-    let exc_return = bedrock_crash::exc_return!(); // first: lr still holds EXC_RETURN here
-    pwr_cut::force_off();
-    sbu_path::safe_state();
-    ucpd::safe_state();
-    vio::safe_state();
-    // Saved for the next boot (src/last_reset.rs, served as device.last_reset), then reset instead of looping
-    // (FW-13). With `probe-rs run` the debugger stops at the fault before this handler runs.
-    unsafe { bedrock_crash::capture_fault(ef, exc_return, last_reset::uptime_ms()) };
-    cnt::bkp_cnt!(hard_faults: u32, error);
-    error!(
-        "HardFault pc={=u32:#010x} lr={=u32:#010x} xpsr={=u32:#010x} r0={=u32:#x} r1={=u32:#x} r2={=u32:#x} r3={=u32:#x} r12={=u32:#x}",
-        ef.pc(),
-        ef.lr(),
-        ef.xpsr(),
-        ef.r0(),
-        ef.r1(),
-        ef.r2(),
-        ef.r3(),
-        ef.r12()
-    );
-    bedrock_crash::reset()
 }

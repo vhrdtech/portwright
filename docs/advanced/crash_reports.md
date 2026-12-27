@@ -77,7 +77,8 @@ The lines mean the following:
   reset loop instead of a single crash.
 - `boots since crash` is 0 when the last reset was the crash itself. It grows with each normal start after it, so a
   kept record shows its age.
-- `message` is the text of a panic.
+- `message` is the text of a panic. `HardFault: stack overflow` says that the firmware used up its stack. The registers
+  `pc` and `lr` can be 0 then, and the call chain shows the functions that filled the stack.
 
 The option `--clear` prints the record, then deletes it and sets the boot counter to zero. The next crash is then easy
 to tell apart. The output above comes from the bench's simulated dongle, whose record holds only a cause and a message.

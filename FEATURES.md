@@ -716,7 +716,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - ✅ **FW-56 `pd log` keeps capturing when its screen goes away**: in M1 (2 Nov 2026) `pw pd log --restart --for 2.2 -o X 2>&1 | head -1` with a `sender_response` override wrote empty logs, and the sink's Request after a restart got no GoodCRC. Cause, reproduced on B153A (3 Nov 2026, a dev PC, firmware 0.1.1 at a388fa4, rePort 027 with the ZY12PDN): the override note on stderr was the first line, so `head` took it and closed the pipe. The next screen line hit a broken pipe, and the CLI ended there as for any `pw ... | head`, 40-190 ms after its restart, before any record reached the file. Without the override the first line was a record, and the run that showed the bug was the only one piped into `head`. So the loop's three `--restart`s came back to back. Each one's `Off` drops UCPD2 at once, and one of them landed while the sink's 25 ms late Request was on the wire: no GoodCRC. The firmware does what it should: a restart while the last one is still in tSrcRecover or the Rd debounce restarts that wait, so three quick restarts can make one negotiation. Fix in the CLI: with `-o`, a broken pipe on the screen stops the screen output and the capture runs its `--for`; stderr notes are written with `writeln!` (no `eprintln!` panic on a closed stderr). After the fix the same line gives three logs of 8 records each, and the sink four contracts at a 25 ms late Request with SenderResponseTimer 60 ms. The sink's no-attach after its hard reset in that run is pd_bench SINK-3.
 - ✅ **FW-13 HardFault handling for production**: `HardFault` and the panic handler save a `bedrock_crash` record
   (cause, registers, 32 stack words, message, uptime, build id) in `.uninit` RAM and reset instead of looping
-  (`fw/portwright/src/main.rs`, `src/last_reset.rs`); the next boot logs it and serves it as `device.last_reset`
+  (`fw/portwright/src/fault.rs`, `src/last_reset.rs`); the next boot logs it and serves it as `device.last_reset`
   (API-9). The `hard_faults` backup-register counter still counts. Tested 15 Oct 2026 on B153A with a forced fault
   (PC set to 0xFFFFFFF0 through gdb): reset, `Fault` with pc and a symbolized stack in `ww report`. A panic is not
   tested on hardware; `exc_return` reads 0 on the M0+ (bedrock_crash's best effort, the frame is still right).
@@ -1000,6 +1000,19 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   comes as early as before, in answers of 128 bytes to 20 KiB.
   To check on rev B: `curl -w '%{time_total}' http://10.x.y.1` before and after, the page whole; a WebSocket closed by the browser, and
   the page loaded again at once; `http_flush_timeouts` stays 0.
+- 🧪 **FW-129 Outputs off after a stack overflow** (`fw/portwright/src/fault.rs`, `portwright_board/src/crash.rs`): the
+  HardFault handler pushed onto the full stack before it switched anything off, so the core locked up with the outputs on
+  until the watchdog, 8.2 s at most. The entry now uses no stack until the stack pointer is at the top when less than
+  2 KiB are left; then outputs off, record, reset. By the manuals the core does enter the handler when the exception frame
+  does not fit: a derived exception that ends as the HardFault (DDI0419E B1.5.6, B1.5.11). PM0223 does not say it, and it
+  is not shown on a board. pc and lr of that frame are lost: both are 0 in the record, whose message is `HardFault: stack
+  overflow` and whose stack words are the return addresses at the bottom of the stack. A guard zone would not save the
+  frame, as the core stacks through the same pointer. Behind it, a lockup of the core opens U601 without software
+  (`LOCKUP_LOCK` to TIM1's break, RM0444 rev 6 8.1.2), also for a fault in the NMI; VIO and SBU stay as they are then.
+  Checked in the disassembly of both release images: no push before the stack pointer is set.
+  To check on rev B, with an image of the feature `crash-test` (CORE-41): `pw-bringup --hands-on` in a chain, check
+  `crash-power-off`; plug VBUS and the enable of U601 on a scope from the crash on; `pw device reset-cause --elf` names the
+  function that filled the stack; with a register read, `SYSCFG_CFGR2` has bit 0 set.
 - 🧪 **FW-125 On link `w2.0`** (WireWeaver 0.20.1, ww_stdlib 0.22.0; every `Cargo.lock`): a link message says which side
   sent it. Firmware, `pw`, Python, `ww` and the browser app connect only to the same link generation, so all move
   together. `ww` 0.13.0 or later has it. A firmware up to 0.40.0 needs the boot button and `pw fw first-flash` (CLI-66).

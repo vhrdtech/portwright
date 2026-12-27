@@ -76,6 +76,7 @@ impl PwrEn {
         // both stay in use for good
         let _ = (p.comp3, p.dac1);
         stop_at_halt();
+        cut_at_lockup();
 
         // ES0548 2.7.1: a data register is written before MODE
         set_threshold(CUT_CURRENT_DEFAULT_MA);
@@ -181,6 +182,15 @@ fn stop_at_halt() {
         // the clock runs before the first access
         let _ = pac::RCC.apbenr1().read();
         pac::DBGMCU.apb2fzr().modify(|w| w.set_tim1(true));
+    });
+}
+
+/// Connects the core's LOCKUP output to TIM1's break input, so a core that locks up opens U601 without software: a fault
+/// inside the HardFault handler or the NMI (FW-129). Until the next system reset (LOCKUP_LOCK, RM0444 rev 6 8.1.2 p. 251).
+/// SYSCFG's clock runs since `rcc::enable_with_cs::<COMP3>`: both are one block.
+fn cut_at_lockup() {
+    critical_section::with(|_| {
+        pac::SYSCFG.cfgr2().modify(|w| w.set_lockup_lock(true));
     });
 }
 

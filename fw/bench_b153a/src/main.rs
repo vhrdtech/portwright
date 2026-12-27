@@ -30,6 +30,8 @@ mod cmsis_dap;
 #[path = "../../portwright/src/cpu.rs"]
 mod cpu;
 mod expander;
+#[path = "../../portwright/src/fault.rs"]
+mod fault;
 mod gate;
 mod hub;
 mod i2c;
@@ -212,19 +214,4 @@ unsafe fn DefaultHandler(irqn: i16) {
     cnt!(unhandled_exceptions: u32, warn);
     cnt::bkp_cnt!(unhandled_exceptions_total: u32, warn);
     error!("unhandled exception, IRQn = {}", irqn);
-}
-
-#[exception]
-unsafe fn HardFault(ef: &cortex_m_rt::ExceptionFrame) -> ! {
-    let exc_return = bedrock_crash::exc_return!(); // first: lr still holds EXC_RETURN here
-    pwr_cut::force_off();
-    // SAFETY: the frame and EXC_RETURN are this fault's
-    unsafe { bedrock_crash::capture_fault(ef, exc_return, last_reset::uptime_ms()) };
-    cnt::bkp_cnt!(hard_faults: u32, error);
-    error!(
-        "HardFault pc={=u32:#010x} lr={=u32:#010x}",
-        ef.pc(),
-        ef.lr()
-    );
-    bedrock_crash::reset()
 }

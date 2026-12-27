@@ -1,4 +1,4 @@
-//! Crash capture (bedrock_crash): the `HardFault` handler in main.rs and the panic handler below save a record
+//! Crash capture (bedrock_crash): the `HardFault` handler in fault.rs and the panic handler below save a record
 //! (cause, uptime, registers, 32 stack words, message, build id) that survives the reset; [boot] reads it at the
 //! next start together with the reset cause. `ww/device.rs` serves it as `ww_firmware_info::LastReset`.
 //! The record lives in `.uninit` RAM: it survives resets, not power loss.
@@ -6,6 +6,7 @@
 use bedrock_crash::stm32::ResetFlags;
 use bedrock_crash::{Cause, Snapshot};
 use defmt::{error, info};
+use portwright_board::crash;
 use wire_weaver::prelude::{MaxLen, RefVec};
 use ww_firmware_info::{CortexMFault, Fault, ResetCause, ResetRecord, Second};
 
@@ -16,7 +17,8 @@ pub fn boot() -> Snapshot {
     info!("last reset: {}, boot {}", v.cause, v.boot_count);
     if let Some(c) = v.crash.filter(|c| c.cause == v.cause) {
         let at = c.uptime_ms.unwrap_or(0);
-        error!("before it: {} at {} ms", c.message, at);
+        let message = crash::message(c.message, c.regs.map(|r| r.sp));
+        error!("before it: {} at {} ms", message, at);
         if let Some(regs) = c.regs {
             error!("{}", regs);
         }
@@ -59,10 +61,7 @@ fn build_id() -> &'static [u8] {
 /// Saves the panic for the next boot, logs it and resets (with a debugger attached: stops, as panic-probe does).
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
-    crate::pwr_cut::force_off();
-    crate::sbu_path::safe_state();
-    crate::ucpd::safe_state();
-    crate::vio::safe_state();
+    crate::fault::outputs_off();
     bedrock_crash::capture_panic(info, uptime_ms());
     // defmt only: Display2Format would keep core::fmt and every Display / Debug a panic message can reach
     let msg = info
@@ -85,14 +84,14 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
 /// The record as `LastReset::last_reset` reports it (src/ww/device.rs).
 pub fn record(snapshot: &Snapshot) -> ResetRecord<'_> {
     let v = snapshot.view();
-    let crash = v.crash;
+    let last = v.crash;
     ResetRecord {
         cause: ww_cause(v.cause),
-        build_id: MaxLen::new_unchecked(RefVec::new_bytes(crash.map_or(&[][..], |c| c.build_id))),
-        uptime: crash
+        build_id: MaxLen::new_unchecked(RefVec::new_bytes(last.map_or(&[][..], |c| c.build_id))),
+        uptime: last
             .and_then(|c| c.uptime_ms)
             .map(|ms| Second::milli(ms as u32)),
-        fault: crash.and_then(|c| c.regs).map(|r| {
+        fault: last.and_then(|c| c.regs).map(|r| {
             Fault::CortexM(CortexMFault {
                 pc: r.pc,
                 lr: r.lr,
@@ -106,10 +105,12 @@ pub fn record(snapshot: &Snapshot) -> ResetRecord<'_> {
             })
         }),
         stack: MaxLen::new_unchecked(RefVec::Slice {
-            slice: crash.map_or(&[][..], |c| c.stack),
+            slice: last.map_or(&[][..], |c| c.stack),
         }),
-        message: MaxLen::new_unchecked(crash.map_or("", |c| c.message)),
-        boots_since_crash: ww_si::Count::new(crash.map_or(0, |c| c.boots_since)),
+        message: MaxLen::new_unchecked(
+            last.map_or("", |c| crash::message(c.message, c.regs.map(|r| r.sp))),
+        ),
+        boots_since_crash: ww_si::Count::new(last.map_or(0, |c| c.boots_since)),
     }
 }
 

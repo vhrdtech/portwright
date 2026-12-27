@@ -8,6 +8,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
+- Firmware: a lockup of the core cuts plug VBUS in hardware; not run on a board (FW-129).
 - Firmware serves `plug.cc`: the pull of the device on the plug, `Unknown` while the board has none there (API-90).
 - `pw-bringup` checks `plug-cc` and `plug-vbus` expect the pull that fits the setup, instead of only noting it (API-90).
 - Mock: `plug.cc` follows the plug's role and the device on it; `plug_pull` replaces the field `cc` (API-90).
@@ -112,6 +113,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Fixed
 
+- Firmware: a stack overflow switches the outputs off and leaves a crash record named `stack overflow`; not run on a board (FW-129).
 - Network: a connection ends only once its data is acknowledged, or is reset after 1 s; not run on a board (FW-131).
 - Firmware: `device.counters.watch` counts as left out, so apps no longer offer a stream that fails (API-9).
 - An observed value that the busy link refuses is sent a moment later, not lost; not run on a board (FW-125).
