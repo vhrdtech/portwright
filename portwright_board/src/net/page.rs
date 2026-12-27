@@ -9,6 +9,9 @@ pub const HEADERS: &str = concat!(
     "HTTP/1.1 200 OK\r\n",
     "Content-Type: text/html; charset=utf-8\r\n",
     "Cache-Control: no-store\r\n",
+    "Content-Length: ",
+    env!("PORTWRIGHT_PAGE_LEN"),
+    "\r\n",
     "Connection: close\r\n",
     "X-Content-Type-Options: nosniff\r\n",
     "Referrer-Policy: no-referrer\r\n",
@@ -52,6 +55,13 @@ mod tests {
         assert!(BODY.contains(APP_ORIGIN));
         assert!(HEADERS.contains(APP_ORIGIN));
         assert!(BODY.contains(&std::format!("location.host + \"{WS_PATH}\"")));
+    }
+
+    /// A browser has the whole page at its last byte and does not wait for the end of the connection.
+    #[test]
+    fn the_length_is_the_page_s() {
+        let line = std::format!("\r\nContent-Length: {}\r\n", BODY.len());
+        assert!(HEADERS.contains(&line), "{HEADERS}");
     }
 
     #[test]

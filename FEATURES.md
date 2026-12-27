@@ -991,6 +991,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   The record says `Fault` without a message. Of the 406 trap instructions of `standard`, 135 have no source line in the ELF, as
   the compiler merges them; the function is known. `device.firmware` reports the profile `release-abort`. Not run on a board.
   To check on rev B: with an output on, a panic switches it off, and `pw device reset-cause` names the place.
+- 🧪 **FW-131 End of a network connection without a flood of ACKs** (`fw/portwright/src/net/http.rs` `close`): what was
+  written is acknowledged first (1 s at most), then the end (FIN) goes out; not acknowledged in time, the connection is
+  reset. Before, smoltcp 0.13.1 could send the end as a window probe, and then one empty ACK after the other
+  (smoltcp issue 1266). Shown on the host through embassy-net 0.9.1 with random peers: the old order floods with a limit
+  of 3 s, and not with the firmware's 1 s, as each probe moves its timer on by 2 s or more; the new order never floods.
+  The page has a `Content-Length`, so a browser does not wait for the end. Against Linux's TCP over a TAP the last byte
+  comes as early as before, in answers of 128 bytes to 20 KiB.
+  To check on rev B: `curl -w '%{time_total}' http://10.x.y.1` before and after, the page whole; a WebSocket closed by the browser, and
+  the page loaded again at once; `http_flush_timeouts` stays 0.
 - 🧪 **FW-125 On link `w2.0`** (WireWeaver 0.20.1, ww_stdlib 0.22.0; every `Cargo.lock`): a link message says which side
   sent it. Firmware, `pw`, Python, `ww` and the browser app connect only to the same link generation, so all move
   together. `ww` 0.13.0 or later has it. A firmware up to 0.40.0 needs the boot button and `pw fw first-flash` (CLI-66).

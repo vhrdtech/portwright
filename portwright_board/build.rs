@@ -34,7 +34,9 @@ fn main() {
         "page.html names the site once"
     );
     let out = env::var_os("OUT_DIR").expect("cargo sets OUT_DIR");
-    fs::write(Path::new(&out).join("page.html"), page.replace(SITE, &site)).expect("OUT_DIR");
+    let page = page.replace(SITE, &site);
+    println!("cargo::rustc-env=PORTWRIGHT_PAGE_LEN={}", page.len());
+    fs::write(Path::new(&out).join("page.html"), page).expect("OUT_DIR");
 }
 
 /// `http://` or `https://`, then a host and maybe a port: the text goes into the page's script and its policy.

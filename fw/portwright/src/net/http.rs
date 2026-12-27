@@ -13,6 +13,8 @@ use portwright_board::net::{HTTP_PORT, page};
 const HEAD_TIMEOUT: Duration = Duration::from_secs(2);
 /// For the whole response.
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(5);
+/// For the other end to acknowledge what was written, before the connection ends.
+const FLUSH_TIMEOUT: Duration = Duration::from_secs(1);
 /// For the other end to close too.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 /// TCP gives up on a peer that acknowledges nothing for this long; keep-alives ask it when nothing else does.
@@ -127,16 +129,24 @@ async fn respond(socket: &mut TcpSocket<'static>, parts: &[&[u8]]) {
     }
 }
 
-/// Ends the connection: what was written still goes out. The other end closes too, or is reset: a reset right away
+/// Ends the connection: what was written goes out first, and the other end closes too, or is reset. A reset right away
 /// would make some systems drop what they have not handed to the browser yet.
+///
+/// The end (FIN) goes out only when everything before it was acknowledged. Closed with data left and the other end's
+/// window shut, smoltcp 0.13.1 sends the end as a window probe and later one empty ACK after the other (FW-131).
 async fn close(socket: &mut TcpSocket<'static>) {
-    socket.close();
-    _ = with_timeout(CLOSE_TIMEOUT, async {
-        _ = socket.flush().await;
-        let mut rest = [0u8; 32];
-        while matches!(socket.read(&mut rest).await, Ok(n) if n > 0) {}
-    })
-    .await;
+    let sent = with_timeout(FLUSH_TIMEOUT, socket.flush()).await;
+    if matches!(sent, Ok(Ok(()))) {
+        socket.close();
+        _ = with_timeout(CLOSE_TIMEOUT, async {
+            _ = socket.flush().await;
+            let mut rest = [0u8; 32];
+            while matches!(socket.read(&mut rest).await, Ok(n) if n > 0) {}
+        })
+        .await;
+    } else {
+        cnt!(http_flush_timeouts: u32);
+    }
     socket.abort();
     // the reset goes out before the socket listens again
     _ = with_timeout(CLOSE_TIMEOUT, socket.flush()).await;

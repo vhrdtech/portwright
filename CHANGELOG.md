@@ -73,6 +73,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Changed
 
+- The start page has a `Content-Length`, so a browser does not wait for the end of the connection (FW-131).
 - `pw fw update` uses ring for HTTPS instead of aws-lc-rs, so a build no longer needs cmake (CLI-60).
 - **Breaking:** `pw gpio watch` prints edges, also in JSON lines; `--interval` prints sampled levels as before (CLI-5).
 - `pw fw update` keeps the dongle's firmware variant and refuses a file of the other one without `--variant` (CLI-93).
@@ -111,6 +112,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Fixed
 
+- Network: a connection ends only once its data is acknowledged, or is reset after 1 s; not run on a board (FW-131).
 - Firmware: `device.counters.watch` counts as left out, so apps no longer offer a stream that fails (API-9).
 - An observed value that the busy link refuses is sent a moment later, not lost; not run on a board (FW-125).
 - WebSocket calls no longer take up to 1.8 s while USB is busy; not run on a board (API-21).
