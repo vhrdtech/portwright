@@ -71,7 +71,7 @@ impl MockState {
             (Target::Plug, orientation)
         };
         self.swd_session = SwdSession::Connected {
-            clock: Hertz::base(turn::swclk_hz(port, asked_hz, self.vio_mv)),
+            clock: Hertz::base(turn::swclk_hz(port, asked_hz, self.vio_mv).get()),
             orientation,
         };
         self.swd_silence = Some(HostSilence {

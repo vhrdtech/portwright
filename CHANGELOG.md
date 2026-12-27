@@ -76,6 +76,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Changed
 
+- Firmware: 59 fewer places that can panic, and about 0.6 KiB less flash; same behaviour (FW-134).
+- Tested: these changes on the host, both firmwares built; not run on a rev B board (FW-134).
 - The start page has a `Content-Length`, so a browser does not wait for the end of the connection (FW-131).
 - `pw fw update` uses ring for HTTPS instead of aws-lc-rs, so a build no longer needs cmake (CLI-60).
 - **Breaking:** `pw gpio watch` prints edges, also in JSON lines; `--interval` prints sampled levels as before (CLI-5).

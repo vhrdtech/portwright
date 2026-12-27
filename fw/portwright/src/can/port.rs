@@ -103,12 +103,12 @@ const fn holder(port: Port) -> Holder {
 
 #[embassy_executor::task(pool_size = COUNT)]
 pub async fn port_task(port: Port) {
-    let i = port as usize;
+    let (requests, answers) = (&REQUESTS[port as usize], &ANSWERS[port as usize]);
     let mut session = Session::new(port);
     loop {
         let asked = match session.poll_after() {
-            None => REQUESTS[i].receive().await,
-            Some(after) => match select(REQUESTS[i].receive(), Timer::after(after)).await {
+            None => requests.receive().await,
+            Some(after) => match select(requests.receive(), Timer::after(after)).await {
                 Either::First(hw) => hw,
                 Either::Second(()) => {
                     set_silenced(port, session.look().await.err());
@@ -119,7 +119,7 @@ pub async fn port_task(port: Port) {
         let changed = session.change(asked).await;
         // it drives as asked, or it is off
         set_silenced(port, None);
-        ANSWERS[i].signal(changed);
+        answers.signal(changed);
     }
 }
 

@@ -425,7 +425,7 @@ impl Calibration {
     /// For `asked_hz` at most, within what the kernels and the lines of the session's port can do at VIO as it is.
     fn timing(&self, asked_hz: u32) -> Timing {
         let hz = turn::swclk_hz(session_port(), asked_hz, vio::line_mv());
-        let period = crate::HCLK_HZ.div_ceil(hz);
+        let period = crate::HCLK_HZ.div_ceil(hz.get());
         let (out, out_period) = self.out.halves(period);
         let (inp, _) = self.inp.halves(period);
         Timing {

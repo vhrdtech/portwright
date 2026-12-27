@@ -979,6 +979,19 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     plug at 500 kbit/s and 500 kbit/s / 2 Mbit/s; B135 with a transceiver on the header, 1 Mbit/s classic and 1 / 2 Mbit/s
     FD at full load (counters of lost frames); bus-off by a short of the two lines and the recovery; a device without
     power on the plug (nothing driven). Lab `can-on-the-plug`.
+- 🧪 **FW-134 Fewer checks that can't fail**: the compiler gets the fact in a type. The ADC's sequences carry the place of
+  each input (`adc.rs` `Sequence`), divisors are `NonZero` (`die_temperature.rs`, `sbu/turn.rs`), requests of CMSIS-DAP
+  are read with `split_first_chunk`, the header UART divides a table of clocks. 1534 places before, 1475 after:
+
+  | Image | Flash in `release`, before and after | Traps in `release-abort`, before and after |
+  |---|---|---|
+  | `standard` | 477,864 and 477,140 bytes | 406 and 399 |
+  | `lab` | 457,560 and 456,988 bytes | 378 and 371 |
+
+  In `release-abort` the images are 52 and 112 bytes larger. Two divisors lie in other repositories:
+  `ww_stream` `observe.rs` and `exact_units` `ratio.rs`. Not run on a board.
+  To check on rev B: `pw adc` and `pw power status` read as before, the guard trips, an SWD target answers at 10 kHz and
+  at the highest clock, the header UART runs at 300 baud and 1 Mbaud, and CAN passes frames in both directions.
 - 🧪 **FW-128 Panics without text, as a build choice**: the cargo profile `release-abort` (`fw/portwright/Cargo.toml`,
   `panic = "immediate-abort"`) turns each panic into an undefined instruction. Off by default; the `release` images are the
   same with and without it. Measured on 27 Dec 2026 on WireWeaver 0.26.0, flash and RAM:

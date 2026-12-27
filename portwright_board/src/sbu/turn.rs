@@ -4,6 +4,8 @@
 //! drives the MCU's side, so the MCU's pin may only be an output once the translator's output there is off. [`receive`]
 //! and [`transmit`] are the only two ways to turn, for a whole session as for SWDIO inside a transfer.
 
+use core::num::NonZeroU32;
+
 use super::path::Direction;
 use portwright_api::SwdPort;
 
@@ -106,11 +108,20 @@ const SAMPLE_NS: u32 = 32;
 /// What is left to the target from its clock edge to its data, ns.
 pub const TARGET_NS: u32 = 100;
 
+/// What the way to the target and back takes besides the lines themselves, ns.
+const FIXED_NS: NonZeroU32 =
+    NonZeroU32::new(CABLE_NS + SAMPLE_NS + TARGET_NS).expect("the way takes time");
+
+/// The fastest SWCLK over lines that take `lines_ns` for both ways, Hz.
+const fn limit_hz(lines_ns: u32) -> u32 {
+    1_000_000_000 / FIXED_NS.saturating_add(lines_ns).get()
+}
+
 /// The fastest SWCLK at which a bit of the target is back before the host samples it, one period after the edge that
 /// sent it, Hz. It leaves the target [`TARGET_NS`].
 pub fn swclk_limit_hz(vio_mv: u16) -> u32 {
     let d = delays(vio_mv);
-    1_000_000_000 / (d.out_ns + d.in_ns + CABLE_NS + SAMPLE_NS + TARGET_NS)
+    limit_hz(d.out_ns + d.in_ns)
 }
 
 /// From the edge on H1 at the MCU to the target's data back on H2 at the MCU, without the target, ns, by the lowest VIO
@@ -135,7 +146,7 @@ pub fn header_swclk_limit_hz(vio_mv: u16) -> u32 {
             round_trip_ns = *ns;
         }
     }
-    1_000_000_000 / (round_trip_ns + CABLE_NS + SAMPLE_NS + TARGET_NS)
+    limit_hz(round_trip_ns)
 }
 
 /// Whether an SWD session on the header has the pull-ups on the MCU's side on, at VIO `vio_mv`.
@@ -148,18 +159,35 @@ pub fn header_pull_ups(vio_mv: u16) -> bool {
 pub const HEADER_PULL_UPS_BELOW_MV: u16 = 3_000;
 
 /// The slowest SWCLK, Hz: slow enough that the jitter of the bit loop cannot matter.
-pub const SWCLK_MIN_HZ: u32 = 10_000;
+pub const SWCLK_MIN_HZ: NonZeroU32 = NonZeroU32::new(10_000).expect("a clock runs");
 /// The fastest SWCLK of the firmware's bit loop: about 21 HCLK cycles a bit with
 /// both halves of the clock equal (scope, 13 Oct 2026), Hz.
 pub const SWCLK_LOOP_HZ: u32 = 3_000_000;
 
+// every line carries the slowest clock, so `swclk_hz` is never above what a line carries
+const _: () = {
+    let mut i = 0;
+    while i < DELAYS.len() {
+        let d = &DELAYS[i].1;
+        assert!(limit_hz(d.out_ns + d.in_ns) >= SWCLK_MIN_HZ.get());
+        i += 1;
+    }
+    let mut i = 0;
+    while i < HEADER_ROUND_TRIP_NS.len() {
+        assert!(limit_hz(HEADER_ROUND_TRIP_NS[i].1) >= SWCLK_MIN_HZ.get());
+        i += 1;
+    }
+    assert!(SWCLK_LOOP_HZ >= SWCLK_MIN_HZ.get());
+};
+
 /// The SWCLK to run at for `asked_hz`: not above what the bit loop and the lines of `port` at VIO `vio_mv` carry, Hz.
-pub fn swclk_hz(port: SwdPort, asked_hz: u32, vio_mv: u16) -> u32 {
+pub fn swclk_hz(port: SwdPort, asked_hz: u32, vio_mv: u16) -> NonZeroU32 {
     let lines_hz = match port {
         SwdPort::Header => header_swclk_limit_hz(vio_mv),
         _ => swclk_limit_hz(vio_mv),
     };
-    asked_hz.clamp(SWCLK_MIN_HZ, SWCLK_LOOP_HZ.min(lines_hz))
+    NonZeroU32::new(asked_hz.min(SWCLK_LOOP_HZ).min(lines_hz))
+        .map_or(SWCLK_MIN_HZ, |hz| hz.max(SWCLK_MIN_HZ))
 }
 
 #[cfg(test)]
@@ -280,12 +308,12 @@ mod tests {
                 "{vio_mv} mV"
             );
             assert_eq!(
-                swclk_hz(SwdPort::Plug, 1_000_000, vio_mv),
+                swclk_hz(SwdPort::Plug, 1_000_000, vio_mv).get(),
                 1_000_000,
                 "{vio_mv} mV"
             );
             assert_eq!(
-                swclk_hz(SwdPort::Plug, u32::MAX, vio_mv),
+                swclk_hz(SwdPort::Plug, u32::MAX, vio_mv).get(),
                 SWCLK_LOOP_HZ,
                 "{vio_mv} mV"
             );
@@ -329,7 +357,7 @@ mod tests {
             (1_200, 2_487_562),
         ] {
             assert_eq!(
-                swclk_hz(SwdPort::Header, u32::MAX, vio_mv),
+                swclk_hz(SwdPort::Header, u32::MAX, vio_mv).get(),
                 hz,
                 "{vio_mv} mV"
             );
