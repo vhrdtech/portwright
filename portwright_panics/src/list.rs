@@ -2,9 +2,14 @@
 //!
 //! An entry names a function, a kind and how many places of that kind are written in the function, so it stays right
 //! when code moves. A group accepts all places of a crate, of a kind, or both, also those to come.
+//!
+//! Both may lapse, so that a decision comes up again: on the day of `expires`, a group also with another `version` of
+//! its crate. The check then fails with the reason. The places are not told as new ones, as they would hide the reason.
 
 use std::collections::BTreeMap;
 use std::fmt;
+
+use jiff::civil::Date;
 
 use crate::elf::Frame;
 use crate::places::{Key, Kind, Places, Position, crate_of};
@@ -19,6 +24,8 @@ pub enum Error {
     Twice(Key),
     #[error("a group needs a `crate`, a `kind`, or both")]
     EmptyGroup,
+    #[error("{0} has a `version`, which needs a `crate`")]
+    VersionOfNoCrate(String),
 }
 
 #[derive(serde::Deserialize)]
@@ -37,6 +44,10 @@ pub struct Group {
     #[serde(rename = "crate")]
     of_crate: Option<String>,
     kind: Option<Kind>,
+    /// The version of the crate that the reason was written for.
+    version: Option<String>,
+    /// The day from which the group accepts nothing.
+    expires: Option<Date>,
     reason: String,
 }
 
@@ -66,6 +77,8 @@ impl fmt::Display for Group {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Accept {
+    /// The day from which the entry accepts nothing.
+    expires: Option<Date>,
     reason: String,
     places: Vec<String>,
 }
@@ -106,9 +119,89 @@ fn parse_entry(text: &str) -> Option<(Key, usize)> {
     (count > 0).then_some((key, count))
 }
 
+/// The versions of each crate in a Cargo.lock.
+#[derive(Debug, Default)]
+pub struct Locked(BTreeMap<String, Vec<String>>);
+
+impl Locked {
+    pub fn parse(text: &str) -> Result<Self, toml::de::Error> {
+        #[derive(serde::Deserialize)]
+        struct Lock {
+            #[serde(default)]
+            package: Vec<Package>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Package {
+            name: String,
+            version: String,
+        }
+        let lock: Lock = toml::from_str(text)?;
+        let mut locked = Locked::default();
+        for Package { name, version } in lock.package {
+            // the list has the names of the code
+            let versions = locked.0.entry(name.replace('-', "_")).or_default();
+            versions.push(version);
+        }
+        Ok(locked)
+    }
+
+    fn versions(&self, of_crate: &str) -> &[String] {
+        self.0.get(of_crate).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// Why an entry or a group accepts nothing any more.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Cause {
+    Expired(Date),
+    /// Cargo.lock has other versions of the crate, or none.
+    Version {
+        listed: String,
+        locked: Vec<String>,
+    },
+}
+
+/// An entry or a group that has to be looked at again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lapsed<'a> {
+    /// The entry as text: its places, or what the group covers.
+    pub entry: String,
+    pub cause: Cause,
+    pub reason: &'a str,
+}
+
+impl fmt::Display for Lapsed<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.cause {
+            Cause::Expired(day) => write!(f, "expired on {day}: {}", self.entry)?,
+            Cause::Version { listed, locked } => {
+                let locked = match locked.as_slice() {
+                    [] => "without it".to_owned(),
+                    versions => format!("at {}", versions.join(" and ")),
+                };
+                write!(
+                    f,
+                    "another version: {} is for {listed}, Cargo.lock is {locked}",
+                    self.entry
+                )?;
+            }
+        }
+        write!(f, "\n  reason: {}", self.reason)
+    }
+}
+
+/// An entry of `[[accept]]` with a last day.
+#[derive(Debug)]
+struct Expiring {
+    places: String,
+    expires: Date,
+    reason: String,
+}
+
 #[derive(Debug, Default)]
 pub struct List {
     groups: Vec<Group>,
+    expiring: Vec<Expiring>,
     accepted: BTreeMap<Key, usize>,
     /// Entries and groups without a reason.
     pub without_reason: Vec<String>,
@@ -140,12 +233,22 @@ impl List {
             if group.of_crate.is_none() && group.kind.is_none() {
                 return Err(Error::EmptyGroup);
             }
+            if group.version.is_some() && group.of_crate.is_none() {
+                return Err(Error::VersionOfNoCrate(group.to_string()));
+            }
             if group.reason.trim().is_empty() {
                 list.without_reason.push(group.to_string());
             }
             list.groups.push(group);
         }
         for accept in file.accept {
+            if let Some(expires) = accept.expires {
+                list.expiring.push(Expiring {
+                    places: format!("the entry of {}", accept.places.join(", ")),
+                    expires,
+                    reason: accept.reason.clone(),
+                });
+            }
             for text in accept.places {
                 let (key, count) = parse_entry(&text).ok_or(Error::Entry(text))?;
                 if accept.reason.trim().is_empty() {
@@ -160,7 +263,42 @@ impl List {
         Ok(list)
     }
 
-    /// Holds `found` to the list. A place that a group covers needs no entry; one it has counts all the same.
+    /// The entries and groups that accept nothing on the day `today` with the versions of `locked`.
+    pub fn lapsed(&self, today: Date, locked: &Locked) -> Vec<Lapsed<'_>> {
+        let mut lapsed = Vec::new();
+        for entry in self.expiring.iter().filter(|e| e.expires <= today) {
+            lapsed.push(Lapsed {
+                entry: entry.places.clone(),
+                cause: Cause::Expired(entry.expires),
+                reason: &entry.reason,
+            });
+        }
+        for group in &self.groups {
+            let mut push = |cause| {
+                lapsed.push(Lapsed {
+                    entry: group.to_string(),
+                    cause,
+                    reason: &group.reason,
+                });
+            };
+            if let Some(day) = group.expires.filter(|&day| day <= today) {
+                push(Cause::Expired(day));
+            }
+            if let (Some(name), Some(listed)) = (&group.of_crate, &group.version) {
+                let there = locked.versions(name);
+                if there.is_empty() || there.iter().any(|version| version != listed) {
+                    push(Cause::Version {
+                        listed: listed.clone(),
+                        locked: there.to_vec(),
+                    });
+                }
+            }
+        }
+        lapsed
+    }
+
+    /// Holds `found` to the list. A place that a group covers needs no entry; one it has counts all the same. What has
+    /// [lapsed](Self::lapsed) still covers its places here.
     pub fn compare<'a>(&'a self, found: &'a Places) -> Difference<'a> {
         let mut difference = Difference::default();
         for (key, places) in &found.0 {
@@ -329,9 +467,77 @@ places = [
         assert!(text.contains("`check_ops` limits both"), "{text}");
     }
 
+    const LAPSING: &str = r#"
+[[group]]
+crate = "edge_http"
+version = "0.8.0"
+expires = "2027-06-30"
+reason = "read its changelog"
+
+[[accept]]
+expires = "2027-03-31"
+reason = "is it fixed?"
+places = ["<tcp::Seq>::sub panic", "tcp::poll slice 2"]
+"#;
+
+    fn locked(versions: &[&str]) -> Locked {
+        let one = |v| format!("[[package]]\nname = \"edge-http\"\nversion = \"{v}\"\n");
+        Locked::parse(&versions.iter().map(one).collect::<String>()).unwrap()
+    }
+
+    fn lapsed(day: &str, versions: &[&str]) -> Vec<String> {
+        let list = List::parse(LAPSING).unwrap();
+        let lapsed = list.lapsed(day.parse().unwrap(), &locked(versions));
+        lapsed.iter().map(Lapsed::to_string).collect()
+    }
+
+    #[test]
+    fn an_entry_accepts_nothing_from_its_day_on() {
+        assert!(lapsed("2027-03-30", &["0.8.0"]).is_empty());
+        let entry = "expired on 2027-03-31: the entry of <tcp::Seq>::sub panic, tcp::poll slice 2\n  \
+                     reason: is it fixed?";
+        assert_eq!(lapsed("2027-03-31", &["0.8.0"]), [entry]);
+        let group = "expired on 2027-06-30: the group of the crate edge_http\n  \
+                     reason: read its changelog";
+        assert_eq!(lapsed("2027-07-01", &["0.8.0"]), [entry, group]);
+    }
+
+    #[test]
+    fn a_group_accepts_nothing_with_another_version_of_its_crate() {
+        for (versions, there) in [
+            (&["0.8.1"][..], "at 0.8.1"),
+            (&["0.8.0", "0.9.0"], "at 0.8.0 and 0.9.0"),
+            (&[], "without it"),
+        ] {
+            let told = format!(
+                "another version: the group of the crate edge_http is for 0.8.0, Cargo.lock is {there}\n  \
+                 reason: read its changelog"
+            );
+            assert_eq!(lapsed("2027-01-01", versions), [told]);
+        }
+    }
+
+    #[test]
+    fn places_of_a_lapsed_entry_are_not_told_as_new() {
+        let list = List::parse(LAPSING).unwrap();
+        let found = found(&[
+            ("<tcp::Seq>::sub", Kind::Panic, &[73]),
+            ("tcp::poll", Kind::Slice, &[1, 2]),
+            ("edge_http::io", Kind::Slice, &[1]),
+        ]);
+        let day = "2028-01-01".parse().unwrap();
+        assert_eq!(list.lapsed(day, &locked(&["0.8.0"])).len(), 2);
+        let difference = list.compare(&found);
+        assert_eq!(difference, Difference::default());
+        assert_eq!(updated(LAPSING, &difference), LAPSING);
+    }
+
     #[test]
     fn a_list_with_a_mistake_is_refused() {
         for text in [
+            "[[group]]\nkind = \"slice\"\nversion = \"1.0.0\"\nreason = \"all\"",
+            "[[group]]\ncrate = \"tcp\"\nexpires = \"2027-02-30\"\nreason = \"all\"",
+            "[[accept]]\nversion = \"1.0.0\"\nreason = \"\"\nplaces = []",
             "[[group]]\nreason = \"all\"",
             "[[accept]]\nreason = \"\"\nplaces = [\"app::run\"]",
             "[[accept]]\nreason = \"\"\nplaces = [\"app::run bounds 0\"]",

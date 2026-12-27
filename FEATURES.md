@@ -983,7 +983,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   fails when a release image of `standard` or `lab` can panic in a place that the list lacks, and prints its line and
   inline chain; the job `firmware` of the CI runs it. A call that several checks share is followed back to them. 1475
   places; groups cover the libraries of others, borrows of a `RefCell` and `async` states. Entries are a function, a kind
-  and a number, so code can move. Of the last six firmware commits it would have reported one: the new usbpd of
+  and a number, so code can move. An entry may lapse, on a day (`expires`) or with another version of its library
+  (`version`): the recipe then fails and prints its reason first. Of the last six firmware commits it would have reported one: the new usbpd of
   API-30, with one check more in `receive_message_inner`. The book names the limits (building from source).
 - 🧪 **FW-134 Fewer checks that can't fail**: the compiler gets the fact in a type. The ADC's sequences carry the place of
   each input (`adc.rs` `Sequence`), divisors are `NonZero` (`die_temperature.rs`, `sbu/turn.rs`), requests of CMSIS-DAP

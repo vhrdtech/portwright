@@ -1560,6 +1560,7 @@ checksum = "175dc66334db3b9ab9985bf8b61cfed50dc16d20964bb47f9e479adcae984a7f"
 dependencies = [
  "jiff-core",
  "jiff-static",
+ "log",
  "portable-atomic",
  "portable-atomic-util",
  "serde_core",
@@ -2361,6 +2362,7 @@ version = "0.40.0"
 dependencies = [
  "addr2line",
  "clap",
+ "jiff",
  "object 0.36.7",
  "rustc-demangle",
  "serde",

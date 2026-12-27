@@ -146,6 +146,21 @@ A group accepts every place of one library or of one kind, such as all borrows o
 short, but it also accepts new places without a word. Look at the places of a library yourself when you update it: the
 recipe `just fw-panics --all` prints every place.
 
+Some reasons hold only for a time, such as a known bug in a library that waits for a fix. Two optional keys bring such a
+reason up again:
+
+- `expires = "2027-03-31"`, in an entry or a group: from that day on, it accepts nothing.
+- `version = "0.13.1"`, in a group with a `crate`: it accepts nothing when `fw/portwright/Cargo.lock` has another version
+  of that library. The version of a library from a Git repository often stays the same between two commits, so the key
+  does not help there.
+
+The recipe then fails and prints the reason first. For a version, it also prints the old and the new one. It does not
+print the places that the entry covered. Do what the reason says, and then set a new day or version by hand, because
+`--write` does not change these keys. For example, the entry for `SeqNumber` accepts two known panics of the network
+library smoltcp, and its reason says when to update the library instead.
+
+To see what will lapse by a certain day, run `just fw-panics --today 2027-03-31`.
+
 The list has limits that you should know:
 
 - A place that replaces another of the same kind in the same function is not seen, because the count stays the same.

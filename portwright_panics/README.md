@@ -5,6 +5,8 @@ and holds them to a list with a reason for each, `fw/portwright/panics.toml`. `j
 
 - `portwright_panics --list TOML ELF...` fails on a place that the list lacks, with its file, line and inline chain. A
   place that is gone is reported as stale and does not fail.
+- An entry past its `expires` day, or a group whose `version` is not the one in the Cargo.lock beside the list, fails with
+  its reason first. `--today DAY` checks for another day.
 - `--write` puts the numbers of the ELFs into the list; the reasons of new entries are left to write.
 - `--all` prints every place, listed or not.
 
