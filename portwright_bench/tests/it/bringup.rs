@@ -179,6 +179,7 @@ impl Bench {
             // the second board's receptacle is a sink
             Setup::Chain => MockState {
                 plug_pull: CcPull::Rd,
+                crash_test: true,
                 ..MockState::default()
             },
         };
@@ -366,6 +367,7 @@ fn bad(id: &str) -> Option<Bad> {
                 s.boot_count = 9;
             }
         }),
+        "crash-power-off" => board(|s| s.faults.crash_holds_plug = true),
         "hub-recover" => on_listing(|s| {
             if s.hub.recoveries > 0 {
                 s.hub.phase = HubPhase::Lost;
@@ -626,6 +628,24 @@ async fn a_saved_vio_level_leaves_restarts_out_with_a_device_on_the_plug() {
     let state = bench.site.first.state().await;
     assert!(state.reboots.is_empty(), "{:?}", state.reboots);
     assert_eq!(state.vio_mv, 0);
+}
+
+/// A released image does not crash on demand, with the debug level or without: nothing is written to the hub.
+#[tokio::test]
+async fn a_released_image_is_not_asked_to_crash() {
+    let bench = Bench::new(Setup::Chain, SiteFaults::default());
+    let released = |s: &mut MockState| {
+        s.crash_test = false;
+        s.hub_regs = vec![0; 256];
+    };
+    bench.site.first.with(released).await;
+    let report = bench.run_to_the_end().await;
+    let r = report.result("crash-power-off").expect("a result");
+    assert_eq!(r.verdict, Verdict::NotRun, "{r:#?}");
+    let reason = r.reason.as_deref().unwrap_or_default();
+    assert!(reason.contains("crash-test"), "{reason}");
+    let state = bench.site.first.state().await;
+    assert_eq!(state.hub_regs, vec![0; 256]);
 }
 
 #[tokio::test]

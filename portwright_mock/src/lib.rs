@@ -117,6 +117,7 @@ pub use ww_firmware_info::ResetCause;
 use ww_si::{Ampere, Baud, Coulomb, Fixed, Joule, Point, Prefix, Second, Volt};
 
 use portwright_board::calibration::Calibration;
+use portwright_board::crash::test_image::Crash;
 use portwright_board::off_after::OffAfter;
 use portwright_board::pd::Offer;
 use portwright_board::pd::session::{self, Report, Session};
@@ -193,6 +194,8 @@ pub struct BoardFaults {
     pub switches_stuck: bool,
     /// The plug's and the header's VBUS switches are cut by the comparator at switch-on.
     pub vbus_trips: bool,
+    /// Plug VBUS stays on after a crash ([`MockState::crash`]), as with a crash handler that never ran.
+    pub crash_holds_plug: bool,
     /// The firmware is one before the trip delay (FW-114): it skips the field of a mode.
     pub trip_delay_skipped: bool,
     /// The firmware is one before `plug.vbus_off_after` (API-89).
@@ -397,6 +400,8 @@ pub struct MockState {
     /// The hub's SMBus registers; none at boot, as the hub runs in its default mode and answers nothing on SMBus
     /// (FW-52): `debug.hub_read` / `hub_write` answer `Nack`. A test fills them for a hub that does answer.
     pub hub_regs: Vec<u8>,
+    /// A test image that crashes on `debug.hub_write` (the firmware's feature `crash-test`, CORE-41).
+    pub crash_test: bool,
     /// What `debug.ucpd_role` or the sink on the plug set; [`MockState::plug_cc_role`] is what the plug shows.
     pub ucpd_role: [CcRole; 2],
     /// `debug.led_set`, by [Led] (power, status).
@@ -572,6 +577,7 @@ impl Default for MockState {
             pins: pins_of(&reset_state()),
             claims,
             hub_regs: Vec::new(),
+            crash_test: false,
             ucpd_role: [CcRole::Rd, CcRole::Off],
             leds: [LedMode::Off, LedMode::Off],
             settings_fault: None,
@@ -640,6 +646,25 @@ impl MockState {
         }
         self.start_vio();
         self.target.reset();
+    }
+
+    /// A crash asked for with `debug.hub_write`: the outputs go off, and the next start has the record.
+    fn crash(&mut self, crash: Crash) {
+        let held = self.plug_vbus;
+        let (cause, message) = match crash {
+            Crash::StackOverflow => (ResetCause::Fault, "HardFault: stack overflow"),
+            Crash::FaultInLogLine => (ResetCause::Fault, "HardFault"),
+            Crash::PanicInLogLine => (ResetCause::Panic, "panicked at src/crash_test.rs"),
+        };
+        self.start_again(cause);
+        self.last_reset_message = message.to_owned();
+        self.last_reset_boots_since_crash = 0;
+        self.drop_outputs();
+        self.release_sbu();
+        self.start_vio();
+        if self.faults.crash_holds_plug {
+            self.plug_vbus = held;
+        }
     }
 
     /// What the firmware does at its start: it counts the boot and applies the plug's mode at boot.

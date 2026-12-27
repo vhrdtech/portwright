@@ -17,6 +17,7 @@ use super::{
     common_error, denied, sbu_holder, without_trip_delay,
 };
 use portwright_board::calibration::{self, Calibration};
+use portwright_board::crash::test_image;
 use portwright_board::gpio::Bank;
 use portwright_board::i2c::{self as i2c_rules, Bus as I2cBus, Reject as I2cReject};
 use portwright_board::pins::{Change, Denied, HUB_REG_STATUS_COMMAND, Holder, check_reg_read};
@@ -2874,6 +2875,11 @@ impl MockServer {
             wire_weaver::Error<'_, portwright_api::DebugError, Cause>,
         >,
     > {
+        if self.state.crash_test && reg == test_image::REGISTER {
+            return Ready(Ok(MaxLen::new_unchecked(RefVec::new_bytes(
+                &test_image::MARK,
+            ))));
+        }
         let (reg, len) = (reg as usize, len.get() as usize);
         if len == 0 || len > 32 {
             return Ready(Err(denied(Denied::Invalid {
@@ -2897,6 +2903,13 @@ impl MockServer {
     ) -> RpcResult<Result<(), wire_weaver::Error<'_, portwright_api::DebugError, Cause>>> {
         if reg == HUB_REG_STATUS_COMMAND {
             return Ready(Err(denied(Denied::Refused(Cause::HubStatusCommand))));
+        }
+        if self.state.crash_test
+            && reg == test_image::REGISTER
+            && let Some(crash) = test_image::Crash::from_data(data.as_slice())
+        {
+            self.state.crash(crash);
+            return Ready(Ok(()));
         }
         let reg = reg as usize;
         if reg + data.len() > self.state.hub_regs.len() {

@@ -13,6 +13,8 @@ use portwright_api::{Cause, UartOwner};
 type DebugWords<'a> =
     Result<MaxLen<RefVec<'a, u32>, 32>, wire_weaver::Error<'a, DebugError, Cause>>;
 use portwright_api::{DebugError, LedMode, PinDump, PinState, PortRegs, UcpdState};
+#[cfg(feature = "crash-test")]
+use portwright_board::crash::test_image;
 use portwright_board::pins::{Change, Denied, HUB_REG_STATUS_COMMAND, Holder, check_reg_read};
 use wire_weaver::prelude::*;
 
@@ -171,6 +173,12 @@ impl ServerState {
         if len == 0 || len as usize > hub::SMBUS_BLOCK_MAX {
             return Ready(Err(invalid(1, Cause::LenRange)));
         }
+        #[cfg(feature = "crash-test")]
+        if reg == test_image::REGISTER && usize::from(len) == test_image::MARK.len() {
+            return Ready(Ok(MaxLen::new_unchecked(RefVec::new_bytes(
+                &test_image::MARK,
+            ))));
+        }
         self.debug.seq = self.debug.seq.wrapping_add(1);
         let request = hub::SmbusRequest {
             seq: self.debug.seq,
@@ -203,6 +211,13 @@ impl ServerState {
             return Ready(Err(denied(Denied::Refused(Cause::HubStatusCommand))));
         }
         let bytes = data.as_slice();
+        #[cfg(feature = "crash-test")]
+        if reg == test_image::REGISTER
+            && let Some(crash) = test_image::Crash::from_data(bytes)
+        {
+            crate::crash_test::ask(crash);
+            return Ready(Ok(()));
+        }
         if bytes.len() > hub::SMBUS_BLOCK_MAX {
             return Ready(Err(invalid(1, Cause::AtMost32Bytes)));
         }

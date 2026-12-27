@@ -8,6 +8,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
+- Tested: crash checks on the host and the mock, both firmwares built; not run on a rev B board (CORE-41).
+- `pw-bringup` check `crash-power-off`: time from a crash to plug power off, with firmware built with `crash-test` (CORE-41).
 - Firmware: a lockup of the core cuts plug VBUS in hardware; not run on a board (FW-129).
 - Firmware serves `plug.cc`: the pull of the device on the plug, `Unknown` while the board has none there (API-90).
 - `pw-bringup` checks `plug-cc` and `plug-vbus` expect the pull that fits the setup, instead of only noting it (API-90).

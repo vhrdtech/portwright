@@ -150,6 +150,9 @@ uart-replay = ["header-uart"]
 # a test image that panics at every start before USB is up, to check the boot-loop fallback into the ROM bootloader
 # (FW-45); never for a release
 crash-loop-test = []
+# a test image that crashes on demand through `debug.hub_write` (src/crash_test.rs), for the check `crash-power-off` of
+# `pw-bringup` (CORE-41); never for a release
+crash-test = ["debug-api"]
 
 [build-dependencies]
 portwright_boot = { path = "../../portwright_boot", features = ["page"] }

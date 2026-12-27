@@ -89,6 +89,41 @@ impl OpenLines {
     }
 }
 
+/// What an image with the feature `crash-test` does on `debug.hub_write`, for the firmware and the bring-up runner.
+pub mod test_image {
+    /// A register the hub does not have.
+    pub const REGISTER: u8 = 0xE0;
+    /// What a read of it answers.
+    pub const MARK: [u8; 4] = *b"CRSH";
+    /// From the call to the crash, so the answer leaves first.
+    pub const DELAY_MS: u64 = 50;
+
+    /// The crashes, by the byte written.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Crash {
+        /// The stack overflows.
+        StackOverflow = 4,
+        /// A panic while the logger is taken.
+        PanicInLogLine = 5,
+        /// A HardFault while the logger is taken.
+        FaultInLogLine = 6,
+    }
+
+    impl Crash {
+        /// Every crash.
+        pub const ALL: [Crash; 3] = [
+            Crash::StackOverflow,
+            Crash::PanicInLogLine,
+            Crash::FaultInLogLine,
+        ];
+
+        /// The crash a write of `data` asks for.
+        pub fn from_data(data: &[u8]) -> Option<Self> {
+            Crash::ALL.into_iter().find(|c| data == [*c as u8])
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,6 +155,17 @@ mod tests {
         assert_eq!(named, "HardFault: stack overflow");
         assert_eq!(message("HardFault", Some(RAM_START + 0x800)), "HardFault");
         assert_eq!(message("a panic", None), "a panic");
+    }
+
+    #[test]
+    fn only_one_byte_of_the_list_asks_for_a_crash() {
+        use test_image::Crash;
+        for crash in Crash::ALL {
+            assert_eq!(Crash::from_data(&[crash as u8]), Some(crash));
+        }
+        for data in [&[][..], &[0], &[1], &[7], &[4, 4]] {
+            assert_eq!(Crash::from_data(data), None, "{data:?}");
+        }
     }
 
     #[test]

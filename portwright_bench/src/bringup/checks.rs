@@ -5,6 +5,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
+use portwright_board::crash::test_image::{self, Crash};
 use portwright_board::vio::{Supply, dac};
 use portwright_core::any_line::AnyLine;
 use portwright_core::api::{
@@ -849,6 +850,120 @@ pub fn restart(cx: &mut Cx) -> Step<'_> {
 
 /// Time a restarting board or hub gets to drop its old link before it is looked for again.
 const LINK_DROP: Duration = Duration::from_secs(2);
+
+/// Whether the board runs an image that crashes on demand (the firmware's feature `crash-test`).
+async fn crashes_on_demand(cx: &Cx) -> Result<bool, Halt> {
+    let mark = cx
+        .first()?
+        .debug()
+        .hub_read(test_image::REGISTER, test_image::MARK.len() as u8)
+        .await;
+    match mark {
+        Ok(mark) => Ok(mark == test_image::MARK),
+        // the link is what fails here, not the firmware
+        Err(e @ (Error::Link(_) | Error::NoDevice(_))) => Err(e.into()),
+        // the hub does not have the register, or the image leaves the debug level out
+        Err(_) => Ok(false),
+    }
+}
+
+/// Time from now until the plug has no USB device any more, `None` when it still has one after `limit`.
+async fn plug_goes_dark(cx: &Cx, limit: Duration) -> Result<Option<Duration>, Halt> {
+    let start = cx.site.now();
+    loop {
+        let on_plug = cx.on_plug().await?;
+        // a clock that was set back counts as no time
+        let passed = cx.site.now().duration_since(start).unwrap_or_default();
+        if on_plug == 0 {
+            return Ok(Some(passed));
+        }
+        if passed >= limit {
+            return Ok(None);
+        }
+        cx.site.wait(Duration::from_millis(10)).await;
+    }
+}
+
+/// The second board lives from the first one's plug VBUS, so it leaves the computer's listing when that goes off. The
+/// computer's own delay is in the time: it is an upper limit, a scope shows the real one.
+pub fn crash_power_off(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        /// Well below the watchdog, which ends a lockup after 8.2 s at most, and above the computer's delay.
+        const LIMIT: Duration = Duration::from_secs(1);
+        const WATCHDOG: Duration = Duration::from_secs(10);
+        const SOURCE: &str = "FEATURES.md FW-129, FW-130";
+        if !crashes_on_demand(cx).await? {
+            return Err(Halt::NotRun(
+                "the firmware does not crash on demand: it needs a build with the feature crash-test".to_owned(),
+            ));
+        }
+        cx.close(Which::Second).await;
+        for (crash, name, cause, message) in [
+            (
+                Crash::StackOverflow,
+                "stack_overflow",
+                "Fault",
+                "stack overflow",
+            ),
+            (
+                Crash::PanicInLogLine,
+                "panic_in_log_line",
+                "Panic",
+                "panicked",
+            ),
+            (
+                Crash::FaultInLogLine,
+                "fault_in_log_line",
+                "Fault",
+                "HardFault",
+            ),
+        ] {
+            cx.plug_on().await?;
+            if cx.wait_on_plug(true).await?.is_none() {
+                return Err(Halt::NotRun(
+                    "the computer lists no second board".to_owned(),
+                ));
+            }
+            let before = cx.first()?.device().boot_count().await?;
+            let data = [crash as u8];
+            cx.first()?
+                .debug()
+                .hub_write(test_image::REGISTER, &data)
+                .await?;
+            let dark = plug_goes_dark(cx, WATCHDOG).await?;
+            cx.within(
+                &format!("{name}_to_dark"),
+                dark.unwrap_or(WATCHDOG).as_secs_f64(),
+                "s",
+                (None, Some(LIMIT.as_secs_f64())),
+                SOURCE,
+            );
+            cx.close(Which::First).await;
+            cx.site.wait(LINK_DROP).await;
+            cx.connect(Which::First).await?;
+            let boots = cx.first()?.device().boot_count().await?;
+            let one_more = Some(f64::from(before.saturating_add(1)));
+            cx.within(
+                &format!("{name}_boot_count"),
+                f64::from(boots),
+                "",
+                (one_more, one_more),
+                SOURCE,
+            );
+            let reset = cx.first()?.device().last_reset().await?;
+            let is = format!("{:?}", reset.cause);
+            cx.expect(&format!("{name}_cause"), is, cause, SOURCE);
+            let told = reset.message.contains(message);
+            cx.expect(
+                &format!("{name}_is_in_the_record"),
+                yes_no(told),
+                "yes",
+                SOURCE,
+            );
+        }
+        Ok(())
+    })
+}
 
 pub fn hub_recover(cx: &mut Cx) -> Step<'_> {
     Box::pin(async move {

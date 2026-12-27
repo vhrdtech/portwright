@@ -74,6 +74,7 @@ The firmware is for revision B of the board. Cargo features turn parts on and of
 | `net` | on | The [network interface](../advanced/network.md): the API over WebSocket, and the start page. |
 | `adc-api` | on | The `adc` level of the API: every ADC channel by number, as `pw adc` reads them. |
 | `debug-api` | off | The `debug` level of the API, for bring-up and production tests. |
+| `crash-test` | off | Crashes on demand, for the check `crash-power-off` of `pw-bringup`. Brings `debug-api` with it. Never for daily use. |
 | `api-docs` | off | The API's documentation texts, as `ww introspect` shows them. |
 
 ### A smaller image without panic messages

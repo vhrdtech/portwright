@@ -2028,6 +2028,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `restart` expects VIO at the setting `vio_at_boot` (FW-110) and off without it.
   In setup `device`, `restart` and `firmware-update` are not run while that setting is not off: VIO stays off there.
   Open: the SWD check of the second board waits for FW-89.
+- 🧪 **CORE-41 Crashes on demand, and the time to power off**: the firmware feature `crash-test`
+  (`fw/portwright/src/crash_test.rs`, with `debug-api`, never in a release) crashes 50 ms after `debug.hub_write(0xE0, [N])`:
+  4 a stack overflow, 5 a panic inside a log line, 6 a HardFault inside one. The bench image for rev A has them too. No
+  change of the API. `pw-bringup` check `crash-power-off` (setup `chain`, `--hands-on`): the first board crashes with plug
+  VBUS on, and the second board must leave the USB listing within 1 s; then boot count, cause and message of the record.
+  The computer's delay is in that time, so it is an upper limit; a scope on plug VBUS shows the real one. Any other firmware:
+  not run, with the reason.
+  Not run on a board. To check: `cargo run --release --features crash-test` on the first board, then the check; the three
+  times are far below 1 s, and with firmware before FW-129 the overflow takes seconds.
 - 🧪 **CORE-30 Production test runner `pw-hwtest`** (`portwright_bench/src/hwtest/`): tests rev B boards one after another
   on the test jig, with the values, limits and files of CORE-28. The steps are the production tests of
   `verify_b153b.md`: PLUG-7, PWR-1 and PWR-2 first, where a failure ends the test with everything off. A limit names

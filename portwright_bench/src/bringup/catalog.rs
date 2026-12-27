@@ -412,6 +412,20 @@ pub static CHECKS: &[Check] = &[
         ..RESET
     },
     Check {
+        id: "crash-power-off",
+        covers: "CORE-41",
+        what: "a stack overflow, then a panic and a HardFault inside a log line, each with plug VBUS on: the time from \
+               the call to the second board's end, 50 ms until the crash in it, and the crash record",
+        setups: &[Chain],
+        switches: "plug VBUS at 5 V, crashes the first board three times",
+        heat: PLUG_PATH,
+        takes: Duration::from_secs(40),
+        hand_in: &[Chain],
+        power: true,
+        how: How::Run(checks::crash_power_off),
+        ..RESET
+    },
+    Check {
         id: "hub-recover",
         covers: "API-17",
         what: "a reset of the hub: the link comes back, one recovery more (in a chain the second board)",

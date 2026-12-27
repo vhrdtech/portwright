@@ -11,6 +11,8 @@ mod button;
 mod can;
 mod cmsis_dap;
 mod cpu;
+#[cfg(feature = "crash-test")]
+mod crash_test;
 mod expander;
 mod fault;
 mod hub;
@@ -251,6 +253,8 @@ async fn boot(spawner: embassy_executor::Spawner, word: portwright_board::boot::
     }
     spawner.spawn(unwrap!(boot::feed_task()));
     spawner.spawn(unwrap!(boot::healthy_task()));
+    #[cfg(feature = "crash-test")]
+    spawner.spawn(unwrap!(crash_test::crash_task()));
 
     spawner.spawn(unwrap!(led::led_task(b.leds)));
     // red: plug VBUS (`power`, off from boot on); green: running, all good

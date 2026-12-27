@@ -29,6 +29,8 @@ mod clock;
 mod cmsis_dap;
 #[path = "../../portwright/src/cpu.rs"]
 mod cpu;
+#[path = "../../portwright/src/crash_test.rs"]
+mod crash_test;
 mod expander;
 #[path = "../../portwright/src/fault.rs"]
 mod fault;
@@ -184,6 +186,7 @@ async fn boot(spawner: embassy_executor::Spawner, start: bench::Start) {
     spawner.spawn(unwrap!(boot::reboot_task()));
     spawner.spawn(unwrap!(hub::watchdog_task(hub)));
     spawner.spawn(unwrap!(bench::crash_task()));
+    spawner.spawn(unwrap!(crash_test::crash_task()));
 
     spawner.spawn(unwrap!(led::led_task(b.leds)));
     led::set(led::Led::Power, led::Mode::Off);

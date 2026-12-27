@@ -72,10 +72,12 @@ ignored = ["ww_can_bus", "ww_date_time"]
 
 [features]
 # the release firmware's defaults, and the `debug` level: the bench's own calls go through it (src/bench.rs)
-default = ["debug-button", "header-uart", "meter-samples", "adc-api", "net", "acm", "debug-api"]
+default = ["debug-button", "header-uart", "meter-samples", "adc-api", "net", "acm", "debug-api", "crash-test"]
 # image 2: linked behind the boot page, with the page in it. Without it image 1, which starts at 0x08000000
 boot-page = []
 debug-api = []
+# the release's src/crash_test.rs
+crash-test = []
 debug-button = []
 header-uart = []
 adc-api = []
