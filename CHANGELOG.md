@@ -105,6 +105,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Fixed
 
+- Firmware: `device.counters.watch` counts as left out, so apps no longer offer a stream that fails (API-9).
 - An observed value that the busy link refuses is sent a moment later, not lost; not run on a board (FW-125).
 - WebSocket calls no longer take up to 1.8 s while USB is busy; not run on a board (API-21).
 - A USB-C device on the plug attaches: the plug shows Rp for default USB current while it gives VBUS (FW-74).

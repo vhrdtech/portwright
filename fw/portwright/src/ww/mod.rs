@@ -297,6 +297,8 @@ mod server_impl {
                     "device.board.REWORKS",
                     "device.board.set_reworks",
                     "device.firmware.BUILD_RECORD",
+                    // a host polls `device.counters.read`, which is enough over USB
+                    "device.counters.watch",
                     "i2c.slave",
                     // no transceiver, termination or dedicated buffers on this board, and no use for the rest yet
                     "can.bus_errors",

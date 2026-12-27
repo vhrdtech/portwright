@@ -33,8 +33,6 @@ const BREAK_MS_MAX: u32 = portwright_board::sbu::BREAK_MS_MAX;
 pub struct MockServer {
     /// The modelled dongle, changed by handlers and by [super::MockDevice::with].
     pub state: MockState,
-    /// State of the counted stream `device_counters_watch` (never opened: `Unimplemented`)
-    pub device_counters_watch_stream: ww_stream::tx::Counted,
     /// State of the reliable stream `device_log_frames` (never opened: `Unimplemented`)
     pub device_log_frames_stream: ww_stream::tx::Reliable<ww_stream::store::RamRing<4096>>,
     /// `inputs.events`
@@ -111,7 +109,6 @@ impl MockServer {
         MockServer {
             clock_us: state.pin_wires.now_us,
             state,
-            device_counters_watch_stream: ww_stream::tx::Counted::new(),
             device_log_frames_stream: ww_stream::tx::Reliable::new(ww_stream::store::RamRing::new()),
             inputs_events_stream: ww_stream::tx::Counted::new(),
             unopened: ww_stream::tx::Counted::new(),
@@ -652,21 +649,6 @@ impl MockServer {
         _buffer: ww_counters::CounterBuffer,
     ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
         Unimplemented.into()
-    }
-
-    // optional, can be left out with omit = ["device.counters.watch"]
-    async fn device_counters_watch(
-        &mut self,
-        _cx: &mut Context<'_, impl EventOut>,
-        _period: ww_si::Second,
-    ) -> RpcResult<Result<ww_si::Second, CommonError<'_, Cause>>> {
-        Unimplemented.into()
-    }
-
-    async fn close_device_counters_watch(&mut self, _cx: &mut Context<'_, impl EventOut>) {}
-
-    async fn stream_device_counters_watch(&mut self) -> &mut ww_stream::tx::Counted {
-        &mut self.device_counters_watch_stream
     }
 
     // ---- ww_log::LogDefmt at device.log ----
@@ -3281,10 +3263,12 @@ pub mod api_impl {
         method_model = "_=immediate",
         property_model = "_=get_set",
         const_model = "BOARD|IDS|INFO|FIRMWARE=fn",
-        // as the firmware: no I2C slave mode (ww_i2c STD-35), its group answers Unimplemented; no board reworks list
+        // as the firmware: no I2C slave mode (ww_i2c STD-35), its group answers Unimplemented; no board reworks list,
+        // no stream of the counters
         omit = [
             "device.board.REWORKS",
             "device.board.set_reworks",
+            "device.counters.watch",
             "i2c.slave",
             "can.bus_errors",
             "can.bus_load",

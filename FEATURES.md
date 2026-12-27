@@ -1311,7 +1311,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - ✅ **API-9 Device contract**: `device.firmware` (`FirmwareInfo`, build id), `device.last_reset` (`LastReset`:
   cause, crash record, boot count, clear), `device.board`, `device.uid`, `device.label` (`UserInfo`: name 32 B and
   notes 256 B, in flash since API-19), `device.counters` (`ww_counters`: RAM and BKP buffers,
-  used words, build id; `watch` not implemented, polling `read` covers USB), `leds` as `ww_indication` (mode:
+  used words, build id; `watch` is in `omit`, polling `read` covers USB), `leds` as `ww_indication` (mode:
   `OnlyEssential` keeps the power LED; brightness in five steps; `identify` blinks both LEDs, `Busy` while running;
   RAM only). Code: `fw/portwright/src/ww/device.rs`, `ww/leds.rs`, `src/led.rs`, `src/last_reset.rs`. With FW-11,
   FW-13. Tested 15 Oct 2026 on B153A: `ww info`, `ww report` and `ww counters` (WireWeaver `987f09a9`) read
@@ -1803,6 +1803,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `pw-bringup` check `plug-off-after`; the red LED goes off without a blink; the time runs out with `pw` closed, with the
   PD source in a contract (VBUS off, CC open), and in the off time of `pw power cycle --off 5s`; a renewal in time keeps
   the plug on; a restart clears it.
+
+- 🐛 **API-90 `plug.cc` is not served**: the firmware answers `Unimplemented` (`get_plug_cc` in `fw/portwright/src/ww/plug.rs`),
+  while the API offers it as an observed property, Python has it and the check `plug_cc` of `pw-bringup` reads it. It is the
+  only stream or observed property left that does so. It is not `#[optional]`, so it cannot be in `omit`. To serve it:
+  the polarity from the PD source and sink on UCPD2 (API-24, API-30), `Unknown` without them, and the partner's pull.
 
 - 📋 **API-86 error list of pin events**: `ww_gpio` `Pin::event` lists only `Unsupported`, but the firmware also answers
   `WrongState` (analog mode), `InUse`, `Busy` and `NoPower`, so the host logs a warning at each refusal, as in API-76.

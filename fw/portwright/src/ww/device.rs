@@ -184,21 +184,6 @@ impl ServerState {
         Ready(Ok(()))
     }
 
-    // optional, can be left out with omit = ["device.counters.watch"]; polling `read` covers USB
-    pub(super) fn device_counters_watch(
-        &mut self,
-        _cx: &mut Context<'_, impl EventOut>,
-        _period: ww_si::Second,
-    ) -> RpcResult<Result<ww_si::Second, CommonError<'_, Cause>>> {
-        Unimplemented.into()
-    }
-
-    pub(super) fn close_device_counters_watch(&mut self, _cx: &mut Context<'_, impl EventOut>) {}
-
-    pub(super) fn stream_device_counters_watch(&mut self) -> &mut ww_stream::tx::Counted {
-        &mut self.unopened
-    }
-
     // ww_log::LogDefmt at device.log: the defmt log (src/log.rs). Its session starts at boot, so a host that resumes
     // it gets the log from before it connected (and from before a crash); opening it anew drops what is kept.
 

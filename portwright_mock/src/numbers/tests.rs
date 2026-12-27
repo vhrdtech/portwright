@@ -8,13 +8,14 @@ use wire_weaver::prelude::*;
 use wire_weaver::shrink_wrap::tail_bytes::TailBytesOwned;
 use wire_weaver::shrink_wrap::{SerializeShrinkWrap, SerializeShrinkWrapOwned, UVlq32Backfill};
 use wire_weaver::{CallContext, CriticalSectionRawMutex, EventBuffer, WireWeaverAsyncApiBackend};
+use wire_weaver_client::ww_error::RawCommonErrorOwned;
 use wire_weaver_client::ww_numeric::NumericValue;
 use wire_weaver_client::ww_self::{ApiItemOwned, TypeLocationOwned, TypeOwned};
 use ww_client_server::{
     ErrorKindOwned, EventKindOwned, EventOwned, MultiArgsOwned, MultiIndexOwned, PathKindOwned,
     RequestKindOwned, RequestOwned, ResourceIndex,
 };
-use ww_si::{Ampere, Prefix, Second, Volt, Watt};
+use ww_si::{Ampere, Baud, Prefix, Second, Volt, Watt};
 
 use super::{FIRMWARE_NUMBERS, MODEL, as_firmware_reads};
 use crate::{Backend, MAX_MESSAGE_LEN, MockServer, MockState, pace};
@@ -190,25 +191,55 @@ async fn a_nested_value_is_refused() {
     assert_eq!(state.meter_deadband, before.meter_deadband);
 }
 
-/// `device.counters.watch(period)`: with a good number it is `Unimplemented`, as this mock has no counters.
+fn open_stream(name: &str, args: TailBytesOwned) -> Vec<u8> {
+    request(
+        name,
+        RequestKindOwned::StreamOpen {
+            resume: None,
+            max_age: None,
+            raw: false,
+            args,
+        },
+    )
+}
+
+/// `uart.monitor(config)`: with a good baud rate the request reaches the handler, which finds no I/O voltage; with a
+/// number type the firmware lacks it does not.
 #[tokio::test]
 async fn a_stream_argument_is_refused() {
     let mut backend = backend(MockState::default());
     let open = |value| {
-        let args = payload(&Second::new(Prefix::Milli, value));
-        request(
-            "device.counters.watch",
-            RequestKindOwned::StreamOpen {
-                resume: None,
-                max_age: None,
-                raw: false,
-                args,
-            },
-        )
+        let config = ww_uart::MonitorConfig {
+            baud_rate: Baud::new(Prefix::Unit, value),
+            data_bits: ww_uart::DataBits::Eight,
+            parity: ww_uart::Parity::None,
+            stop_bits: ww_uart::StopBits::Stop1,
+            io_level: None,
+            idle_chars: ww_si::Count::new(10),
+        };
+        // `write` and not `payload`: an argument that may grow comes with its length
+        let mut buf = [0u8; 64];
+        let mut wr = BufWriter::new(&mut buf);
+        wr.write(&config).expect("fits");
+        let args = TailBytesOwned(wr.finish().expect("fits").to_vec());
+        open_stream("uart.monitor", args)
     };
-    let r = answer(&mut backend, &open(NumericValue::F32(100.0))).await;
+    let r = answer(&mut backend, &open(NumericValue::F32(9600.0))).await;
     assert!(matches!(r, Err(ErrorKindOwned::ArgsDesFailed)), "{r:?}");
-    let r = answer(&mut backend, &open(NumericValue::U8(100))).await;
+    let r = answer(&mut backend, &open(NumericValue::U16(9600))).await;
+    let no_power = matches!(
+        r,
+        Err(ErrorKindOwned::Common(RawCommonErrorOwned::NoPower { .. }))
+    );
+    assert!(no_power, "{r:?}");
+}
+
+/// `device.counters.watch` is in `omit`, as in the firmware: the server has no handler for it.
+#[tokio::test]
+async fn the_counters_have_no_stream() {
+    let mut backend = backend(MockState::default());
+    let period = payload(&Second::new(Prefix::Milli, NumericValue::U8(100)));
+    let r = answer(&mut backend, &open_stream("device.counters.watch", period)).await;
     assert!(matches!(r, Err(ErrorKindOwned::Unimplemented)), "{r:?}");
 }
 
