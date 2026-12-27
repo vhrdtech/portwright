@@ -1757,6 +1757,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   at 0.5 A and at 3 A, so the plan's stock-sink check did not pass; likely its stored voltage is not 5 V (it is set
   by the ZY's button): to check by hand, then ✅. Not yet: more PDOs, renegotiation, scripted scenarios, PD 3.0
   collision avoidance (FW-54), CLI-44, the ZY12PDN re-test on the FW-58 driver (owner, later). Labs `pd-both-sides`, `pd-edge-cases`.
+  Damaged frames from the device (usbpd 101.0.0, 9e2d030): `57 86` and an Extended_Control with 0 data bytes made 100.0.0
+  panic, so the dongle restarted. They are dropped without a GoodCRC now, and the contract holds: host test
+  `a_damaged_frame_leaves_the_source_running` (`portwright_board/tests/it/pd_sink.rs`), which fails with 100.0.0. Not run on
+  a board. To check on rev B: a contract with a phone as before; then `pd_probe` sends both frames after
+  Source_Capabilities and in the contract: no GoodCRC, VBUS stays on, `pw device reset-cause` has no new crash.
 - 🧪 **API-31 CAN levels**: `can[]` as `ww_can_bus::Can` (0 = SBU / FDCAN1, 1 = header / FDCAN2): bit timing, CAN FD,
   modes, filters, frames as a counted stream with timestamps, sends with the outcome of each (`tx_events`), error state
   and counters, recovery. Causes name CAN as the holder of its pins. API 0.13.3, wire w4.7. Host side in

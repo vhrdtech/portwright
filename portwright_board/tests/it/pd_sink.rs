@@ -73,6 +73,8 @@ struct Line {
     /// Messages so far, both ways, and the one of them that is lost.
     sent: usize,
     lose: Option<usize>,
+    /// Bytes the source hears right after the message of this number.
+    damaged: Option<(usize, Vec<u8>)>,
     vbus_off_until: u64,
     /// The object of the Request the source took.
     asked: Option<u32>,
@@ -81,17 +83,20 @@ struct Line {
 impl Line {
     /// Puts a message on the line; the lost one never arrives.
     fn put(&mut self, sink: bool, what: OnLine) {
-        let lost = self.lose == Some(self.sent);
+        let number = self.sent;
         self.sent += 1;
-        if lost {
-            return;
+        let at = now() + FRAME_US;
+        if self.lose != Some(number) {
+            let queue = if sink {
+                &mut self.to_source
+            } else {
+                &mut self.to_sink
+            };
+            queue.push_back((at, what));
         }
-        let queue = if sink {
-            &mut self.to_source
-        } else {
-            &mut self.to_sink
-        };
-        queue.push_back((now() + FRAME_US, what));
+        if let Some((_, bytes)) = self.damaged.take_if(|(after, _)| *after == number) {
+            self.to_source.push_back((at, OnLine::Message(bytes)));
+        }
     }
 
     fn vbus_mv(&self) -> i32 {
@@ -202,11 +207,18 @@ struct Outcome {
 
 /// Runs both until the sink ends or has held a contract for a second.
 fn run(answer: CapabilityResponse, lose: Option<usize>) -> Outcome {
+    run_on(
+        answer,
+        Line {
+            lose,
+            ..Line::default()
+        },
+    )
+}
+
+fn run_on(answer: CapabilityResponse, line: Line) -> Outcome {
     NOW.set(0);
-    let line: Shared = Rc::new(RefCell::new(Line {
-        lose,
-        ..Line::default()
-    }));
+    let line: Shared = Rc::new(RefCell::new(line));
     let charger = Charger {
         line: line.clone(),
         offers: offers(),
@@ -316,6 +328,39 @@ fn any_one_lost_message_is_made_up_for() {
         let out = run(CapabilityResponse::Accept, Some(lost));
         assert_eq!(out.end, None, "message {lost} lost");
         assert_eq!(out.sink.offers(), raw(), "message {lost} lost");
+    }
+}
+
+/// The device on the plug may send any bytes (API-30): these made usbpd 100.0.0 panic. They get no GoodCRC, and the
+/// contract comes and holds as without them.
+#[test]
+fn a_damaged_frame_leaves_the_source_running() {
+    let frames: [&[u8]; 3] = [
+        // an extended message without its extended header
+        &[0x57, 0x86],
+        // Extended_Control with 0 data bytes, unchunked and chunked
+        &[0x90, 0x90, 0x00, 0x00, 0x00, 0x00],
+        &[0x90, 0x90, 0x00, 0x80, 0x00, 0x00],
+    ];
+    for frame in frames {
+        for after in 0..8 {
+            let out = run_on(
+                CapabilityResponse::Accept,
+                Line {
+                    damaged: Some((after, frame.to_vec())),
+                    ..Line::default()
+                },
+            );
+            let case = format!("{frame:02x?} after message {after}");
+            assert_eq!(out.end, None, "{case}");
+            assert_eq!(out.sink.offers(), raw(), "{case}");
+            let line = out.line.borrow();
+            assert!(
+                line.damaged.is_none() && line.to_source.is_empty(),
+                "{case}: not heard"
+            );
+            assert_eq!(line.sent, 8, "{case}");
+        }
     }
 }
 

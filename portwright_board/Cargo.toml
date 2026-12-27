@@ -25,8 +25,8 @@ embassy-futures = "0.1.2"
 # the calibration record in the store the firmware keeps it in, over a flash whose power is cut (FW-9)
 ww_settings = { git = "https://github.com/vhrdtech/wire_weaver", features = ["fake-flash"] }
 # the source engine the firmware runs on the plug, against the board's own PD sink; the firmware's rev, without EPR as there
-usbpd = { git = "https://github.com/romixlab/usbpd", rev = "cb06f44b33385f5ec8c72d513f7a306727568446", default-features = false }
-usbpd-traits = { git = "https://github.com/romixlab/usbpd", rev = "cb06f44b33385f5ec8c72d513f7a306727568446", default-features = false }
+usbpd = { git = "https://github.com/romixlab/usbpd", rev = "9e2d03085b1b2bea0135ff2424d9bbc27130fe99", default-features = false }
+usbpd-traits = { git = "https://github.com/romixlab/usbpd", rev = "9e2d03085b1b2bea0135ff2424d9bbc27130fe99", default-features = false }
 
 [features]
 defmt = ["dep:defmt", "portwright_api/defmt"]

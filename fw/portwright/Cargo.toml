@@ -90,8 +90,8 @@ usb251xb = { version = "0.1.0", default-features = false, features = ["async", "
 # the PD source on the plug CC (API-30, src/pd.rs): usbpd's source policy engine, embassy's UCPD driver below it.
 # With its "defmt" feature: its message-type names (GoodCRC, ...) then come from defmt's table, not the image
 # (core::fmt's Debug, reached by its assert_ne!, kept ~0.8 KB of names); release flash shrank, API-73.
-usbpd = { version = "100", default-features = false, features = ["defmt"] }
-usbpd-traits = { version = "100", default-features = false }
+usbpd = { version = "101", default-features = false, features = ["defmt"] }
+usbpd-traits = { version = "101", default-features = false }
 # `can[]` (FW-36, feature `can`, src/can.rs): the FDCAN driver, without its `rcc` feature as embassy-stm32 owns RCC
 canzone = { git = "https://github.com/romixlab/canzone", rev = "6978c1b702a7b0a56e9565bb539e82e8780a1216", default-features = false, features = ["g0", "embassy", "defmt"], optional = true }
 
@@ -273,8 +273,8 @@ overflow-checks = false
 
 [patch.crates-io]
 # usbpd fork (FW-59): SOP in the driver trait, VDM hook, observer; a rev on its next, `cargo update -p usbpd` moves it
-usbpd = { git = "https://github.com/romixlab/usbpd", rev = "cb06f44b33385f5ec8c72d513f7a306727568446" }
-usbpd-traits = { git = "https://github.com/romixlab/usbpd", rev = "cb06f44b33385f5ec8c72d513f7a306727568446" }
+usbpd = { git = "https://github.com/romixlab/usbpd", rev = "9e2d03085b1b2bea0135ff2424d9bbc27130fe99" }
+usbpd-traits = { git = "https://github.com/romixlab/usbpd", rev = "9e2d03085b1b2bea0135ff2424d9bbc27130fe99" }
 embassy-stm32 = { git = "https://github.com/romixlab/embassy" }
 embassy-hal-internal = { git = "https://github.com/romixlab/embassy" }
 embassy-embedded-hal = { git = "https://github.com/romixlab/embassy" }

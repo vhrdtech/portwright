@@ -115,6 +115,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Fixed
 
+- PD on the plug: a damaged frame from the device no longer restarts the dongle (usbpd 101.0.0); not run on a board (API-30).
 - Firmware: a crash inside a log line restarts at once, not after the watchdog's 8.2 s; not run on a board (FW-130).
 - Firmware: a stack overflow switches the outputs off and leaves a crash record named `stack overflow`; not run on a board (FW-129).
 - Network: a connection ends only once its data is acknowledged, or is reset after 1 s; not run on a board (FW-131).
