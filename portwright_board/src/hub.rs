@@ -107,7 +107,7 @@ pub fn check<E>(config: &Config, mut read: impl FnMut(u8, &mut [u8]) -> Result<(
             return Check::NoAnswer;
         }
         // chunk 0 starts with VID/PID, all-zero only before a config
-        if first == 0 && data[..4] == [0; 4] {
+        if first == 0 && data.starts_with(&[0; 4]) {
             return Check::Unconfigured;
         }
         let differs = expected.iter().zip(data.iter()).position(|(e, r)| e != r);

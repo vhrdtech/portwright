@@ -90,19 +90,23 @@ impl HoldWatch {
         HoldWatch { run_us: 0 }
     }
 
-    /// The sequences of one ADC update, oldest first: whether VBUS was above its limit in each, and how long a
-    /// sequence takes. Returns the newest sequence, counted from 0, at which a run of them had lasted
+    /// The sequences of one ADC update, oldest first: what was sampled in each where VBUS was above its limit, `None`
+    /// where it was not, and how long a sequence takes. Returns the newest sequence at which a run of them had lasted
     /// [`VBUS_HOLD_US`].
-    pub fn update(&mut self, above: impl Iterator<Item = bool>, sequence_us: u32) -> Option<usize> {
+    pub fn update<T>(
+        &mut self,
+        above: impl Iterator<Item = Option<T>>,
+        sequence_us: u32,
+    ) -> Option<T> {
         let mut held = None;
-        for (i, above) in above.enumerate() {
-            self.run_us = if above {
+        for above in above {
+            self.run_us = if above.is_some() {
                 self.run_us.saturating_add(sequence_us)
             } else {
                 0
             };
             if self.run_us >= VBUS_HOLD_US {
-                held = Some(i);
+                held = above;
             }
         }
         held
@@ -1005,29 +1009,34 @@ mod tests {
         assert!(divider_code_x16(22_000, 0, 10_000, 1_620) > 65_520);
     }
 
+    /// Each sequence above its limit, by its number.
+    fn numbered(above: &[bool]) -> impl Iterator<Item = Option<usize>> {
+        above
+            .iter()
+            .enumerate()
+            .map(|(i, above)| above.then_some(i))
+    }
+
     #[test]
     fn hold_watch_needs_a_run() {
         let mut w = HoldWatch::new();
+        let mut update = |above: &[bool], us| w.update(numbered(above), us);
         // 4 sequences of 714 us are 2.9 ms, the 5th passes 3 ms
-        assert_eq!(w.update([true; 4].into_iter(), 714), None, "2.9 ms");
+        assert_eq!(update(&[true; 4], 714), None, "2.9 ms");
         assert_eq!(
-            w.update([true, false].into_iter(), 714),
+            update(&[true, false], 714),
             Some(0),
             "on from the last update"
         );
+        assert_eq!(update(&[true; 4], 714), None, "the gap started it over");
         assert_eq!(
-            w.update([true; 4].into_iter(), 714),
-            None,
-            "the gap started it over"
-        );
-        assert_eq!(
-            w.update([false, true, true, false].into_iter(), 714),
+            update(&[false, true, true, false], 714),
             None,
             "a short run"
         );
         // a longer sequence needs fewer of them, and the newest one of the run counts
         assert_eq!(
-            w.update([true, true, true, true, false].into_iter(), 1082),
+            update(&[true, true, true, true, false], 1082),
             Some(3),
             "the last one above"
         );
@@ -1129,7 +1138,7 @@ mod tests {
         // 2 ms of U601's turn-on with the receptacle dipping under a charged plug: three base sequences
         let mut w = HoldWatch::new();
         let dip = [false, true, true, true, false, false];
-        assert_eq!(w.update(dip.into_iter(), 714), None, "under 3 ms");
+        assert_eq!(w.update(numbered(&dip), 714), None, "under 3 ms");
     }
 
     #[test]

@@ -388,7 +388,8 @@ async fn stop(mut running: Running) -> FdCan<ConfigMode> {
 
 /// On the bus until a command needs the controller off it.
 async fn run(port: Port, can: &mut Running, hw: &HwConfig, outbox: &mut Outbox) -> Command {
-    let i = port as usize;
+    let (commands, tx_ready) = (&COMMANDS[port as usize], &TX_READY[port as usize]);
+    let replies = &REPLIES[port as usize];
     let sends = sending!(&*can, _c => true, false);
     let mut bus_off_since: Option<Instant> = None;
     loop {
@@ -405,19 +406,19 @@ async fn run(port: Port, can: &mut Running, hw: &HwConfig, outbox: &mut Outbox) 
             }
         };
         let woken = select4(
-            COMMANDS[i].receive(),
+            commands.receive(),
             async { each!(&mut *can, c => c.wait_interrupts(EVENTS).await) },
-            TX_READY[i].wait(),
+            tx_ready.wait(),
             tick,
         )
         .await;
         match woken {
-            Either4::First(Command::Recover) => REPLIES[i].signal(recover(can)),
+            Either4::First(Command::Recover) => replies.signal(recover(can)),
             Either4::First(Command::TxAbort) => {
                 let queued = abort_queued(port, outbox);
                 let in_controller = sending!(&mut *can, c => c.cancel_pending(), 0);
                 outbox.cancelled();
-                REPLIES[i].signal(Reply::Aborted(queued + in_controller));
+                replies.signal(Reply::Aborted(queued + in_controller));
             }
             Either4::First(command) => return command,
             Either4::Second(flags) => count_overruns(port, flags),
@@ -433,15 +434,16 @@ async fn run(port: Port, can: &mut Running, hw: &HwConfig, outbox: &mut Outbox) 
 
 /// Off the bus: nothing is sent.
 async fn off_bus(port: Port, outbox: &mut Outbox) -> Command {
-    let i = port as usize;
+    let (commands, tx_ready) = (&COMMANDS[port as usize], &TX_READY[port as usize]);
+    let replies = &REPLIES[port as usize];
     loop {
         drop_queued(port, outbox);
-        match embassy_futures::select::select(COMMANDS[i].receive(), TX_READY[i].wait()).await {
+        match embassy_futures::select::select(commands.receive(), tx_ready.wait()).await {
             embassy_futures::select::Either::First(Command::Recover) => {
-                REPLIES[i].signal(Reply::NotBusOff);
+                replies.signal(Reply::NotBusOff);
             }
             embassy_futures::select::Either::First(Command::TxAbort) => {
-                REPLIES[i].signal(Reply::Aborted(abort_queued(port, outbox)));
+                replies.signal(Reply::Aborted(abort_queued(port, outbox)));
             }
             embassy_futures::select::Either::First(command) => return command,
             embassy_futures::select::Either::Second(()) => {}

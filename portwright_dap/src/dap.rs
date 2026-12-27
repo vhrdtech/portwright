@@ -177,17 +177,22 @@ impl<'a> Request<'a> {
         Some(head)
     }
 
+    fn array<const N: usize>(&mut self) -> Option<[u8; N]> {
+        let (head, rest) = self.0.split_first_chunk()?;
+        self.0 = rest;
+        Some(*head)
+    }
+
     fn u8(&mut self) -> Option<u8> {
-        self.bytes(1).map(|b| b[0])
+        self.array().map(u8::from_le_bytes)
     }
 
     fn u16(&mut self) -> Option<u16> {
-        self.bytes(2).map(|b| u16::from_le_bytes([b[0], b[1]]))
+        self.array().map(u16::from_le_bytes)
     }
 
     fn u32(&mut self) -> Option<u32> {
-        self.bytes(4)
-            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        self.array().map(u32::from_le_bytes)
     }
 }
 

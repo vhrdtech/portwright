@@ -2356,6 +2356,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "portwright_panics"
+version = "0.40.0"
+dependencies = [
+ "addr2line",
+ "clap",
+ "object 0.36.7",
+ "rustc-demangle",
+ "serde",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
 name = "portwright_stamp"
 version = "0.40.0"
 dependencies = [

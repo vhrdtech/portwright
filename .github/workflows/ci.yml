@@ -91,6 +91,8 @@ jobs:
       - run: cargo install --locked flip-link@0.1.12
       - run: just fw-build
       - run: just fw-build --release
+      # the images are built: this only copies them and holds their panics to fw/portwright/panics.toml
+      - run: just fw-panics
 
   package:
     name: just package

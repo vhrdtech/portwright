@@ -25,6 +25,7 @@
 //! - VBUS_IN, the plug's VBUS and the current are corrected with the board's calibration ([`set_calibration`], FW-9)
 
 use core::cell::Cell;
+use core::num::{NonZeroU32, NonZeroUsize};
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use defmt::{info, unwrap, warn};
@@ -64,13 +65,13 @@ const SAMPLE_TIME_EXTERNAL: SampleTime = SampleTime::Cycles795;
 /// Hardware oversampling: 32 conversions summed and shifted right by 1, so each DMA value is the channel
 /// average in 1/16 LSB (<= 65520, the 16 bit data register limit), the unit the conversions below work in.
 /// Conversion = sample time + 12.5 cycles, so at 32 MHz one oversampled channel takes 173 us (internal) or
-/// 92 us (external): one sequence every 714 us (Base, ~1.4 kHz), and longer with more inputs ([`sequence_us`]).
+/// 92 us (external): one sequence every 714 us (Base, ~1.4 kHz), and longer with more inputs ([`Sequence::us`]).
 const OVERSAMPLING: Oversampling = Oversampling::new(OversamplingRatio::X32, 1);
 const INTERNAL_US: u32 = 173;
 const EXTERNAL_US: u32 = 92;
 /// Averaged calibration runs.
 const CAL_ITERATIONS: u32 = 8;
-/// DMA ring buffer length in samples. A set uses the part of it whose halves hold whole sequences ([`half_len`]),
+/// DMA ring buffer length in samples. A set uses the part of it whose halves hold whole sequences ([`Sequence::per_half`]),
 /// giving one [`Readings`] update per 14.3 ms (Base) at 32 MHz.
 const DMA_BUF_LEN: usize = 240;
 const HALF_LEN_MAX: usize = DMA_BUF_LEN / 2;
@@ -222,12 +223,12 @@ pub fn reset_totals() {
 
 static WINDOW_US: AtomicU32 = AtomicU32::new(DEFAULT_WINDOW_US);
 
-const BASE: &[Input] = order(ChannelSet::Base, false);
+const BASE: &Sequence = Sequence::of(ChannelSet::Base, false);
 
 /// Longest averaging window: one DMA half buffer of the quickest set.
-pub const WINDOW_MAX_US: u32 = sequences(BASE) * sequence_us(BASE);
+pub const WINDOW_MAX_US: u32 = BASE.per_half.get() * BASE.us.get();
 /// Shortest: one sequence of the base set and one more input. A set with a longer sequence averages one.
-pub const WINDOW_MIN_US: u32 = sequence_us(BASE) + EXTERNAL_US;
+pub const WINDOW_MIN_US: u32 = BASE.us.get() + EXTERNAL_US;
 
 /// Averaging window of [`Readings`], in us; the ADC task takes it at the next update.
 pub fn set_window_us(us: u32) {
@@ -312,54 +313,123 @@ fn sample_half_cycles(t: SampleTime) -> u32 {
     }
 }
 
-// With CHSELRMOD = 0 the G0 always scans enabled channels in ascending channel number order (SCANDIR = 0),
-// whatever the order passed to embassy, so the lists below are in that order (checked at startup).
-const fn order(set: ChannelSet, vio: bool) -> &'static [Input] {
-    use Input::*;
-    match (set, vio) {
-        // channels 3, 5, 7, 8, 12, 13
-        (ChannelSet::Base, false) => &[Pa3, VbusPlug, Pa7, Pb0, Temp, Vrefint],
-        // and channel 0
-        (ChannelSet::Base, true) => &[Vio, Pa3, VbusPlug, Pa7, Pb0, Temp, Vrefint],
-        // channels 3, 5, 7, 8, 9, 12, 13
-        (ChannelSet::Extended, false) => &[Pa3, VbusPlug, Pa7, Pb0, H0, Temp, Vrefint],
-        // and channel 0
-        (ChannelSet::Extended, true) => &[Vio, Pa3, VbusPlug, Pa7, Pb0, H0, Temp, Vrefint],
-        // channels 0, 3, 5, 7, 8, 9, 11, 12, 13, 15
-        (ChannelSet::Full, _) => &[Vio, Pa3, VbusPlug, Pa7, Pb0, H0, Sbu1, Temp, Vrefint, Sbu2],
+/// What one round of the converter samples: the inputs of a set, and the place of each one in the round. Made by the
+/// compiler, so a list without an input that every set needs does not build.
+struct Sequence {
+    order: &'static [Input],
+    /// The length of `order`.
+    len: NonZeroUsize,
+    /// One round takes this long (see [`OVERSAMPLING`]): sets how many of them make a window.
+    us: NonZeroU32,
+    /// Rounds in a DMA half buffer.
+    per_half: NonZeroU32,
+    pa3: usize,
+    pa7: usize,
+    pb0: usize,
+    vbus_plug: usize,
+    temp: usize,
+    vrefint: usize,
+    h0: Option<usize>,
+    vio: Option<usize>,
+    sbu1: Option<usize>,
+    sbu2: Option<usize>,
+}
+
+impl Sequence {
+    // With CHSELRMOD = 0 the G0 always scans enabled channels in ascending channel number order (SCANDIR = 0),
+    // whatever the order passed to embassy, so the lists below are in that order (checked at startup).
+    const fn of(set: ChannelSet, vio: bool) -> &'static Self {
+        use Input::*;
+        match (set, vio) {
+            // channels 3, 5, 7, 8, 12, 13
+            (ChannelSet::Base, false) => {
+                const { &Self::new(&[Pa3, VbusPlug, Pa7, Pb0, Temp, Vrefint]) }
+            }
+            // and channel 0
+            (ChannelSet::Base, true) => {
+                const { &Self::new(&[Vio, Pa3, VbusPlug, Pa7, Pb0, Temp, Vrefint]) }
+            }
+            // channels 3, 5, 7, 8, 9, 12, 13
+            (ChannelSet::Extended, false) => {
+                const { &Self::new(&[Pa3, VbusPlug, Pa7, Pb0, H0, Temp, Vrefint]) }
+            }
+            // and channel 0
+            (ChannelSet::Extended, true) => {
+                const { &Self::new(&[Vio, Pa3, VbusPlug, Pa7, Pb0, H0, Temp, Vrefint]) }
+            }
+            // channels 0, 3, 5, 7, 8, 9, 11, 12, 13, 15
+            (ChannelSet::Full, _) => {
+                const { &Self::new(&[Vio, Pa3, VbusPlug, Pa7, Pb0, H0, Sbu1, Temp, Vrefint, Sbu2]) }
+            }
+        }
+    }
+
+    const fn new(order: &'static [Input]) -> Self {
+        assert!(order.len() <= INPUTS, "an input is in the list twice");
+        let len = NonZeroUsize::new(order.len()).expect("an empty list");
+        let mut us = 0;
+        let mut i = 0;
+        while i < order.len() {
+            us += if order[i].is_internal() {
+                INTERNAL_US
+            } else {
+                EXTERNAL_US
+            };
+            i += 1;
+        }
+        Self {
+            order,
+            len,
+            us: NonZeroU32::new(us).expect("a round takes time"),
+            per_half: NonZeroU32::new((HALF_LEN_MAX / order.len()) as u32)
+                .expect("a half buffer holds a round"),
+            pa3: always(order, Input::Pa3),
+            pa7: always(order, Input::Pa7),
+            pb0: always(order, Input::Pb0),
+            vbus_plug: always(order, Input::VbusPlug),
+            temp: always(order, Input::Temp),
+            vrefint: always(order, Input::Vrefint),
+            h0: place(order, Input::H0),
+            vio: place(order, Input::Vio),
+            sbu1: place(order, Input::Sbu1),
+            sbu2: place(order, Input::Sbu2),
+        }
+    }
+
+    /// Samples in a DMA half buffer: whole rounds only.
+    const fn half_len(&self) -> usize {
+        self.per_half.get() as usize * self.len.get()
+    }
+
+    /// The codes of the input at `place`, one of each round in `samples`, oldest first.
+    fn column(&self, samples: &[u16], place: usize) -> impl Iterator<Item = u32> {
+        let codes = samples.iter().skip(place).step_by(self.len.get());
+        codes.map(|&code| u32::from(code))
     }
 }
 
-/// One sequence of `order` takes this long (see [`OVERSAMPLING`]): sets how many sequences make a window.
-const fn sequence_us(order: &[Input]) -> u32 {
-    let mut us = 0;
+/// Where `input` is in `order`.
+const fn place(order: &[Input], input: Input) -> Option<usize> {
     let mut i = 0;
     while i < order.len() {
-        us += if order[i].is_internal() {
-            INTERNAL_US
-        } else {
-            EXTERNAL_US
-        };
+        if order[i] as usize == input as usize {
+            return Some(i);
+        }
         i += 1;
     }
-    us
+    None
 }
 
-/// Sequences of `order` in a DMA half buffer.
-const fn sequences(order: &[Input]) -> u32 {
-    (HALF_LEN_MAX / order.len()) as u32
+/// Where an input that every set has is in `order`.
+const fn always(order: &[Input], input: Input) -> usize {
+    place(order, input).expect("an input that every set needs is not in the list")
 }
 
 // the guard gets its updates no later with VIO sampled: 13.7 ms apart instead of 14.3 ms
 const _: () = {
-    const VIO: &[Input] = order(ChannelSet::Base, true);
-    assert!(sequences(VIO) * sequence_us(VIO) <= WINDOW_MAX_US);
+    const VIO: &Sequence = Sequence::of(ChannelSet::Base, true);
+    assert!(VIO.per_half.get() * VIO.us.get() <= WINDOW_MAX_US);
 };
-
-/// Samples in a DMA half buffer of `order`: whole sequences only.
-const fn half_len(order: &[Input]) -> usize {
-    sequences(order) as usize * order.len()
-}
 
 /// The external inputs, made once at boot: making a channel sets its pin analog, which must not happen to a pin that
 /// another function took since.
@@ -408,8 +478,8 @@ struct Wanted {
 }
 
 impl Wanted {
-    const fn order(self) -> &'static [Input] {
-        order(self.set, self.vio)
+    const fn sequence(self) -> &'static Sequence {
+        Sequence::of(self.set, self.vio)
     }
 }
 
@@ -538,8 +608,8 @@ async fn run(
         temperature.is_two_points()
     );
 
-    let order = wanted.order();
-    let half_len = half_len(order);
+    let seq = wanted.sequence();
+    let half_len = seq.half_len();
     // copies of the channels made at boot: no pin changes its mode here
     let mut channels: [Option<BorrowedAdcChannel<'_, ADC1>>; INPUTS] = [const { None }; INPUTS];
     for (slot, ch) in channels.iter_mut().zip(&mut inputs.0) {
@@ -549,22 +619,26 @@ async fn run(
     channels[Input::Vrefint as usize] = Some(vrefint.reborrow_adc());
     let mut last_ch = None;
     let mut hw_channels = [0u8; INPUTS];
-    let sequence = order.iter().enumerate().map(|(i, &input)| {
-        let ch = unwrap!(channels[input as usize].take());
-        let hw = ch.get_hw_channel();
-        defmt::assert!(
-            last_ch < Some(hw),
-            "ADC sequence must be in ascending channel order"
-        );
-        last_ch = Some(hw);
-        hw_channels[i] = hw;
-        (ch, input.sample_time())
-    });
+    let sequence = seq
+        .order
+        .iter()
+        .zip(&mut hw_channels)
+        .map(|(&input, slot)| {
+            let ch = unwrap!(channels[input as usize].take());
+            let hw = ch.get_hw_channel();
+            defmt::assert!(
+                last_ch < Some(hw),
+                "ADC sequence must be in ascending channel order"
+            );
+            last_ch = Some(hw);
+            *slot = hw;
+            (ch, input.sample_time())
+        });
 
     // Sample times per channel (SMPSEL) and CHSELR with its CCRDY handshake are set up by embassy
     let mut ring = adc.into_ring_buffered(dma, &mut dma_buf[..2 * half_len], Irqs, sequence, None);
     let smpr = pac::ADC1.smpr().read();
-    for (&input, &hw) in order.iter().zip(&hw_channels) {
+    for (&input, &hw) in seq.order.iter().zip(&hw_channels) {
         let slot = smpr.smpsel(hw as usize) as usize;
         defmt::assert!(
             smpr.smp(slot) == input.sample_time(),
@@ -575,10 +649,8 @@ async fn run(
     info!("ADC: SMPR {:#010x}", smpr.0);
     ring.start();
 
-    let pos = |input: Input| order.iter().position(|&i| i == input);
     let mut samples = [0u16; HALF_LEN_MAX];
     let samples = &mut samples[..half_len];
-    let sequence_us = sequence_us(order);
     let mut rating = HoldWatch::new();
     let mut reverse = HoldWatch::new();
     #[cfg(feature = "debug-adc")]
@@ -597,25 +669,21 @@ async fn run(
 
         // The newest `n` sequences of the half buffer (the meter window, at least one), averaged on top of the
         // hardware oversampling: in 1/16 LSB (<= 65520)
-        let n = (window_us() / sequence_us).clamp(1, sequences(order));
-        let newest = &samples[half_len - n as usize * order.len()..];
-        let avg_x16 = |p: usize| {
-            let sum: u32 = newest
-                .iter()
-                .skip(p)
-                .step_by(order.len())
-                .map(|&s| s as u32)
-                .sum();
-            (sum + n / 2) / n
+        let n = NonZeroU32::new(window_us() / seq.us)
+            .unwrap_or(NonZeroU32::MIN)
+            .min(seq.per_half);
+        let older = (seq.per_half.get() - n.get()) as usize;
+        let avg_x16 = |place: usize| {
+            let sum: u32 = seq.column(samples, place).skip(older).sum();
+            (sum + n.get() / 2) / n
         };
 
-        let vref_x16 = avg_x16(unwrap!(pos(Input::Vrefint))).max(1);
+        let vref_x16 = avg_x16(seq.vrefint).max(1);
         let vdda_mv =
             ((VREF_CALIB_MV * vrefint_cal * 16 + vref_x16 / 2) / vref_x16).min(VDDA_MAX_MV);
         let code_mv =
             |code_x16: u32| ((vdda_mv * code_x16 + FULL_SCALE * 8) / (FULL_SCALE * 16)) as u16;
-        let to_mv = |p: usize| code_mv(avg_x16(p));
-        let mv = |input: Input| pos(input).map(to_mv);
+        let mv = |place: usize| code_mv(avg_x16(place));
         // Scaled back through the divider from the 1/16 mV pin voltage to keep resolution
         let nominal_mv = |code_x16: u32| {
             let pin_x16 = vdda_mv * code_x16 / FULL_SCALE;
@@ -625,10 +693,7 @@ async fn run(
         let calibration = calibration().unwrap_or(Calibration::NOMINAL);
         let input_mv = |code_x16: u32| calibration.vbus_in_mv(nominal_mv(code_x16));
         let plug_mv = |code_x16: u32| calibration.vbus_plug_mv(nominal_mv(code_x16));
-        let pa3 = unwrap!(pos(Input::Pa3));
-        let pb0 = unwrap!(pos(Input::Pb0));
-        let pa5 = unwrap!(pos(Input::VbusPlug));
-        let input_voltage_mv = input_mv(avg_x16(pa3));
+        let input_voltage_mv = input_mv(avg_x16(seq.pa3));
         // Offset from the VDDA / 2 reference in codes (ratiometric, so exact whatever VDDA is), then
         // mA = mV * 1000 / (gain * shunt_mOhm), from the 1/16 mV voltage to keep resolution
         // REF minus output: the amplifier output drops below REF when the DUT is charged (B153A INA181 IN+ on the
@@ -641,53 +706,50 @@ async fn run(
             let nominal_ma = ((pb0_x16 * 1000 + half) / div) as i16;
             calibration.current_ma(nominal_ma, vbus_in_mv)
         };
-        let input_current_ma = current_ma(avg_x16(pb0), input_voltage_mv);
+        let input_current_ma = current_ma(avg_x16(seq.pb0), input_voltage_mv);
 
         // Worst case of all sequences in the half buffer, for the guard: highest PA3 and PA5 code, PB0 code furthest from
         // the VDDA / 2 reference (codes only here, one conversion each at the end)
-        let (mut pa3_max, mut pa5_max) = (0u16, 0u16);
-        let (mut pb0_min, mut pb0_max) = (u16::MAX, 0u16);
-        for seq in samples.chunks_exact(order.len()) {
-            pa3_max = pa3_max.max(seq[pa3]);
-            pa5_max = pa5_max.max(seq[pa5]);
-            pb0_min = pb0_min.min(seq[pb0]);
-            pb0_max = pb0_max.max(seq[pb0]);
-        }
-        let peak_mv = |input: Input| {
-            let codes = samples.iter().skip(pos(input)?).step_by(order.len());
-            codes.max().map(|&code| code_mv(code as u32))
-        };
-        let sbu_peak = peak_mv(Input::Sbu1)
-            .zip(peak_mv(Input::Sbu2))
+        let pa3_max = seq.column(samples, seq.pa3).fold(0, u32::max);
+        let pa5_max = seq.column(samples, seq.vbus_plug).fold(0, u32::max);
+        let pb0_min = seq.column(samples, seq.pb0).fold(u32::MAX, u32::min);
+        let pb0_max = seq.column(samples, seq.pb0).fold(0, u32::max);
+        let peak_mv = |place: usize| seq.column(samples, place).max().map(code_mv);
+        let sbu_peak = seq
+            .sbu1
+            .and_then(peak_mv)
+            .zip(seq.sbu2.and_then(peak_mv))
             .map(|(sbu1_mv, sbu2_mv)| Lines { sbu1_mv, sbu2_mv });
         // nominal codes: no calibration moves this cut or the reverse-power guard
         let vbus_code = |mv| divider_code_x16(mv, vdda_mv, PA3_R_TOP_OHM, PA3_R_BOT_OHM);
         let rating_code = vbus_code(RATING_MV as u32);
-        let above_rating = rating.update(
-            samples
-                .chunks_exact(order.len())
-                .map(|seq| seq[pa3].max(seq[pa5]) as u32 > rating_code),
-            sequence_us,
-        );
-        let above_rating = above_rating.is_some();
+        // both VBUS of each round: the receptacle's, the plug's
+        let both = || {
+            let plug = seq.column(samples, seq.vbus_plug);
+            seq.column(samples, seq.pa3).zip(plug)
+        };
+        let above_rating = rating
+            .update(
+                both().map(|(pa3, pa5)| (pa3.max(pa5) > rating_code).then_some(())),
+                seq.us.get(),
+            )
+            .is_some();
         let margin_code = vbus_code(REVERSE_MARGIN_MV.load(Ordering::Relaxed));
-        let plug_above = reverse.update(
-            samples
-                .chunks_exact(order.len())
-                .map(|seq| plug_above_receptacle(seq[pa5] as u32, seq[pa3] as u32, margin_code)),
-            sequence_us,
-        );
-        let plug_above = plug_above.map(|k| {
-            let seq = &samples[k * order.len()..];
-            PlugAbove {
-                plug_mv: i32::from(plug_mv(seq[pa5] as u32)),
-                vbus_mv: i32::from(input_mv(seq[pa3] as u32)),
-            }
-        });
-        let peak_input_voltage_mv = input_mv(pa3_max as u32);
+        let plug_above = reverse
+            .update(
+                both().map(|(pa3, pa5)| {
+                    plug_above_receptacle(pa5, pa3, margin_code).then_some((pa3, pa5))
+                }),
+                seq.us.get(),
+            )
+            .map(|(pa3, pa5)| PlugAbove {
+                plug_mv: i32::from(plug_mv(pa5)),
+                vbus_mv: i32::from(input_mv(pa3)),
+            });
+        let peak_input_voltage_mv = input_mv(pa3_max);
         let (i_low, i_high) = (
-            current_ma(pb0_min as u32, input_voltage_mv),
-            current_ma(pb0_max as u32, input_voltage_mv),
+            current_ma(pb0_min, input_voltage_mv),
+            current_ma(pb0_max, input_voltage_mv),
         );
         let peak_input_current_ma = if i_low.unsigned_abs() >= i_high.unsigned_abs() {
             i_low
@@ -695,40 +757,40 @@ async fn run(
             i_high
         };
 
-        let temp_cdeg = temperature.cdeg(avg_x16(unwrap!(pos(Input::Temp))) as u16, vdda_mv);
+        let temp_cdeg = temperature.cdeg(avg_x16(seq.temp) as u16, vdda_mv);
 
-        let code = |input: Input| pos(input).map_or(0, |p| ((avg_x16(p) + 8) / 16) as u16);
+        let code = |place: usize| ((avg_x16(place) + 8) / 16) as u16;
         let now = Instant::now();
         let now_ms = now.as_millis() as u32;
         let readings = Readings {
             raw: Raw {
-                vref: code(Input::Vrefint),
-                temp: code(Input::Temp),
-                input_voltage: code(Input::Pa3),
-                button_switch: code(Input::Pa7),
-                input_current: code(Input::Pb0),
-                h0: code(Input::H0),
-                vbus_plug: code(Input::VbusPlug),
-                sbu1: code(Input::Sbu1),
-                sbu2: code(Input::Sbu2),
+                vref: code(seq.vrefint),
+                temp: code(seq.temp),
+                input_voltage: code(seq.pa3),
+                button_switch: code(seq.pa7),
+                input_current: code(seq.pb0),
+                h0: seq.h0.map_or(0, code),
+                vbus_plug: code(seq.vbus_plug),
+                sbu1: seq.sbu1.map_or(0, code),
+                sbu2: seq.sbu2.map_or(0, code),
             },
             t_ms: now_ms,
             vdda_mv: vdda_mv as u16,
             temp_cdeg,
             input_voltage_mv,
-            button_switch_mv: unwrap!(mv(Input::Pa7)),
+            button_switch_mv: mv(seq.pa7),
             input_current_ma,
             peak_input_voltage_mv,
             peak_input_current_ma,
-            vbus_plug_mv: plug_mv(avg_x16(pa5)),
-            peak_vbus_plug_mv: plug_mv(pa5_max as u32),
+            vbus_plug_mv: plug_mv(avg_x16(seq.vbus_plug)),
+            peak_vbus_plug_mv: plug_mv(pa5_max),
             above_rating,
             plug_above,
-            h0_mv: mv(Input::H0),
-            sbu1_mv: mv(Input::Sbu1),
-            sbu2_mv: mv(Input::Sbu2),
+            h0_mv: seq.h0.map(mv),
+            sbu1_mv: seq.sbu1.map(mv),
+            sbu2_mv: seq.sbu2.map(mv),
             sbu_peak,
-            vio_mv: mv(Input::Vio),
+            vio_mv: seq.vio.map(mv),
         };
         LATEST.lock(|l| l.set(Some(readings)));
         crate::power::on_adc();
@@ -742,15 +804,14 @@ async fn run(
             && m.is_sampling()
         {
             let now_us = now.as_micros() as u32;
-            let count = sequences(order);
-            for (k, seq) in samples.chunks_exact(order.len()).enumerate() {
-                let t_us = now_us.wrapping_sub((count - 1 - k as u32) * sequence_us);
-                let vbus_in_mv = input_mv(seq[pa3] as u32);
-                m.push(
-                    t_us,
-                    vbus_in_mv as i32,
-                    current_ma(seq[pb0] as u32, vbus_in_mv) as i32,
-                );
+            let rounds = seq
+                .column(samples, seq.pa3)
+                .zip(seq.column(samples, seq.pb0));
+            for (k, (pa3, pb0)) in rounds.enumerate() {
+                let newer = seq.per_half.get() - 1 - k as u32;
+                let t_us = now_us.wrapping_sub(newer * seq.us.get());
+                let vbus_in_mv = input_mv(pa3);
+                m.push(t_us, vbus_in_mv as i32, current_ma(pb0, vbus_in_mv) as i32);
             }
         }
 
@@ -782,7 +843,7 @@ async fn run(
         }
 
         // only here, so every start gives the guard an update, however often VIO is switched
-        if WANTED.lock(Cell::get).order() != order {
+        if WANTED.lock(Cell::get).sequence().order != seq.order {
             return;
         }
     }

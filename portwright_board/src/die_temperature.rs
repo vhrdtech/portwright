@@ -4,6 +4,8 @@
 //! 3.0 V (DS13560 rev 6, table 5). The line through them takes this chip's own slope (RM0444 rev 6, temperature sensor
 //! calculation). A part without a usable TS_CAL2 gets the typical slope through TS_CAL1.
 
+use core::num::NonZeroU16;
+
 /// Reference voltage of both factory readings, mV.
 pub const CAL_VREF_MV: u32 = 3_000;
 
@@ -15,16 +17,18 @@ const CAL1_CDEG: i32 = 3_000;
 const SPAN_CDEG: i32 = 10_000;
 /// The span at the typical slope of 2.5 mV/°C (DS13560 rev 6, table 70), in 1/16 of a code at [`CAL_VREF_MV`]:
 /// 250 mV.
-const TYPICAL_SPAN_X16: i32 = 250 * FULL_SCALE * 16 / CAL_VREF_MV as i32;
+const TYPICAL_SPAN_X16: NonZeroU16 =
+    NonZeroU16::new((250 * FULL_SCALE as u32 * 16 / CAL_VREF_MV) as u16)
+        .expect("a sensor has a slope");
 /// The spans in codes a chip can have. The slope is 2.3 to 2.7 mV/°C (table 70), and each of the two temperatures is up
 /// to 5 °C off, so 90 °C to 110 °C lie between the readings: 282.6 to 405.4 codes.
-const SPAN_CODES: core::ops::RangeInclusive<i32> = 282..=406;
+const SPAN_CODES: core::ops::RangeInclusive<u16> = 282..=406;
 
 /// The line from sensor readings to temperature of one chip.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Line {
     cal1_x16: i32,
-    span_x16: i32,
+    span_x16: NonZeroU16,
     two_points: bool,
 }
 
@@ -32,16 +36,14 @@ impl Line {
     /// The line through the factory readings `ts_cal1` and `ts_cal2`. A TS_CAL2 that is blank or gives a slope the
     /// sensor can't have is left out.
     pub fn new(ts_cal1: u16, ts_cal2: u16) -> Self {
-        let span = i32::from(ts_cal2) - i32::from(ts_cal1);
-        let two_points = i32::from(ts_cal2) <= FULL_SCALE && SPAN_CODES.contains(&span);
+        let span_x16 = ts_cal2
+            .checked_sub(ts_cal1)
+            .filter(|span| i32::from(ts_cal2) <= FULL_SCALE && SPAN_CODES.contains(span))
+            .and_then(|span| NonZeroU16::new(span * 16));
         Self {
             cal1_x16: i32::from(ts_cal1).min(FULL_SCALE) * 16,
-            span_x16: if two_points {
-                span * 16
-            } else {
-                TYPICAL_SPAN_X16
-            },
-            two_points,
+            span_x16: span_x16.unwrap_or(TYPICAL_SPAN_X16),
+            two_points: span_x16.is_some(),
         }
     }
 
@@ -56,7 +58,8 @@ impl Line {
         // what the ADC would read at the reference of the factory points: at most 65 535 x 5 / 3
         let at_cal_x16 = (u32::from(code_x16) * vdda_mv / CAL_VREF_MV) as i32;
         // at most 109 225 x 10 000: fits i32
-        let cdeg = CAL1_CDEG + (at_cal_x16 - self.cal1_x16) * SPAN_CDEG / self.span_x16;
+        let cdeg =
+            CAL1_CDEG + (at_cal_x16 - self.cal1_x16) * SPAN_CDEG / i32::from(self.span_x16.get());
         cdeg.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16
     }
 }

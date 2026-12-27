@@ -138,11 +138,10 @@ pub fn rate_for(baud: u32) -> Option<u32> {
     if baud == 0 {
         return None;
     }
-    for presc in PRESC {
-        let clock = PCLK / presc;
+    for clock in CLOCKS {
         let div = clock / baud + ((clock % baud) + baud / 2) / baud;
         if div < 16 {
-            // only with presc 1: the dividers shrink with it
+            // only without a prescaler: the dividers shrink with it
             return (div >= 8).then(|| rounded_div(clock, div));
         }
         if div < 0x1_0000 {
@@ -152,8 +151,16 @@ pub fn rate_for(baud: u32) -> Option<u32> {
     None
 }
 
-/// The dividers of PRESC, by its code.
-const PRESC: [u32; 12] = [1, 2, 4, 6, 8, 10, 12, 16, 32, 64, 128, 256];
+/// The USART's clock behind its prescaler, by the code in PRESC.
+const CLOCKS: [u32; 12] = {
+    let mut clocks = [1, 2, 4, 6, 8, 10, 12, 16, 32, 64, 128, 256];
+    let mut code = 0;
+    while code < clocks.len() {
+        clocks[code] = PCLK / clocks[code];
+        code += 1;
+    }
+    clocks
+};
 
 fn rounded_div(a: u32, b: u32) -> u32 {
     (a + b / 2) / b
@@ -170,11 +177,12 @@ fn line_rate() -> u32 {
         brr
     };
     // codes from 11 up divide by 256 too
-    let presc = PRESC[(r.presc().read().prescaler().to_bits() as usize).min(PRESC.len() - 1)];
+    let code = r.presc().read().prescaler().to_bits() as usize;
+    let clock = CLOCKS[code.min(CLOCKS.len() - 1)];
     if div == 0 {
         return 0;
     }
-    rounded_div(PCLK / presc, div)
+    rounded_div(clock, div)
 }
 
 /// Sets up the line with `config` once the bytes already taken for sending are out; [rate_for] says the rate.

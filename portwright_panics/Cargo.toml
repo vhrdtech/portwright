@@ -1,0 +1,16 @@
+[package]
+name = "portwright_panics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Build tool of the portwright firmware: holds every place that can panic in the linked ELFs to a list with reasons"
+publish = false
+
+[dependencies]
+addr2line = { version = "0.27", default-features = false, features = ["std"] }
+clap.workspace = true
+object = { version = "0.36", default-features = false, features = ["read_core", "elf", "std"] }
+rustc-demangle = { version = "0.1", default-features = false }
+serde.workspace = true
+thiserror.workspace = true
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }

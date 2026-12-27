@@ -9,6 +9,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Added
 
 - Tested: three crashes on a rev A board restart in 0.19 to 0.34 s, 7.87 to 8.23 s before; outputs not tested (FW-129, FW-130).
+- `just fw-panics`, also in CI: fails on a new place where the firmware can panic, held to `fw/portwright/panics.toml` (FW-133).
 - Tested: crash checks on the host and the mock, both firmwares built; not run on a rev B board (CORE-41).
 - `pw-bringup` check `crash-power-off`: time from a crash to plug power off, with firmware built with `crash-test` (CORE-41).
 - Firmware: a lockup of the core cuts plug VBUS in hardware; not run on a board (FW-129).
@@ -77,6 +78,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Changed
 
+- Firmware: 59 fewer places that can panic, and about 0.6 KiB less flash; same behaviour (FW-134).
+- Tested: these changes on the host, both firmwares built; not run on a rev B board (FW-134).
 - The start page has a `Content-Length`, so a browser does not wait for the end of the connection (FW-131).
 - `pw fw update` uses ring for HTTPS instead of aws-lc-rs, so a build no longer needs cmake (CLI-60).
 - **Breaking:** `pw gpio watch` prints edges, also in JSON lines; `--interval` prints sampled levels as before (CLI-5).

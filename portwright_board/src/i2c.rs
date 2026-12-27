@@ -174,7 +174,8 @@ pub fn check_ops(ops: &[OpShape]) -> Result<usize, Reject> {
         return Err(Reject::BufferTooBig);
     }
     let mut reads = 0usize;
-    for (i, op) in ops.iter().enumerate() {
+    let mut last = None;
+    for op in ops {
         match *op {
             OpShape::Write(0) => return Err(Reject::Unsupported),
             OpShape::Write(n) if n > WRITE_LEN_MAX => return Err(Reject::BufferTooBig),
@@ -182,14 +183,14 @@ pub fn check_ops(ops: &[OpShape]) -> Result<usize, Reject> {
             OpShape::Read(0) => return Err(Reject::InvalidArgument),
             OpShape::Read(n) => reads = reads.saturating_add(n),
         }
-        if i > 0
-            && matches!(
-                (ops[i - 1], *op),
-                (OpShape::Write(_), OpShape::Write(_)) | (OpShape::Read(_), OpShape::Read(_))
-            )
-        {
+        if matches!(
+            (last, *op),
+            (Some(OpShape::Write(_)), OpShape::Write(_))
+                | (Some(OpShape::Read(_)), OpShape::Read(_))
+        ) {
             return Err(Reject::Unsupported);
         }
+        last = Some(*op);
     }
     if reads > READ_LEN_MAX {
         return Err(Reject::BufferTooBig);

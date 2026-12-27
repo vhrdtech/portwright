@@ -118,6 +118,43 @@ The firmware has not run on a revision B board yet.
 
 Revision A boards have their last firmware and tools at the tag `rev-a-final`, which is release v0.38.0.
 
+### The list of panics
+
+Every index, slice, division, and `unwrap` in Rust is a place that can panic, unless the compiler proves that it can't
+fail. A panic restarts the [[dongle]], so each of these places needs a reason why it is safe. The file
+`fw/portwright/panics.toml` holds the places that remain in the released firmware, with their reasons. One recipe compares
+the file with the images of `standard` and `lab`, and continuous integration runs it for every change:
+
+```console
+$ just fw-panics
+```
+
+The recipe fails when the firmware can panic in a place that the list does not have. It prints the file, the line, and
+the functions that the place is inlined through. For example, a new `ops[i]` in the function `check_ops` shows up as
+`new: bounds in portwright_board::i2c::check_ops`, with its line below. You then have two ways to go on:
+
+1. Rewrite the code so that the compiler can prove it. An iterator, `split_first_chunk`, or a `NonZero` divisor often
+   does it, and it saves the flash of the check too. Prefer this way for a value that comes from outside.
+2. Accept the place. Run `just fw-panics --write`, which adds the new entry at the end of the file, and write the reason.
+   An entry without a reason fails as well.
+
+An entry names a function, the kind of the check, and how many of them the function has. It holds no line numbers, so
+code that moves does not change it. An entry whose place has gone is reported as stale. This does not fail, and
+`--write` removes it.
+
+A group accepts every place of one library or of one kind, such as all borrows of a `RefCell`. This keeps the list
+short, but it also accepts new places without a word. Look at the places of a library yourself when you update it: the
+recipe `just fw-panics --all` prints every place.
+
+The list has limits that you should know:
+
+- A place that replaces another of the same kind in the same function is not seen, because the count stays the same.
+- A stale entry leaves room for a new place until `--write` lowers its number.
+- A new call of a library function that can panic adds no place. The place is in the library function, and the list has
+  it already.
+- A new version of the compiler can prove more or less than the one before, so an update of it changes the list.
+- Only the release images are checked, as a development build has far more checks.
+
 ## Writing the firmware to a dongle
 
 The simplest way is over USB, with the firmware that runs now:

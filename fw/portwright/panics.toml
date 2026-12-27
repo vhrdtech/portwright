@@ -1,0 +1,643 @@
+# The places of the firmware that can panic, each with the reason why it does not or may: `just fw-panics` holds the
+# release images of `standard` and `lab` to it (FW-133). docs/nomicon/building.md explains it.
+#
+# A `[[group]]` covers all places of a crate or a kind, also new ones. An entry of `[[accept]]` is a function, the kind
+# of its places, and their number when there are several.
+
+[[group]]
+kind = "resumed"
+reason = "an `async` function polled after its end: every executor task and `select` drops a future that is done"
+
+[[group]]
+kind = "refcell"
+reason = "a `RefCell` borrowed twice: each lies in a critical section or belongs to one task, and no borrow is held over an `await`"
+
+[[group]]
+crate = "cnt"
+reason = "the `cnt!` macros: the slot of a counter is a constant of the linker, inside the array"
+
+[[group]]
+crate = "smoltcp"
+reason = "the network stack, not ours. Two of them can be reached from the computer over the USB network (smoltcp issue 1266, `wire/tcp.rs:73`): a restart is the answer until that is fixed. The others come after `check_len`, or follow the window and buffer rules; 9.5 million hostile segments found no more"
+
+[[group]]
+crate = "edge_http"
+reason = "the HTTP head, not ours: base64 of a SHA-1 is always 28 bytes of ASCII"
+
+[[group]]
+crate = "edge_ws"
+reason = "WebSocket frames, not ours: opcode and lengths are checked in the lines before"
+
+[[group]]
+crate = "httparse"
+reason = "the HTTP parser, not ours: an index found by `rposition` in the same slice"
+
+[[group]]
+crate = "sha1_smol"
+reason = "the hash of the WebSocket handshake, not ours: arithmetic on the block size"
+
+[[group]]
+crate = "heapless"
+reason = "collections, not ours: lengths the library keeps itself"
+
+[[group]]
+crate = "futures_util"
+reason = "not ours: own rules, checked in the lines before"
+
+[[group]]
+crate = "atomic_waker"
+reason = "not ours: own rules of its state"
+
+[[group]]
+crate = "once_cell"
+reason = "not ours: a cell filled twice at start-up, on every boot or on none"
+
+[[group]]
+crate = "static_cell"
+reason = "not ours: a second take at start-up fails on every boot or on none"
+
+[[group]]
+crate = "stm32_metapac"
+reason = "the registers: pin and channel numbers are constants or come from a pin type"
+
+[[group]]
+crate = "embassy_executor"
+reason = "not ours: tasks are spawned once at start-up"
+
+[[group]]
+crate = "embassy_futures"
+reason = "not ours: a `select` that was polled after its end"
+
+[[group]]
+crate = "embassy_net"
+reason = "not ours: a constant medium, and the length rules of its own sockets"
+
+[[group]]
+crate = "embassy_stm32"
+reason = "the chip's drivers, not ours: clock tree, DMA channels and buffers are fixed at start-up; the lengths of I2C and the baud rate are checked before the call. A DMA bus error is a wrong address, a bug of the firmware: a restart is right"
+
+[[group]]
+crate = "embassy_sync"
+reason = "not ours: own rules of the queues"
+
+[[group]]
+crate = "embassy_time"
+reason = "not ours: needs about 2^63 us; every time a host gives has a limit of minutes"
+
+[[accept]]
+reason = "the slice has the length of the number: usbpd checks the length of a frame before it reads (API-30), and writes into arrays of its own"
+places = [
+    "<byteorder::BigEndian as byteorder::ByteOrder>::read_u16 slice",
+    "<byteorder::BigEndian as byteorder::ByteOrder>::read_u32 slice",
+    "<byteorder::BigEndian as byteorder::ByteOrder>::write_u16 slice 2",
+    "<byteorder::BigEndian as byteorder::ByteOrder>::write_u32 slice 2",
+    "<byteorder::LittleEndian as byteorder::ByteOrder>::write_u16 slice 2",
+    "<byteorder::LittleEndian as byteorder::ByteOrder>::write_u32 slice 2",
+]
+
+[[accept]]
+reason = "the panic handler itself, with the text of the panic"
+places = [
+    "__rustc::rust_begin_unwind panic",
+]
+
+[[accept]]
+reason = "runs inside a crash handler: lengths are limited to the free space and to a character boundary"
+places = [
+    "<bedrock_crash::CrashWriter>::push_stack bounds",
+    "<bedrock_crash::Record>::capture bounds",
+    "<bedrock_crash::Record>::capture slice 3",
+    "bedrock_crash::cortex_m::dump_stack bounds 2",
+]
+
+[[accept]]
+reason = "the number and the period of an LED are constants; lengths are limited when they are stored"
+places = [
+    "<bedrock_led::Animation>::anchor_at division",
+    "<bedrock_led::leds::Leds>::set bounds",
+    "<bedrock_sync::Sources>::as_slice slice",
+    "<bedrock_sync::Sources>::new bounds",
+    "<bedrock_sync::clock::ClockServer>::set_sources slice",
+    "<bedrock_sync::clock::ClockServer>::sources slice",
+    "<bedrock_sync::clock::Name>::as_str slice",
+    "<bedrock_sync::clock::Name>::set slice 3",
+]
+
+[[accept]]
+reason = "endpoints, classes and buffer sizes are set once at start-up: fails on every boot or on none"
+places = [
+    "<bedrock_usb::acm::State>::split panic",
+    "<bedrock_usb::ncm::State>::split panic 2",
+    "<bedrock_usb::ncm::ntb::Assembler>::new panic 2",
+    "<bedrock_usb::v4::Registration>::set panic",
+    "<bedrock_usb::v4::driver::Driver>::take panic",
+]
+
+[[accept]]
+reason = "guards the transmit buffer against a frame above the MTU, which smoltcp keeps to: a restart is right"
+places = [
+    "<bedrock_usb::ncm::driver::TxToken as embassy_net_driver::TxToken>::consume slice",
+    "<bedrock_usb::ncm::driver::TxToken as embassy_net_driver::TxToken>::consume panic 3",
+    "bedrock_usb::ncm::driver::send panic 3",
+]
+
+[[accept]]
+reason = "endpoint and interface numbers are constants of the layout; the length of a packet is limited to its slot and to the buffer"
+places = [
+    "<bedrock_usb::control::Control>::out_data slice 4",
+    "<bedrock_usb::control::Control>::packet bounds",
+    "<bedrock_usb::control::Control>::packet slice 13",
+    "<bedrock_usb::control::Control>::standard bounds 2",
+    "<bedrock_usb::device::Usb>::transfer slice",
+    "<bedrock_usb::ncm::queue::Consumer>::buffer bounds 2",
+    "<bedrock_usb::v4::driver::Driver>::bulk_in bounds",
+    "<bedrock_usb::v4::driver::Driver>::bulk_out bounds 2",
+    "<bedrock_usb::v4::driver::Driver>::ep0 bounds",
+    "<bedrock_usb::v4::driver::Driver>::interrupt_in bounds",
+    "<bedrock_usb::v4::driver::Driver>::set_enabled bounds",
+    "<bedrock_usb::v4::driver::Driver>::set_stalled bounds 2",
+    "<bedrock_usb::v4::endpoint::BulkIn>::write bounds",
+    "<bedrock_usb::v4::endpoint::BulkOut>::read bounds",
+    "<bedrock_usb::v4::endpoint::BulkOut>::read slice 2",
+    "<bedrock_usb::v4::ep0::Ep0>::data_out slice 2",
+    "<bedrock_usb::v4::ep0::Ep0>::wait slice",
+    "bedrock_usb::ncm::control::answer slice",
+    "bedrock_usb::ncm::control::ntb_parameters slice 2",
+    "bedrock_usb::ncm::driver::announce slice 2",
+    "bedrock_usb::ncm::ntb::write_header slice 2",
+    "bedrock_usb::v4::driver::bus_reset bounds 2",
+    "bedrock_usb::v4::driver::reset_double bounds",
+    "bedrock_usb::v4::endpoint::read_packet slice 2",
+    "bedrock_usb::v4::endpoint::write_packet slice 2",
+]
+
+[[accept]]
+reason = "IDs and lengths are typed (11 or 29 bits, 64 bytes), so the field always fits"
+places = [
+    "<canzone::pac::fdcan_v1::regs::Txbrp>::trp panic",
+    "<canzone::pac::message_ram::StandardFilterElement>::set_sfid1_checked panic",
+    "<canzone::pac::message_ram::StandardFilterElement>::set_sfid2_checked panic",
+    "<canzone::pac::message_ram::TxBufferElementT0>::set_id panic",
+    "<canzone::pac::message_ram::TxBufferElementT1>::set_dlc_checked panic",
+    "canzone::message_ram_layout::read_rx_element slice 3",
+    "canzone::pac::message_ram::dlc_to_len slice 2",
+    "canzone::tx_rx::fill_data slice 2",
+]
+
+[[accept]]
+reason = "the divisor is a power of ten, never 0, and the store holds the number of the type"
+places = [
+    "<u8 as exact_units::fixed::storage::Storage>::from_int defmt",
+    "<ww_si::Quantity>::to_fixed defmt 2",
+    "exact_units::si_prefix::ratio::scale_pow10_u32 division",
+]
+
+[[accept]]
+reason = "the constant configuration of the hub"
+places = [
+    "<usb251xb::config::StringDescriptor>::write_le_bytes bounds",
+    "<usb251xb::config::StringDescriptor>::write_le_bytes slice",
+    "<usb251xb::device::Usb251xb>::configure slice",
+    "usb251xb::config::string_chunks slice 6",
+    "usb251xb::smbus::block_read bounds",
+    "usb251xb::smbus::block_write slice 2",
+]
+
+[[accept]]
+reason = "the length and the header of a received frame are checked first (API-30); 37 million frames found nothing after that"
+places = [
+    "<usbpd::protocol_layer::ProtocolLayer>::receive_message_inner slice 4",
+    "<usbpd::protocol_layer::ProtocolLayer>::receive_simple slice",
+    "<usbpd::protocol_layer::ProtocolLayer>::wait_for_chunk_request slice 2",
+    "<usbpd::protocol_layer::message::header::SpecificationRevision as core::convert::TryFrom>::try_from slice",
+]
+
+[[accept]]
+reason = "messages the source sends itself: lists with a fixed maximum, constants"
+places = [
+    "<usbpd::counters::Counter>::set division",
+    "<usbpd::protocol_layer::ProtocolLayer>::chunk_to_bytes slice 3",
+    "<usbpd::protocol_layer::ProtocolLayer>::header_template slice",
+    "<usbpd::protocol_layer::message::data::Data>::to_bytes panic 2",
+    "<usbpd::protocol_layer::message::data::sink_capabilities::SinkCapabilities>::to_bytes slice 2",
+    "<usbpd::protocol_layer::message::data::source_capabilities::SourceCapabilities>::to_bytes slice 2",
+    "<usbpd::protocol_layer::message::data::source_capabilities::SourceCapabilities>::vsafe_5v unwrap",
+    "<usbpd::protocol_layer::message::data::vendor_defined::VendorDefined>::to_bytes slice",
+    "<usbpd::protocol_layer::message::extended::Extended>::to_bytes panic",
+]
+
+[[accept]]
+reason = "the source's own order of calls: a GoodCRC is never sent from here, only an extended message is cut into chunks"
+places = [
+    "<usbpd::protocol_layer::ProtocolLayer>::receive_message_type defmt",
+    "<usbpd::protocol_layer::ProtocolLayer>::transmit slice",
+    "<usbpd::protocol_layer::ProtocolLayer>::transmit defmt",
+    "<usbpd::protocol_layer::ProtocolLayer>::transmit_chunked slice 2",
+    "<usbpd::protocol_layer::ProtocolLayer>::transmit_chunked defmt",
+    "<usbpd::source::policy_engine::Source>::update_state defmt",
+]
+
+[[accept]]
+reason = "lengths of what was just written into the same buffer"
+places = [
+    "<wire_weaver::api_id::Appender>::push slice 2",
+    "<wire_weaver::api_id::Board>::as_str panic 2",
+    "<wire_weaver::context::QueueState>::finish_inner slice",
+    "<wire_weaver::context::Scratch>::write slice",
+    "wire_weaver::api_id::copy bounds",
+    "wire_weaver::api_id::with_board slice",
+    "wire_weaver::context::entries_of panic 2",
+]
+
+[[accept]]
+reason = "an NMI that is no bad word in the settings flash, such as an ECC error in the code: a restart is right"
+places = [
+    "ww_ecc_flash::g0::on_nmi panic 2",
+]
+
+[[accept]]
+reason = "offsets inside one flash word"
+places = [
+    "<ww_ecc_flash::EccSafeFlash>::read_blocking slice 4",
+    "ww_ecc_flash::g0::read_word slice",
+]
+
+[[accept]]
+reason = "guards the log ring against a log line inside a log line: a restart is right"
+places = [
+    "<ww_defmt_logger::DefmtLogger>::acquire panic",
+    "<ww_defmt_logger::DefmtLogger>::release panic",
+]
+
+[[accept]]
+reason = "a frame above the limit is dropped when it is written, so the packer always has room"
+places = [
+    "<ww_defmt_logger::DefmtLogger>::copy_in slice",
+    "<ww_defmt_logger::DefmtLogger>::copy_out slice",
+    "<ww_defmt_logger::DefmtLogger>::pump_locked slice 3",
+    "<ww_defmt_logger::DefmtLogger>::push slice",
+    "<ww_defmt_logger::DefmtLogger>::release slice 2",
+    "<ww_defmt_logger::DefmtLogger>::tee_frame slice",
+    "<ww_log::DefmtFrames as shrink_wrap::traits::SerializeShrinkWrap>::ser_shrink_wrap panic",
+]
+
+[[accept]]
+reason = "the head is read by one function that also gives the space left; every length is compared with it first"
+places = [
+    "<ww_framer::framed_rx::FramedRx>::commit_staged_with slice 2",
+    "<ww_framer::framed_rx::FramedRx>::compact_partial panic",
+    "<ww_framer::framed_rx::FramedRx>::idle_position bounds",
+    "<ww_framer::framed_rx::FramedRx>::idle_position slice 2",
+    "<ww_framer::framed_rx::FramedRx>::message slice",
+    "<ww_framer::framed_rx::FramedRx>::position bounds 2",
+    "<ww_framer::framed_rx::FramedRx>::process_next slice 8",
+    "<ww_framer::framed_rx::FramedRx>::process_next panic 3",
+    "<ww_framer::framed_rx::FramedRx>::restart bounds",
+    "<ww_framer::framed_rx::FramedRx>::select slice 2",
+    "<ww_framer::framed_rx::FramedRx>::staging_buf slice",
+    "<ww_framer::tx::Tx>::full_header slice",
+    "<ww_framer::tx::Tx>::write slice 3",
+]
+
+[[accept]]
+reason = "flash content: page state, record length and CRC are checked before a slice is taken; the settings of the page layout are constants"
+places = [
+    "<ww_settings::record::Record>::parse slice",
+    "<ww_settings::settings::Settings>::load slice",
+    "<ww_settings::settings::Settings>::persist slice 3",
+    "<ww_settings::store::Store>::append slice 6",
+    "<ww_settings::store::Store>::append unwrap 2",
+    "<ww_settings::store::Store>::copy_records bounds",
+    "<ww_settings::store::Store>::copy_records slice",
+    "<ww_settings::store::Store>::copy_records unwrap 2",
+    "<ww_settings::store::Store>::footprint slice",
+    "<ww_settings::store::Store>::is_erased slice",
+    "<ww_settings::store::Store>::item_at slice",
+    "<ww_settings::store::Store>::new defmt 3",
+    "<ww_settings::store::Store>::next_page division",
+    "<ww_settings::store::Store>::open_page slice 6",
+    "<ww_settings::store::Store>::read slice",
+    "<ww_settings::store::Store>::scan slice",
+    "<ww_settings::store::Store>::skip_erased slice",
+    "<ww_settings::store::Store>::store slice",
+    "<ww_settings::store::Store>::store_inner slice",
+    "<ww_settings::store::Store>::store_inner unwrap",
+    "ww_settings::record::encode slice 2",
+]
+
+[[accept]]
+reason = "encodes the firmware's own data; the output has room for the worst case, checked at the start"
+places = [
+    "<ww_lz4::Encoder as ww_stream::codec::ItemCodec>::compress slice",
+    "<ww_lz4::Encoder>::compress slice 5",
+    "<ww_lz4::Encoder>::input slice 2",
+    "<ww_lz4::Encoder>::input panic",
+    "ww_lz4::emit bounds 2",
+    "ww_lz4::emit slice 2",
+    "ww_lz4::encode_block bounds 5",
+    "ww_lz4::encode_block slice 4",
+    "ww_lz4::literals slice 2",
+    "ww_lz4::put_len bounds 2",
+    "ww_lz4::put_token_len bounds",
+    "ww_lz4::read32 bounds 4",
+]
+
+[[accept]]
+reason = "the period is lifted to at least 1 ms when a host sets it, so it is never 0"
+places = [
+    "<ww_stream::observe::ObserveTable>::plan_with division",
+]
+
+[[accept]]
+reason = "RAM kept over a reset: magic, length and checksum are checked first"
+places = [
+    "<ww_stream::store::persistent_ram::PersistentRamRing>::check_records slice 2",
+    "<ww_stream::store::persistent_ram::Slot>::decode bounds",
+]
+
+[[accept]]
+reason = "indexes of its own ring and tables, each limited when it is written"
+places = [
+    "<ww_stream::batch::Scratch>::fill bounds",
+    "<ww_stream::batch::outbox::Outbox>::entries_in slice",
+    "<ww_stream::batch::outbox::Outbox>::oldest slice",
+    "<ww_stream::batch::outbox::Outbox>::remove_range panic",
+    "<ww_stream::batch::outbox::Outbox>::retain_columns slice 3",
+    "<ww_stream::batch::outbox::Outbox>::write_level bounds",
+    "<ww_stream::observe::BatchOffer>::new slice",
+    "<ww_stream::observe::ObserveTable>::plan_with bounds 3",
+    "<ww_stream::observe::ObserveTable>::plan_with slice",
+    "<ww_stream::observe::Selection>::mark bounds",
+    "<ww_stream::store::ram_ring::Ring>::copy_in slice 2",
+    "<ww_stream::store::ram_ring::Ring>::copy_out slice 7",
+    "<ww_stream::store::ram_ring::Ring>::push slice",
+    "<ww_stream::store::ram_ring::Ring>::read slice 3",
+    "<ww_stream::store::ram_ring::Ring>::record_raw slice 3",
+    "<ww_stream::store::ram_ring::Ring>::region slice",
+    "<ww_stream::store::ram_ring::Ring>::wrap slice",
+    "<ww_stream::window::Flight>::ack bounds 2",
+    "<ww_stream::window::Flight>::bytes slice",
+    "<ww_stream::window::Flight>::push bounds 2",
+    "<ww_stream::window::Flight>::push slice",
+    "<ww_stream::window::Flight>::push panic",
+    "<ww_stream::window::Flight>::rewind bounds 2",
+    "ww_stream::batch::outbox::entry_at slice 2",
+    "ww_stream::observe::ser_update slice",
+    "ww_stream::store::ram_ring::write slice 2",
+]
+
+[[accept]]
+reason = "lengths inside its own buffer; the head of a WebSocket frame is parsed with length checks; a session number is a slot of the table"
+places = [
+    "<ww_device::buffer::RxBuffer>::assembly_buf slice",
+    "<ww_device::server::Server>::send_urgent unwrap 2",
+    "<ww_device::server::Server>::wait_until unwrap",
+    "<ww_device::transport::FramedRx as ww_device::transport::MessageRx>::wait_message slice 3",
+    "<ww_device::transport::FramedTx as ww_device::transport::MessageTx>::write_urgent unwrap",
+    "<ww_device::transport::FramedTx>::send_frame slice",
+    "<ww_device::transport::FramedTx>::send_frame unwrap",
+    "<ww_device::ws::WsRx as ww_device::transport::MessageRx>::message bounds",
+    "<ww_device::ws::WsRx as ww_device::transport::MessageRx>::message slice",
+    "<ww_device::ws::WsRx as ww_device::transport::MessageRx>::wait_connected slice 3",
+    "<ww_device::ws::WsRx as ww_device::transport::MessageRx>::wait_message slice 2",
+    "<ww_device::ws::WsRx>::read_more slice",
+    "<ww_device::ws::WsRx>::read_more panic 2",
+    "<ww_device::ws::WsRx>::write_response slice",
+    "<ww_device::ws::WsTx as ww_device::transport::MessageTx>::flush slice",
+    "<ww_device::ws::WsTx as ww_device::transport::MessageTx>::write_message bounds",
+    "<ww_device::ws::WsTx as ww_device::transport::MessageTx>::write_message slice 4",
+    "ww_client_server::observe::ser_property_update_event slice 3",
+    "ww_client_server::stream::ser_stream_item_event slice 7",
+    "ww_device::link::cut slice",
+    "ww_device::loopback_reply slice 2",
+    "ww_device::server::send_reply bounds",
+    "ww_link::hello::usb::frame slice 2",
+    "ww_link::usb_hello_frame slice 2",
+]
+
+[[accept]]
+reason = "rows come from the batch store, which limits them"
+places = [
+    "<ww_numeric::NumericValue as shrink_wrap::series::cells::SeriesCells>::copy_rows bounds",
+    "<ww_numeric::NumericValue as shrink_wrap::series::cells::SeriesCells>::copy_rows slice 2",
+    "<ww_numeric::NumericValue as shrink_wrap::series::store::SeriesStore>::columnar bounds",
+    "<ww_numeric::NumericValue as shrink_wrap::series::store::SeriesStore>::columnar slice",
+    "<ww_numeric::NumericValue as shrink_wrap::series::store::SeriesStore>::get bounds",
+    "<ww_numeric::NumericValue as shrink_wrap::series::store::SeriesStore>::write_store bounds",
+    "<ww_numeric::NumericValue as shrink_wrap::series::store::SeriesStore>::write_store slice",
+]
+
+[[accept]]
+reason = "every read compares with the bytes left first; what a host sends comes through here"
+places = [
+    "<shrink_wrap::buf_reader::BufReader>::read_bit bounds",
+    "<shrink_wrap::buf_reader::BufReader>::read_nib bounds 2",
+    "<shrink_wrap::buf_reader::BufReader>::read_u4_rev bounds 2",
+    "<shrink_wrap::buf_reader::BufReader>::split slice",
+    "<shrink_wrap::buf_reader::BufReader>::take_bytes slice",
+    "<shrink_wrap::buf_reader::BufReader>::take_unib32 bounds 2",
+]
+
+[[accept]]
+reason = "the writer: its position never passes the length of the buffer; the size of a cell is that of its type"
+places = [
+    "<shrink_wrap::array_string::ArrayString>::as_str slice",
+    "<shrink_wrap::array_string::ArrayString>::push_str slice 3",
+    "<shrink_wrap::buf_writer::BitWriter>::load bounds",
+    "<shrink_wrap::buf_writer::BitWriter>::store bounds 2",
+    "<shrink_wrap::buf_writer::BufWriter>::align_byte bounds",
+    "<shrink_wrap::buf_writer::BufWriter>::encode_len_fifo slice",
+    "<shrink_wrap::buf_writer::BufWriter>::finish slice",
+    "<shrink_wrap::buf_writer::BufWriter>::finish_and_take slice",
+    "<shrink_wrap::buf_writer::BufWriter>::finish_for_and_take slice",
+    "<shrink_wrap::buf_writer::BufWriter>::finish_for_and_take panic",
+    "<shrink_wrap::buf_writer::BufWriter>::finish_no_lens slice",
+    "<shrink_wrap::buf_writer::BufWriter>::free_from slice",
+    "<shrink_wrap::buf_writer::BufWriter>::move_in slice",
+    "<shrink_wrap::buf_writer::BufWriter>::move_in panic",
+    "<shrink_wrap::buf_writer::BufWriter>::put_low_bits_bytewise slice",
+    "<shrink_wrap::buf_writer::BufWriter>::write_array slice",
+    "<shrink_wrap::buf_writer::BufWriter>::write_bool slice",
+    "<shrink_wrap::buf_writer::BufWriter>::write_le32 slice",
+    "<shrink_wrap::buf_writer::BufWriter>::write_nib slice",
+    "<shrink_wrap::buf_writer::BufWriter>::write_raw_slice slice 2",
+    "<shrink_wrap::buf_writer::BufWriter>::write_rev_len slice 2",
+    "<shrink_wrap::max_len::MaxLen as shrink_wrap::traits::SerializeShrinkWrap>::ser_shrink_wrap panic",
+    "<shrink_wrap::ref_vec::RefVecIter as core::iter::traits::iterator::Iterator>::next slice 2",
+    "<shrink_wrap::series::columns::numeric::PackedWriter>::finish slice",
+    "<shrink_wrap::series::columns::numeric::PackedWriter>::push bounds",
+    "<shrink_wrap::vlq32::UVlq32>::encode_right_justified bounds",
+    "<shrink_wrap::vlq32::UVlq32>::write_forward slice",
+    "<shrink_wrap::vlq64::UVlq64>::encode_right_justified bounds",
+    "<shrink_wrap::vlq64::UVlq64>::write_forward slice",
+    "<u16 as shrink_wrap::series::cells::CellWord>::load bounds",
+    "<u16 as shrink_wrap::series::cells::CellWord>::put bounds",
+    "<u16 as shrink_wrap::series::cells::SeriesCells>::copy_rows slice",
+    "<u16 as shrink_wrap::series::store::SeriesStore>::get bounds",
+    "<u16 as shrink_wrap::series::store::SeriesStore>::set bounds",
+    "<u32 as shrink_wrap::series::cells::CellWord>::load bounds",
+    "<u32 as shrink_wrap::series::columns::numeric::Word>::needs slice",
+    "shrink_wrap::buf_writer::store_be32 panic",
+    "shrink_wrap::option_any_vec::write_header panic 3",
+    "shrink_wrap::series::columns::numeric::block_width_bits slice",
+]
+
+[[accept]]
+reason = "start-up: a task spawned once, a part taken once, or a constant in range: fails on every boot or on none"
+places = [
+    "<portwright::net::Interface>::start defmt 4",
+    "<portwright::ww::ServerState>::i2c_i2c_capabilities defmt 2",
+    "<portwright::ww::ServerState>::init defmt",
+    "<portwright::ww::meter::MeterSamples>::take defmt",
+    "portwright::__boot_task::__boot_task_inner_function defmt 11",
+    "portwright::__cortex_m_rt_main defmt",
+    "portwright::adc::run defmt 5",
+    "portwright::can::driver::start defmt",
+    "portwright::can::start defmt",
+    "portwright::i2c::spawn defmt",
+    "portwright::log::init_rtt panic",
+    "portwright::pd::start defmt",
+    "portwright::power::init defmt",
+    "portwright::power::with defmt 2",
+    "portwright::settings::open defmt 2",
+    "portwright::uart::init defmt",
+    "portwright::vio::run defmt",
+    "portwright::ww::start defmt 4",
+]
+
+[[accept]]
+reason = "lengths and places follow from the constant lists of channels; no input changes them"
+places = [
+    "portwright::adc::run slice 3",
+    "portwright::adc::run division",
+]
+
+[[accept]]
+reason = "the assembler never lets the length pass the buffer; `Dap::process` limits the length of an answer"
+places = [
+    "<portwright::cmsis_dap::Bridge>::serve slice 4",
+    "<portwright::cmsis_dap::CmsisDap>::write_response panic 2",
+    "portwright::cmsis_dap::refuse slice",
+]
+
+[[accept]]
+reason = "lengths come from the hub's constant configuration, or are limited to `SMBUS_BLOCK_MAX`"
+places = [
+    "<portwright::hub::Hub>::check slice 3",
+    "<portwright::hub::Hub>::smbus slice 6",
+]
+
+[[accept]]
+reason = "`check_ops`, `check_read` and `check_write` limit number and lengths before the transfer; an address is 7 bits"
+places = [
+    "<portwright::ww::ServerState>::i2c_i2c_read slice 3",
+    "<portwright::ww::ServerState>::i2c_i2c_scan bounds 2",
+    "<portwright::ww::ServerState>::i2c_i2c_scan slice",
+    "<portwright::ww::ServerState>::i2c_i2c_transaction slice 5",
+    "<portwright::ww::ServerState>::i2c_i2c_write slice 2",
+    "portwright::i2c::scan bounds",
+    "portwright::i2c::transfer slice 2",
+    "portwright::i2c::transfer panic 3",
+]
+
+[[accept]]
+reason = "the number of bytes comes from `read` or `try_write`, never above the buffer; the port is one of two"
+places = [
+    "<portwright::sbu_uart::Receiver>::chunk slice 3",
+    "<portwright::ww::ServerState>::process_root_uart bounds",
+    "<portwright::ww::ServerState>::send_rx bounds 2",
+    "<portwright::ww::ServerState>::stream_uart_monitor slice",
+    "<portwright::ww::ServerState>::uart_pump bounds",
+    "portwright::sbu_uart::queue slice",
+    "portwright::sbu_uart::send slice 4",
+    "portwright::uart::rx_loop slice",
+    "portwright::uart::tx_loop slice",
+    "portwright::uart::write_all slice",
+]
+
+[[accept]]
+reason = "the clocks are constants above 0, and a rate of 0 is refused first"
+places = [
+    "<portwright::swd::Calibration>::timing division",
+]
+
+[[accept]]
+reason = "the job has room for the bits it asks for"
+places = [
+    "<portwright::swd::SwdHost as portwright_dap::dap::Host>::clock_in slice",
+]
+
+[[accept]]
+reason = "the index of a port or a slot, from a constant table"
+places = [
+    "<portwright::can::driver::Outbox>::settle panic",
+    "<portwright::ww::ServerState>::can_outcomes bounds 4",
+    "<portwright::ww::ServerState>::can_receive bounds 4",
+    "<portwright::ww::server_impl::WwCanBusCanStreamSerializer>::tx_events_send slice",
+    "portwright::can::driver::command bounds 3",
+    "portwright::can::port::configure bounds 2",
+]
+
+[[accept]]
+reason = "the writer of the slots is generated; their sizes are constants"
+places = [
+    "<portwright::settings::UserSettings as ww_settings::group::SettingsGroup>::write_slot slice",
+]
+
+[[accept]]
+reason = "the index of a port, a pin or a client, checked when the request was read; lengths of what was just written"
+places = [
+    "<portwright::ww::ServerState>::debug_hub_read slice",
+    "<portwright::ww::ServerState>::observe_request slice",
+    "<portwright::ww::ServerState>::poll_properties bounds",
+    "<portwright::ww::ServerState>::poll_properties slice 2",
+    "<portwright::ww::ServerState>::poll_streams slice",
+    "<portwright::ww::ServerState>::process_request_from slice",
+    "<portwright::ww::ServerState>::process_root panic",
+    "<portwright::ww::ServerState>::stream_gpio_pin_event bounds",
+    "<portwright::ww::server_impl::PowerMeterRow as ww_stream::batch::level::LevelRow>::encode_column slice",
+    "<portwright::ww::server_impl::WwTimebaseClockStreamSerializer>::time_map slice",
+]
+
+[[accept]]
+reason = "the module keeps length and index inside its array itself"
+places = [
+    "<portwright_board::can::queue::FrameQueue>::read slice 2",
+    "<portwright_board::can::queue::FrameQueue>::read panic",
+    "<portwright_board::can::queue::FrameQueue>::write slice 4",
+    "<portwright_board::can::queue::FrameQueue>::write panic",
+    "<portwright_board::net::Text>::push slice",
+    "<portwright_board::net::dhcp::Message>::set slice",
+    "<portwright_board::net::http::Head>::feed panic",
+    "<portwright_board::net::http::Request>::header panic",
+    "<portwright_board::pd::Record>::data slice",
+    "<portwright_board::pd::Record>::message slice 2",
+    "<portwright_board::pd::sink::Message>::as_bytes slice",
+    "<portwright_board::ring::Ring>::pop bounds",
+    "<portwright_board::rx_pool::RxSlot>::bytes slice",
+    "<portwright_board::rx_pool::RxSlot>::push slice 2",
+    "<portwright_board::rx_pool::RxSlot>::rest slice",
+    "portwright_board::can::queue::wrapped panic",
+    "portwright_board::hub::check slice",
+    "portwright_board::net::dotted division",
+    "portwright_board::net::http::is_own_host panic",
+]
+
+[[accept]]
+reason = "the divisor and the limits come from constants, or from a value checked before"
+places = [
+    "<portwright_board::vio::dac::Code>::new division",
+    "portwright_board::can::rate_segments panic",
+    "portwright_board::can::trim::relative_ppm division",
+]
+
+[[accept]]
+reason = "a job asks only for bits that a request has, and `Response` checks its room"
+places = [
+    "<portwright_dap::Assembler>::timeout slice",
+    "<portwright_dap::dap::Job>::clock_in slice",
+    "<portwright_dap::dap::Job>::clock_out slice 2",
+    "<portwright_dap::dap::Job>::clock_out panic 2",
+    "<portwright_dap::dap::Response>::put slice",
+    "<portwright_dap::dap::Response>::set slice",
+]
