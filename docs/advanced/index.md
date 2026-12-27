@@ -18,6 +18,6 @@ The part assumes the [Basic part](../basic/index.md) and some experience with Py
 | [Debugging a target](swd.md) | Debug a microcontroller and collect its logs and crash reports. |
 | [Buses](can.md) | Send and receive CAN and CAN FD frames on the plug and the header. |
 | [USB Power Delivery](pd_source.md) | Offer power to a device over USB PD, read what a charger offers, and set trip limits. |
-| [Libraries](python_in_full.md) | Use the Python and Rust libraries in full, and [protect outputs](holds.md) when a program is gone. |
+| [Libraries](python_in_full.md) | Use the Python and Rust libraries in full. |
 | [Network](network.md) | Reach Portwright from a browser, and know who else can. |
 | [Firmwares](variants.md) | Change between the standard and the lab firmware. |

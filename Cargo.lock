@@ -2200,7 +2200,6 @@ dependencies = [
  "ww_gpio",
  "ww_i2c",
  "ww_indication",
- "ww_lifecycle",
  "ww_log",
  "ww_report",
  "ww_si",
@@ -2239,7 +2238,6 @@ dependencies = [
  "ww_gpio",
  "ww_i2c",
  "ww_indication",
- "ww_lifecycle",
  "ww_log",
  "ww_si",
  "ww_timebase",
@@ -2348,8 +2346,6 @@ dependencies = [
  "ww_gpio",
  "ww_i2c",
  "ww_indication",
- "ww_lifecycle",
- "ww_lifecycle_device",
  "ww_log",
  "ww_si",
  "ww_stream",
@@ -4129,10 +4125,8 @@ source = "git+https://github.com/vhrdtech/wire_weaver#1a433fdd77fb9a42bb8f8e8b26
 dependencies = [
  "embassy-futures",
  "embassy-net",
- "embassy-sync",
  "shrink_wrap",
  "wire_weaver",
- "ww_client_core",
  "ww_client_server",
  "ww_framer",
  "ww_global",
@@ -4234,30 +4228,6 @@ version = "0.1.0"
 source = "git+https://github.com/vhrdtech/ww_base#b6d8748ad7f2e0c80611761e491fed5fa5adc47b"
 dependencies = [
  "shrink_wrap",
-]
-
-[[package]]
-name = "ww_lifecycle"
-version = "0.1.0"
-source = "git+https://github.com/vhrdtech/ww_stdlib#52c2becaf7659ec1288ee4c362e2601aeafb78b9"
-dependencies = [
- "ww_api",
- "ww_si",
-]
-
-[[package]]
-name = "ww_lifecycle_device"
-version = "0.1.0"
-source = "git+https://github.com/vhrdtech/ww_stdlib#52c2becaf7659ec1288ee4c362e2601aeafb78b9"
-dependencies = [
- "embedded-storage-async",
- "wire_weaver",
- "ww_client_server",
- "ww_device",
- "ww_error",
- "ww_lifecycle",
- "ww_settings",
- "ww_si",
 ]
 
 [[package]]

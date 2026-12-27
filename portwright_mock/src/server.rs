@@ -58,8 +58,6 @@ pub struct MockServer {
     pub(crate) pin_streams: [ww_stream::tx::Counted; portwright_board::pin_events::LINES],
     /// The streams of `can[]`
     pub(crate) can: super::can::CanStreams,
-    /// Who holds a level, and `lifecycle` (API-88)
-    pub(crate) held: super::holds::Held,
     /// Sessions of counted and reliable streams opened so far
     pub stream_sessions: u32,
     /// The mock's clock: 1 ms per [MockServer::tick], so what a host sees depends on nothing but its requests
@@ -134,7 +132,6 @@ impl MockServer {
             rx_queue: super::uart_rx::RxQueue::new(),
             pin_streams: Default::default(),
             can: super::can::CanStreams::new(),
-            held: super::holds::Held::new(),
             stream_sessions: 0,
             sent_us: Arc::default(),
             i2c: [None; 2],
@@ -3261,8 +3258,6 @@ pub mod api_impl {
             "can.set_termination",
             "can.termination",
             "can.test_pins",
-            // the firmware has no flash left for what a person chose (FW-127)
-            "lifecycle.choices",
         ],
         introspect = "with_docs",
         // as the firmware (FW-78): the bundle is kept as LZ4 blocks, the client decompresses (WireWeaver INT-16)

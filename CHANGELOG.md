@@ -8,10 +8,6 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
-- Lab firmware: a program can hold `plug`, `vio` or `header`; it goes off when the program is gone (API-88).
-- API: holds and `lifecycle` in 0.13.3 / w4.7; the standard firmware refuses a hold as not supported (API-88).
-- Rust: `portwright_core::hold`, the example `hold_supply`, and a book page "When a program is gone" (API-88).
-- Tested: holds on the mock, firmware built in both variants; not run on a rev B board (API-88).
 - `portwright-core` without its default feature `elf` builds no ELF or defmt decoder: for apps that only update dongles (CORE-39).
 - API: snapshot of 0.12.3, so apps know the items of the rev A development firmware 0.38.1 (FW-125).
 - Firmware: `plug.pd.caps` reads what a charger on the plug offers; the plug switch stays open for it (API-24).
@@ -63,7 +59,6 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Changed
 
-- `pw fw update --variant` names holds among what the lab firmware has (API-88).
 - `pw fw update` uses ring for HTTPS instead of aws-lc-rs, so a build no longer needs cmake (CLI-60).
 - **Breaking:** `pw gpio watch` prints edges, also in JSON lines; `--interval` prints sampled levels as before (CLI-5).
 - `pw fw update` keeps the dongle's firmware variant and refuses a file of the other one without `--variant` (CLI-93).
@@ -92,8 +87,6 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw` closes the link to a device that floods it, with an error naming what it sent; exit 1 (FW-125).
 - `pw` calls newer firmware on the same wire line without its snapshots, with one warning (API-81).
 - Firmware release build: 1.4 KiB more flash; not run on a board (API-81).
-- Lab firmware: holds take 6.9 KiB less flash; not run on a board (FW-125).
-- Standard firmware: 1.2 KiB less flash, as its server has no checks for holds; not run on a board (API-88).
 - Signing a release shows framed questions, `*` per password character, and steps with durations; the key opens in seconds (CLI-61).
 
 ### Removed

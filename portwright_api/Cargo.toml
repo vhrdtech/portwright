@@ -23,7 +23,6 @@ std = [
     "ww_gpio/std",
     "ww_i2c/std",
     "ww_indication/std",
-    "ww_lifecycle/std",
     "ww_log/std",
     "ww_timebase/std",
     "ww_uart/std",
@@ -48,7 +47,6 @@ ww_firmware_info = { git = "https://github.com/vhrdtech/ww_stdlib", default-feat
 ww_gpio = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_i2c = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_indication = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
-ww_lifecycle = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_log = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_timebase = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
 ww_uart = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }

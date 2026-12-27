@@ -1,6 +1,6 @@
 // portwright_api 0.13.3 traits and types, saved by `ww api save`.
 // Do not edit, bump the crate version and save a new snapshot instead.
-// shrink_wrap sha256: 95ab2b085216c02c3208c53913a02b86409b4c964774dc2eeab5dcffa63d8063
+// shrink_wrap sha256: 1d7cbcc606875fbe44760c00083ee15c4c6e04064e4b23572d951050ad21a830
 (magic: 2837124336, ww_self_version: (major: 0, minor: 18, patch: 0), root: (docs: [
     "WireWeaver API of the portwright firmware (`portwright_api/` in the repo root), served by `fw/portwright/src/ww/`.",
     "",
@@ -101,7 +101,7 @@
     "the trip delay of [`VbusMode::Auto`] (FW-114). [`Swd::port`] puts SWD on the plug or on the header (API-83), with",
     "[`HeaderFunction::Swd`], [`Cause::HeaderSwd`] and [`Cause::HeaderSwdReset`]. `can[]` is CAN and CAN FD on the plug",
     "and the header (API-31), its causes name CAN. `device.firmware_variant` says which of the two firmwares of a release",
-    "runs (API-85). A program can hold `plug`, `vio` and `header`, and `lifecycle` shows it (API-88). Wire `w4.7`.",
+    "runs (API-85). Wire `w4.7`.",
 ], crate_idx: 0, trait_name: "portwright_api", items: [
     (id: 0, kind: Trait(trait_idx: 0, omitted: None), multiplicity: Flat, since: None, ident: "Bringup", docs: [], optional: None, meta: None, identity: None),
     (id: 1, kind: Trait(trait_idx: 1, omitted: None), multiplicity: Flat, since: None, ident: "Device", docs: [], optional: None, meta: None, identity: None),
@@ -2198,7 +2198,7 @@
         ]), batched: None), multiplicity: Flat, since: None, ident: "relay", docs: [
             "Relay closed. Closing it is `Refused` while the I/O expander does not answer, and it opens when the expander",
             "stops answering.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: Some((lost: Some("false"), closed: None, going_down: None, start: None)))), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 3, kind: Property(ty: OutOfLine(type_idx: 22), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: Some((line: 3, revision: 1)), ident: "io_function", docs: [
             "Who has H1 / H2 (PB3 / PB4, IO7 / IO8 on rev A) now: `uart[1]` from boot, `i2c[1]` while it is a master, the",
             "GPIO bank while H1 or H2 is out of analog mode, an SWD session on the header. `uart[1]` waits and restarts with its last line setting when",
@@ -2260,7 +2260,7 @@
         ]), batched: None), multiplicity: Flat, since: None, ident: "vbus_mode", docs: [
             "How the firmware drives plug VBUS (U601). The limits are kept by the firmware: a software trip takes",
             "milliseconds, it is no fuse. A mode from a newer host is refused.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: Some((lost: Some("VbusMode :: ForceOff"), closed: None, going_down: None, start: None)))), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 2, kind: Method(args: [
             (ident: "off", ty: Instance(type_idx: 28, args: [
                 Type(OutOfLine(type_idx: 29)),
@@ -2396,7 +2396,7 @@
             "only between an attach (Rd seen) and the detach, off during a hard reset. `Off` turns VBUS off and the CC",
             "lines open. A current above what the receptacle side can give, or a sender-response time out of range, is",
             "`CurrentRange` or `SenderResponseRange`.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: Some((lost: Some("PdSource :: Off"), closed: None, going_down: None, start: None)))), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 1, kind: Property(ty: OutOfLine(type_idx: 36), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "state", docs: [
             "Where the source stands: attach, contract, a sink without PD.",
         ], optional: None, meta: None, identity: None),
@@ -2442,13 +2442,11 @@
             "Power meter on the receptacle VBUS, in SI units (API-12).",
         ], optional: None, meta: None, identity: None),
         (id: 4, kind: Trait(trait_idx: 6, omitted: None), multiplicity: Flat, since: None, ident: "plug", docs: [
-            "DUT side: plug VBUS switch, data switch, orientation, CC (API-11). A program can hold it (API-88): when the program",
-            "is lost, the PD source stops and plug VBUS goes off. Only a firmware with the cargo feature `holds` grants a hold.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (0), track: None, staged: false, lifecycle: Some((hold: Some((required: false, keep_going: true, time: 2000, time_max: Some(60000))), steps: None, none: None)), safe: None)), identity: None),
+            "DUT side: plug VBUS switch, data switch, orientation, CC (API-11).",
+        ], optional: None, meta: None, identity: None),
         (id: 5, kind: Trait(trait_idx: 3, omitted: None), multiplicity: Flat, since: None, ident: "header", docs: [
-            "Header J101: VBUS_SW switch and the relay (API-11). A program can hold it (API-88): when the program is lost, the",
-            "relay opens. VBUS_SW stays as it is, for a tool that sets it and exits.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (0), track: None, staged: false, lifecycle: Some((hold: Some((required: false, keep_going: true, time: 2000, time_max: Some(60000))), steps: None, none: None)), safe: None)), identity: None),
+            "Header J101: VBUS_SW switch and the relay (API-11).",
+        ], optional: None, meta: None, identity: None),
         (id: 6, kind: Trait(trait_idx: 10, omitted: None), multiplicity: Flat, since: None, ident: "sbu", docs: [
             "Plug SBU lines: who owns them, V_SBU, pull-ups, release (API-14).",
         ], optional: None, meta: None, identity: None),
@@ -2486,17 +2484,11 @@
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (1), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 16, kind: Trait(trait_idx: 13, omitted: None), multiplicity: Flat, since: Some((line: 4, revision: 1)), ident: "vio", docs: [
             "VIO, the signal level of the plug SBU lines and the header lines H1..H3 (FW-81).",
-            "",
-            "A program can hold it (API-88): when the program is lost, VIO goes off.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (0), track: None, staged: false, lifecycle: Some((hold: Some((required: false, keep_going: true, time: 2000, time_max: Some(60000))), steps: None, none: None)), safe: None)), identity: None),
+        ], optional: None, meta: None, identity: None),
         (id: 17, kind: Trait(trait_idx: 29, omitted: None), multiplicity: Array(index_type_idx: None), since: Some((line: 4, revision: 7)), ident: "can", docs: [
             "CAN and CAN FD at logic level: 0 = plug SBU (SBU1 RX, SBU2 TX, one plug orientation), 1 = header (H0 TX at",
             "3.3 V, H3 RX) (API-31). A real bus needs a transceiver. Optional: only a firmware with the cargo feature `can`",
             "has the group, hosts see it missing in the introspection.",
-        ], optional: Some((group: None)), meta: None, identity: None),
-        (id: 18, kind: Trait(trait_idx: 30, omitted: None), multiplicity: Flat, since: Some((line: 4, revision: 7)), ident: "lifecycle", docs: [
-            "What the dongle did when a program that held `plug`, `vio` or `header` was lost, and who holds them now (API-88).",
-            "Optional: only a firmware with the cargo feature `holds` has the group, without its part `choices` (FW-127).",
         ], optional: Some((group: None)), meta: None, identity: None),
     ], compact_id: None, meta: None), crate_idx: 0),
     InLine(level: (docs: [
@@ -2741,7 +2733,7 @@
             "switches it off. A write starts the change, and a read answers `Busy` until VIO is there. When VIO does not get",
             "to its level or leaves it, the board switches it off, and a read answers `NoPower` or `Refused` until the next",
             "write. Observers get no update for such an error, only a `missed` count.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: Some((lost: Some("VIO_OFF"), closed: None, going_down: None, start: None)))), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 1, kind: Property(ty: OutOfLine(type_idx: 57), access: ReadOnly(observe: false), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "range", docs: [
             "The lowest and highest level `level` takes on this board.",
         ], optional: None, meta: None, identity: None),
@@ -3053,24 +3045,6 @@
         10,
         6,
     ]),
-    SkippedFullVersion(crate_idx: 17, trait_name: "LifecycleInfo", signature: [
-        39,
-        42,
-        151,
-        248,
-        187,
-        249,
-        169,
-        11,
-        64,
-        243,
-        98,
-        161,
-        129,
-        44,
-        36,
-        126,
-    ]),
 ], ext_crates: [
     (crate_id: "portwright_api", version: (major: 0, minor: 13, patch: 3, pre: None, build: None)),
     (crate_id: "ww_gpio", version: (major: 0, minor: 2, patch: 0, pre: None, build: None)),
@@ -3089,7 +3063,6 @@
     (crate_id: "ww_i2c", version: (major: 0, minor: 3, patch: 0, pre: None, build: None)),
     (crate_id: "ww_adc", version: (major: 0, minor: 5, patch: 0, pre: None, build: None)),
     (crate_id: "ww_can_bus", version: (major: 0, minor: 3, patch: 0, pre: None, build: None)),
-    (crate_id: "ww_lifecycle", version: (major: 0, minor: 1, patch: 0, pre: None, build: None)),
 ], root_omitted: None, wire: Some((line: 4, revision: 7)), ext_wire: Some([
     Some((line: 4, revision: 7)),
     Some((line: 3, revision: 0)),
@@ -3108,5 +3081,4 @@
     Some((line: 3, revision: 0)),
     Some((line: 4, revision: 0)),
     Some((line: 3, revision: 0)),
-    Some((line: 1, revision: 0)),
 ]), settings: None, moved_types: None, detail: Some(OutOfLine(type_idx: 81)), short_name: None, bus: None)

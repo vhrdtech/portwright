@@ -21,8 +21,8 @@ tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
 wire_weaver = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"] }
 # only the in-process transport: the default features bring nusb (`usb`) and the hub
 wire_weaver_client = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false, features = ["in_process"] }
-ww_client_server = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std", "lifecycle"] }
-ww_device = { git = "https://github.com/vhrdtech/wire_weaver", features = ["lifecycle"] }
+ww_client_server = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"] }
+ww_device = { git = "https://github.com/vhrdtech/wire_weaver" }
 ww_si = { git = "https://github.com/vhrdtech/ww_base", features = ["std", "time", "electrical", "mechanical", "thermal"] }
 ww_stream = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"] }
 # stdlib traits of the API tree: the generated server names their types
@@ -36,9 +36,6 @@ ww_firmware_info = { git = "https://github.com/vhrdtech/ww_stdlib", features = [
 ww_gpio = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 ww_i2c = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 ww_indication = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
-ww_lifecycle = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
-# who holds a level, from the same table as in the firmware (API-88)
-ww_lifecycle_device = { git = "https://github.com/vhrdtech/ww_stdlib" }
 ww_log = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 ww_timebase = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"] }
 ww_uart = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }

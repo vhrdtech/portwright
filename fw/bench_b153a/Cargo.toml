@@ -51,7 +51,6 @@ ww_firmware_info = { git = "https://github.com/vhrdtech/ww_stdlib", default-feat
 ww_gpio = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_i2c = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_indication = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
-ww_lifecycle = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_log = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_timebase = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
 ww_date_time = { git = "https://github.com/vhrdtech/ww_base", default-features = false }
@@ -86,7 +85,7 @@ acm = ["bedrock_usb/acm"]
 
 [lints.rust]
 # features of the release firmware that its modules ask for and the bench has no use for
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("api-docs", "can", "debug-adc", "holds", "uart-replay"))'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("api-docs", "can", "debug-adc", "uart-replay"))'] }
 
 [build-dependencies]
 portwright_boot = { path = "../../portwright_boot", features = ["page"] }

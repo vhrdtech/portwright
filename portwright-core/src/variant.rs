@@ -1,5 +1,5 @@
 //! The two firmwares of a release (API-85): `standard`, with the USB network interface, which every board is shipped
-//! with, and `lab`, with CAN and holds (API-88) in its room. A board runs either; an update keeps the one it has ([VariantChange]).
+//! with, and `lab`, with CAN in its room. A board runs either; an update keeps the one it has ([VariantChange]).
 
 pub use portwright_board::boot::image::FirmwareVariant;
 
@@ -14,10 +14,7 @@ pub fn only_in(variant: FirmwareVariant) -> &'static str {
         FirmwareVariant::Standard => {
             "the USB network interface: the start page in a browser, and the API over WebSocket"
         }
-        FirmwareVariant::Lab => {
-            "CAN and CAN FD: `pw can`, and `pw.can` in Python; and holds: the plug, VIO and the relay go off when the \
-             program that holds them is gone"
-        }
+        FirmwareVariant::Lab => "CAN and CAN FD: `pw can`, and `pw.can` in Python",
     }
 }
 

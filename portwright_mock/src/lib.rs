@@ -72,8 +72,6 @@
 //!   alone, 4 KiB each while both are open. [`MockState::uart_host_reads`] stops the host.
 //! - `can[]` (module `can`): the plug and the header under the firmware's rules of bit timing, clock tolerance, pins and
 //!   back-feed. [`can::CanNode`] is the second node of each bus: it acknowledges, and answers a data frame on the next ID.
-//! - Holds on `plug`, `vio` and `header`, and `lifecycle` (API-88, module `holds`), as in the lab firmware: a standard mock
-//!   refuses a hold and leaves `lifecycle` out.
 //! - `i2c[]`, `gpio[]`, `adc`: the scene's devices and levels, under the firmware's rules of who holds a pin.
 //!
 //! A number of a type the firmware lacks, a float for one, is refused as the dongle refuses it (CORE-36): the write
@@ -82,7 +80,6 @@
 
 pub mod can;
 mod charger;
-mod holds;
 mod inputs;
 mod numbers;
 mod other_line;
@@ -392,8 +389,6 @@ pub struct MockState {
     /// `CommonError::Fault { code }` instead of applying, as the real settings store does on a flash failure (1),
     /// a newer firmware's record (2) or a record too big (3).
     pub settings_fault: Option<u32>,
-    /// How often a program took or lost a hold on `plug`, `vio` or `header` (API-88): 0 says that none ever did.
-    pub hold_changes: u32,
     pub faults: BoardFaults,
     pub outside: Outside,
     /// `can[]`: the plug and the header, each with a second node on its bus.
@@ -564,7 +559,6 @@ impl Default for MockState {
             ucpd_role: [CcRole::Rd, CcRole::Off],
             leds: [LedMode::Off, LedMode::Off],
             settings_fault: None,
-            hold_changes: 0,
             faults: BoardFaults::default(),
             outside: Outside::default(),
             can: Default::default(),
@@ -1569,10 +1563,8 @@ async fn serve(
         ww_client_server::COMPACT_VERSION,
     );
     let clock = TokioClock::new();
-    let holds = backend.server.start_holds(clock);
     let mut server =
-        ww_device::Server::new(config, tx, rx, clock, &mut scratch, &mut event_scratch)
-            .with_lifecycle(holds);
+        ww_device::Server::new(config, tx, rx, clock, &mut scratch, &mut event_scratch);
     loop {
         tokio::select! {
             biased;
@@ -1606,7 +1598,6 @@ async fn serve(
                     backend.server.can.detach();
                     backend.server.detach_pin_events();
                 }
-                backend.server.mark_held();
                 let mut sink = server.sink();
                 backend.server.send_pin_changes(&mut sink, &backend.sent).await;
             }
@@ -1758,10 +1749,6 @@ impl WireWeaverAsyncApiBackend for Backend {
 
     fn version(&self) -> wire_weaver::ww_version::FullVersion<'_> {
         PORTWRIGHT_API_FULL_GID
-    }
-
-    fn levels(&mut self) -> Option<&mut dyn wire_weaver::lifecycle::Levels> {
-        self.server.held_levels()
     }
 }
 

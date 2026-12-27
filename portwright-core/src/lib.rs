@@ -59,13 +59,6 @@ pub use ww_indication;
 
 pub use variant::FirmwareVariant;
 
-/// Holds on `plug`, `vio` and `header` (API-88), taken with `dongle.client().plug().hold("name")`: the dongle
-/// switches the level off when the program is gone. The lab firmware only.
-pub mod hold {
-    pub use wire_weaver_client::Hold;
-    pub use ww_client_server::hold::{HoldEnd, Millis};
-}
-
 /// Power into the DUT of a meter reading, in W: `vbus_in` x `current` (the device doesn't send it, it is exactly
 /// this product; the U601 drop is not measured).
 pub fn reading_power_w(r: &api::MeterReading) -> f64 {

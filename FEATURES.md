@@ -979,10 +979,6 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     plug at 500 kbit/s and 500 kbit/s / 2 Mbit/s; B135 with a transceiver on the header, 1 Mbit/s classic and 1 / 2 Mbit/s
     FD at full load (counters of lost frames); bus-off by a short of the two lines and the recovery; a device without
     power on the plug (nothing driven). Lab `can-on-the-plug`.
-- 📋 **FW-127 Stored choices for a hold** (after API-88): `lifecycle.choices` of ww_stdlib lets a person choose per level a
-  longer hold time or that it keeps going without a host, kept in the settings store (`Key(2)`, beside the user's and the
-  factory's settings). The firmware leaves the group out: it costs about 8.5 KiB of flash, and lab has
-  8.05 KiB left (27 Dec 2026). A program can still ask for up to 60 s, and end its hold with `Leave`.
 - 🧪 **FW-125 On link `w2.0`** (WireWeaver 0.20.1, ww_stdlib 0.22.0; every `Cargo.lock`): a link message says which side
   sent it. Firmware, `pw`, Python, `ww` and the browser app connect only to the same link generation, so all move
   together. `ww` 0.13.0 or later has it. A firmware up to 0.40.0 needs the boot button and `pw fw first-flash` (CLI-66).
@@ -1000,8 +996,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   On WireWeaver 0.24.0 and ww_stdlib 0.26.0: `standard` 492.62 and 118.28 KiB, `lab` 458.95 and 121.68 KiB. An observed
   value that a busy link refuses goes with the next update; `ClientOut` and `NetRx` pass on the longest message of the
   link and the bytes received so far.
-  On WireWeaver 0.25.0 and ww_stdlib 0.27.0: `standard` 493.83 and 118.28 KiB (493.72 and 118.28 before, with API-88),
-  `lab` 486.78 and 123.59 KiB (493.70 and 123.59 before): the table of holds takes less flash.
+  On WireWeaver 0.25.0 and ww_stdlib 0.27.0: `standard` 493.83 and 118.28 KiB (493.72 and 118.28 before, both with the
+  holds of API-88), `lab` 486.78 and 123.59 KiB (493.70 and 123.59 before): the table of holds takes less flash.
+  Without the API over UDP and the holds, both dropped on 27 Dec 2026: `standard` 479.56 and 110.85 KiB, `lab` 459.22 and
+  121.68 KiB.
 - 🧪 **FW-124 `clock.now` has 32 bits, and the host counts its turns**: decided on 24 Dec 2026, 32-bit times are enough.
   `to_second` (`fw/portwright/src/ww/clock.rs`) and every event time are `U32` us, which start over every 71.6 min. The
   host follows them during a connection (`portwright-core/src/device_time.rs`), so its times never jump back in `pw gpio
@@ -1789,23 +1787,6 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   0.13.3, wire w4.7. In core, the mock (CORE-22 answers on both ports) and Python `pw.swd.port`. Not run on a board; to
   check: the setting outlives a power cycle, and `pw swd port plug` during a session on the header is refused.
 
-- 🧪 **API-88 Holds on `plug`, `vio` and `header`**: a program holds a level and gives signs of life; when they stop, the
-  dongle ends `plug.pd.source` and then sets `plug.vbus_mode` to `ForceOff`, sets `vio.level` to 0 V, or opens
-  `header.relay`. 2 s, up to 60 s, never required, no value for a start. `lifecycle` (ww_stdlib `LifecycleInfo`) shows the
-  last action and the open holds. Joined 0.13.3, wire w4.7. Lab firmware only (cargo feature `holds`,
-  `fw/portwright/src/ww/holds.rs`): standard has the same API, answers `OperationNotSupported` and leaves `lifecycle` out.
-  `pw` takes no hold. Release images, of 501.75 KiB flash and 144 KiB RAM: standard 493.72 and 118.28 KiB (1.1 KiB more
-  flash than before, for the checks before each handler), lab 493.70 and 123.59 KiB (34.7 KiB more flash). Since
-  WireWeaver 0.25.0 standard is generated with `holds = false`, without these checks: 492.66 KiB of flash (493.83
-  before), the same RAM. No level has a `start` value, so that server has no `write_start_values` to call.
-  Tested on the mock, with the generated order (`portwright-core/tests/mock/holds.rs`); not run on a board. To check on a
-  rev B board with the lab firmware:
-  - `ww hold plug -- sleep 60` with VBUS on, then kill `ww` with SIGKILL: VBUS off within 2 s, or at once through the hub.
-  - The same while the PD source supplies a phone: source `Off`, VBUS off, `failed` 0 in `ww lifecycle show`.
-  - `ww hold vio` and `ww hold header`, killed: VIO 0 V, the relay open, the header's VBUS switch unchanged.
-  - `pw power on` exits: VBUS stays on for minutes.
-  - A restart after a loss: VBUS and VIO follow `plug_vbus_at_boot` and `vio_at_boot`, no hold is open.
-  - `pw fw update` while a hold is open is refused as in use.
 - 📋 **API-86 error list of pin events**: `ww_gpio` `Pin::event` lists only `Unsupported`, but the firmware also answers
   `WrongState` (analog mode), `InUse`, `Busy` and `NoPower`, so the host logs a warning at each refusal, as in API-76.
   The longer list belongs in ww_stdlib and comes with the next move of its pin.
@@ -1920,8 +1901,6 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   same command lines give the same transcript on any load: `scene_clock_ignores_the_hosts_pauses` in
   `portwright-core/tests/mock.rs` pauses the host between calls. A host that waits without receiving (`pw power
   measure -- CMD`) sees no scene time pass.
-- 📋 **CORE-40 Holds from Python** (after API-88): `portwright-py` binds `portwright-core` and has no `hold` yet; Rust takes
-  one with `dongle.client().plug().hold("name")`. Until then a Python program runs under `ww hold`.
 - ✅ **CORE-39 Core without decoders** (`portwright-core/Cargo.toml`): the default feature `elf` holds `counters`, `crash`
   and `log`, which decode with the firmware's ELF. An app that finds and updates dongles takes the crate without it and
   builds no `cnt_core`, `defmt-decoder` or `ww_report`. HTTPS uses ring, so no build needs cmake. Tested:
@@ -2705,6 +2684,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 
 ## Dropped and superseded
 
+- **API-88 Holds on `plug`, `vio` and `header`**: dropped, never in a release. The board has no moving parts, asks for no
+  more than 5 V itself, and its guard cuts power, so a hold protects nothing that matters here.
+- **FW-127 Stored choices for a hold**, **CORE-40 Holds from Python**: dropped with API-88.
 - **PKG-6 SBU breakout**: dropped, USB-C breakout boards are on the market (Roman, 23 Dec 2026). The labs use the header
   J701 for boards without signals on SBU.
 - **FW-47 Rev A workarounds behind the feature `rev_a`**: dropped, the code is for rev B only. The last firmware and

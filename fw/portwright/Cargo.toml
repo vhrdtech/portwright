@@ -69,9 +69,6 @@ ww_firmware_info = { git = "https://github.com/vhrdtech/ww_stdlib", default-feat
 ww_gpio = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_i2c = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_indication = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
-ww_lifecycle = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
-# `lifecycle` (API-88, feature `holds`): who holds a level, and what happened last
-ww_lifecycle_device = { git = "https://github.com/vhrdtech/ww_stdlib", optional = true }
 ww_log = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_timebase = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
 # named by the generated server: `clock.set_time_of_day` takes a `ww_date_time::DateTime`
@@ -110,7 +107,7 @@ default = ["standard"]
 # The two released firmwares (FW-123): a build has one of these two features, and says which one in its image and in
 # `device.firmware_variant`. Together they compile, for clippy, and do not link (build.rs).
 standard = ["debug-button", "header-uart", "meter-samples", "adc-api", "acm", "net"]
-lab = ["debug-button", "header-uart", "meter-samples", "adc-api", "acm", "can", "holds"]
+lab = ["debug-button", "header-uart", "meter-samples", "adc-api", "acm", "can"]
 # the `debug` level of the API (bring-up and production test, API-18); without it the level answers Unimplemented,
 # the API stays the same (decision D2). Off by default since FW-78: 4.7 KiB of flash (measured on 0.29.0 release).
 debug-api = []
@@ -140,10 +137,6 @@ acm = ["bedrock_usb/acm"]
 # 47.6 KiB of flash (release, measured 27 Dec 2026) and about 40 KiB of RAM, 36 KiB of it queues (23 Dec 2026): it does
 # not fit beside `net`.
 can = ["dep:canzone"]
-# A program can hold `plug`, `vio` and `header` (API-88, src/ww/holds.rs): the dongle switches them off when the program is
-# lost. Without it a hold is refused and `lifecycle` is left out; the API stays the same.
-# About 35 KiB of flash and 2 KiB of RAM (release, measured 27 Dec 2026): it does not fit beside `net`.
-holds = ["dep:ww_lifecycle_device", "ww_device/lifecycle", "ww_client_server/lifecycle"]
 # periodic ADC readings in the debug log
 debug-adc = []
 # switch / button state changes in the debug log

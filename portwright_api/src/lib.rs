@@ -97,7 +97,7 @@
 //! the trip delay of [`VbusMode::Auto`] (FW-114). [`Swd::port`] puts SWD on the plug or on the header (API-83), with
 //! [`HeaderFunction::Swd`], [`Cause::HeaderSwd`] and [`Cause::HeaderSwdReset`]. `can[]` is CAN and CAN FD on the plug
 //! and the header (API-31), its causes name CAN. `device.firmware_variant` says which of the two firmwares of a release
-//! runs (API-85). A program can hold `plug`, `vio` and `header`, and `lifecycle` shows it (API-88). Wire `w4.7`.
+//! runs (API-85). Wire `w4.7`.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -125,13 +125,9 @@ pub trait PortwrightApi {
     ww_impl!(leds: ww_indication::Indication);
     /// Power meter on the receptacle VBUS, in SI units (API-12).
     ww_impl!(meter: PowerMeter);
-    /// DUT side: plug VBUS switch, data switch, orientation, CC (API-11). A program can hold it (API-88): when the program
-    /// is lost, the PD source stops and plug VBUS goes off. Only a firmware with the cargo feature `holds` grants a hold.
-    #[lifecycle(hold = optional, time = "2 s", time_max = "60 s", keep_going = allowed)]
+    /// DUT side: plug VBUS switch, data switch, orientation, CC (API-11).
     ww_impl!(plug: Plug);
-    /// Header J101: VBUS_SW switch and the relay (API-11). A program can hold it (API-88): when the program is lost, the
-    /// relay opens. VBUS_SW stays as it is, for a tool that sets it and exits.
-    #[lifecycle(hold = optional, time = "2 s", time_max = "60 s", keep_going = allowed)]
+    /// Header J101: VBUS_SW switch and the relay (API-11).
     ww_impl!(header: Header);
     /// Plug SBU lines: who owns them, V_SBU, pull-ups, release (API-14).
     ww_impl!(sbu: Sbu);
@@ -163,10 +159,7 @@ pub trait PortwrightApi {
     #[effect(read)]
     stream!(pd_log: PdRecord<'i>);
     /// VIO, the signal level of the plug SBU lines and the header lines H1..H3 (FW-81).
-    ///
-    /// A program can hold it (API-88): when the program is lost, VIO goes off.
     #[since = "w4.1"]
-    #[lifecycle(hold = optional, time = "2 s", time_max = "60 s", keep_going = allowed)]
     ww_impl!(vio: Vio);
     /// CAN and CAN FD at logic level: 0 = plug SBU (SBU1 RX, SBU2 TX, one plug orientation), 1 = header (H0 TX at
     /// 3.3 V, H3 RX) (API-31). A real bus needs a transceiver. Optional: only a firmware with the cargo feature `can`
@@ -174,11 +167,6 @@ pub trait PortwrightApi {
     #[optional]
     #[since = "w4.7"]
     ww_impl!(can[]: ww_can_bus::Can);
-    /// What the dongle did when a program that held `plug`, `vio` or `header` was lost, and who holds them now (API-88).
-    /// Optional: only a firmware with the cargo feature `holds` has the group, without its part `choices` (FW-127).
-    #[optional]
-    #[since = "w4.7"]
-    ww_impl!(lifecycle: ww_lifecycle::LifecycleInfo);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -430,7 +418,6 @@ pub trait Plug {
         CurrentAbove
     )]
     #[effect(actuate)]
-    #[safe(lost = VbusMode::ForceOff)]
     property!(rw+observe vbus_mode: VbusMode, PowerError);
     /// Off for `off`, then back to `vbus_mode`; with `release_sbu` SBU goes to Hi-Z first so nothing back-powers the
     /// DUT. `after` (up to 60 s) puts the off edge that long after the call, timed by a hardware timer, so a step the
@@ -546,7 +533,6 @@ pub trait PlugPd {
         PdSink
     )]
     #[effect(actuate)]
-    #[safe(lost = PdSource::Off)]
     property!(rw+observe source: PdSource, PdSourceError);
     /// Where the source stands: attach, contract, a sink without PD.
     property!(ro+observe state: PdState);
@@ -774,7 +760,6 @@ pub trait Header {
     /// stops answering.
     #[errors(CommonError(Refused))]
     #[effect(actuate)]
-    #[safe(lost = false)]
     property!(rw+observe relay: bool);
     /// Who has H1 / H2 (PB3 / PB4, IO7 / IO8 on rev A) now: `uart[1]` from boot, `i2c[1]` while it is a master, the
     /// GPIO bank while H1 or H2 is out of analog mode, an SWD session on the header. `uart[1]` waits and restarts with its last line setting when
@@ -1396,10 +1381,6 @@ pub enum UartOwner {
 // ---------------------------------------------------------------------------------------------------------------
 // vio
 
-/// 0 V: VIO is off. What [`Vio::level`] goes to when a program that held `vio` is lost.
-pub const VIO_OFF: Volt =
-    Volt::from_parts(ww_si::Prefix::Unit, ww_si::ww_numeric::NumericValue::U8(0));
-
 /// VIO: the signal level of the plug SBU lines and the header lines H1..H3. Rev B makes it with the MCU's DAC and an
 /// op-amp follower, 1.2 to 3.3 V; rev A has a fixed 3.3 V. H0 is a 3.3 V line on both. `sbu.level` and the IO level
 /// of `uart[]`, `i2c[]` and `gpio[]` report it.
@@ -1414,7 +1395,6 @@ pub trait Vio {
     /// write. Observers get no update for such an error, only a `missed` count.
     #[errors(Range, Fixed)]
     #[effect(actuate)]
-    #[safe(lost = VIO_OFF)]
     property!(rw+observe level: Volt, VioError);
     /// The lowest and highest level `level` takes on this board.
     property!(ro range: VioRange);
