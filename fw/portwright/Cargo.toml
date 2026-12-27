@@ -70,7 +70,7 @@ ww_gpio = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = fa
 ww_i2c = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_indication = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_lifecycle = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
-# `lifecycle` (API-88, feature `holds`): who holds a level, and what happened last
+# `lifecycle` (API-88, feature `holds`): who holds a level, what happened last, and what a person chose (FW-127)
 ww_lifecycle_device = { git = "https://github.com/vhrdtech/ww_stdlib", optional = true }
 ww_log = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_timebase = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
@@ -141,7 +141,8 @@ acm = ["bedrock_usb/acm"]
 # not fit beside `net`.
 can = ["dep:canzone"]
 # A program can hold `plug`, `vio` and `header` (API-88, src/ww/holds.rs): the dongle switches them off when the program is
-# lost. Without it a hold is refused and `lifecycle` is left out; the API stays the same.
+# lost, or as a person chose (FW-127). Without it a hold is refused and `lifecycle` is left out; the API stays the same.
+# 36.2 KiB of flash and 2.6 KiB of RAM (release, measured 27 Dec 2026).
 # About 35 KiB of flash and 2 KiB of RAM (release, measured 27 Dec 2026): it does not fit beside `net`.
 holds = ["dep:ww_lifecycle_device", "ww_device/lifecycle", "ww_client_server/lifecycle"]
 # periodic ADC readings in the debug log

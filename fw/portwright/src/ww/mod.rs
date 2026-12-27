@@ -149,9 +149,9 @@ pub struct ServerState {
     pin_events: gpio::PinStreams,
     #[cfg(feature = "can")]
     can: can::CanStreams,
-    /// `lifecycle`: who holds a level, and what happened last (API-88, `holds.rs`).
+    /// `lifecycle`: who holds a level, what happened last, and what a person chose (API-88, FW-127, `holds.rs`).
     #[cfg(feature = "holds")]
-    held: holds::Shown,
+    held: holds::Held,
     /// `device.uid.IDS`: the STM32 96-bit UID.
     uid: [UniqueId<'static>; 1],
     /// `device.last_reset`: reset cause and crash record read at boot (`src/last_reset.rs`).
@@ -240,7 +240,7 @@ impl ServerState {
             #[cfg(feature = "can")]
             can: can::CanStreams::new(),
             #[cfg(feature = "holds")]
-            held: holds::Shown::new(&holds::HOLDS),
+            held: holds::Held::new(&holds::HOLDS, settings::HOLD_CHOICES),
             uid: [UniqueId {
                 kind: UidKind::ChipUnique,
                 source: UidSource::InternalIc,
@@ -293,7 +293,7 @@ mod server_impl {
                 // handlers that await (flash writes, ADC readings, the VBUS cycle, the log flood, clock.steer's time_map
                 // push) are async, all others plain `fn`s (SRV-21): an `async fn` that never awaits still costs flash as a
                 // state of the dispatcher
-                handler_model = "debug.log_flood|debug.hub_read|debug.hub_write|device.label.*|device.settings.*|sbu.release|header.release_io|i2c.i2c_configure|i2c.i2c_write|i2c.i2c_read|i2c.i2c_scan|i2c.i2c_transaction|i2c.i2c_lines_state|i2c.i2c_wiggle_clock|gpio.pin.set_mode|can.configure|can.set_mode|can.recover|can.tx_abort|can.set_filters|adc.read|plug.vbus_cycle|plug.usb_cycle|plug.vbus_pulse|meter.reading|meter.temperature|meter.vbus_plug|meter.store_calibration|clock.steer|vio.detect|plug.vbus_mode|plug.pd.source|header.vbus_sw_mode|swd.port=async, _=sync",
+                handler_model = "debug.log_flood|debug.hub_read|debug.hub_write|device.label.*|device.settings.*|sbu.release|header.release_io|i2c.i2c_configure|i2c.i2c_write|i2c.i2c_read|i2c.i2c_scan|i2c.i2c_transaction|i2c.i2c_lines_state|i2c.i2c_wiggle_clock|gpio.pin.set_mode|can.configure|can.set_mode|can.recover|can.tx_abort|can.set_filters|adc.read|plug.vbus_cycle|plug.usb_cycle|plug.vbus_pulse|meter.reading|meter.temperature|meter.vbus_plug|meter.store_calibration|clock.steer|vio.detect|plug.vbus_mode|plug.pd.source|header.vbus_sw_mode|swd.port|lifecycle.set_level|lifecycle.reset_levels=async, _=sync",
                 method_model = "plug_vbus_cycle=deferred, plug_usb_cycle=deferred, plug_vbus_pulse=deferred, plug_pd_caps=deferred, _=immediate",
                 property_model = "_=get_set",
                 const_model = "BOARD|IDS|INFO|BUILD_ID|DEFMT=fn",
@@ -329,11 +329,10 @@ mod server_impl {
             );
         };
     }
-    // `lifecycle.choices`, what a person chose for a level, costs about 8.5 KiB, more than the lab firmware has left (FW-127).
     // Not in `omit_if`: the properties of a trait left out there are not observed in either build
     #[cfg(feature = "holds")]
     macro_rules! server_with_holds {
-        ($introspect:tt, $($cells:tt)*) => { server!($introspect, ["lifecycle.choices"], $($cells)*); };
+        ($introspect:tt, $($cells:tt)*) => { server!($introspect, [], $($cells)*); };
     }
     #[cfg(not(feature = "holds"))]
     macro_rules! server_with_holds {
@@ -574,7 +573,7 @@ pub async fn start(
     );
     state.apply_boot_settings().await;
     #[cfg(feature = "holds")]
-    state.show_levels();
+    state.load_held().await;
 
     // server_impl::API_ID is reported in a USB string descriptor, `ww list` shows it without opening the device,
     // with the board, and the label from the settings (as it was at boot: a new label shows after the next one).

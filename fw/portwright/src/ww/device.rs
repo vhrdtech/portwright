@@ -423,11 +423,28 @@ impl ServerState {
         crate::adc::set_reverse_margin_mv(REVERSE_MARGIN_DEFAULT_MV);
         crate::button::set_action(None);
         swd::reset_port();
-        Ready(self.persist_settings().await)
+        let written = self.persist_settings().await;
+        let choices = self.reset_hold_choices().await;
+        Ready(written.and(choices))
     }
 }
 
 impl ServerState {
+    /// The part of a settings reset that forgets what a person chose for the levels a program can hold (FW-127), after
+    /// the user's settings are written.
+    #[cfg(feature = "holds")]
+    async fn reset_hold_choices(&mut self) -> Result<(), CommonError<'static, Cause>> {
+        self.reset_held().await
+    }
+
+    /// The part of a settings reset that forgets what a person chose for the levels a program can hold (FW-127), after
+    /// the user's settings are written. This firmware has no holds, and the lab firmware may come back.
+    #[cfg(not(feature = "holds"))]
+    async fn reset_hold_choices(&mut self) -> Result<(), CommonError<'static, Cause>> {
+        let cleared = crate::settings::clear_hold_choices(self.store, self.user).await;
+        cleared.map_err(|code| CommonError::Fault { code })
+    }
+
     /// Writes the record before answering, so `Ok` means the settings survive a power cut (what `ww_user_info`
     /// promises for the label; the same for every setting). One copy for every handler: they change the settings in
     /// RAM, then await this.

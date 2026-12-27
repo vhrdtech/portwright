@@ -175,7 +175,8 @@ pub trait PortwrightApi {
     #[since = "w4.7"]
     ww_impl!(can[]: ww_can_bus::Can);
     /// What the dongle did when a program that held `plug`, `vio` or `header` was lost, and who holds them now (API-88).
-    /// Optional: only a firmware with the cargo feature `holds` has the group, without its part `choices` (FW-127).
+    /// `choices`: a longer hold time for a level, or that it keeps going without a host, kept in flash until
+    /// `device.settings.reset` (FW-127). Optional: only a firmware with the cargo feature `holds` has the group.
     #[optional]
     #[since = "w4.7"]
     ww_impl!(lifecycle: ww_lifecycle::LifecycleInfo);

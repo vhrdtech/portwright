@@ -26,16 +26,16 @@ async fn the_example_supplies_the_device_while_it_runs() {
 }
 
 /// The shortest hold time a device grants.
-const SHORTEST: Millis<u32> = Millis::new(10);
+pub(super) const SHORTEST: Millis<u32> = Millis::new(10);
 
-async fn lab(path: &str, scene: Scene) -> (MockDevice, Dongle) {
+pub(super) async fn lab(path: &str, scene: Scene) -> (MockDevice, Dongle) {
     let mut state = scene.state();
     state.firmware_variant = FirmwareVariant::Lab;
     start_at(path, state).await
 }
 
 /// What `lifecycle.last_action` says once the device is done with it.
-async fn last_action(dongle: &Dongle) -> LastActionOwned {
+pub(super) async fn last_action(dongle: &Dongle) -> LastActionOwned {
     let done = async {
         loop {
             let read = dongle.client().lifecycle().read_last_action().read();
@@ -57,7 +57,7 @@ async fn last_action(dongle: &Dongle) -> LastActionOwned {
 
 /// Asserts how the last hold ended, and that every safe value was written.
 #[track_caller]
-fn assert_done(last: &LastActionOwned, expected: Event, holder: &str) {
+pub(super) fn assert_done(last: &LastActionOwned, expected: Event, holder: &str) {
     let LastActionOwned::Action {
         event,
         who,
@@ -74,7 +74,7 @@ fn assert_done(last: &LastActionOwned, expected: Event, holder: &str) {
 }
 
 /// The phone charges from the PD source: plug VBUS is on, and only the source may switch it.
-async fn charge(mock: &MockDevice, dongle: &Dongle) {
+pub(super) async fn charge(mock: &MockDevice, dongle: &Dongle) {
     let plug = dongle.plug();
     let source = portwright_core::pd::source(0.5, None);
     plug.set_pd_source(source).await.unwrap();
@@ -85,7 +85,7 @@ async fn charge(mock: &MockDevice, dongle: &Dongle) {
     assert!(refused.is_err(), "the source holds VBUS");
 }
 
-async fn assert_plug_off(dongle: &Dongle) {
+pub(super) async fn assert_plug_off(dongle: &Dongle) {
     let plug = dongle.plug();
     assert_eq!(plug.pd_source().await.unwrap(), PdSource::Off);
     assert_eq!(plug.vbus_mode().await.unwrap(), VbusMode::ForceOff);
@@ -131,7 +131,7 @@ async fn the_end_of_a_hold_says_what_the_plug_does() {
     assert_ne!(source, PdSource::Off);
 }
 
-async fn hold_time(hold: &Hold) -> u32 {
+pub(super) async fn granted(hold: &Hold) -> u32 {
     hold.alive().await.unwrap();
     hold.time().get()
 }
@@ -146,7 +146,7 @@ async fn vio_and_the_relay_go_off_and_header_vbus_stays() {
     let on_vio = on_vio.await.unwrap();
     let on_header = client.header().hold("bench").auto_feed().take();
     let on_header = on_header.await.unwrap();
-    assert_eq!(hold_time(&on_vio).await, 2_000);
+    assert_eq!(granted(&on_vio).await, 2_000);
     vio.set_level(mv(3_300)).await.unwrap();
     header.set_relay(true).await.unwrap();
     let on = portwright_core::vbus::force_on(5.5);
@@ -179,7 +179,7 @@ async fn a_hold_lasts_a_minute_at_most_and_blocks_a_restart() {
     let (_mock, dongle) = lab("core/hold-limits", Scene::Phone).await;
     let hold = dongle.client().plug().hold("bench");
     let hold = hold.time(Millis::new(600_000)).take().await.unwrap();
-    assert_eq!(hold_time(&hold).await, 60_000);
+    assert_eq!(granted(&hold).await, 60_000);
     let e = dongle
         .device()
         .reboot(ww_dfu::BootTarget::App)

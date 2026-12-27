@@ -61,9 +61,26 @@ pub use variant::FirmwareVariant;
 
 /// Holds on `plug`, `vio` and `header` (API-88), taken with `dongle.client().plug().hold("name")`: the dongle
 /// switches the level off when the program is gone. The lab firmware only.
+///
+/// `dongle.client().lifecycle()` shows who holds what, and stores what a person chose for [PLUG], [HEADER] or [VIO]
+/// (FW-127).
 pub mod hold {
+    use wire_weaver::shrink_wrap::UNib32;
     pub use wire_weaver_client::Hold;
     pub use ww_client_server::hold::{HoldEnd, Millis};
+    pub use ww_lifecycle::{ChoiceError, HoldTime, PathId, StoreState, WithoutHost};
+
+    /// The path of `plug` in the API.
+    pub const PLUG: [PathId; 1] = [PathId::new(UNib32(4))];
+    /// The path of `header` in the API.
+    pub const HEADER: [PathId; 1] = [PathId::new(UNib32(5))];
+    /// The path of `vio` in the API.
+    pub const VIO: [PathId; 1] = [PathId::new(UNib32(16))];
+
+    /// `time` as the hold time that `lifecycle.set_level` takes.
+    pub fn hold_time(time: Millis<u32>) -> HoldTime {
+        HoldTime::new(UNib32(time.get()))
+    }
 }
 
 /// Power into the DUT of a meter reading, in W: `vbus_in` x `current` (the device doesn't send it, it is exactly

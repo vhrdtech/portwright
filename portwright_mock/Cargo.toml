@@ -18,11 +18,15 @@ portwright_dap = { path = "../portwright_dap" }
 # the built boot page, whose version `device.boot_page` answers (FW-104)
 portwright_boot = { path = "../portwright_boot", features = ["page"] }
 tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
+# the settings store answers at once: its flash is in memory
+embassy-futures = "0.1.2"
 wire_weaver = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"] }
 # only the in-process transport: the default features bring nusb (`usb`) and the hub
 wire_weaver_client = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false, features = ["in_process"] }
 ww_client_server = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std", "lifecycle"] }
 ww_device = { git = "https://github.com/vhrdtech/wire_weaver", features = ["lifecycle"] }
+# the store of these choices, in the flash of the mock
+ww_settings = { git = "https://github.com/vhrdtech/wire_weaver", features = ["fake-flash"] }
 ww_si = { git = "https://github.com/vhrdtech/ww_base", features = ["std", "time", "electrical", "mechanical", "thermal"] }
 ww_stream = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"] }
 # stdlib traits of the API tree: the generated server names their types
@@ -37,7 +41,7 @@ ww_gpio = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 ww_i2c = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 ww_indication = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 ww_lifecycle = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
-# who holds a level, from the same table as in the firmware (API-88)
+# who holds a level and what a person chose for it, from the same table as in the firmware (API-88, FW-127)
 ww_lifecycle_device = { git = "https://github.com/vhrdtech/ww_stdlib" }
 ww_log = { git = "https://github.com/vhrdtech/ww_stdlib", features = ["std"] }
 ww_timebase = { git = "https://github.com/vhrdtech/wire_weaver", features = ["std"] }

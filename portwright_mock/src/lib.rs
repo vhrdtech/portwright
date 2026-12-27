@@ -73,7 +73,8 @@
 //! - `can[]` (module `can`): the plug and the header under the firmware's rules of bit timing, clock tolerance, pins and
 //!   back-feed. [`can::CanNode`] is the second node of each bus: it acknowledges, and answers a data frame on the next ID.
 //! - Holds on `plug`, `vio` and `header`, and `lifecycle` (API-88, module `holds`), as in the lab firmware: a standard mock
-//!   refuses a hold and leaves `lifecycle` out.
+//!   refuses a hold and leaves `lifecycle` out. What a person chose for a level is in [`MockState::settings_flash`], read
+//!   at each start (FW-127).
 //! - `i2c[]`, `gpio[]`, `adc`: the scene's devices and levels, under the firmware's rules of who holds a pin.
 //!
 //! A number of a type the firmware lacks, a float for one, is refused as the dongle refuses it (CORE-36): the write
@@ -99,6 +100,7 @@ mod swd;
 mod target;
 mod uart_rx;
 
+pub use holds::{HOLD_CHOICES, SettingsFlash};
 pub use portwright_board::boot::image::FirmwareVariant;
 use portwright_board::boot::image::PageInfo;
 pub use portwright_board::gpio::Bank;
@@ -297,6 +299,8 @@ pub struct MockState {
     /// Targets of the `device.boot.reboot` calls, in call order (API-58); the mock does not reset.
     pub reboots: Vec<ww_dfu::BootTarget>,
     pub settings: MockSettings,
+    /// The settings store, for what a person chose for a hold (FW-127).
+    pub settings_flash: SettingsFlash,
     pub leds_mode: ww_indication::Mode,
     pub leds_brightness: ww_indication::Brightness,
     /// `leds.identify` calls.
@@ -500,6 +504,7 @@ impl Default for MockState {
             boot_count: 1,
             reboots: Vec::new(),
             settings: MockSettings::default(),
+            settings_flash: SettingsFlash::default(),
             leds_mode: ww_indication::Mode::Normal,
             leds_brightness: ww_indication::Brightness::Normal,
             identified: 0,
@@ -1231,6 +1236,7 @@ impl MockHandle {
         let (done, result) = std::sync::mpsc::channel();
         let job: Job = Box::new(move |server| {
             let r = f(&mut server.state);
+            server.load_choices();
             server.state.scene_refresh();
             server.mark_all_changed();
             _ = done.send(r);
@@ -1290,6 +1296,7 @@ async fn run_server_job<R: Send + 'static>(
     let (done, result) = oneshot::channel();
     let job: Job = Box::new(move |server| {
         let r = f(server);
+        server.load_choices();
         server.state.scene_refresh();
         server.mark_all_changed();
         _ = done.send(r);

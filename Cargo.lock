@@ -2309,6 +2309,7 @@ dependencies = [
  "usbpd-traits",
  "ww_can_bus",
  "ww_gpio",
+ "ww_lifecycle_device",
  "ww_settings",
  "ww_si",
  "ww_uart",
@@ -2326,6 +2327,7 @@ version = "0.40.0"
 name = "portwright_mock"
 version = "0.40.0"
 dependencies = [
+ "embassy-futures",
  "portwright_api",
  "portwright_api_host",
  "portwright_api_update",
@@ -2351,6 +2353,7 @@ dependencies = [
  "ww_lifecycle",
  "ww_lifecycle_device",
  "ww_log",
+ "ww_settings",
  "ww_si",
  "ww_stream",
  "ww_timebase",

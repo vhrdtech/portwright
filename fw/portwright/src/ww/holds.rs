@@ -10,6 +10,9 @@
 //! doesn't call `on_device_start`. A reset of the MCU switches all three off by itself, so it doesn't call
 //! `on_going_down` either.
 //!
+//! What a person chose for a level (`lifecycle.choices`, FW-127) is kept in the settings store under
+//! [`crate::settings::HOLD_CHOICES`]. `ww_lifecycle_device` checks each choice against the API when it is read back.
+//!
 //! Without the feature `holds` the server is generated with `holds = false`: it has no table and checks nothing before a
 //! handler. A hold is refused with `OperationNotSupported`, and every level is open, as no level requires a hold. As the
 //! API declares no `start` value, that server has no `write_start_values` to call.
@@ -17,7 +20,7 @@
 #[cfg(feature = "holds")]
 pub(crate) use table::HOLDS;
 #[cfg(feature = "holds")]
-pub(super) use table::Shown;
+pub(super) use table::Held;
 
 /// What the servers of the clients have beside the link: the table of holds, or nothing.
 #[cfg(feature = "holds")]
@@ -27,19 +30,24 @@ pub(crate) type Requests = ww_device::timed::NoTimed;
 
 #[cfg(feature = "holds")]
 mod table {
+    use cnt::cnt;
+    use defmt::{info, warn};
     use portwright_api::Cause;
     use wire_weaver::lifecycle::{Gate, Levels};
     use wire_weaver::prelude::*;
     use ww_device::lifecycle::{Holds, VALUES_LEN};
     use ww_device::{Clock, EmbassyClock};
-    use ww_lifecycle::{LastAction, OpenHold};
-    use ww_lifecycle_device::ShownHolds;
+    use ww_lifecycle::{
+        ChoiceError, HoldTime, LastAction, LevelChoices, OpenHold, PathId, WithoutHost,
+    };
+    use ww_lifecycle_device::HeldLevels;
 
     use super::super::clients::CLIENTS;
     use super::super::server_impl::PLACES;
     use super::super::{Context, OBSERVE, ServerState};
 
-    pub(in crate::ww) type Shown = ShownHolds<PLACES, VALUES_LEN, CLIENTS>;
+    /// What `lifecycle` shows of the holds, and what a person chose for each level.
+    pub(in crate::ww) type Held = HeldLevels<PLACES, VALUES_LEN, CLIENTS>;
 
     /// The holds of the dongle, for the servers of all clients.
     pub(crate) static HOLDS: Holds<PLACES, VALUES_LEN, CLIENTS> = Holds::new();
@@ -50,13 +58,47 @@ mod table {
             HOLDS.gate()
         }
 
-        /// Tells `lifecycle` the levels by which it names a hold. Before a server runs.
-        pub(in crate::ww) fn show_levels(&mut self) {
+        /// Tells `lifecycle` the levels by which it names a hold, and applies what a person chose for them. Before a
+        /// server runs, so that a choice counts for the first hold.
+        ///
+        /// What the API doesn't allow, or no longer, has no effect. A record that is damaged or not known leaves every
+        /// level as the API declares it: it goes off with its program.
+        pub(in crate::ww) async fn load_held(&mut self) {
             let levels = Levels::levels(self);
-            self.held.set_levels(levels);
+            match self.held.load(levels, self.store).await {
+                Ok(report) if report.unreadable.is_none() && report.stats.bad_fields == 0 => {
+                    info!("holds: choices {}", report);
+                }
+                Ok(report) => {
+                    cnt!(hold_choices_bad: u32, warn);
+                    warn!("holds: choices not usable, as declared: {}", report);
+                }
+                Err(e) => {
+                    cnt!(hold_choices_bad: u32, warn);
+                    warn!("holds: choices not read, as declared: {}", e);
+                }
+            }
         }
 
-        /// Marks what a hold changed since the last turn for the clients that observe `lifecycle`.
+        /// Forgets what a person chose for the levels: `lifecycle.reset_levels`, and part of `device.settings.reset`.
+        pub(in crate::ww) async fn reset_held(
+            &mut self,
+        ) -> Result<(), CommonError<'static, Cause>> {
+            let reset = self.held.reset_levels(self.store).await;
+            self.held_written(reset.is_ok());
+            reset.map_err(CommonError::with_detail_type)
+        }
+
+        /// After a write of the choices: the store may erase ahead, or the write failed.
+        fn held_written(&mut self, is_written: bool) {
+            if is_written {
+                self.settings_maintain = true;
+            } else {
+                cnt!(settings_write_errors: u32, warn);
+            }
+        }
+
+        /// Marks what a hold or a choice changed since the last turn for the clients that observe `lifecycle`.
         pub(in crate::ww) fn mark_held(&mut self) {
             let changed = self.held.poll();
             if changed.last_action {
@@ -64,6 +106,9 @@ mod table {
             }
             if changed.open_holds {
                 OBSERVE.mark_changed_lifecycle_open_holds();
+            }
+            if changed.levels {
+                OBSERVE.mark_changed_lifecycle_levels();
             }
         }
 
@@ -81,6 +126,44 @@ mod table {
             _cx: &mut Context<'_, impl EventOut>,
         ) -> GetResult<RefVec<'_, OpenHold<'_>>, CommonError<'_, Cause>> {
             self.held.open_holds()
+        }
+
+        pub(in crate::ww) fn get_lifecycle_levels(
+            &mut self,
+            _cx: &mut Context<'_, impl EventOut>,
+        ) -> GetResult<LevelChoices<'_>, CommonError<'_, Cause>> {
+            self.held.levels()
+        }
+
+        pub(in crate::ww) async fn lifecycle_set_level(
+            &mut self,
+            _cx: &mut Context<'_, impl EventOut>,
+            level: RefVec<'_, PathId>,
+            time: Option<HoldTime>,
+            without_host: WithoutHost,
+        ) -> RpcResult<Result<(), wire_weaver::Error<'_, ChoiceError, Cause>>> {
+            let set = self.held.set_level(self.store, &level, time, without_host);
+            Ready(match set.await {
+                Ok(()) => {
+                    self.held_written(true);
+                    Ok(())
+                }
+                // refused: nothing was written
+                Err(wire_weaver::Error::Api(e)) => Err(wire_weaver::Error::Api(e)),
+                Err(wire_weaver::Error::Common(e)) => {
+                    if matches!(e, CommonError::Fault { .. }) {
+                        self.held_written(false);
+                    }
+                    Err(wire_weaver::Error::Common(e.with_detail_type()))
+                }
+            })
+        }
+
+        pub(in crate::ww) async fn lifecycle_reset_levels(
+            &mut self,
+            _cx: &mut Context<'_, impl EventOut>,
+        ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
+            Ready(self.reset_held().await)
         }
     }
 }

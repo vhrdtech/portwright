@@ -980,10 +980,21 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     plug at 500 kbit/s and 500 kbit/s / 2 Mbit/s; B135 with a transceiver on the header, 1 Mbit/s classic and 1 / 2 Mbit/s
     FD at full load (counters of lost frames); bus-off by a short of the two lines and the recovery; a device without
     power on the plug (nothing driven). Lab `can-on-the-plug`.
-- 📋 **FW-127 Stored choices for a hold** (after API-88): `lifecycle.choices` of ww_stdlib lets a person choose per level a
-  longer hold time or that it keeps going without a host, kept in the settings store (`Key(2)`, beside the user's and the
-  factory's settings). The firmware leaves the group out: it costs about 8.5 KiB of flash, and lab has
-  8.05 KiB left (27 Dec 2026). A program can still ask for up to 60 s, and end its hold with `Leave`.
+- 🧪 **FW-127 Stored choices for a hold** (`fw/portwright/src/ww/holds.rs`): in the lab firmware `lifecycle.choices` of
+  ww_stdlib lets a person choose per level a longer hold time, or that it keeps going without a host. The choices are
+  in the settings store under `Key(2)` (`HOLD_CHOICES`), beside the user's and the factory's settings, and are checked
+  when they are read back: a bad or missing one gives what the API declares, the level goes off. `lifecycle.reset_levels`
+  clears them, and so does `device.settings.reset`, in both firmwares, so that no `KeepGoing` comes back after a switch
+  to standard and a reset. The API is unchanged but for a doc comment. Rust: `portwright_core::hold` and the example
+  `hold_choice`; `pw` has no command for it. Lab: 495.98 of 501.75 KiB flash and 124.23 KiB RAM (486.78 and 123.59
+  before), 19.8 KiB left for the stack. Standard: 492.82 KiB flash (492.66 before), for the reset. Tested on the mock
+  (`portwright-core/tests/mock/hold_choices.rs`) and with records of earlier firmware
+  (`portwright_board/tests/it/hold_choices.rs`); not run on a board. To check on a rev B board with the lab firmware:
+  - Settings and the label of an earlier firmware are unchanged after the update, `lifecycle.levels` says `Loaded`.
+  - `hold_choice`, then a power cycle: `lifecycle.levels` has 10 s for the plug, and a killed program loses it after 10 s.
+  - `KeepGoing` on VIO, the program killed: VIO stays on, `last_action` says `Kept`. After `pw settings reset`: VIO off.
+  - `KeepGoing`, update to standard, `pw settings reset`, back to lab: no choice is left.
+  - Stack high-water mark after `set_level` with a USB client and a PD contract (FW-105). ^revB
 - 🧪 **FW-125 On link `w2.0`** (WireWeaver 0.20.1, ww_stdlib 0.22.0; every `Cargo.lock`): a link message says which side
   sent it. Firmware, `pw`, Python, `ww` and the browser app connect only to the same link generation, so all move
   together. `ww` 0.13.0 or later has it. A firmware up to 0.40.0 needs the boot button and `pw fw first-flash` (CLI-66).
@@ -1002,7 +1013,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   value that a busy link refuses goes with the next update; `ClientOut` and `NetRx` pass on the longest message of the
   link and the bytes received so far.
   On WireWeaver 0.25.0 and ww_stdlib 0.27.0: `standard` 493.83 and 118.28 KiB (493.72 and 118.28 before, with API-88),
-  `lab` 486.78 and 123.59 KiB (493.70 and 123.59 before): the table of holds takes less flash.
+  `lab` 486.78 and 123.59 KiB (493.70 and 123.59 before): the table of holds takes less flash. For the images since
+  then see API-88 and FW-127.
 - 🧪 **FW-124 `clock.now` has 32 bits, and the host counts its turns**: decided on 24 Dec 2026, 32-bit times are enough.
   `to_second` (`fw/portwright/src/ww/clock.rs`) and every event time are `U32` us, which start over every 71.6 min. The
   host follows them during a connection (`portwright-core/src/device_time.rs`), so its times never jump back in `pw gpio
@@ -1798,7 +1810,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `pw` takes no hold. Release images, of 501.75 KiB flash and 144 KiB RAM: standard 493.72 and 118.28 KiB (1.1 KiB more
   flash than before, for the checks before each handler), lab 493.70 and 123.59 KiB (34.7 KiB more flash). Since
   WireWeaver 0.25.0 standard is generated with `holds = false`, without these checks: 492.66 KiB of flash (493.83
-  before), the same RAM. No level has a `start` value, so that server has no `write_start_values` to call.
+  before), the same RAM. No level has a `start` value, so that server has no `write_start_values` to call. With the
+  stored choices (FW-127) lab has 495.98 and 124.23 KiB.
   Tested on the mock, with the generated order (`portwright-core/tests/mock/holds.rs`); not run on a board. To check on a
   rev B board with the lab firmware:
   - `ww hold plug -- sleep 60` with VBUS on, then kill `ww` with SIGKILL: VBUS off within 2 s, or at once through the hub.

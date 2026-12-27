@@ -83,6 +83,41 @@ The way a hold ends says what happens to the outputs:
 
 The Python package has no holds yet. Run a Python program under `ww hold` instead.
 
+## Choosing a longer time, or no switching off
+
+Two things about a part can be changed by the person who runs the bench. Portwright keeps these choices in its flash
+memory, so they count for every program and after every restart.
+
+The first choice is the hold time for programs that do not ask for one. It replaces the 2 s and can be from 10 ms to
+60 s. A program that asks for a time of its own still gets that time, and a hold that is already open keeps the time it
+has.
+
+The second choice is what happens when the program is gone. Normally the part goes off. With `KeepGoing` it keeps its
+outputs, for example so that a long charging test survives a restart of the computer. This choice counts at once, for
+an open hold too.
+
+!!! warning
+    With `KeepGoing`, nothing switches the output off when the program is gone. The hold then only keeps other programs
+    away. Choose it only for a device that may stay powered without anybody watching.
+
+The commands of `pw` do not make these choices. A Rust program makes them with `lifecycle().set_level()`. This example
+gives the [[plug]] a hold time of 10 s:
+
+```rust title="examples/hold_choice.rs"
+--8<-- "portwright-core/examples/hold_choice.rs:run"
+```
+
+Each call sets both choices of one part, so this example also makes sure that the plug goes off without its program. The
+time `None` stands for the 2 s of the API. The property `lifecycle.levels` shows what counts for each part now.
+
+Portwright checks each choice again when it reads it at a start. A time out of range is ignored. If the stored choices
+are damaged, every part goes off without its program, as if nobody had chosen anything. When Portwright cannot tell
+what they mean, `lifecycle.levels` says `Unreadable`, and new choices are refused until the old ones are cleared.
+
+The method `lifecycle.reset_levels` clears the choices of all parts and nothing else. The command `pw settings reset`
+clears them together with the other settings. An update keeps the choices, and so does a change to the standard firmware
+and back.
+
 ## Restarts and updates
 
 While a program holds a part, a restart and a [firmware update](../basic/firmware_update.md) are refused as in use, to

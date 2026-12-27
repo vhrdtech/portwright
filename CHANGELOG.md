@@ -9,6 +9,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Added
 
 - Lab firmware: a program can hold `plug`, `vio` or `header`; it goes off when the program is gone (API-88).
+- Lab firmware: `lifecycle.set_level` stores a longer hold time for a level, or that it stays on without a host (FW-127).
+- `pw settings reset` also clears what was chosen for holds, in both firmwares (FW-127).
+- Rust: `portwright_core::hold` names the levels and choice types; the example `hold_choice` sets a longer time (FW-127).
+- Tested: stored choices on the mock, with settings of earlier firmware; not run on a rev B board (FW-127).
 - API: holds and `lifecycle` in 0.13.3 / w4.7; the standard firmware refuses a hold as not supported (API-88).
 - Rust: `portwright_core::hold`, the example `hold_supply`, and a book page "When a program is gone" (API-88).
 - Tested: holds on the mock, firmware built in both variants; not run on a rev B board (API-88).

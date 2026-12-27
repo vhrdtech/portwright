@@ -2,7 +2,8 @@
 //! (`SETTINGS` in `memory.x`), served as `device.settings` and `device.label` (`src/ww/device.rs`).
 //!
 //! The same store has the meter's calibration under [Key::FACTORY] (FW-9, `portwright_board::calibration`): a settings
-//! reset writes only the user record, and an update ends before `SETTINGS`.
+//! reset leaves it, and an update ends before `SETTINGS`. A third record, [HOLD_CHOICES], has what a person chose for the
+//! levels that a program can hold (FW-127, `src/ww/holds.rs`): a settings reset clears it, in both firmwares.
 //!
 //! The store keeps a record of the fields not at their default, power-cut safe at every word written and byte
 //! erased; a firmware of any version reads and writes back the fields of the others. The flash is read through
@@ -29,8 +30,12 @@ use ww_uart::{DataBits, Mode, Parity, StopBits, UartConfig};
 use ww_user_info::{MAX_NAME_LEN, MAX_NOTES_LEN};
 
 /// Biggest record of [UserSettings] (every field set, the longest label and notes: about 360 bytes) and the store's
-/// buffer for one item. The current records must stay under half a 2 KiB page.
+/// buffer for one item. The current records, with the choices for a hold (144 bytes) and the calibration, must stay under
+/// half a 2 KiB page.
 const RECORD_LEN: usize = 512;
+
+/// What a person chose for each level that a program can hold (FW-127).
+pub const HOLD_CHOICES: Key = Key(2);
 
 pub type SettingsFlash = EccSafeFlash<Flash<'static, Blocking>>;
 pub type Store = ww_settings::Store<SettingsFlash, RECORD_LEN>;
@@ -172,6 +177,25 @@ async fn load_calibration(store: &mut Store) {
 pub async fn has_calibration_record(store: &mut Store) -> bool {
     let mut record = [0; calibration::RECORD_LEN];
     !matches!(store.fetch(Key::FACTORY, &mut record).await, Ok(None))
+}
+
+/// Forgets what a person chose for the levels that a program can hold, in a firmware without holds: a choice to go on
+/// without a host must not come back with the lab firmware after a settings reset. `reset` is the user record a reset
+/// just wrote. It names no field, so it says "all defaults" for every group. The `code` of the `Fault` on an error
+/// ([fault_code]).
+#[cfg(not(feature = "holds"))]
+pub async fn clear_hold_choices(store: &mut Store, reset: &User) -> Result<(), u32> {
+    let mut record = [0; RECORD_LEN];
+    if matches!(store.fetch(HOLD_CHOICES, &mut record).await, Ok(None)) {
+        return Ok(());
+    }
+    let cleared = store.store(HOLD_CHOICES, reset.stored_record()).await;
+    cleared.map_err(|e| {
+        let e = ww_settings::Error::from(e);
+        cnt::cnt!(settings_write_errors: u32, warn);
+        warn!("holds: choices not cleared: {}", e);
+        fault_code(&e)
+    })
 }
 
 /// Writes `calibration` over the one stored, if any, or the `code` of the `Fault` ([fault_code]). A power cut leaves

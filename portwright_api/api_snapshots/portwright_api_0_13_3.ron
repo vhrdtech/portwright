@@ -1,6 +1,6 @@
 // portwright_api 0.13.3 traits and types, saved by `ww api save`.
 // Do not edit, bump the crate version and save a new snapshot instead.
-// shrink_wrap sha256: 95ab2b085216c02c3208c53913a02b86409b4c964774dc2eeab5dcffa63d8063
+// shrink_wrap sha256: 1ea23455239c17c255a4661b723ca30e6805ba95b2231d595bc093dc9e930e0f
 (magic: 2837124336, ww_self_version: (major: 0, minor: 18, patch: 0), root: (docs: [
     "WireWeaver API of the portwright firmware (`portwright_api/` in the repo root), served by `fw/portwright/src/ww/`.",
     "",
@@ -2496,7 +2496,8 @@
         ], optional: Some((group: None)), meta: None, identity: None),
         (id: 18, kind: Trait(trait_idx: 30, omitted: None), multiplicity: Flat, since: Some((line: 4, revision: 7)), ident: "lifecycle", docs: [
             "What the dongle did when a program that held `plug`, `vio` or `header` was lost, and who holds them now (API-88).",
-            "Optional: only a firmware with the cargo feature `holds` has the group, without its part `choices` (FW-127).",
+            "`choices`: a longer hold time for a level, or that it keeps going without a host, kept in flash until",
+            "`device.settings.reset` (FW-127). Optional: only a firmware with the cargo feature `holds` has the group.",
         ], optional: Some((group: None)), meta: None, identity: None),
     ], compact_id: None, meta: None), crate_idx: 0),
     InLine(level: (docs: [

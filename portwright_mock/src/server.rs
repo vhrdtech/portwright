@@ -525,6 +525,7 @@ impl MockServer {
         if into == ww_dfu::BootTarget::App {
             self.state
                 .start_again(ww_firmware_info::ResetCause::Software);
+            self.load_choices();
             self.state.scene_refresh();
             self.mark_changed_plug_vbus_mode();
             self.mark_changed_plug_vbus();
@@ -870,7 +871,7 @@ impl MockServer {
         self.state.settings = MockSettings::default();
         self.state.inputs.set_action(None);
         self.state.label.clear();
-        Ready(Ok(()))
+        Ready(self.reset_choices().await)
     }
 
     // ---- ww_timebase::Clock at clock ---- only `now` is modelled (the mock's clock, as event times are): no test
@@ -3261,8 +3262,6 @@ pub mod api_impl {
             "can.set_termination",
             "can.termination",
             "can.test_pins",
-            // the firmware has no flash left for what a person chose (FW-127)
-            "lifecycle.choices",
         ],
         introspect = "with_docs",
         // as the firmware (FW-78): the bundle is kept as LZ4 blocks, the client decompresses (WireWeaver INT-16)
