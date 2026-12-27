@@ -116,29 +116,30 @@ lab = ["debug-button", "header-uart", "meter-samples", "adc-api", "acm", "can", 
 # the API stays the same (decision D2). Off by default since FW-78: 4.7 KiB of flash (measured on 0.29.0 release).
 debug-api = []
 # `uart[1]`, the header UART on H1 / H2 (API-14). Without it `uart[]` has index 0 only and H1 / H2 stay in their
-# reset state. About 6 KiB of RAM for its ring, pipe and task; the slots and the LZ4 encoder are the plug's too (FW-42).
+# reset state. 4.3 KiB of flash (release, measured 27 Dec 2026) and about 6 KiB of RAM for its ring, pipe and task; the
+# slots and the LZ4 encoder are the plug's too (FW-42).
 header-uart = []
 # The API's doc comments in `ww introspect` (WireWeaver introspection `with_docs`); without them the tree and types
 # are there, the texts not. Off by default since FW-78: 54.8 KiB of flash (measured on 0.29.0 release).
 api-docs = []
 # The generic `adc` group (`ww_adc::Adc`, API-12): channels by index with SIExpr units, H0, the plug SBU lines and
 # the plug's VBUS. Without it the group is omitted from the server (answers Unimplemented, hosts see it
-# missing); the meter's sampling and its fixed units are untouched. On by default again since FW-99: 19.0 KiB
-# (release, measured 14 Dec 2026).
+# missing); the meter's sampling and its fixed units are untouched. On by default again since FW-99: 22.7 KiB of flash
+# (release, measured 27 Dec 2026).
 adc-api = []
 # `meter.reading` observed in `Samples` mode: every ADC sequence as a row, batched (API-39). Without it hosts observe
-# the readings as before API-39, one value per change.
+# the readings as before API-39, one value per change. 27.4 KiB of flash (release, measured 27 Dec 2026).
 meter-samples = []
 # The USB network interface (CDC-NCM, API-21): DHCP, the start page on port 80, the API over WebSocket and UDP, served
-# next to the USB client. Without it the device has the WireWeaver function only and one client. About 89 KiB of
-# flash and 37 KiB of RAM (release, measured 22 Dec 2026).
+# next to the USB client. Without it the device has the WireWeaver function only and one client. 80.7 KiB of flash
+# (release, measured 27 Dec 2026) and about 37 KiB of RAM (22 Dec 2026).
 net = ["dep:embassy-net", "bedrock_usb/ncm", "ww_device/ws", "ww_device/udp", "ww_device/embassy-net"]
 # `uart[0]` as a serial port of the computer (CDC-ACM, API-20, src/acm.rs). The first one to drop when flash gets tight.
 acm = ["bedrock_usb/acm"]
 # `can[]` on the plug's SBU lines and the header's H0 / H3 (FW-36, src/can.rs). It moves the PLL to 320 MHz for the
 # FDCANs' 40 MHz, SYSCLK and the ADC clock stay as they are, and trims HSI16 against USB's start-of-frame.
-# About 49 KiB of flash and 40 KiB of RAM, 36 KiB of it queues (release, measured 23 Dec 2026): it does not fit
-# beside `net`.
+# 47.6 KiB of flash (release, measured 27 Dec 2026) and about 40 KiB of RAM, 36 KiB of it queues (23 Dec 2026): it does
+# not fit beside `net`.
 can = ["dep:canzone"]
 # A program can hold `plug`, `vio` and `header` (API-88, src/ww/holds.rs): the dongle switches them off when the program is
 # lost. Without it a hold is refused and `lifecycle` is left out; the API stays the same.
