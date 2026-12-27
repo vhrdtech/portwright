@@ -1,5 +1,5 @@
 ---
 source: portwright-cli/src/commands/debug.rs
-expression: "text(|o| print_ucpd(Format::Json, &ucpd, o))"
+expression: "render(Format::Json, &ucpd)"
 ---
-{"ucpd1":{"cc1":"vRa","cc2":"vRa","cr":3584,"role":"rd","sr":0},"ucpd2":{"cc1":"vRa","cc2":"vRa","cr":2304,"role":"rp1a5","sr":0}}
+{"ucpd1":{"cc1":"vRa","cc2":"vRa","cr":3584,"role":"rd","sr":0},"ucpd2":{"cc1":"vRa","cc2":"vOPEN","cr":2304,"role":"rp1a5","sr":0}}

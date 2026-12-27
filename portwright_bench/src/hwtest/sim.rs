@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime};
 use portwright_board::gpio::Bank;
 use portwright_board::pins::{MODE_INPUT, MODE_OUTPUT, port_index};
 use portwright_core::api::{
-    CcRole, DataPath, GpioPort, LedMode, McuPin, PdSource, SbuFunction, VbusState,
+    CcPull, CcRole, DataPath, GpioPort, LedMode, McuPin, PdSource, SbuFunction, VbusState,
 };
 use portwright_core::first_flash::Boards;
 use portwright_core::mock::blank::SimBoards;
@@ -456,9 +456,15 @@ impl Model<'_> {
                 RpLevel::A3_0 => 3,
             };
         }
+        let plug_pull = match self.wires.cc[Connector::Plug as usize] {
+            (CcPin::Cc1, CcEnd::PdSink) => CcPull::Rd,
+            (CcPin::Cc1, CcEnd::Rp(_)) => CcPull::Rp,
+            _ => CcPull::Open,
+        };
         let is_pressed = self.wires.is_button_held && !matches!(self.fault, Some(Fault::NoButton));
         Felt {
             outside,
+            plug_pull,
             sbu_mv,
             inputs,
             vbus_in_mv: (self.vbus(Connector::Receptacle) * 1e3).round() as i32,
@@ -475,6 +481,8 @@ impl Model<'_> {
 /// What the jig puts on the inputs of the mock dongle.
 struct Felt {
     outside: Outside,
+    /// On the plug's A5.
+    plug_pull: CcPull,
     /// SBU1 and SBU2.
     sbu_mv: Option<[u16; 2]>,
     /// Pins with a source on them, high or low.
@@ -487,6 +495,7 @@ struct Felt {
 impl Felt {
     fn put_into(self, s: &mut MockState) {
         s.outside = self.outside;
+        s.plug_pull = self.plug_pull;
         s.target.lines_mv = self.sbu_mv;
         for (pin, is_high) in self.inputs {
             let state = &mut s.pins[port_index(pin.port)][usize::from(pin.pin)];

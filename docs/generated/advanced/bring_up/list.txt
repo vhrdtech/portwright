@@ -20,6 +20,8 @@ read only:
       start page, refusal of a foreign web page, no default route through the dongle
   serial-port [API-20] 2 s; alone, chain
       the computer lists the serial port, which says that VIO is off and takes no SBU line
+  plug-cc [API-90] 1 s; alone, chain, device
+      the pull on the plug's CC fits what is on the plug, and is unknown while VBUS is off
 the microcontroller's own functions:
   setting-write [FW-104] 1 s; alone, chain, device
       a setting is written to flash while the meter is read: it reads back, and the board does not reset
@@ -43,7 +45,7 @@ switches power:
       switches: header VBUS at 5 V
       someone at the board: check for heat: header switch Q702, connector J701
   plug-vbus [FW-98] 2 s; alone, chain, device
-      plug VBUS goes on and off, as the firmware reports it, with both voltages
+      plug VBUS goes on and off, as the firmware reports it, with both voltages and the pull on the plug's CC
       switches: plug VBUS at 5 V
       someone at the board: check for heat: power switch U601, connectors J401 and J501
   plug-vbus-cycle [FW-32] 2 s; alone
@@ -123,4 +125,4 @@ not possible with this runner:
   CLI-82 needs a board without firmware, and a hand: first flash and boot button
   API-21 clients needs a desktop: the API over WebSocket, browsers, Windows and macOS
 
-`run --setup alone` takes about 41 s, with --hands-on 131 s
+`run --setup alone` takes about 42 s, with --hands-on 132 s

@@ -24,6 +24,8 @@ mod off_after;
 mod pd_caps;
 #[path = "mock/pin_events.rs"]
 mod pin_events;
+#[path = "mock/plug_cc.rs"]
+mod plug_cc;
 #[path = "mock/power_on.rs"]
 mod power_on;
 #[path = "mock/serial.rs"]

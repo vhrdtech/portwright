@@ -18,7 +18,7 @@ use portwright_bench::bringup::run::{self, Ask, RunError, Stop};
 use portwright_bench::bringup::site::{HttpAnswer, HttpAsk, Later, Mbps, Site, UsbSeen};
 use portwright_bench::bringup::{Event, OnEvent, Setup};
 use portwright_cli::exit::ExitCode;
-use portwright_core::api::{DataPath, HubPhase, VbusState};
+use portwright_core::api::{CcPolarity, CcPull, CcState, DataPath, HubPhase, VbusState};
 use portwright_core::first_flash::Boards;
 use portwright_core::image::FirmwareImage;
 use portwright_core::lock::LockOptions;
@@ -175,7 +175,12 @@ impl Bench {
         let path = || format!("bringup/{}", NEXT.fetch_add(1, Ordering::Relaxed));
         let first = match setup {
             Setup::Device => Scene::Phone.state(),
-            Setup::Alone | Setup::Chain => MockState::default(),
+            Setup::Alone => MockState::default(),
+            // the second board's receptacle is a sink
+            Setup::Chain => MockState {
+                plug_pull: CcPull::Rd,
+                ..MockState::default()
+            },
         };
         let second = (setup == Setup::Chain).then(|| {
             let mut state = MockState::default();
@@ -335,6 +340,12 @@ fn bad(id: &str) -> Option<Bad> {
             serial_is_silent: true,
             ..SiteFaults::default()
         }),
+        "plug-cc" => board(|s| {
+            s.faults.plug_cc = Some(CcState {
+                polarity: CcPolarity::Cc1,
+                pull: CcPull::Ra,
+            })
+        }),
         "setting-write" => board(|s| s.faults.setting_lost = true),
         "data-switch" | "relay" => board(|s| s.faults.switches_stuck = true),
         "vio-levels" => {
@@ -370,11 +381,10 @@ fn bad(id: &str) -> Option<Bad> {
 }
 
 /// Checks no document gives a limit for: their values are measured.
-const ONLY_MEASURED: [&str; 6] = [
+const ONLY_MEASURED: [&str; 5] = [
     "temperature",
     "calibration",
     "sense-inputs",
-    "plug-cc",
     "sbu-adc",
     "sbu-i2c-scan",
 ];

@@ -118,11 +118,13 @@ use ww_si::{Ampere, Baud, Coulomb, Fixed, Joule, Point, Prefix, Second, Volt};
 
 use portwright_board::calibration::Calibration;
 use portwright_board::off_after::OffAfter;
+use portwright_board::pd::Offer;
 use portwright_board::pd::session::{self, Report, Session};
 use portwright_board::pins::{
     Change, Claims, Denied, Holder, MODE_ALTERNATE, MODE_ANALOG, MODE_INPUT, MODE_OUTPUT, PORTS,
     PinWrite, Port, Ports, bonded, check_by, port_index, reset_state,
 };
+use portwright_board::plug_cc::Look;
 use portwright_board::plug_sink::{DEBOUNCE_UPDATES, Levels, PlugSink, Role};
 use portwright_board::power::{
     ModeError, RATING_MV, REVERSE_MARGIN_DEFAULT_MV, Sample, mv_u16, plug_above_receptacle,
@@ -195,6 +197,8 @@ pub struct BoardFaults {
     pub trip_delay_skipped: bool,
     /// The firmware is one before `plug.vbus_off_after` (API-89).
     pub no_off_after: bool,
+    /// `plug.cc` answers this whatever is on the plug.
+    pub plug_cc: Option<CcState>,
     /// `gpio[0]` reads both SBU lines low, as shorted to ground.
     pub sbu_shorted: bool,
 }
@@ -333,7 +337,9 @@ pub struct MockState {
     pub plug_sink: PlugSink,
     pub plug_data: DataPath,
     pub orientation: Orientation,
-    pub cc: CcState,
+    /// What the device on the plug has on A5: `Rd` for a sink, `Ra`, `Rp` for a source, `Open` for nothing. A
+    /// [`Self::charger`] is an Rp whatever this says.
+    pub plug_pull: CcPull,
     /// `plug.pd.source`. Only the phone scene has a sink (`pd_sink`); elsewhere a running source stays `Unattached`.
     pub pd_source: portwright_api::PdSource,
     /// The charger on the plug, for `plug.pd.caps`. Its VBUS is on only while the board shows Rd.
@@ -531,10 +537,7 @@ impl Default for MockState {
             plug_sink: PlugSink::new(Role::Released),
             plug_data: DataPath::Connected,
             orientation: Orientation::Auto,
-            cc: CcState {
-                polarity: CcPolarity::Unknown,
-                pull: CcPull::Unknown,
-            },
+            plug_pull: CcPull::Open,
             pd_source: portwright_api::PdSource::Off,
             charger: None,
             pd_sink: Session::after_reset(false, Role::Released),
@@ -747,6 +750,7 @@ impl MockState {
         self.put_away = None;
         self.off_after.clear();
         self.plug_supply_mv = mv;
+        self.plug_pull = CcPull::Rp;
         self.set_plug_role(Role::Sink);
         self.plug_sink = PlugSink::new(Role::Sink);
         self.follow_supply();
@@ -1026,6 +1030,9 @@ impl MockState {
         if self.swd_drives_cc() {
             return ucpd::DEBUG_ACCESSORY_CR;
         }
+        if let Ok(Some(offer)) = Offer::from_setting(&self.pd_source) {
+            return ucpd::source_cr(offer.rp());
+        }
         ucpd::plug_cr(&self.claims_now(), self.gives_plug_vbus())
             .unwrap_or_else(|| self.role_cr(UcpdPort::Ucpd2))
     }
@@ -1040,6 +1047,30 @@ impl MockState {
         ucpd::role_of(self.plug_cr()).unwrap_or(CcRole::Off)
     }
 
+    /// TYPEC_VSTATE of the plug's A5: the level the device's pull gives with the board's own (RM0444, table 248).
+    fn plug_vstate(&self) -> u8 {
+        let charger = self.charger.as_ref().map(|c| charger::rp_vstate(c.rp));
+        let rp = charger.filter(|vstate| *vstate != 0);
+        let pull = if rp.is_some() {
+            CcPull::Rp
+        } else {
+            self.plug_pull
+        };
+        match (self.plug_cc_role(), pull) {
+            (CcRole::Off, _) => 0,
+            (CcRole::Rd, CcPull::Rp) => rp.unwrap_or(1),
+            (CcRole::Rd, _) | (_, CcPull::Ra) => 0,
+            (_, CcPull::Rd) => 1,
+            _ => 2,
+        }
+    }
+
+    /// `plug.cc` as the firmware answers it once the line has settled (API-90).
+    pub(crate) fn plug_cc(&self) -> CcState {
+        let seen = Look::new(self.plug_cr(), u32::from(self.plug_vstate()) << 18).state();
+        self.faults.plug_cc.unwrap_or(seen)
+    }
+
     fn ucpd(&self, port: UcpdPort) -> UcpdState {
         // the UCPD_CR bits the firmware writes
         let cr = match port {
@@ -1048,7 +1079,7 @@ impl MockState {
         };
         let [cc1, cc2] = match port {
             UcpdPort::Ucpd1 => self.outside.ucpd1,
-            UcpdPort::Ucpd2 => [0; 2],
+            UcpdPort::Ucpd2 => [0, self.plug_vstate()],
         };
         UcpdState {
             cr,
@@ -1755,7 +1786,8 @@ impl WireWeaverAsyncApiBackend for Backend {
             sent_us: &self.sent_us,
             scene_us: self.server.state.scene.as_ref().map(|scene| scene.now_us),
         };
-        self.server
+        let answer = self
+            .server
             .process_request_from(
                 origin,
                 &numbers::as_firmware_reads(data),
@@ -1763,7 +1795,9 @@ impl WireWeaverAsyncApiBackend for Backend {
                 &mut out,
                 medium,
             )
-            .await
+            .await;
+        self.server.mark_plug_cc();
+        answer
     }
 
     fn version(&self) -> wire_weaver::ww_version::FullVersion<'_> {

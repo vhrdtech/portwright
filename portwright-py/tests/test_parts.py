@@ -237,7 +237,9 @@ def test_pd_source_without_a_sink(pw):
     assert pw.pd.source is None
     with pytest.raises(portwright.DeviceError):
         pw.pd.source_on(max_current=9.0)
-    assert pw.pd.cc.line == "unknown"
+    assert (pw.pd.cc.line, pw.pd.cc.pull) == ("unknown", "unknown")
+    pw.power.on()
+    assert (pw.pd.cc.line, pw.pd.cc.pull) == ("unknown", "open")
 
 
 def test_pd_contract_with_the_phone():
@@ -247,6 +249,7 @@ def test_pd_contract_with_the_phone():
         mock.advance(1.0)
         state = pw.pd.state
         assert (state.state, state.cc) == ("contract", "CC1")
+        assert (pw.pd.cc.line, pw.pd.cc.pull) == ("CC1", "Rd")
         assert state.contract.object_position == 1
         assert state.contract.voltage == pytest.approx(5.0)
         assert state.contract.operating_current == pytest.approx(0.5)

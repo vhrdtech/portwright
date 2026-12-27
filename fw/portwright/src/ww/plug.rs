@@ -3,7 +3,7 @@
 use super::{Context, ServerState};
 use crate::expander::ExpanderDown;
 use crate::power::{self, CycleMethod, PowerRefused, UsbCycleRefused, Which};
-use crate::{pd, swd};
+use crate::{pd, swd, ucpd};
 use defmt::info;
 use portwright_api::Cause;
 use portwright_api::{DataPath, PdCaps, PdCapsError, PdSourceError, PowerError};
@@ -174,7 +174,7 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<portwright_api::CcState, CommonError<'_, Cause>> {
-        Unimplemented.into()
+        Value(ucpd::plug_cc())
     }
 }
 

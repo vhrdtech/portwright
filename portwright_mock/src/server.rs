@@ -56,6 +56,8 @@ pub struct MockServer {
     pub(crate) pin_streams: [ww_stream::tx::Counted; portwright_board::pin_events::LINES],
     /// The streams of `can[]`
     pub(crate) can: super::can::CanStreams,
+    /// `plug.cc` as the observers know it
+    cc_told: portwright_api::CcState,
     /// Sessions of counted and reliable streams opened so far
     pub stream_sessions: u32,
     /// The mock's clock: 1 ms per [MockServer::tick], so what a host sees depends on nothing but its requests
@@ -129,6 +131,7 @@ impl MockServer {
             rx_queue: super::uart_rx::RxQueue::new(),
             pin_streams: Default::default(),
             can: super::can::CanStreams::new(),
+            cc_told: portwright_board::plug_cc::UNKNOWN,
             stream_sessions: 0,
             sent_us: Arc::default(),
             i2c: [None; 2],
@@ -231,6 +234,7 @@ impl MockServer {
             self.mark_changed_header_io_function();
             self.mark_changed_swd_session();
         }
+        self.mark_plug_cc();
         self.state.pins_until(self.clock_us);
         self.clock_us
     }
@@ -345,6 +349,15 @@ impl MockServer {
         there
     }
 
+    /// Marks `plug.cc` when it is not what the observers were last told.
+    pub(crate) fn mark_plug_cc(&mut self) {
+        let cc = self.state.plug_cc();
+        if self.cc_told != cc {
+            self.cc_told = cc;
+            self.mark_changed_plug_cc();
+        }
+    }
+
     /// Marks `vio.target` when a measurement changed it.
     fn mark_target(&mut self) {
         if self.state.target.take_changed() {
@@ -397,6 +410,7 @@ impl MockServer {
         self.mark_changed_plug_vbus_off_after();
         self.mark_changed_plug_data();
         self.mark_changed_plug_orientation();
+        self.cc_told = self.state.plug_cc();
         self.mark_changed_plug_cc();
         self.mark_changed_header_vbus_sw();
         self.mark_changed_header_vbus_sw_mode();
@@ -1337,7 +1351,7 @@ impl MockServer {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<portwright_api::CcState, CommonError<'_, Cause>> {
-        Value(self.state.cc)
+        Value(self.state.plug_cc())
     }
 
     // ---- portwright_api::PlugPd at plug.pd (API-30): the source, the phone scene's sink (pd_sink), the charger (charger) ----

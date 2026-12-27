@@ -77,6 +77,16 @@ fn fixed(mv: u32, ma: u32) -> u32 {
     ((mv / 50) << 10) | (ma / 10)
 }
 
+/// TYPEC_VSTATE of a sink on a charger with this Rp.
+pub(crate) fn rp_vstate(rp: RpCurrent) -> u8 {
+    match rp {
+        RpCurrent::DefaultUsb => 1,
+        RpCurrent::A1_5 => 2,
+        RpCurrent::A3_0 => 3,
+        _ => 0,
+    }
+}
+
 /// The charger's side of one exchange.
 struct ChargerPort<'a> {
     charger: Option<&'a Charger>,
@@ -95,12 +105,7 @@ impl ChargerPort<'_> {
     }
 
     fn vstate(&self) -> u8 {
-        match self.charger.map(|charger| charger.rp) {
-            Some(RpCurrent::DefaultUsb) => 1,
-            Some(RpCurrent::A1_5) => 2,
-            Some(RpCurrent::A3_0) => 3,
-            _ => 0,
-        }
+        self.charger.map_or(0, |charger| rp_vstate(charger.rp))
     }
 
     fn send(&mut self, at_us: u64, message_type: u16, objects: &[u32]) {

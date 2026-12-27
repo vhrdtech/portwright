@@ -154,6 +154,9 @@ impl Scene {
         };
         if self == Scene::Charger {
             state.charger = Some(Charger::wall_65w());
+        } else {
+            // every other device takes its power from the plug
+            state.plug_pull = portwright_api::CcPull::Rd;
         }
         if powered {
             state.plug_vbus_mode = vbus::force_on(vbus::DEFAULT_MAX_VOLTAGE_V);

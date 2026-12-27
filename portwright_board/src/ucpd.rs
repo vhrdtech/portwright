@@ -11,6 +11,7 @@
 //! current, the lowest level: nothing on the board reads how much the receptacle carries. A sink attaches once it has
 //! seen both Rp and VBUS for tCCDebounce, in either order.
 
+use crate::pd::Rp;
 use crate::pins::{Claims, Denied, Holder};
 use portwright_api::{Cause, CcRole, UcpdPort};
 
@@ -64,6 +65,20 @@ pub const PLUG_SOURCE_CR: u32 = RoleFields {
     ccenable: cc_lines(UcpdPort::Ucpd2),
 }
 .cr();
+
+/// UCPD_CR of the plug as a PD source with `rp` on A5.
+pub const fn source_cr(rp: Rp) -> u32 {
+    RoleFields {
+        sink: false,
+        rp: match rp {
+            Rp::DefaultUsb => 1,
+            Rp::A1_5 => 2,
+            Rp::A3_0 => 3,
+        },
+        ccenable: cc_lines(UcpdPort::Ucpd2),
+    }
+    .cr()
+}
 
 /// The role bits UCPD2 has by itself: [`PLUG_SOURCE_CR`] while the board gives the plug VBUS
 /// ([`crate::plug_sink::PlugSink::gives_vbus`]), off otherwise. `None` while a function or a role of the `debug` level

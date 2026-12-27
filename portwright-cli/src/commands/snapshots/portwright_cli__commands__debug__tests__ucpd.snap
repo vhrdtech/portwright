@@ -1,6 +1,6 @@
 ---
 source: portwright-cli/src/commands/debug.rs
-expression: "text(|o| print_ucpd(Format::Text, &ucpd, o))"
+expression: "render(Format::Text, &ucpd)"
 ---
 ucpd1  role rd     cc1 vRa      cc2 vRa      CR 0x00000E00 SR 0x00000000
-ucpd2  role rp1a5  cc1 vRa      cc2 vRa      CR 0x00000900 SR 0x00000000
+ucpd2  role rp1a5  cc1 vRa      cc2 vOPEN    CR 0x00000900 SR 0x00000000

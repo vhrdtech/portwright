@@ -1816,10 +1816,19 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   PD source in a contract (VBUS off, CC open), and in the off time of `pw power cycle --off 5s`; a renewal in time keeps
   the plug on; a restart clears it.
 
-- 🐛 **API-90 `plug.cc` is not served**: the firmware answers `Unimplemented` (`get_plug_cc` in `fw/portwright/src/ww/plug.rs`),
-  while the API offers it as an observed property, Python has it and the check `plug_cc` of `pw-bringup` reads it. It is the
-  only stream or observed property left that does so. It is not `#[optional]`, so it cannot be in `omit`. To serve it:
-  the polarity from the PD source and sink on UCPD2 (API-24, API-30), `Unknown` without them, and the partner's pull.
+- 🧪 **API-90 The pull on the plug's CC** (`plug.cc`, observed): what the DUT has on A5, the plug's one CC contact, from
+  the level UCPD2 reads there with every ADC update (15 ms), once two in a row agree. It is seen only while the board has
+  a pull of its own: Rp while it gives VBUS (FW-74), as PD source (API-30) or in an SWD session on the plug (FW-89); Rd while
+  it reads a charger (API-24) or runs from the plug (FW-102); or a `debug.ucpd_role`. Otherwise `Unknown`, as with plug VBUS
+  off. `Open` is the state of USB-C with that name, no opposite pull: with the board's Rp, another source reads `Open` too.
+  The polarity is `Cc1` with a pull; B5 is VCONN and not looked at, so it does not say which way round the plug sits in the
+  DUT. The decision is in `portwright_board/src/plug_cc.rs`, the reading in `watch_plug_cc` (`fw/portwright/src/ucpd.rs`);
+  the mock decides with the same code. Python: `pd.cc`; `pw` shows the levels in `pw debug ucpd` only. Flash:
+  `standard` 464.11 KiB (+0.50), `lab` 444.49 KiB (+0.74); RAM 111.08 and 121.84 KiB (+0.03, +0.02).
+  Not run on a board. To check on rev B: `pw-bringup` checks `plug-cc` and `plug-vbus` in all three setups; with
+  `ww observe plug`, nothing on the plug and VBUS on gives `Open`, a USB-C sink `Rd` and `Cc1`, VBUS off `Unknown`, one
+  update for each change; a PD contract holds while `plug.cc` is read in a loop; `Rp` during `pw pd caps` on a charger and
+  while the board runs from its plug.
 
 - 📋 **API-86 error list of pin events**: `ww_gpio` `Pin::event` lists only `Unsupported`, but the firmware also answers
   `WrongState` (analog mode), `InUse`, `Busy` and `NoPower`, so the host logs a warning at each refusal, as in API-76.

@@ -9,6 +9,7 @@ button-level ... pass
 HUB-1 ... pass
 network ... pass
 serial-port ... pass
+plug-cc ... pass
 setting-write ... pass
 button-action ... pass
 data-switch ... pass
@@ -72,6 +73,9 @@ pass        network [API-21]
 pass        serial-port [API-20]
             text [portwright] VIO is off, nothing is sent. Set it to the target's level: pw vio detect, or pw vio set VOLT
             sbu_lines Off
+pass        plug-cc [API-90]
+            cc_pull unknown
+            cc_line unknown
 pass        setting-write [FW-104]
             meter_window 20 ms
             boot_count 1
@@ -111,8 +115,12 @@ pass        plug-vbus [FW-98]
             difference_on 0 V
             plug_vbus_stays_on on
             plug_cc_on Rp0A9
+            cc_on_pull open
+            cc_on_line unknown
             plug_vbus_off off
             plug_cc_off Off
+            cc_off_pull unknown
+            cc_off_line unknown
             vbus_in_off 5 V
             vbus_plug_off 0 V
             difference_off 5 V
@@ -278,6 +286,6 @@ not run     API-21 clients [API-21 clients]
             needs a desktop
 
 Die temperatures are approximate: about ±7 °C at 70 °C, about ±5 °C for a rise of 25 °C. The sensor is in the STM32G0. It does not protect the power switches, the relay or the connectors.
-18 pass, 0 fail, 0 error, 5 measured, 44 not run
+19 pass, 0 fail, 0 error, 5 measured, 44 not run
 Result file: board1.json
 Summary: board1.txt

@@ -10,15 +10,20 @@
 //! reset on when the board runs from the plug (`src/plug_sink.rs`).
 //!
 //! UCPD2 shows an Rp by itself while the board gives the plug VBUS ([`follow_vbus`], FW-74). An SWD session makes it the
-//! source of a debug accessory ([`debug_accessory`], FW-89).
+//! source of a debug accessory ([`debug_accessory`], FW-89). Whatever its role, [`watch_plug_cc`] reads what the DUT shows
+//! (`plug.cc`, API-90).
 
 use crate::pins;
+use core::cell::Cell;
 use embassy_stm32::pac;
 use embassy_stm32::pac::gpio::vals;
 use embassy_stm32::pac::ucpd::Ucpd;
+use embassy_sync::blocking_mutex::Mutex;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use portable_atomic::{AtomicBool, Ordering};
-use portwright_api::{CcRole, UcpdPort, UcpdState};
+use portwright_api::{CcRole, CcState, UcpdPort, UcpdState};
 use portwright_board::pins::{Denied, Holder};
+use portwright_board::plug_cc::{CcWatch, Look};
 use portwright_board::ucpd::{CR_ROLE_MASK, DEBUG_ACCESSORY_CR, drives_rp, holder, role_fields};
 
 /// UCPD_CFGR1 without UCPDEN. The boot page (UCPD1) and `__pre_init` (UCPD2, `src/plug_sink.rs`) write the same.
@@ -26,6 +31,10 @@ pub const CFGR1: u32 = portwright_board::boot::ucpd::CFGR1;
 
 /// The Rd on the plug is there for a charger (`src/pd/caps.rs`), and the board lives from the receptacle.
 pub static PD_SINK_RD: AtomicBool = AtomicBool::new(false);
+
+/// `plug.cc`, from one look at UCPD2 per ADC update.
+static PLUG_CC: Mutex<CriticalSectionRawMutex, Cell<CcWatch>> =
+    Mutex::new(Cell::new(CcWatch::new()));
 
 const fn regs(port: UcpdPort) -> Ucpd {
     match port {
@@ -61,6 +70,27 @@ pub fn state(port: UcpdPort) -> UcpdState {
         cc1: ((sr >> 16) & 3) as u8,
         cc2: ((sr >> 18) & 3) as u8,
     }
+}
+
+/// Looks at what the DUT has on the plug's CC, and tells the observers of `plug.cc` when that changed. Called with every
+/// ADC update. It only reads: no role, pin or flag changes.
+pub fn watch_plug_cc() {
+    // one critical section: the PD task, above this, may turn UCPD2 on or off between two reads
+    let changed = PLUG_CC.lock(|c| {
+        let UcpdState { cr, sr, .. } = state(UcpdPort::Ucpd2);
+        let mut watch = c.get();
+        let changed = watch.update(Look::new(cr, sr));
+        c.set(watch);
+        changed
+    });
+    if changed {
+        crate::ww::OBSERVE.mark_changed_plug_cc();
+    }
+}
+
+/// What the plug's CC shows, as [`watch_plug_cc`] last saw it.
+pub fn plug_cc() -> CcState {
+    PLUG_CC.lock(|c| c.get().state())
 }
 
 /// Gives `port` the CC `role`, when this board allows it and nothing else holds its CC pins.

@@ -850,7 +850,7 @@ fn follow_supply() {
     });
 }
 
-/// One ADC update (from the ADC task): follows the supply, runs the guard and watches U601 FLTB.
+/// One ADC update (from the ADC task): follows the supply, runs the guard and watches U601 FLTB and the plug's CC.
 pub fn on_adc() {
     check_halt();
     follow_supply();
@@ -871,6 +871,7 @@ pub fn on_adc() {
         )
     });
     follow_plug_cc();
+    ucpd::watch_plug_cc();
     if let (Some(st), _) | (_, Some(st)) = changed {
         match st {
             VbusState::Fault => {

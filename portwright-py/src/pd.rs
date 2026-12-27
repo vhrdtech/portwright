@@ -212,14 +212,18 @@ impl Charger {
     }
 }
 
-/// What the plug's CC lines show.
+/// The pull that the device under test has on the plug's CC line. Portwright sees it only while it has a pull of its own
+/// there: while it gives the plug VBUS, runs as a PD source, has an SWD session on the plug, reads a charger, or is
+/// powered from the plug.
 #[pyclass(module = "portwright", frozen, get_all, skip_from_py_object)]
 #[derive(Clone)]
 pub(crate) struct Cc {
-    /// The line the device under test pulls: `"CC1"`, `"CC2"` or `"unknown"`.
+    /// The plug's line with the pull: `"CC1"`, the only one Portwright looks at, or `"unknown"` without a pull. It does not say
+    /// which way round the plug is.
     pub line: &'static str,
-    /// Its pull: `"open"`, `"Rd"` (a sink), `"Ra"` (a cable's chip or an audio adapter), `"Rp"` (a source) or
-    /// `"unknown"`.
+    /// Its pull: `"Rd"` (a sink), `"Ra"` (a cable's chip or an audio adapter), `"Rp"` (a source), `"open"` (nothing, or a
+    /// device with the same pull as Portwright: another source while Portwright gives VBUS), or `"unknown"` while
+    /// Portwright has no pull of its own, as with plug VBUS off and no charger.
     pub pull: &'static str,
 }
 
@@ -306,7 +310,7 @@ impl Pd {
         })
     }
 
-    /// What the plug's CC lines show.
+    /// The pull that the device under test has on the plug's CC line, `"unknown"` while Portwright has none there.
     #[getter]
     fn cc(&self, py: Python<'_>) -> Reply {
         self.shared

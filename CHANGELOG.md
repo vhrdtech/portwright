@@ -8,6 +8,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
+- Firmware serves `plug.cc`: the pull of the device on the plug, `Unknown` while the board has none there (API-90).
+- `pw-bringup` checks `plug-cc` and `plug-vbus` expect the pull that fits the setup, instead of only noting it (API-90).
+- Mock: `plug.cc` follows the plug's role and the device on it; `plug_pull` replaces the field `cc` (API-90).
+- Tested: `plug.cc` on the host and the mock, both firmwares built; not run on a rev B board (API-90).
 - Firmware build profile `release-abort`: no panic messages, 21.1 KiB less flash in standard, 11.0 in lab; off by default (FW-128).
 - `just fw-profile=release-abort fw-size` measures it, and `pw fw version` names the profile; not run on a board (FW-128).
 - API: `plug.vbus_off_after`, `VbusState::TimeUp`, and `PowerError::OffAfterRange`, in 0.13.3 / w4.7; older firmware lacks them (API-89).

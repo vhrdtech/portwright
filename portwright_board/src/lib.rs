@@ -18,6 +18,7 @@
 //! - [`pd`]: the PD source on the plug CC: the offer, the answer to a Request, the records of the message log.
 //! - [`pins`]: the MCU pins of the `debug` level: refused pins, the pin claim table (MCU pin -> holding function),
 //!   the electrical rules of a pin change.
+//! - [`plug_cc`]: what `plug.cc` answers: the DUT's pull on the plug's A5, from the registers of UCPD2.
 //! - [`plug_sink`]: whether the plug shows Rd: the board as a sink when it runs from the plug alone.
 //! - [`power`]: the VBUS switches, their modes and the guard.
 //! - [`ring`]: the bounded queues between a firmware task and the API server.
@@ -47,6 +48,7 @@ pub mod off_after;
 pub mod pd;
 pub mod pin_events;
 pub mod pins;
+pub mod plug_cc;
 pub mod plug_sink;
 pub mod power;
 pub mod ring;

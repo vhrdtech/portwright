@@ -502,10 +502,10 @@ A charger on the plug and what it offers.
 
 ### `Cc`
 
-What the plug's CC lines show.
+The pull that the device under test has on the plug's CC line. Portwright sees it only while it has a pull of its own there: while it gives the plug VBUS, runs as a PD source, has an SWD session on the plug, reads a charger, or is powered from the plug.
 
-- `line: Literal['CC1', 'CC2', 'unknown']` (attribute): The line the device under test pulls: `"CC1"`, `"CC2"` or `"unknown"`.
-- `pull: Literal['open', 'Rd', 'Ra', 'Rp', 'unknown']` (attribute): Its pull: `"open"`, `"Rd"` (a sink), `"Ra"` (a cable's chip or an audio adapter), `"Rp"` (a source) or `"unknown"`.
+- `line: Literal['CC1', 'CC2', 'unknown']` (attribute): The plug's line with the pull: `"CC1"`, the only one Portwright looks at, or `"unknown"` without a pull. It does not say which way round the plug is.
+- `pull: Literal['open', 'Rd', 'Ra', 'Rp', 'unknown']` (attribute): Its pull: `"Rd"` (a sink), `"Ra"` (a cable's chip or an audio adapter), `"Rp"` (a source), `"open"` (nothing, or a device with the same pull as Portwright: another source while Portwright gives VBUS), or `"unknown"` while Portwright has no pull of its own, as with plug VBUS off and no charger.
 
 ### `Pd`
 
@@ -516,7 +516,7 @@ USB PD on the plug, as `pw pd` drives it: the dongle as a 5 V source, and what t
 - `caps(wait: float=10.0) -> Charger` (method): Reads what the charger on the plug offers. The dongle's plug goes into the charger's port, and the computer stays connected to the receptacle. Waits up to `wait` (1 to 60 s) for the charger, asks it for 5 V at 100 mA, and lets go again. Refused while plug VBUS is on. Until the charger's VBUS is gone, `power` cannot switch VBUS on.
 - `source: PdOffer | None` (property): What the source offers, `None` while it is off.
 - `state: PdState` (property): Where the source stands, with the contract once there is one.
-- `cc: Cc` (property): What the plug's CC lines show.
+- `cc: Cc` (property): The pull that the device under test has on the plug's CC line, `"unknown"` while Portwright has none there.
 
 ### `Button`
 

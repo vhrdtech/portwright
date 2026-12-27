@@ -212,9 +212,8 @@ pub static CHECKS: &[Check] = &[
     },
     Check {
         id: "plug-cc",
-        covers: "FW-102",
-        what: "what the plug's CC pins show, as the firmware reports it",
-        setups: &[Chain, Device],
+        covers: "API-90",
+        what: "the pull on the plug's CC fits what is on the plug, and is unknown while VBUS is off",
         how: How::Run(checks::plug_cc),
         ..BASE
     },
@@ -277,7 +276,7 @@ pub static CHECKS: &[Check] = &[
     Check {
         id: "plug-vbus",
         covers: "FW-98",
-        what: "plug VBUS goes on and off, as the firmware reports it, with both voltages",
+        what: "plug VBUS goes on and off, as the firmware reports it, with both voltages and the pull on the plug's CC",
         switches: "plug VBUS at 5 V",
         heat: PLUG_PATH,
         takes: Duration::from_secs(2),

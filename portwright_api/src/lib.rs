@@ -456,7 +456,11 @@ pub trait Plug {
     /// acts as `Normal` everywhere else.
     #[effect(edit)]
     property!(rw+observe orientation: Orientation);
-    /// Detected CC polarity and pull, `Unknown` until UCPD2 is used.
+    /// The pull the DUT has on A5, the plug's one CC contact, as `Cc1`. Seen only while the board has a pull of its own
+    /// there: Rp while it gives the plug VBUS, as PD source, or in an SWD session on the plug; Rd while it reads a
+    /// charger or runs from the plug; or a `ucpd_role`. `Unknown` otherwise, as with plug VBUS off: nothing looks at the
+    /// line then, and a read never puts a pull on it. Up to 30 ms behind the line. B5 is VCONN and not looked at, so
+    /// this does not say which way round the plug sits in the DUT.
     property!(ro+observe cc: CcState);
     /// USB Power Delivery on the plug CC (UCPD2): Portwright as the source towards the DUT, with every message logged
     /// (API-30).
@@ -1328,22 +1332,29 @@ pub struct CcState {
     pub pull: CcPull,
 }
 
-/// Which CC line the DUT pulls.
+/// Which CC line of the plug the DUT pulls: `Cc1`, A5, is the only one it has.
 #[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Copy, Clone, Debug, PartialEq, Eq), ww_repr = nib, future_version = Other)]
 pub enum CcPolarity {
-    /// Not detected (yet).
+    /// No pull seen (yet).
     Unknown,
     Cc1,
     Cc2,
 }
 
-/// The pull the DUT has on its CC line.
+/// The pull the DUT has on its CC line. The board sees only the opposite of its own (USB Type-C R2.0, tables 4-14 and
+/// 4-15).
 #[derive_shrink_wrap(borrowed, owned(feature = "std"), derive(Copy, Clone, Debug, PartialEq, Eq), ww_repr = nib, future_version = Other)]
 pub enum CcPull {
+    /// The board has no pull on the line and does not look at it.
     Unknown,
+    /// No opposite pull: nothing is there, or a DUT with the same pull as the board. With the board's Rp that is another
+    /// source, with its Rd another sink.
     Open,
+    /// A sink. Seen with the board's Rp.
     Rd,
+    /// The chip in a cable or an accessory, or a line held low. Seen with the board's Rp.
     Ra,
+    /// A source. Seen with the board's Rd.
     Rp,
 }
 

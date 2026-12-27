@@ -8,14 +8,14 @@ use std::time::Duration;
 use portwright_board::vio::{Supply, dac};
 use portwright_core::any_line::AnyLine;
 use portwright_core::api::{
-    ButtonAction, CcRole, DataPath, GainCorrection, HubPhase, MeterCalibration, Orientation,
-    SbuFunction, UcpdPort, VbusMode,
+    ButtonAction, CcPolarity, CcPull, CcRole, CcState, DataPath, GainCorrection, HubPhase,
+    MeterCalibration, Orientation, SbuFunction, UcpdPort, VbusMode,
 };
 use portwright_core::levels::Side;
 use portwright_core::update::FirmwareVersion;
 use portwright_core::variant::{FirmwareVariant, VariantChange, switch_command};
 use portwright_core::ww_gpio::{Level, Mode};
-use portwright_core::{Dongle, Error, adc, debug, vbus};
+use portwright_core::{Dongle, Error, adc, debug, names, vbus};
 use ww_si::{Prefix, Second};
 
 use super::record::Record;
@@ -29,6 +29,8 @@ const SYS_1: &str = "verify_b153b.md SYS-1, as the firmware reports it";
 
 /// Time a switched supply gets before its voltage is read, longer than one update of the ADC (15 ms).
 const SETTLE: Duration = Duration::from_millis(500);
+/// A phone looks for a source and a sink in turn before it settles as a sink.
+const CC_WAIT: Duration = Duration::from_secs(2);
 
 fn yes_no(b: bool) -> &'static str {
     if b { "yes" } else { "no" }
@@ -246,9 +248,15 @@ pub fn serial_port(cx: &mut Cx) -> Step<'_> {
 
 pub fn plug_cc(cx: &mut Cx) -> Step<'_> {
     Box::pin(async move {
+        // the plug may have VBUS already, and a board that runs from its plug is a sink
+        let port = cx.first()?.debug().ucpd(UcpdPort::Ucpd2).await?;
+        let want = match debug::role_of(port.cr) {
+            None | Some(CcRole::Off) => CcPull::Unknown,
+            Some(CcRole::Rd) => CcPull::Rp,
+            Some(_) => pull_with_rp(cx.setup),
+        };
         let cc = cx.first()?.plug().cc().await?;
-        cx.noted("polarity", format!("{:?}", cc.polarity));
-        cx.noted("pull", format!("{:?}", cc.pull));
+        plug_cc_is(cx, "cc", cc, want);
         Ok(())
     })
 }
@@ -557,6 +565,43 @@ async fn plug_voltages(cx: &mut Cx, when: &str) -> Result<(), Halt> {
     Ok(())
 }
 
+/// What a board with its Rp on the plug sees there: a second board and a phone are sinks.
+const fn pull_with_rp(setup: Setup) -> CcPull {
+    match setup {
+        Setup::Alone => CcPull::Open,
+        Setup::Chain | Setup::Device => CcPull::Rd,
+    }
+}
+
+/// `cc` has the pull `want`, on the plug's one CC line when there is one.
+fn plug_cc_is(cx: &mut Cx, name: &str, cc: CcState, want: CcPull) {
+    const SOURCE: &str = "FEATURES.md API-90";
+    let line = match want {
+        CcPull::Unknown | CcPull::Open => CcPolarity::Unknown,
+        _ => CcPolarity::Cc1,
+    };
+    let (pull, wanted) = (names::cc_pull(cc.pull), names::cc_pull(want));
+    cx.expect(&format!("{name}_pull"), pull, wanted, SOURCE);
+    let (is, wanted) = (names::cc_polarity(cc.polarity), names::cc_polarity(line));
+    cx.expect(&format!("{name}_line"), is, wanted, SOURCE);
+}
+
+/// `plug.cc` once it is `want`, or as it is after [`CC_WAIT`].
+async fn plug_cc_becomes(cx: &mut Cx, when: &str, want: CcPull) -> Result<(), Halt> {
+    const LOOK: Duration = Duration::from_millis(100);
+    let mut waited = Duration::ZERO;
+    let cc = loop {
+        let cc = cx.first()?.plug().cc().await?;
+        if cc.pull == want || waited >= CC_WAIT {
+            break cc;
+        }
+        cx.site.wait(LOOK).await;
+        waited += LOOK;
+    };
+    plug_cc_is(cx, &format!("cc_{when}"), cc, want);
+    Ok(())
+}
+
 /// The Rp on the plug, as UCPD2's registers have it: it is there exactly while the board gives VBUS.
 async fn plug_rp(cx: &mut Cx, when: &str, want: CcRole) -> Result<(), Halt> {
     let port = cx.first()?.debug().ucpd(UcpdPort::Ucpd2).await?;
@@ -578,9 +623,11 @@ pub fn plug_vbus(cx: &mut Cx) -> Step<'_> {
         let state = cx.first()?.plug().vbus().await?;
         cx.vbus_is("plug_vbus_stays_on", &state, "on");
         plug_rp(cx, "on", CcRole::Rp0A9).await?;
+        plug_cc_becomes(cx, "on", pull_with_rp(cx.setup)).await?;
         cx.plug_off().await?;
         cx.site.wait(SETTLE).await;
         plug_rp(cx, "off", CcRole::Off).await?;
+        plug_cc_becomes(cx, "off", CcPull::Unknown).await?;
         plug_voltages(cx, "off").await
     })
 }

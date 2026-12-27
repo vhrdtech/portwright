@@ -1,6 +1,6 @@
 // portwright_api 0.13.3 traits and types, saved by `ww api save`.
 // Do not edit, bump the crate version and save a new snapshot instead.
-// shrink_wrap sha256: f4aecd2e8eeb5e514cb5e2c4f20d3e735ee9948375b7d70cefc363e9ddb6c5df
+// shrink_wrap sha256: bb2e3b1617502cce9fc6c364d6d08220cd7d59aafed7c8c4a29d216895098bd8
 (magic: 2837124336, ww_self_version: (major: 0, minor: 18, patch: 0), root: (docs: [
     "WireWeaver API of the portwright firmware (`portwright_api/` in the repo root), served by `fw/portwright/src/ww/`.",
     "",
@@ -1425,22 +1425,34 @@
         ]), discriminant: 2, since: None),
     ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
     InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
-        "Which CC line the DUT pulls.",
+        "Which CC line of the plug the DUT pulls: `Cc1`, A5, is the only one it has.",
     ], ident: "CcPolarity", generics: [], variants: [
         (docs: [
-            "Not detected (yet).",
+            "No pull seen (yet).",
         ], ident: "Unknown", fields: Unit, discriminant: 0, since: None),
         (docs: [], ident: "Cc1", fields: Unit, discriminant: 1, since: None),
         (docs: [], ident: "Cc2", fields: Unit, discriminant: 2, since: None),
     ], path: None, instance_of: None, future_version: Some(Variant(ident: "Other", bits: None)))), crate_idx: 0),
     InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
-        "The pull the DUT has on its CC line.",
+        "The pull the DUT has on its CC line. The board sees only the opposite of its own (USB Type-C R2.0, tables 4-14 and",
+        "4-15).",
     ], ident: "CcPull", generics: [], variants: [
-        (docs: [], ident: "Unknown", fields: Unit, discriminant: 0, since: None),
-        (docs: [], ident: "Open", fields: Unit, discriminant: 1, since: None),
-        (docs: [], ident: "Rd", fields: Unit, discriminant: 2, since: None),
-        (docs: [], ident: "Ra", fields: Unit, discriminant: 3, since: None),
-        (docs: [], ident: "Rp", fields: Unit, discriminant: 4, since: None),
+        (docs: [
+            "The board has no pull on the line and does not look at it.",
+        ], ident: "Unknown", fields: Unit, discriminant: 0, since: None),
+        (docs: [
+            "No opposite pull: nothing is there, or a DUT with the same pull as the board. With the board\'s Rp that is another",
+            "source, with its Rd another sink.",
+        ], ident: "Open", fields: Unit, discriminant: 1, since: None),
+        (docs: [
+            "A sink. Seen with the board\'s Rp.",
+        ], ident: "Rd", fields: Unit, discriminant: 2, since: None),
+        (docs: [
+            "The chip in a cable or an accessory, or a line held low. Seen with the board\'s Rp.",
+        ], ident: "Ra", fields: Unit, discriminant: 3, since: None),
+        (docs: [
+            "A source. Seen with the board\'s Rd.",
+        ], ident: "Rp", fields: Unit, discriminant: 4, since: None),
     ], path: None, instance_of: None, future_version: Some(Variant(ident: "Other", bits: None)))), crate_idx: 0),
     InLine(ty: Enum((size: Unsized, repr: UNib32, crate_idx: 0, docs: [
         "A function of the firmware that holds MCU pins, as the claim table names it.",
@@ -2327,7 +2339,11 @@
             "acts as `Normal` everywhere else.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (2), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 5, kind: Property(ty: OutOfLine(type_idx: 32), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "cc", docs: [
-            "Detected CC polarity and pull, `Unknown` until UCPD2 is used.",
+            "The pull the DUT has on A5, the plug\'s one CC contact, as `Cc1`. Seen only while the board has a pull of its own",
+            "there: Rp while it gives the plug VBUS, as PD source, or in an SWD session on the plug; Rd while it reads a",
+            "charger or runs from the plug; or a `ucpd_role`. `Unknown` otherwise, as with plug VBUS off: nothing looks at the",
+            "line then, and a read never puts a pull on it. Up to 30 ms behind the line. B5 is VCONN and not looked at, so",
+            "this does not say which way round the plug sits in the DUT.",
         ], optional: None, meta: None, identity: None),
         (id: 6, kind: Trait(trait_idx: 7, omitted: None), multiplicity: Flat, since: None, ident: "pd", docs: [
             "USB Power Delivery on the plug CC (UCPD2): Portwright as the source towards the DUT, with every message logged",
