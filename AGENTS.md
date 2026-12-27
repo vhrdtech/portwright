@@ -112,8 +112,8 @@ and hardware changes were tested on a board, or you say clearly that they weren'
   piece of work, or add a FEATURES.md item for it.
 - **API snapshots**: firmware that leaves its API definitions out is only put on a board or released once that API
   version's snapshot (`portwright_api/api_snapshots/`) is on `next`. This also holds for side branches such as `rev-a`.
-- **Firmware**: no panics on host input; count unexpected events with `cnt!` (and `bkp_cnt!` for ones that must
-  survive a reset); watch flash and RAM with `just fw-size` (512K flash, Cortex-M0+: avoid pulling in 64-bit
+- **Firmware**: no panics on host input, and none on bytes from the plug or the network; count unexpected events with
+  `cnt!` (and `bkp_cnt!` for ones that must survive a reset); watch flash and RAM with `just fw-size` (512K flash, Cortex-M0+: avoid pulling in 64-bit
   division and float formatting). `time-driver-tim4` is on purpose: the LEDs run on TIM16 / TIM17.
 - **Electrical safety**: never switch power or data lines in a way that can damage the host or the device under
   test (OVP, hot-switching). Check the schematic in `hw/b153_portwright` when in doubt and say what you assumed.
