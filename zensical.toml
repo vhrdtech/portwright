@@ -87,7 +87,8 @@ nav = [
             },
             { "Libraries" = [
                     "advanced/python_in_full.md",
-                    "advanced/rust_library.md"
+                    "advanced/rust_library.md",
+                    "advanced/holds.md"
                 ]
             },
             { "Network" = [

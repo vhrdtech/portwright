@@ -8,6 +8,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
+- Lab firmware: a program can hold `plug`, `vio` or `header`; it goes off when the program is gone (API-88).
+- API: holds and `lifecycle` in 0.13.3 / w4.7; the standard firmware refuses a hold as not supported (API-88).
+- Rust: `portwright_core::hold`, the example `hold_supply`, and a book page "When a program is gone" (API-88).
+- Tested: holds on the mock, firmware built in both variants; not run on a rev B board (API-88).
 - `portwright-core` without its default feature `elf` builds no ELF or defmt decoder: for apps that only update dongles (CORE-39).
 - API: snapshot of 0.12.3, so apps know the items of the rev A development firmware 0.38.1 (FW-125).
 - Firmware: `plug.pd.caps` reads what a charger on the plug offers; the plug switch stays open for it (API-24).
@@ -59,6 +63,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Changed
 
+- `pw fw update --variant` names holds among what the lab firmware has (API-88).
 - `pw fw update` uses ring for HTTPS instead of aws-lc-rs, so a build no longer needs cmake (CLI-60).
 - **Breaking:** `pw gpio watch` prints edges, also in JSON lines; `--interval` prints sampled levels as before (CLI-5).
 - `pw fw update` keeps the dongle's firmware variant and refuses a file of the other one without `--variant` (CLI-93).

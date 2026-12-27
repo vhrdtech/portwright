@@ -1,7 +1,7 @@
 // portwright_api 0.13.3 traits and types, saved by `ww api save`.
 // Do not edit, bump the crate version and save a new snapshot instead.
-// shrink_wrap sha256: 3b7b4e6175d70002364f32b465cf564b05c1acd1fefa49d3125a39252be47062
-(magic: 2837124336, ww_self_version: (major: 0, minor: 17, patch: 0), root: (docs: [
+// shrink_wrap sha256: 95ab2b085216c02c3208c53913a02b86409b4c964774dc2eeab5dcffa63d8063
+(magic: 2837124336, ww_self_version: (major: 0, minor: 18, patch: 0), root: (docs: [
     "WireWeaver API of the portwright firmware (`portwright_api/` in the repo root), served by `fw/portwright/src/ww/`.",
     "",
     "The crate name and version identify the API on the wire (`PORTWRIGHT_API_FULL_GID`), so bump the version with every",
@@ -101,7 +101,7 @@
     "the trip delay of [`VbusMode::Auto`] (FW-114). [`Swd::port`] puts SWD on the plug or on the header (API-83), with",
     "[`HeaderFunction::Swd`], [`Cause::HeaderSwd`] and [`Cause::HeaderSwdReset`]. `can[]` is CAN and CAN FD on the plug",
     "and the header (API-31), its causes name CAN. `device.firmware_variant` says which of the two firmwares of a release",
-    "runs (API-85). Wire `w4.7`.",
+    "runs (API-85). A program can hold `plug`, `vio` and `header`, and `lifecycle` shows it (API-88). Wire `w4.7`.",
 ], crate_idx: 0, trait_name: "portwright_api", items: [
     (id: 0, kind: Trait(trait_idx: 0, omitted: None), multiplicity: Flat, since: None, ident: "Bringup", docs: [], optional: None, meta: None, identity: None),
     (id: 1, kind: Trait(trait_idx: 1, omitted: None), multiplicity: Flat, since: None, ident: "Device", docs: [], optional: None, meta: None, identity: None),
@@ -2000,7 +2000,7 @@
             ])),
         ])), multiplicity: Flat, since: None, ident: "pin_set", docs: [
             "Sets a pin\'s mode and, for outputs, its level.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (8), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (8), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 1, kind: Method(args: [
             (ident: "pin", ty: OutOfLine(type_idx: 0), default: None, flatten: false),
         ], return_ty: Some(Result(ok_ty: OutOfLine(type_idx: 3), err_ty: OutOfLine(type_idx: 4))), errors: Some([
@@ -2009,7 +2009,7 @@
             ])),
         ])), multiplicity: Flat, since: None, ident: "pin_get", docs: [
             "Reads a pin\'s registers.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (1), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (1), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 2, kind: Method(args: [
             (ident: "pin", ty: OutOfLine(type_idx: 0), default: None, flatten: false),
             (ident: "af", ty: NumericAny(Base(U8)), default: None, flatten: false),
@@ -2021,13 +2021,13 @@
             ])),
         ])), multiplicity: Flat, since: None, ident: "pin_af", docs: [
             "Puts a pin on alternate function `af`.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (8), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (8), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 3, kind: Method(args: [], return_ty: Some(OutOfLine(type_idx: 5)), errors: None), multiplicity: Flat, since: None, ident: "pins", docs: [
             "GPIOA..F registers now.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (1), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (1), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 4, kind: Method(args: [], return_ty: Some(OutOfLine(type_idx: 5)), errors: None), multiplicity: Flat, since: None, ident: "boot_pins", docs: [
             "GPIOA..F registers as captured first thing in main, before init.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (1), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (1), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 5, kind: Method(args: [
             (ident: "reg", ty: NumericAny(Base(U8)), default: None, flatten: false),
             (ident: "len", ty: Instance(type_idx: 6, args: [
@@ -2044,7 +2044,7 @@
             (ident: "Nack", nested: None),
         ])), multiplicity: Flat, since: None, ident: "hub_read", docs: [
             "SMBus block read from the hub.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (8), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (8), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 6, kind: Method(args: [
             (ident: "reg", ty: NumericAny(Base(U8)), default: None, flatten: false),
             (ident: "data", ty: MaxLen(max_len: Fixed(32), ty: Vec(NumericAny(Base(U8)))), default: Some("Default::default()"), flatten: false),
@@ -2057,12 +2057,12 @@
             (ident: "Nack", nested: None),
         ])), multiplicity: Flat, since: None, ident: "hub_write", docs: [
             "SMBus block write to the hub.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (8), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (8), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 7, kind: Method(args: [
             (ident: "port", ty: OutOfLine(type_idx: 10), default: None, flatten: false),
         ], return_ty: Some(OutOfLine(type_idx: 11)), errors: None), multiplicity: Flat, since: None, ident: "ucpd", docs: [
             "UCPD registers and CC line states.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (1), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (1), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 8, kind: Method(args: [
             (ident: "port", ty: OutOfLine(type_idx: 10), default: None, flatten: false),
             (ident: "role", ty: OutOfLine(type_idx: 12), default: None, flatten: false),
@@ -2072,13 +2072,13 @@
             ])),
         ])), multiplicity: Flat, since: None, ident: "ucpd_role", docs: [
             "Sets a UCPD port\'s CC role. `Rp` refused on UCPD1 on rev A.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (8), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (8), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 9, kind: Method(args: [
             (ident: "led", ty: OutOfLine(type_idx: 13), default: None, flatten: false),
             (ident: "mode", ty: OutOfLine(type_idx: 14), default: None, flatten: false),
         ], return_ty: None, errors: None), multiplicity: Flat, since: None, ident: "led_set", docs: [
             "Drives one LED directly.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (8), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (8), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 10, kind: Method(args: [
             (ident: "addr", ty: NumericAny(Base(U32)), default: None, flatten: false),
             (ident: "words", ty: NumericAny(Base(U8)), default: None, flatten: false),
@@ -2089,12 +2089,12 @@
             ])),
         ])), multiplicity: Flat, since: None, ident: "reg_read", docs: [
             "Reads 32-bit words of peripheral space (0x4000_0000..0x5000_2000) only.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (8), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (8), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 11, kind: Method(args: [
             (ident: "count", ty: NumericAny(Base(U32)), default: None, flatten: false),
         ], return_ty: None, errors: None), multiplicity: Flat, since: None, ident: "log_flood", docs: [
             "Logs `count` numbered lines at once, more than the log keeps up with: the host sees how many are lost.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (8), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (8), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 12, kind: Method(args: [
             (ident: "capture", ty: OutOfLine(type_idx: 15), default: None, flatten: false),
         ], return_ty: Some(Result(ok_ty: Instance(type_idx: 6, args: [
@@ -2112,8 +2112,8 @@
             "until `Stop`: a full-rate source for `uart[1].rx` with a jumper from IO7 to IO8. The `tx` sink\'s items wait",
             "meanwhile. Answers the capture\'s length in bytes (0 for `Stop`); `Unsupported` in a firmware built without",
             "the feature `uart-replay`, `InvalidArgument` for a capture it doesn\'t know.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (8), track: None, staged: false)), identity: None),
-    ], compact_id: None, meta: Some((claim: None, shares: [], labels: [], effects: (8), track: None, staged: false))), crate_idx: 0),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (8), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
+    ], compact_id: None, meta: Some((claim: None, shares: [], labels: [], effects: (8), track: None, staged: false, lifecycle: None, safe: None))), crate_idx: 0),
     InLine(level: (docs: [
         "The device contract: what every WireWeaver device answers, so generic host tools (`ww info`, `ww log`) work.",
     ], crate_idx: 0, trait_name: "Device", items: [
@@ -2190,7 +2190,7 @@
         ]), batched: None), multiplicity: Flat, since: None, ident: "vbus_sw_mode", docs: [
             "How the firmware drives VBUS_SW, as [`Plug::vbus_mode`]. `Refused` for a mode that switches it on while the I/O",
             "expander does not answer.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 2, kind: Property(ty: Bool, access: ReadWrite(observe: true), write_err_ty: None, errors: Some([
             (ident: "CommonError", nested: Some([
                 "Refused",
@@ -2198,7 +2198,7 @@
         ]), batched: None), multiplicity: Flat, since: None, ident: "relay", docs: [
             "Relay closed. Closing it is `Refused` while the I/O expander does not answer, and it opens when the expander",
             "stops answering.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: Some((lost: Some("false"), closed: None, going_down: None, start: None)))), identity: None),
         (id: 3, kind: Property(ty: OutOfLine(type_idx: 22), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: Some((line: 3, revision: 1)), ident: "io_function", docs: [
             "Who has H1 / H2 (PB3 / PB4, IO7 / IO8 on rev A) now: `uart[1]` from boot, `i2c[1]` while it is a master, the",
             "GPIO bank while H1 or H2 is out of analog mode, an SWD session on the header. `uart[1]` waits and restarts with its last line setting when",
@@ -2207,7 +2207,7 @@
         (id: 4, kind: Method(args: [], return_ty: None, errors: None), multiplicity: Flat, since: Some((line: 3, revision: 1)), ident: "release_io", docs: [
             "Ends `i2c[1]` or an SWD session on the header, or sets the GPIO bank\'s H1 / H2 to analog, and gives them back to",
             "`uart[1]`.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
     ], compact_id: None, meta: None), crate_idx: 0),
     InLine(level: (docs: [
         "The USB hub U301; the MCU\'s own USB is on its port 1.",
@@ -2217,7 +2217,7 @@
         ], optional: None, meta: None, identity: None),
         (id: 1, kind: Method(args: [], return_ty: None, errors: None), multiplicity: Flat, since: None, ident: "recover", docs: [
             "Reset, configure and attach the hub. Answered first, done 100 ms later: our own USB link drops for ~2 s.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (192), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (192), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
     ], compact_id: None, meta: None), crate_idx: 0),
     InLine(level: (docs: [
         "The button and the slide switch SW201. Both answer `Timeout` while they are unknown: before the first readings and",
@@ -2240,7 +2240,7 @@
             "What a button press does on the device itself, default `Off`. A press acts as it goes down, once settled; one",
             "held since the start does nothing. It follows the rules of the matching call, and [`InputEvent::Acted`] says what",
             "came of it. An action this firmware doesn\'t know is an `InvalidArgument`.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (2), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (2), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
     ], compact_id: None, meta: None), crate_idx: 0),
     InLine(level: (docs: [
         "DUT side of the dongle: plug VBUS (U601), data switch, orientation of everything on SBU, CC.",
@@ -2260,7 +2260,7 @@
         ]), batched: None), multiplicity: Flat, since: None, ident: "vbus_mode", docs: [
             "How the firmware drives plug VBUS (U601). The limits are kept by the firmware: a software trip takes",
             "milliseconds, it is no fuse. A mode from a newer host is refused.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: Some((lost: Some("VbusMode :: ForceOff"), closed: None, going_down: None, start: None)))), identity: None),
         (id: 2, kind: Method(args: [
             (ident: "off", ty: Instance(type_idx: 28, args: [
                 Type(OutOfLine(type_idx: 29)),
@@ -2291,7 +2291,7 @@
             "come from the timer. The guard measures VBUS after the off edge before it switches on again, so an `off` shorter",
             "than two ADC updates, about 28 ms, takes that long. Answered when VBUS is back on. `Refused` while a cycle runs,",
             "`WrongState` in `ForceOff`.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 3, kind: Property(ty: OutOfLine(type_idx: 30), access: ReadWrite(observe: true), write_err_ty: None, errors: Some([
             (ident: "CommonError", nested: Some([
                 "Refused",
@@ -2299,12 +2299,12 @@
         ]), batched: None), multiplicity: Flat, since: None, ident: "data", docs: [
             "USB data to the DUT (DATA_CUT). A write ends the data part of a running `usb_cycle`. A cut is `Refused` while",
             "the I/O expander does not answer, and data is connected again when it stops answering.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 4, kind: Property(ty: OutOfLine(type_idx: 31), access: ReadWrite(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "orientation", docs: [
             "Cable orientation for everything on SBU (SWD, UART, I2C, GPIO). Takes effect on the next connect or",
             "configure. `Auto` is resolved at each SWD connect from the SBU levels (`swd.session` shows the result) and",
             "acts as `Normal` everywhere else.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (2), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (2), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 5, kind: Property(ty: OutOfLine(type_idx: 32), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "cc", docs: [
             "Detected CC polarity and pull, `Unknown` until UCPD2 is used.",
         ], optional: None, meta: None, identity: None),
@@ -2341,7 +2341,7 @@
             "data is connected again, with the plug VBUS state then. `Refused` while a cycle runs and",
             "while the I/O expander does not answer, also when it stops during the cycle; `WrongState` with `with_vbus` in",
             "`ForceOff`.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 8, kind: Method(args: [
             (ident: "off", ty: Instance(type_idx: 28, args: [
                 Type(OutOfLine(type_idx: 29)),
@@ -2371,7 +2371,7 @@
             "guard decides with its last measurement, which a short `off` does not renew.",
             "Answered when VBUS is back on, with the edges as the timer saw them. `Refused` while a cycle runs,",
             "`WrongState` in `ForceOff`.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
     ], compact_id: None, meta: None), crate_idx: 0),
     InLine(level: (docs: [
         "USB PD on the plug CC lines (UCPD2), Portwright as the source (API-30). The source offers one PDO, vSafe5V from the",
@@ -2396,7 +2396,7 @@
             "only between an attach (Rd seen) and the detach, off during a hard reset. `Off` turns VBUS off and the CC",
             "lines open. A current above what the receptacle side can give, or a sender-response time out of range, is",
             "`CurrentRange` or `SenderResponseRange`.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: Some((lost: Some("PdSource :: Off"), closed: None, going_down: None, start: None)))), identity: None),
         (id: 1, kind: Property(ty: OutOfLine(type_idx: 36), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "state", docs: [
             "Where the source stands: attach, contract, a sink without PD.",
         ], optional: None, meta: None, identity: None),
@@ -2424,7 +2424,7 @@
             "during an SWD session, and while the board runs from the plug.",
             "",
             "A charger without PD is an answer, not an error: no objects, and the current its Rp announces.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
     ], compact_id: None, meta: None), crate_idx: 0),
     InLine(level: (docs: [
         "Portwright: USB Type-C dongle with a hub, power switch and meter, and SWD / UART / I2C / GPIO on the plug SBU lines.",
@@ -2442,11 +2442,13 @@
             "Power meter on the receptacle VBUS, in SI units (API-12).",
         ], optional: None, meta: None, identity: None),
         (id: 4, kind: Trait(trait_idx: 6, omitted: None), multiplicity: Flat, since: None, ident: "plug", docs: [
-            "DUT side: plug VBUS switch, data switch, orientation, CC (API-11).",
-        ], optional: None, meta: None, identity: None),
+            "DUT side: plug VBUS switch, data switch, orientation, CC (API-11). A program can hold it (API-88): when the program",
+            "is lost, the PD source stops and plug VBUS goes off. Only a firmware with the cargo feature `holds` grants a hold.",
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (0), track: None, staged: false, lifecycle: Some((hold: Some((required: false, keep_going: true, time: 2000, time_max: Some(60000))), steps: None, none: None)), safe: None)), identity: None),
         (id: 5, kind: Trait(trait_idx: 3, omitted: None), multiplicity: Flat, since: None, ident: "header", docs: [
-            "Header J101: VBUS_SW switch and the relay (API-11).",
-        ], optional: None, meta: None, identity: None),
+            "Header J101: VBUS_SW switch and the relay (API-11). A program can hold it (API-88): when the program is lost, the",
+            "relay opens. VBUS_SW stays as it is, for a tool that sets it and exits.",
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (0), track: None, staged: false, lifecycle: Some((hold: Some((required: false, keep_going: true, time: 2000, time_max: Some(60000))), steps: None, none: None)), safe: None)), identity: None),
         (id: 6, kind: Trait(trait_idx: 10, omitted: None), multiplicity: Flat, since: None, ident: "sbu", docs: [
             "Plug SBU lines: who owns them, V_SBU, pull-ups, release (API-14).",
         ], optional: None, meta: None, identity: None),
@@ -2481,14 +2483,20 @@
             "Every USB PD message sent and received on both ports, raw, with the attach, VBUS and reset events between",
             "them and the device time: one log for the plug (UCPD2) and the receptacle (UCPD1), so a host lines up both",
             "sides (FW-58). Unit: one record.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (1), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (1), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 16, kind: Trait(trait_idx: 13, omitted: None), multiplicity: Flat, since: Some((line: 4, revision: 1)), ident: "vio", docs: [
             "VIO, the signal level of the plug SBU lines and the header lines H1..H3 (FW-81).",
-        ], optional: None, meta: None, identity: None),
+            "",
+            "A program can hold it (API-88): when the program is lost, VIO goes off.",
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (0), track: None, staged: false, lifecycle: Some((hold: Some((required: false, keep_going: true, time: 2000, time_max: Some(60000))), steps: None, none: None)), safe: None)), identity: None),
         (id: 17, kind: Trait(trait_idx: 29, omitted: None), multiplicity: Array(index_type_idx: None), since: Some((line: 4, revision: 7)), ident: "can", docs: [
             "CAN and CAN FD at logic level: 0 = plug SBU (SBU1 RX, SBU2 TX, one plug orientation), 1 = header (H0 TX at",
             "3.3 V, H3 RX) (API-31). A real bus needs a transceiver. Optional: only a firmware with the cargo feature `can`",
             "has the group, hosts see it missing in the introspection.",
+        ], optional: Some((group: None)), meta: None, identity: None),
+        (id: 18, kind: Trait(trait_idx: 30, omitted: None), multiplicity: Flat, since: Some((line: 4, revision: 7)), ident: "lifecycle", docs: [
+            "What the dongle did when a program that held `plug`, `vio` or `header` was lost, and who holds them now (API-88).",
+            "Optional: only a firmware with the cargo feature `holds` has the group, without its part `choices` (FW-127).",
         ], optional: Some((group: None)), meta: None, identity: None),
     ], compact_id: None, meta: None), crate_idx: 0),
     InLine(level: (docs: [
@@ -2516,7 +2524,7 @@
         ], optional: None, meta: None, identity: None),
         (id: 3, kind: Method(args: [], return_ty: None, errors: None), multiplicity: Flat, since: None, ident: "reset_totals", docs: [
             "Restarts `totals` from zero.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (8), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (8), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 4, kind: Property(ty: Instance(type_idx: 28, args: [
             Type(OutOfLine(type_idx: 29)),
             Type(OutOfLine(type_idx: 9)),
@@ -2524,12 +2532,12 @@
             (ident: "WindowRange", nested: None),
         ]), batched: None), multiplicity: Flat, since: None, ident: "window", docs: [
             "Averaging window behind `reading`, default 10 ms.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (2), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (2), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 5, kind: Property(ty: OutOfLine(type_idx: 47), access: ReadWrite(observe: false), write_err_ty: Some(OutOfLine(type_idx: 46)), errors: Some([
             (ident: "DeadbandInvalid", nested: None),
         ]), batched: None), multiplicity: Flat, since: None, ident: "deadband", docs: [
             "The change that counts for `OnChange` observers, default 20 mV and 10 mA.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (2), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (2), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 6, kind: Property(ty: OutOfLine(type_idx: 48), access: ReadOnly(observe: false), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "calibration", docs: [
             "Calibration in use: offset and gain per channel, zeros on a board without one.",
         ], optional: None, meta: None, identity: None),
@@ -2554,7 +2562,7 @@
             "it. The constants have limits, as the guard compares calibrated values; `calibrated` is ignored. A board that",
             "has a calibration, or a record of one that it can\'t use, keeps it unless `replace` is set. The constants correct nominal readings, not those a",
             "calibration already corrects.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (12), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (12), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
     ], compact_id: None, meta: None), crate_idx: 0),
     InLine(level: (docs: [
         "The plug SBU lines: one function owns them at a time. A function\'s `configure` takes them when they are free and",
@@ -2566,7 +2574,7 @@
         (id: 1, kind: Method(args: [], return_ty: None, errors: None), multiplicity: Flat, since: None, ident: "release", docs: [
             "All SBU pins Hi-Z, level shifters and pull-ups off; ends whatever has SBU: UART, I2C, GPIO, USB, a CMSIS-DAP",
             "session.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 2, kind: Property(ty: Instance(type_idx: 28, args: [
             Type(OutOfLine(type_idx: 49)),
             Type(OutOfLine(type_idx: 9)),
@@ -2582,7 +2590,7 @@
         ]), batched: None), multiplicity: Flat, since: None, ident: "pullups", docs: [
             "2.2 kOhm pull-ups to VIO on both lines, for I2C and open-drain GPIO. On needs VIO (`NoPower`) and no other",
             "function on SBU (`InUse`); they go off when a push-pull function takes the lines.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 4, kind: Method(args: [
             (ident: "enabled", ty: Bool, default: None, flatten: false),
         ], return_ty: None, errors: Some([
@@ -2593,7 +2601,7 @@
             ])),
         ])), multiplicity: Flat, since: None, ident: "route_usb", docs: [
             "Plug SBU to hub port 4 as USB. Needs no VIO.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
     ], compact_id: None, meta: None), crate_idx: 0),
     InLine(level: (docs: [
         "Settings kept in flash across power cycles (API-19). A write applies the value right away where it has a live",
@@ -2609,7 +2617,7 @@
             (ident: "CurrentAbove", nested: None),
         ]), batched: None), multiplicity: Flat, since: None, ident: "plug_vbus_at_boot", docs: [
             "`plug.vbus_mode` at boot, default `ForceOff`.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (4), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (4), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 1, kind: Property(ty: OutOfLine(type_idx: 27), access: ReadWrite(observe: false), write_err_ty: None, errors: Some([
             (ident: "CommonError", nested: Some([
                 "InvalidArgument",
@@ -2617,7 +2625,7 @@
             ])),
         ]), batched: None), multiplicity: Flat, since: None, ident: "button_action", docs: [
             "Boot value of `inputs.button_action`.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (4), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (4), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 2, kind: Property(ty: Instance(type_idx: 28, args: [
             Type(OutOfLine(type_idx: 29)),
             Type(OutOfLine(type_idx: 9)),
@@ -2628,7 +2636,7 @@
             (ident: "WindowRange", nested: None),
         ]), batched: None), multiplicity: Flat, since: None, ident: "meter_window", docs: [
             "Boot value of `meter.window`.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (4), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (4), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 3, kind: Property(ty: OutOfLine(type_idx: 47), access: ReadWrite(observe: false), write_err_ty: Some(OutOfLine(type_idx: 46)), errors: Some([
             (ident: "CommonError", nested: Some([
                 "Fault",
@@ -2636,7 +2644,7 @@
             (ident: "DeadbandInvalid", nested: None),
         ]), batched: None), multiplicity: Flat, since: None, ident: "meter_deadband", docs: [
             "Boot value of `meter.deadband`.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (4), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (4), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 4, kind: Property(ty: OutOfLine(type_idx: 51), access: ReadWrite(observe: false), write_err_ty: None, errors: Some([
             (ident: "CommonError", nested: Some([
                 "InvalidArgument",
@@ -2645,14 +2653,14 @@
         ]), batched: None), multiplicity: Flat, since: None, ident: "uart_plug", docs: [
             "Default config of `uart[0]`. The serial port (CDC-ACM) takes only `prevent_back_feed` from here: its terminal",
             "always sets the line.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (4), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (4), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 5, kind: Method(args: [], return_ty: None, errors: Some([
             (ident: "CommonError", nested: Some([
                 "Fault",
             ])),
         ])), multiplicity: Flat, since: None, ident: "reset", docs: [
             "Every setting back to its default, the label too. Factory data (calibration) stays.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (12), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (12), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 6, kind: Property(ty: Instance(type_idx: 28, args: [
             Type(OutOfLine(type_idx: 52)),
             Type(OutOfLine(type_idx: 9)),
@@ -2665,7 +2673,7 @@
             "The current from the computer to the device at which the hardware cuts plug VBUS within about 16 us, in any",
             "mode, default 5 A. Applied at once. 3.6 A to 6 A: above the highest `max_current` of an `Auto` mode, below",
             "what the current sense can show.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (4), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (4), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 7, kind: Property(ty: Instance(type_idx: 28, args: [
             Type(OutOfLine(type_idx: 49)),
             Type(OutOfLine(type_idx: 9)),
@@ -2678,7 +2686,7 @@
         ]), batched: None), multiplicity: Flat, since: Some((line: 4, revision: 6)), ident: "vio_at_boot", docs: [
             "`vio.level` at boot, default 0 V: VIO stays off. Any start follows it, also one after a crash, except the reset",
             "that a lost I/O expander causes: VIO is off then and `vio.level` answers `Refused`.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (4), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (4), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 8, kind: Property(ty: Instance(type_idx: 28, args: [
             Type(OutOfLine(type_idx: 49)),
             Type(OutOfLine(type_idx: 9)),
@@ -2690,8 +2698,8 @@
         ]), batched: None), multiplicity: Flat, since: Some((line: 4, revision: 6)), ident: "plug_vbus_reverse_margin", docs: [
             "How far plug VBUS may be above the computer\'s before plug VBUS goes off, or stays off, in any mode: default",
             "1 V, 0.8 V to 5 V. Applied at once. The lowest value is above what the two voltage dividers may differ.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (4), track: None, staged: false)), identity: None),
-    ], compact_id: None, meta: Some((claim: None, shares: [], labels: [], effects: (4), track: None, staged: false))), crate_idx: 0),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (4), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
+    ], compact_id: None, meta: Some((claim: None, shares: [], labels: [], effects: (4), track: None, staged: false, lifecycle: None, safe: None))), crate_idx: 0),
     InLine(level: (docs: [
         "SWD-host settings and session, on the plug\'s SBU lines or the header; the transfers go through the CMSIS-DAP v2 interface.",
     ], crate_idx: 0, trait_name: "Swd", items: [
@@ -2701,7 +2709,7 @@
             ])),
         ]), batched: None), multiplicity: Flat, since: None, ident: "mode", docs: [
             "How the SWD-host drives the plug SBU lines (FW-89): always `BitBang` on rev B, any other mode is refused.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 1, kind: Property(ty: OutOfLine(type_idx: 55), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "session", docs: [
             "CMSIS-DAP session, with the SWCLK in use: a request above the limit is lowered.",
         ], optional: None, meta: None, identity: None),
@@ -2712,7 +2720,7 @@
             ])),
         ]), batched: None), multiplicity: Flat, since: Some((line: 4, revision: 7)), ident: "port", docs: [
             "Where the next `DAP_Connect` starts its session, kept over a restart (FW-116). `InUse` while a session runs.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
     ], compact_id: None, meta: None), crate_idx: 0),
     InLine(level: (docs: [
         "VIO: the signal level of the plug SBU lines and the header lines H1..H3. Rev B makes it with the MCU\'s DAC and an",
@@ -2733,7 +2741,7 @@
             "switches it off. A write starts the change, and a read answers `Busy` until VIO is there. When VIO does not get",
             "to its level or leaves it, the board switches it off, and a read answers `NoPower` or `Refused` until the next",
             "write. Observers get no update for such an error, only a `missed` count.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: Some((lost: Some("VIO_OFF"), closed: None, going_down: None, start: None)))), identity: None),
         (id: 1, kind: Property(ty: OutOfLine(type_idx: 57), access: ReadOnly(observe: false), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "range", docs: [
             "The lowest and highest level `level` takes on this board.",
         ], optional: None, meta: None, identity: None),
@@ -2750,7 +2758,7 @@
             "",
             "Without a [`TargetState::Found`] no level is guessed: VIO goes back to what it was, and `state` says why. The",
             "answer takes up to 1 s. `InUse` while a function has the SBU lines or the header\'s H1..H3, which are on VIO too.",
-        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false)), identity: None),
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
         (id: 3, kind: Property(ty: OutOfLine(type_idx: 58), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: Some((line: 4, revision: 6)), ident: "target", docs: [
             "The last measurement of the target\'s level: by `detect`, or by `uart[0]`, which measures before it drives the",
             "lines and does not drive them at [`TargetState::BelowVio`]. `uart[0]` measures at the VIO that is set, so a",
@@ -3045,6 +3053,24 @@
         10,
         6,
     ]),
+    SkippedFullVersion(crate_idx: 17, trait_name: "LifecycleInfo", signature: [
+        39,
+        42,
+        151,
+        248,
+        187,
+        249,
+        169,
+        11,
+        64,
+        243,
+        98,
+        161,
+        129,
+        44,
+        36,
+        126,
+    ]),
 ], ext_crates: [
     (crate_id: "portwright_api", version: (major: 0, minor: 13, patch: 3, pre: None, build: None)),
     (crate_id: "ww_gpio", version: (major: 0, minor: 2, patch: 0, pre: None, build: None)),
@@ -3063,6 +3089,7 @@
     (crate_id: "ww_i2c", version: (major: 0, minor: 3, patch: 0, pre: None, build: None)),
     (crate_id: "ww_adc", version: (major: 0, minor: 5, patch: 0, pre: None, build: None)),
     (crate_id: "ww_can_bus", version: (major: 0, minor: 3, patch: 0, pre: None, build: None)),
+    (crate_id: "ww_lifecycle", version: (major: 0, minor: 1, patch: 0, pre: None, build: None)),
 ], root_omitted: None, wire: Some((line: 4, revision: 7)), ext_wire: Some([
     Some((line: 4, revision: 7)),
     Some((line: 3, revision: 0)),
@@ -3081,4 +3108,5 @@
     Some((line: 3, revision: 0)),
     Some((line: 4, revision: 0)),
     Some((line: 3, revision: 0)),
+    Some((line: 1, revision: 0)),
 ]), settings: None, moved_types: None, detail: Some(OutOfLine(type_idx: 81)), short_name: None, bus: None)

@@ -6,8 +6,8 @@ icon: lucide/arrow-left-right
 # The two firmwares
 
 Portwright has two firmwares, because one image doesn't have room for everything. Every board is shipped with the
-standard firmware, which you can use from a browser with no setup. The lab firmware has CAN in the place of the network
-interface. This page shows what each of them has, how to see which one runs, and how to change from one to the other.
+standard firmware, which you can use from a browser with no setup. The lab firmware has CAN and holds in the place of the
+network interface. This page shows what each of them has, how to see which one runs, and how to change from one to the other.
 
 ## What each one has
 
@@ -15,6 +15,7 @@ interface. This page shows what each of them has, how to see which one runs, and
 |---|---|---|
 | [Network interface](network.md): the start page in a browser, and the API over WebSocket and UDP | Yes | No |
 | [CAN and CAN FD](can.md): `pw can`, and `pw.can` in Python | No | Yes |
+| [Holds](holds.md): outputs that go off when the program that holds them is gone | No | Yes |
 | Everything else: power, metering, the serial consoles, I2C, GPIO, ADC, SWD, and the USB hub | Yes | Yes |
 
 Both are part of every release, with the same version number and the same signature check. With the lab firmware, you

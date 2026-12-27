@@ -166,6 +166,7 @@ dependencies = [
  "ww_gpio",
  "ww_i2c",
  "ww_indication",
+ "ww_lifecycle",
  "ww_log",
  "ww_lz4",
  "ww_settings",
@@ -1218,6 +1219,7 @@ dependencies = [
  "ww_gpio",
  "ww_i2c",
  "ww_indication",
+ "ww_lifecycle",
  "ww_log",
  "ww_si",
  "ww_timebase",
@@ -2233,6 +2235,15 @@ version = "0.2.0"
 source = "git+https://github.com/vhrdtech/ww_stdlib#3aae70b786a072e0e2f5f45fb95c691f5a26af38"
 dependencies = [
  "defmt 1.2.0",
+ "ww_api",
+ "ww_si",
+]
+
+[[package]]
+name = "ww_lifecycle"
+version = "0.1.0"
+source = "git+https://github.com/vhrdtech/ww_stdlib#3aae70b786a072e0e2f5f45fb95c691f5a26af38"
+dependencies = [
  "ww_api",
  "ww_si",
 ]

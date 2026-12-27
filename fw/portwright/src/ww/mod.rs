@@ -21,6 +21,7 @@ mod debug;
 mod device;
 mod gpio;
 mod header;
+pub(crate) mod holds;
 mod hub;
 mod i2c;
 mod inputs;
@@ -148,6 +149,9 @@ pub struct ServerState {
     pin_events: gpio::PinStreams,
     #[cfg(feature = "can")]
     can: can::CanStreams,
+    /// `lifecycle`: who holds a level, and what happened last (API-88, `holds.rs`).
+    #[cfg(feature = "holds")]
+    held: holds::Shown,
     /// `device.uid.IDS`: the STM32 96-bit UID.
     uid: [UniqueId<'static>; 1],
     /// `device.last_reset`: reset cause and crash record read at boot (`src/last_reset.rs`).
@@ -235,6 +239,8 @@ impl ServerState {
             pin_events: gpio::PinStreams::new(),
             #[cfg(feature = "can")]
             can: can::CanStreams::new(),
+            #[cfg(feature = "holds")]
+            held: holds::Shown::new(&holds::HOLDS),
             uid: [UniqueId {
                 kind: UidKind::ChipUnique,
                 source: UidSource::InternalIc,
@@ -279,7 +285,7 @@ mod server_impl {
     // or without the observe cells of `meter.reading`'s samples (feature `meter-samples`, API-39), rows of samples per
     // batch: ~20 ms of its sequences; no cells: no batcher, outbox or encoder, `Samples` refused (SRV-56)
     macro_rules! server {
-        ($introspect:tt, $($cells:tt)*) => {
+        ($introspect:tt, [$($left_out:tt)?], $($cells:tt)*) => {
             wire_weaver::ww_codegen!(
                 portwright_api :: PortwrightApi for super::ServerState,
                 server = true, no_alloc = true, use_async = true,
@@ -294,6 +300,7 @@ mod server_impl {
                 // no I2C slave mode on Portwright (ww_i2c STD-35): the group answers Unimplemented, clients see it omitted;
                 // the board's reworks list (ww_board_info STD-24, STD-98) isn't served yet
                 omit = [
+                    $($left_out,)?
                     "device.board.REWORKS",
                     "device.board.set_reworks",
                     "device.firmware.BUILD_RECORD",
@@ -322,10 +329,20 @@ mod server_impl {
             );
         };
     }
+    // `lifecycle.choices`, what a person chose for a level, costs about 8.5 KiB, more than the lab firmware has left (FW-127).
+    // Not in `omit_if`: the properties of a trait left out there are not observed in either build
+    #[cfg(feature = "holds")]
+    macro_rules! server_with_holds {
+        ($introspect:tt, $($cells:tt)*) => { server!($introspect, ["lifecycle.choices"], $($cells)*); };
+    }
+    #[cfg(not(feature = "holds"))]
+    macro_rules! server_with_holds {
+        ($introspect:tt, $($cells:tt)*) => { server!($introspect, ["lifecycle"], $($cells)*); };
+    }
     #[cfg(feature = "meter-samples")]
     macro_rules! server_with_cells {
         ($introspect:tt) => {
-            server!(
+            server_with_holds!(
                 $introspect,
                 observe_cells = "root_meter",
                 observe_batch = 32,
@@ -336,7 +353,7 @@ mod server_impl {
     #[cfg(not(feature = "meter-samples"))]
     macro_rules! server_with_cells {
         ($introspect:tt) => {
-            server!($introspect, observe_samples = false,);
+            server_with_holds!($introspect, observe_samples = false,);
         };
     }
     #[cfg(feature = "api-docs")]
@@ -368,6 +385,11 @@ impl WireWeaverAsyncApiBackend for ServerState {
 
     fn version(&self) -> FullVersion<'_> {
         portwright_api::PORTWRIGHT_API_FULL_GID
+    }
+
+    #[cfg(feature = "holds")]
+    fn levels(&mut self) -> Option<&mut dyn wire_weaver::lifecycle::Levels> {
+        Some(self)
     }
 }
 
@@ -493,7 +515,7 @@ type UsbDevice = Usb<Desc, UsbDriver, UsbHandler>;
 type WwTx = FramedTx<'static, bedrock_usb::ww::Sender<BulkIn<Mmio, EP_WW_IN, Double>, Duration>>;
 type WwRx = FramedRx<'static, bedrock_usb::ww::Receiver<BulkOut<Mmio, EP_WW_OUT, Double>>>;
 /// The WireWeaver server on the USB function.
-type UsbServer = ww_device::Server<'static, WwTx, WwRx, EmbassyClock, Client>;
+type UsbServer = ww_device::Server<'static, WwTx, WwRx, EmbassyClock, Client, 1, holds::Requests>;
 
 /// Messages are held this long to share a frame; the host is told the same. Full speed, for throughput (what
 /// `wire_weaver_usb_embassy::UsbTimings::fs_higher_speed` sets).
@@ -551,6 +573,8 @@ pub async fn start(
         serial,
     );
     state.apply_boot_settings().await;
+    #[cfg(feature = "holds")]
+    state.show_levels();
 
     // server_impl::API_ID is reported in a USB string descriptor, `ww list` shows it without opening the device,
     // with the board, and the label from the settings (as it was at boot: a new label shows after the next one).
@@ -602,6 +626,8 @@ pub async fn start(
         event_scratch,
     )
     .with_medium(Client::Usb);
+    #[cfg(feature = "holds")]
+    let server = server.with_lifecycle(&holds::HOLDS);
 
     spawner.spawn(unwrap!(usb_task(usb)));
     spawner.spawn(unwrap!(cmsis_dap::dap_task(bridge)));
@@ -723,6 +749,8 @@ async fn server_task(servers: &'static mut Servers, state: &'static mut ServerSt
         // the edges of the button and the switch, the same way
         state.inputs_pump(servers).await;
         state.pin_events_pump(servers).await;
+        #[cfg(feature = "holds")]
+        state.mark_held();
         #[cfg(feature = "can")]
         state.can_pump(servers).await;
         state.take_marks();

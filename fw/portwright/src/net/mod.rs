@@ -45,7 +45,8 @@ type NetDevice = ncm::Device<2048, 2, 2>;
 static NET: Net = Net::new();
 
 /// The WireWeaver server of the network client.
-pub type NetServer = ww_device::Server<'static, NetTx, NetRx, EmbassyClock, Client>;
+pub type NetServer =
+    ww_device::Server<'static, NetTx, NetRx, EmbassyClock, Client, 1, crate::ww::holds::Requests>;
 
 /// Connections served at a time on port 80: one can carry the API while the page is loaded over the other.
 const HTTP_SOCKETS: usize = 2;
@@ -190,7 +191,7 @@ impl Interface {
         }
 
         let (tx, rx) = transport::split(hub, udp_socket, Ipv4Address::from(self.addresses.host));
-        ww_device::Server::new(
+        let server = ww_device::Server::new(
             crate::ww::link_config(),
             tx,
             rx,
@@ -198,7 +199,10 @@ impl Interface {
             &mut b.scratch,
             &mut b.event_scratch,
         )
-        .with_medium(Client::Net)
+        .with_medium(Client::Net);
+        #[cfg(feature = "holds")]
+        let server = server.with_lifecycle(&crate::ww::holds::HOLDS);
+        server
     }
 }
 

@@ -51,7 +51,8 @@ portwright_board = { path = "../../portwright_board", features = ["defmt"] }
 # WireWeaver: API crate in the repo root, served by src/ww/. wire_weaver from git
 portwright_api = { path = "../../portwright_api", features = ["defmt"] }
 wire_weaver = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false, features = ["defmt"] }
-ww_client_server = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
+# `lifecycle`: what the generated server names for the levels that can be held, in both firmwares
+ww_client_server = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false, features = ["lifecycle"] }
 # observe tables and stream states of the generated server (SRV-18, counted and reliable streams)
 # persistent-ram: device.log's store in .uninit RAM, kept across a crash and reset (API-10)
 # lz4: one stream of `uart[]` compressed for hosts that decode it (WireWeaver API-55, FW-42)
@@ -69,6 +70,9 @@ ww_firmware_info = { git = "https://github.com/vhrdtech/ww_stdlib", default-feat
 ww_gpio = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_i2c = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_indication = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
+ww_lifecycle = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
+# `lifecycle` (API-88, feature `holds`): who holds a level, and what happened last
+ww_lifecycle_device = { git = "https://github.com/vhrdtech/ww_stdlib", optional = true }
 ww_log = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 ww_timebase = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
 # named by the generated server: `clock.set_time_of_day` takes a `ww_date_time::DateTime`
@@ -107,7 +111,7 @@ default = ["standard"]
 # The two released firmwares (FW-123): a build has one of these two features, and says which one in its image and in
 # `device.firmware_variant`. Together they compile, for clippy, and do not link (build.rs).
 standard = ["debug-button", "header-uart", "meter-samples", "adc-api", "acm", "net"]
-lab = ["debug-button", "header-uart", "meter-samples", "adc-api", "acm", "can"]
+lab = ["debug-button", "header-uart", "meter-samples", "adc-api", "acm", "can", "holds"]
 # the `debug` level of the API (bring-up and production test, API-18); without it the level answers Unimplemented,
 # the API stays the same (decision D2). Off by default since FW-78: 4.7 KiB of flash (measured on 0.29.0 release).
 debug-api = []
@@ -136,6 +140,10 @@ acm = ["bedrock_usb/acm"]
 # About 49 KiB of flash and 40 KiB of RAM, 36 KiB of it queues (release, measured 23 Dec 2026): it does not fit
 # beside `net`.
 can = ["dep:canzone"]
+# A program can hold `plug`, `vio` and `header` (API-88, src/ww/holds.rs): the dongle switches them off when the program is
+# lost. Without it a hold is refused and `lifecycle` is left out; the API stays the same.
+# About 35 KiB of flash and 2 KiB of RAM (release, measured 27 Dec 2026): it does not fit beside `net`.
+holds = ["dep:ww_lifecycle_device", "ww_device/lifecycle"]
 # periodic ADC readings in the debug log
 debug-adc = []
 # switch / button state changes in the debug log

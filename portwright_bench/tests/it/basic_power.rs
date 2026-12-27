@@ -1,8 +1,9 @@
 //! The Basic part's power and USB data pages (`docs/basic/`): their `pw` transcripts in `docs/generated/basic/`,
 //! and the behaviour those pages promise.
 
-use portwright_bench::{Bench, Scene};
+use portwright_bench::{Bench, FirmwareVariant, Scene};
 use portwright_cli::exit::ExitCode;
+use portwright_core::api::VbusState;
 use std::time::Duration;
 
 /// VBUS_SW has no current measurement, so `header vbus on` takes no `--trip`; its warning reaches `pw`'s stderr.
@@ -21,6 +22,28 @@ fn header_vbus_on_warns_and_has_no_trip() {
     );
     let quiet = bench.run("pw -q header vbus on");
     assert!(quiet.stderr.is_empty(), "{quiet:?}");
+}
+
+/// What `pw` switches on stays on when it is done: it takes no hold, also from the firmware that has them (API-88).
+#[test]
+fn outputs_stay_on_after_pw_exits() {
+    let bench = Bench::new(Scene::Phone).with_variant(FirmwareVariant::Lab);
+    for line in [
+        "pw power on",
+        "pw vio set 3.3V",
+        "pw header relay on",
+        "pw header vbus on",
+    ] {
+        let run = bench.run(line);
+        assert_eq!(run.code, ExitCode::Success, "{run:?}");
+    }
+    bench.with_state(|s| {
+        assert_eq!(s.hold_changes, 0, "a hold would switch them off");
+        assert_eq!(s.plug_vbus, VbusState::On);
+        assert!(s.relay);
+    });
+    let status = bench.run("pw power status");
+    assert!(status.stdout.contains("on"), "{status:?}");
 }
 
 /// Runs `setup` unrecorded on a fresh bench with `scene`, then each part's lines in turn on the same bench, and
