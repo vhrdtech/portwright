@@ -283,8 +283,6 @@ mod server_impl {
             wire_weaver::ww_codegen!(
                 portwright_api :: PortwrightApi for super::ServerState,
                 server = true, no_alloc = true, use_async = true,
-                // no level of the API can be held: without this the server asks before each handler, 1.2 KiB of flash
-                holds = false,
                 medium = "crate::ww::Client",
                 // handlers that await (flash writes, ADC readings, the VBUS cycle, the log flood, clock.steer's time_map
                 // push) are async, all others plain `fn`s (SRV-21): an `async fn` that never awaits still costs flash as a
@@ -313,7 +311,7 @@ mod server_impl {
                     "can.termination",
                     "can.test_pins"
                 ],
-                // its channel units pull the SIExpr decoder and the channel table, 18.9 KiB
+                // its channel units pull the SIExpr serializer and the channel table; the cost is in Cargo.toml
                 omit_if(not(feature = "adc-api")) = ["adc"],
                 omit_if(not(feature = "can")) = ["can"],
                 introspect = $introspect,

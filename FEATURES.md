@@ -1000,6 +1000,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   holds of API-88), `lab` 486.78 and 123.59 KiB (493.70 and 123.59 before): the table of holds takes less flash.
   Without the API over UDP and the holds, both dropped on 27 Dec 2026: `standard` 479.56 and 110.85 KiB, `lab` 459.22 and
   121.68 KiB.
+  On WireWeaver 0.26.0 and ww_stdlib 0.28.0: `standard` 463.79 and 111.05 KiB (481.13 and 111.02 before), `lab` 443.91 and
+  121.82 KiB (460.97 and 121.80 before). A served list links no decoder of its elements, a batch is not counted before it
+  is written, and the meter's sample cells take no flash. `holds = false` saved nothing any more, as no level has a hold.
 - 🧪 **FW-124 `clock.now` has 32 bits, and the host counts its turns**: decided on 24 Dec 2026, 32-bit times are enough.
   `to_second` (`fw/portwright/src/ww/clock.rs`) and every event time are `U32` us, which start over every 71.6 min. The
   host follows them during a connection (`portwright-core/src/device_time.rs`), so its times never jump back in `pw gpio
