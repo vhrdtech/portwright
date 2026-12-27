@@ -540,7 +540,7 @@ pub static CHECKS: &[Check] = &[
     ),
     needs(
         "API-21 clients",
-        "the API over WebSocket and UDP, browsers, Windows and macOS",
+        "the API over WebSocket, browsers, Windows and macOS",
         "a desktop",
     ),
 ];

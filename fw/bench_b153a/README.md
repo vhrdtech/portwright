@@ -267,9 +267,6 @@ ww --websocket "ws://$ADDR/ww" call hub.state
 | Start page in Chromium and Firefox | Opens, with the title "Portwright" |
 | Unplug and plug in during `ping $ADDR` | Answers again after a few seconds (hand on the cable) |
 
-UDP on port 9000 is part of the image, but `ww` has no option for it. A small program with `wire_weaver_client`
-and its `udp` feature can check it.
-
 ### 6. Check the serial port by hand (2 min)
 
 ```sh

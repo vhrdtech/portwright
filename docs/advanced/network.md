@@ -50,21 +50,14 @@ start page says that it could not load the app, and still shows whether Portwrig
 
 ## Connecting a program
 
-The network carries the same interface as USB, over two protocols:
-
-| Protocol | Address |
-|---|---|
-| WebSocket | `ws://10.x.y.1/ww` |
-| UDP | `10.x.y.1`, port 9000 |
-
-The WireWeaver command-line tool `ww` takes the WebSocket address in place of a USB device:
+The network carries the same interface as USB, over a WebSocket at `ws://10.x.y.1/ww`. The WireWeaver command-line tool
+`ww` takes this address in place of a USB device:
 
 ```console
 $ ww --websocket ws://10.x.y.1/ww info
 ```
 
-One network client is served at a time. While it is connected, another WebSocket gets the status 503, and UDP packets
-of other programs are dropped. A UDP client that starts again from another port takes the place of the one before it.
+One network client is served at a time. While it is connected, another WebSocket gets the status 503.
 
 ## Using USB and the network together
 

@@ -13,7 +13,7 @@ network interface. This page shows what each of them has, how to see which one r
 
 | | Standard | Lab |
 |---|---|---|
-| [Network interface](network.md): the start page in a browser, and the API over WebSocket and UDP | Yes | No |
+| [Network interface](network.md): the start page in a browser, and the API over WebSocket | Yes | No |
 | [CAN and CAN FD](can.md): `pw can`, and `pw.can` in Python | No | Yes |
 | [Holds](holds.md): outputs that go off when the program that holds them is gone | No | Yes |
 | Everything else: power, metering, the serial consoles, I2C, GPIO, ADC, SWD, and the USB hub | Yes | Yes |

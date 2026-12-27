@@ -1,5 +1,5 @@
 //! The header UART (`uart[1]`) as a loopback in software: what a host writes comes back through the release's receive
-//! pool and stream. No pin, no USART. It is the load for USB, WebSocket and UDP clients side by side.
+//! pool and stream. No pin, no USART. It is the load for USB and WebSocket clients side by side.
 
 use embassy_futures::yield_now;
 use embassy_stm32::usart;

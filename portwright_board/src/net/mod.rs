@@ -9,8 +9,6 @@ pub mod page;
 
 /// Port of the start page and of the WebSocket upgrade at [`http::WS_PATH`].
 pub const HTTP_PORT: u16 = 80;
-/// Port of WireWeaver over UDP.
-pub const UDP_PORT: u16 = 9000;
 /// The interface's subnet has two hosts: the dongle and the computer it is plugged into.
 pub const PREFIX_LEN: u8 = 30;
 

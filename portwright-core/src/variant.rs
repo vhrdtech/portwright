@@ -12,7 +12,7 @@ pub const SHIPPED: FirmwareVariant = FirmwareVariant::Standard;
 pub fn only_in(variant: FirmwareVariant) -> &'static str {
     match variant {
         FirmwareVariant::Standard => {
-            "the USB network interface: the start page in a browser, and the API over WebSocket and UDP"
+            "the USB network interface: the start page in a browser, and the API over WebSocket"
         }
         FirmwareVariant::Lab => {
             "CAN and CAN FD: `pw can`, and `pw.can` in Python; and holds: the plug, VIO and the relay go off when the \
