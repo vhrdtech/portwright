@@ -994,6 +994,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 
   On WireWeaver 0.21.0 and ww_stdlib 0.23.0, with the board in the USB text (API-19): `standard` 492.28 KiB flash and
   118.27 KiB RAM, `lab` 458.36 and 121.67 KiB. `portwright_api` leaves its own definitions out of the API bundle.
+  On WireWeaver 0.24.0 and ww_stdlib 0.26.0: `standard` 492.62 and 118.28 KiB, `lab` 458.95 and 121.68 KiB. An observed
+  value that a busy link refuses goes with the next update; `ClientOut` and `NetRx` pass on the longest message of the
+  link and the bytes received so far.
 - 🧪 **FW-124 `clock.now` has 32 bits, and the host counts its turns**: decided on 24 Dec 2026, 32-bit times are enough.
   `to_second` (`fw/portwright/src/ww/clock.rs`) and every event time are `U32` us, which start over every 71.6 min. The
   host follows them during a connection (`portwright-core/src/device_time.rs`), so its times never jump back in `pw gpio
@@ -1917,7 +1920,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `portwright-core`, for a client that uses only `portwright_api` and WireWeaver. The feature `mock` of `portwright-core`
   re-exports it and adds the trait `MockDeviceExt` (`open`, `entry`, `bench_entry`, `probes`), the simulated ROM
   bootloader, firmware releases and the debug probe. The error texts, `action_refusal` and the VBUS mode helpers are in
-  `portwright_api_host/`. `portwright_mock/tests/it/main.rs` fails when a dependency of the host library comes back.
+  `portwright_api_host/`. `portwright_mock/tests/it/main.rs` fails when a dependency of the host library comes back;
+  `rustix` may come from `wire_weaver_client` only.
 - ✅ **CORE-34 Mock paced from outside** (`MockDevice::play`, `portwright_mock/src/pace.rs`): a client that is not
   this library, such as a generic one that asks by path, observes the mock too. `play` moves the scene clock on by a
   given time and sends what comes due on the way.

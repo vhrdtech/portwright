@@ -174,6 +174,14 @@ impl EventOut for ClientOut<'_> {
         self.send_reply_with(Route::EVENT, ser).await
     }
 
+    fn max_message_len(&self) -> usize {
+        match self {
+            ClientOut::Usb(out) => out.max_message_len(),
+            #[cfg(feature = "net")]
+            ClientOut::Net(out) => out.max_message_len(),
+        }
+    }
+
     async fn send_reply_with<F>(&mut self, route: Route, mut ser: F) -> Result<(), SendError>
     where
         F: FnMut(&mut [u8]) -> Result<usize, SwError>,

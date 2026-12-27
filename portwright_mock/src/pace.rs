@@ -104,6 +104,10 @@ impl<E: EventOut> EventOut for Counting<'_, E> {
         self.inner.send_with(ser).await
     }
 
+    fn max_message_len(&self) -> usize {
+        self.inner.max_message_len()
+    }
+
     async fn send_reply_with<F>(
         &mut self,
         route: Route,

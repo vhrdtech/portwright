@@ -410,6 +410,11 @@ impl MessageRx for NetRx {
         }
     }
 
+    /// Of the WebSocket: a long message comes in many pieces there, a datagram is whole.
+    fn received(&self) -> u64 {
+        self.ws.received()
+    }
+
     async fn wait_connected(&mut self) {
         self.left = false;
         // `None` when this wait was cancelled and starts again: a link setup that came meanwhile is kept
