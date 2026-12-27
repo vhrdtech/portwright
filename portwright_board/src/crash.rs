@@ -1,10 +1,12 @@
-//! The crash path (FW-13): what the HardFault entry finds on a full stack.
+//! The crash path (FW-13): what the HardFault entry finds on a full stack, and whether a log line is being written.
 //!
 //! flip-link puts the stack at the bottom of the RAM, so an overflow is an access below [`RAM_START`], a HardFault. The
 //! core then puts the exception frame on the same full stack. A fault of these writes is a derived exception: the core
 //! abandons them and enters HardFault all the same, with the stack pointer moved down by [`FRAME_LEN`]
 //! (DDI0419E B1.5.6 and B1.5.11). So the handler runs, the frame may be missing, and the handler's first push would be a
 //! fault at priority -1, a lockup (DDI0419E table B1-7, PM0223 rev 10 2.4.1).
+
+use core::sync::atomic::{AtomicU32, Ordering};
 
 /// The start of the SRAM; below it is a reserved range (RM0444 rev 6, memory map).
 pub const RAM_START: u32 = 0x2000_0000;
@@ -56,6 +58,37 @@ pub fn message(recorded: &str, sp: Option<u32>) -> &str {
     }
 }
 
+/// Whether a log line is being written, for a crash handler: a second line inside the first one panics in the logger.
+///
+/// Plain loads and stores, as ARMv6-M has no atomic add. An interrupt between them ends its own lines before it returns,
+/// so it leaves the count as it was.
+#[derive(Debug, Default)]
+pub struct OpenLines(AtomicU32);
+
+impl OpenLines {
+    /// No line.
+    pub const fn new() -> Self {
+        OpenLines(AtomicU32::new(0))
+    }
+
+    /// Before the logger is taken.
+    pub fn begin(&self) {
+        let open = self.0.load(Ordering::Relaxed);
+        self.0.store(open.wrapping_add(1), Ordering::Release);
+    }
+
+    /// After the logger is released.
+    pub fn end(&self) {
+        let open = self.0.load(Ordering::Relaxed);
+        self.0.store(open.wrapping_sub(1), Ordering::Release);
+    }
+
+    /// No line is being written: a crash handler may log.
+    pub fn is_none(&self) -> bool {
+        self.0.load(Ordering::Acquire) == 0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -87,5 +120,19 @@ mod tests {
         assert_eq!(named, "HardFault: stack overflow");
         assert_eq!(message("HardFault", Some(RAM_START + 0x800)), "HardFault");
         assert_eq!(message("a panic", None), "a panic");
+    }
+
+    #[test]
+    fn a_crash_inside_a_line_is_seen_until_the_line_ends() {
+        let lines = OpenLines::new();
+        assert!(lines.is_none());
+        lines.begin();
+        assert!(!lines.is_none());
+        // a line of an interrupt between two steps of the first one
+        lines.begin();
+        lines.end();
+        assert!(!lines.is_none());
+        lines.end();
+        assert!(lines.is_none());
     }
 }

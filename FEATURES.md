@@ -1013,6 +1013,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   To check on rev B, with an image of the feature `crash-test` (CORE-41): `pw-bringup --hands-on` in a chain, check
   `crash-power-off`; plug VBUS and the enable of U601 on a scope from the crash on; `pw device reset-cause --elf` names the
   function that filled the stack; with a register read, `SYSCFG_CFGR2` has bit 0 set.
+- 🧪 **FW-130 A crash inside a log line**: both crash handlers logged, and the logger panics when it is taken twice, so the
+  board waited for the watchdog, 8.2 s at most, with the outputs off. The HardFault handler logs nothing now; the panic
+  handler logs only when no line is being written (`log.rs` `is_free`, `portwright_board::crash::OpenLines`), for a
+  debugger, which stops the core there. The next boot logs `last reset`, the message and the registers from the record, over
+  USB too; a line of the handlers never reached the USB log. r0 to r3 and r12 were only in the HardFault line on RTT.
+  To check on rev B: `crash-power-off` (CORE-41); after it `pw device log` has `before it:` with the message of the crash.
 - 🧪 **FW-125 On link `w2.0`** (WireWeaver 0.20.1, ww_stdlib 0.22.0; every `Cargo.lock`): a link message says which side
   sent it. Firmware, `pw`, Python, `ww` and the browser app connect only to the same link generation, so all move
   together. `ww` 0.13.0 or later has it. A firmware up to 0.40.0 needs the boot button and `pw fw first-flash` (CLI-66).

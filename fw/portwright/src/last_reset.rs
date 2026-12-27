@@ -58,11 +58,15 @@ fn build_id() -> &'static [u8] {
     ww_firmware_info::build_id()
 }
 
-/// Saves the panic for the next boot, logs it and resets (with a debugger attached: stops, as panic-probe does).
+/// Saves the panic for the next boot and resets (with a debugger attached: stops, as panic-probe does). Its log line is for
+/// that debugger, over RTT; it is left out after a panic inside a log line (FW-130). The next boot logs the record.
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
     crate::fault::outputs_off();
     bedrock_crash::capture_panic(info, uptime_ms());
+    if !crate::log::is_free() {
+        bedrock_crash::panic_reset();
+    }
     // defmt only: Display2Format would keep core::fmt and every Display / Debug a panic message can reach
     let msg = info
         .message()

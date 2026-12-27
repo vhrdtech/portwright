@@ -5,12 +5,14 @@
 //! The store keeps the log while no host is connected (the stream's session starts at boot, a host resumes it) and
 //! across a soft reset: a crash (`HardFault`, panic, both reset, FW-13) leaves it as it was, and the next boot takes
 //! it up again, so the lines before the crash reach the host after it. A power cut loses it. What is still in the
-//! logger's ring when the MCU resets (logged since the last [pump], e.g. by the fault handler itself) is lost; the
-//! crash record (`device.last_reset`) has the fault.
+//! logger's ring when the MCU resets (logged since the last [pump], e.g. by the panic handler itself) is lost; the
+//! crash record (`device.last_reset`) has the crash, and the next boot logs it.
 
 use core::mem::MaybeUninit;
 use defmt::{info, warn};
+use portwright_board::crash::OpenLines;
 use rtt_target::{ChannelMode, rtt_init};
+use ww_defmt_logger::DefmtLogger;
 use ww_stream::store::{FullPolicy, PersistentRamRing, RamArea};
 use ww_stream::tx::Reliable;
 
@@ -18,7 +20,37 @@ use ww_stream::tx::Reliable;
 /// server task runs, at most [PUMP_PERIOD] after that). A frame that doesn't fit is dropped and counted. A boot logs
 /// about 1 KiB, 1.2 KiB after a crash, estimated from the source (API-10).
 const RING_LEN: usize = 2048;
-ww_defmt_logger::global_logger!(LOG, RING_LEN);
+static LOG: DefmtLogger<RING_LEN> = DefmtLogger::new();
+/// Lines being written, for the panic handler ([is_free]).
+static OPEN: OpenLines = OpenLines::new();
+
+/// `ww_defmt_logger::global_logger!` with [OPEN] around it.
+#[defmt::global_logger]
+struct GlobalLogger;
+
+// SAFETY: `LOG` is the implementation, called as defmt calls this one: acquire, write, release
+unsafe impl defmt::Logger for GlobalLogger {
+    fn acquire() {
+        OPEN.begin();
+        LOG.acquire();
+    }
+    unsafe fn flush() {}
+    unsafe fn release() {
+        // SAFETY: once after each acquire
+        unsafe { LOG.release() };
+        OPEN.end();
+    }
+    unsafe fn write(bytes: &[u8]) {
+        // SAFETY: between acquire and release
+        unsafe { LOG.write(bytes) }
+    }
+}
+
+/// Whether a crash handler may log. Not after a crash inside a log line: the logger would panic, and so on until the
+/// stack is full (FW-130).
+pub fn is_free() -> bool {
+    OPEN.is_none()
+}
 
 /// Bytes of log the store keeps until a host acknowledges them; the oldest go first when full.
 /// The stack has the rest (FW-105).

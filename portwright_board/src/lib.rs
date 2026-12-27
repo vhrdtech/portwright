@@ -9,7 +9,7 @@
 //! - [`button`]: the push button and the slide switch on one ADC input.
 //! - [`calibration`]: the meter's calibration: its constants, their limits, the stored record.
 //! - [`clients`]: which of the clients served side by side has a stream.
-//! - [`crash`]: what the HardFault entry finds on a full stack.
+//! - [`crash`]: what the HardFault entry finds on a full stack, and whether a log line is being written.
 //! - [`die_temperature`]: the die temperature from the sensor's two factory points.
 //! - [`header`]: who has the header's H1 / H2 (`uart[1]`, `i2c[1]` or the GPIO bank) and the handover between them.
 //! - [`hub`]: the USB hub U301: the hub configuration per board variant.

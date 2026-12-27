@@ -8,6 +8,8 @@
 //!
 //! What is lost with the frame: pc and lr of the overflow are 0 in the record. Its stack words are then the return
 //! addresses found from the bottom of the stack up, the functions that filled it.
+//!
+//! Nothing here logs: the fault may have come inside a log line, and the logger panics when it is taken twice (FW-130).
 
 use bedrock_crash::STACK_WORDS;
 use core::arch::naked_asm;
@@ -83,7 +85,7 @@ extern "C" fn handle(sp: u32, exc_return: u32) -> ! {
     unsafe {
         bedrock_crash::capture_fault(frame, exc_return, crate::last_reset::uptime_ms());
     }
-    cnt::bkp_cnt!(hard_faults: u32, error);
+    cnt::bkp_cnt!(hard_faults: u32);
     bedrock_crash::reset()
 }
 
