@@ -1024,13 +1024,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   Shown on a rev A board (27 Dec 2026, bench image, measured as in FW-129): a panic inside a log line 0.19 s, a HardFault
   inside one 0.34 s, each with its record; with the old handlers 8.23 s and 8.16 s.
   To check on rev B: `crash-power-off` (CORE-41); after it `pw device log` has `before it:` with the message of the crash.
-- 🐛 **FW-132 The call chain of a panic can be the one of the crash before**: `bedrock_crash::capture_panic` (ea48a34) loads
-  the old record into a buffer on the stack, then looks for return addresses from below that buffer, so it takes the old
-  record's first. Every panic is affected while a crash record from before is in the RAM, which is until a power-off or
-  `pw device reset-cause --clear`: with 32 old addresses all are wrong, with fewer the right ones follow. How deep the
-  stack was does not matter. Cause, message, place and uptime are right, and so is the record of a HardFault. Seen on a
-  rev A board on 27 Dec 2026, reproduced on an emulated Cortex-M0. The fix belongs in `bedrock_crash`: start above the
-  buffer; with it the reproduction is right. Then: move the pin here, and two different panics in a row on a board.
+- 🧪 **FW-132 The call chain of a panic was the one of the crash before**: `bedrock_crash::capture_panic` copies the old
+  record to the stack and searched for return addresses from below that copy, so it took the old record's first. Every
+  panic was affected while a crash from before was in the RAM, which is until a power-off or `pw device reset-cause
+  --clear`. Cause, message, place and uptime were right, and so was the record of a HardFault. Seen on a rev A board on
+  27 Dec 2026. Fixed in `bedrock_crash` (embedded_bedrock ROB-21, 87b2a50), which both firmware locks pin now: tested on
+  the host and on an emulated Cortex-M0. To check on a board: a stack overflow, then a panic, whose call chain is its own.
 - 🧪 **FW-125 On link `w2.0`** (WireWeaver 0.20.1, ww_stdlib 0.22.0; every `Cargo.lock`): a link message says which side
   sent it. Firmware, `pw`, Python, `ww` and the browser app connect only to the same link generation, so all move
   together. `ww` 0.13.0 or later has it. A firmware up to 0.40.0 needs the boot button and `pw fw first-flash` (CLI-66).

@@ -116,6 +116,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Fixed
 
+- Firmware: a panic after an earlier crash reports its own call chain, not that of the earlier crash (FW-132).
 - PD on the plug: a damaged frame from the device no longer restarts the dongle (usbpd 101.0.0); not run on a board (API-30).
 - Firmware: a crash inside a log line restarts at once, not after the watchdog's 8.2 s (FW-130).
 - Firmware: a stack overflow switches the outputs off and leaves a crash record named `stack overflow` (FW-129).
