@@ -56,7 +56,8 @@ Our internal tooling reads this file to log progress, so a missing entry means w
   - `portwright_api/` — `#![no_std]` WireWeaver API crate (`PortwrightApi`); its name and version identify the API.
   - `portwright_dap/` (CMSIS-DAP commands and framing) and `portwright_board/` (`hub`, `power`: VBUS modes and the
     guard) — `#![no_std]` firmware logic, here so `just test` runs its tests.
-  - `portwright_boot/` — `#![no_std]` boot word, image header, start decision (FW-104); `portwright_stamp/` stamps ELFs.
+  - `portwright_boot/` — `#![no_std]` boot word, image header, start decision (FW-104); `portwright_stamp/` stamps ELFs;
+    `portwright_panics/` lists what can panic in them (FW-133).
   - `portwright_bench/` — not published: runs `pw` command lines in-process against one mock bench
     scene, the same transcript on every run; the book's `pw` transcripts are its `book_output*` tests. Its
     `pw-bringup` (`src/bringup/`, CORE-28) checks real boards, `pw-hwtest` (`src/hwtest/`, CORE-30) on the test jig.
@@ -85,6 +86,7 @@ just serve-docs          # the book with live reload
 just build-docs          # the book, strict; just book-check is its frame check, also in just test
 just book-outputs        # write docs/generated/ again: transcripts and outputs from book_output* tests on the mock
 just board-pull          # the B153 snapshot docs/figures/b153.board.toml again, from ../hw; --check: is it current
+just fw-panics           # every place that can panic in the release images, held to fw/portwright/panics.toml
 just fw-size             # firmware release build, FLASH / RAM use, biggest symbols, counters
 
 cd fw/portwright && cargo run              # flash and run with probe-rs, defmt logs over RTT

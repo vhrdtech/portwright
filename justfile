@@ -181,6 +181,22 @@ fw-build *flags:
     cargo build --locked {{ flags }}
     cargo build --locked {{ fw-lab }} {{ flags }}
 
+# Hold every place that can panic in the release images of the standard and the lab firmware to fw/portwright/panics.toml
+# (FW-133); `just fw-panics --write` brings its numbers up to date, `just fw-panics --all` prints every place
+[group: 'fw']
+fw-panics *flags:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    images=fw/portwright/target/panics
+    mkdir -p "$images"
+    cargo build --locked -p portwright_panics
+    # both write the same file, so each is copied before the next
+    (cd fw/portwright && cargo build --locked --release)
+    cp fw/portwright/target/thumbv6m-none-eabi/release/portwright "$images/standard"
+    (cd fw/portwright && cargo build --locked {{ fw-lab }} --release)
+    cp fw/portwright/target/thumbv6m-none-eabi/release/portwright "$images/lab"
+    cargo run --locked -q -p portwright_panics -- --list fw/portwright/panics.toml {{ flags }} "$images/standard" "$images/lab"
+
 # Build the boot page (fw/boot_page, FW-104) into portwright_boot/boot_page.bin, which every firmware image takes in;
 # `just boot-page --check`: is the file what the source builds
 [group: 'fw']
