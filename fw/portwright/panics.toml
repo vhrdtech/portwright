@@ -3,6 +3,10 @@
 #
 # A `[[group]]` covers all places of a crate or a kind, also new ones. An entry of `[[accept]]` is a function, the kind
 # of its places, and their number when there are several.
+#
+# Both may have `expires`, the day from which they accept nothing. A group of a crate may have `version`: with another one
+# in Cargo.lock it accepts nothing either. The libraries that parse what comes over the network have it: look at their
+# places again (`just fw-panics --all`) before it is set to the new version.
 
 [[group]]
 kind = "resumed"
@@ -18,18 +22,22 @@ reason = "the `cnt!` macros: the slot of a counter is a constant of the linker, 
 
 [[group]]
 crate = "smoltcp"
-reason = "the network stack, not ours. Two of them can be reached from the computer over the USB network (smoltcp issue 1266, `wire/tcp.rs:73`): a restart is the answer until that is fixed. The others come after `check_len`, or follow the window and buffer rules; 9.5 million hostile segments found no more"
+version = "0.13.1"
+reason = "the network stack, not ours: its places come after `check_len`, or follow the window and buffer rules; 9.5 million hostile segments found no more than the two panics of issue 1266, which have an entry of their own (`SeqNumber`). With another version, look at that entry first"
 
 [[group]]
 crate = "edge_http"
+version = "0.8.0"
 reason = "the HTTP head, not ours: base64 of a SHA-1 is always 28 bytes of ASCII"
 
 [[group]]
 crate = "edge_ws"
+version = "0.8.0"
 reason = "WebSocket frames, not ours: opcode and lengths are checked in the lines before"
 
 [[group]]
 crate = "httparse"
+version = "1.10.1"
 reason = "the HTTP parser, not ours: an index found by `rposition` in the same slice"
 
 [[group]]
@@ -70,6 +78,7 @@ reason = "not ours: a `select` that was polled after its end"
 
 [[group]]
 crate = "embassy_net"
+version = "0.9.1"
 reason = "not ours: a constant medium, and the length rules of its own sockets"
 
 [[group]]
@@ -83,6 +92,13 @@ reason = "not ours: own rules of the queues"
 [[group]]
 crate = "embassy_time"
 reason = "not ours: needs about 2^63 us; every time a host gives has a limit of minutes"
+
+[[accept]]
+expires = "2027-03-31"
+reason = "accepted as a known limit (API-21): the two panics of smoltcp issue 1266, both in this subtraction of TCP sequence numbers; 0.13.1 and 0.14.0 have them. A program on the computer that may send raw frames can cause them, and the board restarts. When this comes up: is the issue fixed in a release that embassy-net takes? Then update, else set a new day"
+places = [
+    "<smoltcp::wire::tcp::SeqNumber as core::ops::arith::Sub>::sub panic",
+]
 
 [[accept]]
 reason = "the slice has the length of the number: usbpd checks the length of a frame before it reads (API-30), and writes into arrays of its own"
