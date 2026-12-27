@@ -1004,12 +1004,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   HardFault handler pushed onto the full stack before it switched anything off, so the core locked up with the outputs on
   until the watchdog, 8.2 s at most. The entry now uses no stack until the stack pointer is at the top when less than
   2 KiB are left; then outputs off, record, reset. By the manuals the core does enter the handler when the exception frame
-  does not fit: a derived exception that ends as the HardFault (DDI0419E B1.5.6, B1.5.11). PM0223 does not say it, and it
-  is not shown on a board. pc and lr of that frame are lost: both are 0 in the record, whose message is `HardFault: stack
+  does not fit: a derived exception that ends as the HardFault (DDI0419E B1.5.6, B1.5.11). PM0223 does not say it; the
+  STM32G0B1 of a rev A board does it (below). pc and lr of that frame are lost: both are 0 in the record, whose message is `HardFault: stack
   overflow` and whose stack words are the return addresses at the bottom of the stack. A guard zone would not save the
   frame, as the core stacks through the same pointer. Behind it, a lockup of the core opens U601 without software
   (`LOCKUP_LOCK` to TIM1's break, RM0444 rev 6 8.1.2), also for a fault in the NMI; VIO and SBU stay as they are then.
   Checked in the disassembly of both release images: no push before the stack pointer is set.
+  Shown on a rev A board (27 Dec 2026, bench image of FW-120), from the call to the USB disconnect, 50 ms of it the delay
+  of the test: 0.27 s with a record `HardFault: stack overflow`, pc and lr 0; with the old handlers 7.87 s and only
+  `Watchdog`. The bench image keeps every switch off, so the outputs and the lockup cut are open until rev B.
   To check on rev B, with an image of the feature `crash-test` (CORE-41): `pw-bringup --hands-on` in a chain, check
   `crash-power-off`; plug VBUS and the enable of U601 on a scope from the crash on; `pw device reset-cause --elf` names the
   function that filled the stack; with a register read, `SYSCFG_CFGR2` has bit 0 set.
@@ -1018,7 +1021,16 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   handler logs only when no line is being written (`log.rs` `is_free`, `portwright_board::crash::OpenLines`), for a
   debugger, which stops the core there. The next boot logs `last reset`, the message and the registers from the record, over
   USB too; a line of the handlers never reached the USB log. r0 to r3 and r12 were only in the HardFault line on RTT.
+  Shown on a rev A board (27 Dec 2026, bench image, measured as in FW-129): a panic inside a log line 0.19 s, a HardFault
+  inside one 0.34 s, each with its record; with the old handlers 8.23 s and 8.16 s.
   To check on rev B: `crash-power-off` (CORE-41); after it `pw device log` has `before it:` with the message of the crash.
+- 🐛 **FW-132 The call chain of a panic can be the one of the crash before**: `bedrock_crash::capture_panic` (ea48a34) loads
+  the old record into a buffer on the stack, then looks for return addresses from below that buffer, so it takes the old
+  record's first. Every panic is affected while a crash record from before is in the RAM, which is until a power-off or
+  `pw device reset-cause --clear`: with 32 old addresses all are wrong, with fewer the right ones follow. How deep the
+  stack was does not matter. Cause, message, place and uptime are right, and so is the record of a HardFault. Seen on a
+  rev A board on 27 Dec 2026, reproduced on an emulated Cortex-M0. The fix belongs in `bedrock_crash`: start above the
+  buffer; with it the reproduction is right. Then: move the pin here, and two different panics in a row on a board.
 - 🧪 **FW-125 On link `w2.0`** (WireWeaver 0.20.1, ww_stdlib 0.22.0; every `Cargo.lock`): a link message says which side
   sent it. Firmware, `pw`, Python, `ww` and the browser app connect only to the same link generation, so all move
   together. `ww` 0.13.0 or later has it. A firmware up to 0.40.0 needs the boot button and `pw fw first-flash` (CLI-66).
@@ -2040,7 +2052,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   VBUS on, and the second board must leave the USB listing within 1 s; then boot count, cause and message of the record.
   The computer's delay is in that time, so it is an upper limit; a scope on plug VBUS shows the real one. Any other firmware:
   not run, with the reason.
-  Not run on a board. To check: `cargo run --release --features crash-test` on the first board, then the check; the three
+  The three crashes have run on a rev A board with the bench image (FW-129, FW-130), the check itself on no board.
+  To check on rev B: `cargo run --release --features crash-test` on the first board, then the check; the three
   times are far below 1 s, and with firmware before FW-129 the overflow takes seconds.
 - 🧪 **CORE-30 Production test runner `pw-hwtest`** (`portwright_bench/src/hwtest/`): tests rev B boards one after another
   on the test jig, with the values, limits and files of CORE-28. The steps are the production tests of

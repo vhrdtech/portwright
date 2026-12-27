@@ -14,13 +14,26 @@ code that drives those pins: every power switch is held off, and every request t
 
 ## What has run on the board
 
-| Part | State on 24 December 2026 |
+| Part | State on 27 December 2026 |
 |---|---|
 | Image 1 | Has run: flashing, the crash loop into the ROM bootloader and back, `check.py run`, and the clock at rest |
 | Return to the firmware from before | Has run with 0.38.0 and 0.38.1: the settings and the label are as before |
 | Image 2, with the boot page | Has run: `check.py run`, 25 software resets, six power-ups, and the crash loop into the ROM bootloader |
+| Crash handlers of the release (commands 4 to 6) | Have run with image 2: see the table below |
 | Clock over temperature, one trim step, and time without SOF | Not measured |
 | Update that is interrupted (step 10) | Has run with image 2: the boot page refuses the half-written image, and a second write repairs it |
+
+The crash times are from the call to the USB disconnect, and 50 ms of each is the delay before the crash. The old
+handlers are those before FW-129 and FW-130.
+
+| Command and crash | New handlers | Old handlers | Record with the new handlers |
+|---|---|---|---|
+| 4, stack overflow | 0.27 s | 7.87 s, and only `Watchdog` in the record | `Fault`, `HardFault: stack overflow`, `pc` and `lr` 0 |
+| 5, panic inside a log line | 0.19 s | 8.23 s | `Panic` |
+| 6, HardFault inside a log line | 0.34 s | 8.16 s | `Fault` with the `pc` of the crash |
+
+This image holds every power switch off, so the times do not show that the outputs go off. The cut of plug VBUS by a
+lockup of the core is not in this image. Both need a revision B board.
 
 On 23 December, with WireWeaver 0.19.1, a WebSocket call took up to 1.8 s while `ww usb-loopback` ran. A test image with
 the fix (WireWeaver SRV-111) answered every call within 0.35 s. The images here contain the fix. On 24
@@ -156,6 +169,9 @@ Registers of the hub that do not exist carry the commands, so the API is the sam
 | `ww call 'debug.hub_write(0xE0, [1])'` | Crashes now and at the next three starts, which ends in the ROM bootloader |
 | `ww call 'debug.hub_write(0xE0, [2, N])'` | Sets the trim value HSITRIM to N, at most 2 from its reset value |
 | `ww call 'debug.hub_write(0xE0, [3])'` | Starts the release's trim of HSI16 for CAN, until the next reset |
+| `ww call 'debug.hub_write(0xE0, [4])'` | Overflows the stack (FW-129) |
+| `ww call 'debug.hub_write(0xE0, [5])'` | Panics inside a log line (FW-130) |
+| `ww call 'debug.hub_write(0xE0, [6])'` | Causes a HardFault inside a log line (FW-130) |
 | `ww call 'debug.hub_read(0xE1, 32)'` | Reads the latest clock record |
 | `ww call 'debug.hub_read(0xE2, 32)'` | Reads the last clock record that was taken without USB frames |
 
