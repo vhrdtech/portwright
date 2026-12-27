@@ -93,6 +93,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw` calls newer firmware on the same wire line without its snapshots, with one warning (API-81).
 - Firmware release build: 1.4 KiB more flash; not run on a board (API-81).
 - Lab firmware: holds take 6.9 KiB less flash; not run on a board (FW-125).
+- Standard firmware: 1.2 KiB less flash, as its server has no checks for holds; not run on a board (API-88).
 - Signing a release shows framed questions, `*` per password character, and steps with durations; the key opens in seconds (CLI-61).
 
 ### Fixed

@@ -10,11 +10,9 @@
 //! doesn't call `on_device_start`. A reset of the MCU switches all three off by itself, so it doesn't call
 //! `on_going_down` either.
 //!
-//! Without the feature `holds` the server has no table: a hold is refused with `OperationNotSupported`.
-
-use wire_weaver::lifecycle::Gate;
-
-use super::ServerState;
+//! Without the feature `holds` the server is generated with `holds = false`: it has no table and checks nothing before a
+//! handler. A hold is refused with `OperationNotSupported`, and every level is open, as no level requires a hold. As the
+//! API declares no `start` value, that server has no `write_start_values` to call.
 
 #[cfg(feature = "holds")]
 pub(crate) use table::HOLDS;
@@ -27,24 +25,10 @@ pub(crate) type Requests = ww_device::lifecycle::WithHolds<ww_device::timed::NoT
 #[cfg(not(feature = "holds"))]
 pub(crate) type Requests = ww_device::timed::NoTimed;
 
-/// Open for good: nothing is ever held.
-#[cfg(not(feature = "holds"))]
-static GATE: Gate = Gate::new();
-
-impl ServerState {
-    /// What the generated server asks before a handler that changes something runs.
-    pub(super) fn lifecycle_gate(&self) -> &Gate {
-        #[cfg(feature = "holds")]
-        return HOLDS.gate();
-        #[cfg(not(feature = "holds"))]
-        &GATE
-    }
-}
-
 #[cfg(feature = "holds")]
 mod table {
     use portwright_api::Cause;
-    use wire_weaver::lifecycle::Levels;
+    use wire_weaver::lifecycle::{Gate, Levels};
     use wire_weaver::prelude::*;
     use ww_device::lifecycle::{Holds, VALUES_LEN};
     use ww_device::{Clock, EmbassyClock};
@@ -61,6 +45,11 @@ mod table {
     pub(crate) static HOLDS: Holds<PLACES, VALUES_LEN, CLIENTS> = Holds::new();
 
     impl ServerState {
+        /// What the generated server asks before a handler that changes something runs.
+        pub(in crate::ww) fn lifecycle_gate(&self) -> &Gate {
+            HOLDS.gate()
+        }
+
         /// Tells `lifecycle` the levels by which it names a hold. Before a server runs.
         pub(in crate::ww) fn show_levels(&mut self) {
             let levels = Levels::levels(self);

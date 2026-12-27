@@ -337,7 +337,7 @@ mod server_impl {
     }
     #[cfg(not(feature = "holds"))]
     macro_rules! server_with_holds {
-        ($introspect:tt, $($cells:tt)*) => { server!($introspect, ["lifecycle"], $($cells)*); };
+        ($introspect:tt, $($cells:tt)*) => { server!($introspect, ["lifecycle"], holds = false, $($cells)*); };
     }
     #[cfg(feature = "meter-samples")]
     macro_rules! server_with_cells {
