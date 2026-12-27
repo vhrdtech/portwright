@@ -117,6 +117,6 @@ not possible with this runner:
   FW-103 needs a scope: receptacle Rd at a warm reset
   FW-104 crash needs test images of the firmware: crash loop, watchdog and debugger halt
   CLI-82 needs a board without firmware, and a hand: first flash and boot button
-  API-21 clients needs a desktop: the API over WebSocket and UDP, browsers, Windows and macOS
+  API-21 clients needs a desktop: the API over WebSocket, browsers, Windows and macOS
 
 `run --setup alone` takes about 37 s, with --hands-on 127 s

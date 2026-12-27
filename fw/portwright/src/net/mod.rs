@@ -1,6 +1,6 @@
 //! The USB network interface (feature `net`, API-21): CDC-NCM on the composite device, an IP stack with one static
 //! address, a DHCP server for the computer at the other end, the start page (`http.rs`) and the WireWeaver API over
-//! WebSocket and UDP (`transport.rs`). What needs no hardware is in `portwright_board::net`, with its tests.
+//! WebSocket (`transport.rs`). What needs no hardware is in `portwright_board::net`, with its tests.
 //!
 //! The subnet is a /30 made from the chip UID: the dongle is 10.x.y.1, the computer 10.x.y.2. The dongle gives out no
 //! router and no DNS server, so the computer's default route stays where it is, and has no route of its own out of the
@@ -23,11 +23,9 @@ use defmt::{info, unwrap};
 use embassy_executor::Spawner;
 use embassy_net::tcp::TcpSocket;
 use embassy_net::udp::{PacketMetadata, UdpSocket};
-use embassy_net::{
-    IpEndpoint, IpListenEndpoint, Ipv4Address, Ipv4Cidr, StackResources, StaticConfigV4,
-};
+use embassy_net::{IpEndpoint, Ipv4Address, Ipv4Cidr, StackResources, StaticConfigV4};
 use embassy_time::{Duration, with_timeout};
-use portwright_board::net::{Addresses, PREFIX_LEN, UDP_PORT, dhcp, uid_hash};
+use portwright_board::net::{Addresses, PREFIX_LEN, dhcp, uid_hash};
 use static_cell::{ConstStaticCell, StaticCell};
 use transport::Hub;
 use ww_device::EmbassyClock;
@@ -50,14 +48,11 @@ pub type NetServer =
 
 /// Connections served at a time on port 80: one can carry the API while the page is loaded over the other.
 const HTTP_SOCKETS: usize = 2;
-/// The HTTP sockets, UDP and DHCP.
-const SOCKETS: usize = HTTP_SOCKETS + 2;
+/// The HTTP sockets and DHCP.
+const SOCKETS: usize = HTTP_SOCKETS + 1;
 /// Two full segments: one is under way while the next is filled.
 const TCP_TX: usize = 2 * 1460;
 const TCP_RX: usize = 1024;
-const UDP_LEN: usize = ww_device::ww_link::UDP_MAX_DATAGRAM_LEN;
-/// Small datagrams waiting at once: link setup is two in a row.
-const UDP_RX_COUNT: usize = 4;
 /// A client that takes nothing for this long is dropped: the server task waits for it, and serves the USB client
 /// too. The same limit as on USB.
 const SEND_TIMEOUT: Duration = Duration::from_millis(250);
@@ -67,8 +62,6 @@ const SEND_TIMEOUT: Duration = Duration::from_millis(250);
 struct Buffers {
     tcp_rx: [[u8; TCP_RX]; HTTP_SOCKETS],
     tcp_tx: [[u8; TCP_TX]; HTTP_SOCKETS],
-    udp_rx: [u8; UDP_LEN],
-    udp_tx: [u8; UDP_LEN],
     dhcp_rx: [u8; dhcp::REQUEST_MAX],
     dhcp_tx: [u8; dhcp::ANSWER_LEN],
     /// Replies and link messages
@@ -80,8 +73,6 @@ struct Buffers {
 static BUFFERS: ConstStaticCell<Buffers> = ConstStaticCell::new(Buffers {
     tcp_rx: [[0; TCP_RX]; HTTP_SOCKETS],
     tcp_tx: [[0; TCP_TX]; HTTP_SOCKETS],
-    udp_rx: [0; UDP_LEN],
-    udp_tx: [0; UDP_LEN],
     dhcp_rx: [0; dhcp::REQUEST_MAX],
     dhcp_tx: [0; dhcp::ANSWER_LEN],
     scratch: [0; MAX_MESSAGE_LEN],
@@ -89,15 +80,11 @@ static BUFFERS: ConstStaticCell<Buffers> = ConstStaticCell::new(Buffers {
 });
 
 struct Metadata {
-    udp_rx: [PacketMetadata; UDP_RX_COUNT],
-    udp_tx: [PacketMetadata; 2],
     dhcp_rx: [PacketMetadata; 2],
     dhcp_tx: [PacketMetadata; 1],
 }
 
 static METADATA: ConstStaticCell<Metadata> = ConstStaticCell::new(Metadata {
-    udp_rx: [PacketMetadata::EMPTY; UDP_RX_COUNT],
-    udp_tx: [PacketMetadata::EMPTY; 2],
     dhcp_rx: [PacketMetadata::EMPTY; 2],
     dhcp_tx: [PacketMetadata::EMPTY; 1],
 });
@@ -164,17 +151,6 @@ impl Interface {
         );
         // fails for port 0 or a socket bound before
         unwrap!(dhcp_socket.bind(dhcp::SERVER_PORT));
-        let mut udp_socket = UdpSocket::new(
-            stack,
-            &mut meta.udp_rx,
-            &mut b.udp_rx,
-            &mut meta.udp_tx,
-            &mut b.udp_tx,
-        );
-        unwrap!(udp_socket.bind(IpListenEndpoint {
-            addr: Some(device_ip.into()),
-            port: UDP_PORT,
-        }));
 
         spawner.spawn(unwrap!(ncm_task(self.ncm, self.out, self.inp, self.notify)));
         spawner.spawn(unwrap!(stack_task(RUNNER.init(runner))));
@@ -190,7 +166,7 @@ impl Interface {
             )));
         }
 
-        let (tx, rx) = transport::split(hub, udp_socket, Ipv4Address::from(self.addresses.host));
+        let (tx, rx) = transport::split(hub);
         let server = ww_device::Server::new(
             crate::ww::link_config(),
             tx,

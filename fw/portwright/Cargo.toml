@@ -40,8 +40,8 @@ bedrock_sync = { git = "https://github.com/romixlab/embedded_bedrock", features 
 # machine and the WireWeaver class (`ww`); `embassy-stm32` for the interrupt binding and `Peri<USB>`, `embassy-time`
 # for the WireWeaver write timeout. From the embedded_bedrock git repository like bedrock_led.
 bedrock_usb = { git = "https://github.com/romixlab/embedded_bedrock", features = ["embassy-stm32", "ww", "embassy-time", "defmt"] }
-# the IP stack of the USB network interface (feature `net`, API-21, src/net/): static address, ICMP echo, UDP, TCP. No
-# DHCP or DNS client, no IPv6, no multicast.
+# the IP stack of the USB network interface (feature `net`, API-21, src/net/): static address, ICMP echo, TCP, and UDP
+# for the DHCP server only. No DHCP or DNS client, no IPv6, no multicast.
 embassy-net = { version = "0.9.1", features = ["defmt", "medium-ethernet", "proto-ipv4", "udp", "tcp", "auto-icmp-echo-reply"], optional = true }
 # the CMSIS-DAP commands and where a request ends when it spans several USB packets: no_std, unit-tested on the host
 portwright_dap = { path = "../../portwright_dap" }
@@ -129,10 +129,10 @@ adc-api = []
 # `meter.reading` observed in `Samples` mode: every ADC sequence as a row, batched (API-39). Without it hosts observe
 # the readings as before API-39, one value per change. 27.4 KiB of flash (release, measured 27 Dec 2026).
 meter-samples = []
-# The USB network interface (CDC-NCM, API-21): DHCP, the start page on port 80, the API over WebSocket and UDP, served
-# next to the USB client. Without it the device has the WireWeaver function only and one client. 80.7 KiB of flash
-# (release, measured 27 Dec 2026) and about 37 KiB of RAM (22 Dec 2026).
-net = ["dep:embassy-net", "bedrock_usb/ncm", "ww_device/ws", "ww_device/udp", "ww_device/embassy-net"]
+# The USB network interface (CDC-NCM, API-21): DHCP, the start page on port 80, the API over WebSocket, served
+# next to the USB client. Without it the device has the WireWeaver function only and one client. 67.7 KiB of flash
+# (80.7 measured on a release build of 27 Dec 2026, less the 13.0 of the API over UDP) and about 30 KiB of RAM.
+net = ["dep:embassy-net", "bedrock_usb/ncm", "ww_device/ws", "ww_device/embassy-net"]
 # `uart[0]` as a serial port of the computer (CDC-ACM, API-20, src/acm.rs). The first one to drop when flash gets tight.
 acm = ["bedrock_usb/acm"]
 # `can[]` on the plug's SBU lines and the header's H0 / H3 (FW-36, src/can.rs). It moves the PLL to 320 MHz for the

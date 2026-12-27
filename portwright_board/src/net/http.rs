@@ -11,7 +11,7 @@
 //!   [`APP_ORIGIN`]. So through a port forward only the forwarded page itself gets in, and a page on another port of
 //!   localhost doesn't. `null` (sandboxed frames, files) is refused.
 //! - No Origin: not a browser, which always sends one with an upgrade. Allowed, such a program could as well open a
-//!   USB device or a UDP socket.
+//!   USB device.
 //!
 //! [`Head`] reads the request as it arrives and keeps only what the decision needs, so long cookies, which every
 //! server on localhost shares, take no buffer.

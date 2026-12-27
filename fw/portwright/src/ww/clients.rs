@@ -1,5 +1,5 @@
 //! The clients served side by side (API-21): the host on the USB function and, with the feature `net`, one on the
-//! network (WebSocket or UDP, `src/net/`). Both go to the one [ServerState]:
+//! network (WebSocket, `src/net/`). Both go to the one [ServerState]:
 //!
 //! - requests are served one at a time, whichever client they come from; the last write of a property wins, and a
 //!   change is told to every client observing it, whoever made it ([ServerState::take_marks]);
@@ -29,7 +29,7 @@ use ww_stream::{Opened, ResumeError, Run, StreamCursor};
 pub enum Client {
     /// The WireWeaver function of the USB device.
     Usb,
-    /// The network interface: WebSocket or UDP, one client at a time.
+    /// The network interface: WebSocket, one client at a time.
     #[cfg(feature = "net")]
     Net,
 }
@@ -129,14 +129,7 @@ impl Servers {
         match client {
             Client::Usb => self.usb.handle(ready, state).await.map(|e| e.event),
             #[cfg(feature = "net")]
-            Client::Net => {
-                let event = self.net.handle(ready, state).await.map(|e| e.event);
-                // not when another client took the session over
-                if matches!(event, Some(LinkEvent::Down(_))) && !self.net.is_up() {
-                    self.net.rx_mut().client_left();
-                }
-                event
-            }
+            Client::Net => self.net.handle(ready, state).await.map(|e| e.event),
         }
     }
 }

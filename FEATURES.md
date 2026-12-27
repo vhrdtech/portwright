@@ -530,8 +530,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **FW-105 On WireWeaver 0.17** (`fw/portwright/src/ww/`, `src/net/transport.rs`): the locks move from 0.7. Protocol
   `w3`, link `w1`: clients of WireWeaver 0.8 and later connect (`ww` 0.8, Scopewright's client at 0.13), older ones do
   not. A 0.39.0 firmware needs the boot button and `pw fw first-flash`. The network link names its peer (`NetPeer`),
-  so an answer goes to the client that asked. A UDP client whose session ends frees the link for a WebSocket, and only
-  a hello datagram opens a UDP session. The saved settings and the crash record keep their format. The dev image
+  so an answer goes to the client that asked; it went with the API over UDP (API-21). The saved
+  settings and the crash record keep their format. The dev image
   has no panic locations either; `pw device reset-cause` and the debug probe's backtrace name the site (FW-63).
 
   | Image | FLASH of 501.75 KiB | RAM of 144 KiB |
@@ -565,8 +565,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   Not run on a board. Check on rev B:
   - `pw info`, `pw power watch` (meter samples), a compressed UART stream and `ww list` over USB; then
     `ww --websocket ws://10.x.y.1/ww info` beside `pw`.
-  - A UDP client ends its session, then a WebSocket client connects within a second, and the other way round.
-  - A datagram that is no hello, sent to UDP port 9000, does not keep a WebSocket out.
+  - A WebSocket client disconnects, then another one connects within a second.
   - Pull the cable of a client in the middle of a stream: the other client goes on, the lost one is dropped.
   - `pw fw update` from this firmware to itself, and settings kept over it.
   - A panic in the dev image under the debug probe: the backtrace names the file; `pw device reset-cause` too.
@@ -1609,14 +1608,15 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   - `pw sbu release` with the port open: the text, both lines Hi-Z, and closing and opening takes the UART again.
   - 8 MBd into a reader that stops: `pw`, SWD and the network go on. Pull the cable with the port open.
   - Stack high-water mark with the port, a USB and a network client and a PD contract. ^revB
-- 🧪 **API-21 USB NCM and embassy-net**: CDC-NCM network interface with a DHCP server, the same API over WebSocket and
-  UDP, and a http start page that loads the browser UI from our web server (cargo feature `net`, on by default).
+- 🧪 **API-21 USB NCM and embassy-net**: CDC-NCM network interface with a DHCP server, the same API over WebSocket,
+  and a http start page that loads the browser UI from our web server (cargo feature `net`, on by default).
   Not run on a rev B board; the same modules ran on B153A in the bench image (FW-120, 23 Dec 2026): interface, address,
   start page and refusals of wrong requests on Linux. API calls over WebSocket beside `ww usb-loopback` took up to
   1.8 s. The fix is in the pinned WireWeaver (SRV-110, SRV-111, FW-125). A test image with the fix on 0.19.1: 154 of
   154 answered, 66 to 114 ms while the device sends, 348 ms at most, and USB alone 1.5 % slower from the device. The device is 10.x.y.1 of a /30 made from
-  the UID; DHCP hands out one address, no router and no DNS server. Port 80: the page and `ws://10.x.y.1/ww`; UDP port
-  9000. Who gets in (Host and Origin) is in
+  the UID; DHCP hands out one address, no router and no DNS server. Port 80: the page and `ws://10.x.y.1/ww`. The
+  API over UDP port 9000 is dropped (27 Dec 2026), as nothing needs it: standard has 479.82 KiB of flash and 110.85 KiB
+  of RAM, 492.82 and 118.28 before; UDP carries only DHCP. Who gets in (Host and Origin) is in
   `portwright_board/src/net/http.rs`, unit-tested; the interface in `fw/portwright/src/net/`; NCM on EP5 and EP7, EP1 and
   EP2 as before. USB and one network client side by side (`src/ww/clients.rs`): the last write wins, every change goes
   to both, a stream belongs to the client that opened it. Sizes and stack: FW-105. Counter RAM buffer 156 words. Book: `docs/advanced/network.md`.
@@ -1624,13 +1624,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   computer's own address on this link; that site must allow the page's origin (CORS). A release build refuses it.
   Not run, on a rev B board:
   - Linux: NetworkManager gets 10.x.y.2 without configuration; `ip route` and `resolvectl` are the same before and after.
-  - `ww --websocket ws://10.x.y.1/ww info`, and the same API over UDP port 9000 with a `wire_weaver_client` program
-    (`ww` has no UDP option), both while `pw info` runs on USB.
+  - `ww --websocket ws://10.x.y.1/ww info` while `pw info` runs on USB.
   - `http://10.x.y.1` in Chromium and Firefox, also through `ssh -L 8080:10.x.y.1:80`: the page says that the dongle
     answers and that the app could not be loaded. A page of another origin gets 403 for `/ww`.
   - An https page in Chromium opens `ws://10.x.y.1/ww` (local network permission): the redirect to the app rests on it.
   - Windows 10 and 11, macOS: the interface comes up, also with a host that leaves out the zero-length packet.
-  - `ww usb-loopback` against the FW-24 numbers, with the network idle and in use; throughput over WebSocket and UDP.
+  - `ww usb-loopback` against the FW-24 numbers, with the network idle and in use; throughput over WebSocket.
   - Stack high-water mark after boot, with both clients and a PD contract.
   - `uart_rx_bench` at 5.818 Mbaud with the smaller LZ4 buffers (FW-42). ^revB
 

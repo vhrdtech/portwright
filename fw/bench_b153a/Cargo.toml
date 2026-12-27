@@ -81,7 +81,7 @@ debug-button = []
 header-uart = []
 adc-api = []
 meter-samples = []
-net = ["dep:embassy-net", "bedrock_usb/ncm", "ww_device/ws", "ww_device/udp", "ww_device/embassy-net"]
+net = ["dep:embassy-net", "bedrock_usb/ncm", "ww_device/ws", "ww_device/embassy-net"]
 acm = ["bedrock_usb/acm"]
 
 [lints.rust]

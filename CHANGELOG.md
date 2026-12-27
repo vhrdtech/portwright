@@ -100,6 +100,11 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Standard firmware: 1.2 KiB less flash, as its server has no checks for holds; not run on a board (API-88).
 - Signing a release shows framed questions, `*` per password character, and steps with durations; the key opens in seconds (CLI-61).
 
+### Removed
+
+- Firmware: the API over UDP port 9000; the network keeps DHCP, the start page and the WebSocket at `/ww` (API-21).
+- Standard firmware: 13.0 KiB less flash and 7.4 KiB less RAM without it; not run on a board (API-21).
+
 ### Fixed
 
 - An observed value that the busy link refuses is sent a moment later, not lost; not run on a board (FW-125).
