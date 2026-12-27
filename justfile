@@ -296,6 +296,9 @@ fw-publish TAG:
 fw-check TAG:
     cargo run --locked -p xtask -- fw-check --tag {{ TAG }}
 
+# The cargo profile `just fw-size` builds. `just fw-profile=release-abort fw-size` is the image without panic texts (FW-128)
+fw-profile := "release"
+
 # Build firmware in release, print FLASH/RAM usage (limits from memory.x) and top 25 symbols; extra cargo arguments
 # pick the features: just fw-size --no-default-features --features debug-button
 [group: 'fw']
@@ -305,14 +308,14 @@ fw-size *cargo_args:
     set -euo pipefail
     # size report only: hide rustc warnings (does not invalidate the build cache)
     export CARGO_BUILD_WARNINGS=allow
-    cargo build --release {{ cargo_args }}
-    elf=target/thumbv6m-none-eabi/release/portwright
+    cargo build --profile {{ fw-profile }} {{ cargo_args }}
+    elf=target/thumbv6m-none-eabi/{{ fw-profile }}/portwright
     uv run --quiet scripts/size.py "$elf" memory.x
     if ! cargo bloat --version >/dev/null 2>&1; then
         echo "cargo-bloat not found: cargo install cargo-bloat" >&2
         exit 1
     fi
-    cargo bloat --release --bin portwright -n 25 {{ cargo_args }}
+    cargo bloat --profile {{ fw-profile }} --bin portwright -n 25 {{ cargo_args }}
     if ! cnt --help >/dev/null 2>&1; then
         echo "cnt not found: cargo install cnt_cli" >&2
         exit 1

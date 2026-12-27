@@ -117,6 +117,7 @@
     "Crash capture (bedrock_crash): the record is in cortex-m-rt's .uninit; nothing in this firmware initialises RAM by hand, keep it that way. ww::start takes the last_reset Snapshot; ServerState lives in a static inside ww",
     "Settings (API-19): the template's config page (config_page, 2K CONFIG at 0x0807F800) is replaced by an 8K SETTINGS region at 0x0807E000 (the last 4 pages of bank 2) for ww_settings, with __settings_start / __settings_end offsets in memory.x; FLASH is 504K. Keep this when the template's memory.x changes",
     "embassy comes from upstream main at a pinned rev ([patch.crates-io] in Cargo.toml, FW-24) and the code uses main's API; keep that when the template's embassy choice differs, until a crates.io release has #7275",
-    "Flash prefetch stays off (main.rs clears PRFTEN after embassy_stm32::init): the image spans both flash banks and ES0548 2.2.10 makes prefetch fault on cross-bank branches (FW-38). Never take a template change that turns it on unless all code fits in bank 1"
+    "Flash prefetch stays off (main.rs clears PRFTEN after embassy_stm32::init): the image spans both flash banks and ES0548 2.2.10 makes prefetch fault on cross-bank branches (FW-38). Never take a template change that turns it on unless all code fits in bank 1",
+    "`panic_immediate_abort` stays false: the release profile keeps its panic messages. The template's option is the separate cargo profile `release-abort` here (FW-128), so never set `panic` in [profile.release] when Cargo.toml.j2 changes"
   ]
 }

@@ -979,6 +979,18 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     plug at 500 kbit/s and 500 kbit/s / 2 Mbit/s; B135 with a transceiver on the header, 1 Mbit/s classic and 1 / 2 Mbit/s
     FD at full load (counters of lost frames); bus-off by a short of the two lines and the recovery; a device without
     power on the plug (nothing driven). Lab `can-on-the-plug`.
+- 🧪 **FW-128 Panics without text, as a build choice**: the cargo profile `release-abort` (`fw/portwright/Cargo.toml`,
+  `panic = "immediate-abort"`) turns each panic into an undefined instruction. Off by default; the `release` images are the
+  same with and without it. Measured on 27 Dec 2026 on WireWeaver 0.26.0, flash and RAM:
+
+  | Image | `release` | `release-abort` | Flash saved |
+  |---|---|---|---|
+  | `standard` | 463.61 KiB, 111.05 KiB | 442.48 KiB, 110.80 KiB | 21.1 KiB |
+  | `lab` | 443.75 KiB, 121.82 KiB | 432.80 KiB, 121.57 KiB | 11.0 KiB |
+
+  The record says `Fault` without a message. Of the 406 trap instructions of `standard`, 135 have no source line in the ELF, as
+  the compiler merges them; the function is known. `device.firmware` reports the profile `release-abort`. Not run on a board.
+  To check on rev B: with an output on, a panic switches it off, and `pw device reset-cause` names the place.
 - 🧪 **FW-125 On link `w2.0`** (WireWeaver 0.20.1, ww_stdlib 0.22.0; every `Cargo.lock`): a link message says which side
   sent it. Firmware, `pw`, Python, `ww` and the browser app connect only to the same link generation, so all move
   together. `ww` 0.13.0 or later has it. A firmware up to 0.40.0 needs the boot button and `pw fw first-flash` (CLI-66).

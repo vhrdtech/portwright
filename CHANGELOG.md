@@ -8,6 +8,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
+- Firmware build profile `release-abort`: no panic messages, 21.1 KiB less flash in standard, 11.0 in lab; off by default (FW-128).
+- `just fw-profile=release-abort fw-size` measures it, and `pw fw version` names the profile; not run on a board (FW-128).
 - API: `plug.vbus_off_after`, `VbusState::TimeUp`, and `PowerError::OffAfterRange`, in 0.13.3 / w4.7; older firmware lacks them (API-89).
 - `pw power on --for 10m` and `pw pd source on --for 10m`: the dongle turns the plug off by itself after that time (API-89).
 - `pw power off-in 10m | never` renews or ends that time without switching (API-89).

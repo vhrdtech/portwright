@@ -76,6 +76,43 @@ The firmware is for revision B of the board. Cargo features turn parts on and of
 | `debug-api` | off | The `debug` level of the API, for bring-up and production tests. |
 | `api-docs` | off | The API's documentation texts, as `ww introspect` shows them. |
 
+### A smaller image without panic messages
+
+A panic is how a Rust program stops when it finds a mistake of its own, such as an index past the end of an array. The
+released firmware writes the message of a panic into its [crash record](../advanced/crash_reports.md), and the code and
+the texts for this take flash. If you need the room for a feature of your own, build the firmware with the Cargo profile
+`release-abort`:
+
+```console
+$ cd fw/portwright
+$ cargo build --profile release-abort
+```
+
+The image is then `fw/portwright/target/thumbv6m-none-eabi/release-abort/portwright`. In this build, each panic is one
+undefined instruction, which the processor answers with a HardFault. The recipe `just fw-profile=release-abort fw-size`
+prints the size of the image. The saving was measured on 27 December 2026:
+
+| Firmware | Flash, `release` | Flash, `release-abort` | Saved |
+|---|---|---|---|
+| `standard` | 463.61 KiB | 442.48 KiB | 21.1 KiB |
+| `lab` | 443.75 KiB | 432.80 KiB | 11.0 KiB |
+
+You lose part of the crash report:
+
+- The cause in the record is `Fault` instead of `Panic`, and there is no message. A panic then looks like any other
+  HardFault.
+- The site is less exact. The record holds the address of the instruction, and `pw device reset-cause` looks it up in the
+  ELF file. The compiler lets several panics share one instruction, so about one in three of these instructions has no
+  source line. The record then names only the function.
+- The log has no line for a panic of the Rust core library, such as the index above.
+
+The outputs still switch off, because the HardFault handler calls the same functions for this as the panic handler. The
+profile is off by default, and no release is built with it. The command `pw fw version` shows `release-abort` as the
+build profile of such an image, so you can tell it from a release when you read a crash report.
+
+The profile needs the nightly version of Rust and a core library built from source. The firmware's normal build already
+uses both, so there is nothing more to install. This image has not run on a board yet.
+
 The firmware has not run on a revision B board yet.
 
 Revision A boards have their last firmware and tools at the tag `rev-a-final`, which is release v0.38.0.

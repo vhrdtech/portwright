@@ -1,3 +1,6 @@
+# for the profile `release-abort` below; every other profile is as without it
+cargo-features = ["panic-immediate-abort"]
+
 [package]
 name = "portwright"
 # not reported: the firmware reports the repository's version (root Cargo.toml, build.rs), released with the CLI
@@ -208,6 +211,13 @@ lto = "fat"
 trim-paths = "all"
 opt-level = "z"         # size (FW-57): 322 KiB against 502 KiB at 3; USB throughput measured at both, see FEATURES FW-57
 overflow-checks = false
+
+# The release image with panics as an undefined instruction instead of a text (FW-128), never what a release has:
+# `just fw-size --profile release-abort`. A panic is then a HardFault in the crash record, without its message.
+# docs/nomicon/building.md says what is lost, and what it saves.
+[profile.release-abort]
+inherits = "release"
+panic = "immediate-abort"
 
 # Do not optimize build scripts / proc-macros: faster clean builds
 [profile.dev.build-override]

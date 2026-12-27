@@ -25,7 +25,7 @@ use wire_weaver::shrink_wrap::ArrayString;
 use ww_board_info::{BoardSummary, RevisionSource};
 use ww_counters::{BufferInfo, CountersInfo};
 use ww_counters::{CounterBuffer, read_words, reset_words};
-use ww_firmware_info::{BUILD_ID_MAX_LEN, FirmwareSummary};
+use ww_firmware_info::{BUILD_ID_MAX_LEN, BuildProfile, FirmwareSummary};
 use ww_log::DefmtInfo;
 use ww_settings::Persisted;
 use ww_uid::UniqueId;
@@ -501,11 +501,20 @@ pub(super) fn now_ms() -> u64 {
     Instant::now().as_millis()
 }
 
+/// `summary` with the profile `release-abort` when panics are an undefined instruction (FW-128): a crash of such an image
+/// is a HardFault without a message, and `pw fw version` shows why. Cargo gives a build script only `release`.
+const fn firmware_summary(mut summary: FirmwareSummary<'static>) -> FirmwareSummary<'static> {
+    if cfg!(panic = "immediate-abort") {
+        summary.profile = BuildProfile::Other(MaxLen::new_unchecked("release-abort"));
+    }
+    summary
+}
+
 /// Values of the `const` items, served without a handler and read once per connection by a host.
 impl super::server_impl::PortwrightApiConsts for ServerState {
     // name, version, git commit, build time and profile, from build.rs (ww_firmware_info::build::emit())
     const DEVICE_FIRMWARE_FIRMWARE: FirmwareSummary<'static> =
-        ww_firmware_info::firmware_summary!();
+        firmware_summary(ww_firmware_info::firmware_summary!());
 
     // GNU build id, kept in flash by memory.x: a host finds this firmware's ELF by it
     fn device_firmware_build_id(
