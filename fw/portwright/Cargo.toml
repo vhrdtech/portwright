@@ -51,8 +51,7 @@ portwright_board = { path = "../../portwright_board", features = ["defmt"] }
 # WireWeaver: API crate in the repo root, served by src/ww/. wire_weaver from git
 portwright_api = { path = "../../portwright_api", features = ["defmt"] }
 wire_weaver = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false, features = ["defmt"] }
-# `lifecycle`: what the generated server names for the levels that can be held, in both firmwares
-ww_client_server = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false, features = ["lifecycle"] }
+ww_client_server = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
 # observe tables and stream states of the generated server (SRV-18, counted and reliable streams)
 # persistent-ram: device.log's store in .uninit RAM, kept across a crash and reset (API-10)
 # lz4: one stream of `uart[]` compressed for hosts that decode it (WireWeaver API-55, FW-42)
@@ -144,7 +143,7 @@ can = ["dep:canzone"]
 # A program can hold `plug`, `vio` and `header` (API-88, src/ww/holds.rs): the dongle switches them off when the program is
 # lost. Without it a hold is refused and `lifecycle` is left out; the API stays the same.
 # About 35 KiB of flash and 2 KiB of RAM (release, measured 27 Dec 2026): it does not fit beside `net`.
-holds = ["dep:ww_lifecycle_device", "ww_device/lifecycle"]
+holds = ["dep:ww_lifecycle_device", "ww_device/lifecycle", "ww_client_server/lifecycle"]
 # periodic ADC readings in the debug log
 debug-adc = []
 # switch / button state changes in the debug log

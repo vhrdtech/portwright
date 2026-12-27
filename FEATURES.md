@@ -1796,7 +1796,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   last action and the open holds. Joined 0.13.3, wire w4.7. Lab firmware only (cargo feature `holds`,
   `fw/portwright/src/ww/holds.rs`): standard has the same API, answers `OperationNotSupported` and leaves `lifecycle` out.
   `pw` takes no hold. Release images, of 501.75 KiB flash and 144 KiB RAM: standard 493.72 and 118.28 KiB (1.1 KiB more
-  flash than before, for the checks before each handler), lab 493.70 and 123.59 KiB (34.7 KiB more flash).
+  flash than before, for the checks before each handler), lab 493.70 and 123.59 KiB (34.7 KiB more flash). Since
+  WireWeaver 0.25.0 standard is generated with `holds = false`, without these checks: 492.66 KiB of flash (493.83
+  before), the same RAM. No level has a `start` value, so that server has no `write_start_values` to call.
   Tested on the mock, with the generated order (`portwright-core/tests/mock/holds.rs`); not run on a board. To check on a
   rev B board with the lab firmware:
   - `ww hold plug -- sleep 60` with VBUS on, then kill `ww` with SIGKILL: VBUS off within 2 s, or at once through the hub.
