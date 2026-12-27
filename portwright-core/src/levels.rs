@@ -753,6 +753,26 @@ impl Plug<'_> {
         Ok(())
     }
 
+    /// The time left until the plug goes off by itself, `None` for never (`plug.vbus_off_after`, API-89).
+    pub async fn vbus_off_after(&self) -> Result<Option<Duration>> {
+        let left = read("Plug::vbus_off_after", self.c.plug().read_vbus_off_after()).await?;
+        Ok(left.map(|left| Duration::from_millis(left.value.into())))
+    }
+
+    /// Sets or renews the time after which the dongle ends the PD source and turns plug VBUS off by itself, 1 s to
+    /// 24 h; `None` ends it. The dongle counts, so this also works when the program is gone by then. A write of
+    /// `ForceOff` and a restart end it. The state after it ran out is [VbusState::TimeUp].
+    pub async fn set_vbus_off_after(&self, after: Option<Duration>) -> Result<()> {
+        // a time over 32 bits is over the range too: the dongle refuses it with the range
+        let after = after
+            .map(|after| ww_si::Millis::new(u32::try_from(after.as_millis()).unwrap_or(u32::MAX)));
+        write::<PowerError>(
+            "Plug::vbus_off_after",
+            self.c.plug().write_vbus_off_after(after),
+        )
+        .await
+    }
+
     /// VBUS off for `off`, then back to the mode; with `release_sbu` SBU goes Hi-Z first. With `after` the off
     /// edge comes that long after the call, both edges from the dongle's timer (FW-32); a firmware before wire
     /// `w2.2` would ignore `after`, so it is refused here. Answered when VBUS is back, so the timeout is `after`

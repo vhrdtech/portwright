@@ -49,6 +49,8 @@ def test_a_method_stands_in_for_an_assignment():
         assert await pw.label == ""
         assert await pw.set_label("bench-1") is None
         assert await pw.label == "bench-1"
+        await pw.power.set_off_after(60)
+        assert await pw.power.off_after == pytest.approx(60, abs=1)
         await pw.vio.set_level(3.3)
         pin = pw.gpio.header.h3
         await pin.set_mode("output", value=True)

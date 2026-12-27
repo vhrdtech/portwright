@@ -8,6 +8,14 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Added
 
+- API: `plug.vbus_off_after`, `VbusState::TimeUp`, and `PowerError::OffAfterRange`, in 0.13.3 / w4.7; older firmware lacks them (API-89).
+- `pw power on --for 10m` and `pw pd source on --for 10m`: the dongle turns the plug off by itself after that time (API-89).
+- `pw power off-in 10m | never` renews or ends that time without switching (API-89).
+- `pw power status` shows the time left, `off_after_s` in JSON; a plug whose time ran out is `time_up` (API-89).
+- Python: `power.off_after` and `power.on(off_after=...)`; core: `Plug::set_vbus_off_after` and `with_off_after` (API-89).
+- `pw-bringup` checks that the plug goes off after its time, check `plug-off-after` (API-89).
+- The book warns that the relay stays closed when the program that closed it stops (API-89).
+- Tested: auto-off on the host and the mock, both firmwares built; not run on a rev B board (API-89).
 - `portwright-core` without its default feature `elf` builds no ELF or defmt decoder: for apps that only update dongles (CORE-39).
 - API: snapshot of 0.12.3, so apps know the items of the rev A development firmware 0.38.1 (FW-125).
 - Firmware: `plug.pd.caps` reads what a charger on the plug offers; the plug switch stays open for it (API-24).

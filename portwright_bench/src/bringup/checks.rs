@@ -595,6 +595,28 @@ pub fn plug_vbus_cycle(cx: &mut Cx) -> Step<'_> {
     })
 }
 
+/// Without a host's help: the time runs out while nothing asks the board.
+pub fn plug_off_after(cx: &mut Cx) -> Step<'_> {
+    Box::pin(async move {
+        const LIMIT: Duration = Duration::from_secs(1);
+        const SOURCE: &str = "portwright_api Plug::vbus_off_after";
+        cx.plug_on().await?;
+        cx.first()?.plug().set_vbus_off_after(Some(LIMIT)).await?;
+        let left = cx.first()?.plug().vbus_off_after().await?;
+        cx.expect("time_is_set", yes_no(left.is_some()), "yes", SOURCE);
+        let state = cx.first()?.plug().vbus().await?;
+        cx.vbus_is("plug_vbus_before_the_end", &state, "on");
+        cx.site.wait(LIMIT + SETTLE).await;
+        let state = cx.first()?.plug().vbus().await?;
+        cx.vbus_is("plug_vbus_after_the_end", &state, "off, its time ran out");
+        plug_voltages(cx, "off").await?;
+        let left = cx.first()?.plug().vbus_off_after().await?;
+        cx.expect("time_is_over", yes_no(left.is_none()), "yes", SOURCE);
+        cx.plug_on().await?;
+        cx.plug_off().await
+    })
+}
+
 pub fn device_current(cx: &mut Cx) -> Step<'_> {
     Box::pin(async move {
         const READINGS: u32 = 10;

@@ -43,6 +43,7 @@ pub mod hub;
 pub mod i2c;
 pub mod meter;
 pub mod net;
+pub mod off_after;
 pub mod pd;
 pub mod pin_events;
 pub mod pins;

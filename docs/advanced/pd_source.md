@@ -56,6 +56,9 @@ the status shows the contract:
 --8<-- "docs/generated/advanced/pd_source/start.txt"
 ```
 
+To limit how long the phone gets power, add a time: `pw pd source on --for 2h`. Portwright then stops the source by itself.
+[Turning the power off after a time](../basic/switching_power.md#turning-the-power-off-after-a-time) explains this limit.
+
 The contract line names the CC line in use and the PDO that the phone picked, counted from 1. Then it names the voltage
 and the current that the phone asked for. The current in parentheses is the most that the phone could use. Here it is
 more than the offer. The phone's request says so with a flag called Capability Mismatch: a bigger offer would charge it

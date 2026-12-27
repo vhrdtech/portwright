@@ -340,7 +340,7 @@ fn bad(id: &str) -> Option<Bad> {
         "vio-levels" => {
             board(|s| s.vio_fault_on_set = Some(portwright_core::mock::VioFault::Level))
         }
-        "header-vbus" | "plug-vbus" | "plug-vbus-cycle" | "device-current" => {
+        "header-vbus" | "plug-vbus" | "plug-vbus-cycle" | "plug-off-after" | "device-current" => {
             board(|s| s.faults.vbus_trips = true)
         }
         "sbu-push-pull" | "sbu-open-drain" => board(|s| s.faults.sbu_shorted = true),
@@ -624,7 +624,12 @@ async fn a_board_above_5_v_switches_nothing_through() {
     let nine_volts = |s: &mut MockState| s.reading.vbus_in = ww_si::Volt::milli(9_000);
     bench.site.first.with(nine_volts).await;
     let report = bench.run_to_the_end().await;
-    for id in ["header-vbus", "plug-vbus", "plug-vbus-cycle"] {
+    for id in [
+        "header-vbus",
+        "plug-vbus",
+        "plug-vbus-cycle",
+        "plug-off-after",
+    ] {
         let r = report.result(id).expect("a result");
         assert_eq!(r.verdict, Verdict::NotRun, "{r:?}");
         assert!(r.reason.as_ref().is_some_and(|t| t.contains("9.00 V")));

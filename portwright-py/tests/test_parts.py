@@ -200,6 +200,27 @@ def test_adc(pw):
     assert e.value.kind == "no_power"
 
 
+def test_the_plug_goes_off_after_a_time():
+    mock = MockDevice()
+    with mock.open() as pw:
+        assert pw.power.off_after is None
+        assert pw.power.on(off_after=600).state == "on"
+        assert 599 < pw.power.off_after <= 600
+        pw.power.off_after = 5  # renewed
+        pw.power.on()  # leaves the time as it is
+        mock.advance(6)
+        assert pw.power.state.state == "time_up"
+        assert not pw.power.state.on
+        assert pw.power.off_after is None
+        pw.power.on(off_after=5)
+        pw.power.off_after = None
+        mock.advance(6)
+        assert pw.power.state.on
+        for wrong in (0.5, 90_000):
+            with pytest.raises(portwright.DeviceError, match="1 s to 24 h"):
+                pw.power.off_after = wrong
+
+
 def test_pd_source_without_a_sink(pw):
     assert pw.pd.state.state == "off"
     assert pw.pd.source is None

@@ -680,6 +680,17 @@ impl Switch {
         true
     }
 
+    /// The time of `plug.vbus_off_after` ran out (API-89): `ForceOff` as a mode write sets it, which ends a cycle too, with
+    /// the state `TimeUp`. A fault or a trip keeps its state, as it says why the switch is off already.
+    pub fn time_up(&mut self) {
+        self.mode = VbusMode::ForceOff;
+        self.limits = None;
+        self.latch(match self.state {
+            latched @ (VbusState::Fault | VbusState::Tripped(_)) => latched,
+            _ => VbusState::TimeUp,
+        });
+    }
+
     /// Off as `state` until the next mode write: ends a waiting cycle too, so its end does not switch VBUS on again.
     fn latch(&mut self, state: VbusState) {
         self.state = state;
@@ -1409,6 +1420,45 @@ mod tests {
         assert_eq!(sw.state(), VbusState::Off);
         assert!(!sw.enabled());
         assert_eq!(sw.mode(), &VbusMode::ForceOff);
+    }
+
+    #[test]
+    fn time_up_switches_off_for_good() {
+        let mut sw = Switch::new(true);
+        sw.set_mode(force_on(5500), s(5100, 0), 0).unwrap();
+        sw.time_up();
+        assert_eq!((sw.state(), sw.enabled()), (VbusState::TimeUp, false));
+        assert_eq!(sw.mode(), &VbusMode::ForceOff);
+        assert_eq!(sw.cycle_arm(), Err(CycleError::WrongState));
+        sw.set_mode(force_on(5500), s(5100, 0), 0).unwrap();
+        assert!(sw.enabled(), "a mode write switches on again");
+    }
+
+    #[test]
+    fn time_up_ends_a_cycle_before_and_in_its_off_time() {
+        for is_off in [false, true] {
+            let mut sw = Switch::new(true);
+            sw.set_mode(force_on(5500), s(5100, 0), 0).unwrap();
+            let token = sw.cycle_arm().unwrap();
+            if is_off {
+                assert!(sw.cycle_off(token));
+            }
+            sw.time_up();
+            assert!(!sw.cycling());
+            assert!(!sw.cycle_off(token));
+            assert_eq!(sw.cycle_end(token, s(5000, 0), 0), Ok(VbusState::TimeUp));
+            assert!(!sw.enabled());
+        }
+    }
+
+    #[test]
+    fn time_up_keeps_the_reason_of_a_trip() {
+        let mut sw = Switch::new(true);
+        sw.set_mode(force_on(5500), s(5100, 0), 0).unwrap();
+        assert!(sw.hardware_cut());
+        sw.time_up();
+        let cut = VbusState::Tripped(GuardTrip::HardwareOverCurrent);
+        assert_eq!((sw.state(), sw.mode()), (cut, &VbusMode::ForceOff));
     }
 
     #[test]

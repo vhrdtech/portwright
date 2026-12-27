@@ -94,13 +94,56 @@ level!(
 impl Power {
     /// Switches VBUS on: `ForceOn` up to `max_voltage` (V), or with `trip` (A) `Auto`, cut above that current. For
     /// `trip_delay` s after each switch-on, 0 to 1, the current is not judged, so the input capacitors of the DUT do
-    /// not trip a low limit. Answers once the firmware has judged the load, about 0.1 s after the delay.
-    #[pyo3(signature = (max_voltage=vbus::DEFAULT_MAX_VOLTAGE_V, trip=None, trip_delay=0.0))]
-    fn on(&self, py: Python<'_>, max_voltage: f64, trip: Option<f64>, trip_delay: f64) -> Reply {
+    /// not trip a low limit. With `off_after` (s, 1 to 86400) the plug goes off by itself after that time, as
+    /// `power.off_after` sets it; without it a time set earlier goes on. Answers once the firmware has judged the
+    /// load, about 0.1 s after the delay.
+    #[pyo3(signature = (max_voltage=vbus::DEFAULT_MAX_VOLTAGE_V, trip=None, trip_delay=0.0, off_after=None))]
+    fn on(
+        &self,
+        py: Python<'_>,
+        max_voltage: f64,
+        trip: Option<f64>,
+        trip_delay: f64,
+        off_after: Option<f64>,
+    ) -> Reply {
         let mode = on_mode(max_voltage, trip, trip_delay)?;
+        let off_after = off_after.map(|s| duration(s, "off_after")).transpose()?;
         self.shared.run(py, move |d| async move {
-            d.plug().switch_on(mode).await.map(VbusStatus::from)
+            let plug = d.plug();
+            let judged = match off_after {
+                None => plug.switch_on(mode).await?,
+                some => {
+                    let set = plug.with_off_after(some, plug.switch_on(mode)).await?;
+                    set.answer
+                }
+            };
+            Ok(VbusStatus::from(judged))
         })
+    }
+
+    /// The time (s) until the plug goes off by itself, `None` for never. Set it to 1 to 86400 s to start or renew
+    /// it, to `None` to end it. The dongle counts, so the plug also goes off when the program is gone. Then the PD
+    /// source ends, VBUS goes off, and `state` is `"time_up"`. `off()` and a restart of the dongle end the time.
+    #[getter]
+    fn off_after(&self, py: Python<'_>) -> Reply {
+        self.shared.run(py, |d| async move {
+            let left = d.plug().vbus_off_after().await?;
+            Ok(left.map(|left| left.as_secs_f64()))
+        })
+    }
+
+    /// Sets `off_after`: what an assignment does, as a call that asyncio can await.
+    fn set_off_after(&self, py: Python<'_>, off_after: Option<f64>) -> Reply {
+        let after = off_after.map(|s| duration(s, "off_after")).transpose()?;
+        self.shared.act(py, move |d| async move {
+            d.plug().set_vbus_off_after(after).await
+        })
+    }
+
+    #[setter(off_after)]
+    fn assign_off_after(&self, py: Python<'_>, off_after: Option<f64>) -> PyResult<()> {
+        self.shared
+            .assign("set_off_after", || self.set_off_after(py, off_after))
     }
 
     fn off(&self, py: Python<'_>) -> Reply {

@@ -254,7 +254,8 @@ impl Totals {
 }
 
 /// State of a VBUS switch: `state` is `"off"`, `"on"`, `"fault"` (latched by the switch; switching on again
-/// re-arms it), `"tripped"` (cut by the firmware, `trip_reason` says why) or `"unknown"` (a newer firmware's).
+/// re-arms it), `"tripped"` (cut by the firmware, `trip_reason` says why), `"time_up"` (off because the time of
+/// `power.off_after` ran out) or `"unknown"` (a newer firmware's).
 #[pyclass(module = "portwright", frozen, get_all, eq, skip_from_py_object)]
 #[derive(Clone, PartialEq)]
 pub(crate) struct VbusStatus {
@@ -282,6 +283,7 @@ impl From<VbusState> for VbusStatus {
             VbusState::Off => ("off", None),
             VbusState::On => ("on", None),
             VbusState::Fault => ("fault", None),
+            VbusState::TimeUp => ("time_up", None),
             VbusState::Tripped(reason) => ("tripped", Some(trip_name(reason))),
             _ => ("unknown", None),
         };

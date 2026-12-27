@@ -44,6 +44,24 @@ impl ServerState {
         Value(power::mode(Which::Plug))
     }
 
+    pub(super) fn set_plug_vbus_off_after(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+        value: Option<ww_si::Millis<u32>>,
+    ) -> SetResult<wire_weaver::Error<'_, PowerError, Cause>> {
+        match power::set_plug_off_after(value) {
+            Ok(()) => Set,
+            Err(e) => SetError(e.into()),
+        }
+    }
+
+    pub(super) fn get_plug_vbus_off_after(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> GetResult<Option<ww_si::Millis<u32>>, wire_weaver::Error<'_, PowerError, Cause>> {
+        Value(power::plug_off_after())
+    }
+
     // deferred (`method_model` in mod.rs): answered by server_task with the result from power::take_cycle_done
     pub(super) async fn plug_vbus_cycle(
         &mut self,

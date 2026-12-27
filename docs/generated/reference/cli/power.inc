@@ -9,6 +9,8 @@ Commands:
   status     Plug VBUS, header VBUS_SW and the meter in one table
   on         Turn plug VBUS on (`ForceOn`, or `Auto` with `--trip`)
   off        Turn plug VBUS off
+  off-in     Turn the plug off by itself after a time, or set that time anew;
+             nothing is switched now
   cycle      Off for a while, then back to the mode it was in
   pulse      A short VBUS dropout, 10us to 1s, both edges from the dongle's
              timer
@@ -172,6 +174,14 @@ Options:
           firmware checks about every 15 ms, so a shorter delay lasts until the
           next check.
 
+      --for <DURATION>
+          Turn plug VBUS off by itself after this time, 1s to 24h: `90s`, `10m`,
+          `8h`
+
+          The dongle counts, so the power also goes off when the script or the
+          computer is gone by then. Without it plug VBUS stays on, and a time
+          set earlier ends.
+
       --lock-wait <DURATION>
           Wait up to DURATION for a dongle another job holds (`device lock`)
           instead of failing at once
@@ -192,6 +202,7 @@ Examples:
   pw power on
   pw power on --trip 0.3 --trip-delay 50ms
   pw power on --allow-voltage 20 --trip 2
+  pw power on --for 10m
 ```
 
 ### `portwright power off`
@@ -243,6 +254,72 @@ Options:
 
   -h, --help
           Print help (see a summary with '-h')
+```
+
+### `portwright power off-in`
+
+```help
+Turn the plug off by itself after a time, or set that time anew; nothing is
+switched now
+
+The dongle counts. At the end it stops the PD source, if it runs, and turns plug
+VBUS off. Unlike `pw power on --for`, this leaves the mode and its limits as
+they are, does not end a running cycle, and also works with the PD source. `pw
+power off` ends the time too.
+
+Usage: portwright power off-in [OPTIONS] <DURATION|never>
+
+Arguments:
+  <DURATION|never>
+          From now on, 1s to 24h, or `never` to end the time and leave the plug
+          as it is
+
+Options:
+  -d, --device <SELECTOR>
+          Select the target dongle (serial number, index, USB path or label)
+
+          [env: PORTWRIGHT_DEVICE=]
+
+  -f, --format <FORMAT>
+          Output format
+
+          Possible values:
+          - text:  Human-readable, aligned, colourised on a TTY
+          - json:  One JSON value
+          - jsonl: Newline-delimited JSON (e.g. for streaming commands)
+
+          [env: PORTWRIGHT_OUTPUT=]
+          [default: text]
+
+      --color <WHEN>
+          When to colourise output
+
+          Possible values:
+          - auto:   Colourise only when stderr/stdout is a TTY that supports it
+          - always: Always emit colour escape sequences
+          - never:  Never emit colour escape sequences
+
+          [default: auto]
+
+      --lock-wait <DURATION>
+          Wait up to DURATION for a dongle another job holds (`device lock`)
+          instead of failing at once
+
+          [env: PORTWRIGHT_LOCK_WAIT=]
+          [default: 0s]
+
+  -v, --verbosity...
+          Increase diagnostic detail on stderr (repeatable)
+
+  -q, --quiet
+          Suppress non-essential stderr output
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Examples:
+  pw power off-in 10m
+  pw power off-in never
 ```
 
 ### `portwright power cycle`

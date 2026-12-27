@@ -82,6 +82,12 @@ The relay is open at power-up. Its contact has these limits:
 These limits suit buttons, boot straps, and power keys. A load that needs a low resistance, such as a motor or a
 supply rail, does not suit the relay.
 
+!!! warning "The relay stays closed when your program stops"
+
+    The relay stays closed when the program that closed it stops or crashes. No time limit opens it, unlike the
+    [plug's power](switching_power.md#turning-the-power-off-after-a-time). Do not let the relay switch a heater, a pump,
+    or anything else that must not run without a person nearby.
+
 ## After a reset
 
 The switches of VBUS_SW and the relay sit on a port expander that resets together with Portwright's microcontroller.

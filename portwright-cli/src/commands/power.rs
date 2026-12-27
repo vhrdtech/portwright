@@ -20,7 +20,7 @@ use portwright_core::client::observe::{
     on_change as on_change_mode, periodic,
 };
 use portwright_core::levels::Measurement;
-use portwright_core::power_on::Judged;
+use portwright_core::power_on::{Judged, OFF_AFTER_MAX, OFF_AFTER_MIN};
 
 use super::power_plot::{Source, WINDOW_MAX, WINDOW_MIN};
 
@@ -124,6 +124,57 @@ pub struct VbusOnArgs {
     /// act at once. The firmware checks about every 15 ms, so a shorter delay lasts until the next check.
     #[arg(long, value_name = "DURATION", value_parser = parse_trip_delay, requires = "trip")]
     pub trip_delay: Option<Duration>,
+
+    /// Turn plug VBUS off by itself after this time, 1s to 24h: `90s`, `10m`, `8h`
+    ///
+    /// The dongle counts, so the power also goes off when the script or the computer is gone by then. Without it plug
+    /// VBUS stays on, and a time set earlier ends.
+    #[arg(long = "for", value_name = "DURATION", value_parser = parse_off_after)]
+    pub off_after: Option<Duration>,
+}
+
+/// A time until the plug goes off by itself: 1 s to 24 h.
+pub(crate) fn parse_off_after(duration: &str) -> Result<Duration, String> {
+    let after = humantime::parse_duration(duration).map_err(|err| err.to_string())?;
+    if !(OFF_AFTER_MIN..=OFF_AFTER_MAX).contains(&after) {
+        return Err("the time must be from 1s to 24h".to_owned());
+    }
+    Ok(after)
+}
+
+/// The argument of `power off-in`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OffIn {
+    After(Duration),
+    Never,
+}
+
+fn parse_off_in(text: &str) -> Result<OffIn, String> {
+    if text == "never" {
+        return Ok(OffIn::Never);
+    }
+    parse_off_after(text)
+        .map(OffIn::After)
+        .map_err(|e| format!("{e}, or `never`"))
+}
+
+/// Says that a switch-on without `--for` ended a time set earlier, of which `ended` was left.
+pub(crate) fn note_ended(ctx: &Context, ended: Option<Duration>) {
+    if let Some(left) = ended {
+        ctx.note(format!(
+            "ended the time set earlier ({} left): the plug stays on",
+            fmt_left(left)
+        ));
+    }
+}
+
+/// The time left in whole seconds, rounded up: 0 s would read as off.
+fn left_s(left: Duration) -> u64 {
+    left.as_millis().div_ceil(1_000) as u64
+}
+
+fn fmt_left(left: Duration) -> String {
+    humantime::format_duration(Duration::from_secs(left_s(left))).to_string()
 }
 
 /// A `--trip-delay`: 0 to 1 s.
@@ -182,6 +233,7 @@ pub(crate) fn fmt_vbus_state(state: VbusState) -> String {
         VbusState::On => "on".to_string(),
         VbusState::Fault => "fault (latched; write the mode again to re-arm)".to_string(),
         VbusState::Tripped(reason) => format!("tripped ({})", fmt_trip(reason)),
+        VbusState::TimeUp => "off (its time ran out)".to_string(),
         VbusState::Unknown(_) => "unknown (newer firmware)".to_string(),
     }
 }
@@ -191,7 +243,7 @@ pub(crate) fn vbus_state_text(theme: &Theme, state: VbusState) -> String {
     let text = fmt_vbus_state(state);
     match state {
         VbusState::On => theme.ok(text).to_string(),
-        VbusState::Off => text,
+        VbusState::Off | VbusState::TimeUp => text,
         VbusState::Fault | VbusState::Tripped(_) => theme.bad(text).to_string(),
         VbusState::Unknown(_) => theme.warn(text).to_string(),
     }
@@ -202,6 +254,7 @@ pub(crate) fn state_json(state: VbusState) -> serde_json::Value {
         VbusState::Off => serde_json::json!("off"),
         VbusState::On => serde_json::json!("on"),
         VbusState::Fault => serde_json::json!("fault"),
+        VbusState::TimeUp => serde_json::json!("time_up"),
         VbusState::Tripped(reason) => serde_json::json!({ "tripped": trip_json(reason) }),
         VbusState::Unknown(_) => serde_json::json!("unknown"),
     }
@@ -304,11 +357,22 @@ pub enum Power {
     /// Answers once the firmware has judged the load, about 100 ms after the switch-on or the trip delay: a trip shows
     /// its reason and peak, and the exit code is 1.
     #[command(
-        after_help = "Examples:\n  pw power on\n  pw power on --trip 0.3 --trip-delay 50ms\n  pw power on --allow-voltage 20 --trip 2"
+        after_help = "Examples:\n  pw power on\n  pw power on --trip 0.3 --trip-delay 50ms\n  pw power on --allow-voltage 20 --trip 2\n  pw power on --for 10m"
     )]
     On(VbusOnArgs),
     /// Turn plug VBUS off
     Off,
+    /// Turn the plug off by itself after a time, or set that time anew; nothing is switched now
+    ///
+    /// The dongle counts. At the end it stops the PD source, if it runs, and turns plug VBUS off. Unlike `pw power on --for`,
+    /// this leaves the mode and its limits as they are, does not end a running cycle, and also works with the PD source.
+    /// `pw power off` ends the time too.
+    #[command(after_help = "Examples:\n  pw power off-in 10m\n  pw power off-in never")]
+    OffIn {
+        /// From now on, 1s to 24h, or `never` to end the time and leave the plug as it is
+        #[arg(value_name = "DURATION|never", value_parser = parse_off_in)]
+        after: OffIn,
+    },
     /// Off for a while, then back to the mode it was in
     ///
     /// Answers once the firmware has judged the load, as `pw power on` does.
@@ -440,6 +504,7 @@ pub fn run(ctx: &Context, command: Power) -> anyhow::Result<ExitCode> {
         Power::Status => status(ctx),
         Power::On(args) => on(ctx, args),
         Power::Off => off(ctx),
+        Power::OffIn { after } => off_in(ctx, after),
         Power::Cycle {
             off,
             release_sbu,
@@ -474,6 +539,8 @@ struct Status {
     /// `None` from a firmware before wire w4.5.
     plug_volts: Option<Volt>,
     plug_mode: VbusMode,
+    /// The time left of `plug.vbus_off_after`.
+    off_after: Option<Duration>,
     data: DataPath,
     header_vbus: VbusState,
     header_mode: VbusMode,
@@ -489,6 +556,7 @@ fn status(ctx: &Context) -> anyhow::Result<ExitCode> {
             plug_vbus: plug.vbus().await?,
             plug_volts: super::optional(dongle.meter().vbus_plug().await)?,
             plug_mode: plug.vbus_mode().await?,
+            off_after: super::optional(plug.vbus_off_after().await)?.flatten(),
             data: plug.data().await?,
             header_vbus: header.vbus_sw().await?,
             header_mode: header.vbus_sw_mode().await?,
@@ -508,6 +576,9 @@ impl Render for Status {
         };
         row(out, "plug", "vbus", &vbus_state_text(th, s.plug_vbus))?;
         row(out, "", "mode", &th.value(fmt_vbus_mode(&s.plug_mode)))?;
+        if let Some(left) = s.off_after {
+            row(out, "", "off in", &th.value(fmt_left(left)))?;
+        }
         if let Some(v) = &s.plug_volts {
             row(out, "", "volts", &th.value(format!("{:.3} V", v.to_f64())))?;
         }
@@ -542,6 +613,7 @@ impl Render for Status {
                 "vbus": state_json(s.plug_vbus),
                 "vbus_v": s.plug_volts.as_ref().map(Volt::to_f64),
                 "mode": mode_json(&s.plug_mode),
+                "off_after_s": s.off_after.map(left_s),
                 "data": fmt_data(s.data),
             },
             "header": {
@@ -560,6 +632,8 @@ pub(crate) struct VbusReport<'a> {
     pub state: VbusState,
     /// The peak that tripped it, where the meter read it.
     pub peak: Option<Ampere>,
+    /// When it goes off by itself, as asked with `--for`.
+    pub off_after: Option<Duration>,
 }
 
 impl Render for VbusReport<'_> {
@@ -575,6 +649,9 @@ impl Render for VbusReport<'_> {
             let peak_ma = format!("{:.1}", peak.to_f64() * 1000.0);
             write!(out, "   {} {} mA", th.key("peak"), th.value(peak_ma))?;
         }
+        if let Some(left) = self.off_after {
+            write!(out, "   {} {}", th.key("off in"), th.value(fmt_left(left)))?;
+        }
         writeln!(out)
     }
 
@@ -582,6 +659,9 @@ impl Render for VbusReport<'_> {
         let mut report = serde_json::json!({ "label": self.label, "vbus": state_json(self.state) });
         if let Some(peak) = &self.peak {
             report["peak_ma"] = serde_json::json!(peak.to_f64() * 1000.0);
+        }
+        if let Some(left) = self.off_after {
+            report["off_after_s"] = left_s(left).into();
         }
         report
     }
@@ -606,13 +686,18 @@ pub(crate) fn report_vbus_state(
             label,
             state,
             peak: None,
+            off_after: None,
         },
         ok,
     )
 }
 
 /// [report_vbus_state] of plug VBUS switched on and judged: a trip comes with its peak.
-fn report_judged(ctx: &Context, judged: Judged) -> anyhow::Result<ExitCode> {
+fn report_judged(
+    ctx: &Context,
+    judged: Judged,
+    off_after: Option<Duration>,
+) -> anyhow::Result<ExitCode> {
     let ok = matches!(judged.state, VbusState::On);
     report(
         ctx,
@@ -620,6 +705,8 @@ fn report_judged(ctx: &Context, judged: Judged) -> anyhow::Result<ExitCode> {
             label: "plug",
             state: judged.state,
             peak: judged.peak,
+            // a trip leaves nothing to switch off
+            off_after: off_after.filter(|_| ok),
         },
         ok,
     )
@@ -636,8 +723,47 @@ fn report(ctx: &Context, report: &VbusReport<'_>, ok: bool) -> anyhow::Result<Ex
 
 fn on(ctx: &Context, args: VbusOnArgs) -> anyhow::Result<ExitCode> {
     let mode = mode_from_args(&args);
-    let judged = super::with_dongle(ctx, async |dongle| dongle.plug().switch_on(mode).await)?;
-    report_judged(ctx, judged)
+    let set = super::with_dongle(ctx, async |dongle| {
+        let plug = dongle.plug();
+        plug.with_off_after(args.off_after, plug.switch_on(mode))
+            .await
+    })?;
+    note_ended(ctx, set.ended);
+    report_judged(ctx, set.answer, args.off_after)
+}
+
+/// `power off-in`: the time as the dongle has it now.
+struct OffInReport(Option<Duration>);
+
+impl Render for OffInReport {
+    fn text(&self, out: &mut dyn Write, th: &Theme) -> io::Result<()> {
+        let left = self.0.map_or_else(|| "never".to_owned(), fmt_left);
+        writeln!(
+            out,
+            "{} {}: {}",
+            th.heading("plug"),
+            th.key("off in"),
+            th.value(left)
+        )
+    }
+
+    fn json(&self) -> serde_json::Value {
+        serde_json::json!({ "label": "plug", "off_after_s": self.0.map(left_s) })
+    }
+}
+
+fn off_in(ctx: &Context, after: OffIn) -> anyhow::Result<ExitCode> {
+    let after = match after {
+        OffIn::After(after) => Some(after),
+        OffIn::Never => None,
+    };
+    let left = super::with_dongle(ctx, async |dongle| {
+        let plug = dongle.plug();
+        plug.set_vbus_off_after(after).await?;
+        plug.vbus_off_after().await
+    })?;
+    Output::stdout(ctx).emit(&OffInReport(left))?;
+    Ok(ExitCode::Success)
 }
 
 fn off(ctx: &Context) -> anyhow::Result<ExitCode> {
@@ -661,7 +787,7 @@ fn cycle(
             .cycle_judged(off_s, release_sbu, after.map(micros))
             .await
     })?;
-    report_judged(ctx, judged)
+    report_judged(ctx, judged, None)
 }
 
 fn pulse(ctx: &Context, off: Duration, after: Option<Duration>) -> anyhow::Result<ExitCode> {
@@ -1155,10 +1281,11 @@ mod tests {
     async fn status_text_and_json() {
         let mock = MockDevice::start("cli/power_status");
         let dongle = mock.open().await.unwrap();
-        let s = Status {
+        let mut s = Status {
             plug_vbus: dongle.plug().vbus().await.unwrap(),
             plug_volts: Some(dongle.meter().vbus_plug().await.unwrap()),
             plug_mode: dongle.plug().vbus_mode().await.unwrap(),
+            off_after: None,
             data: dongle.plug().data().await.unwrap(),
             header_vbus: dongle.header().vbus_sw().await.unwrap(),
             header_mode: dongle.header().vbus_sw_mode().await.unwrap(),
@@ -1167,6 +1294,11 @@ mod tests {
         };
         insta::assert_snapshot!(crate::output::render(Format::Text, &s));
         insta::assert_snapshot!(crate::output::render(Format::Json, &s));
+        s.off_after = Some(Duration::from_millis(599_001));
+        let text = crate::output::render(Format::Text, &s);
+        assert!(text.contains("off in") && text.contains("10m"), "{text}");
+        let json = crate::output::render(Format::Json, &s);
+        assert!(json.contains("\"off_after_s\":600"), "{json}");
         let r = Reading(s.meter.clone().unwrap());
         insta::assert_snapshot!(crate::output::render(Format::Text, &r));
         insta::assert_snapshot!(crate::output::render(Format::Json, &r));
@@ -1182,6 +1314,7 @@ mod tests {
             label: "plug",
             state: VbusState::Tripped(GuardTrip::OverCurrent),
             peak: Some(Ampere::micro(620_400)),
+            off_after: None,
         };
         insta::assert_snapshot!(crate::output::render(Format::Text, &tripped));
         insta::assert_snapshot!(crate::output::render(Format::Json, &tripped));
@@ -1209,6 +1342,7 @@ mod tests {
             label: "plug",
             state: VbusState::On,
             peak: None,
+            off_after: None,
         };
         let mut out = crate::output::Output::new(Format::Text, Theme::new(true), Vec::new());
         out.emit(&s).unwrap();
@@ -1223,6 +1357,7 @@ mod tests {
             allow_voltage: None,
             trip: None,
             trip_delay: None,
+            off_after: None,
         };
         match mode_from_args(&args) {
             VbusMode::ForceOn { max_voltage } => assert_eq!(max_voltage.to_f64(), 5.5),
@@ -1231,11 +1366,25 @@ mod tests {
     }
 
     #[test]
+    fn a_time_until_off_has_a_range() {
+        let minutes = Duration::from_secs(600);
+        assert_eq!(parse_off_after("10m"), Ok(minutes));
+        assert_eq!(parse_off_after("24h"), Ok(OFF_AFTER_MAX));
+        for wrong in ["0s", "999ms", "24h 1s", "ten", "never"] {
+            assert!(parse_off_after(wrong).is_err(), "{wrong}");
+        }
+        assert_eq!(parse_off_in("never"), Ok(OffIn::Never));
+        assert_eq!(parse_off_in("10m"), Ok(OffIn::After(minutes)));
+        assert_eq!(fmt_left(Duration::from_millis(599_001)), "10m");
+    }
+
+    #[test]
     fn mode_from_args_with_trip_is_auto() {
         let args = VbusOnArgs {
             allow_voltage: Some(20.0),
             trip: Some(2.0),
             trip_delay: Some(Duration::from_millis(50)),
+            off_after: None,
         };
         match mode_from_args(&args) {
             VbusMode::Auto {

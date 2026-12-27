@@ -576,9 +576,10 @@ fn noise(n: u64, channel: u64) -> f64 {
 
 impl MockState {
     /// Moves the scene clock on by `dt_us`, integrating the totals in steps of 1 ms, and refreshes the reading.
-    /// Without a scene nothing happens.
+    /// Without a scene only the plug's own time passes (`plug.vbus_off_after`).
     pub(crate) fn scene_advance(&mut self, dt_us: u64) {
         let Some(mut scene) = self.scene.take() else {
+            self.off_after_passes(dt_us);
             return;
         };
         let end = scene.now_us + dt_us;
@@ -595,6 +596,9 @@ impl MockState {
             scene.now_us += step;
             self.guard(&mut scene, current);
             self.swd_silent_for(step);
+            self.scene = Some(scene);
+            self.off_after_passes(step);
+            scene = self.scene.take().expect("put back just now");
         }
         // a record due now goes out after this: the source has switched VBUS by then, or not
         self.pd_switch_vbus(&mut scene);

@@ -1,7 +1,7 @@
 //! Writes of plug VBUS and data and the timed cycle, for the API's handlers and for a press of the button (API-13):
 //! one path for both, as in the firmware (`fw/portwright/src/power.rs`).
 
-use portwright_api::{DataPath, GuardTrip, VbusMode, VbusState};
+use portwright_api::{DataPath, GuardTrip, PdSource, VbusMode, VbusState};
 use portwright_board::power::{CycleError, ModeError, Timed};
 use portwright_board::shortcut::{self, Action, Plug, Refused, Step};
 
@@ -23,8 +23,31 @@ impl MockState {
         self.plug_vbus = self.apply_plug(&mode)?;
         self.plug_vbus_mode = mode;
         self.put_away = None;
+        if self.plug_vbus_mode == VbusMode::ForceOff {
+            self.off_after.clear();
+        }
         self.scene_refresh();
         Ok(())
+    }
+
+    /// Moves the mock's clock on by `dt_us`. When `plug.vbus_off_after` runs out by then, the PD source ends and the plug
+    /// goes off, as the firmware's `time_up` does it.
+    pub(super) fn off_after_passes(&mut self, dt_us: u64) {
+        self.up_us += dt_us;
+        if !self.off_after.take_due(self.up_us) {
+            return;
+        }
+        self.plug_time_ran_out = true;
+        if self.pd_holds_vbus() {
+            self.pd_set(PdSource::Off)
+                .expect("the end of the source is never refused");
+        }
+        if !matches!(self.plug_vbus, VbusState::Fault | VbusState::Tripped(_)) {
+            self.plug_vbus = VbusState::TimeUp;
+        }
+        self.plug_vbus_mode = VbusMode::ForceOff;
+        self.put_away = None;
+        self.scene_refresh();
     }
 
     /// A write of `plug.data`.
@@ -57,7 +80,7 @@ impl MockState {
 
     /// A timed cycle as the firmware runs it (FW-32), once [`Self::check_cycle`] let it: plug VBUS off after
     /// `t.after_us` and, `t.off_us` later, back on through the guard ([`Self::cycle_end`]), both on the scene clock.
-    /// Answers the off time, `None` when a latched trip ended the cycle before its off edge.
+    /// Answers the off time, `None` when a latched trip or `plug.vbus_off_after` ended the cycle.
     pub(super) fn run_cycle(
         &mut self,
         t: Timed,
@@ -78,8 +101,14 @@ impl MockState {
         {
             return Ok(None);
         }
+        if self.plug_vbus_mode == VbusMode::ForceOff {
+            return Ok(None);
+        }
         self.plug_vbus = VbusState::Off;
         self.scene_advance(u64::from(t.off_us));
+        if self.plug_vbus_mode == VbusMode::ForceOff {
+            return Ok(None);
+        }
         let ended = self.cycle_end(supply_seen);
         self.scene_power_cycled();
         ended?;

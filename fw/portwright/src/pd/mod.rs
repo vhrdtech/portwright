@@ -151,10 +151,21 @@ pub fn set(source: &PdSource) -> Result<(), SetError> {
             _ => SetError::Unsupported,
         })?;
     }
+    control(offer);
+    Ok(())
+}
+
+/// Stops the source, as [`set`] with `Off`. The task runs on an interrupt executor: for a caller in thread mode, VBUS is
+/// off and the plug is free again when this returns.
+pub fn stop() {
+    control(None);
+}
+
+/// Hands the setting to the task.
+fn control(offer: Option<Offer>) {
     SHARED.lock(|s| s.set((offer, s.get().1)));
     CONTROL.signal(offer);
     crate::ww::OBSERVE.mark_changed_plug_pd_source();
-    Ok(())
 }
 
 /// The setting, as `plug.pd.source` reads.

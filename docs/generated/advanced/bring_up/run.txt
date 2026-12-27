@@ -21,6 +21,8 @@ plug-vbus ... pass
   someone at the board: check for heat: power switch U601, connectors J401 and J501
 plug-vbus-cycle ... pass
   someone at the board: check for heat: power switch U601, connectors J401 and J501
+plug-off-after ... pass
+  someone at the board: check for heat: power switch U601, connectors J401 and J501
 sbu-push-pull ... pass
 sbu-open-drain ... pass
 sbu-adc ... measured
@@ -120,6 +122,20 @@ pass        plug-vbus-cycle [FW-32]
             die_temperature_before about 30 °C
             plug_vbus_on on
             plug_vbus_after_cycle on
+            die_temperature_after about 30 °C
+            someone at the board: check for heat: power switch U601, connectors J401 and J501
+pass        plug-off-after [API-89]
+            die_temperature_before about 30 °C
+            plug_vbus_on on
+            time_is_set yes
+            plug_vbus_before_the_end on
+            plug_vbus_after_the_end off, its time ran out
+            vbus_in_off 5 V
+            vbus_plug_off 0 V
+            difference_off 5 V
+            time_is_over yes
+            plug_vbus_on on
+            plug_vbus_off off
             die_temperature_after about 30 °C
             someone at the board: check for heat: power switch U601, connectors J401 and J501
 pass        sbu-push-pull [FW-97]
@@ -262,6 +278,6 @@ not run     API-21 clients [API-21 clients]
             needs a desktop
 
 Die temperatures are approximate: about ±7 °C at 70 °C, about ±5 °C for a rise of 25 °C. The sensor is in the STM32G0. It does not protect the power switches, the relay or the connectors.
-17 pass, 0 fail, 0 error, 5 measured, 44 not run
+18 pass, 0 fail, 0 error, 5 measured, 44 not run
 Result file: board1.json
 Summary: board1.txt

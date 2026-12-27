@@ -31,6 +31,9 @@
 //! A cycle ends on a measurement made after its off edge ([`Switch::cycle_ready`]), so a device that began to supply
 //! VBUS in the off time is seen: an off time shorter than two ADC updates (~28 ms) is stretched to them. A pulse keeps
 //! its exact time and is checked against the last update.
+//!
+//! `plug.vbus_off_after` (API-89): [`power_task`] waits for the end of the countdown, then ends the PD source and switches the
+//! plug off ([`time_up`]). The rules are in `portwright_board::off_after`.
 
 use core::cell::RefCell;
 use core::mem::MaybeUninit;
@@ -38,7 +41,7 @@ use core::mem::MaybeUninit;
 use crate::ww::ReplyTo;
 use cnt::cnt;
 use defmt::{info, warn};
-use embassy_futures::select::{Either3, select3};
+use embassy_futures::select::{Either4, select, select4};
 use embassy_stm32::interrupt;
 use embassy_stm32::interrupt::{InterruptExt, Priority};
 use embassy_stm32::pac::timer::TimGp32;
@@ -50,7 +53,8 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
-use portwright_api::{DataPath, GuardTrip, PdCapsError, VbusMode, VbusState};
+use portwright_api::{DataPath, GuardTrip, PdCapsError, PowerError, VbusMode, VbusState};
+use portwright_board::off_after::OffAfter;
 use portwright_board::pd::session::{self, After, Change, Session};
 use portwright_board::pins::{Denied, Holder};
 use portwright_board::plug_sink::{Levels, PlugSink, Role};
@@ -58,7 +62,7 @@ use portwright_board::power::{
     CycleError, DataSwitch, ModeError, Sample, Switch, Timed, usb_cycle_start,
 };
 use portwright_board::shortcut::{self, Action, Plug, Refused, Step};
-use ww_si::Second;
+use ww_si::{Millis, Second};
 
 use crate::expander::{self, ExpanderDown};
 use crate::pwr_cut::{CutPeripherals, PwrEn};
@@ -129,6 +133,8 @@ struct Power {
     plug: Switch,
     /// The mode of `plug` a press of the button ended, for the next press; void after any other mode write.
     put_away: Option<VbusMode>,
+    /// `plug.vbus_off_after`: when `plug` goes off by itself, us since the start.
+    off_after: OffAfter,
     /// Whether the board runs from the plug: `plug` stays off then.
     sink: PlugSink,
     /// The reading of a charger on the plug (`src/pd/caps.rs`): `plug` stays off then, until the charger's VBUS is gone.
@@ -182,12 +188,12 @@ struct TimedDone {
     on_late_us: u32,
 }
 
-/// The red (power) LED for a plug VBUS state: on while VBUS is on, off while it is off, a fast blink after a fault
+/// The red (power) LED for a plug VBUS state: on while VBUS is on, off while it is off or its time ran out, a fast blink after a fault
 /// or a guard trip.
 fn plug_led(state: VbusState) -> led::Mode {
     match state {
         VbusState::On => led::Mode::On,
-        VbusState::Off => led::Mode::Off,
+        VbusState::Off | VbusState::TimeUp => led::Mode::Off,
         _ => led::Mode::Blink {
             on_ms: bedrock_led::look::ALERT_BLINK_MS,
             off_ms: bedrock_led::look::ALERT_BLINK_MS,
@@ -455,6 +461,8 @@ static CYCLE_DONE: Channel<CriticalSectionRawMutex, CycleDone, 2> = Channel::new
 /// An edge of a timed cycle passed, the cycle ended ([`Power::timed_done`]) or the comparator cut VBUS
 /// ([`Power::hw_cut`]).
 static TIMED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+/// `plug.vbus_off_after` was set, renewed or ended, for [`power_task`].
+static OFF_AFTER: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// A started `plug.usb_cycle` for [`power_task`]: data, and plug VBUS with `with_vbus`, with the tokens that end
 /// them.
@@ -532,6 +540,7 @@ pub fn init(r: PwrResources, b: board::PwrBoardResources) {
     let mut power = Power {
         plug,
         put_away: None,
+        off_after: OffAfter::new(),
         sink: PlugSink::new(role),
         pd_sink,
         // VBUS_SW comes off the receptacle before the shunt: its current isn't measured
@@ -581,16 +590,62 @@ fn sample() -> Option<Sample> {
     })
 }
 
-/// A write of `plug.vbus_mode` by the computer or the button: refused while the PD source has plug VBUS.
+/// A write of `plug.vbus_mode` by the computer or the button: refused while the PD source has plug VBUS. `ForceOff` ends
+/// `plug.vbus_off_after`.
 pub fn write_plug_mode(mode: VbusMode) -> Result<(), Refused> {
     if pd::holds_vbus() {
         return Err(Refused::PdHoldsVbus);
     }
+    let is_off = mode == VbusMode::ForceOff;
     set_plug_mode(mode)?;
+    if is_off && with(|p| p.off_after.clear()) {
+        off_after_changed();
+    }
     // a refused write changes nothing; one that went through may have re-armed a tripped switch
     crate::ww::OBSERVE.mark_changed_plug_vbus_mode();
     crate::ww::OBSERVE.mark_changed_plug_vbus();
     Ok(())
+}
+
+/// The time left of `plug.vbus_off_after`.
+pub fn plug_off_after() -> Option<Millis<u32>> {
+    let now_us = Instant::now().as_micros();
+    with(|p| p.off_after.left(now_us))
+}
+
+/// Sets, renews or ends `plug.vbus_off_after`.
+pub fn set_plug_off_after(after: Option<Millis<u32>>) -> Result<(), PowerError> {
+    let now_us = Instant::now().as_micros();
+    with(|p| p.off_after.set(after, now_us))?;
+    match after {
+        Some(after) => info!("plug goes off in {} ms", after.value),
+        None => info!("plug has no time limit"),
+    }
+    off_after_changed();
+    Ok(())
+}
+
+fn off_after_changed() {
+    OFF_AFTER.signal(());
+    crate::ww::OBSERVE.mark_changed_plug_vbus_off_after();
+}
+
+/// `plug.vbus_off_after` ran out: the PD source ends, then the plug's switch goes off, and a cycle that runs does not bring
+/// it back. Nothing here awaits, so no write of a host comes in between.
+fn time_up() {
+    if pd::holds_vbus() {
+        pd::stop();
+    }
+    with(|p| {
+        p.plug.time_up();
+        p.put_away = None;
+        p.apply();
+        p.end_timed_early();
+    });
+    info!("plug off, its time ran out");
+    crate::ww::OBSERVE.mark_changed_plug_vbus_off_after();
+    crate::ww::OBSERVE.mark_changed_plug_vbus_mode();
+    crate::ww::OBSERVE.mark_changed_plug_vbus();
 }
 
 /// Sets the mode of the plug's switch, through the guard. PWR_EN follows at once.
@@ -953,7 +1008,8 @@ pub async fn start_usb_cycle(
     Ok(())
 }
 
-/// Runs the off time of `plug.usb_cycle` and reports the edges of timed cycles from the TIM2 interrupt. A new USB
+/// Runs the off time of `plug.usb_cycle` and the countdown of `plug.vbus_off_after`, and reports the edges of timed cycles
+/// from the TIM2 interrupt. A new USB
 /// cycle (after a mode or data write ended the old one) replaces a running one, which is then answered with the
 /// state as it is.
 #[embassy_executor::task]
@@ -967,8 +1023,17 @@ pub async fn power_task() {
                 None => core::future::pending().await,
             }
         };
-        match select3(off_time, CYCLE.wait(), TIMED.wait()).await {
-            Either3::First(()) => {
+        let end = with(|p| p.off_after.end_us()).map_or(Instant::MAX, Instant::from_micros);
+        let countdown = Timer::at(end);
+        match select4(
+            off_time,
+            CYCLE.wait(),
+            TIMED.wait(),
+            select(countdown, OFF_AFTER.wait()),
+        )
+        .await
+        {
+            Either4::First(()) => {
                 let Some(req) = usb.take() else {
                     continue;
                 };
@@ -985,13 +1050,18 @@ pub async fn power_task() {
                     });
                 }
             }
-            Either3::Second(new) => {
+            Either4::Second(new) => {
                 if let Some(req) = usb.take() {
                     finish_usb(req);
                 }
                 usb = Some(new);
             }
-            Either3::Third(()) => timed_edge(),
+            Either4::Third(()) => timed_edge(),
+            Either4::Fourth(_) => {
+                if with(|p| p.off_after.take_due(Instant::now().as_micros())) {
+                    time_up();
+                }
+            }
         }
     }
 }
@@ -1148,6 +1218,7 @@ fn state_name(st: VbusState) -> defmt::Str {
         VbusState::Off => defmt::intern!("Off"),
         VbusState::On => defmt::intern!("On"),
         VbusState::Fault => defmt::intern!("Fault"),
+        VbusState::TimeUp => defmt::intern!("TimeUp"),
         VbusState::Tripped(GuardTrip::OverVoltage) => defmt::intern!("Tripped(OverVoltage)"),
         VbusState::Tripped(GuardTrip::OverCurrent) => defmt::intern!("Tripped(OverCurrent)"),
         VbusState::Tripped(GuardTrip::OverPower) => defmt::intern!("Tripped(OverPower)"),

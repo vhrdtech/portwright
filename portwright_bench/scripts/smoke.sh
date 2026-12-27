@@ -6,7 +6,7 @@ set -euo pipefail
 trip=${1:-1A}
 
 trap 'pw power off > /dev/null' EXIT
-if ! pw power on --trip "$trip" > /dev/null; then
+if ! pw power on --trip "$trip" --for 1m > /dev/null; then
     echo "FAIL: the power did not stay on with a limit of $trip" >&2
     exit 1
 fi

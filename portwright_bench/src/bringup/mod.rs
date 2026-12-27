@@ -358,6 +358,7 @@ pub(crate) fn vbus_text(state: &VbusState) -> String {
         VbusState::Off => "off".to_owned(),
         VbusState::On => "on".to_owned(),
         VbusState::Fault => "fault".to_owned(),
+        VbusState::TimeUp => "off, its time ran out".to_owned(),
         VbusState::Tripped(why) => format!("tripped: {why:?}"),
         VbusState::Unknown(_) => "a state this build does not know".to_owned(),
     }

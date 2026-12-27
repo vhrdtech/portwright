@@ -32,6 +32,7 @@ Each part of the script has one job:
 | `trip=${1:-1A}` | Takes the current limit from the first argument, 1 A without one |
 | `trap ... EXIT` | Turns the power off again when the script ends, whether it passes, fails, or breaks |
 | `pw power on --trip` | Turns on the plug's VBUS with a current limit in the [[power guard]], and fails if the guard cuts the power at once |
+| `--for 1m` | Lets Portwright turn the plug off by itself after one minute |
 | `pw power watch` | Writes 20 readings, one every 100 ms, as JSON Lines to `current.jsonl` |
 | `pw power totals` | Prints the charge, the energy, and the peak current since the power came on |
 | `jq -e` | Tests one field of the status and fails when the plug's VBUS is no longer on |
@@ -39,6 +40,11 @@ Each part of the script has one job:
 Because of `set -e`, you do not have to test `$?` after each `pw` line: any line that fails ends the script. A command
 in an `if` line is the exception, so the script can print its own message there. The `--count` option makes `pw power
 watch` stop by itself, so the script needs no timer.
+
+The `trap` line needs a script that can still run. After a `kill -9`, or when the computer hangs, the `trap` does not
+run, and the board would stay on. The `--for` option covers that case, because Portwright
+counts the time itself. Choose a time that is longer than the script needs.
+[Turning the power off after a time](switching_power.md#turning-the-power-off-after-a-time) explains the option.
 
 The status test reads the field `.plug.vbus`. It is `"on"` while the [[plug]]'s VBUS is on, and after a trip it holds
 the reason instead. The test then fails, and the script prints a message on standard error and exits with 1.

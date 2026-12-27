@@ -210,6 +210,7 @@ impl MockServer {
         let scene = self.state.scene.is_some();
         let observed = self.observe.is_active()
             && (scene
+                || self.state.off_after.end_us().is_some()
                 || self.observe.samplers().root_meter.is_sampling()
                 || self.observe.next_wake(self.clock_us).is_some());
         let log = (self.plug_rx.is_attached() || self.plug_monitor.is_attached())

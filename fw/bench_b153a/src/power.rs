@@ -1,9 +1,9 @@
 //! Plug VBUS, header VBUS, the relay and the data cut: off, and every request to change that is refused.
 
-use portwright_api::{DataPath, VbusMode, VbusState};
+use portwright_api::{DataPath, PowerError, VbusMode, VbusState};
 use portwright_board::power::{CycleError, ModeError, Timed};
 use portwright_board::shortcut::{Action, Refused};
-use ww_si::Second;
+use ww_si::{Millis, Second};
 
 use crate::expander::ExpanderDown;
 use crate::ww::ReplyTo;
@@ -62,6 +62,18 @@ pub fn write_plug_mode(mode: VbusMode) -> Result<(), Refused> {
 
 pub fn set_plug_mode(mode: VbusMode) -> Result<(), ModeError> {
     only_off(&mode)
+}
+
+/// Nothing goes on here, so there is nothing to count for.
+pub fn set_plug_off_after(after: Option<Millis<u32>>) -> Result<(), PowerError> {
+    match after {
+        None => Ok(()),
+        Some(_) => Err(PowerError::NoMeasurement),
+    }
+}
+
+pub fn plug_off_after() -> Option<Millis<u32>> {
+    None
 }
 
 pub fn set_header_mode(mode: VbusMode) -> Result<(), PowerRefused> {

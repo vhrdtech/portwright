@@ -1,0 +1,14 @@
+$ pw power on --for 10m
+plug vbus: on   off in 10m
+$ pw power off-in 30m
+plug off in: 30m
+$ pw power status
+plug    vbus   on
+        mode   on, max 5.50 V
+        off in 29m 58s
+        volts  4.961 V
+        data   connected
+header  vbus   off
+        mode   off
+        relay  open
+meter   4.961 V   1404.7 mA   6967.9 mW

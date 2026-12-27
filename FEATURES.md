@@ -1787,6 +1787,20 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   0.13.3, wire w4.7. In core, the mock (CORE-22 answers on both ports) and Python `pw.swd.port`. Not run on a board; to
   check: the setting outlives a power cycle, and `pw swd port plug` during a session on the header is refused.
 
+- 🧪 **API-89 Plug off after a time** (`plug.vbus_off_after`): the time left until the plug goes off by itself, 1 s to
+  24 h, `None` for never; joined 0.13.3, wire w4.7. The device counts, so a script that died leaves nothing on. At the end
+  the PD source stops, the mode goes to `ForceOff`, and `plug.vbus` is `TimeUp`: the LED is off, and a cycle or pulse that
+  runs then does not switch on again. A trip or fault keeps its own state. `ForceOff`, a press that puts the plug away
+  and a restart end the time; `plug.pd.source` = `Off` and a client that disconnects do not. Rules and unit tests in
+  `portwright_board/src/off_after.rs` and `power.rs` (`Switch::time_up`), the wait in the firmware's `power_task`. In core
+  (`Plug::with_off_after` sets the time before the switch-on and puts the old one back when that is refused), the mock,
+  `pw power on --for`, `pw pd source on --for`, `pw power off-in`, and Python `power.off_after`. A bare `pw power on` ends
+  an earlier time, Python's `power.on()` keeps it. Flash: `standard`
+  481.13 KiB (+1.57), `lab` 460.97 KiB (+1.75); RAM 111.02 and 121.80 KiB. Not run on a board. To check on rev B:
+  `pw-bringup` check `plug-off-after`; the red LED goes off without a blink; the time runs out with `pw` closed, with the
+  PD source in a contract (VBUS off, CC open), and in the off time of `pw power cycle --off 5s`; a renewal in time keeps
+  the plug on; a restart clears it.
+
 - 📋 **API-86 error list of pin events**: `ww_gpio` `Pin::event` lists only `Unsupported`, but the firmware also answers
   `WrongState` (analog mode), `InUse`, `Busy` and `NoPower`, so the host logs a warning at each refusal, as in API-76.
   The longer list belongs in ww_stdlib and comes with the next move of its pin.

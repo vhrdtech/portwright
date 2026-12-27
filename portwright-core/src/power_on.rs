@@ -19,6 +19,11 @@ const BATCH_AGE: Duration = Duration::from_millis(10);
 /// How much longer than the span the readings may take to arrive.
 const LATE: Duration = Duration::from_secs(2);
 
+/// The shortest `plug.vbus_off_after` (`portwright_board::off_after::OFF_AFTER_MIN`).
+pub const OFF_AFTER_MIN: Duration = Duration::from_secs(1);
+/// The longest `plug.vbus_off_after` (`portwright_board::off_after::OFF_AFTER_MAX`).
+pub const OFF_AFTER_MAX: Duration = Duration::from_secs(24 * 60 * 60);
+
 /// Plug VBUS once the guard has judged the load.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Judged {
@@ -35,7 +40,50 @@ impl Judged {
     }
 }
 
+/// What [Plug::with_off_after] did.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OffAfterSet<T> {
+    /// The answer of the switch-on.
+    pub answer: T,
+    /// The time an earlier write had left, when no new one was asked for and it was ended.
+    pub ended: Option<Duration>,
+}
+
 impl Plug<'_> {
+    /// Sets `plug.vbus_off_after` to `off_after`, then runs `switch_on`: with a time, the plug is never on without a
+    /// limit, and `None` ends a time set earlier. When the switch-on fails, the time from before is put back. A
+    /// firmware before the property takes `None` and answers a time with [Error::Unimplemented], with nothing
+    /// switched on.
+    pub async fn with_off_after<T>(
+        &self,
+        off_after: Option<Duration>,
+        switch_on: impl Future<Output = Result<T>>,
+    ) -> Result<OffAfterSet<T>> {
+        let before = match self.vbus_off_after().await {
+            Err(e) if e.is_unimplemented() && off_after.is_none() => None,
+            before => before?,
+        };
+        let is_changed = off_after.is_some() || before.is_some();
+        if is_changed {
+            self.set_vbus_off_after(off_after).await?;
+        }
+        match switch_on.await {
+            Ok(answer) => Ok(OffAfterSet {
+                answer,
+                ended: before.filter(|_| off_after.is_none()),
+            }),
+            Err(e) => {
+                if is_changed {
+                    // shorter than the range when it was about to run out
+                    let before = before.map(|left| left.max(OFF_AFTER_MIN));
+                    // the switch-on's own error says more than a link that is gone by now
+                    _ = self.set_vbus_off_after(before).await;
+                }
+                Err(e)
+            }
+        }
+    }
+
     /// Sets `mode` and answers the state once the guard has judged the load: the mode's trip delay and about 100 ms
     /// later. A load that draws more only after that trips unseen, as [Plug::vbus] then tells.
     pub async fn switch_on(&self, mode: VbusMode) -> Result<Judged> {

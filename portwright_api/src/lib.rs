@@ -97,7 +97,8 @@
 //! the trip delay of [`VbusMode::Auto`] (FW-114). [`Swd::port`] puts SWD on the plug or on the header (API-83), with
 //! [`HeaderFunction::Swd`], [`Cause::HeaderSwd`] and [`Cause::HeaderSwdReset`]. `can[]` is CAN and CAN FD on the plug
 //! and the header (API-31), its causes name CAN. `device.firmware_variant` says which of the two firmwares of a release
-//! runs (API-85). Wire `w4.7`.
+//! runs (API-85). `plug.vbus_off_after` is the time after which the plug goes off by itself (API-89), with
+//! [`VbusState::TimeUp`] and [`PowerError::OffAfterRange`]. Wire `w4.7`.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ww_api::prelude::*;
@@ -507,6 +508,17 @@ pub trait Plug {
     #[since = "w2.2"]
     #[effect(actuate)]
     fn vbus_pulse(off: Second, after: Option<Second>) -> Result<VbusPulse, PowerError>;
+    /// The time left until the plug goes off by itself, 1 s to 24 h; `None` is never, as after a start (API-89). A write
+    /// sets or renews it, `None` ends it. The device counts: a client that disconnects changes nothing.
+    ///
+    /// When it runs out, `pd.source` goes `Off` if it runs, then `vbus_mode` goes `ForceOff`, and `vbus` says
+    /// [`VbusState::TimeUp`]. A cycle or pulse that runs then does not bring VBUS back. A write of `ForceOff` to
+    /// `vbus_mode` ends the time; `pd.source` = `Off` leaves it. Observers hear when it is set, renewed, ended and at
+    /// its end, not while it counts.
+    #[errors(OffAfterRange)]
+    #[since = "w4.7"]
+    #[effect(actuate)]
+    property!(rw+observe vbus_off_after: Option<ww_si::Millis<u32>>, PowerError);
 }
 
 /// USB PD on the plug CC lines (UCPD2), Portwright as the source (API-30). The source offers one PDO, vSafe5V from the
@@ -798,6 +810,10 @@ pub enum VbusState {
     Fault,
     /// The firmware cut it.
     Tripped(GuardTrip),
+    /// Plug VBUS only: off because the time of `plug.vbus_off_after` ran out, until the next write of the mode. No fault.
+    /// A switch that was `Fault` or `Tripped` by then keeps that state.
+    #[since = "w4.7"]
+    TimeUp,
 }
 
 /// Why the firmware cut a VBUS switch.
@@ -904,6 +920,12 @@ pub enum PowerError {
     /// the computer switches on again.
     #[since = "w4.6"]
     Latched,
+    /// `plug.vbus_off_after` is outside `min..=max`.
+    #[since = "w4.7"]
+    OffAfterRange {
+        min: ww_si::Millis<u32>,
+        max: ww_si::Millis<u32>,
+    },
 }
 
 ww_api::api_error!(PowerError);

@@ -23,12 +23,13 @@ before the switch and does not pass the meter.</figcaption>
 </figure>
 
 The switch is off at power-up and after a reset, so a device on the plug stays without power until you turn it on.
-Three commands work the switch:
+Four commands work the switch:
 
 | Command | What it does |
 |---|---|
 | `pw power on` | Turns VBUS on and keeps it on while the computer's VBUS stays at or below 5.5 V. |
 | `pw power off` | Turns VBUS off. |
+| `pw power off-in` | Turns VBUS off after a time that Portwright counts. |
 | `pw power cycle` | Turns VBUS off, waits, and turns it on again in its previous mode. |
 
 ## Turning the power on and off
@@ -51,6 +52,36 @@ A device that takes more than 5.5 V from a PD charger needs `--allow-voltage`. T
 too much current, add `--trip` with a current limit. With `--trip-delay`, the limit does not apply for a moment after the
 switch-on, while the device's input capacitors charge. [Limits and safety](../intro/limits.md) explains these options and
 the [[power guard]] that enforces them.
+
+### Turning the power off after a time
+
+A script can stop in the middle of the night, and the device on the [[plug]] then stays on until somebody looks. With
+`--for`, Portwright turns the plug off by itself after a time from 1 s to 24 h. The time starts before the power comes on,
+so the device is never on without this limit. The `pw power off-in` command sets the time again:
+
+```console
+--8<-- "docs/generated/basic/switching_power/for.txt"
+```
+
+Portwright counts the time itself. It turns the plug off also when the script has ended, or when the computer no longer
+answers. A long test can therefore set a short time and renew it in its loop with `pw power off-in`. If the test stops, the
+power goes off soon after. This command only changes the time. It leaves the switch and its limits as they are.
+
+At the end of the time, Portwright stops the [USB PD source](../advanced/pd_source.md) if it runs, and turns VBUS off. A
+power cycle that runs at that moment does not turn VBUS on again. The status then gives the reason:
+
+```console
+--8<-- "docs/generated/basic/switching_power/time_up.txt"
+```
+
+Four things end the time early, and the plug then has no time limit:
+
+- `pw power off` turns the power off now.
+- `pw power on` without `--for` turns the power on to stay. The command tells you when it ended a time.
+- `pw power off-in never` ends the time and leaves the power as it is.
+- A restart of Portwright turns the power off, as always.
+
+The time is for the plug only. VBUS_SW and the relay on the header have none.
 
 ### What a USB-C device sees
 

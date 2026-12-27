@@ -203,22 +203,30 @@ impl MockServer {
     pub fn tick_by(&mut self, step_us: u64) -> u64 {
         self.clock_us += step_us;
         self.mark_target();
+        let plug_vbus = self.state.plug_vbus;
+        let plug_vbus_mode = self.state.plug_vbus_mode.clone();
+        let pd_phase = self.state.pd_phase();
+        self.state.scene_advance(step_us);
         if self.state.scene.is_some() {
-            let plug_vbus = self.state.plug_vbus;
-            let plug_vbus_mode = self.state.plug_vbus_mode.clone();
-            let pd_phase = self.state.pd_phase();
-            self.state.scene_advance(step_us);
             self.mark_changed_meter_reading();
             self.mark_changed_meter_totals();
-            if self.state.plug_vbus != plug_vbus {
-                self.mark_changed_plug_vbus();
-            }
-            if self.state.plug_vbus_mode != plug_vbus_mode {
-                self.mark_changed_plug_vbus_mode();
-            }
-            if self.state.pd_phase() != pd_phase {
-                self.mark_changed_plug_pd_state();
-            }
+        }
+        if self.state.plug_vbus != plug_vbus {
+            self.mark_changed_plug_vbus();
+        }
+        if self.state.plug_vbus_mode != plug_vbus_mode {
+            self.mark_changed_plug_vbus_mode();
+        }
+        if self.state.pd_phase() != pd_phase {
+            self.mark_changed_plug_pd_state();
+        }
+        // also a time that ran out during a call that moves the clock on
+        if std::mem::take(&mut self.state.plug_time_ran_out) {
+            self.mark_changed_plug_vbus_off_after();
+            self.mark_changed_plug_vbus_mode();
+            self.mark_changed_plug_vbus();
+            self.mark_changed_plug_pd_source();
+            self.mark_changed_plug_pd_state();
         }
         // also one that ended in the off time of a cycle
         if std::mem::take(&mut self.state.swd_went_silent) {
@@ -389,6 +397,7 @@ impl MockServer {
         self.mark_changed_meter_totals();
         self.mark_changed_plug_vbus();
         self.mark_changed_plug_vbus_mode();
+        self.mark_changed_plug_vbus_off_after();
         self.mark_changed_plug_data();
         self.mark_changed_plug_orientation();
         self.mark_changed_plug_cc();
@@ -1136,8 +1145,12 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
         value: portwright_api::VbusMode,
     ) -> SetResult<wire_weaver::Error<'_, PowerError, Cause>> {
+        let was_counting = self.state.off_after.end_us().is_some();
         if let Err(e) = self.state.write_plug_mode(value) {
             return SetError(refusal(e.into()));
+        }
+        if was_counting && self.state.off_after.end_us().is_none() {
+            self.mark_changed_plug_vbus_off_after();
         }
         self.mark_changed_plug_vbus_mode();
         self.mark_changed_plug_vbus();
@@ -1150,6 +1163,32 @@ impl MockServer {
         _cx: &mut Context<'_, impl EventOut>,
     ) -> GetResult<portwright_api::VbusMode, wire_weaver::Error<'_, PowerError, Cause>> {
         Value(self.state.plug_vbus_mode.clone())
+    }
+
+    async fn set_plug_vbus_off_after(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+        value: Option<ww_si::Millis<u32>>,
+    ) -> SetResult<wire_weaver::Error<'_, PowerError, Cause>> {
+        if self.state.faults.no_off_after {
+            return SetResult::Unimplemented;
+        }
+        let now_us = self.state.up_us;
+        if let Err(e) = self.state.off_after.set(value, now_us) {
+            return SetError(e.into());
+        }
+        self.mark_changed_plug_vbus_off_after();
+        Set
+    }
+
+    async fn get_plug_vbus_off_after(
+        &mut self,
+        _cx: &mut Context<'_, impl EventOut>,
+    ) -> GetResult<Option<ww_si::Millis<u32>>, wire_weaver::Error<'_, PowerError, Cause>> {
+        if self.state.faults.no_off_after {
+            return GetResult::Unimplemented;
+        }
+        Value(self.state.off_after.left(self.state.up_us))
     }
 
     async fn plug_vbus_cycle(

@@ -55,7 +55,7 @@ of 5.5 V, and `pw.power.on(trip=1.0)` adds a trip current of 1 A, as `pw power o
 `trip_delay=0.05`, the current is not judged in the first 50 ms after each switch-on. A call to
 `pw.power.cycle(off=1.0)` turns VBUS off for 1 s and back on, and `pw.power.off()` turns it off.
 
-Each of these calls returns a `VbusStatus`. Its `state` is `"off"`, `"on"`, `"fault"`, or `"tripped"`. After a trip,
+Each of these calls returns a `VbusStatus`. Its `state` is `"off"`, `"on"`, `"fault"`, `"tripped"`, or `"time_up"`. After a trip,
 its `trip_reason` says which limit the [[power guard]] saw exceeded: `"over_voltage"`, `"over_current"`,
 `"over_power"`, or `"above_rating"` for a VBUS above 22 V. The reason `"hardware_over_current"` means that the hardware
 cut a current above 5 A. The reason `"reverse_power"` means that the device had VBUS above
@@ -69,6 +69,12 @@ again later.
 <figcaption>The states of the plug's VBUS. A trip is a state that the script reads, and a new <code>power.on()</code>
 leaves it.</figcaption>
 </figure>
+
+To make sure that the plug does not stay on when your program stops, give it a time in seconds:
+`pw.power.on(off_after=600)`. The [[dongle]] counts the time and then turns the plug off by itself, and `state` is
+`"time_up"`. Assign `pw.power.off_after = 600` in a loop to renew the time, or `None` to end it. A later `pw.power.on()`
+without `off_after` keeps the time that is set, unlike the command `pw power on`.
+[Turning the power off after a time](../basic/switching_power.md#turning-the-power-off-after-a-time) explains the rules.
 
 This script looks for a trip current that lets a board start. It tries each limit, watches the meter for 0.5 s, and
 reads the state:

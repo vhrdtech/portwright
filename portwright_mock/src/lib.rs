@@ -28,6 +28,7 @@
 //!   (`WrongState` in `ForceOff`, `OverVoltage` above the limit), data, `usb_cycle` (the same rules with
 //!   `with_vbus`; in a [scene::Scene] the device under test attaches anew), orientation, relay. A reboot opens the
 //!   relay and switches the header's VBUS_SW off: the I/O expander resets with the MCU.
+//!   `vbus_off_after` (API-89) counts on the mock's clock, which [`MockDevice::advance`] moves on.
 //!   While the device on the plug supplies the board ([`MockState::boot_from_plug`], FW-102) nothing switches plug
 //!   VBUS on: modes and cycles are `Refused` (`Cause::PlugVbus`), the PD source is `InUse`.
 //!   After `plug.pd.caps` (API-24) a charger that keeps its VBUS ([`Charger::keeps_vbus`]) holds the switch open: modes,
@@ -116,6 +117,7 @@ pub use ww_firmware_info::ResetCause;
 use ww_si::{Ampere, Baud, Coulomb, Fixed, Joule, Point, Prefix, Second, Volt};
 
 use portwright_board::calibration::Calibration;
+use portwright_board::off_after::OffAfter;
 use portwright_board::pd::session::{self, Report, Session};
 use portwright_board::pins::{
     Change, Claims, Denied, Holder, MODE_ALTERNATE, MODE_ANALOG, MODE_INPUT, MODE_OUTPUT, PORTS,
@@ -191,6 +193,8 @@ pub struct BoardFaults {
     pub vbus_trips: bool,
     /// The firmware is one before the trip delay (FW-114): it skips the field of a mode.
     pub trip_delay_skipped: bool,
+    /// The firmware is one before `plug.vbus_off_after` (API-89).
+    pub no_off_after: bool,
     /// `gpio[0]` reads both SBU lines low, as shorted to ground.
     pub sbu_shorted: bool,
 }
@@ -309,6 +313,12 @@ pub struct MockState {
     pub plug_vbus_mode: VbusMode,
     /// The mode a press of the button ended, for the next press (API-13).
     pub put_away: Option<VbusMode>,
+    /// `plug.vbus_off_after`, on the clock `up_us` (API-89).
+    pub off_after: OffAfter,
+    /// The time that passed on the mock's clock, with a scene and without one, us.
+    pub up_us: u64,
+    /// `plug.vbus_off_after` ran out: the server tells it with the next step of the clock.
+    pub plug_time_ran_out: bool,
     /// `plug.vbus_cycle` calls that switched VBUS.
     pub vbus_cycles: u32,
     /// `plug.vbus_pulse` calls that switched VBUS (FW-32).
@@ -510,6 +520,9 @@ impl Default for MockState {
             plug_vbus: VbusState::Off,
             plug_vbus_mode: VbusMode::ForceOff,
             put_away: None,
+            off_after: OffAfter::new(),
+            up_us: 0,
+            plug_time_ran_out: false,
             vbus_cycles: 0,
             vbus_pulses: 0,
             usb_cycles: 0,
@@ -636,6 +649,7 @@ impl MockState {
         self.plug_vbus = self.apply_plug(&at_boot).unwrap_or(VbusState::Off);
         self.plug_vbus_mode = at_boot;
         self.put_away = None;
+        self.off_after.clear();
     }
 
     /// The I/O expander resets with the MCU and the enables have pull-downs: the relay opens, the header's VBUS_SW and
@@ -706,6 +720,10 @@ impl MockState {
     /// The on edge of a cycle: plug VBUS back in its mode, as `Switch::cycle_end` of `portwright_board::power`. A
     /// refusal latches as a trip. `supply_seen`: an ADC update saw the plug with the switch off.
     fn cycle_end(&mut self, supply_seen: bool) -> core::result::Result<(), ModeError> {
+        // the plug's time ran out in the off time: the state says so
+        if self.plug_vbus_mode == VbusMode::ForceOff {
+            return Ok(());
+        }
         let state = if supply_seen {
             self.apply_plug(&self.plug_vbus_mode)
         } else {
@@ -727,6 +745,7 @@ impl MockState {
         self.plug_vbus = VbusState::Off;
         self.plug_vbus_mode = VbusMode::ForceOff;
         self.put_away = None;
+        self.off_after.clear();
         self.plug_supply_mv = mv;
         self.set_plug_role(Role::Sink);
         self.plug_sink = PlugSink::new(Role::Sink);
@@ -1456,7 +1475,7 @@ impl MockDevice {
         MockHandle(self.jobs.clone())
     }
 
-    /// Moves the scene clock on by `by` (nothing without a scene), as if the bench sat that long.
+    /// Moves the mock's clock on by `by`, and the scene with it, as if the bench sat that long.
     pub async fn advance(&self, by: std::time::Duration) {
         let us = u64::try_from(by.as_micros()).unwrap_or(u64::MAX);
         self.with(move |s| {

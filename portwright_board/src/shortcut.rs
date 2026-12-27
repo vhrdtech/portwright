@@ -149,13 +149,16 @@ pub fn press(action: Action, plug: &Plug<'_>) -> Result<Step, Refused> {
         return Err(Refused::PdHoldsVbus);
     }
     match (plug.vbus, action) {
-        (VbusState::On | VbusState::Off, Action::CycleVbus) => Ok(Step::Cycle(CYCLE)),
+        (VbusState::On | VbusState::Off | VbusState::TimeUp, Action::CycleVbus) => {
+            Ok(Step::Cycle(CYCLE))
+        }
         (VbusState::On, _) => Ok(Step::PutAway),
         // a cycle that could not end leaves its mode standing with the switch off: the guard decides again
         (VbusState::Off, _) if *plug.mode != VbusMode::ForceOff => {
             Ok(Step::BringBack(plug.mode.clone()))
         }
-        (VbusState::Off, _) => match plug.put_away {
+        // the time that ran out put no mode away, as a write of `ForceOff` doesn't
+        (VbusState::Off | VbusState::TimeUp, _) => match plug.put_away {
             Some(mode) => Ok(Step::BringBack(mode.clone())),
             None => Err(CycleError::WrongState.into()),
         },
@@ -261,6 +264,19 @@ mod tests {
                 "{action:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_plug_whose_time_ran_out_is_off_not_latched() {
+        let plug = Plug {
+            mode: &VbusMode::ForceOff,
+            vbus: VbusState::TimeUp,
+            ..PLUG
+        };
+        assert_eq!(
+            press(Action::ToggleVbus, &plug),
+            Err(Refused::Cycle(CycleError::WrongState))
+        );
     }
 
     #[test]

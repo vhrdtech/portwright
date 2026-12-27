@@ -296,6 +296,17 @@ pub static CHECKS: &[Check] = &[
         ..POWER
     },
     Check {
+        id: "plug-off-after",
+        covers: "API-89",
+        what: "plug VBUS goes off by itself when the time set for it is over, and comes on again after that",
+        setups: &[Alone],
+        switches: "plug VBUS at 5 V",
+        heat: PLUG_PATH,
+        takes: Duration::from_secs(4),
+        how: How::Run(checks::plug_off_after),
+        ..POWER
+    },
+    Check {
         id: "device-current",
         covers: "FW-98",
         what: "current into the device on the plug over 5 s, and VBUS stays on",

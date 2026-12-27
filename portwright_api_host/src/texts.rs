@@ -110,6 +110,11 @@ fn power(item: &str, e: &PowerError) -> (DeviceErrorKind, String) {
         PowerError::AfterRange { max } => {
             invalid(&format!("after delay must be up to {}", micros(max.value)))
         }
+        PowerError::OffAfterRange { min, max } => invalid(&format!(
+            "the time until the plug goes off must be {} s to {} h",
+            min.value / 1_000,
+            max.value / 3_600_000
+        )),
         PowerError::CurrentAbove { max } => {
             invalid(&format!("trip current must be up to {} A", max.to_f64()))
         }
@@ -412,6 +417,14 @@ mod tests {
             },
         );
         assert_eq!(text, "off time must be 10 us to 1 s");
+        let (_, text) = power(
+            "Plug::vbus_off_after",
+            &PowerError::OffAfterRange {
+                min: Millis::new(1_000),
+                max: Millis::new(86_400_000),
+            },
+        );
+        assert_eq!(text, "the time until the plug goes off must be 1 s to 24 h");
         let (_, text) = pd_source(&PdSourceError::CurrentRange {
             min_ma: 100,
             max_ma: 3000,

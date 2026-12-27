@@ -1,6 +1,6 @@
 // portwright_api 0.13.3 traits and types, saved by `ww api save`.
 // Do not edit, bump the crate version and save a new snapshot instead.
-// shrink_wrap sha256: 1d7cbcc606875fbe44760c00083ee15c4c6e04064e4b23572d951050ad21a830
+// shrink_wrap sha256: f4aecd2e8eeb5e514cb5e2c4f20d3e735ee9948375b7d70cefc363e9ddb6c5df
 (magic: 2837124336, ww_self_version: (major: 0, minor: 18, patch: 0), root: (docs: [
     "WireWeaver API of the portwright firmware (`portwright_api/` in the repo root), served by `fw/portwright/src/ww/`.",
     "",
@@ -101,7 +101,8 @@
     "the trip delay of [`VbusMode::Auto`] (FW-114). [`Swd::port`] puts SWD on the plug or on the header (API-83), with",
     "[`HeaderFunction::Swd`], [`Cause::HeaderSwd`] and [`Cause::HeaderSwdReset`]. `can[]` is CAN and CAN FD on the plug",
     "and the header (API-31), its causes name CAN. `device.firmware_variant` says which of the two firmwares of a release",
-    "runs (API-85). Wire `w4.7`.",
+    "runs (API-85). `plug.vbus_off_after` is the time after which the plug goes off by itself (API-89), with",
+    "[`VbusState::TimeUp`] and [`PowerError::OffAfterRange`]. Wire `w4.7`.",
 ], crate_idx: 0, trait_name: "portwright_api", items: [
     (id: 0, kind: Trait(trait_idx: 0, omitted: None), multiplicity: Flat, since: None, ident: "Bringup", docs: [], optional: None, meta: None, identity: None),
     (id: 1, kind: Trait(trait_idx: 1, omitted: None), multiplicity: Flat, since: None, ident: "Device", docs: [], optional: None, meta: None, identity: None),
@@ -305,13 +306,13 @@
         (docs: [], ident: "Blink", fields: Named([
             (ident: Some("on"), default: None, since: None, ty: Instance(type_idx: 6, args: [
                 Type(OutOfLine(type_idx: 29)),
-                Type(OutOfLine(type_idx: 44)),
+                Type(OutOfLine(type_idx: 34)),
                 Type(NumericAny(Base(U16))),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
             (ident: Some("off"), default: None, since: None, ty: Instance(type_idx: 6, args: [
                 Type(OutOfLine(type_idx: 29)),
-                Type(OutOfLine(type_idx: 44)),
+                Type(OutOfLine(type_idx: 34)),
                 Type(NumericAny(Base(U16))),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
@@ -319,7 +320,7 @@
         (docs: [], ident: "Breath", fields: Named([
             (ident: Some("period"), default: None, since: None, ty: Instance(type_idx: 6, args: [
                 Type(OutOfLine(type_idx: 29)),
-                Type(OutOfLine(type_idx: 44)),
+                Type(OutOfLine(type_idx: 34)),
                 Type(NumericAny(Base(U16))),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
@@ -391,6 +392,10 @@
         ], ident: "Tripped", fields: Unnamed([
             (ident: None, default: None, since: None, ty: OutOfLine(type_idx: 61), docs: [], slot: None, series_opaque: false),
         ]), discriminant: 3, since: None),
+        (docs: [
+            "Plug VBUS only: off because the time of `plug.vbus_off_after` ran out, until the next write of the mode. No fault.",
+            "A switch that was `Fault` or `Tripped` by then keeps that state.",
+        ], ident: "TimeUp", fields: Unit, discriminant: 4, since: Some((line: 4, revision: 7))),
     ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
     InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
         "How the firmware drives a VBUS switch. The limits apply to the receptacle VBUS (`meter.reading`). More modes",
@@ -426,7 +431,7 @@
             ]), docs: [], slot: None, series_opaque: false),
             (ident: Some("trip_delay"), default: Some(Bool(false)), since: Some((line: 4, revision: 7)), ty: Instance(type_idx: 6, args: [
                 Type(OutOfLine(type_idx: 29)),
-                Type(OutOfLine(type_idx: 44)),
+                Type(OutOfLine(type_idx: 34)),
                 Type(NumericAny(Base(U32))),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [
@@ -547,6 +552,22 @@
             "`plug.vbus` is `Fault` or `Tripped`. Only a press of the button gets this ([`InputEvent::Acted`]): a call from",
             "the computer switches on again.",
         ], ident: "Latched", fields: Unit, discriminant: 14, since: Some((line: 4, revision: 6))),
+        (docs: [
+            "`plug.vbus_off_after` is outside `min..=max`.",
+        ], ident: "OffAfterRange", fields: Named([
+            (ident: Some("min"), default: None, since: None, ty: Instance(type_idx: 6, args: [
+                Type(OutOfLine(type_idx: 29)),
+                Type(OutOfLine(type_idx: 34)),
+                Type(NumericAny(Base(U32))),
+                Type(OutOfLine(type_idx: 9)),
+            ]), docs: [], slot: None, series_opaque: false),
+            (ident: Some("max"), default: None, since: None, ty: Instance(type_idx: 6, args: [
+                Type(OutOfLine(type_idx: 29)),
+                Type(OutOfLine(type_idx: 34)),
+                Type(NumericAny(Base(U32))),
+                Type(OutOfLine(type_idx: 9)),
+            ]), docs: [], slot: None, series_opaque: false),
+        ]), discriminant: 15, since: Some((line: 4, revision: 7))),
     ], path: None, instance_of: None, future_version: Some(Variant(ident: "Unknown", bits: None)))), crate_idx: 0),
     InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
         "Who owns the header\'s H1 / H2 pins.",
@@ -717,6 +738,24 @@
             "How much later than asked the off edge came (interrupt latency), in microseconds.",
         ], slot: None, series_opaque: false),
     ]), sparse: false, path: None, instance_of: None, extra: None)), crate_idx: 0),
+    SkippedFullVersion(crate_idx: 2, type_name: "prefix::Milli", signature: [
+        7,
+        175,
+        60,
+        138,
+        129,
+        156,
+        98,
+        240,
+        166,
+        65,
+        67,
+        34,
+        94,
+        47,
+        153,
+        11,
+    ]),
     InLine(ty: Enum((size: Unsized, repr: Nibble, crate_idx: 0, docs: [
         "What `plug.pd.source` is set to. A setting from a newer host is refused.",
     ], ident: "PdSource", generics: [], variants: [
@@ -760,13 +799,13 @@
         ], ident: "SenderResponseRange", fields: Named([
             (ident: Some("min"), default: None, since: None, ty: Instance(type_idx: 6, args: [
                 Type(OutOfLine(type_idx: 29)),
-                Type(OutOfLine(type_idx: 44)),
+                Type(OutOfLine(type_idx: 34)),
                 Type(NumericAny(Base(U32))),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
             (ident: Some("max"), default: None, since: None, ty: Instance(type_idx: 6, args: [
                 Type(OutOfLine(type_idx: 29)),
-                Type(OutOfLine(type_idx: 44)),
+                Type(OutOfLine(type_idx: 34)),
                 Type(NumericAny(Base(U32))),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
@@ -864,13 +903,13 @@
         ], ident: "WaitRange", fields: Named([
             (ident: Some("min"), default: None, since: None, ty: Instance(type_idx: 6, args: [
                 Type(OutOfLine(type_idx: 29)),
-                Type(OutOfLine(type_idx: 44)),
+                Type(OutOfLine(type_idx: 34)),
                 Type(NumericAny(Base(U32))),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
             (ident: Some("max"), default: None, since: None, ty: Instance(type_idx: 6, args: [
                 Type(OutOfLine(type_idx: 29)),
-                Type(OutOfLine(type_idx: 44)),
+                Type(OutOfLine(type_idx: 34)),
                 Type(NumericAny(Base(U32))),
                 Type(OutOfLine(type_idx: 9)),
             ]), docs: [], slot: None, series_opaque: false),
@@ -983,24 +1022,6 @@
         74,
         63,
         13,
-    ]),
-    SkippedFullVersion(crate_idx: 2, type_name: "prefix::Milli", signature: [
-        7,
-        175,
-        60,
-        138,
-        129,
-        156,
-        98,
-        240,
-        166,
-        65,
-        67,
-        34,
-        94,
-        47,
-        153,
-        11,
     ]),
     InLine(ty: Struct((size: Unsized, crate_idx: 0, docs: [
         "Totals since boot or [`PowerMeter::reset_totals`].",
@@ -2372,13 +2393,29 @@
             "Answered when VBUS is back on, with the edges as the timer saw them. `Refused` while a cycle runs,",
             "`WrongState` in `ForceOff`.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
+        (id: 9, kind: Property(ty: Option(some_ty: Instance(type_idx: 6, args: [
+            Type(OutOfLine(type_idx: 29)),
+            Type(OutOfLine(type_idx: 34)),
+            Type(NumericAny(Base(U32))),
+            Type(OutOfLine(type_idx: 9)),
+        ])), access: ReadWrite(observe: true), write_err_ty: Some(OutOfLine(type_idx: 21)), errors: Some([
+            (ident: "OffAfterRange", nested: None),
+        ]), batched: None), multiplicity: Flat, since: Some((line: 4, revision: 7)), ident: "vbus_off_after", docs: [
+            "The time left until the plug goes off by itself, 1 s to 24 h; `None` is never, as after a start (API-89). A write",
+            "sets or renews it, `None` ends it. The device counts: a client that disconnects changes nothing.",
+            "",
+            "When it runs out, `pd.source` goes `Off` if it runs, then `vbus_mode` goes `ForceOff`, and `vbus` says",
+            "[`VbusState::TimeUp`]. A cycle or pulse that runs then does not bring VBUS back. A write of `ForceOff` to",
+            "`vbus_mode` ends the time; `pd.source` = `Off` leaves it. Observers hear when it is set, renewed, ended and at",
+            "its end, not while it counts.",
+        ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
     ], compact_id: None, meta: None), crate_idx: 0),
     InLine(level: (docs: [
         "USB PD on the plug CC lines (UCPD2), Portwright as the source (API-30). The source offers one PDO, vSafe5V from the",
         "receptacle VBUS, and runs the usbpd source policy engine; `messages` carries every message both ways, raw, with",
         "the device time, for logs that are merged with the sink\'s side.",
     ], crate_idx: 0, trait_name: "PlugPd", items: [
-        (id: 0, kind: Property(ty: OutOfLine(type_idx: 34), access: ReadWrite(observe: true), write_err_ty: Some(OutOfLine(type_idx: 35)), errors: Some([
+        (id: 0, kind: Property(ty: OutOfLine(type_idx: 35), access: ReadWrite(observe: true), write_err_ty: Some(OutOfLine(type_idx: 36)), errors: Some([
             (ident: "InUse", nested: None),
             (ident: "CurrentRange", nested: None),
             (ident: "SenderResponseRange", nested: None),
@@ -2397,7 +2434,7 @@
             "lines open. A current above what the receptacle side can give, or a sender-response time out of range, is",
             "`CurrentRange` or `SenderResponseRange`.",
         ], optional: None, meta: Some((claim: None, shares: [], labels: [], effects: (64), track: None, staged: false, lifecycle: None, safe: None)), identity: None),
-        (id: 1, kind: Property(ty: OutOfLine(type_idx: 36), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "state", docs: [
+        (id: 1, kind: Property(ty: OutOfLine(type_idx: 37), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: None), multiplicity: Flat, since: None, ident: "state", docs: [
             "Where the source stands: attach, contract, a sink without PD.",
         ], optional: None, meta: None, identity: None),
         (id: 2, kind: Method(args: [
@@ -2405,7 +2442,7 @@
                 Type(OutOfLine(type_idx: 29)),
                 Type(OutOfLine(type_idx: 9)),
             ]), default: None, flatten: false),
-        ], return_ty: Some(Result(ok_ty: OutOfLine(type_idx: 37), err_ty: OutOfLine(type_idx: 38))), errors: Some([
+        ], return_ty: Some(Result(ok_ty: OutOfLine(type_idx: 38), err_ty: OutOfLine(type_idx: 39))), errors: Some([
             (ident: "InUse", nested: None),
             (ident: "WaitRange", nested: None),
             (ident: "PlugVbusOn", nested: None),
@@ -2477,7 +2514,7 @@
             "Bring-up and production test: raw pins, hub registers, UCPD, LEDs (API-18). `Unimplemented` in a firmware",
             "built without the `debug-api` feature.",
         ], optional: None, meta: None, identity: None),
-        (id: 15, kind: StreamFn(ty: OutOfLine(type_idx: 39), delivery: Counted, args: [], return_ty: None, errors: None, batched: None, batch_item_ty: None), multiplicity: Flat, since: Some((line: 3, revision: 0)), ident: "pd_log", docs: [
+        (id: 15, kind: StreamFn(ty: OutOfLine(type_idx: 40), delivery: Counted, args: [], return_ty: None, errors: None, batched: None, batch_item_ty: None), multiplicity: Flat, since: Some((line: 3, revision: 0)), ident: "pd_log", docs: [
             "Every USB PD message sent and received on both ports, raw, with the attach, VBUS and reset events between",
             "them and the device time: one log for the plug (UCPD2) and the receptacle (UCPD1), so a host lines up both",
             "sides (FW-58). Unit: one record.",
@@ -2494,17 +2531,17 @@
     InLine(level: (docs: [
         "Power meter on the receptacle side: VBUS_IN and the current to the DUT, from one ADC window.",
     ], crate_idx: 0, trait_name: "PowerMeter", items: [
-        (id: 0, kind: Property(ty: OutOfLine(type_idx: 40), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: Some(SharedClock)), multiplicity: Flat, since: None, ident: "reading", docs: [
+        (id: 0, kind: Property(ty: OutOfLine(type_idx: 41), access: ReadOnly(observe: true), write_err_ty: None, errors: None, batched: Some(SharedClock)), multiplicity: Flat, since: None, ident: "reading", docs: [
             "The latest reading, averaged over `window`. `OnChange` means a move beyond `deadband`. Observed in",
             "`Samples` mode: every ADC sequence (714 µs, ~1.4 kHz; longer while `adc` samples more inputs: with H0",
             "806 µs, with the SBU lines and VIO too 1082 µs), each 32x oversampled in hardware but not averaged over",
             "`window`, with its own time. With an `every`, one row per interval: the mean of every sequence since the row before, at the time of its last one.",
         ], optional: None, meta: None, identity: None),
-        (id: 1, kind: Property(ty: Instance(type_idx: 41, args: [
-            Type(OutOfLine(type_idx: 42)),
+        (id: 1, kind: Property(ty: Instance(type_idx: 42, args: [
+            Type(OutOfLine(type_idx: 43)),
             Type(Instance(type_idx: 6, args: [
-                Type(OutOfLine(type_idx: 43)),
                 Type(OutOfLine(type_idx: 44)),
+                Type(OutOfLine(type_idx: 34)),
                 Type(NumericAny(Base(I32))),
                 Type(OutOfLine(type_idx: 9)),
             ])),

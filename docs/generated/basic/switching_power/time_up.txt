@@ -1,0 +1,9 @@
+$ pw power status
+plug    vbus   off (its time ran out)
+        mode   off
+        volts  0.000 V
+        data   connected
+header  vbus   off
+        mode   off
+        relay  open
+meter   5.080 V   0.0 mA   0.0 mW

@@ -92,7 +92,7 @@ class Totals:
     def energy_wh(self) -> float: ...
 
 class VbusStatus:
-    state: Literal["off", "on", "fault", "tripped", "unknown"]
+    state: Literal["off", "on", "fault", "tripped", "time_up", "unknown"]
     trip_reason: (
         Literal[
             "over_voltage",
@@ -188,13 +188,20 @@ class UartConfig:
         """A copy with the fields named changed: `pw.settings.uart_plug = pw.settings.uart_plug.replace(baud=921600)`."""
 
 class Power:
-    def on(self, max_voltage: float = 5.5, trip: float | None = None, trip_delay: float = 0.0) -> VbusStatus: ...
+    def on(
+        self,
+        max_voltage: float = 5.5,
+        trip: float | None = None,
+        trip_delay: float = 0.0,
+        off_after: float | None = None,
+    ) -> VbusStatus: ...
     def off(self) -> VbusStatus: ...
     def cycle(self, off: float = 0.5, release_sbu: bool = False, after: float | None = None) -> VbusStatus: ...
     def pulse(self, off: float = 0.001, after: float | None = None) -> VbusPulse: ...
     @property
     def state(self) -> VbusStatus: ...
     mode: VbusMode
+    off_after: float | None
 
 class MeterWatch:
     def __iter__(self) -> MeterWatch: ...

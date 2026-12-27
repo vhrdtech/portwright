@@ -7,6 +7,7 @@ use std::io::{self, BufWriter, Write};
 use std::path::PathBuf;
 use std::time::{Duration, UNIX_EPOCH};
 
+use super::power::{note_ended, parse_off_after};
 use crate::cli::Format;
 use crate::context::Context;
 use crate::exit::ExitCode;
@@ -77,6 +78,10 @@ pub enum SourceCmd {
         /// SenderResponseTimer in ms (24 to 1000) instead of the spec's 30 ms: out of spec, for a slow sink
         #[arg(long)]
         sender_response_ms: Option<u32>,
+        /// Stop the source and turn plug VBUS off after this time, 1s to 24h; the dongle counts. Without it the source
+        /// stays on, and a time set earlier ends
+        #[arg(long = "for", value_name = "DURATION", value_parser = parse_off_after)]
+        off_after: Option<Duration>,
     },
     /// Stop the PD source: CC open, plug VBUS off
     Off,
@@ -597,6 +602,7 @@ pub fn run(ctx: &Context, command: Pd) -> anyhow::Result<ExitCode> {
         Pd::Caps { wait } => return caps(ctx, *wait),
         Pd::Status | Pd::Source(_) => {}
     }
+    let mut ended = None;
     let status = super::with_dongle(ctx, async |dongle| {
         let plug = dongle.plug();
         match command {
@@ -604,9 +610,13 @@ pub fn run(ctx: &Context, command: Pd) -> anyhow::Result<ExitCode> {
             Pd::Source(SourceCmd::On {
                 current,
                 sender_response_ms,
+                off_after,
             }) => {
-                plug.set_pd_source(portwright_core::pd::source(current, sender_response_ms))
-                    .await?
+                let source = portwright_core::pd::source(current, sender_response_ms);
+                let set = plug
+                    .with_off_after(off_after, plug.set_pd_source(source))
+                    .await?;
+                ended = set.ended;
             }
             Pd::Source(SourceCmd::Off) => plug.set_pd_source(PdSource::Off).await?,
         }
@@ -615,6 +625,7 @@ pub fn run(ctx: &Context, command: Pd) -> anyhow::Result<ExitCode> {
             state: plug.pd_state().await?,
         })
     })?;
+    note_ended(ctx, ended);
     Output::stdout(ctx).emit(&status)?;
     Ok(ExitCode::Success)
 }

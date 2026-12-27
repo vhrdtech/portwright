@@ -209,6 +209,11 @@ Options:
 
           [default: auto]
 
+      --for <DURATION>
+          Stop the source and turn plug VBUS off after this time, 1s to 24h; the
+          dongle counts. Without it the source stays on, and a time set earlier
+          ends
+
       --lock-wait <DURATION>
           Wait up to DURATION for a dongle another job holds (`device lock`)
           instead of failing at once

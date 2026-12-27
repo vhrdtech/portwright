@@ -46,6 +46,66 @@ fn outputs_stay_on_after_pw_exits() {
     assert!(status.stdout.contains("on"), "{status:?}");
 }
 
+/// A time on the plug (API-89): shown, renewed, ended by a switch-on without one, and the plug off when it is over.
+#[test]
+fn power_on_for_a_time() {
+    let bench = Bench::new(Scene::Phone);
+    let run = |line: &str| {
+        let run = bench.run(line);
+        assert_eq!(run.code, ExitCode::Success, "{run:?}");
+        run
+    };
+    let on = run("pw power on --for 10m");
+    assert_eq!(on.stdout, "plug vbus: on   off in 10m\n");
+    assert!(on.stderr.is_empty(), "{on:?}");
+    assert!(run("pw power status").stdout.contains("off in"));
+
+    let on = run("pw power on");
+    assert_eq!(on.stdout, "plug vbus: on\n");
+    assert!(on.stderr.contains("ended the time set earlier"), "{on:?}");
+    assert!(run("pw power on").stderr.is_empty(), "nothing to end");
+
+    run("pw power on --trip 3A --for 10m");
+    let renewed = run("pw --format json power off-in 10s");
+    let renewed: serde_json::Value = serde_json::from_str(&renewed.stdout).unwrap();
+    assert_eq!(renewed["off_after_s"], 10);
+    let status = run("pw power status");
+    assert!(
+        status.stdout.contains("auto, max 5.50 V / 3.000 A"),
+        "the limits stay: {status:?}"
+    );
+    run("pw power watch --interval 1s --count 12");
+    let status = run("pw --format json power status");
+    let status: serde_json::Value = serde_json::from_str(&status.stdout).unwrap();
+    assert_eq!(status["plug"]["vbus"], "time_up", "{status}");
+    assert!(status["plug"]["off_after_s"].is_null(), "{status}");
+
+    run("pw power on --for 10m");
+    assert_eq!(run("pw power off-in never").stdout, "plug off in: never\n");
+    for wrong in ["pw power on --for 25h", "pw power off-in 0s"] {
+        assert_eq!(bench.run(wrong).code, ExitCode::BadArgs, "{wrong}");
+    }
+}
+
+/// `pw pd source on --for`: the source ends when the time is over; `pw power off-in` renews it while the source runs.
+#[test]
+fn pd_source_on_for_a_time() {
+    let bench = Bench::new(Scene::Phone);
+    for line in [
+        "pw power off",
+        "pw pd source on --for 10m",
+        "pw power off-in 1s",
+        "pw power watch --interval 100ms --count 15",
+    ] {
+        let run = bench.run(line);
+        assert_eq!(run.code, ExitCode::Success, "{run:?}");
+    }
+    bench.with_state(|s| {
+        assert_eq!(s.pd_source, portwright_core::api::PdSource::Off);
+        assert_eq!(s.plug_vbus, VbusState::TimeUp);
+    });
+}
+
 /// Runs `setup` unrecorded on a fresh bench with `scene`, then each part's lines in turn on the same bench, and
 /// checks each part's transcript against `docs/generated/<name>`, after a second bench printed the same.
 fn check_session(scene: Scene, setup: &[&str], parts: &[(&str, &[&str])]) {
@@ -91,6 +151,27 @@ fn book_output_switching_power() {
             ),
         ],
     );
+}
+
+/// Switching power for a time: set with the switch-on, shown, renewed, and run out.
+#[test]
+fn book_output_switching_power_for_a_time() {
+    let session = || {
+        let bench = Bench::new(Scene::Phone);
+        bench.run("pw power off");
+        let set = bench.transcript(&[
+            "pw power on --for 10m",
+            "pw power off-in 30m",
+            "pw power status",
+        ]);
+        bench.run("pw power off-in 1s");
+        bench.run("pw power watch --interval 100ms --count 15");
+        [set, bench.transcript(&["pw power status"])]
+    };
+    let [set, over] = session();
+    assert_eq!([&set, &over], [&session()[0], &session()[1]]);
+    book_outputs::check("basic/switching_power/for.txt", &set);
+    book_outputs::check("basic/switching_power/time_up.txt", &over);
 }
 
 /// Measuring current: the phone's totals counted from a reset, and the meter as JSON lines for a script.
