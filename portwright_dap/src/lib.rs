@@ -191,10 +191,13 @@ fn sequences(request: &[u8], kind: Sequence) -> Shape {
 }
 
 /// Why the assembler is waiting, for the firmware to pick how long: see [`Timeout::millis`].
+///
+/// From 1 on: `None` is 0 then, and the firmware's static [`Assembler`] lies in `.bss` instead of taking its size in flash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 pub enum Timeout {
     /// The request is known to be incomplete: the rest must follow.
-    Rest,
+    Rest = 1,
     /// A full packet of a command [`shape`] does not know: more may follow or not.
     Unknown,
 }
@@ -224,46 +227,45 @@ pub enum Dropped {
     /// The request is longer than the buffer. It is over: the host reads the answer now.
     TooLong { command: u8 },
     /// The response would not fit the DAP packet.
-    ResponseTooLong,
+    ResponseTooLong { command: u8 },
 }
+
+/// The bytes of one request or answer, never longer than the DAP packet.
+pub type Packet<const N: usize = DAP_PACKET_SIZE> = heapless::Vec<u8, N, u16>;
 
 /// What to do after a USB packet or a timeout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
-    /// Read the next packet at [`Assembler::len`], waiting no longer than [`Assembler::pending`] says.
+    /// Read the next packet, waiting no longer than [`Assembler::pending`] says.
     Continue,
-    /// The first `n` bytes of the buffer are a complete request. The assembler is empty again.
-    Execute(usize),
+    /// [`Assembler::request`] is a complete request, until the next packet.
+    Execute,
     /// A request was thrown away, nothing to run. The assembler is ready for the next one.
     Dropped(Dropped),
 }
 
-/// Puts a DAP request together from USB packets. The buffer belongs to the caller: every packet is read to
-/// `buffer[assembler.len()..]`, then reported with [`Assembler::packet`].
+/// Puts a DAP request of at most `N` bytes together from USB packets, each given to [`Assembler::packet`].
 #[derive(Debug, Default)]
-pub struct Assembler {
-    len: usize,
+pub struct Assembler<const N: usize = DAP_PACKET_SIZE> {
+    /// The request so far; the last one while `wait` is `None`.
+    request: Packet<N>,
     wait: Option<Timeout>,
     /// The command of a request that turned out too long: its packets are ignored until the transfer ends.
     skipping: Option<u8>,
 }
 
-impl Assembler {
+impl<const N: usize> Assembler<N> {
     pub const fn new() -> Self {
         Assembler {
-            len: 0,
+            request: Packet::new(),
             wait: None,
             skipping: None,
         }
     }
 
-    /// Bytes of the current request received so far: where the next packet goes in the buffer.
-    pub fn len(&self) -> usize {
-        self.len
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len == 0
+    /// The request that [`Event::Execute`] reported.
+    pub fn request(&self) -> &[u8] {
+        &self.request
     }
 
     /// `None`: between requests, wait for as long as it takes. `Some`: inside one, call [`Assembler::timeout`]
@@ -274,73 +276,89 @@ impl Assembler {
 
     /// Forget everything: the USB connection went away.
     pub fn reset(&mut self) {
-        *self = Assembler::new();
+        self.request.clear();
+        self.end();
     }
 
-    /// A USB packet of `n` bytes was read to `buffer[self.len()..]`. `buffer` is the whole request buffer, its
-    /// length the largest request accepted; `max_packet` is the endpoint's max packet size, which that length
-    /// must be a multiple of so there is always room for one more packet while a request is incomplete.
-    pub fn packet(&mut self, buffer: &[u8], n: usize, max_packet: usize) -> Event {
-        let short = n < max_packet;
+    /// The next packet starts a request.
+    fn end(&mut self) {
+        self.wait = None;
+        self.skipping = None;
+    }
+
+    /// The next USB packet, `max_packet` the endpoint's max packet size. A request that is longer than `N` bytes is
+    /// skipped to its end.
+    pub fn packet(&mut self, packet: &[u8], max_packet: usize) -> Event {
+        let short = packet.len() < max_packet;
         if let Some(command) = self.skipping {
             if short {
-                self.reset();
+                self.end();
                 return Event::Dropped(Dropped::TooLong { command });
             }
             return Event::Continue;
         }
-        let len = (self.len + n).min(buffer.len());
-        if len == 0 {
+        if self.wait.is_none() {
+            self.request.clear();
+        }
+        let first = self.request.first().or(packet.first()).copied();
+        let Some(command) = first else {
             // a zero-length packet between requests: a host that does terminate exact multiples
             return Event::Continue;
+        };
+        if self.request.extend_from_slice(packet).is_err() {
+            return if short {
+                self.end();
+                Event::Dropped(Dropped::TooLong { command })
+            } else {
+                self.skip(command)
+            };
         }
-        let full = len == buffer.len();
-        match shape(&buffer[..len]) {
+        let len = self.request.len();
+        match shape(&self.request) {
             Shape::Known {
                 request,
                 response_max,
             } if len >= request => {
-                self.reset();
-                if response_max > buffer.len() {
-                    Event::Dropped(Dropped::ResponseTooLong)
+                self.end();
+                if response_max > N {
+                    Event::Dropped(Dropped::ResponseTooLong { command })
                 } else {
-                    Event::Execute(len)
+                    Event::Execute
                 }
             }
             Shape::Known { .. } | Shape::NeedMore if short => {
-                self.reset();
+                self.end();
                 Event::Dropped(Dropped::Truncated)
             }
             Shape::Unknown if short || len >= DAP_PACKET_SIZE => {
-                self.reset();
-                Event::Execute(len)
+                self.end();
+                Event::Execute
             }
-            _ if full && !short => {
-                self.reset();
-                self.skipping = buffer.first().copied();
-                self.wait = Some(Timeout::Rest);
-                Event::Continue
-            }
-            Shape::Known { .. } | Shape::NeedMore => self.more(len, Timeout::Rest),
-            Shape::Unknown => self.more(len, Timeout::Unknown),
+            _ if self.request.is_full() && !short => self.skip(command),
+            Shape::Known { .. } | Shape::NeedMore => self.more(Timeout::Rest),
+            Shape::Unknown => self.more(Timeout::Unknown),
         }
     }
 
-    fn more(&mut self, len: usize, wait: Timeout) -> Event {
-        self.len = len;
+    fn skip(&mut self, command: u8) -> Event {
+        self.skipping = Some(command);
+        self.more(Timeout::Rest)
+    }
+
+    fn more(&mut self, wait: Timeout) -> Event {
         self.wait = Some(wait);
         Event::Continue
     }
 
     /// No packet arrived within [`Assembler::pending`].
     pub fn timeout(&mut self) -> Event {
-        let (len, wait, skipping) = (self.len, self.wait, self.skipping);
-        self.reset();
+        let (wait, skipping) = (self.wait, self.skipping);
+        self.end();
         if let Some(command) = skipping {
             return Event::Dropped(Dropped::TooLong { command });
         }
         match wait {
-            Some(Timeout::Unknown) => Event::Execute(len),
+            Some(Timeout::Unknown) => Event::Execute,
             Some(Timeout::Rest) => Event::Dropped(Dropped::Truncated),
             None => Event::Continue,
         }
@@ -403,12 +421,11 @@ mod tests {
     /// packets of `MPS` (no zero-length packet after a full last one, like probe-rs), `None` is a silence long
     /// enough for the timeout. Returns the executed requests and the drops, in order.
     fn run(transfers: &[Option<&[u8]>]) -> Vec<Result<Vec<u8>, Dropped>> {
-        let mut buffer = [0u8; DAP_PACKET_SIZE];
-        let mut asm = Assembler::new();
+        let mut asm = Assembler::<DAP_PACKET_SIZE>::new();
         let mut out = Vec::new();
-        let mut record = |event: Event, buffer: &[u8]| match event {
+        let mut record = |event: Event, request: &[u8]| match event {
             Event::Continue => {}
-            Event::Execute(n) => out.push(Ok(buffer[..n].to_vec())),
+            Event::Execute => out.push(Ok(request.to_vec())),
             Event::Dropped(why) => out.push(Err(why)),
         };
         for transfer in transfers {
@@ -419,15 +436,12 @@ mod tests {
                         chunks.push(&[]);
                     }
                     for chunk in chunks {
-                        let at = asm.len();
-                        assert!(buffer.len() - at >= MPS, "no room for a packet at {at}");
-                        buffer[at..at + chunk.len()].copy_from_slice(chunk);
-                        record(asm.packet(&buffer, chunk.len(), MPS), &buffer);
+                        record(asm.packet(chunk, MPS), asm.request());
                     }
                 }
                 None => {
                     if asm.pending().is_some() {
-                        record(asm.timeout(), &buffer);
+                        record(asm.timeout(), asm.request());
                     }
                 }
             }
@@ -581,11 +595,11 @@ mod tests {
             .collect::<Vec<u8>>();
         let vendor = [0x80; MPS];
         for (first, command) in [(&buffer[..], 0x06), (&vendor[..], 0x80)] {
-            let mut a = Assembler::new();
-            assert_eq!(a.packet(first, MPS, MPS), Event::Continue);
-            assert_eq!(a.packet(first, MPS, MPS), Event::Continue);
+            let mut a = Assembler::<MPS>::new();
+            assert_eq!(a.packet(first, MPS), Event::Continue);
+            assert_eq!(a.packet(first, MPS), Event::Continue);
             let over = Event::Dropped(Dropped::TooLong { command });
-            assert_eq!(a.packet(first, 7, MPS), over);
+            assert_eq!(a.packet(&first[..7], MPS), over);
             assert_eq!(a.pending(), None);
         }
     }
@@ -632,10 +646,13 @@ mod tests {
         assert_eq!(run(&[Some(&block_read(127))]), [Ok(block_read(127))]);
         assert_eq!(
             run(&[Some(&block_read(128))]),
-            [Err(Dropped::ResponseTooLong)]
+            [Err(Dropped::ResponseTooLong { command: 0x06 })]
         );
         let reads = transfer_request(0, 128);
-        assert_eq!(run(&[Some(&reads)]), [Err(Dropped::ResponseTooLong)]);
+        assert_eq!(
+            run(&[Some(&reads)]),
+            [Err(Dropped::ResponseTooLong { command: 0x05 })]
+        );
         let reads = transfer_request(0, 127);
         assert_eq!(run(&[Some(&reads)]), [Ok(reads.clone())]);
     }
@@ -662,20 +679,44 @@ mod tests {
 
     #[test]
     fn pending_says_how_long_to_wait() {
-        let mut buffer = [0u8; DAP_PACKET_SIZE];
-        let mut asm = Assembler::new();
+        let mut asm = Assembler::<DAP_PACKET_SIZE>::new();
         assert_eq!(asm.pending(), None);
-        buffer[..MPS].copy_from_slice(&block_write(126)[..MPS]);
-        assert_eq!(asm.packet(&buffer, MPS, MPS), Event::Continue);
-        assert_eq!((asm.len(), asm.pending()), (MPS, Some(Timeout::Rest)));
+        assert_eq!(asm.packet(&block_write(126)[..MPS], MPS), Event::Continue);
+        assert_eq!(
+            (asm.request().len(), asm.pending()),
+            (MPS, Some(Timeout::Rest))
+        );
         asm.reset();
-        assert!(asm.is_empty());
-        buffer[..MPS].fill(0x80);
-        assert_eq!(asm.packet(&buffer, MPS, MPS), Event::Continue);
+        assert!(asm.request().is_empty());
+        assert_eq!(asm.packet(&[0x80; MPS], MPS), Event::Continue);
         assert_eq!(asm.pending(), Some(Timeout::Unknown));
-        assert_eq!(asm.timeout(), Event::Execute(MPS));
+        assert_eq!(asm.timeout(), Event::Execute);
+        assert_eq!(asm.request(), [0x80; MPS]);
         assert_eq!(asm.pending(), None);
         assert_eq!(asm.timeout(), Event::Continue);
+    }
+
+    #[test]
+    fn a_request_fills_the_buffer_and_not_one_byte_more() {
+        // packets of a size that the buffer is no multiple of
+        let request = [0x80; 40];
+        let mut asm = Assembler::<100>::new();
+        assert_eq!(asm.packet(&request, 40), Event::Continue);
+        assert_eq!(asm.packet(&request, 40), Event::Continue);
+        assert_eq!(asm.packet(&request[..20], 40), Event::Execute);
+        assert_eq!(asm.request().len(), 100);
+        let over = Event::Dropped(Dropped::TooLong { command: 0x80 });
+        for end in [21, 39] {
+            assert_eq!(asm.packet(&request, 40), Event::Continue);
+            assert_eq!(asm.packet(&request, 40), Event::Continue);
+            assert_eq!(asm.packet(&request[..end], 40), over, "{end}");
+        }
+        for _ in 0..3 {
+            assert_eq!(asm.packet(&request, 40), Event::Continue);
+        }
+        assert_eq!(asm.packet(&[], 40), over);
+        assert_eq!(asm.packet(&[0x80], 40), Event::Execute);
+        assert_eq!(asm.request(), [0x80]);
     }
 
     #[test]

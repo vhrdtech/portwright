@@ -21,7 +21,7 @@ use wire_weaver::prelude::*;
 /// Answer buffers of the debug level: the handlers answer borrowed slices of these.
 pub(super) struct DebugState {
     ports: [PortRegs; 6],
-    bytes: [u8; hub::SMBUS_BLOCK_MAX],
+    bytes: hub::SmbusBlock,
     words: [u32; portwright_board::pins::REG_READ_MAX_WORDS as usize],
     /// Number of the last SMBus request, to tell its answer from a late one.
     seq: u8,
@@ -31,7 +31,7 @@ impl DebugState {
     pub(super) fn new() -> Self {
         DebugState {
             ports: pins::dump(),
-            bytes: [0; hub::SMBUS_BLOCK_MAX],
+            bytes: hub::SmbusBlock::new(),
             words: [0; portwright_board::pins::REG_READ_MAX_WORDS as usize],
             seq: 0,
         }
@@ -182,16 +182,14 @@ impl ServerState {
         self.debug.seq = self.debug.seq.wrapping_add(1);
         let request = hub::SmbusRequest {
             seq: self.debug.seq,
-            write: false,
             reg,
-            len,
-            data: [0; hub::SMBUS_BLOCK_MAX],
+            transfer: hub::SmbusTransfer::Read(len),
         };
         match hub::smbus(request).await {
             Ok(data) => {
                 self.debug.bytes = data;
                 Ready(Ok(MaxLen::new_unchecked(RefVec::new_bytes(
-                    &self.debug.bytes[..len as usize],
+                    &self.debug.bytes,
                 ))))
             }
             Err(e) => Ready(Err(smbus_error(e))),
@@ -218,18 +216,15 @@ impl ServerState {
             crate::crash_test::ask(crash);
             return Ready(Ok(()));
         }
-        if bytes.len() > hub::SMBUS_BLOCK_MAX {
+        let Ok(block) = hub::SmbusBlock::from_slice(bytes) else {
             return Ready(Err(invalid(1, Cause::AtMost32Bytes)));
-        }
-        self.debug.seq = self.debug.seq.wrapping_add(1);
-        let mut request = hub::SmbusRequest {
-            seq: self.debug.seq,
-            write: true,
-            reg,
-            len: bytes.len() as u8,
-            data: [0; hub::SMBUS_BLOCK_MAX],
         };
-        request.data[..bytes.len()].copy_from_slice(bytes);
+        self.debug.seq = self.debug.seq.wrapping_add(1);
+        let request = hub::SmbusRequest {
+            seq: self.debug.seq,
+            reg,
+            transfer: hub::SmbusTransfer::Write(block),
+        };
         cnt!(debug_hub_writes: u32);
         Ready(hub::smbus(request).await.map(|_| ()).map_err(smbus_error))
     }

@@ -154,7 +154,7 @@ reason = "guards the transmit buffer against a frame above the MTU, which smoltc
 places = [
     "<bedrock_usb::ncm::driver::TxToken as embassy_net_driver::TxToken>::consume slice",
     "<bedrock_usb::ncm::driver::TxToken as embassy_net_driver::TxToken>::consume panic 3",
-    "bedrock_usb::ncm::driver::send panic 3",
+    "bedrock_usb::ncm::driver::send panic",
 ]
 
 [[accept]]
@@ -183,7 +183,7 @@ places = [
     "bedrock_usb::ncm::ntb::write_header slice 2",
     "bedrock_usb::v4::driver::bus_reset bounds 2",
     "bedrock_usb::v4::driver::reset_double bounds",
-    "bedrock_usb::v4::endpoint::read_packet slice 2",
+    "bedrock_usb::v4::endpoint::read_packet slice",
     "bedrock_usb::v4::endpoint::write_packet slice 2",
 ]
 
@@ -204,7 +204,7 @@ places = [
 reason = "the divisor is a power of ten, never 0, and the store holds the number of the type"
 places = [
     "<u8 as exact_units::fixed::storage::Storage>::from_int defmt",
-    "<ww_si::Quantity>::to_fixed defmt 3",
+    "<ww_si::Quantity>::to_fixed defmt 2",
     "exact_units::si_prefix::ratio::scale_pow10_u32 division",
 ]
 
@@ -216,7 +216,7 @@ places = [
     "<usb251xb::device::Usb251xb>::configure slice",
     "usb251xb::config::string_chunks slice 6",
     "usb251xb::smbus::block_read bounds",
-    "usb251xb::smbus::block_write slice 2",
+    "usb251xb::smbus::block_write slice 3",
 ]
 
 [[accept]]
@@ -529,31 +529,17 @@ places = [
 ]
 
 [[accept]]
-reason = "the assembler never lets the length pass the buffer; `Dap::process` limits the length of an answer"
+reason = "the driver gives no more bytes than the buffer has; an answer goes out in pieces of a packet, never of 0 bytes"
 places = [
-    "<portwright::cmsis_dap::Bridge>::serve slice 4",
+    "<portwright::cmsis_dap::Bridge>::serve slice",
+    "<portwright::cmsis_dap::Bridge>::serve panic",
     "<portwright::cmsis_dap::CmsisDap>::write_response panic 2",
-    "portwright::cmsis_dap::refuse slice",
 ]
 
 [[accept]]
-reason = "lengths come from the hub's constant configuration, or are limited to `SMBUS_BLOCK_MAX`"
+reason = "lengths come from the hub's constant configuration"
 places = [
     "<portwright::hub::Hub>::check slice 3",
-    "<portwright::hub::Hub>::smbus slice 6",
-]
-
-[[accept]]
-reason = "`check_ops`, `check_read` and `check_write` limit number and lengths before the transfer; an address is 7 bits"
-places = [
-    "<portwright::ww::ServerState>::i2c_i2c_read slice 3",
-    "<portwright::ww::ServerState>::i2c_i2c_scan bounds 2",
-    "<portwright::ww::ServerState>::i2c_i2c_scan slice",
-    "<portwright::ww::ServerState>::i2c_i2c_transaction slice 5",
-    "<portwright::ww::ServerState>::i2c_i2c_write slice 2",
-    "portwright::i2c::scan bounds",
-    "portwright::i2c::transfer slice 2",
-    "portwright::i2c::transfer panic 3",
 ]
 
 [[accept]]
@@ -563,7 +549,6 @@ places = [
     "<portwright::ww::ServerState>::process_root_uart bounds",
     "portwright::sbu_uart::queue slice",
     "portwright::sbu_uart::send slice 4",
-    "portwright::uart::rx_loop slice",
     "portwright::uart::tx_loop slice",
     "portwright::uart::write_all slice",
 ]
@@ -583,12 +568,6 @@ places = [
 ]
 
 [[accept]]
-reason = "the job has room for the bits it asks for"
-places = [
-    "<portwright::swd::SwdHost as portwright_dap::dap::Host>::clock_in slice",
-]
-
-[[accept]]
 reason = "a slot of the controller from a constant table, or an item written into the space its buffer has left"
 places = [
     "<portwright::can::driver::Outbox>::settle panic",
@@ -604,7 +583,6 @@ places = [
 [[accept]]
 reason = "the index of a port, a pin or a client, checked when the request was read; lengths of what was just written"
 places = [
-    "<portwright::ww::ServerState>::debug_hub_read slice",
     "<portwright::ww::ServerState>::observe_request slice",
     "<portwright::ww::ServerState>::poll_properties bounds",
     "<portwright::ww::ServerState>::poll_properties slice 2",
@@ -627,12 +605,8 @@ places = [
     "<portwright_board::net::dhcp::Message>::set slice",
     "<portwright_board::net::http::Head>::feed panic",
     "<portwright_board::net::http::Request>::header panic",
-    "<portwright_board::pd::Record>::data slice",
-    "<portwright_board::pd::Record>::message slice 2",
-    "<portwright_board::pd::sink::Message>::as_bytes slice",
-    "<portwright_board::ring::Ring>::pop bounds",
     "<portwright_board::rx_pool::RxSlot>::bytes slice",
-    "<portwright_board::rx_pool::RxSlot>::push slice 2",
+    "<portwright_board::rx_pool::RxSlot>::push slice",
     "<portwright_board::rx_pool::RxSlot>::rest slice",
     "portwright_board::can::queue::wrapped panic",
     "portwright_board::hub::check slice",
@@ -646,15 +620,4 @@ places = [
     "<portwright_board::vio::dac::Code>::new division",
     "portwright_board::can::rate_segments panic",
     "portwright_board::can::trim::relative_ppm division",
-]
-
-[[accept]]
-reason = "a job asks only for bits that a request has, and `Response` checks its room"
-places = [
-    "<portwright_dap::Assembler>::timeout slice",
-    "<portwright_dap::dap::Job>::clock_in slice",
-    "<portwright_dap::dap::Job>::clock_out slice 2",
-    "<portwright_dap::dap::Job>::clock_out panic 2",
-    "<portwright_dap::dap::Response>::put slice",
-    "<portwright_dap::dap::Response>::set slice",
 ]

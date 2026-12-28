@@ -15,7 +15,14 @@ pub const CHUNK_MAX: usize = ww_uart::UART_CHUNK_MAX.get() as usize;
 /// Slots of the pool.
 pub const RX_SLOTS: usize = 16;
 
+/// More bytes than an [`RxSlot`] has room for: none of them went in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoRoom;
+
 /// Received bytes, up to one chunk, and how many were lost on the way just before them.
+///
+/// Not a `heapless::Vec`: the receive tasks read from the DMA ring right into [`RxSlot::rest`], and without `unsafe` a
+/// `Vec` takes only bytes that are somewhere else already. `len` is never above [`CHUNK_MAX`].
 pub struct RxSlot {
     /// Bytes lost before these: received while the port got no slot.
     pub lost: u32,
@@ -77,17 +84,21 @@ impl RxSlot {
     }
 
     /// The first `n` bytes of [RxSlot::rest] were filled.
-    pub fn extend(&mut self, n: usize) {
-        self.len = (self.len as usize + n).min(self.data.len()) as u16;
+    pub fn extend(&mut self, n: usize) -> Result<(), NoRoom> {
+        if n > CHUNK_MAX - usize::from(self.len) {
+            return Err(NoRoom);
+        }
+        self.len += n as u16;
+        Ok(())
     }
 
-    /// Adds as many of `bytes` as fit and returns how many.
-    pub fn push(&mut self, bytes: &[u8]) -> usize {
-        let rest = self.rest();
-        let n = bytes.len().min(rest.len());
-        rest[..n].copy_from_slice(&bytes[..n]);
-        self.extend(n);
-        n
+    /// Adds all of `bytes`, or nothing.
+    pub fn push(&mut self, bytes: &[u8]) -> Result<(), NoRoom> {
+        let Some((to, _)) = self.rest().split_at_mut_checked(bytes.len()) else {
+            return Err(NoRoom);
+        };
+        to.copy_from_slice(bytes);
+        self.extend(bytes.len())
     }
 }
 
@@ -417,9 +428,15 @@ mod tests {
     fn a_slot_takes_more_bytes_of_its_kind_until_full() {
         let mut slot = RxSlot::EMPTY;
         slot.start(3, 0, 7);
-        assert_eq!(slot.push(&[1; CHUNK_MAX - 2]), CHUNK_MAX - 2);
+        assert_eq!(slot.push(&[1; CHUNK_MAX - 2]), Ok(()));
         assert!(slot.takes(3, 2) && !slot.takes(3, 3) && !slot.takes(0, 1));
-        assert_eq!(slot.push(&[2; 5]), 2);
+        assert_eq!(slot.push(&[2; 3]), Err(NoRoom));
+        assert_eq!(slot.extend(3), Err(NoRoom));
+        assert_eq!(slot.bytes().len(), CHUNK_MAX - 2, "nothing went in");
+        assert_eq!(slot.push(&[2; 2]), Ok(()));
+        assert!(slot.rest().is_empty());
+        assert_eq!((slot.push(&[]), slot.push(&[3])), (Ok(()), Err(NoRoom)));
+        assert_eq!(slot.extend(usize::MAX), Err(NoRoom));
         assert_eq!((slot.bytes().len(), slot.lost), (CHUNK_MAX, 7));
         slot.start(3, RX_PARITY, 0);
         assert!(!slot.takes(3, 1));

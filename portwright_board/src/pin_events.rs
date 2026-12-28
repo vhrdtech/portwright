@@ -201,10 +201,7 @@ pub struct Line {
 impl Line {
     pub const fn new() -> Self {
         Line {
-            queue: Ring::new(Edge {
-                at_us: 0,
-                rising: false,
-            }),
+            queue: Ring::new(),
             state: State::Off,
             sources: Sources {
                 rising: false,

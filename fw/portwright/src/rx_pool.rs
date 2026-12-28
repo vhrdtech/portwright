@@ -80,7 +80,7 @@ pub fn begin(
         // Safety: the server task is at an older slot and does not run before this task waits
         let slot = unsafe { &mut *SLOTS.slot(index) };
         if slot.takes(tag, head.len()) {
-            slot.push(head);
+            put(slot, head);
             return Some(Chunk {
                 port,
                 index,
@@ -94,7 +94,7 @@ pub fn begin(
             // Safety: the pool gave it to this caller alone
             let slot = unsafe { &mut *SLOTS.slot(index) };
             slot.start(tag, core::mem::take(flags), core::mem::take(lost));
-            slot.push(head);
+            put(slot, head);
             Some(Chunk {
                 port,
                 index,
@@ -117,6 +117,14 @@ pub fn begin(
             });
             None
         }
+    }
+}
+
+/// Puts `head` into a slot that has room for it; what did not go in would show up as lost there.
+fn put(slot: &mut RxSlot, head: &[u8]) {
+    if slot.push(head).is_err() {
+        cnt::cnt!(uart_rx_slot_full: u32, warn);
+        slot.lost = slot.lost.saturating_add(head.len() as u32);
     }
 }
 

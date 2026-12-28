@@ -2,7 +2,7 @@
 //! so a host that does not read loses bytes at the same fill as on a dongle.
 
 use super::server::{MockServer, UART_TX_BUF, api_impl};
-use portwright_board::rx_pool::{CHUNK_MAX, Port, RX_SLOTS, RxPool, RxSlot, Stream, Take};
+use portwright_board::rx_pool::{CHUNK_MAX, NoRoom, Port, RX_SLOTS, RxPool, RxSlot, Stream, Take};
 use wire_weaver::prelude::*;
 use ww_si::Second;
 use ww_stream::tx::Counted;
@@ -39,19 +39,26 @@ impl RxQueue {
             && let Some(slot) = self.pool.newest(stream)
             && self.slots[slot as usize].takes(tag, bytes.len())
         {
-            self.slots[slot as usize].push(bytes);
+            count_unfit(self.slots[slot as usize].push(bytes), lost, bytes);
             return true;
         }
         match self.pool.take(stream, lost) {
             Take::Slot(slot) => {
                 self.slots[slot as usize].start(tag, 0, core::mem::take(lost));
-                self.slots[slot as usize].push(bytes);
+                count_unfit(self.slots[slot as usize].push(bytes), lost, bytes);
                 self.pool.fill(port, slot);
             }
             Take::Full => *lost = lost.saturating_add(bytes.len() as u32),
             Take::Closed => return false,
         }
         true
+    }
+}
+
+/// Bytes that did not fit their slot are lost before the next one.
+fn count_unfit(pushed: Result<(), NoRoom>, lost: &mut u32, bytes: &[u8]) {
+    if pushed.is_err() {
+        *lost = lost.saturating_add(bytes.len() as u32);
     }
 }
 

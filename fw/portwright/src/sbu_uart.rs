@@ -950,7 +950,10 @@ impl<'a> Receiver<'a> {
                 match self.uart.read(&mut rest[..len]).await {
                     Ok(n) => {
                         to_terminal(slot.rest().get(..n).unwrap_or_default());
-                        slot.extend(n);
+                        if slot.extend(n).is_err() {
+                            cnt::cnt!(uart_rx_slot_full: u32, warn);
+                            break;
+                        }
                     }
                     Err(e) => {
                         self.flags |= error_flag(e);

@@ -1236,6 +1236,7 @@ dependencies = [
  "embassy-sync",
  "embassy-time",
  "embedded-hal 1.0.0",
+ "heapless",
  "panic-probe",
  "portable-atomic",
  "portwright_api",
@@ -1301,6 +1302,7 @@ name = "portwright_board"
 version = "0.40.0"
 dependencies = [
  "defmt 1.2.0",
+ "heapless",
  "portwright_api",
  "portwright_boot",
  "shrink_wrap",
@@ -1318,6 +1320,9 @@ version = "0.40.0"
 [[package]]
 name = "portwright_dap"
 version = "0.40.0"
+dependencies = [
+ "heapless",
+]
 
 [[package]]
 name = "proc-bitfield"

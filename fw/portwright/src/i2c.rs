@@ -25,18 +25,13 @@ use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
 use embedded_hal::i2c::Operation;
 use portwright_api::{Cause, Orientation};
-use portwright_board::i2c::{self as rules, Bus, Failure, Fault, Lines, OpShape};
+use portwright_board::i2c::{
+    self as rules, Bus, Data, Failure, Fault, Found, Lines, OpShape, Xfer,
+};
 use portwright_board::per_port;
 use portwright_board::per_port::PerPort;
 use portwright_board::pins::{Denied, Holder};
 use wire_weaver::prelude::CommonError;
-
-/// One call's data in or out: the write bytes of all its operations, the bytes read.
-pub const WRITE_BUF: usize = rules::WRITE_LEN_MAX;
-pub const READ_BUF: usize = rules::READ_LEN_MAX;
-
-/// An operation of a request: `Write(n)` takes the next `n` bytes of the request's data.
-pub type Op = OpShape;
 
 pub struct Request {
     pub bus: Bus,
@@ -59,29 +54,20 @@ pub enum Req {
     Wiggle(u8),
 }
 
-pub struct Xfer {
-    pub addr: u8,
-    pub ops: [Op; rules::OPS_MAX],
-    pub n_ops: u8,
-    pub data: [u8; WRITE_BUF],
-    pub delay_after_ms: u32,
-}
-
 #[allow(clippy::large_enum_variant)] // as Req
 pub enum Reply {
     Done,
     Read {
         start_us: u32,
         end_us: u32,
-        len: u16,
-        data: [u8; READ_BUF],
+        data: Data,
     },
     Time {
         start_us: u32,
         end_us: u32,
     },
     Scan {
-        found: [u8; 16],
+        found: Found,
     },
     Lines(Lines),
     Failed(Failure),
@@ -449,35 +435,22 @@ async fn transfer(bus: Bus, on: &mut On, x: &Xfer) -> Reply {
         count(&stuck);
         return Reply::Failed(stuck);
     }
-    let mut data = [0u8; READ_BUF];
-    let ops = &x.ops[..x.n_ops as usize];
-    let mut reads = 0usize;
-    let result = {
-        // the operations as embedded-hal's, writes cut from the request's data, reads from the reply's buffer
-        let mut wr = &x.data[..];
-        let mut rd = &mut data[..];
-        let mut hal: [Operation<'_>; rules::OPS_MAX] =
-            core::array::from_fn(|_| Operation::Write(&[]));
-        for (slot, op) in hal.iter_mut().zip(ops) {
-            *slot = match *op {
-                Op::Write(n) => {
-                    let (a, rest) = wr.split_at(n.min(wr.len()));
-                    wr = rest;
-                    Operation::Write(a)
-                }
-                Op::Read(n) => {
-                    reads += n;
-                    let (a, rest) = core::mem::take(&mut rd).split_at_mut(n.min(READ_BUF));
-                    rd = rest;
-                    Operation::Read(a)
-                }
-            };
-        }
+    let reads = x.ops().iter().map(|op| match *op {
+        OpShape::Read(n) => n,
+        OpShape::Write(_) => 0,
+    });
+    let mut data = Data::new();
+    if data.resize_default(reads.sum()).is_err() {
+        return broken();
+    }
+    let (result, start_us) = {
+        let Some(mut hal) = operations(x, &mut data) else {
+            return broken();
+        };
         let start_us = us();
-        let r = on.i2c.transaction(x.addr, &mut hal[..ops.len()]).await;
+        let r = on.i2c.transaction(x.addr, &mut hal).await;
         (r, start_us)
     };
-    let (result, start_us) = result;
     let end_us = us();
     if let Err(e) = result {
         return failed(bus, on, e, 0);
@@ -485,26 +458,57 @@ async fn transfer(bus: Bus, on: &mut On, x: &Xfer) -> Reply {
     if x.delay_after_ms > 0 {
         Timer::after(Duration::from_millis(x.delay_after_ms as u64)).await;
     }
-    if reads > 0 {
+    if data.is_empty() {
+        Reply::Time { start_us, end_us }
+    } else {
         Reply::Read {
             start_us,
             end_us,
-            len: reads as u16,
             data,
         }
-    } else {
-        Reply::Time { start_us, end_us }
     }
 }
 
+/// The operations of `x` as embedded-hal's: writes cut from its data, reads from `data`. `None`: they do not add up to
+/// the bytes there are.
+fn operations<'a>(
+    x: &'a Xfer,
+    data: &'a mut [u8],
+) -> Option<heapless::Vec<Operation<'a>, { rules::OPS_MAX }, u8>> {
+    let (mut wr, mut rd) = (x.data(), data);
+    let mut hal = heapless::Vec::new();
+    for op in x.ops() {
+        let op = match *op {
+            OpShape::Write(n) => {
+                let (bytes, rest) = wr.split_at_checked(n)?;
+                wr = rest;
+                Operation::Write(bytes)
+            }
+            OpShape::Read(n) => {
+                let (bytes, rest) = rd.split_at_mut_checked(n)?;
+                rd = rest;
+                Operation::Read(bytes)
+            }
+        };
+        hal.push(op).ok()?;
+    }
+    Some(hal)
+}
+
+/// A transfer whose lengths do not fit: `check_ops` refuses it before it comes here.
+fn broken() -> Reply {
+    cnt!(i2c_xfer_broken: u32, warn);
+    Reply::Failed(Failure::Bus)
+}
+
 /// A one-byte read at every address of [rules::SCAN_RANGE]: a device that acknowledges is there (a zero-length write
-/// is not possible on this controller). The found addresses go into a 128-bit mask.
+/// is not possible on this controller).
 async fn scan(bus: Bus, on: &mut On) -> Reply {
     if let Some(stuck) = rules::stuck(read_lines(bus, on.o)) {
         count(&stuck);
         return Reply::Failed(stuck);
     }
-    let mut found = [0u8; 16];
+    let mut found = Found::new();
     let mut b = [0u8; 1];
     for addr in rules::SCAN_RANGE.0..=rules::SCAN_RANGE.1 {
         match select(
@@ -513,7 +517,11 @@ async fn scan(bus: Bus, on: &mut On) -> Reply {
         )
         .await
         {
-            Either::First(Ok(())) => found[addr as usize / 8] |= 1 << (addr % 8),
+            Either::First(Ok(())) => {
+                if found.push(addr).is_err() {
+                    cnt!(i2c_scan_overflows: u32, warn);
+                }
+            }
             Either::First(Err(i2c::Error::Nack)) => {}
             Either::First(Err(e)) => {
                 let f = rules::classify(fault(e), 0, read_lines(bus, on.o));

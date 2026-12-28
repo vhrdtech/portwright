@@ -6,3 +6,4 @@ license.workspace = true
 description = "CMSIS-DAP commands and request framing for the Portwright firmware"
 
 [dependencies]
+heapless = { version = "0.9.3", default-features = false }

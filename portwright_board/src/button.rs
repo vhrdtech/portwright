@@ -341,12 +341,6 @@ pub struct Edge {
 const _: () = assert!(size_of::<Edge>() == 12, "an edge grew");
 
 impl Edge {
-    /// Fills the unset slots of the ring.
-    const EMPTY: Edge = Edge {
-        t_ms: 0,
-        kind: EdgeKind::Pressed,
-    };
-
     /// As the API sends it.
     pub fn to_api(&self) -> InputEvent {
         match self.kind {
@@ -407,7 +401,7 @@ impl Inputs {
             presses: 0,
             last_held_ms: 0,
             action: None,
-            edges: Ring::new(Edge::EMPTY),
+            edges: Ring::new(),
         }
     }
 

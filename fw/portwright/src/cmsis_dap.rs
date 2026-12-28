@@ -17,7 +17,7 @@ use embassy_futures::select::{Either, Either4, select, select4};
 use embassy_time::{Duration, Timer, with_timeout};
 use portwright_dap::dap::{self, Dap, Host};
 use portwright_dap::silence::{Silence, TICK_MS};
-use portwright_dap::{Assembler, DAP_PACKET_SIZE, Dropped, Event, response_needs_zlp};
+use portwright_dap::{Assembler, DAP_PACKET_SIZE, Dropped, Event, Packet, response_needs_zlp};
 use static_cell::ConstStaticCell;
 
 use crate::power;
@@ -140,13 +140,14 @@ pub struct Bridge {
 }
 
 struct Packets {
-    request: [u8; DAP_PACKET_SIZE],
-    answer: [u8; DAP_PACKET_SIZE],
+    assembler: Assembler,
+    /// Between answers it takes the USB packets on their way to the assembler.
+    answer: Packet,
 }
 
 static PACKETS: ConstStaticCell<Packets> = ConstStaticCell::new(Packets {
-    request: [0; DAP_PACKET_SIZE],
-    answer: [0; DAP_PACKET_SIZE],
+    assembler: Assembler::new(),
+    answer: Packet::new(),
 });
 
 impl Bridge {
@@ -164,14 +165,16 @@ impl Bridge {
     /// ([`Silence`]).
     async fn serve(&mut self) {
         let session = self.host.connected();
-        let mut assembler = Assembler::new();
+        let Packets { assembler, answer } = &mut *self.packets;
+        assembler.reset();
         let mut silence = Silence::new(swd::silence_target(), power::gives_plug_vbus());
         // a request that is half there is finished first: its rest is no request of its own
         while self.host.connected() == session || assembler.pending().is_some() {
-            // Always room for a packet: an incomplete request is a whole number of packets short of the buffer.
-            let packet = self
-                .usb
-                .read_packet(&mut self.packets.request[assembler.len()..]);
+            const { assert!(MAX_PACKET_SIZE <= DAP_PACKET_SIZE) };
+            if answer.resize_default(MAX_PACKET_SIZE).is_err() {
+                cnt!(dap_no_room: u32, warn);
+            }
+            let packet = self.usb.read_packet(answer);
             let event = match select4(
                 swd::wait_release_request(),
                 packet,
@@ -188,7 +191,7 @@ impl Bridge {
                 }
                 Either4::Second(Ok(n)) => {
                     silence.packet(power::gives_plug_vbus());
-                    assembler.packet(&self.packets.request, n, MAX_PACKET_SIZE)
+                    assembler.packet(&answer[..n], MAX_PACKET_SIZE)
                 }
                 Either4::Second(Err(EndpointError::Disabled)) => {
                     self.host.disconnect();
@@ -209,26 +212,25 @@ impl Bridge {
                     continue;
                 }
             };
-            let (request, answer) = (&self.packets.request, &mut self.packets.answer);
-            let len = match event {
+            match event {
                 Event::Continue => continue,
-                Event::Execute(n) => {
+                Event::Execute => {
                     self.host.begin();
                     self.dap
-                        .process(&mut self.host, &request[..n], answer)
-                        .await
+                        .process(&mut self.host, assembler.request(), answer)
+                        .await;
                 }
                 Event::Dropped(Dropped::Truncated) => {
                     cnt!(dap_requests_truncated: u32);
                     continue;
                 }
-                Event::Dropped(Dropped::TooLong { command }) => refuse(command, answer),
-                Event::Dropped(Dropped::ResponseTooLong) => refuse(request[0], answer),
-            };
-            if len == 0 {
+                Event::Dropped(
+                    Dropped::TooLong { command } | Dropped::ResponseTooLong { command },
+                ) => refuse(command, answer),
+            }
+            if answer.is_empty() {
                 continue;
             }
-            let answer = &self.packets.answer[..len];
             match with_timeout(RESPONSE_TIMEOUT, self.usb.write_response(answer)).await {
                 Ok(Ok(())) => {}
                 Ok(Err(_)) => {
@@ -266,15 +268,12 @@ pub async fn dap_task(bridge: &'static mut Bridge) -> ! {
     }
 }
 
-/// The answer to a request that does not fit the buffer: its length.
-fn refuse(command: u8, answer: &mut [u8]) -> usize {
+/// The answer to a request that does not fit the buffer.
+fn refuse(command: u8, answer: &mut Packet) {
     cnt!(dap_too_long: u32);
+    answer.clear();
     let refusal = dap::refusal(command).unwrap_or(&[dap::INVALID]);
-    match answer.get_mut(..refusal.len()) {
-        Some(to) => {
-            to.copy_from_slice(refusal);
-            refusal.len()
-        }
-        None => 0,
+    if answer.extend_from_slice(refusal).is_err() {
+        cnt!(dap_no_room: u32, warn);
     }
 }

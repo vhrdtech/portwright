@@ -192,9 +192,10 @@ fn run<F: Future>(f: F) -> F::Output {
 }
 
 fn ask(dap: &mut Dap, target: &mut Target, request: &[u8]) -> Vec<u8> {
-    let mut response = [0xAA; crate::DAP_PACKET_SIZE];
-    let n = run(dap.process(target, request, &mut response));
-    response[..n].to_vec()
+    // of the request before
+    let mut response = crate::Packet::from_array([0xAA; crate::DAP_PACKET_SIZE]);
+    run(dap.process(target, request, &mut response));
+    response.to_vec()
 }
 
 /// One request to a fresh processor.
@@ -629,4 +630,14 @@ fn no_request_panics_and_every_answer_fits_its_shape() {
             assert!(answer.len() <= response_max, "{q:02x?}");
         }
     }
+}
+
+#[test]
+fn an_answer_that_does_not_fit_is_a_failure_and_not_cut_in_silence() {
+    // `Assembler` refuses this one first: 200 words are more than a packet
+    let mut t = Target::default();
+    let answer = once(&mut t, &[0x06, 0, 200, 0, AP_DRW_READ]);
+    assert_eq!(answer[..4], [0x06, 127, 0, ACK_PROTOCOL]);
+    assert_eq!(answer.len(), crate::DAP_PACKET_SIZE);
+    assert_eq!(answer[4..], words(100, 127));
 }

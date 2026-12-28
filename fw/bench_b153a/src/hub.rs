@@ -25,7 +25,9 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
 use portwright_api::{BoardVariant, HubLoss, HubState};
-use portwright_board::hub::{Check, HubLife, RecoveryStep, check, hub_config, recovery_step};
+use portwright_board::hub::{
+    Check, HubLife, RecoveryStep, check, hub_config, recovery_step, smbus_write,
+};
 use usb251xb::Usb251xb;
 use usb251xb::register::{DEVICE_ADDR, REG_VENDOR_ID_LSB};
 
@@ -275,19 +277,7 @@ impl Hub {
     }
 }
 
-/// Most data bytes of one SMBus block read or write (`debug.hub_read` / `hub_write`).
-pub const SMBUS_BLOCK_MAX: usize = 32;
-
-/// A `debug.hub_read` / `hub_write` for [`watchdog_task`], which owns the bus (API-18).
-#[derive(Clone, Copy)]
-pub struct SmbusRequest {
-    pub seq: u8,
-    pub write: bool,
-    pub reg: u8,
-    /// Bytes to read, or the bytes in `data` to write.
-    pub len: u8,
-    pub data: [u8; SMBUS_BLOCK_MAX],
-}
+pub use portwright_board::hub::{SMBUS_BLOCK_MAX, SmbusBlock, SmbusRequest, SmbusTransfer};
 
 /// Why an SMBus request failed.
 #[derive(Clone, Copy, PartialEq, Eq, defmt::Format)]
@@ -303,10 +293,10 @@ pub enum SmbusError {
 }
 
 /// What [`watchdog_task`] answers to an [`SmbusRequest`] with the same `seq`.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct SmbusResponse {
     pub seq: u8,
-    pub result: Result<[u8; SMBUS_BLOCK_MAX], SmbusError>,
+    pub result: Result<SmbusBlock, SmbusError>,
 }
 
 static SMBUS_REQUEST: Signal<CriticalSectionRawMutex, SmbusRequest> = Signal::new();
@@ -316,19 +306,20 @@ static SMBUS_RESPONSE: Signal<CriticalSectionRawMutex, SmbusResponse> = Signal::
 const SMBUS_TIMEOUT: Duration = Duration::from_millis(100);
 
 /// Runs `request` on the hub's bus in [`watchdog_task`] and waits for its answer: the read data, or for a write
-/// all-zero. `Timeout` when the task doesn't answer in [`SMBUS_TIMEOUT`].
+/// nothing. `Timeout` when the task doesn't answer in [`SMBUS_TIMEOUT`].
 ///
 /// The registers of [`crate::bench`] are answered there, without the bus.
-pub async fn smbus(request: SmbusRequest) -> Result<[u8; SMBUS_BLOCK_MAX], SmbusError> {
+pub async fn smbus(request: SmbusRequest) -> Result<SmbusBlock, SmbusError> {
     if let Some(answer) = crate::bench::call(&request) {
         return answer;
     }
     SMBUS_RESPONSE.reset();
+    let seq = request.seq;
     SMBUS_REQUEST.signal(request);
     let deadline = Instant::now() + SMBUS_TIMEOUT;
     loop {
         match embassy_time::with_deadline(deadline, SMBUS_RESPONSE.wait()).await {
-            Ok(r) if r.seq == request.seq => return r.result,
+            Ok(r) if r.seq == seq => return r.result,
             // the answer to an earlier request that timed out
             Ok(_) => {
                 cnt!(hub_smbus_stale_answers: u32);
@@ -338,6 +329,14 @@ pub async fn smbus(request: SmbusRequest) -> Result<[u8; SMBUS_BLOCK_MAX], Smbus
                 return Err(SmbusError::Timeout);
             }
         }
+    }
+}
+
+/// A request for more than a block: `debug.hub_read` and `hub_write` refuse it first.
+impl From<heapless::CapacityError> for SmbusError {
+    fn from(_: heapless::CapacityError) -> Self {
+        cnt!(hub_smbus_too_long: u32, warn);
+        SmbusError::Bus
     }
 }
 
@@ -351,24 +350,27 @@ fn smbus_error(e: embassy_stm32::i2c::Error) -> SmbusError {
 
 impl Hub {
     /// An SMBus block read (`[reg]`, then the count byte and `len` bytes) or block write (`[reg, len, data..]`).
-    fn smbus(&mut self, r: &SmbusRequest) -> Result<[u8; SMBUS_BLOCK_MAX], SmbusError> {
+    fn smbus(&mut self, r: &SmbusRequest) -> Result<SmbusBlock, SmbusError> {
         let i2c = &mut self.i2c;
-        let len = (r.len as usize).min(SMBUS_BLOCK_MAX);
-        let mut out = [0u8; SMBUS_BLOCK_MAX];
-        if r.write {
-            let mut payload = [0u8; 2 + SMBUS_BLOCK_MAX];
-            payload[0] = r.reg;
-            payload[1] = len as u8;
-            payload[2..2 + len].copy_from_slice(&r.data[..len]);
-            i2c.blocking_write(DEVICE_ADDR, &payload[..2 + len])
-                .map_err(smbus_error)?;
-        } else {
-            let mut buf = [0u8; 1 + SMBUS_BLOCK_MAX];
-            i2c.blocking_write_read(DEVICE_ADDR, &[r.reg], &mut buf[..1 + len])
-                .map_err(smbus_error)?;
-            out[..len].copy_from_slice(&buf[1..1 + len]);
+        match &r.transfer {
+            SmbusTransfer::Write(block) => {
+                i2c.blocking_write(DEVICE_ADDR, &smbus_write(r.reg, block)?)
+                    .map_err(smbus_error)?;
+                Ok(SmbusBlock::new())
+            }
+            &SmbusTransfer::Read(len) => {
+                // the count byte, then the data
+                let mut answer = heapless::Vec::<u8, { 1 + SMBUS_BLOCK_MAX }, u8>::new();
+                answer.resize_default(1 + usize::from(len))?;
+                i2c.blocking_write_read(DEVICE_ADDR, &[r.reg], &mut answer)
+                    .map_err(smbus_error)?;
+                let [_count, data @ ..] = answer.as_slice() else {
+                    cnt!(hub_smbus_too_short: u32, warn);
+                    return Err(SmbusError::Bus);
+                };
+                Ok(SmbusBlock::from_slice(data)?)
+            }
         }
-        Ok(out)
     }
 }
 

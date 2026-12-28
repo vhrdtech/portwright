@@ -101,9 +101,11 @@ impl Header {
 
 /// A message to send: a header and at most one object.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Message {
-    bytes: [u8; 6],
-    len: u8,
+pub enum Message {
+    /// Only the header.
+    Control([u8; 2]),
+    /// The header and an object.
+    Data([u8; 6]),
 }
 
 impl Message {
@@ -112,20 +114,23 @@ impl Message {
         let objects = u16::from(object.is_some());
         let header = kind | (revision << 6) | (u16::from(id) << 9) | (objects << 12);
         let [h0, h1] = header.to_le_bytes();
-        let [o0, o1, o2, o3] = object.unwrap_or(0).to_le_bytes();
-        Message {
-            bytes: [h0, h1, o0, o1, o2, o3],
-            len: if object.is_some() { 6 } else { 2 },
+        match object.map(u32::to_le_bytes) {
+            Some([o0, o1, o2, o3]) => Message::Data([h0, h1, o0, o1, o2, o3]),
+            None => Message::Control([h0, h1]),
         }
     }
 
     /// As on the wire, without the CRC.
     pub fn as_bytes(&self) -> &[u8] {
-        &self.bytes[..usize::from(self.len)]
+        match self {
+            Message::Control(bytes) => bytes,
+            Message::Data(bytes) => bytes,
+        }
     }
 
     fn header(&self) -> Header {
-        Header(u16::from_le_bytes([self.bytes[0], self.bytes[1]]))
+        let (Message::Control([h0, h1]) | Message::Data([h0, h1, ..])) = *self;
+        Header(u16::from_le_bytes([h0, h1]))
     }
 }
 

@@ -3,12 +3,12 @@
 //! and wait for it.
 
 use super::{Context, ServerState};
-use crate::i2c::{self, Op, Reply, Req, Xfer};
+use crate::i2c::{self, Reply, Req};
 use crate::{sbu_path, vio};
 use cnt::cnt;
 use portwright_api::Cause;
 use portwright_api::Orientation;
-use portwright_board::i2c::{self as rules, Bus, Failure, Lines, OpShape, Reject, Setup};
+use portwright_board::i2c::{self as rules, Bus, Failure, Lines, Reject, Setup, Xfer};
 use wire_weaver::prelude::*;
 use ww_i2c::I2cError;
 
@@ -104,16 +104,6 @@ fn lines_state(l: Lines) -> ww_i2c::I2cLinesState {
     }
 }
 
-fn empty_xfer(addr: u8, delay_after_ms: u32) -> Xfer {
-    Xfer {
-        addr,
-        ops: [OpShape::Write(0); rules::OPS_MAX],
-        n_ops: 0,
-        data: [0; i2c::WRITE_BUF],
-        delay_after_ms,
-    }
-}
-
 /// The bus must be on: `configure` as a master came first.
 fn on(bus: Bus) -> Result<(), Err<'static>> {
     if i2c::running(bus).is_some() {
@@ -125,21 +115,17 @@ fn on(bus: Bus) -> Result<(), Err<'static>> {
 
 /// Answer buffers (the reply borrows them).
 pub(super) struct I2cState {
-    read: [u8; i2c::READ_BUF],
-    found: [ww_i2c::I2cAddress; rules::SCAN_MAX],
+    read: rules::Data,
+    found: heapless::Vec<ww_i2c::I2cAddress, { rules::SCAN_MAX }, u8>,
     levels: [ww_si::Volt; 1],
     speeds: [ww_si::Hertz; 2],
 }
 
 impl I2cState {
     pub(super) fn new() -> Self {
-        // 8 is a valid 7-bit address, whatever the host does
-        let Some(first) = ww_i2c::I2cAddress::seven(rules::SCAN_RANGE.0) else {
-            defmt::unreachable!()
-        };
         Self {
-            read: [0; i2c::READ_BUF],
-            found: [first; rules::SCAN_MAX],
+            read: rules::Data::new(),
+            found: heapless::Vec::new(),
             levels: [ww_si::Volt::milli(0)],
             speeds: rules::SPEEDS_HZ.map(ww_si::Hertz::base),
         }
@@ -312,10 +298,8 @@ impl ServerState {
             let addr = address(addr)?;
             let bytes = data.as_slice();
             rules::check_write(bytes.len()).map_err(reject)?;
-            let mut x = empty_xfer(addr, delay_ms(delay_after)?);
-            x.data[..bytes.len()].copy_from_slice(bytes);
-            x.ops[0] = Op::Write(bytes.len());
-            x.n_ops = 1;
+            let mut x = Xfer::new(addr, delay_ms(delay_after)?);
+            x.write(bytes).map_err(reject)?;
             match i2c::call(bus, Req::Transfer(x)).await {
                 Reply::Time { start_us, end_us } => Ok(time(start_us, end_us)),
                 Reply::Failed(f) => Err(failure(f)),
@@ -343,7 +327,7 @@ impl ServerState {
             on(bus)?;
             let addr = address(addr)?;
             let len = len.get() as usize;
-            let mut x = empty_xfer(addr, delay_ms(delay_after)?);
+            let mut x = Xfer::new(addr, delay_ms(delay_after)?);
             let w = match kind {
                 ww_i2c::I2cReadKind::Unknown(_) => return Err(reject(Reject::Unsupported)),
                 ww_i2c::I2cReadKind::Plain => None,
@@ -352,18 +336,12 @@ impl ServerState {
                     if b.len() > rules::WRITE_READ_LEN_MAX {
                         return Err(reject(Reject::BufferTooBig));
                     }
-                    x.data[..b.len()].copy_from_slice(b);
+                    x.write(b).map_err(reject)?;
                     Some(b.len())
                 }
             };
             rules::check_read(w, len).map_err(reject)?;
-            let mut n = 0;
-            if let Some(w) = w {
-                x.ops[0] = Op::Write(w);
-                n = 1;
-            }
-            x.ops[n] = Op::Read(len);
-            x.n_ops = n as u8 + 1;
+            x.read(len).map_err(reject)?;
             match i2c::call(bus, Req::Transfer(x)).await {
                 Reply::Failed(f) => Err(failure(f)),
                 Reply::NoPath(e) => Err(e.into()),
@@ -375,13 +353,12 @@ impl ServerState {
             Ok(Reply::Read {
                 start_us,
                 end_us,
-                len,
                 data,
             }) => {
                 self.i2c.read = data;
                 Ready(Ok(ww_i2c::I2cReadEnvelope {
                     duration: time(start_us, end_us),
-                    data: MaxLen::new_unchecked(RefVec::new_bytes(&self.i2c.read[..len as usize])),
+                    data: MaxLen::new_unchecked(RefVec::new_bytes(&self.i2c.read)),
                 }))
             }
             Ok(_) => Ready(Err(wrong_state())),
@@ -410,17 +387,15 @@ impl ServerState {
         }
         match i2c::call(bus, Req::Scan).await {
             Reply::Scan { found } => {
-                let mut n = 0;
-                for addr in rules::SCAN_RANGE.0..=rules::SCAN_RANGE.1 {
-                    if found[addr as usize / 8] & (1 << (addr % 8)) != 0
-                        && let Some(a) = ww_i2c::I2cAddress::seven(addr)
-                    {
-                        self.i2c.found[n] = a;
-                        n += 1;
+                self.i2c.found.clear();
+                for addr in found {
+                    let address = ww_i2c::I2cAddress::seven(addr);
+                    if address.is_none_or(|a| self.i2c.found.push(a).is_err()) {
+                        cnt!(i2c_scan_overflows: u32, warn);
                     }
                 }
                 Ready(Ok(MaxLen::new_unchecked(RefVec::Slice {
-                    slice: &self.i2c.found[..n],
+                    slice: &self.i2c.found,
                 })))
             }
             Reply::Failed(f) => Ready(Err(failure(f))),
@@ -445,32 +420,22 @@ impl ServerState {
         let r = async {
             on(bus)?;
             let addr = address(addr)?;
-            let mut x = empty_xfer(addr, 0);
-            let (mut n, mut off) = (0usize, 0usize);
+            let mut x = Xfer::new(addr, 0);
             for op in ops.iter() {
                 let Ok(op) = op else {
                     return Err(reject(Reject::InvalidArgument));
                 };
-                if n >= rules::OPS_MAX {
+                if x.ops().len() == rules::OPS_MAX {
                     return Err(reject(Reject::BufferTooBig));
                 }
-                x.ops[n] = match op {
-                    ww_i2c::I2cOp::Write(w) => {
-                        let b = w.as_slice();
-                        if off + b.len() > i2c::WRITE_BUF {
-                            return Err(reject(Reject::BufferTooBig));
-                        }
-                        x.data[off..off + b.len()].copy_from_slice(b);
-                        off += b.len();
-                        Op::Write(b.len())
-                    }
-                    ww_i2c::I2cOp::Read(l) => Op::Read(l.get() as usize),
-                    ww_i2c::I2cOp::Unknown(_) => return Err(reject(Reject::Unsupported)),
-                };
-                n += 1;
+                match op {
+                    ww_i2c::I2cOp::Write(w) => x.write(w.as_slice()),
+                    ww_i2c::I2cOp::Read(l) => x.read(l.get() as usize),
+                    ww_i2c::I2cOp::Unknown(_) => Err(Reject::Unsupported),
+                }
+                .map_err(reject)?;
             }
-            x.n_ops = n as u8;
-            rules::check_ops(&x.ops[..n]).map_err(reject)?;
+            rules::check_ops(x.ops()).map_err(reject)?;
             match i2c::call(bus, Req::Transfer(x)).await {
                 Reply::Failed(f) => Err(failure(f)),
                 Reply::NoPath(e) => Err(e.into()),
@@ -478,23 +443,25 @@ impl ServerState {
             }
         }
         .await;
-        let (duration, len) = match r {
+        let duration = match r {
             Ok(Reply::Read {
                 start_us,
                 end_us,
-                len,
                 data,
             }) => {
                 self.i2c.read = data;
-                (time(start_us, end_us), len as usize)
+                time(start_us, end_us)
             }
-            Ok(Reply::Time { start_us, end_us }) => (time(start_us, end_us), 0),
+            Ok(Reply::Time { start_us, end_us }) => {
+                self.i2c.read.clear();
+                time(start_us, end_us)
+            }
             Ok(_) => return Ready(Err(wrong_state())),
             Err(e) => return Ready(Err(e)),
         };
         Ready(Ok(ww_i2c::I2cTransactionResult {
             duration,
-            read: MaxLen::new_unchecked(RefVec::new_bytes(&self.i2c.read[..len])),
+            read: MaxLen::new_unchecked(RefVec::new_bytes(&self.i2c.read)),
         }))
     }
 

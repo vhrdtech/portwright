@@ -196,32 +196,32 @@ impl<'a> Request<'a> {
     }
 }
 
-/// An answer. [`shape`](crate::shape) bounds it, so what does not fit is no answer to a request that got here.
-struct Response<'a> {
-    buffer: &'a mut [u8],
-    len: usize,
-}
+/// An answer. [`shape`](crate::shape) bounds it, so what does not fit is no answer to a request that got here: `None`,
+/// which the host sees as an error.
+struct Response<'a>(&'a mut crate::Packet);
 
 impl Response<'_> {
-    fn put(&mut self, bytes: &[u8]) {
-        if let Some(to) = self.buffer.get_mut(self.len..self.len + bytes.len()) {
-            to.copy_from_slice(bytes);
-            self.len += bytes.len();
-        }
+    fn put(&mut self, bytes: &[u8]) -> Option<()> {
+        self.0.extend_from_slice(bytes).ok()
     }
 
     /// Writes over what is there already.
-    fn set(&mut self, at: usize, bytes: &[u8]) {
-        if let Some(to) = self.buffer.get_mut(at..at + bytes.len()) {
-            to.copy_from_slice(bytes);
-        }
+    fn set<const N: usize>(&mut self, at: usize, bytes: [u8; N]) -> Option<()> {
+        *self.0.get_mut(at..)?.first_chunk_mut()? = bytes;
+        Some(())
     }
 
     /// A string of `DAP_Info`: its length with the terminating zero, then both.
-    fn put_str(&mut self, s: &str) {
-        self.put(&[s.len() as u8 + 1]);
-        self.put(s.as_bytes());
-        self.put(&[0]);
+    fn put_str(&mut self, s: &str) -> Option<()> {
+        self.put(&[s.len() as u8 + 1])?;
+        self.put(s.as_bytes())?;
+        self.put(&[0])
+    }
+
+    /// Only `bytes`.
+    fn replace(&mut self, bytes: &[u8]) -> Option<()> {
+        self.0.clear();
+        self.put(bytes)
     }
 }
 
@@ -248,24 +248,29 @@ impl Dap {
         }
     }
 
-    /// Runs one complete request and writes its answer to `response`: the length, 0 for a command without an answer.
+    /// Runs one complete request and writes its answer to `response`, which stays empty for a command without one.
     pub async fn process(
         &mut self,
         host: &mut impl Host,
         request: &[u8],
-        response: &mut [u8],
-    ) -> usize {
-        Job {
+        response: &mut crate::Packet,
+    ) {
+        response.clear();
+        let mut q = Request(request);
+        let Some(command) = q.u8() else {
+            return;
+        };
+        let mut job = Job {
             dap: self,
             host,
-            q: Request(request),
-            r: Response {
-                buffer: response,
-                len: 0,
-            },
+            q,
+            r: Response(response),
+        };
+        if job.run(command).await.is_none() {
+            // the request is shorter than its own layout says, or the answer longer than a packet
+            let fits = job.r.replace(&[command, ERROR]).is_some();
+            debug_assert!(fits, "an empty answer has room for two bytes");
         }
-        .run()
-        .await
     }
 }
 
@@ -279,35 +284,31 @@ struct Job<'a, H> {
 }
 
 impl<H: Host> Job<'_, H> {
-    async fn run(&mut self) -> usize {
-        let Some(command) = self.q.u8() else {
-            return 0;
-        };
+    /// Runs `command` with the rest of its request: `None` when the request or the answer has the wrong length.
+    async fn run(&mut self, command: u8) -> Option<()> {
         if !self.host.connected()
             && let Some(answer) = refusal(command)
         {
-            self.r.put(answer);
-            return self.r.len;
+            return self.r.put(answer);
         }
-        self.r.put(&[command]);
-        let done = match command {
+        self.r.put(&[command])?;
+        match command {
             0x00 => self.info(),
             // the status LED shows the board's state, not the debugger's
-            0x01 => {
-                self.r.put(&[OK]);
-                Some(())
-            }
+            0x01 => self.r.put(&[OK]),
             0x02 => self.connect().await,
             0x03 => {
                 self.host.disconnect();
-                self.r.put(&[OK]);
-                Some(())
+                self.r.put(&[OK])
             }
             0x04 => self.configure(),
             0x05 => self.transfer().await,
             0x06 => self.transfer_block().await,
             // DAP_TransferAbort has no answer: one request runs at a time, so there is nothing to abort
-            0x07 => return 0,
+            0x07 => {
+                self.r.0.clear();
+                Some(())
+            }
             0x08 => self.write_abort().await,
             0x09 => self.delay().await,
             0x0A => self.reset_target().await,
@@ -316,17 +317,8 @@ impl<H: Host> Job<'_, H> {
             0x12 => self.swj_sequence().await,
             0x13 => self.swd_configure(),
             0x1D => self.swd_sequence().await,
-            _ => {
-                self.r.set(0, &[INVALID]);
-                Some(())
-            }
-        };
-        if done.is_none() {
-            // shorter than its own layout says
-            self.r.set(0, &[command, ERROR]);
-            self.r.len = 2;
+            _ => self.r.replace(&[INVALID]),
         }
-        self.r.len
     }
 
     fn info(&mut self) -> Option<()> {
@@ -337,13 +329,12 @@ impl<H: Host> Job<'_, H> {
             // one request at a time
             0xFE => self.r.put(&[1, 1]),
             0xFF => {
-                self.r.put(&[2]);
-                self.r.put(&(crate::DAP_PACKET_SIZE as u16).to_le_bytes());
+                self.r.put(&[2])?;
+                self.r.put(&(crate::DAP_PACKET_SIZE as u16).to_le_bytes())
             }
             // nothing to say: vendor, product and serial number are in the USB descriptors
             _ => self.r.put(&[0]),
         }
-        Some(())
     }
 
     async fn connect(&mut self) -> Option<()> {
@@ -354,15 +345,13 @@ impl<H: Host> Job<'_, H> {
         } else {
             0
         };
-        self.r.put(&[port]);
-        Some(())
+        self.r.put(&[port])
     }
 
     fn configure(&mut self) -> Option<()> {
         let (idle, wait, value) = (self.q.u8()?, self.q.u16()?, self.q.u16()?);
         (self.dap.idle, self.dap.wait_retries, self.dap.match_retries) = (idle, wait, value);
-        self.r.put(&[OK]);
-        Some(())
+        self.r.put(&[OK])
     }
 
     /// One access, again after a WAIT as often as configured.
@@ -407,7 +396,7 @@ impl<H: Host> Job<'_, H> {
     async fn transfer(&mut self) -> Option<()> {
         let (_index, count) = (self.q.u8()?, self.q.u8()?);
         // the transfers that went through and the last acknowledge, written at the end
-        self.r.put(&[0, 0]);
+        self.r.put(&[0, 0])?;
         let (mut done, mut ack) = (0u8, 0u8);
         let mut unconfirmed = false;
         for _ in 0..count {
@@ -425,9 +414,13 @@ impl<H: Host> Job<'_, H> {
                     Err(f) => Err(f),
                 }
             } else if access.is_read() {
-                self.read(access)
-                    .await
-                    .map(|v| self.r.put(&v.to_le_bytes()))
+                match self.read(access).await {
+                    Ok(value) => {
+                        self.r.put(&value.to_le_bytes())?;
+                        Ok(())
+                    }
+                    Err(f) => Err(f),
+                }
             } else if match_mask {
                 self.dap.match_mask = self.q.u32()?;
                 Ok(())
@@ -451,8 +444,7 @@ impl<H: Host> Job<'_, H> {
         if ack == ACK_OK && unconfirmed {
             ack = self.confirm().await;
         }
-        self.r.set(1, &[done, ack]);
-        Some(())
+        self.r.set(1, [done, ack])
     }
 
     /// Whether the AP took the last write, which it acknowledges only with the next access.
@@ -466,7 +458,7 @@ impl<H: Host> Job<'_, H> {
     async fn transfer_block(&mut self) -> Option<()> {
         let (_index, count, transfer) = (self.q.u8()?, self.q.u16()?, self.q.u8()?);
         let access = Access::of(transfer);
-        self.r.put(&[0, 0, 0]);
+        self.r.put(&[0, 0, 0])?;
         let mut done = 0u16;
         let result = if access.is_read() {
             self.read_block(access, count, &mut done).await
@@ -480,8 +472,7 @@ impl<H: Host> Job<'_, H> {
             Err(f) => f.ack(),
         };
         let [lo, hi] = done.to_le_bytes();
-        self.r.set(1, &[lo, hi, ack]);
-        Some(())
+        self.r.set(1, [lo, hi, ack])
     }
 
     /// `count` reads of one register. Each read of an AP brings the value of the one before, RDBUFF the last.
@@ -501,7 +492,8 @@ impl<H: Host> Job<'_, H> {
                 access
             };
             let value = self.access(next, 0).await?;
-            self.r.put(&value.to_le_bytes());
+            // `shape` left room for all of them
+            self.r.put(&value.to_le_bytes()).ok_or(Fault::Protocol)?;
             *done += 1;
         }
         Ok(())
@@ -525,30 +517,26 @@ impl<H: Host> Job<'_, H> {
     async fn write_abort(&mut self) -> Option<()> {
         let (_index, word) = (self.q.u8()?, self.q.u32()?);
         let ok = self.access(Access::ABORT, word).await.is_ok();
-        self.r.put(&[status(ok)]);
-        Some(())
+        self.r.put(&[status(ok)])
     }
 
     async fn delay(&mut self) -> Option<()> {
         let us = self.q.u16()?;
         self.host.sleep(u32::from(us)).await;
-        self.r.put(&[OK]);
-        Some(())
+        self.r.put(&[OK])
     }
 
     /// Pulses the target's reset line where there is one. The second byte says whether that was done.
     async fn reset_target(&mut self) -> Option<()> {
         if !self.host.take_reset() {
-            self.r.put(&[OK, 0]);
-            return Some(());
+            return self.r.put(&[OK, 0]);
         }
         for high in [false, true] {
             self.host.set_levels(None, None, Some(high));
             self.host.sleep(RESET_US).await;
         }
         let high = self.host.levels().nreset;
-        self.r.put(&[status(high), 1]);
-        Some(())
+        self.r.put(&[status(high), 1])
     }
 
     /// Sets the pins selected and waits until they have their levels. nRESET reads high while the session has no reset
@@ -578,8 +566,7 @@ impl<H: Host> Job<'_, H> {
             left_us -= us;
             pins = read(self.host);
         }
-        self.r.put(&[pins]);
-        Some(())
+        self.r.put(&[pins])
     }
 
     fn swj_clock(&mut self) -> Option<()> {
@@ -587,8 +574,7 @@ impl<H: Host> Job<'_, H> {
         if hz > 0 {
             self.host.set_clock(hz);
         }
-        self.r.put(&[status(hz > 0)]);
-        Some(())
+        self.r.put(&[status(hz > 0)])
     }
 
     async fn swj_sequence(&mut self) -> Option<()> {
@@ -597,19 +583,17 @@ impl<H: Host> Job<'_, H> {
             n => u32::from(n),
         };
         let ok = self.clock_out(bits).await?;
-        self.r.put(&[status(ok)]);
-        Some(())
+        self.r.put(&[status(ok)])
     }
 
     /// Only one turnaround cycle and no data phase after WAIT and FAULT, what every debugger uses.
     fn swd_configure(&mut self) -> Option<()> {
         let config = self.q.u8()?;
-        self.r.put(&[status(config & 0b111 == 0)]);
-        Some(())
+        self.r.put(&[status(config & 0b111 == 0)])
     }
 
     async fn swd_sequence(&mut self) -> Option<()> {
-        self.r.put(&[OK]);
+        self.r.put(&[OK])?;
         let mut ok = true;
         let mut complete = Some(());
         for _ in 0..self.q.u8()? {
@@ -623,7 +607,7 @@ impl<H: Host> Job<'_, H> {
             };
             let went = if info & 0x80 != 0 {
                 self.host.turn(Swdio::Target);
-                Some(self.clock_in(bits).await)
+                self.clock_in(bits).await
             } else {
                 self.host.turn(Swdio::Host);
                 self.clock_out(bits).await
@@ -643,7 +627,7 @@ impl<H: Host> Job<'_, H> {
         // the host drives between two commands
         self.host.turn(Swdio::Host);
         if !ok {
-            self.r.set(1, &[ERROR]);
+            self.r.set(1, [ERROR])?;
         }
         complete
     }
@@ -651,15 +635,16 @@ impl<H: Host> Job<'_, H> {
     /// Clocks out `bits` of the request, padded to whole bytes there: whether the lines were there, `None` when the
     /// request is short.
     async fn clock_out(&mut self, bits: u32) -> Option<bool> {
-        let data = self.q.bytes(bits.div_ceil(8) as usize)?;
+        // all of it is there before the first bit goes out
+        let mut data = Request(self.q.bytes(bits.div_ceil(8) as usize)?);
         let mut left = bits;
-        for chunk in data.chunks(4) {
-            let mut word = [0; 4];
-            word[..chunk.len()].copy_from_slice(chunk);
+        while left > 0 {
             let n = left.min(32);
-            if self.host.pace().await == Pace::Ended
-                || self.host.clock_out(u32::from_le_bytes(word), n).is_err()
-            {
+            let bytes = data.bytes(n.div_ceil(8) as usize)?;
+            let word = bytes
+                .iter()
+                .rfold(0, |word, &byte| (word << 8) | u32::from(byte));
+            if self.host.pace().await == Pace::Ended || self.host.clock_out(word, n).is_err() {
                 return Some(false);
             }
             left -= n;
@@ -667,21 +652,24 @@ impl<H: Host> Job<'_, H> {
         Some(true)
     }
 
-    /// Clocks `bits` into the answer, padded to whole bytes: whether the lines were there.
-    async fn clock_in(&mut self, bits: u32) -> bool {
+    /// Clocks `bits` into the answer, padded to whole bytes: whether the lines were there, `None` when the answer is
+    /// full.
+    async fn clock_in(&mut self, bits: u32) -> Option<bool> {
         let mut left = bits;
         while left > 0 {
             let n = left.min(32);
             if self.host.pace().await == Pace::Ended {
-                return false;
+                return Some(false);
             }
             let Ok(word) = self.host.clock_in(n) else {
-                return false;
+                return Some(false);
             };
-            self.r.put(&word.to_le_bytes()[..n.div_ceil(8) as usize]);
+            for byte in word.to_le_bytes().iter().take(n.div_ceil(8) as usize) {
+                self.r.put(core::slice::from_ref(byte))?;
+            }
             left -= n;
         }
-        true
+        Some(true)
     }
 }
 

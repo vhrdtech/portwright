@@ -15,7 +15,7 @@ use defmt::error;
 use embassy_time::Timer;
 use portwright_board::boot::{BOOT_LOOP_LIMIT, BootWord};
 
-use crate::hub::{SMBUS_BLOCK_MAX, SmbusError, SmbusRequest};
+use crate::hub::{SmbusBlock, SmbusError, SmbusRequest, SmbusTransfer};
 
 const COMMAND: u8 = 0xE0;
 const CLOCK: u8 = 0xE1;
@@ -25,13 +25,18 @@ const CRASH_LOOP: u8 = 1;
 const SET_TRIM: u8 = 2;
 const RELEASE_TRIM: u8 = 3;
 
-type Answer = Result<[u8; SMBUS_BLOCK_MAX], SmbusError>;
+type Answer = Result<SmbusBlock, SmbusError>;
 
 /// Answers a request to one of the bench's registers, `None` for the hub's own.
 pub fn call(request: &SmbusRequest) -> Option<Answer> {
-    let nothing = [0; SMBUS_BLOCK_MAX];
-    Some(match (request.reg, request.write) {
-        (COMMAND, true) => match &request.data[..usize::from(request.len).min(SMBUS_BLOCK_MAX)] {
+    let nothing = SmbusBlock::new();
+    let first = |len: u8, record| {
+        let mut block = SmbusBlock::from_array(record);
+        block.truncate(usize::from(len));
+        Ok(block)
+    };
+    Some(match (request.reg, &request.transfer) {
+        (COMMAND, SmbusTransfer::Write(data)) => match data.as_slice() {
             [CRASH_LOOP] => {
                 CRASH_NOW.signal(());
                 Ok(nothing)
@@ -43,8 +48,10 @@ pub fn call(request: &SmbusRequest) -> Option<Answer> {
             [SET_TRIM, trim] if crate::clock::set_trim(*trim) => Ok(nothing),
             _ => Err(SmbusError::Nack),
         },
-        (CLOCK, false) => Ok(crate::clock::record()),
-        (CLOCK_WITHOUT_SOF, false) => Ok(crate::clock::record_without_sof()),
+        (CLOCK, SmbusTransfer::Read(len)) => first(*len, crate::clock::record()),
+        (CLOCK_WITHOUT_SOF, SmbusTransfer::Read(len)) => {
+            first(*len, crate::clock::record_without_sof())
+        }
         (COMMAND | CLOCK | CLOCK_WITHOUT_SOF, _) => Err(SmbusError::Nack),
         _ => return None,
     })

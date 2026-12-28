@@ -309,26 +309,12 @@ pub fn route(sop: Sop) -> Route {
 /// What a [`Record`] records: [`PdEvent`] without the borrow.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
-// a tag of its own: packed into a spare value of `Sop` or `TxOutcome`, `Empty` would not be 0
-#[repr(u8)]
 pub enum Kind {
-    /// An unset ring slot: [`Record::EMPTY`]'s tag, so the all-zero record lands in `.bss`, not `.data`. Never
-    /// pushed, never read back: [`Ring::pop`] only returns slots a [`Ring::push`] has written.
-    Empty,
-    Attached {
-        cc2: bool,
-    },
+    Attached { cc2: bool },
     Detached,
-    Vbus {
-        on: bool,
-    },
-    Rx {
-        sop: Sop,
-    },
-    Tx {
-        sop: Sop,
-        outcome: TxOutcome,
-    },
+    Vbus { on: bool },
+    Rx { sop: Sop },
+    Tx { sop: Sop, outcome: TxOutcome },
     RxDiscarded,
     HardResetRx,
     HardResetTx,
@@ -345,56 +331,47 @@ pub enum TxOutcome {
 }
 
 /// One entry of the message log, fixed size.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Record {
     /// Device time, µs.
     pub time_us: u64,
     pub port: Port,
     pub kind: Kind,
-    /// Bytes of a message in `bytes`, 0 for an event.
-    pub len: u8,
-    pub bytes: [u8; MAX_MESSAGE],
+    /// Of a message, empty for an event.
+    bytes: heapless::Vec<u8, MAX_MESSAGE, u8>,
 }
 
 impl Record {
-    pub const EMPTY: Record = Record {
-        time_us: 0,
-        port: Port::Plug,
-        kind: Kind::Empty,
-        len: 0,
-        bytes: [0; MAX_MESSAGE],
-    };
-
     /// An event without a message.
     pub fn event(time_us: u64, port: Port, kind: Kind) -> Record {
-        Record {
-            time_us,
-            port,
-            kind,
-            ..Record::EMPTY
-        }
+        Record::message(time_us, port, kind, &[])
     }
 
     /// A message: `data` beyond [`MAX_MESSAGE`] is cut.
     pub fn message(time_us: u64, port: Port, kind: Kind, data: &[u8]) -> Record {
-        let n = data.len().min(MAX_MESSAGE);
-        let mut r = Record::event(time_us, port, kind);
-        r.bytes[..n].copy_from_slice(&data[..n]);
-        r.len = n as u8;
-        r
+        let mut bytes = heapless::Vec::new();
+        for &byte in data {
+            if bytes.push(byte).is_err() {
+                break;
+            }
+        }
+        Record {
+            time_us,
+            port,
+            kind,
+            bytes,
+        }
     }
 
     /// The message bytes kept.
     pub fn data(&self) -> &[u8] {
-        &self.bytes[..self.len as usize]
+        &self.bytes
     }
 
     /// As the API sends it.
     pub fn to_api(&self) -> PdRecord<'_> {
         let bytes = || MaxLen::new_unchecked(RefVec::new_bytes(self.data()));
         let event = match self.kind {
-            // `Ring::pop` never returns a slot that wasn't `push`ed, so this never runs.
-            Kind::Empty => unreachable!("an unset ring slot is never read"),
             Kind::Attached { cc2 } => PdEvent::Attached {
                 cc: if cc2 {
                     CcPolarity::Cc2
@@ -635,14 +612,6 @@ mod tests {
             Sop::SopDoublePrimeDebug.to_api(),
             PdSop::SopDoublePrimeDebug
         );
-    }
-
-    #[test]
-    fn empty_record_is_all_zero() {
-        // `Record::EMPTY` is the ring's static initializer: all-zero keeps the ring in `.bss` (FW-64)
-        assert_eq!(Port::Plug as u8, 0);
-        assert!(matches!(Record::EMPTY.kind, Kind::Empty));
-        assert_eq!(Record::EMPTY.port, Port::Plug);
     }
 
     #[test]

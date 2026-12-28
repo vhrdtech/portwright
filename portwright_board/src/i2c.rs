@@ -74,6 +74,8 @@ pub const OPS_MAX: usize = 16;
 pub const SCAN_RANGE: (u8, u8) = (0x08, 0x77);
 /// Most addresses a scan finds.
 pub const SCAN_MAX: usize = 128;
+/// The addresses of the devices that a scan found.
+pub type Found = heapless::Vec<u8, SCAN_MAX, u8>;
 /// Most clock pulses of one `wiggle_clock`, whatever the host asks for.
 pub const WIGGLE_MAX: u8 = 32;
 /// Half a period of the recovery clock, in µs: 100 kHz at most.
@@ -180,6 +182,61 @@ pub fn check_ops(ops: &[OpShape]) -> Result<usize, Reject> {
     Ok(reads)
 }
 
+/// The bytes that one request writes or reads, of all its operations.
+pub type Data = heapless::Vec<u8, WRITE_LEN_MAX, u16>;
+const _: () = assert!(
+    WRITE_LEN_MAX == READ_LEN_MAX,
+    "both directions share a type"
+);
+
+/// A transfer for the task that owns the bus: the operations, and the bytes of its writes one after the other.
+pub struct Xfer {
+    /// 7 bits.
+    pub addr: u8,
+    pub delay_after_ms: u32,
+    ops: heapless::Vec<OpShape, OPS_MAX, u8>,
+    data: Data,
+}
+
+impl Xfer {
+    /// Without an operation yet.
+    pub const fn new(addr: u8, delay_after_ms: u32) -> Self {
+        Xfer {
+            addr,
+            delay_after_ms,
+            ops: heapless::Vec::new(),
+            data: heapless::Vec::new(),
+        }
+    }
+
+    /// Adds a write of `bytes`. [`Reject::BufferTooBig`]: too many operations or bytes, nothing was added.
+    pub fn write(&mut self, bytes: &[u8]) -> Result<(), Reject> {
+        if self.ops.is_full() || self.data.extend_from_slice(bytes).is_err() {
+            return Err(Reject::BufferTooBig);
+        }
+        self.op(OpShape::Write(bytes.len()))
+    }
+
+    /// Adds a read of `len` bytes. [`Reject::BufferTooBig`]: too many operations.
+    pub fn read(&mut self, len: usize) -> Result<(), Reject> {
+        self.op(OpShape::Read(len))
+    }
+
+    fn op(&mut self, op: OpShape) -> Result<(), Reject> {
+        self.ops.push(op).or(Err(Reject::BufferTooBig))
+    }
+
+    /// The operations, for [`check_ops`].
+    pub fn ops(&self) -> &[OpShape] {
+        &self.ops
+    }
+
+    /// The bytes of all writes.
+    pub fn data(&self) -> &[u8] {
+        &self.data
+    }
+}
+
 /// The operations of a plain write.
 pub fn check_write(len: usize) -> Result<(), Reject> {
     check_ops(&[OpShape::Write(len)]).map(|_| ())
@@ -278,6 +335,38 @@ pub fn classify(fault: Fault, op: u8, after: Lines) -> Failure {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_transfer_takes_what_fits_and_nothing_of_the_rest() {
+        let mut x = Xfer::new(0x50, 0);
+        assert_eq!((x.ops(), x.data()), (&[][..], &[][..]));
+        x.write(&[1; WRITE_LEN_MAX - 1]).unwrap();
+        assert_eq!(x.write(&[2; 2]), Err(Reject::BufferTooBig));
+        assert_eq!((x.ops().len(), x.data().len()), (1, WRITE_LEN_MAX - 1));
+        x.read(3).unwrap();
+        x.write(&[2]).unwrap();
+        assert_eq!(x.data().len(), WRITE_LEN_MAX);
+        assert_eq!(x.data().last(), Some(&2));
+        assert_eq!(
+            x.ops(),
+            [
+                OpShape::Write(WRITE_LEN_MAX - 1),
+                OpShape::Read(3),
+                OpShape::Write(1)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_transfer_takes_so_many_operations() {
+        let mut x = Xfer::new(0x50, 0);
+        for n in 0..OPS_MAX {
+            x.write(&[n as u8]).unwrap();
+        }
+        assert_eq!(x.write(&[0xFF]), Err(Reject::BufferTooBig));
+        assert_eq!(x.read(1), Err(Reject::BufferTooBig));
+        assert_eq!((x.ops().len(), x.data().len()), (OPS_MAX, OPS_MAX));
+    }
 
     #[test]
     fn the_plug_pins_follow_the_orientation() {

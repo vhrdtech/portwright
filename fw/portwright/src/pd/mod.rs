@@ -92,7 +92,7 @@ const VBUS_CUT_POLL_MS: u64 = 10;
 /// Plug VBUS as this source last switched it, which is also what the log last told.
 static VBUS_ON: AtomicBool = AtomicBool::new(false);
 static LOG: Mutex<CriticalSectionRawMutex, RefCell<Ring<Record, LOG_LEN>>> =
-    Mutex::new(RefCell::new(Ring::new(Record::EMPTY)));
+    Mutex::new(RefCell::new(Ring::new()));
 /// A new setting for the task, `None` for off.
 static CONTROL: Signal<CriticalSectionRawMutex, Option<Offer>> = Signal::new();
 /// The setting and where the source stands, for the server's reads.

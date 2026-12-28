@@ -93,6 +93,39 @@ pub enum Check {
     NoAnswer,
 }
 
+/// Most data bytes of one SMBus block read or write (`debug.hub_read` / `hub_write`).
+pub const SMBUS_BLOCK_MAX: usize = 32;
+
+/// The data of one SMBus block.
+pub type SmbusBlock = heapless::Vec<u8, SMBUS_BLOCK_MAX, u8>;
+
+/// A block read or write of the hub's register `reg`, for the task that owns the bus.
+#[derive(Clone)]
+pub struct SmbusRequest {
+    /// The answer has the same.
+    pub seq: u8,
+    pub reg: u8,
+    pub transfer: SmbusTransfer,
+}
+
+/// What an [`SmbusRequest`] does.
+#[derive(Clone)]
+pub enum SmbusTransfer {
+    /// So many bytes.
+    Read(u8),
+    Write(SmbusBlock),
+}
+
+/// A block write as on the bus: the register, the number of bytes, then `block`.
+pub fn smbus_write(
+    reg: u8,
+    block: &SmbusBlock,
+) -> Result<heapless::Vec<u8, { 2 + SMBUS_BLOCK_MAX }, u8>, heapless::CapacityError> {
+    let mut bytes = heapless::Vec::from_slice(&[reg, block.len() as u8])?;
+    bytes.extend_from_slice(block)?;
+    Ok(bytes)
+}
+
 /// Reads back what `config` ([hub_config]) writes, one SMBus block per register chunk of
 /// `usb251xb::Config::to_register_chunks`, and the attach bit of the status register. `read(register, data)` fills
 /// `data` with the bytes from `register` on (the SMBus count byte left out).
@@ -239,6 +272,17 @@ mod tests {
             data.copy_from_slice(&regs[start..start + data.len()]);
             Ok(())
         }
+    }
+
+    #[test]
+    fn an_smbus_write_has_its_register_and_length_in_front() {
+        for len in [0, 1, SMBUS_BLOCK_MAX] {
+            let block = SmbusBlock::from_slice(&[7; SMBUS_BLOCK_MAX][..len]).unwrap();
+            let bytes = smbus_write(0x42, &block).unwrap();
+            assert_eq!(bytes[..2], [0x42, len as u8]);
+            assert_eq!(bytes[2..], block);
+        }
+        assert!(SmbusBlock::from_slice(&[7; SMBUS_BLOCK_MAX + 1]).is_err());
     }
 
     #[test]

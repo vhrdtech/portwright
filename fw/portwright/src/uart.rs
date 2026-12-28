@@ -381,7 +381,12 @@ async fn rx_loop(rx: UartRx<'_, Async>, ring: &mut [u8]) -> core::convert::Infal
 async fn fill(rx: &mut RingBufferedUartRx<'_>, slot: &mut rx_pool::RxSlot) -> bool {
     while !slot.rest().is_empty() && rx.read_ready() == Ok(true) {
         match rx.read(slot.rest()).await {
-            Ok(n) => slot.extend(n),
+            Ok(n) => {
+                if slot.extend(n).is_err() {
+                    cnt::cnt!(uart_rx_slot_full: u32, warn);
+                    return true;
+                }
+            }
             Err(e) => {
                 rx_error(e);
                 return false;
