@@ -1,5 +1,6 @@
 use super::filter::{EXTENDED_FILTERS, HwAction, HwFilters, HwMatch, STANDARD_FILTERS};
 use super::*;
+use shrink_wrap::prelude::U4;
 use ww_can_bus::{
     Baud, CanId, Filter, FilterAction, FilterConfig, FilterMatch, NonMatching, Share,
 };
@@ -282,6 +283,40 @@ fn frame(kind: FrameKind, data: &[u8]) -> Frame<'_> {
 }
 
 #[test]
+fn a_planned_frame_brings_the_bytes_that_go_on_the_bus() {
+    let classic = resolve(Port::Plug, &config(500_000, None)).unwrap();
+    let fd = resolve(Port::Plug, &config(500_000, Some(2_000_000))).unwrap();
+    let kind = FrameKind::Fd {
+        brs: true,
+        esi: false,
+    };
+    let plan = |f: &Frame<'_>, hw| tx_plan(f, hw, Mode::Normal);
+    for len in [0, 1, 8] {
+        let sent = plan(&frame(FrameKind::Data, &[7; 8][..len]), &classic).unwrap();
+        assert_eq!(sent.data(), &[7; 8][..len]);
+        assert_eq!(
+            (usize::from(sent.bus_len()), sent.is_remote()),
+            (len, false)
+        );
+    }
+    let padded = plan(&frame(kind, &[7; 13]), &fd).unwrap();
+    assert_eq!(padded.bus_len(), 16);
+    assert_eq!(padded.data(), [&[7; 13][..], &[0; 3]].concat());
+    assert_eq!(plan(&frame(kind, &[7; 64]), &fd).unwrap().data(), [7; 64]);
+    assert_eq!(plan(&frame(kind, &[7; 65]), &fd), Err(TxReject::BadLength));
+    let remote = FrameKind::Remote {
+        len: U4::new(5).unwrap(),
+    };
+    let sent = plan(&frame(remote, &[]), &classic).unwrap();
+    assert_eq!((sent.bus_len(), sent.data()), (5, &[][..]));
+    assert!(sent.is_remote());
+    assert_eq!(
+        plan(&frame(remote, &[7]), &classic),
+        Err(TxReject::BadLength)
+    );
+}
+
+#[test]
 fn frames_are_planned_or_rejected() {
     let classic = resolve(Port::Plug, &config(500_000, None)).unwrap();
     let fd = resolve(Port::Plug, &config(500_000, Some(2_000_000))).unwrap();
@@ -290,13 +325,6 @@ fn frames_are_planned_or_rejected() {
         esi: false,
     };
     let plan = |f: &Frame<'_>, hw| tx_plan(f, hw, Mode::Normal);
-    assert_eq!(
-        plan(&frame(FrameKind::Data, &[0; 8]), &classic)
-            .unwrap()
-            .len,
-        8
-    );
-    assert_eq!(plan(&frame(kind, &[0; 13]), &fd).unwrap().len, 16);
     assert_eq!(plan(&frame(kind, &[0; 13]), &classic), Err(TxReject::FdOff));
     assert_eq!(
         plan(&frame(FrameKind::Data, &[0; 9]), &fd),

@@ -265,25 +265,19 @@ impl ServerState {
         let marker = value.marker.map(|m| m.0.0);
         let queued = match rules::tx_plan(&value.frame, &hw, mode) {
             Ok(plan) => {
-                // zeroes up to the FD length
-                let mut data = [0; DATA_MAX];
-                for (to, from) in data.iter_mut().zip(value.frame.data.iter().flatten()) {
-                    *to = from;
-                }
                 let meta = FrameMeta {
                     id: plan.id,
                     extended: plan.extended,
-                    remote: plan.remote,
+                    remote: plan.is_remote(),
                     fd: plan.fd,
                     brs: plan.brs,
                     esi: false,
-                    len: plan.len,
+                    len: plan.bus_len(),
                     filter: None,
                     stamp: credit,
                     marker,
                 };
-                let data = data.get(..usize::from(plan.len)).unwrap_or(&data);
-                let queued = crate::can::send(port, &meta, data);
+                let queued = crate::can::send(port, &meta, plan.data());
                 if !queued {
                     // the queue holds all of the credit
                     cnt!(can_tx_queue_full: u32, warn);

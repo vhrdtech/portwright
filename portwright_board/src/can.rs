@@ -505,17 +505,46 @@ pub fn fd_len(len: usize) -> Option<u8> {
     LONG.iter().copied().find(|&l| usize::from(l) >= len)
 }
 
+/// What a frame to send carries.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum TxBody {
+    /// The data as on the bus, padded up to an FD length.
+    Data(heapless::Vec<u8, { queue::DATA_MAX }, u8>),
+    /// The DLC of a remote frame, which has no data.
+    Remote(u8),
+}
+
 /// A frame to hand to the controller.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TxPlan {
     pub extended: bool,
     pub id: u32,
     pub fd: bool,
     pub brs: bool,
-    pub remote: bool,
-    /// Length on the bus: the DLC of a remote frame, or the data padded up to an FD length.
-    pub len: u8,
+    body: TxBody,
+}
+
+impl TxPlan {
+    /// A remote frame.
+    pub fn is_remote(&self) -> bool {
+        matches!(self.body, TxBody::Remote(_))
+    }
+
+    /// The data as on the bus: padded with zeroes up to an FD length, none for a remote frame.
+    pub fn data(&self) -> &[u8] {
+        match &self.body {
+            TxBody::Data(data) => data,
+            TxBody::Remote(_) => &[],
+        }
+    }
+
+    /// Length on the bus: of the data, or the DLC of a remote frame.
+    pub fn bus_len(&self) -> u8 {
+        match &self.body {
+            TxBody::Data(data) => data.len() as u8,
+            TxBody::Remote(dlc) => *dlc,
+        }
+    }
 }
 
 /// Why a frame of `tx` is not sent.
@@ -537,17 +566,17 @@ pub fn tx_plan(frame: &Frame<'_>, hw: &HwConfig, mode: Mode) -> Result<TxPlan, T
     if !mode_sends(mode) {
         return Err(TxReject::Mode);
     }
-    let data_len = frame.data.len();
-    let (fd, brs, remote, len) = match frame.kind {
-        FrameKind::Data if data_len <= 8 => (false, false, false, data_len as u8),
-        FrameKind::Remote { len } if data_len == 0 && len.value() <= 8 => {
-            (false, false, true, len.value())
+    let data = frame.data.as_slice();
+    let (fd, brs, body) = match frame.kind {
+        FrameKind::Data if data.len() <= 8 => (false, false, tx_data(data, data.len())?),
+        FrameKind::Remote { len } if data.is_empty() && len.value() <= 8 => {
+            (false, false, TxBody::Remote(len.value()))
         }
         FrameKind::Data | FrameKind::Remote { .. } => return Err(TxReject::BadLength),
         FrameKind::Fd { .. } if hw.data.is_none() => return Err(TxReject::FdOff),
         FrameKind::Fd { brs, .. } => {
-            let len = fd_len(data_len).ok_or(TxReject::BadLength)?;
-            (true, brs, false, len)
+            let len = fd_len(data.len()).ok_or(TxReject::BadLength)?;
+            (true, brs, tx_data(data, usize::from(len))?)
         }
         FrameKind::DataLongDlc { .. } => return Err(TxReject::Unsupported),
     };
@@ -556,9 +585,15 @@ pub fn tx_plan(frame: &Frame<'_>, hw: &HwConfig, mode: Mode) -> Result<TxPlan, T
         id: frame.id.raw(),
         fd,
         brs,
-        remote,
-        len,
+        body,
     })
+}
+
+/// `data` with zeroes up to `len` bytes.
+fn tx_data(data: &[u8], len: usize) -> Result<TxBody, TxReject> {
+    let mut padded = heapless::Vec::from_slice(data).or(Err(TxReject::BadLength))?;
+    padded.resize_default(len).or(Err(TxReject::BadLength))?;
+    Ok(TxBody::Data(padded))
 }
 
 /// A last error code (`PSR.LEC` / `DLEC`): `None` for 0 (no error) and 7 (no change since the last read).

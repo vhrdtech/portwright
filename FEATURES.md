@@ -1025,6 +1025,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   | reads that give the bytes | 1405 | 318 | +128 bytes | +136 bytes |
 
   On WireWeaver 0.27.0 and FW-136: 1471 places in 348 entries before, 1400 in 315 after.
+  A CAN frame to send brings its padded data with it (`can::TxPlan`), so no other length can go with it; a frame whose
+  length does not fit at the controller is rejected with its credit back and counted, `can_tx_bad_length`.
   RAM of the statics: 72 bytes more in `standard`, 48 in `lab`, for the rings and alignment. Not run on a board.
   To check on rev B: both UARTs at once, each with its own bytes; both CAN ports, with frames in both directions; an SWD
   session with a flash and a memory dump; `pw i2c` scan, write, read and a transaction of several operations;

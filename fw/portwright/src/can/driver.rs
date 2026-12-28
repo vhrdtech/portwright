@@ -529,7 +529,12 @@ fn send(port: Port, can: &mut Running, outbox: &mut Outbox) {
             finish(port, &meta, TxOutcome::Rejected);
             continue;
         };
-        let bytes = data.get(..usize::from(meta.len)).unwrap_or(&data);
+        let Some(bytes) = data.get(..usize::from(meta.len)) else {
+            // `tx_plan` made the length from the data
+            cnt!(can_tx_bad_length: u32, warn);
+            finish(port, &meta, TxOutcome::Rejected);
+            continue;
+        };
         let result = sending!(&mut *can, c => c.transmit(header, bytes).map(|_| ()), Err(canzone::Error::TxQueueFull));
         match result {
             Ok(()) => {

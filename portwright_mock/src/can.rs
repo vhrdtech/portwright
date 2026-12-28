@@ -329,15 +329,10 @@ fn answer(frame: CanFrame) -> CanFrame {
 }
 
 fn planned(plan: &TxPlan, frame: &Frame<'_>) -> CanFrame {
-    let mut data: Vec<u8> = frame.data.iter().flatten().collect();
-    if !plan.remote {
-        // zeroes up to the FD length
-        data.resize(plan.len.into(), 0);
-    }
     CanFrame {
         id: frame.id,
         kind: frame.kind,
-        data,
+        data: plan.data().to_vec(),
     }
 }
 
