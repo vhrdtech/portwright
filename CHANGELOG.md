@@ -118,6 +118,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - `pw` calls newer firmware on the same wire line without its snapshots, with one warning (API-81).
 - Firmware release build: 1.4 KiB more flash; not run on a board (API-81).
 - Signing a release shows framed questions, `*` per password character, and steps with durations; the key opens in seconds (CLI-61).
+- Firmware: room for 232 counter words, 200 before; 128 bytes more RAM, hosts read the size from the dongle (FW-135).
 
 ### Removed
 
