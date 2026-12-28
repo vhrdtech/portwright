@@ -6,18 +6,20 @@ use std::process::ExitCode;
 use std::{fs, iter};
 
 use clap::Parser;
+use jiff::civil::Date;
+use jiff::{Timestamp, tz::TimeZone};
 use portwright_panics::elf::{Frame, Image};
-use portwright_panics::list::{Difference, List, updated};
+use portwright_panics::list::{Difference, Lapsed, List, Locked, updated};
 use portwright_panics::places::{Places, Position};
 
 /// Holds every place that can panic in release images of the firmware to a list with a reason for each
 ///
 /// Exit codes: 0 every place is in the list, also when the list has some that are gone; 1 places or reasons are
-/// missing in it; 2 an image or the list can't be read.
+/// missing in it, or an entry has lapsed; 2 an image or the list can't be read.
 #[derive(Parser)]
 #[command(version)]
 struct Args {
-    /// The list, beside the firmware's Cargo.toml
+    /// The list, beside the firmware's Cargo.toml and Cargo.lock
     #[arg(long, value_name = "TOML")]
     list: PathBuf,
     /// Write the numbers of the images into the list; new functions go to its end, without a reason
@@ -26,6 +28,9 @@ struct Args {
     /// Print every place, in the list or not
     #[arg(long)]
     all: bool,
+    /// Hold `expires` of the list to this day instead of today (UTC), such as 2027-03-31
+    #[arg(long, value_name = "DAY")]
+    today: Option<Date>,
     /// The images, linked with `debug = 2`: a place that several have is one
     #[arg(required = true, value_name = "ELF")]
     images: Vec<PathBuf>,
@@ -76,11 +81,33 @@ fn run(args: &Args) -> Result<bool, Box<dyn Error>> {
     }
     let text = fs::read_to_string(&args.list).map_err(at(&args.list))?;
     let list = List::parse(&text).map_err(at(&args.list))?;
+    let lock = args.list.with_file_name("Cargo.lock");
+    let locked = fs::read_to_string(&lock).map_err(at(&lock))?;
+    let locked = Locked::parse(&locked).map_err(at(&lock))?;
+    let today = args
+        .today
+        .unwrap_or_else(|| Timestamp::now().to_zoned(TimeZone::UTC).date());
+    let lapsed = list.lapsed(today, &locked);
     let difference = list.compare(&places);
+    // first, as an update of a library can bring many places after it
+    report_lapsed(&lapsed, &args.list);
     if args.write {
         fs::write(&args.list, updated(&text, &difference)).map_err(at(&args.list))?;
     }
-    Ok(report(args, &list, &difference, &places, &source))
+    let is_complete = report(args, &list, &difference, &places, &source);
+    Ok(is_complete && lapsed.is_empty())
+}
+
+fn report_lapsed(lapsed: &[Lapsed<'_>], list: &Path) {
+    for entry in lapsed {
+        println!("{entry}");
+    }
+    if !lapsed.is_empty() {
+        println!(
+            "Look at each again as its reason says, then set a new `expires` or `version` in {}; `--write` does not",
+            list.display()
+        );
+    }
 }
 
 fn report(

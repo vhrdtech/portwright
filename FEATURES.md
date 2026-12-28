@@ -983,7 +983,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   fails when a release image of `standard` or `lab` can panic in a place that the list lacks, and prints its line and
   inline chain; the job `firmware` of the CI runs it. A call that several checks share is followed back to them. 1475
   places; groups cover the libraries of others, borrows of a `RefCell` and `async` states. Entries are a function, a kind
-  and a number, so code can move. Of the last six firmware commits it would have reported one: the new usbpd of
+  and a number, so code can move. An entry may lapse, on a day (`expires`) or with another version of its library
+  (`version`): the recipe then fails and prints its reason first. Of the last six firmware commits it would have reported one: the new usbpd of
   API-30, with one check more in `receive_message_inner`. The book names the limits (building from source).
 - 🧪 **FW-134 Fewer checks that can't fail**: the compiler gets the fact in a type. The ADC's sequences carry the place of
   each input (`adc.rs` `Sequence`), divisors are `NonZero` (`die_temperature.rs`, `sbu/turn.rs`), requests of CMSIS-DAP
@@ -1679,6 +1680,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `portwright_board/src/net/http.rs`, unit-tested; the interface in `fw/portwright/src/net/`; NCM on EP5 and EP7, EP1 and
   EP2 as before. USB and one network client side by side (`src/ww/clients.rs`): the last write wins, every change goes
   to both, a stream belongs to the client that opened it. Sizes and stack: FW-105. Counter RAM buffer 156 words. Book: `docs/advanced/network.md`.
+  Known limit, accepted on 27 Dec 2026: a program on the computer that may send raw frames can restart the board, by two
+  panics in the TCP of smoltcp 0.13.1 (smoltcp issue 1266, open, also in 0.14.0). There is no patched copy. `just fw-panics`
+  fails from 31 Mar 2027 on, or with another smoltcp, so that this is looked at again (FW-133).
   To try an app that is not published, build dev firmware with `PORTWRIGHT_DEV_APP_SITE=http://10.x.y.2:PORT`, the
   computer's own address on this link; that site must allow the page's origin (CORS). A release build refuses it.
   Not run, on a rev B board:
