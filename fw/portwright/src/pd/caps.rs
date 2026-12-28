@@ -7,6 +7,7 @@
 //! computer's supply. Then Rd goes off, the charger takes its VBUS away, and the server sends the answer
 //! ([`take_done`]). Every message goes into the log ring, as the source's do.
 
+use crate::taken::taken;
 use core::pin::pin;
 
 use cnt::cnt;
@@ -175,7 +176,7 @@ impl Exchange {
         let none: &[u8] = &[];
         let (kind, frame, event) = match received {
             Ok((sop, len)) => {
-                let frame = buf.get(..len).unwrap_or_default();
+                let frame = taken(&buf, len);
                 let event = match route(sop) {
                     Route::Engine => Event::Received(frame),
                     Route::Cable => {

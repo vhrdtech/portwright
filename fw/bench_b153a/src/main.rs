@@ -66,6 +66,8 @@ mod settings;
 mod swd;
 #[path = "../../portwright/src/sync.rs"]
 mod sync;
+#[path = "../../portwright/src/taken.rs"]
+mod taken;
 mod target;
 mod uart;
 mod ucpd;

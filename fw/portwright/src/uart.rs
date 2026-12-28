@@ -16,6 +16,7 @@
 // without the feature only the API-facing helpers are used (`ww/uart.rs`), the tasks are not built in
 #![cfg_attr(not(feature = "header-uart"), allow(dead_code))]
 
+use crate::taken::{taken, write_all};
 use core::cell::Cell;
 use core::sync::atomic::{AtomicBool, Ordering};
 use defmt::{unwrap, warn};
@@ -196,18 +197,6 @@ pub fn configure(config: Config) {
     CONFIGURE.signal(config);
 }
 
-/// Writes all of `data` into `pipe` that has room, returns how many bytes fit. A pipe takes only the contiguous
-/// space at the end of its ring per call, so a write that wraps needs two.
-fn write_all<const N: usize>(pipe: &Pipe<CriticalSectionRawMutex, N>, mut data: &[u8]) -> usize {
-    let mut written = 0;
-    while !data.is_empty() {
-        let Ok(n) = pipe.try_write(data) else { break };
-        written += n;
-        data = &data[n..];
-    }
-    written
-}
-
 /// Queues `data` for sending, returns how many bytes fit (all of them while the host keeps to its credit).
 pub fn tx_write(data: &[u8]) -> usize {
     if SUSPENDED_NOW.load(Ordering::Relaxed) {
@@ -299,7 +288,7 @@ async fn tx_loop(tx: &mut UartTx<'_, Async>) -> core::convert::Infallible {
             continue;
         }
         // a new setting first: what the host sent after `configure` is for the new line
-        let n = match select3(CONFIGURE.wait(), REPLAY.wait(), TX.read(&mut buf)).await {
+        let bytes = match select3(CONFIGURE.wait(), REPLAY.wait(), TX.read(&mut buf)).await {
             Either3::First(config) => {
                 set_line(tx, config).await;
                 continue;
@@ -308,12 +297,12 @@ async fn tx_loop(tx: &mut UartTx<'_, Async>) -> core::convert::Infallible {
                 replaying = data;
                 continue;
             }
-            Either3::Third(n) => n,
+            Either3::Third(n) => taken(&buf, n),
         };
-        if let Err(e) = tx.write(&buf[..n]).await {
+        if let Err(e) = tx.write(bytes).await {
             warn!("uart[1] tx: {:?}", e);
         }
-        TX_DONE.fetch_add(n as u32, Ordering::Relaxed);
+        TX_DONE.fetch_add(bytes.len() as u32, Ordering::Relaxed);
         EVENT.signal(());
     }
 }
@@ -362,10 +351,11 @@ async fn rx_loop(rx: UartRx<'_, Async>, ring: &mut [u8]) -> core::convert::Infal
         match read {
             Ok(n) => {
                 cnt::cnt!(uart_rx_reads: u32);
-                let chunk = rx_pool::begin(Stream::HeaderRx, 0, &mut 0, &mut lost, &head[..n]);
+                let bytes = taken(&head, n);
+                let chunk = rx_pool::begin(Stream::HeaderRx, 0, &mut 0, &mut lost, bytes);
                 let full = match chunk {
                     Some(mut chunk) => fill(&mut rx, chunk.slot()).await,
-                    None => n == head.len(),
+                    None => bytes.len() == HEAD,
                 };
                 if !full {
                     Timer::after(RX_GATHER).await;

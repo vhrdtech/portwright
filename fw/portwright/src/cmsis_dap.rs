@@ -9,6 +9,7 @@
 //! [FUNCTION] is a function of the composite USB device (`src/ww/mod.rs`, bedrock_usb); its endpoints are taken from
 //! the driver by [CmsisDap::new].
 
+use crate::taken::taken;
 use bedrock_usb::buffer::Single;
 use bedrock_usb::desc::{Endpoint, Function, Interface, Item, MsOsFeature, RegValue, Str};
 use bedrock_usb::v4::{BulkIn, BulkOut, EndpointError, Mmio};
@@ -95,8 +96,9 @@ impl CmsisDap {
         self.read_ep.wait_enabled().await;
     }
 
-    async fn read_packet(&mut self, data: &mut [u8]) -> Result<usize, EndpointError> {
-        self.read_ep.read(data).await
+    async fn read_packet<'b>(&mut self, buf: &'b mut [u8]) -> Result<&'b [u8], EndpointError> {
+        let n = self.read_ep.read(buf).await?;
+        Ok(taken(buf, n))
     }
 
     /// One response as one bulk transfer: whole packets, then a short or zero-length one.
@@ -189,9 +191,9 @@ impl Bridge {
                     swd::signal_release_done();
                     continue;
                 }
-                Either4::Second(Ok(n)) => {
+                Either4::Second(Ok(packet)) => {
                     silence.packet(power::gives_plug_vbus());
-                    assembler.packet(&answer[..n], MAX_PACKET_SIZE)
+                    assembler.packet(packet, MAX_PACKET_SIZE)
                 }
                 Either4::Second(Err(EndpointError::Disabled)) => {
                     self.host.disconnect();

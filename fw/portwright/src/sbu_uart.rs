@@ -48,6 +48,7 @@
 //! noisy receive line" (all revisions; workaround: a noiseless line or a filter): a glitch in the second half of a
 //! stop bit corrupts a byte; the SBU lines run through a cable, so such bytes are possible and show as data errors.
 
+use crate::taken::{at_most, taken, write_all};
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use embassy_futures::select::{Either, Either3, Either4, select, select3, select4};
 use embassy_stm32::gpio::Pull;
@@ -286,14 +287,7 @@ pub fn tx_write(data: &[u8]) -> usize {
 
 /// Queues `data` of the session's owner, returns how many bytes fit.
 pub fn queue(data: &[u8]) -> usize {
-    let mut rest = data;
-    let mut written = 0;
-    while !rest.is_empty() {
-        let Ok(n) = TX.try_write(rest) else { break };
-        written += n;
-        rest = &rest[n..];
-    }
-    written
+    write_all(&TX, data)
 }
 
 /// The session the server asked for last has begun: bytes queued now are its own.
@@ -922,34 +916,33 @@ impl<'a> Receiver<'a> {
             }
         };
         LAST_RX_MS.store(Instant::now().as_millis() as u32, Ordering::Relaxed);
-        let n = match got {
-            Ok(n) => n,
+        let bytes = match got {
+            Ok(n) => taken(&head, n),
             Err(e) => {
                 self.flags |= error_flag(e);
                 return false;
             }
         };
         let clean = self.flags == 0;
-        to_terminal(&head[..n]);
+        to_terminal(bytes);
         let chunk = rx_pool::begin(
             stream(self.tag),
             self.tag,
             &mut self.flags,
             &mut self.lost,
-            &head[..n],
+            bytes,
         );
         let full = if let Some(mut chunk) = chunk {
             let slot = chunk.slot();
             // with bytes in the ring `read` does not wait
             while self.uart.read_ready() == Ok(true) {
-                let rest = slot.rest();
-                let len = rest.len().min(terminal_room());
-                if len == 0 {
+                let room = at_most(slot.rest(), terminal_room());
+                if room.is_empty() {
                     break;
                 }
-                match self.uart.read(&mut rest[..len]).await {
+                match self.uart.read(room).await {
                     Ok(n) => {
-                        to_terminal(slot.rest().get(..n).unwrap_or_default());
+                        to_terminal(taken(room, n));
                         if slot.extend(n).is_err() {
                             cnt::cnt!(uart_rx_slot_full: u32, warn);
                             break;
@@ -966,7 +959,7 @@ impl<'a> Receiver<'a> {
             if self.lost > 0 {
                 cnt::cnt!(sbu_uart_rx_lost: u32);
             }
-            n == HEAD
+            bytes.len() == HEAD
         };
         if stream(self.tag) == Stream::PlugMonitor {
             // no gathering: it would turn round the order of the two lines
@@ -1026,9 +1019,9 @@ async fn send(tx: &mut UartTx<'_, Async>, tag: u8) -> core::convert::Infallible 
                 // the bytes queued before the break go first
                 let mut before = TX.len();
                 while before > 0
-                    && let Ok(n) = TX.try_read(&mut buf[..before.min(TX_CHUNK)])
+                    && let Ok(n) = TX.try_read(at_most(&mut buf, before))
                 {
-                    write(tx, &buf[..n], &mut tap).await;
+                    write(tx, taken(&buf, n), &mut tap).await;
                     before -= n;
                 }
                 if tx.flush().await.is_err() {
@@ -1042,7 +1035,7 @@ async fn send(tx: &mut UartTx<'_, Async>, tag: u8) -> core::convert::Infallible 
                 .await;
                 sbu_path::hold_low(false);
             }
-            Either::Second(n) => write(tx, &buf[..n], &mut tap).await,
+            Either::Second(n) => write(tx, taken(&buf, n), &mut tap).await,
         }
     }
 }

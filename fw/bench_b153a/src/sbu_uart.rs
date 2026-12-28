@@ -2,6 +2,7 @@
 //! it like the plug UART, and what a terminal sends comes back. No pin, no USART. `uart[0]` itself does not open:
 //! [`crate::sbu_path::check_supplies`] refuses.
 
+use crate::taken::{at_most, taken, write_all};
 use embassy_futures::yield_now;
 use embassy_stm32::usart;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
@@ -50,10 +51,10 @@ pub async fn loopback_task() {
     let mut buf = [0; 64];
     loop {
         crate::acm::wait_room().await;
-        let most = crate::acm::room().clamp(1, buf.len());
-        let n = LINE.read(&mut buf[..most]).await;
+        let room = at_most(&mut buf, crate::acm::room().max(1));
+        let n = LINE.read(room).await;
         if IS_OPEN.load(Ordering::Relaxed) {
-            crate::acm::received(&buf[..n]);
+            crate::acm::received(taken(&buf, n));
         }
         yield_now().await;
     }
@@ -105,7 +106,7 @@ pub fn tx_write(data: &[u8]) -> usize {
 }
 
 pub fn queue(data: &[u8]) -> usize {
-    LINE.try_write(data).unwrap_or(0)
+    write_all(&LINE, data)
 }
 
 pub fn begun() -> bool {

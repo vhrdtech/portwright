@@ -531,7 +531,6 @@ places = [
 [[accept]]
 reason = "the driver gives no more bytes than the buffer has; an answer goes out in pieces of a packet, never of 0 bytes"
 places = [
-    "<portwright::cmsis_dap::Bridge>::serve slice",
     "<portwright::cmsis_dap::Bridge>::serve panic",
     "<portwright::cmsis_dap::CmsisDap>::write_response panic 2",
 ]
@@ -543,14 +542,9 @@ places = [
 ]
 
 [[accept]]
-reason = "the number of bytes comes from `read` or `try_write`, never above the buffer; the index chain has one entry"
+reason = "the generated server gives the index of the port in a chain of one entry"
 places = [
-    "<portwright::sbu_uart::Receiver>::chunk slice 3",
     "<portwright::ww::ServerState>::process_root_uart bounds",
-    "portwright::sbu_uart::queue slice",
-    "portwright::sbu_uart::send slice 4",
-    "portwright::uart::tx_loop slice",
-    "portwright::uart::write_all slice",
 ]
 
 [[accept]]
@@ -620,4 +614,10 @@ places = [
     "<portwright_board::vio::dac::Code>::new division",
     "portwright_board::can::rate_segments panic",
     "portwright_board::can::trim::relative_ppm division",
+]
+
+[[accept]]
+reason = "the line before compares the length with that of the buffer; the compiler keeps the check"
+places = [
+    "portwright::taken::at_most slice",
 ]

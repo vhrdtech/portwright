@@ -15,6 +15,7 @@
 //!
 //! Known limit: a program that never raises DTR does not open the port.
 
+use crate::taken::{left, taken};
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
 use crate::sbu_uart;
@@ -155,7 +156,7 @@ pub fn received(bytes: &[u8]) {
             cnt!(acm_rx_lost: u32);
             return;
         };
-        rest = rest.get(n..).unwrap_or_default();
+        rest = left(rest, n);
     }
 }
 
@@ -171,7 +172,7 @@ async fn to_line(mut out: BulkOut<Mmio, EP_DATA, Single>) {
     loop {
         // an error: the host has no configuration set
         let n = out.read(&mut packet).await.unwrap_or(0);
-        let mut rest = packet.get(..n).unwrap_or_default();
+        let mut rest = taken(&packet, n);
         let mut turn = 0u32;
         loop {
             rest = deliver(rest, turn);
@@ -194,7 +195,7 @@ fn deliver(packet: &[u8], turn: u32) -> &[u8] {
     let has_begun = IN_HAND.load(Ordering::Relaxed) > 0;
     let rest =
         if gate == Gate::Pass as u8 && sbu_uart::begun() || gate == Gate::Hold as u8 && has_begun {
-            packet.get(sbu_uart::queue(packet)..).unwrap_or_default()
+            left(packet, sbu_uart::queue(packet))
         } else if gate == Gate::Drop as u8 || gate == Gate::Closed as u8 && turn >= OPEN_TURNS {
             cnt!(acm_tx_dropped: u32);
             &[]
@@ -216,11 +217,7 @@ async fn to_host(mut inp: BulkIn<Mmio, EP_DATA, Single>) {
         } else {
             TO_HOST.read(&mut packet).await
         };
-        if inp
-            .write(packet.get(..n).unwrap_or_default())
-            .await
-            .is_err()
-        {
+        if inp.write(taken(&packet, n)).await.is_err() {
             // the host took the configuration away
             Timer::after(POLL).await;
         }

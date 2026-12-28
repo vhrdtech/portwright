@@ -1,6 +1,7 @@
 //! The header UART (`uart[1]`) as a loopback in software: what a host writes comes back through the release's receive
 //! pool and stream. No pin, no USART. It is the load for USB and WebSocket clients side by side.
 
+use crate::taken::{taken, write_all};
 use embassy_futures::yield_now;
 use embassy_stm32::usart;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
@@ -26,7 +27,7 @@ pub async fn loopback_task() {
     loop {
         let mut head = [0; HEAD];
         let n = LINE.read(&mut head).await;
-        let received = head.get(..n).unwrap_or_default();
+        let received = taken(&head, n);
         // a chunk queues itself when it is dropped
         drop(rx_pool::begin(
             Stream::HeaderRx,
@@ -49,7 +50,7 @@ pub fn rate_for(baud: u32) -> Option<u32> {
 pub fn configure(_config: LineConfig) {}
 
 pub fn tx_write(data: &[u8]) -> usize {
-    LINE.try_write(data).unwrap_or(0)
+    write_all(&LINE, data)
 }
 
 pub fn take_tx_done() -> u32 {

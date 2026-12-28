@@ -37,6 +37,7 @@ mod settings;
 mod swd;
 mod swd_header;
 mod sync;
+mod taken;
 mod target;
 mod uart;
 mod ucpd;

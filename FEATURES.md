@@ -1006,18 +1006,21 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   records, I2C transfers (`portwright_board::i2c::Xfer`) and answers, SMBus blocks. What does not fit is an error or a
   counter (`dap_no_room`, `i2c_xfer_broken`, `i2c_scan_overflows`, `hub_smbus_too_long`, `hub_smbus_too_short`,
   `uart_rx_slot_full`: all stay 0). `RxSlot` keeps its own array, as the UARTs read from the DMA ring right into it, and
-  `can::queue` is a ring of bytes, not a buffer with a length.
+  `can::queue` is a ring of bytes, not a buffer with a length. A read of a UART, a pipe or USB gives its bytes and not a
+  number (`fw/portwright/src/taken.rs`); a number above the buffer counts as `io_len_bad` and stands for no bytes.
 
   | Step | Places | Entries | Flash of `standard` | Flash of `lab` |
   |---|---|---|---|---|
   | before | 1475 | 349 | 474,808 bytes | 454,656 bytes |
   | `PerPort` | 1459 | 345 | +192 bytes | +1,136 bytes |
   | bytes with their length | 1417 | 323 | +40 bytes | +248 bytes |
+  | reads that give the bytes | 1405 | 318 | +128 bytes | +136 bytes |
 
   RAM of the statics: 72 bytes more in `standard`, 48 in `lab`, for the rings and alignment. Not run on a board.
   To check on rev B: both UARTs at once, each with its own bytes; both CAN ports, with frames in both directions; an SWD
   session with a flash and a memory dump; `pw i2c` scan, write, read and a transaction of several operations;
-  `debug.hub_read` (firmware with `debug-api`); `pw pd log` with a charger; the counters above stay 0.
+  `debug.hub_read` (firmware with `debug-api`); `pw pd log` with a charger; a serial terminal on the
+  plug, with a break; the counters above stay 0.
 - 🧪 **FW-128 Panics without text, as a build choice**: the cargo profile `release-abort` (`fw/portwright/Cargo.toml`,
   `panic = "immediate-abort"`) turns each panic into an undefined instruction. Off by default; the `release` images are the
   same with and without it. Measured on 27 Dec 2026 on WireWeaver 0.26.0, flash and RAM:
