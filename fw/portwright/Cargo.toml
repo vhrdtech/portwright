@@ -29,7 +29,7 @@ embassy-futures = { version = "0.1.2" }
 embedded-hal = "1" # i2c::Operation for the transactions of src/i2c.rs
 static_cell = "2.1"
 assign-resources = "0.5.0"
-cnt = "0.5" # 0.5: used words and format version, served as device.counters (ww_counters)
+cnt = "0.5.6" # 0.5: used words and format version, served as device.counters (ww_counters)
 # crash capture: HardFault / panic record kept across reset, reset cause (src/last_reset.rs); the panic handler
 bedrock_crash = { git = "https://github.com/romixlab/embedded_bedrock", features = ["cortex-m", "defmt"] }
 # the LED animation and driver (src/led.rs) and the `leds` indication bookkeeping (src/ww/leds.rs), DEV-12; from the

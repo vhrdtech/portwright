@@ -28,7 +28,7 @@ embassy-sync = { version = "0.8.0", features = ["defmt"] }
 embassy-futures = { version = "0.1.2" }
 static_cell = "2.1"
 assign-resources = "0.5.0"
-cnt = "0.5"
+cnt = "0.5.6"
 bedrock_crash = { git = "https://github.com/romixlab/embedded_bedrock", features = ["cortex-m", "defmt"] }
 bedrock_led = { git = "https://github.com/romixlab/embedded_bedrock", features = ["embassy", "ww-indication", "defmt"] }
 bedrock_sync = { git = "https://github.com/romixlab/embedded_bedrock", features = ["embassy", "ww-timebase", "defmt"] }

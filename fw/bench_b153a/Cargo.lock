@@ -257,18 +257,18 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "cnt"
-version = "0.5.1"
+version = "0.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f08122f90329994ec49b3d3e47109534fd9e7d6fc169e9614f34ac61f901e6fb"
+checksum = "1bc9daa93f7bd7e3e940dd480013b6481a1b55056721c06f849638d0844f4936"
 dependencies = [
  "cnt_macro",
 ]
 
 [[package]]
 name = "cnt_macro"
-version = "0.5.1"
+version = "0.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97c5b66ec8f736a6f737f286ab8e166931b4c295326e43b8b0045830f61782ea"
+checksum = "4b6535aaf5653105025d7bcea032a13af9cac293ec7e855c4c0343eaec0b4c52"
 dependencies = [
  "proc-macro2",
  "quote",

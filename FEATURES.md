@@ -981,7 +981,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     power on the plug (nothing driven). Lab `can-on-the-plug`.
 - ✅ **FW-133 A list of the places that can panic** (`fw/portwright/panics.toml`, `portwright_panics`): `just fw-panics`
   fails when a release image of `standard` or `lab` can panic in a place that the list lacks, and prints its line and
-  inline chain; the job `firmware` of the CI runs it. A call that several checks share is followed back to them. 1475
+  inline chain; the job `firmware` of the CI runs it. A call that several checks share is followed back to them. 1472
   places; groups cover the libraries of others, borrows of a `RefCell` and `async` states. Entries are a function, a kind
   and a number, so code can move. An entry may lapse, on a day (`expires`) or with another version of its library
   (`version`): the recipe then fails and prints its reason first. Of the last six firmware commits it would have reported one: the new usbpd of
@@ -1078,6 +1078,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   111.05 before), `lab` 445.65 and 121.86 KiB (444.04 and 121.85 before). In `lab` the compiler inlines the CAN dispatcher
   into `process_root`, 1.5 KiB. The snapshot of API 0.13.3 is saved again, as exact_units names its units by path now.
   With the old one the images carried all definitions of the API, 5.2 KiB.
+  With cnt 0.5.6: `standard` 462.45 KiB, `lab` 444.66 KiB, the same RAM. A counter out of bounds is ignored in place of a
+  panic, and a missing `cnt.x` is a link error.
 - 🧪 **FW-124 `clock.now` has 32 bits, and the host counts its turns**: decided on 24 Dec 2026, 32-bit times are enough.
   `to_second` (`fw/portwright/src/ww/clock.rs`) and every event time are `U32` us, which start over every 71.6 min. The
   host follows them during a connection (`portwright-core/src/device_time.rs`), so its times never jump back in `pw gpio
