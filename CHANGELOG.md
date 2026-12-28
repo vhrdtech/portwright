@@ -108,6 +108,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - API 0.13.2: the same API with the unit names of exact_units 0.2, wire w4.6 as before (API-81).
 - Libraries: exact_units 0.3.1, ww_base, ww_stdlib 0.29.0, wire_weaver 0.27.0, canzone 0.6.0, cnt 0.5.6, vhrd_cli 0.3.3, embedded_bedrock 0.14.0 (API-81, FW-125).
 - Tested: these libraries with the host tests, both firmwares and the bench image linted; not run on a board (FW-125).
+- Firmware: 11.9 KiB less flash in standard, 13.1 KiB in lab: answers that never change are encoded at build time (FW-136).
+- Tested: these answers have the same bytes as before, on the host; not run on a board (FW-136).
 - Firmware: 17.3 KiB less flash in standard, 17.1 KiB in lab, by these libraries; not run on a board (FW-125).
 - `pw` closes the link to a device that floods it, with an error naming what it sent; exit 1 (FW-125).
 - `pw` calls newer firmware on the same wire line without its snapshots, with one warning (API-81).

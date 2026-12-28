@@ -197,7 +197,7 @@ places = [
 reason = "the divisor is a power of ten, never 0, and the store holds the number of the type"
 places = [
     "<u8 as exact_units::fixed::storage::Storage>::from_int defmt",
-    "<ww_si::Quantity>::to_fixed defmt 2",
+    "<ww_si::Quantity>::to_fixed defmt 3",
     "exact_units::si_prefix::ratio::scale_pow10_u32 division",
 ]
 
@@ -613,7 +613,7 @@ reason = "the module keeps length and index inside its array itself"
 places = [
     "<portwright_board::can::queue::FrameQueue>::read slice 2",
     "<portwright_board::can::queue::FrameQueue>::read panic",
-    "<portwright_board::can::queue::FrameQueue>::write slice 4",
+    "<portwright_board::can::queue::FrameQueue>::write slice 2",
     "<portwright_board::can::queue::FrameQueue>::write panic",
     "<portwright_board::net::Text>::push slice",
     "<portwright_board::net::dhcp::Message>::set slice",

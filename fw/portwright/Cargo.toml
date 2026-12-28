@@ -51,6 +51,8 @@ portwright_dap = { path = "../../portwright_dap" }
 # board logic, no_std, unit-tested on the host: hub (U301) variant detection and per-variant config, VBUS modes and
 # the guard
 portwright_board = { path = "../../portwright_board", features = ["defmt"] }
+# answers that never change, as bytes made at build time (WireWeaver SRV-121)
+portwright_answers = { path = "../../portwright_answers" }
 # WireWeaver: API crate in the repo root, served by src/ww/. wire_weaver from git
 portwright_api = { path = "../../portwright_api", features = ["defmt"] }
 wire_weaver = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false, features = ["defmt"] }
@@ -123,8 +125,8 @@ header-uart = []
 api-docs = []
 # The generic `adc` group (`ww_adc::Adc`, API-12): channels by index with SIExpr units, H0, the plug SBU lines and
 # the plug's VBUS. Without it the group is omitted from the server (answers Unimplemented, hosts see it
-# missing); the meter's sampling and its fixed units are untouched. On by default again since FW-99: 22.7 KiB of flash
-# (release, measured 27 Dec 2026).
+# missing); the meter's sampling and its fixed units are untouched. On by default again since FW-99: 1.7 KiB of flash
+# (release, measured 28 Dec 2026), as `adc.capabilities` is ready bytes (FW-136).
 adc-api = []
 # `meter.reading` observed in `Samples` mode: every ADC sequence as a row, batched (API-39). Without it hosts observe
 # the readings as before API-39, one value per change. 27.4 KiB of flash (release, measured 27 Dec 2026).

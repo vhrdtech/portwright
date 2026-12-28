@@ -1,0 +1,26 @@
+[package]
+name = "portwright_answers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Answers of the portwright firmware that never change while it runs, as bytes made at build time; no_std"
+publish = false
+
+[dependencies]
+wire_weaver = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
+ww_adc = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
+ww_can_bus = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
+ww_gpio = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
+ww_timebase = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
+
+# build.rs encodes the values: the same types as above, their encoders run on the build machine only
+[build-dependencies]
+portwright_board = { path = "../portwright_board" }
+wire_weaver_core = { git = "https://github.com/vhrdtech/wire_weaver" }
+ww_adc = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
+ww_can_bus = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
+ww_gpio = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
+ww_timebase = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
+
+[dev-dependencies]
+portwright_board = { path = "../portwright_board" }

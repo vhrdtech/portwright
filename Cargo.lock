@@ -2224,6 +2224,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "portwright_answers"
+version = "0.40.0"
+dependencies = [
+ "portwright_board",
+ "wire_weaver",
+ "wire_weaver_core",
+ "ww_adc",
+ "ww_can_bus",
+ "ww_gpio",
+ "ww_timebase",
+]
+
+[[package]]
 name = "portwright_api"
 version = "0.13.3"
 dependencies = [
@@ -2306,10 +2319,12 @@ dependencies = [
  "usb251xb",
  "usbpd",
  "usbpd-traits",
+ "ww_adc",
  "ww_can_bus",
  "ww_gpio",
  "ww_settings",
  "ww_si",
+ "ww_timebase",
  "ww_uart",
 ]
 

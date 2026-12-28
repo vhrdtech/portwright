@@ -8,19 +8,11 @@ use super::{Context, ServerState};
 use crate::sync::SYNC;
 use bedrock_sync::clock::ClockServer;
 use portwright_api::Cause;
+use portwright_board::clock::to_second;
 use wire_weaver::CommonError;
 use wire_weaver::prelude::*;
-use ww_si::ww_numeric::NumericValue;
-use ww_si::{Prefix, Second};
+use ww_si::Second;
 use ww_timebase::{ClockInfo, DateTime, SteerPoint, SyncConfig, SyncSource, SyncStatus};
-
-/// Local or shared time as the API's `Clock` writes it: `U32` microseconds, which start over every 71.6 minutes, and
-/// the host counts the turns during a connection (FW-124).
-/// `now()`, `info()`, `time_map` and `sync_status` share this function on purpose: a host writes its `steer` points in
-/// the prefix and storage that `now()` answered with, and refuses a clock that changes them.
-fn to_second(us: u64) -> Second {
-    Second::from_parts(Prefix::Micro, NumericValue::U32(us as u32))
-}
 
 /// `clock`'s state besides `crate::sync::SYNC`: the sync line's configuration (always `Off` here) and whether a
 /// host is subscribed to `time_map`.
@@ -49,14 +41,8 @@ impl ServerState {
     pub(super) fn clock_info(
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
-    ) -> RpcResult<ClockInfo<'_>> {
-        Ready(ClockInfo {
-            resolution: to_second(1),
-            source: MaxLen::new_unchecked("TIM4"),
-            sync_formats: MaxLen::new_unchecked(RefVec::Slice {
-                slice: ClockServer::NO_LINE,
-            }),
-        })
+    ) -> RpcResult<Encoded<ClockInfo<'static>>> {
+        Ready(portwright_answers::CLOCK)
     }
 
     pub(super) fn clock_time_map(&mut self, _cx: &mut Context<'_, impl EventOut>) -> RpcResult<()> {

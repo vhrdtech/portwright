@@ -9,6 +9,10 @@ description = "Board logic of the portwright firmware (B153): early boot, USB hu
 defmt = { version = "1.1", optional = true }
 portwright_api = { path = "../portwright_api" }
 portwright_boot = { path = "../portwright_boot" }
+# `adc`: the channels and what `adc.capabilities` answers
+ww_adc = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
+# `clock`: what `clock.info` answers
+ww_timebase = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
 # `gpio`: the plug bank's modes, pulls and speeds
 ww_gpio = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
 # `acm`: the line setting of the serial port as `uart[0]` takes it; `rx_pool`: the chunk size

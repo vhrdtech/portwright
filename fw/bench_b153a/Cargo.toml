@@ -36,6 +36,7 @@ bedrock_usb = { git = "https://github.com/romixlab/embedded_bedrock", features =
 embassy-net = { version = "0.9.1", features = ["defmt", "medium-ethernet", "proto-ipv4", "udp", "tcp", "auto-icmp-echo-reply"], optional = true }
 portwright_dap = { path = "../../portwright_dap" }
 portwright_board = { path = "../../portwright_board", features = ["defmt"] }
+portwright_answers = { path = "../../portwright_answers" }
 portwright_api = { path = "../../portwright_api", features = ["defmt"] }
 wire_weaver = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false, features = ["defmt"] }
 ww_client_server = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }

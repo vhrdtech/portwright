@@ -981,11 +981,19 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     power on the plug (nothing driven). Lab `can-on-the-plug`.
 - ✅ **FW-133 A list of the places that can panic** (`fw/portwright/panics.toml`, `portwright_panics`): `just fw-panics`
   fails when a release image of `standard` or `lab` can panic in a place that the list lacks, and prints its line and
-  inline chain; the job `firmware` of the CI runs it. A call that several checks share is followed back to them. 1472
+  inline chain; the job `firmware` of the CI runs it. A call that several checks share is followed back to them. 1471
   places; groups cover the libraries of others, borrows of a `RefCell` and `async` states. Entries are a function, a kind
   and a number, so code can move. An entry may lapse, on a day (`expires`) or with another version of its library
   (`version`): the recipe then fails and prints its reason first. Of the last six firmware commits it would have reported one: the new usbpd of
   API-30, with one check more in `receive_message_inner`. The book names the limits (building from source).
+- 🧪 **FW-136 Answers that never change as ready bytes** (`portwright_answers`, WireWeaver SRV-121): its `build.rs`
+  encodes the answers of `adc.capabilities` (with and without a calibration), `can[].capabilities`, `clock.info` and
+  `gpio[].pin[].capabilities` from the values in `portwright_board`, and the firmware holds only the bytes. Release
+  images: `standard` 450.54 KiB of flash (462.45 before), `lab` 431.52 KiB (444.66 before), the same RAM. The two
+  tables of ADC channels took 7.3 KiB of it, the encoder of units 1.3 KiB; `adc-api` now costs 1.7 KiB. The bytes are
+  those of the ordinary encoder (`portwright_answers/tests/it/main.rs`). Needs ww_base from 78e6c9c on, where `NumericValue` has one wire hash in
+  every build (STD-150). Not here, as they depend on the I/O level: the capabilities of `i2c[]`, `uart[]` and a GPIO
+  bank. Not run on a board; to check: `pw adc read`, `pw info` and `ww` on `can[0].capabilities` as before.
 - 🧪 **FW-134 Fewer checks that can't fail**: the compiler gets the fact in a type. The ADC's sequences carry the place of
   each input (`adc.rs` `Sequence`), divisors are `NonZero` (`die_temperature.rs`, `sbu/turn.rs`), requests of CMSIS-DAP
   are read with `split_first_chunk`, the header UART divides a table of clocks. 1534 places before, 1475 after:
