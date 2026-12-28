@@ -28,7 +28,7 @@ embassy-sync = { version = "0.8.0", features = ["defmt"] }
 embassy-futures = { version = "0.1.2" }
 static_cell = "2.1"
 assign-resources = "0.5.0"
-cnt = "0.5"
+cnt = "0.5.6"
 bedrock_crash = { git = "https://github.com/romixlab/embedded_bedrock", features = ["cortex-m", "defmt"] }
 bedrock_led = { git = "https://github.com/romixlab/embedded_bedrock", features = ["embassy", "ww-indication", "defmt"] }
 bedrock_sync = { git = "https://github.com/romixlab/embedded_bedrock", features = ["embassy", "ww-timebase", "defmt"] }
@@ -37,6 +37,7 @@ embassy-net = { version = "0.9.1", features = ["defmt", "medium-ethernet", "prot
 portwright_dap = { path = "../../portwright_dap" }
 heapless = { version = "0.9.3", default-features = false }
 portwright_board = { path = "../../portwright_board", features = ["defmt"] }
+portwright_answers = { path = "../../portwright_answers" }
 portwright_api = { path = "../../portwright_api", features = ["defmt"] }
 wire_weaver = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false, features = ["defmt"] }
 ww_client_server = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }

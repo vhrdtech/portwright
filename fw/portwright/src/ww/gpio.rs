@@ -28,16 +28,6 @@ use ww_client_server::stream::StreamHead;
 use ww_gpio::{GpioError, Level, Mode, Pull, Speed};
 use ww_stream::tx::Counted;
 
-const MODES: [Mode; 5] = [
-    Mode::PushPullOutput,
-    Mode::OpenDrainOutput,
-    Mode::Input,
-    Mode::HighZ,
-    Mode::Analog,
-];
-const PULLS: [Pull; 3] = [Pull::None, Pull::Up, Pull::Down];
-const SPEEDS: [Speed; 4] = [Speed::Slow, Speed::Medium, Speed::Fast, Speed::VeryFast];
-
 /// Events of all pins sent per turn of the server task, so requests keep being served.
 const EVENTS_PER_TURN: usize = 16;
 
@@ -608,16 +598,19 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 2],
-    ) -> RpcResult<ww_gpio::PinCapabilities<'_>> {
-        let Some(p) = bank_pin(index_chain) else {
-            return Unimplemented.into();
+    ) -> RpcResult<Encoded<ww_gpio::PinCapabilities<'static>>> {
+        let [bank, pin] = index_chain;
+        let answers: &[_] = match Bank::at(bank.get().0) {
+            Some(Bank::Plug) => &portwright_answers::PLUG_PINS,
+            Some(Bank::Header) => &portwright_answers::HEADER_PINS,
+            None => &[],
         };
-        Ready(ww_gpio::PinCapabilities {
-            modes: MaxLen::new_unchecked(RefVec::Slice { slice: &MODES }),
-            pulls: MaxLen::new_unchecked(RefVec::Slice { slice: &PULLS }),
-            speeds: MaxLen::new_unchecked(RefVec::Slice { slice: &SPEEDS }),
-            events: true,
-            name: MaxLen::new_unchecked(p.of_bank.name),
-        })
+        let answer = usize::try_from(pin.get().0)
+            .ok()
+            .and_then(|pin| answers.get(pin));
+        match answer {
+            Some(answer) => Ready(*answer),
+            None => Unimplemented.into(),
+        }
     }
 }

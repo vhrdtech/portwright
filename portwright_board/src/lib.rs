@@ -2,6 +2,7 @@
 //! apart so they are unit-tested on the host, as `portwright_dap` does for the CMSIS-DAP framing. The firmware owns the
 //! pins and peripherals and calls through here with what it read.
 //!
+//! - [`adc`]: the channels of `adc`: order, names, units and ranges.
 //! - [`acm`]: the serial port function of `uart[0]`: its line setting, when it owns the UART, what its terminal is told.
 //! - [`expander`]: the I/O expander U202: its outputs typed, the bus it shares with the hub and the hub's reset line.
 //! - [`gpio`]: the GPIO banks, plug and header: their MCU pins, host modes as pin changes and back.
@@ -9,6 +10,7 @@
 //! - [`button`]: the push button and the slide switch on one ADC input.
 //! - [`calibration`]: the meter's calibration: its constants, their limits, the stored record.
 //! - [`clients`]: which of the clients served side by side has a stream.
+//! - [`clock`]: a time as `clock` writes it, and what `clock.info` answers.
 //! - [`crash`]: what the HardFault entry finds on a full stack, and whether a log line is being written.
 //! - [`die_temperature`]: the die temperature from the sensor's two factory points.
 //! - [`header`]: who has the header's H1 / H2 (`uart[1]`, `i2c[1]` or the GPIO bank) and the handover between them.
@@ -34,10 +36,12 @@
 #![no_std]
 
 pub mod acm;
+pub mod adc;
 pub mod button;
 pub mod calibration;
 pub mod can;
 pub mod clients;
+pub mod clock;
 pub mod crash;
 pub mod die_temperature;
 pub mod expander;

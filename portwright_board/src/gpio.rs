@@ -12,7 +12,18 @@
 
 use crate::pins::{Holder, MODE_ALTERNATE, MODE_ANALOG, MODE_INPUT, MODE_OUTPUT, Port, port_index};
 use portwright_api::{GpioPort, McuPin, PinMode};
-use ww_gpio::{Mode, Pull, Speed};
+use shrink_wrap::{MaxLen, RefVec};
+use ww_gpio::{Mode, PinCapabilities, Pull, Speed};
+
+const MODES: [Mode; 5] = [
+    Mode::PushPullOutput,
+    Mode::OpenDrainOutput,
+    Mode::Input,
+    Mode::HighZ,
+    Mode::Analog,
+];
+const PULLS: [Pull; 3] = [Pull::None, Pull::Up, Pull::Down];
+const SPEEDS: [Speed; 4] = [Speed::Slow, Speed::Medium, Speed::Fast, Speed::VeryFast];
 
 /// The two banks, by their index in `gpio[]`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -70,6 +81,17 @@ pub struct BankPin {
     pub holder: Holder,
     /// The pin is at VIO (SBU1 / SBU2, H1..H3), else at the MCU's 3.3 V (H0).
     pub on_vio: bool,
+}
+
+/// What `gpio[].pin[].capabilities` answers for `pin`.
+pub fn capabilities(pin: &BankPin) -> PinCapabilities<'static> {
+    PinCapabilities {
+        modes: MaxLen::new_unchecked(RefVec::Slice { slice: &MODES }),
+        pulls: MaxLen::new_unchecked(RefVec::Slice { slice: &PULLS }),
+        speeds: MaxLen::new_unchecked(RefVec::Slice { slice: &SPEEDS }),
+        events: true,
+        name: MaxLen::new_unchecked(pin.name),
+    }
 }
 
 const fn bank_pin(name: &'static str, mcu: McuPin, holder: Holder) -> BankPin {

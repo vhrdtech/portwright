@@ -17,10 +17,6 @@ kind = "refcell"
 reason = "a `RefCell` borrowed twice: each lies in a critical section or belongs to one task, and no borrow is held over an `await`"
 
 [[group]]
-crate = "cnt"
-reason = "the `cnt!` macros: the slot of a counter is a constant of the linker, inside the array"
-
-[[group]]
 crate = "smoltcp"
 version = "0.13.1"
 reason = "the network stack, not ours: its places come after `check_len`, or follow the window and buffer rules; 9.5 million hostile segments found no more than the two panics of issue 1266, which have an entry of their own (`SeqNumber`). With another version, look at that entry first"
@@ -120,10 +116,7 @@ places = [
 [[accept]]
 reason = "runs inside a crash handler: lengths are limited to the free space and to a character boundary"
 places = [
-    "<bedrock_crash::CrashWriter>::push_stack bounds",
-    "<bedrock_crash::Record>::capture bounds",
     "<bedrock_crash::Record>::capture slice 3",
-    "bedrock_crash::cortex_m::dump_stack bounds 2",
 ]
 
 [[accept]]

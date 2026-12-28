@@ -117,11 +117,10 @@ impl ServerState {
         &mut self,
         _cx: &mut Context<'_, impl EventOut>,
         _index_chain: [ResourceIndex; 1],
-    ) -> RpcResult<Capabilities<'_>> {
-        Ready(rules::capabilities(
-            crate::can::RX_FRAMES,
-            crate::can::TX_FRAMES,
-        ))
+    ) -> RpcResult<Encoded<Capabilities<'static>>> {
+        const { assert!(crate::can::RX_FRAMES == portwright_answers::CAN_RX_FRAMES) };
+        const { assert!(crate::can::TX_FRAMES == portwright_answers::CAN_TX_FRAMES) };
+        Ready(portwright_answers::CAN)
     }
 
     pub(super) async fn can_configure(

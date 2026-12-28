@@ -56,6 +56,7 @@ Our internal tooling reads this file to log progress, so a missing entry means w
   - `portwright_api/` — `#![no_std]` WireWeaver API crate (`PortwrightApi`); its name and version identify the API.
   - `portwright_dap/` (CMSIS-DAP commands and framing) and `portwright_board/` (`hub`, `power`: VBUS modes and the
     guard) — `#![no_std]` firmware logic, here so `just test` runs its tests.
+  - `portwright_answers/` — answers of the firmware that never change, encoded by its `build.rs` (FW-136); `no_std`.
   - `portwright_boot/` — `#![no_std]` boot word, image header, start decision (FW-104); `portwright_stamp/` stamps ELFs;
     `portwright_panics/` lists what can panic in them (FW-133).
   - `portwright_bench/` — not published: runs `pw` command lines in-process against one mock bench

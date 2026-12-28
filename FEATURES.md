@@ -981,11 +981,19 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     power on the plug (nothing driven). Lab `can-on-the-plug`.
 - ✅ **FW-133 A list of the places that can panic** (`fw/portwright/panics.toml`, `portwright_panics`): `just fw-panics`
   fails when a release image of `standard` or `lab` can panic in a place that the list lacks, and prints its line and
-  inline chain; the job `firmware` of the CI runs it. A call that several checks share is followed back to them. 1475
+  inline chain; the job `firmware` of the CI runs it. A call that several checks share is followed back to them. 1471
   places; groups cover the libraries of others, borrows of a `RefCell` and `async` states. Entries are a function, a kind
   and a number, so code can move. An entry may lapse, on a day (`expires`) or with another version of its library
   (`version`): the recipe then fails and prints its reason first. Of the last six firmware commits it would have reported one: the new usbpd of
   API-30, with one check more in `receive_message_inner`. The book names the limits (building from source).
+- 🧪 **FW-136 Answers that never change as ready bytes** (`portwright_answers`, WireWeaver SRV-121): its `build.rs`
+  encodes the answers of `adc.capabilities` (with and without a calibration), `can[].capabilities`, `clock.info` and
+  `gpio[].pin[].capabilities` from the values in `portwright_board`, and the firmware holds only the bytes. Release
+  images: `standard` 450.54 KiB of flash (462.45 before), `lab` 431.52 KiB (444.66 before), the same RAM. The two
+  tables of ADC channels took 7.3 KiB of it, the encoder of units 1.3 KiB; `adc-api` now costs 1.7 KiB. The bytes are
+  those of the ordinary encoder (`portwright_answers/tests/it/main.rs`). Needs ww_base from 78e6c9c on, where `NumericValue` has one wire hash in
+  every build (STD-150). Not here, as they depend on the I/O level: the capabilities of `i2c[]`, `uart[]` and a GPIO
+  bank. Not run on a board; to check: `pw adc read`, `pw info` and `ww` on `can[0].capabilities` as before.
 - 🧪 **FW-134 Fewer checks that can't fail**: the compiler gets the fact in a type. The ADC's sequences carry the place of
   each input (`adc.rs` `Sequence`), divisors are `NonZero` (`die_temperature.rs`, `sbu/turn.rs`), requests of CMSIS-DAP
   are read with `split_first_chunk`, the header UART divides a table of clocks. 1534 places before, 1475 after:
@@ -1016,6 +1024,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   | bytes with their length | 1417 | 323 | +40 bytes | +248 bytes |
   | reads that give the bytes | 1405 | 318 | +128 bytes | +136 bytes |
 
+  On WireWeaver 0.27.0 and FW-136: 1471 places in 348 entries before, 1400 in 315 after.
   RAM of the statics: 72 bytes more in `standard`, 48 in `lab`, for the rings and alignment. Not run on a board.
   To check on rev B: both UARTs at once, each with its own bytes; both CAN ports, with frames in both directions; an SWD
   session with a flash and a memory dump; `pw i2c` scan, write, read and a transaction of several operations;
@@ -1096,6 +1105,12 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   On WireWeaver 0.26.0 and ww_stdlib 0.28.0: `standard` 463.79 and 111.05 KiB (481.13 and 111.02 before), `lab` 443.91 and
   121.82 KiB (460.97 and 121.80 before). A served list links no decoder of its elements, a batch is not counted before it
   is written, and the meter's sample cells take no flash. `holds = false` saved nothing any more, as no level has a hold.
+  On WireWeaver 0.27.0, ww_stdlib 0.29.0, exact_units 0.3.1 and canzone 0.6.0: `standard` 462.97 and 111.05 KiB (463.71 and
+  111.05 before), `lab` 445.65 and 121.86 KiB (444.04 and 121.85 before). In `lab` the compiler inlines the CAN dispatcher
+  into `process_root`, 1.5 KiB. The snapshot of API 0.13.3 is saved again, as exact_units names its units by path now.
+  With the old one the images carried all definitions of the API, 5.2 KiB.
+  With cnt 0.5.6: `standard` 462.45 KiB, `lab` 444.66 KiB, the same RAM. A counter out of bounds is ignored in place of a
+  panic, and a missing `cnt.x` is a link error.
 - 🧪 **FW-124 `clock.now` has 32 bits, and the host counts its turns**: decided on 24 Dec 2026, 32-bit times are enough.
   `to_second` (`fw/portwright/src/ww/clock.rs`) and every event time are `U32` us, which start over every 71.6 min. The
   host follows them during a connection (`portwright-core/src/device_time.rs`), so its times never jump back in `pw gpio
