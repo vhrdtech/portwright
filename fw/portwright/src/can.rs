@@ -26,6 +26,8 @@ use portable_atomic::{AtomicU32, Ordering};
 use portwright_board::can::filter::HwFilters;
 use portwright_board::can::queue::{DATA_MAX, FrameMeta, FrameQueue, MARKED_MIN, Outcome, Popped};
 use portwright_board::can::{ConfigError, HwConfig, Port};
+use portwright_board::per_port;
+use portwright_board::per_port::PerPort;
 use ww_can_bus::{FilterConfig, Mode, TxOutcome};
 
 /// Number of ports.
@@ -47,44 +49,40 @@ pub const TX_FRAMES: u16 = FrameQueue::<TX_BYTES>::FRAMES_MIN;
 type Shared<T> = Mutex<CriticalSectionRawMutex, RefCell<T>>;
 
 /// Driver to server.
-static RX: [Shared<FrameQueue<RX_BYTES>>; COUNT] =
-    [const { Mutex::new(RefCell::new(FrameQueue::new())) }; COUNT];
+static RX: PerPort<Shared<FrameQueue<RX_BYTES>>> =
+    per_port!(Mutex::new(RefCell::new(FrameQueue::new())));
 /// Server to driver.
-static TX: [Shared<FrameQueue<TX_BYTES>>; COUNT] =
-    [const { Mutex::new(RefCell::new(FrameQueue::new())) }; COUNT];
+static TX: PerPort<Shared<FrameQueue<TX_BYTES>>> =
+    per_port!(Mutex::new(RefCell::new(FrameQueue::new())));
 /// What became of the frames the host marked, driver to server.
-static DONE: [Shared<FrameQueue<DONE_BYTES>>; COUNT] =
-    [const { Mutex::new(RefCell::new(FrameQueue::new())) }; COUNT];
+static DONE: PerPort<Shared<FrameQueue<DONE_BYTES>>> =
+    per_port!(Mutex::new(RefCell::new(FrameQueue::new())));
 /// The filter lists in use. The driver reads them when it sets the controller up, the server for the host's index.
-static FILTERS: [Shared<HwFilters>; COUNT] =
-    [const { Mutex::new(RefCell::new(HwFilters::ACCEPT_ALL)) }; COUNT];
+static FILTERS: PerPort<Shared<HwFilters>> =
+    per_port!(Mutex::new(RefCell::new(HwFilters::ACCEPT_ALL)));
 /// Credit of frames done on the bus or dropped, for the server to give back.
-static TX_FREED: [AtomicU32; COUNT] = [const { AtomicU32::new(0) }; COUNT];
+static TX_FREED: PerPort<AtomicU32> = per_port!(AtomicU32::new(0));
 /// What each port is set to and the mode it runs in, which is listen-only while it may not drive.
-static STATE: Mutex<CriticalSectionRawMutex, Cell<[(HwConfig, Mode); COUNT]>> =
-    Mutex::new(Cell::new([(HwConfig::OFF, Mode::Off); COUNT]));
+static STATE: PerPort<Mutex<CriticalSectionRawMutex, Cell<(HwConfig, Mode)>>> =
+    per_port!(Mutex::new(Cell::new((HwConfig::OFF, Mode::Off))));
 
 /// The configuration asked for, and the mode in effect.
 pub fn state(port: Port) -> (HwConfig, Mode) {
-    STATE.lock(Cell::get)[port as usize]
+    STATE[port].lock(Cell::get)
 }
 
 fn set_state(port: Port, hw: HwConfig, mode: Mode) {
-    STATE.lock(|s| {
-        let mut all = s.get();
-        all[port as usize] = (hw, mode);
-        s.set(all);
-    });
+    STATE[port].lock(|s| s.set((hw, mode)));
 }
 
 /// The oldest received frame, or the count of frames lost there.
 pub fn receive(port: Port, data: &mut [u8; DATA_MAX]) -> Option<Popped> {
-    RX[port as usize].lock(|q| q.borrow_mut().pop(data))
+    RX[port].lock(|q| q.borrow_mut().pop(data))
 }
 
 /// Queues a frame to send, `meta.stamp` being its credit. `false` without room.
 pub fn send(port: Port, meta: &FrameMeta, data: &[u8]) -> bool {
-    let queued = TX[port as usize].lock(|q| q.borrow_mut().push(meta, data));
+    let queued = TX[port].lock(|q| q.borrow_mut().push(meta, data));
     driver::wake(port);
     queued
 }
@@ -109,7 +107,7 @@ fn report(port: Port, marker: u32, id: u32, extended: bool, outcome: TxOutcome) 
         at_us: Instant::now().as_micros() as u32,
         outcome,
     };
-    if !DONE[port as usize].lock(|q| q.borrow_mut().push(&done.to_meta(), &[])) {
+    if !DONE[port].lock(|q| q.borrow_mut().push(&done.to_meta(), &[])) {
         cnt!(can_done_queue_full: u32);
     }
     crate::ww::OBSERVE.wake();
@@ -117,22 +115,22 @@ fn report(port: Port, marker: u32, id: u32, extended: bool, outcome: TxOutcome) 
 
 /// The oldest outcome, or the count of those lost there.
 pub fn take_done(port: Port) -> Option<Popped> {
-    DONE[port as usize].lock(|q| q.borrow_mut().pop(&mut [0; DATA_MAX]))
+    DONE[port].lock(|q| q.borrow_mut().pop(&mut [0; DATA_MAX]))
 }
 
 /// Credit freed since the last call.
 pub fn take_freed(port: Port) -> u32 {
-    TX_FREED[port as usize].swap(0, Ordering::Relaxed)
+    TX_FREED[port].swap(0, Ordering::Relaxed)
 }
 
 fn free(port: Port, credit: u32) {
-    TX_FREED[port as usize].fetch_add(credit, Ordering::Relaxed);
+    TX_FREED[port].fetch_add(credit, Ordering::Relaxed);
     crate::ww::OBSERVE.wake();
 }
 
 /// The filter lists of `port`.
 pub fn with_filters<R>(port: Port, f: impl FnOnce(&mut HwFilters) -> R) -> R {
-    FILTERS[port as usize].lock(|filters| f(&mut filters.borrow_mut()))
+    FILTERS[port].lock(|filters| f(&mut filters.borrow_mut()))
 }
 
 /// Takes the host's filters, all or none.

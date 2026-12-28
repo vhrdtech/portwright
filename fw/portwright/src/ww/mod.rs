@@ -52,6 +52,8 @@ use defmt::{info, unwrap};
 use embassy_executor::Spawner;
 use embassy_futures::select::{Either5, select5};
 use embassy_time::{Duration, Instant, Timer};
+use portwright_board::per_port;
+use portwright_board::per_port::PerPort;
 use static_cell::{ConstStaticCell, StaticCell};
 use wire_weaver::prelude::*;
 use wire_weaver::{CallContext, EventQueue, NoopRawMutex, WireWeaverAsyncApiBackend};
@@ -135,9 +137,9 @@ pub struct ServerState {
     /// `device.log.frames`: the defmt log (API-10, `src/log.rs`).
     log_frames: clients::LogFrames,
     /// `uart[].tx` credit, per index (API-14).
-    uart_tx_credit: [SinkCredit; uart::COUNT],
+    uart_tx_credit: PerPort<SinkCredit>,
     /// `uart[].rx`, the counted receive streams: `uart[1]`'s compresses for hosts that decode LZ4 (FW-42).
-    uart_rx: [uart::RxState; uart::COUNT],
+    uart_rx: PerPort<uart::RxState>,
     /// `uart[0].monitor`: both SBU lines (API-14).
     uart_monitor: uart::RxState,
     /// `pd_log`: the PD log of both ports (FW-58, `src/pd.rs`).
@@ -215,20 +217,14 @@ impl ServerState {
                 refused: false,
             },
             // each accepts what its TX pipe holds, items of up to `UART_TX_MAX`
-            uart_tx_credit: [
-                SinkCredit::sized_for(
-                    crate::uart::TX_BUF as u32,
-                    Some(ww_uart::UART_TX_MAX.get().into()),
-                ),
-                SinkCredit::sized_for(
-                    crate::uart::TX_BUF as u32,
-                    Some(ww_uart::UART_TX_MAX.get().into()),
-                ),
-            ],
-            uart_rx: [
+            uart_tx_credit: per_port!(SinkCredit::sized_for(
+                crate::uart::TX_BUF as u32,
+                Some(ww_uart::UART_TX_MAX.get().into()),
+            )),
+            uart_rx: PerPort::new(
                 uart::RxState::new(Some(Stream::PlugRx)),
                 uart::RxState::new(Some(Stream::HeaderRx)),
-            ],
+            ),
             uart_monitor: uart::RxState::new(Some(Stream::PlugMonitor)),
             pd_log: Counted::new(),
             inputs_events: Counted::new(),

@@ -80,6 +80,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Changed
 
+- Firmware: CAN, UART and I2C take their port by its name, 16 fewer places that can panic; not run on a board (FW-135).
 - Firmware: 59 fewer places that can panic, and about 0.6 KiB less flash; same behaviour (FW-134).
 - Tested: these changes on the host, both firmwares built; not run on a rev B board (FW-134).
 - The start page has a `Content-Length`, so a browser does not wait for the end of the connection (FW-131).

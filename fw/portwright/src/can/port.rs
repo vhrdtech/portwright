@@ -20,6 +20,8 @@ use embassy_time::{Duration, Instant, Timer};
 use portwright_api::{Cause, McuPin, Orientation};
 use portwright_board::can::trim::Clock;
 use portwright_board::can::{self as rules, HwConfig, Permit, Port, Silenced};
+use portwright_board::per_port;
+use portwright_board::per_port::PerPort;
 use portwright_board::pins::{Holder, MODE_ALTERNATE, PinWrite, holder_pins};
 use portwright_board::sbu::path::{Direction, Lines, Route};
 use portwright_board::sbu::{self, Drive, UartGuard};
@@ -53,31 +55,29 @@ const DRIVING: Route = Route::PushPull(Lines {
     sbu2: Direction::Transmit,
 });
 
-static REQUESTS: [Channel<CriticalSectionRawMutex, HwConfig, 1>; COUNT] =
-    [const { Channel::new() }; COUNT];
-static ANSWERS: [Signal<CriticalSectionRawMutex, Result<(), Error>>; COUNT] =
-    [const { Signal::new() }; COUNT];
+static REQUESTS: PerPort<Channel<CriticalSectionRawMutex, HwConfig, 1>> = per_port!(Channel::new());
+static ANSWERS: PerPort<Signal<CriticalSectionRawMutex, Result<(), Error>>> =
+    per_port!(Signal::new());
 /// Why a port that was asked to drive only listens now.
-static SILENCED: [BlockingMutex<CriticalSectionRawMutex, RefCell<Option<Error>>>; COUNT] =
-    [const { BlockingMutex::new(RefCell::new(None)) }; COUNT];
-static ASKING: [Mutex<CriticalSectionRawMutex, ()>; COUNT] = [const { Mutex::new(()) }; COUNT];
+static SILENCED: PerPort<BlockingMutex<CriticalSectionRawMutex, RefCell<Option<Error>>>> =
+    per_port!(BlockingMutex::new(RefCell::new(None)));
+static ASKING: PerPort<Mutex<CriticalSectionRawMutex, ()>> = per_port!(Mutex::new(()));
 
 /// Sets `port` up as `hw` says, or leaves it off with the cause. Mode `Off` gives the pins back.
 pub async fn configure(port: Port, hw: HwConfig) -> Result<(), Error> {
-    let i = port as usize;
-    let _asking = ASKING[i].lock().await;
-    REQUESTS[i].send(hw).await;
-    ANSWERS[i].wait().await
+    let _asking = ASKING[port].lock().await;
+    REQUESTS[port].send(hw).await;
+    ANSWERS[port].wait().await
 }
 
 /// Why `port` only listens while it was asked to drive.
 pub fn silenced(port: Port) -> Option<Error> {
-    SILENCED[port as usize].lock(|s| s.borrow().clone())
+    SILENCED[port].lock(|s| s.borrow().clone())
 }
 
 /// Observers of `status` hear of a change.
 fn set_silenced(port: Port, why: Option<Error>) {
-    let is_new = SILENCED[port as usize].lock(|s| {
+    let is_new = SILENCED[port].lock(|s| {
         let is_new = *s.borrow() != why;
         *s.borrow_mut() = why;
         is_new
@@ -103,7 +103,7 @@ const fn holder(port: Port) -> Holder {
 
 #[embassy_executor::task(pool_size = COUNT)]
 pub async fn port_task(port: Port) {
-    let (requests, answers) = (&REQUESTS[port as usize], &ANSWERS[port as usize]);
+    let (requests, answers) = (&REQUESTS[port], &ANSWERS[port]);
     let mut session = Session::new(port);
     loop {
         let asked = match session.poll_after() {

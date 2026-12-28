@@ -26,6 +26,8 @@ use embassy_time::{Duration, Instant, Timer};
 use embedded_hal::i2c::Operation;
 use portwright_api::{Cause, Orientation};
 use portwright_board::i2c::{self as rules, Bus, Failure, Fault, Lines, OpShape};
+use portwright_board::per_port;
+use portwright_board::per_port::PerPort;
 use portwright_board::pins::{Denied, Holder};
 use wire_weaver::prelude::CommonError;
 
@@ -92,8 +94,8 @@ static REPLY: Signal<CriticalSectionRawMutex, Reply> = Signal::new();
 /// One call at a time: the handlers share the two signals.
 static CALL: Mutex<CriticalSectionRawMutex, ()> = Mutex::new(());
 /// The setting each bus runs with (for `configure`'s reply and the next `On` without one), 0 Hz for off.
-static RUNNING: BlockingMutex<CriticalSectionRawMutex, Cell<[Setting; 2]>> =
-    BlockingMutex::new(Cell::new([None, None]));
+static RUNNING: PerPort<BlockingMutex<CriticalSectionRawMutex, Cell<Setting>>> =
+    per_port!(BlockingMutex::new(Cell::new(None)));
 
 /// Hands `req` to the task and waits for its reply.
 pub async fn call(bus: Bus, req: Req) -> Reply {
@@ -108,15 +110,11 @@ type Setting = Option<(u32, u32, Orientation)>;
 
 /// What the bus runs with now: `(freq_hz, stretch_ms, orientation)`, `None` when off.
 pub fn running(bus: Bus) -> Setting {
-    RUNNING.lock(|r| r.get()[bus as usize])
+    RUNNING[bus].lock(Cell::get)
 }
 
 fn set_running(bus: Bus, v: Setting) {
-    RUNNING.lock(|r| {
-        let mut a = r.get();
-        a[bus as usize] = v;
-        r.set(a);
-    });
+    RUNNING[bus].lock(|r| r.set(v));
 }
 
 pub fn spawn(spawner: embassy_executor::Spawner, r: crate::I2cResources) {
@@ -536,7 +534,7 @@ async fn scan(bus: Bus, on: &mut On) -> Reply {
 pub async fn take(bus: Bus) -> Result<(), Denied> {
     match bus {
         Bus::Plug => pins::claim(Holder::SbuI2c),
-        Bus::Header => pins::header_take(Bus::Header.holder())
+        Bus::Header => pins::header_take(rules::holder(Bus::Header))
             .await
             .map_err(Denied::InUse),
     }
@@ -551,7 +549,7 @@ pub async fn release(bus: Bus) {
         // the task did, unless the bus never ran
         Bus::Plug => sbu_path::release(Holder::SbuI2c),
         Bus::Header => {
-            if pins::holds(Bus::Header.holder()) {
+            if pins::holds(rules::holder(Bus::Header)) {
                 pins::header_give_back();
             }
         }

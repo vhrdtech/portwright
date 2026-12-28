@@ -17,6 +17,7 @@
 //! - [`meter`]: the meter's decimated samples, each the mean of the ADC sequences of its interval.
 //! - [`net`]: the USB network interface: addresses, DHCP answers, who may open the WebSocket, the start page.
 //! - [`pd`]: the PD source on the plug CC: the offer, the answer to a Request, the records of the message log.
+//! - [`per_port`]: what the plug and the header each have one of, by the port and not by an index.
 //! - [`pins`]: the MCU pins of the `debug` level: refused pins, the pin claim table (MCU pin -> holding function),
 //!   the electrical rules of a pin change.
 //! - [`plug_cc`]: what `plug.cc` answers: the DUT's pull on the plug's A5, from the registers of UCPD2.
@@ -48,6 +49,7 @@ pub mod meter;
 pub mod net;
 pub mod off_after;
 pub mod pd;
+pub mod per_port;
 pub mod pin_events;
 pub mod pins;
 pub mod plug_cc;

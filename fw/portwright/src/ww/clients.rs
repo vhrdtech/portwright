@@ -12,6 +12,8 @@
 use super::{ServerState, UsbServer};
 use portwright_api::Cause;
 use portwright_board::clients::Owner;
+use portwright_board::per_port;
+use portwright_board::per_port::PerPort;
 use wire_weaver::prelude::*;
 use wire_weaver::shrink_wrap::Error as SwError;
 use wire_weaver::{EventOut, EventWriter, Route, SendError};
@@ -194,8 +196,8 @@ impl EventOut for ClientOut<'_> {
 /// Which client has each stream open.
 pub(super) struct StreamOwners {
     pub(super) log_frames: Owner<Client>,
-    pub(super) uart_rx: [Owner<Client>; super::uart::COUNT],
-    pub(super) uart_tx: [Owner<Client>; super::uart::COUNT],
+    pub(super) uart_rx: PerPort<Owner<Client>>,
+    pub(super) uart_tx: PerPort<Owner<Client>>,
     pub(super) uart_monitor: Owner<Client>,
     pub(super) pd_log: Owner<Client>,
     pub(super) inputs_events: Owner<Client>,
@@ -205,8 +207,8 @@ impl StreamOwners {
     pub(super) const fn new() -> Self {
         StreamOwners {
             log_frames: Owner::new(),
-            uart_rx: [const { Owner::new() }; super::uart::COUNT],
-            uart_tx: [const { Owner::new() }; super::uart::COUNT],
+            uart_rx: per_port!(Owner::new()),
+            uart_tx: per_port!(Owner::new()),
             uart_monitor: Owner::new(),
             pd_log: Owner::new(),
             inputs_events: Owner::new(),

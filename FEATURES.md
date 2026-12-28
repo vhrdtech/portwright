@@ -999,6 +999,17 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `ww_stream` `observe.rs` and `exact_units` `ratio.rs`. Not run on a board.
   To check on rev B: `pw adc` and `pw power status` read as before, the guard trips, an SWD target answers at 10 kHz and
   at the highest clock, the header UART runs at 300 baud and 1 Mbaud, and CAN passes frames in both directions.
+- 🧪 **FW-135 Types that make a wrong index or length impossible**: what the plug and the header each have one of is a
+  `PerPort<T>` (`portwright_board/src/per_port.rs`), taken by the `Port` and never by a number; a handler makes the
+  `Port` once from the index of the request, and answers an error for another index. Used by CAN, the UARTs and I2C.
+
+  | Step | Places | Entries | Flash of `standard` | Flash of `lab` |
+  |---|---|---|---|---|
+  | before | 1475 | 349 | 474,808 bytes | 454,656 bytes |
+  | `PerPort` | 1459 | 345 | +192 bytes | +1,136 bytes |
+
+  RAM of the statics is the same. Not run on a board.
+  To check on rev B: both UARTs at once, each with its own bytes; both CAN ports, with frames in both directions.
 - 🧪 **FW-128 Panics without text, as a build choice**: the cargo profile `release-abort` (`fw/portwright/Cargo.toml`,
   `panic = "immediate-abort"`) turns each panic into an undefined instruction. Off by default; the `release` images are the
   same with and without it. Measured on 27 Dec 2026 on WireWeaver 0.26.0, flash and RAM:

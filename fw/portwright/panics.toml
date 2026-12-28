@@ -204,7 +204,7 @@ places = [
 reason = "the divisor is a power of ten, never 0, and the store holds the number of the type"
 places = [
     "<u8 as exact_units::fixed::storage::Storage>::from_int defmt",
-    "<ww_si::Quantity>::to_fixed defmt 2",
+    "<ww_si::Quantity>::to_fixed defmt 3",
     "exact_units::si_prefix::ratio::scale_pow10_u32 division",
 ]
 
@@ -557,18 +557,23 @@ places = [
 ]
 
 [[accept]]
-reason = "the number of bytes comes from `read` or `try_write`, never above the buffer; the port is one of two"
+reason = "the number of bytes comes from `read` or `try_write`, never above the buffer; the index chain has one entry"
 places = [
     "<portwright::sbu_uart::Receiver>::chunk slice 3",
     "<portwright::ww::ServerState>::process_root_uart bounds",
-    "<portwright::ww::ServerState>::send_rx bounds 2",
-    "<portwright::ww::ServerState>::stream_uart_monitor slice",
-    "<portwright::ww::ServerState>::uart_pump bounds",
     "portwright::sbu_uart::queue slice",
     "portwright::sbu_uart::send slice 4",
     "portwright::uart::rx_loop slice",
     "portwright::uart::tx_loop slice",
     "portwright::uart::write_all slice",
+]
+
+[[accept]]
+reason = "neither function has a slice: the compiler gives their lines to checks of the generated server around them, whose lengths come from `shrink_wrap`"
+places = [
+    "<portwright::ww::ServerState>::stream_uart_monitor slice 2",
+    "<portwright::ww::ServerState>::stream_uart_rx slice",
+    "<portwright_board::per_port::Port>::from_index slice",
 ]
 
 [[accept]]
@@ -584,14 +589,10 @@ places = [
 ]
 
 [[accept]]
-reason = "the index of a port or a slot, from a constant table"
+reason = "a slot of the controller from a constant table, or an item written into the space its buffer has left"
 places = [
     "<portwright::can::driver::Outbox>::settle panic",
-    "<portwright::ww::ServerState>::can_outcomes bounds 4",
-    "<portwright::ww::ServerState>::can_receive bounds 4",
     "<portwright::ww::server_impl::WwCanBusCanStreamSerializer>::tx_events_send slice",
-    "portwright::can::driver::command bounds 3",
-    "portwright::can::port::configure bounds 2",
 ]
 
 [[accept]]

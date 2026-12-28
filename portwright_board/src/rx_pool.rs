@@ -8,6 +8,8 @@
 //! [`RxPool`] is only the rule and the order of the slots, by index. The firmware (`fw/portwright/src/rx_pool.rs`) and
 //! the mock dongle keep the [`RxSlot`]s.
 
+use crate::per_port::PerPort;
+
 /// `ww_uart`'s limit as a buffer length: data bytes of one chunk received.
 pub const CHUNK_MAX: usize = ww_uart::UART_CHUNK_MAX.get() as usize;
 /// Slots of the pool.
@@ -89,22 +91,8 @@ impl RxSlot {
     }
 }
 
-/// A UART of `uart[]`, by its index.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub enum Port {
-    Plug = 0,
-    Header = 1,
-}
-
-impl Port {
-    const fn other(self) -> Port {
-        match self {
-            Port::Plug => Port::Header,
-            Port::Header => Port::Plug,
-        }
-    }
-}
+/// A UART of `uart[]`.
+pub use crate::per_port::Port;
 
 /// A stream of received bytes a host can open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,13 +127,26 @@ pub enum Take {
     Closed,
 }
 
+/// The slots of one port.
+struct Slots<const N: usize> {
+    /// The filled ones, oldest first, the first `len` valid.
+    queue: [u8; N],
+    len: u8,
+    /// Slots the port has, the one it fills included.
+    held: u8,
+}
+
+impl<const N: usize> Slots<N> {
+    const NONE: Self = Slots {
+        queue: [0; N],
+        len: 0,
+        held: 0,
+    };
+}
+
 /// Which slots of the pool are free, and the filled ones of each port in the order they were filled.
 pub struct RxPool<const N: usize> {
-    /// Per port the filled slots, oldest first, the first `len` valid.
-    queue: [[u8; N]; 2],
-    len: [u8; 2],
-    /// Slots a port has, the one it fills included.
-    held: [u8; 2],
+    ports: PerPort<Slots<N>>,
     /// Bit per slot in use.
     used: u32,
     /// Bit per open [`Stream`].
@@ -166,9 +167,7 @@ impl<const N: usize> RxPool<N> {
     pub const fn new() -> Self {
         const { assert!(N >= 2 && N <= 32 && N.is_multiple_of(2)) };
         RxPool {
-            queue: [[0; N]; 2],
-            len: [0; 2],
-            held: [0; 2],
+            ports: PerPort::new(Slots::NONE, Slots::NONE),
             used: 0,
             open: 0,
             missed: [0; 3],
@@ -205,11 +204,11 @@ impl<const N: usize> RxPool<N> {
             return Take::Closed;
         }
         let slot = self.used.trailing_ones();
-        if self.held[port as usize] as usize >= self.limit(port) || slot as usize >= N {
+        if usize::from(self.ports[port].held) >= self.limit(port) || slot as usize >= N {
             return Take::Full;
         }
         self.used |= 1 << slot;
-        self.held[port as usize] += 1;
+        self.ports[port].held += 1;
         let missed = core::mem::take(&mut self.missed[stream as usize]);
         *lost = lost.saturating_add(missed);
         Take::Slot(slot as u8)
@@ -217,10 +216,10 @@ impl<const N: usize> RxPool<N> {
 
     /// Queues `slot`, which [`RxPool::take`] gave `port`, for the host.
     pub fn fill(&mut self, port: Port, slot: u8) {
-        let p = port as usize;
-        if let Some(end) = self.queue[p].get_mut(self.len[p] as usize) {
+        let p = &mut self.ports[port];
+        if let Some(end) = p.queue.get_mut(usize::from(p.len)) {
             *end = slot;
-            self.len[p] += 1;
+            p.len += 1;
         }
     }
 
@@ -231,10 +230,10 @@ impl<const N: usize> RxPool<N> {
         if self.missed[stream as usize] > 0 {
             return None;
         }
-        let p = stream.port() as usize;
-        match self.len[p] as usize {
+        let p = &self.ports[stream.port()];
+        match usize::from(p.len) {
             0 | 1 => None,
-            n => self.queue[p].get(n - 1).copied(),
+            n => p.queue.get(n - 1).copied(),
         }
     }
 
@@ -243,21 +242,21 @@ impl<const N: usize> RxPool<N> {
     pub fn oldest(&mut self) -> Option<(Port, u8)> {
         let port = [self.last.other(), self.last]
             .into_iter()
-            .find(|p| self.len[*p as usize] > 0)?;
+            .find(|p| self.ports[*p].len > 0)?;
         self.last = port;
-        Some((port, self.queue[port as usize][0]))
+        Some((port, self.ports[port].queue[0]))
     }
 
     /// Frees the oldest slot of `port`, sent or dropped.
     pub fn release(&mut self, port: Port) {
-        let p = port as usize;
-        if self.len[p] == 0 {
+        let p = &mut self.ports[port];
+        if p.len == 0 {
             return;
         }
-        self.used &= !(1 << self.queue[p][0]);
-        self.queue[p].copy_within(1.., 0);
-        self.len[p] -= 1;
-        self.held[p] -= 1;
+        self.used &= !(1 << p.queue[0]);
+        p.queue.copy_within(1.., 0);
+        p.len -= 1;
+        p.held -= 1;
     }
 
     /// `n` bytes for `stream` came while its port was [closed](Take::Closed).
@@ -269,7 +268,7 @@ impl<const N: usize> RxPool<N> {
     /// The bytes [missed](Self::miss) since the last call. None while the port still has older bytes in slots: the next
     /// slot it takes counts them then, so they stay behind those.
     pub fn take_missed(&mut self, stream: Stream) -> u32 {
-        if self.held[stream.port() as usize] > 0 {
+        if self.ports[stream.port()].held > 0 {
             return 0;
         }
         core::mem::take(&mut self.missed[stream as usize])

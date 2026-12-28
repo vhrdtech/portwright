@@ -21,11 +21,6 @@ use ww_stream::tx::Counted;
 use ww_stream::{Opened, ResumeError, StreamCursor, StreamHead};
 use ww_uart::RxChunk;
 
-/// `uart[]` index of the plug UART, on SBU.
-const PLUG: usize = 0;
-/// `uart[]` index of the header UART.
-const HEADER: usize = 1;
-
 /// The IO level of both ports: VIO, 0 V while it is off (FW-81).
 pub(super) fn io_level() -> ww_si::Volt {
     ww_si::Volt::milli(vio::line_mv())
@@ -34,9 +29,6 @@ pub(super) fn io_level() -> ww_si::Volt {
 /// Received bytes sent per turn of the server task: with the line faster than USB the receive slots never run empty,
 /// and requests and the other tasks (`rx_task` first) still get their turn (FW-42).
 const RX_BUDGET: usize = 2 * rx_pool::CHUNK_MAX;
-
-/// Indices of `uart[]`: 0 = plug SBU, 1 = header.
-pub(super) const COUNT: usize = 2;
 
 /// The one LZ4 encoder of both UARTs with the stream it is for (WireWeaver API-55, FW-42): 1024 hash entries (2 KiB)
 /// and 4 KiB of history and input, half of it kept when the buffer slides. The captures of `replay/` shrink 2.8 to
@@ -196,13 +188,12 @@ impl CountedState for RxState {
 impl ServerState {
     pub(super) fn valid_indices_root_uart(&mut self) -> ValidIndices<'_> {
         // without the header UART (feature `header-uart`) its index is gone: nothing reaches its handlers
-        ValidIndices::range_u32(
-            0..if cfg!(feature = "header-uart") {
-                COUNT
-            } else {
-                HEADER
-            } as u32,
-        )
+        let last = if cfg!(feature = "header-uart") {
+            Port::Header
+        } else {
+            Port::Plug
+        };
+        ValidIndices::range_u32(0..last.index() + 1)
     }
 
     // ww_uart::Uart at uart[]
@@ -212,8 +203,10 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 1],
     ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
-        let i = port_index(index_chain);
-        open_answer(self.owners.uart_rx[i].allows(self.active))
+        let Some(port) = port(index_chain) else {
+            return Ready(Err(CommonError::Unsupported));
+        };
+        open_answer(self.owners.uart_rx[port].allows(self.active))
     }
 
     pub(super) fn close_uart_rx(
@@ -227,11 +220,9 @@ impl ServerState {
         &mut self,
         index_chain: [ww_client_server::ResourceIndex; 1],
     ) -> &mut RxState {
-        let i = port_index(index_chain);
-        if self.owners.uart_rx[i].allows(self.active) {
-            &mut self.uart_rx[i]
-        } else {
-            &mut self.rx_refused
+        match port(index_chain) {
+            Some(port) if self.owners.uart_rx[port].allows(self.active) => &mut self.uart_rx[port],
+            _ => &mut self.rx_refused,
         }
     }
 
@@ -239,11 +230,11 @@ impl ServerState {
         &mut self,
         index_chain: [ww_client_server::ResourceIndex; 1],
     ) -> &mut ww_stream::sink::SinkCredit {
-        let i = port_index(index_chain);
-        if self.owners.uart_tx[i].allows(self.active) {
-            &mut self.uart_tx_credit[i]
-        } else {
-            &mut self.tx_refused
+        match port(index_chain) {
+            Some(port) if self.owners.uart_tx[port].allows(self.active) => {
+                &mut self.uart_tx_credit[port]
+            }
+            _ => &mut self.tx_refused,
         }
     }
 
@@ -256,7 +247,8 @@ impl ServerState {
         // An open has no handler to refuse it: a client that opens the port another one writes to is told `Close`,
         // and its open is answered with a capacity of 0. Else the sink's sideband carries only the device's credit
         // acks: nothing to answer.
-        let refused = !self.owners.uart_tx[port_index(index_chain)].allows(self.active);
+        let refused =
+            port(index_chain).is_none_or(|port| !self.owners.uart_tx[port].allows(self.active));
         (refused && matches!(sideband, ww_client_server::StreamSideband::Open)).then(|| {
             cnt::cnt!(uart_tx_refused: u32);
             ww_client_server::StreamSideband::Close
@@ -269,10 +261,10 @@ impl ServerState {
         index_chain: [ww_client_server::ResourceIndex; 1],
         data: &wire_weaver::shrink_wrap::tail_bytes::TailBytes<'_>,
     ) {
-        let written = if index_chain[0].get().0 as usize == PLUG {
-            sbu_uart::tx_write(data.0)
-        } else {
-            uart::tx_write(data.0)
+        let written = match port(index_chain) {
+            Some(Port::Plug) => sbu_uart::tx_write(data.0),
+            Some(Port::Header) => uart::tx_write(data.0),
+            None => 0,
         };
         if written < data.0.len() {
             // the host kept to its credit, the pipe holds all of it
@@ -285,7 +277,10 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 1],
     ) -> RpcResult<ww_uart::Capabilities<'_>> {
-        let plug = index_chain[0].get().0 as usize == PLUG;
+        let Some(port) = port(index_chain) else {
+            return Unimplemented.into();
+        };
+        let plug = port == Port::Plug;
         self.uart_levels = [io_level()];
         Ready(ww_uart::Capabilities {
             // USART3 runs on PCLK as USART5 does
@@ -301,11 +296,7 @@ impl ServerState {
             high_z_mode: plug,
             test_mode: plug,
             back_feed_detector: plug,
-            rx_buffer: ww_si::Bytes::new(rx_pool::capacity(if plug {
-                Port::Plug
-            } else {
-                Port::Header
-            }) as u32),
+            rx_buffer: ww_si::Bytes::new(rx_pool::capacity(port) as u32),
             tx_buffer: ww_si::Bytes::new(uart::TX_BUF as u32),
         })
     }
@@ -316,7 +307,10 @@ impl ServerState {
         index_chain: [ww_client_server::ResourceIndex; 1],
         config: ww_uart::UartConfig,
     ) -> RpcResult<Result<ww_uart::UartConfig, CommonError<'_, Cause>>> {
-        let plug = index_chain[0].get().0 as usize == PLUG;
+        let Some(port) = port(index_chain) else {
+            return Ready(Err(CommonError::Unsupported));
+        };
+        let plug = port == Port::Plug;
         let Some((line, rate)) = line_config(&config, plug) else {
             return Ready(Err(CommonError::Unsupported));
         };
@@ -358,7 +352,7 @@ impl ServerState {
         pin: ww_uart::Pin,
         is_high: bool,
     ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
-        if index_chain[0].get().0 as usize != PLUG {
+        if port(index_chain) != Some(Port::Plug) {
             return Ready(Err(wrong_state(Cause::NoTestModeOnPort)));
         }
         // `Unsupported` is not in the method's error list
@@ -377,7 +371,7 @@ impl ServerState {
         index_chain: [ww_client_server::ResourceIndex; 1],
         duration: ww_si::Second,
     ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
-        if index_chain[0].get().0 as usize != PLUG {
+        if port(index_chain) != Some(Port::Plug) {
             return Unimplemented.into();
         }
         let ms = duration
@@ -403,7 +397,7 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 1],
     ) -> RpcResult<ww_si::Bytes<u32>> {
-        if index_chain[0].get().0 as usize != PLUG {
+        if port(index_chain) != Some(Port::Plug) {
             return Unimplemented.into();
         }
         Ready(ww_si::Bytes::new(sbu_uart::tx_pending()))
@@ -417,7 +411,7 @@ impl ServerState {
         config: ww_uart::MonitorConfig,
     ) -> RpcResult<Result<ww_uart::MonitorConfig, CommonError<'_, Cause>>> {
         // the header has one receive line
-        if index_chain[0].get().0 as usize != PLUG {
+        if port(index_chain) != Some(Port::Plug) {
             return Ready(Err(CommonError::Unsupported));
         }
         if !self.owners.uart_monitor.allows(self.active) {
@@ -464,7 +458,7 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ww_client_server::ResourceIndex; 1],
     ) {
-        if index_chain[0].get().0 as usize == PLUG && self.owners.uart_monitor.allows(self.active) {
+        if port(index_chain) == Some(Port::Plug) && self.owners.uart_monitor.allows(self.active) {
             sbu_uart::set_tap(false);
             if sbu_uart::monitoring() {
                 // the task stops it and gives SBU back; `sbu.function` follows (`crate::pins`)
@@ -477,7 +471,7 @@ impl ServerState {
         &mut self,
         index_chain: [ww_client_server::ResourceIndex; 1],
     ) -> &mut RxState {
-        if index_chain[0].get().0 as usize == PLUG && self.owners.uart_monitor.allows(self.active) {
+        if port(index_chain) == Some(Port::Plug) && self.owners.uart_monitor.allows(self.active) {
             &mut self.uart_monitor
         } else {
             &mut self.rx_refused
@@ -485,9 +479,10 @@ impl ServerState {
     }
 }
 
-/// The port a request is for: the generated code checked the index against `valid_indices_root_uart`.
-fn port_index(index_chain: [ww_client_server::ResourceIndex; 1]) -> usize {
-    (index_chain[0].get().0 as usize).min(COUNT - 1)
+/// The port a request is for. The generated code refused every other index before
+/// (`valid_indices_root_uart`), so `None` answers a host that can't be there.
+fn port(index_chain: [ww_client_server::ResourceIndex; 1]) -> Option<Port> {
+    Port::from_index(index_chain[0].get().0)
 }
 
 /// Refuses while the serial port has `uart[0]`.
@@ -543,19 +538,19 @@ impl ServerState {
     /// The UARTs have something for the host: credit to give back for bytes sent on the line, bytes received.
     /// Called by the server task when [uart::wait_event] completes.
     pub(super) async fn uart_pump(&mut self, servers: &mut Servers) {
-        for (i, done) in [
-            (PLUG, sbu_uart::take_tx_done()),
-            (HEADER, uart::take_tx_done()),
+        for (port, done) in [
+            (Port::Plug, sbu_uart::take_tx_done()),
+            (Port::Header, uart::take_tx_done()),
         ] {
             if done == 0 {
                 continue;
             }
-            self.uart_tx_credit[i].free(done);
-            let client = owner_or_usb(&self.owners.uart_tx[i]);
+            self.uart_tx_credit[port].free(done);
+            let client = owner_or_usb(&self.owners.uart_tx[port]);
             if servers.is_up(client)
-                && let Some(ack) = self.uart_tx_credit[i].take_ack()
+                && let Some(ack) = self.uart_tx_credit[port].take_ack()
             {
-                let stream = super::server_impl::stream_data_ser().uart(i as u32);
+                let stream = super::server_impl::stream_data_ser().uart(port.index());
                 let mut ser = |buf: &mut [u8]| Ok(stream.tx_sideband(ack, buf)?.len());
                 if servers.send_event(client, None, &mut ser).await.is_err() {
                     cnt::cnt!(uart_ack_errors: u32);
@@ -568,7 +563,7 @@ impl ServerState {
                 return;
             };
             budget = budget.saturating_sub(slot.bytes().len());
-            self.send_chunk(servers, port as usize, slot).await;
+            self.send_chunk(servers, port, slot).await;
             rx_pool::release(port);
         }
         // more may be waiting: come back after the requests and the other tasks had their turn
@@ -576,9 +571,9 @@ impl ServerState {
         embassy_futures::yield_now().await;
     }
 
-    /// Sends one chunk of `uart[i]`: on its `rx`, on `monitor` for one of a monitor line, and on both while the
+    /// Sends one chunk of `uart[]`: on its `rx`, on `monitor` for one of a monitor line, and on both while the
     /// monitor follows the serial port.
-    async fn send_chunk(&mut self, servers: &mut Servers, i: usize, slot: &RxSlot) {
+    async fn send_chunk(&mut self, servers: &mut Servers, port: Port, slot: &RxSlot) {
         use sbu_uart::{TAG_LINE_A, TAG_LINE_B, TAG_RX_B};
         use ww_uart::MonitorLine;
         // the header's slots carry no tag
@@ -589,22 +584,22 @@ impl ServerState {
             _ => (true, MonitorLine::A),
         };
         if rx {
-            self.send_rx(servers, i, slot).await;
+            self.send_rx(servers, port, slot).await;
         }
-        if !rx || (i == PLUG && sbu_uart::tapped()) {
+        if !rx || (port == Port::Plug && sbu_uart::tapped()) {
             self.send_monitor(servers, line, slot).await;
         }
     }
 
-    async fn send_rx(&mut self, servers: &mut Servers, i: usize, slot: &RxSlot) {
+    async fn send_rx(&mut self, servers: &mut Servers, port: Port, slot: &RxSlot) {
         if slot.lost > 0 {
-            self.uart_rx[i].counted().lost(u64::from(slot.lost));
+            self.uart_rx[port].counted().lost(u64::from(slot.lost));
         }
-        let mut out = servers.out(owner_or_usb(&self.owners.uart_rx[i]));
+        let mut out = servers.out(owner_or_usb(&self.owners.uart_rx[port]));
         let r = super::server_impl::stream_data_ser()
-            .uart(i as u32)
+            .uart(port.index())
             .rx_send(
-                &mut self.uart_rx[i],
+                &mut self.uart_rx[port],
                 &rx_item(slot),
                 slot.bytes().len() as u64,
                 now(),
@@ -627,7 +622,7 @@ impl ServerState {
         }
         let mut out = servers.out(owner_or_usb(&self.owners.uart_monitor));
         let r = super::server_impl::stream_data_ser()
-            .uart(PLUG as u32)
+            .uart(Port::Plug.index())
             .monitor_send(
                 &mut self.uart_monitor,
                 &ww_uart::MonitorChunk {

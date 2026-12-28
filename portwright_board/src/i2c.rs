@@ -40,32 +40,14 @@ pub const HEADER_SCL: McuPin = crate::header::H1;
 /// See [`HEADER_SCL`].
 pub const HEADER_SDA: McuPin = crate::header::H2;
 
-/// Which bus: the index in `i2c[]`.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub enum Bus {
-    /// `i2c[0]`.
-    Plug,
-    /// `i2c[1]`.
-    Header,
-}
+/// Which bus: the port it is on, its index in `i2c[]`.
+pub use crate::per_port::Port as Bus;
 
-impl Bus {
-    /// The bus at `i2c[index]`.
-    pub const fn from_index(index: u32) -> Option<Bus> {
-        match index {
-            0 => Some(Bus::Plug),
-            1 => Some(Bus::Header),
-            _ => None,
-        }
-    }
-
-    /// The function that holds the bus's pins while it is a master.
-    pub const fn holder(self) -> Holder {
-        match self {
-            Bus::Plug => Holder::SbuI2c,
-            Bus::Header => Holder::HeaderI2c,
-        }
+/// The function that holds the pins of `bus` while it is a master.
+pub const fn holder(bus: Bus) -> Holder {
+    match bus {
+        Bus::Plug => Holder::SbuI2c,
+        Bus::Header => Holder::HeaderI2c,
     }
 }
 

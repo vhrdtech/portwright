@@ -52,19 +52,11 @@ const TDC_MAX: u32 = 127;
 /// Sample point where the user names none, ‰: 80 % (the book's CAN page has the tolerances).
 pub const DEFAULT_SAMPLE_POINT: u16 = 800;
 
-/// A CAN port.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub enum Port {
-    /// `can[0]`: FDCAN1 on SBU1 (RX) and SBU2 (TX), through the push-pull translators.
-    Plug,
-    /// `can[1]`: FDCAN2 on H3 (RX) and H0 (TX, 3.3 V only).
-    Header,
-}
+/// A CAN port. `can[0]` is FDCAN1 on SBU1 (RX) and SBU2 (TX), through the push-pull translators; `can[1]` is FDCAN2 on
+/// H3 (RX) and H0 (TX, 3.3 V only).
+pub use crate::per_port::Port;
 
 impl Port {
-    pub const ALL: [Port; 2] = [Port::Plug, Port::Header];
-
     /// Fastest bit rate of its lines, bit/s. The plug's translators carry 8 Mbaud, H0 is rated for 3 Mbaud.
     const fn max_rate(self) -> u32 {
         match self {

@@ -14,6 +14,8 @@ use portwright_api::Cause;
 use portwright_board::can::queue::{DATA_MAX, FrameMeta, Outcome, Popped};
 use portwright_board::can::{self as rules, ConfigError, HwConfig, HwState, Port, TxReject};
 use portwright_board::clients::Owner;
+use portwright_board::per_port;
+use portwright_board::per_port::PerPort;
 use wire_weaver::prelude::*;
 use ww_can_bus::{
     CanConfig, CanError, CanId, Capabilities, FdFrameFlags, FilterConfig, Frame, FrameKind, Mode,
@@ -32,23 +34,23 @@ type Error<'a> = wire_weaver::Error<'a, CanError, Cause>;
 
 /// The server's side of the ports' streams.
 pub(super) struct CanStreams {
-    pub(super) rx: [Counted; crate::can::COUNT],
-    pub(super) tx: [SinkCredit; crate::can::COUNT],
-    pub(super) events: [Counted; crate::can::COUNT],
-    pub(super) rx_owner: [Owner<Client>; crate::can::COUNT],
-    pub(super) tx_owner: [Owner<Client>; crate::can::COUNT],
-    pub(super) events_owner: [Owner<Client>; crate::can::COUNT],
+    pub(super) rx: PerPort<Counted>,
+    pub(super) tx: PerPort<SinkCredit>,
+    pub(super) events: PerPort<Counted>,
+    pub(super) rx_owner: PerPort<Owner<Client>>,
+    pub(super) tx_owner: PerPort<Owner<Client>>,
+    pub(super) events_owner: PerPort<Owner<Client>>,
 }
 
 impl CanStreams {
     pub(super) const fn new() -> Self {
         Self {
-            rx: [const { Counted::new() }; crate::can::COUNT],
-            tx: [const { SinkCredit::new(crate::can::TX_CREDIT) }; crate::can::COUNT],
-            events: [const { Counted::new() }; crate::can::COUNT],
-            rx_owner: [const { Owner::new() }; crate::can::COUNT],
-            tx_owner: [const { Owner::new() }; crate::can::COUNT],
-            events_owner: [const { Owner::new() }; crate::can::COUNT],
+            rx: per_port!(Counted::new()),
+            tx: per_port!(SinkCredit::new(crate::can::TX_CREDIT)),
+            events: per_port!(Counted::new()),
+            rx_owner: per_port!(Owner::new()),
+            tx_owner: per_port!(Owner::new()),
+            events_owner: per_port!(Owner::new()),
         }
     }
 
@@ -85,13 +87,10 @@ impl CanStreams {
     }
 }
 
-/// The server checked the index ([`ServerState::valid_indices_root_can`]).
-fn port(index_chain: [ResourceIndex; 1]) -> Port {
-    if index_chain[0].get().0 == 0 {
-        Port::Plug
-    } else {
-        Port::Header
-    }
+/// The port a request is for. The generated code refused every other index before
+/// (`valid_indices_root_can`), so `None` answers a host that can't be there.
+fn port(index_chain: [ResourceIndex; 1]) -> Option<Port> {
+    Port::from_index(index_chain[0].get().0)
 }
 
 fn config_error(e: ConfigError) -> Error<'static> {
@@ -131,7 +130,9 @@ impl ServerState {
         index_chain: [ResourceIndex; 1],
         config: CanConfig,
     ) -> RpcResult<Result<CanConfig, Error<'_>>> {
-        let port = port(index_chain);
+        let Some(port) = port(index_chain) else {
+            return Ready(Err(CommonError::Unsupported.into()));
+        };
         let hw = match rules::resolve(port, &config) {
             Ok(hw) => hw,
             Err(e) => return Ready(Err(config_error(e))),
@@ -147,7 +148,10 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ResourceIndex; 1],
     ) -> RpcResult<CanConfig> {
-        let (hw, mode) = crate::can::state(port(index_chain));
+        let Some(port) = port(index_chain) else {
+            return Unimplemented.into();
+        };
+        let (hw, mode) = crate::can::state(port);
         Ready(hw.to_config(mode))
     }
 
@@ -156,7 +160,9 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ResourceIndex; 1],
     ) -> GetResult<Status, CommonError<'_, Cause>> {
-        let port = port(index_chain);
+        let Some(port) = port(index_chain) else {
+            return GetError(CommonError::Unsupported);
+        };
         // the counters are in `protocol_status` too
         match port::silenced(port) {
             Some(why) => GetError(why),
@@ -171,7 +177,10 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ResourceIndex; 1],
     ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
-        open_answer(self.can.rx_owner[port(index_chain) as usize].allows(self.active))
+        let Some(port) = port(index_chain) else {
+            return Ready(Err(CommonError::Unsupported));
+        };
+        open_answer(self.can.rx_owner[port].allows(self.active))
     }
 
     pub(super) fn close_can_rx(
@@ -182,11 +191,9 @@ impl ServerState {
     }
 
     pub(super) fn stream_can_rx(&mut self, index_chain: [ResourceIndex; 1]) -> &mut Counted {
-        let i = port(index_chain) as usize;
-        if self.can.rx_owner[i].allows(self.active) {
-            &mut self.can.rx[i]
-        } else {
-            &mut self.unopened
+        match port(index_chain) {
+            Some(port) if self.can.rx_owner[port].allows(self.active) => &mut self.can.rx[port],
+            _ => &mut self.unopened,
         }
     }
 
@@ -197,7 +204,10 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ResourceIndex; 1],
     ) -> RpcResult<Result<(), CommonError<'_, Cause>>> {
-        open_answer(self.can.events_owner[port(index_chain) as usize].allows(self.active))
+        let Some(port) = port(index_chain) else {
+            return Ready(Err(CommonError::Unsupported));
+        };
+        open_answer(self.can.events_owner[port].allows(self.active))
     }
 
     pub(super) fn close_can_tx_events(
@@ -208,22 +218,20 @@ impl ServerState {
     }
 
     pub(super) fn stream_can_tx_events(&mut self, index_chain: [ResourceIndex; 1]) -> &mut Counted {
-        let i = port(index_chain) as usize;
-        if self.can.events_owner[i].allows(self.active) {
-            &mut self.can.events[i]
-        } else {
-            &mut self.unopened
+        match port(index_chain) {
+            Some(port) if self.can.events_owner[port].allows(self.active) => {
+                &mut self.can.events[port]
+            }
+            _ => &mut self.unopened,
         }
     }
 
     // tx: credit in front of the port's queue; it comes back when a frame is done on the bus
 
     pub(super) fn credit_can_tx(&mut self, index_chain: [ResourceIndex; 1]) -> &mut SinkCredit {
-        let i = port(index_chain) as usize;
-        if self.can.tx_owner[i].allows(self.active) {
-            &mut self.can.tx[i]
-        } else {
-            &mut self.tx_refused
+        match port(index_chain) {
+            Some(port) if self.can.tx_owner[port].allows(self.active) => &mut self.can.tx[port],
+            _ => &mut self.tx_refused,
         }
     }
 
@@ -234,7 +242,8 @@ impl ServerState {
         sideband: StreamSideband,
     ) -> Option<StreamSideband> {
         // as `uart[].tx`: an open has no handler to refuse it
-        let refused = !self.can.tx_owner[port(index_chain) as usize].allows(self.active);
+        let refused =
+            port(index_chain).is_none_or(|port| !self.can.tx_owner[port].allows(self.active));
         (refused && matches!(sideband, StreamSideband::Open)).then(|| {
             cnt!(can_tx_open_refused: u32);
             StreamSideband::Close
@@ -248,8 +257,11 @@ impl ServerState {
         index_chain: [ResourceIndex; 1],
         value: ww_can_bus::TxFrame<'_>,
     ) {
-        let port = port(index_chain);
-        let credit = self.can.tx[port as usize].last_item_len();
+        let Some(port) = port(index_chain) else {
+            cnt!(can_tx_no_port: u32, warn);
+            return;
+        };
+        let credit = self.can.tx[port].last_item_len();
         let (hw, mode) = crate::can::state(port);
         let marker = value.marker.map(|m| m.0.0);
         let queued = match rules::tx_plan(&value.frame, &hw, mode) {
@@ -289,7 +301,7 @@ impl ServerState {
             }
         };
         if !queued {
-            self.can.tx[port as usize].free(credit);
+            self.can.tx[port].free(credit);
             if let Some(marker) = marker {
                 let id = value.frame.id;
                 crate::can::rejected(port, marker, id.raw(), id.is_extended());
@@ -305,7 +317,9 @@ impl ServerState {
         index_chain: [ResourceIndex; 1],
         mode: Mode,
     ) -> RpcResult<Result<Mode, Error<'_>>> {
-        let port = port(index_chain);
+        let Some(port) = port(index_chain) else {
+            return Ready(Err(CommonError::Unsupported.into()));
+        };
         let (hw, _) = crate::can::state(port);
         if hw == HwConfig::OFF && mode != Mode::Off {
             // no bit rate to go on the bus with
@@ -326,14 +340,13 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ResourceIndex; 1],
     ) -> RpcResult<Result<(), Error<'_>>> {
-        Ready(
-            match driver::command(port(index_chain), Command::Recover).await {
-                Reply::Done => Ok(()),
-                Reply::NotBusOff | Reply::Failed | Reply::Aborted(_) => {
-                    Err(wrong_state("not bus-off"))
-                }
-            },
-        )
+        let Some(port) = port(index_chain) else {
+            return Ready(Err(CommonError::Unsupported.into()));
+        };
+        Ready(match driver::command(port, Command::Recover).await {
+            Reply::Done => Ok(()),
+            Reply::NotBusOff | Reply::Failed | Reply::Aborted(_) => Err(wrong_state("not bus-off")),
+        })
     }
 
     pub(super) async fn can_tx_abort(
@@ -341,7 +354,10 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ResourceIndex; 1],
     ) -> RpcResult<ww_si::Fixed<ww_si::units::Frame, ww_si::prefix::One, u32>> {
-        let dropped = match driver::command(port(index_chain), Command::TxAbort).await {
+        let Some(port) = port(index_chain) else {
+            return Unimplemented.into();
+        };
+        let dropped = match driver::command(port, Command::TxAbort).await {
             Reply::Aborted(n) => n,
             Reply::Done | Reply::Failed | Reply::NotBusOff => 0,
         };
@@ -353,7 +369,9 @@ impl ServerState {
         _cx: &mut Context<'_, impl EventOut>,
         index_chain: [ResourceIndex; 1],
     ) -> RpcResult<ProtocolStatus> {
-        let port = port(index_chain);
+        let Some(port) = port(index_chain) else {
+            return Unimplemented.into();
+        };
         let (hw, _) = crate::can::state(port);
         let (status, snapshot) = status(port);
         let Some(s) = snapshot else {
@@ -387,7 +405,9 @@ impl ServerState {
         index_chain: [ResourceIndex; 1],
         filters: FilterConfig<'_>,
     ) -> RpcResult<Result<(), Error<'_>>> {
-        let port = port(index_chain);
+        let Some(port) = port(index_chain) else {
+            return Ready(Err(CommonError::Unsupported.into()));
+        };
         if let Err(e) = crate::can::set_filters(port, &filters) {
             return Ready(Err(config_error(e)));
         }
@@ -410,14 +430,13 @@ impl ServerState {
     }
 
     async fn can_credit(&mut self, servers: &mut Servers, port: Port) {
-        let i = port as usize;
-        self.can.tx[i].free(crate::can::take_freed(port));
-        let Some(ack) = self.can.tx[i].take_ack() else {
+        self.can.tx[port].free(crate::can::take_freed(port));
+        let Some(ack) = self.can.tx[port].take_ack() else {
             return;
         };
-        let mut out = servers.out(owner_or_usb(&self.can.tx_owner[i]));
+        let mut out = servers.out(owner_or_usb(&self.can.tx_owner[port]));
         if super::server_impl::stream_data_ser()
-            .can(i as u32)
+            .can(port.index())
             .tx_sideband_send(ack, &mut out)
             .await
             .is_err()
@@ -427,26 +446,25 @@ impl ServerState {
     }
 
     async fn can_outcomes(&mut self, servers: &mut Servers, port: Port) {
-        let i = port as usize;
-        let mut out = servers.out(owner_or_usb(&self.can.events_owner[i]));
+        let mut out = servers.out(owner_or_usb(&self.can.events_owner[port]));
         for _ in 0..RX_PER_TURN {
             let meta = match crate::can::take_done(port) {
                 None => return,
                 Some(Popped::Lost(n)) => {
-                    self.can.events[i].lost(u64::from(n));
+                    self.can.events[port].lost(u64::from(n));
                     continue;
                 }
                 Some(Popped::Frame(meta)) => meta,
             };
             let Some(event) = Outcome::of(&meta).and_then(tx_event) else {
                 cnt!(can_done_bad: u32, warn);
-                self.can.events[i].lost(1);
+                self.can.events[port].lost(1);
                 continue;
             };
             if super::server_impl::stream_data_ser()
-                .can(i as u32)
+                .can(port.index())
                 .tx_events_send(
-                    &mut self.can.events[i],
+                    &mut self.can.events[port],
                     &event,
                     1,
                     Some(Second::micro(meta.stamp)),
@@ -456,34 +474,33 @@ impl ServerState {
                 .is_err()
             {
                 cnt!(can_done_send_errors: u32);
-                self.can.events[i].lost(1);
+                self.can.events[port].lost(1);
             }
         }
         super::OBSERVE.wake();
     }
 
     async fn can_receive(&mut self, servers: &mut Servers, port: Port) {
-        let i = port as usize;
         let mut data = [0; DATA_MAX];
-        let mut out = servers.out(owner_or_usb(&self.can.rx_owner[i]));
+        let mut out = servers.out(owner_or_usb(&self.can.rx_owner[port]));
         for _ in 0..RX_PER_TURN {
             let meta = match crate::can::receive(port, &mut data) {
                 None => return,
                 Some(Popped::Lost(n)) => {
-                    self.can.rx[i].lost(u64::from(n));
+                    self.can.rx[port].lost(u64::from(n));
                     continue;
                 }
                 Some(Popped::Frame(meta)) => meta,
             };
             let Some(frame) = rx_frame(port, &meta, &data) else {
                 cnt!(can_rx_bad_id: u32, warn);
-                self.can.rx[i].lost(1);
+                self.can.rx[port].lost(1);
                 continue;
             };
             if super::server_impl::stream_data_ser()
-                .can(i as u32)
+                .can(port.index())
                 .rx_send(
-                    &mut self.can.rx[i],
+                    &mut self.can.rx[port],
                     &frame,
                     1,
                     Some(Second::micro(meta.stamp)),
@@ -493,7 +510,7 @@ impl ServerState {
                 .is_err()
             {
                 cnt!(can_rx_send_errors: u32);
-                self.can.rx[i].lost(1);
+                self.can.rx[port].lost(1);
             }
         }
         // more may wait: requests first

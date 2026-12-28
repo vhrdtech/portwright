@@ -31,6 +31,8 @@ use portwright_board::can::filter::{
 };
 use portwright_board::can::queue::{DATA_MAX, FrameMeta, Popped};
 use portwright_board::can::{self as rules, HwConfig, HwState, Port, Recovery};
+use portwright_board::per_port;
+use portwright_board::per_port::PerPort;
 use ww_can_bus::{Mode, ProtocolError, TxOutcome};
 
 use super::{COUNT, RX, TX, free, set_state, with_filters};
@@ -69,15 +71,14 @@ pub enum Reply {
     Aborted(u32),
 }
 
-static COMMANDS: [Channel<CriticalSectionRawMutex, Command, 1>; COUNT] =
-    [const { Channel::new() }; COUNT];
-static REPLIES: [Signal<CriticalSectionRawMutex, Reply>; COUNT] = [const { Signal::new() }; COUNT];
+static COMMANDS: PerPort<Channel<CriticalSectionRawMutex, Command, 1>> = per_port!(Channel::new());
+static REPLIES: PerPort<Signal<CriticalSectionRawMutex, Reply>> = per_port!(Signal::new());
 /// The port's task and the server both ask.
-static ASKING: [Mutex<CriticalSectionRawMutex, ()>; COUNT] = [const { Mutex::new(()) }; COUNT];
-static TX_READY: [Signal<CriticalSectionRawMutex, ()>; COUNT] = [const { Signal::new() }; COUNT];
-static STATUS: [OnceLock<StatusReader>; COUNT] = [const { OnceLock::new() }; COUNT];
+static ASKING: PerPort<Mutex<CriticalSectionRawMutex, ()>> = per_port!(Mutex::new(()));
+static TX_READY: PerPort<Signal<CriticalSectionRawMutex, ()>> = per_port!(Signal::new());
+static STATUS: PerPort<OnceLock<StatusReader>> = per_port!(OnceLock::new());
 /// Reading the error counters clears `ECR.CEL`: collected here for `protocol_status`.
-static ERROR_LOG: [AtomicU32; COUNT] = [const { AtomicU32::new(0) }; COUNT];
+static ERROR_LOG: PerPort<AtomicU32> = per_port!(AtomicU32::new(0));
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
@@ -117,7 +118,7 @@ pub fn start() {
                 continue;
             }
         };
-        if STATUS[port as usize].init(can.status_reader()).is_err() {
+        if STATUS[port].init(can.status_reader()).is_err() {
             cnt!(can_started_twice: u32, warn);
         }
         spawner.spawn(unwrap!(driver_task(port, can)));
@@ -131,19 +132,18 @@ pub fn start() {
 
 /// Asks the driver of `port` and waits for its answer. Not cancel-safe: the answer would be taken for the next one.
 pub async fn command(port: Port, command: Command) -> Reply {
-    let i = port as usize;
-    if STATUS[i].try_get().is_none() {
+    if STATUS[port].try_get().is_none() {
         // no controller, no task
         return Reply::Failed;
     }
-    let _asking = ASKING[i].lock().await;
-    COMMANDS[i].send(command).await;
-    REPLIES[i].wait().await
+    let _asking = ASKING[port].lock().await;
+    COMMANDS[port].send(command).await;
+    REPLIES[port].wait().await
 }
 
 /// Frames were queued.
 pub fn wake(port: Port) {
-    TX_READY[port as usize].signal(());
+    TX_READY[port].signal(());
 }
 
 /// The controller on the bus.
@@ -337,7 +337,7 @@ async fn driver_task(port: Port, mut can: FdCan<ConfigMode>) {
             match Running::start(can, mode) {
                 Ok(mut running) => {
                     set_state(port, hw, mode);
-                    REPLIES[port as usize].signal(reply);
+                    REPLIES[port].signal(reply);
                     let command = run(port, &mut running, &hw, &mut outbox).await;
                     drain(&running).await;
                     outbox.collect(&mut running);
@@ -352,7 +352,7 @@ async fn driver_task(port: Port, mut can: FdCan<ConfigMode>) {
                     can = c;
                     reply = Reply::Failed;
                     set_state(port, hw, Mode::Off);
-                    REPLIES[port as usize].signal(reply);
+                    REPLIES[port].signal(reply);
                     off_bus(port, &mut outbox).await
                 }
             }
@@ -360,7 +360,7 @@ async fn driver_task(port: Port, mut can: FdCan<ConfigMode>) {
             set_state(port, hw, mode);
             // nobody asked for the state after boot
             if !core::mem::take(&mut is_first) {
-                REPLIES[port as usize].signal(reply);
+                REPLIES[port].signal(reply);
             }
             off_bus(port, &mut outbox).await
         };
@@ -388,8 +388,8 @@ async fn stop(mut running: Running) -> FdCan<ConfigMode> {
 
 /// On the bus until a command needs the controller off it.
 async fn run(port: Port, can: &mut Running, hw: &HwConfig, outbox: &mut Outbox) -> Command {
-    let (commands, tx_ready) = (&COMMANDS[port as usize], &TX_READY[port as usize]);
-    let replies = &REPLIES[port as usize];
+    let (commands, tx_ready) = (&COMMANDS[port], &TX_READY[port]);
+    let replies = &REPLIES[port];
     let sends = sending!(&*can, _c => true, false);
     let mut bus_off_since: Option<Instant> = None;
     loop {
@@ -434,8 +434,8 @@ async fn run(port: Port, can: &mut Running, hw: &HwConfig, outbox: &mut Outbox) 
 
 /// Off the bus: nothing is sent.
 async fn off_bus(port: Port, outbox: &mut Outbox) -> Command {
-    let (commands, tx_ready) = (&COMMANDS[port as usize], &TX_READY[port as usize]);
-    let replies = &REPLIES[port as usize];
+    let (commands, tx_ready) = (&COMMANDS[port], &TX_READY[port]);
+    let replies = &REPLIES[port];
     loop {
         drop_queued(port, outbox);
         match embassy_futures::select::select(commands.receive(), tx_ready.wait()).await {
@@ -482,7 +482,7 @@ fn receive(port: Port, can: &mut Running) {
                 stamp: Instant::now().as_micros() as u32,
                 marker: None,
             };
-            if !RX[port as usize].lock(|q| q.borrow_mut().push(&meta, &data)) {
+            if !RX[port].lock(|q| q.borrow_mut().push(&meta, &data)) {
                 cnt!(can_rx_queue_full: u32);
             }
             has_frames = true;
@@ -498,7 +498,7 @@ fn count_overruns(port: Port, flags: Interrupts) {
     for fifo in [RxFifo::Fifo0, RxFifo::Fifo1] {
         if flags.intersects(Interrupts::rx_fifo_message_lost(fifo)) {
             cnt!(can_rx_fifo_overruns: u32);
-            RX[port as usize].lock(|q| q.borrow_mut().lost(1));
+            RX[port].lock(|q| q.borrow_mut().lost(1));
             crate::ww::OBSERVE.wake();
         }
     }
@@ -508,7 +508,7 @@ fn count_overruns(port: Port, flags: Interrupts) {
 fn next_queued(port: Port) -> Option<Queued> {
     let mut data = [0; DATA_MAX];
     loop {
-        match TX[port as usize].lock(|q| q.borrow_mut().pop(&mut data))? {
+        match TX[port].lock(|q| q.borrow_mut().pop(&mut data))? {
             Popped::Frame(meta) => return Some((meta, data)),
             // the server gave the credit of a frame without room back
             Popped::Lost(_) => {}
@@ -776,10 +776,10 @@ pub struct Snapshot {
 
 /// Reads the status of `port`'s controller, `None` when it did not start.
 pub fn status(port: Port) -> Option<Snapshot> {
-    let reader = STATUS[port as usize].try_get()?;
+    let reader = STATUS[port].try_get()?;
     let p = reader.protocol_status();
     let e = reader.error_counters();
-    ERROR_LOG[port as usize].fetch_add(u32::from(e.error_logging), Ordering::Relaxed);
+    ERROR_LOG[port].fetch_add(u32::from(e.error_logging), Ordering::Relaxed);
     Some(Snapshot {
         state: HwState {
             bus_off: p.bus_off,
@@ -804,7 +804,7 @@ pub fn status(port: Port) -> Option<Snapshot> {
 
 /// Bus errors since the last call, 255 at most as in the register.
 pub fn take_error_log(port: Port) -> u8 {
-    ERROR_LOG[port as usize].swap(0, Ordering::Relaxed).min(255) as u8
+    ERROR_LOG[port].swap(0, Ordering::Relaxed).min(255) as u8
 }
 
 /// `PSR.LEC` as the register has it.
