@@ -1074,6 +1074,10 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   On WireWeaver 0.26.0 and ww_stdlib 0.28.0: `standard` 463.79 and 111.05 KiB (481.13 and 111.02 before), `lab` 443.91 and
   121.82 KiB (460.97 and 121.80 before). A served list links no decoder of its elements, a batch is not counted before it
   is written, and the meter's sample cells take no flash. `holds = false` saved nothing any more, as no level has a hold.
+  On WireWeaver 0.27.0, ww_stdlib 0.29.0, exact_units 0.3.1 and canzone 0.6.0: `standard` 462.97 and 111.05 KiB (463.71 and
+  111.05 before), `lab` 445.65 and 121.86 KiB (444.04 and 121.85 before). In `lab` the compiler inlines the CAN dispatcher
+  into `process_root`, 1.5 KiB. The snapshot of API 0.13.3 is saved again, as exact_units names its units by path now.
+  With the old one the images carried all definitions of the API, 5.2 KiB.
 - 🧪 **FW-124 `clock.now` has 32 bits, and the host counts its turns**: decided on 24 Dec 2026, 32-bit times are enough.
   `to_second` (`fw/portwright/src/ww/clock.rs`) and every event time are `U32` us, which start over every 71.6 min. The
   host follows them during a connection (`portwright-core/src/device_time.rs`), so its times never jump back in `pw gpio

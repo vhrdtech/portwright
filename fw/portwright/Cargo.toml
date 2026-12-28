@@ -93,7 +93,7 @@ usb251xb = { version = "0.1.0", default-features = false, features = ["async", "
 usbpd = { version = "101", default-features = false, features = ["defmt"] }
 usbpd-traits = { version = "101", default-features = false }
 # `can[]` (FW-36, feature `can`, src/can.rs): the FDCAN driver, without its `rcc` feature as embassy-stm32 owns RCC
-canzone = { git = "https://github.com/romixlab/canzone", rev = "6978c1b702a7b0a56e9565bb539e82e8780a1216", default-features = false, features = ["g0", "embassy", "defmt"], optional = true }
+canzone = { git = "https://github.com/romixlab/canzone", rev = "b5df277164ae878b667d8180b558381fc4dbd7d4", default-features = false, features = ["g0", "embassy", "defmt"], optional = true }
 
 # the wire version of the settings record this crate stores in flash (UserSettings): a stored value outlives the build
 [package.metadata.wire_weaver]
