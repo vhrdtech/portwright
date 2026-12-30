@@ -36,7 +36,7 @@ table j501 label="Plug J501 pins" {
     row vbus pin="VBUS" use="switched, metered, both directions"
     row usb pin="D+/D− (A6/A7)" use="hub port 2 through the data switch"
     row cc pin="CC (A5)" use="UCPD2: PD, Rp or Rd"
-    row vconn pin="VCONN (B5)" use="ADC, {pd.debug-pull-up.typ} Rp, 4.7 kΩ Rd, Ra on JP201"
+    row vconn pin="VCONN (B5)" use="ADC, {pd.debug-pull-up.typ} Rp, {pd.debug-pull-down.typ} Rd, Ra on JP201"
     row usb-esd pin="D+/D− ESD" use="in the CC/SBU over-voltage protector"
     row sbu pin="SBU1, SBU2 (A8, B8)" use="UART, I2C, SWD, GPIO, ADC or FDCAN; or hub port 4"
     row superspeed pin="SuperSpeed pins, B6, B7" use="test pads only"
