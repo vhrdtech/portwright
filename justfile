@@ -23,7 +23,7 @@ cheatsheet:
 # command, with its tested Zensical pinned as an extra, so this one pin covers both. A commit from git, the first
 # with `vhrd_zensical.facts`, until a release tag has it: the first run of a new pin builds the kit's Rust part
 # (1-2 minutes, needs rustup)
-kit := "vhrd-zensical[zensical] @ git+https://github.com/vhrdtech/vhrd_zensical@22a710054e4abff68ace6909b3c998cf99e6a2d1"
+kit := "vhrd-zensical[zensical] @ git+https://github.com/vhrdtech/vhrd_zensical@3e55c30805a58fa5bcca3922ab901e9d8d2a1ca4"
 
 # Build the book into site/, warnings are errors: a link to a missing page, anchor or figure fails; then every
 # internal link, image and anchor of the built site is checked (`vz check --links`; `--external` is not run here)
