@@ -20,20 +20,21 @@ cheatsheet:
     uv run python -m webbrowser -t https://cheatography.com/linux-china/cheat-sheets/justfile/
 
 # The book kit: cards, glossary, abbreviations, lexers, figures, terminal recordings, the footer stamp and the `vz`
-# command, with its tested Zensical pinned as an extra, so this one pin covers both. A release tag from git: the
-# first run of a new tag builds the kit's Rust part (1-2 minutes, needs rustup)
-kit := "vhrd-zensical[zensical] @ git+https://github.com/vhrdtech/vhrd_zensical@v0.12.1"
+# command, with its tested Zensical pinned as an extra, so this one pin covers both. A commit from git, the first
+# with `vhrd_zensical.facts`, until a release tag has it: the first run of a new pin builds the kit's Rust part
+# (1-2 minutes, needs rustup)
+kit := "vhrd-zensical[zensical] @ git+https://github.com/vhrdtech/vhrd_zensical@22a710054e4abff68ace6909b3c998cf99e6a2d1"
 
 # Build the book into site/, warnings are errors: a link to a missing page, anchor or figure fails; then every
 # internal link, image and anchor of the built site is checked (`vz check --links`; `--external` is not run here)
 [group: 'docs']
-build-docs: book-check book-review
+build-docs: book-facts book-check book-review
     uv run --with "{{ kit }}" vz build --name portwright -- --strict
     uv run --with "{{ kit }}" vz check --links
 
 # Serve the book at http://localhost:8000 and rebuild it on every change
 [group: 'docs']
-serve-docs: book-review
+serve-docs: book-facts book-review
     uv run --with "{{ kit }}" vz serve --name portwright
 
 # The board snapshot the book draws B153 rev B from (docs/figures/b153.board.toml), pulled again from the board in the
@@ -43,9 +44,11 @@ board-pull *ARGS:
     uv run --with "{{ kit }}" vz board pull {{ ARGS }} ../hw/b153_portwright/source/b153b/b153b_portwright.kicad_pcb --to docs/figures/b153.board.toml
 
 # The book's frame (book_checks.toml): the nav in level order, a level on every page, no page twice, no bare `rust`
-# fence, no generated file that no page includes, figures drawn with the kit's classes (also in `just test`)
+# fence, no generated file that no page includes, figures drawn with the kit's classes; and the product facts of
+# spec/*.kdl (also in `just test`). Needs glossator 0.2.0, as `book-facts` does
 [group: 'docs']
 book-check:
+    glossator facts check
     uv run --with "{{ kit }}" vz check
 
 # Write the book's generated outputs (docs/generated/) again: every test named `book_output*`, the `pw` transcripts
@@ -56,6 +59,13 @@ book-outputs:
     fd -t f -E board . docs/generated -X rm
     WW_BOOK_OUTPUTS=write WW_OFFLINE=1 cargo test --workspace --all-features --locked book_output
     WW_BOOK_OUTPUTS=write uv run --project portwright-py pytest portwright-py/tests -q -k book_output || test $? -eq 5
+
+# The product facts of spec/*.kdl as target/vz/facts.json, which the pages read their numbers from. Needs glossator:
+# cargo install --locked --git https://github.com/romixlab/glossator --tag v0.2.0 glossator_cli
+[group: 'docs']
+book-facts:
+    mkdir -p target/vz
+    glossator facts export --out target/vz/facts.json
 
 # What is proofread, for the read badge and review marks; without glossator the book shows none
 [group: 'docs']

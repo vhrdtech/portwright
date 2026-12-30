@@ -68,7 +68,8 @@ Our internal tooling reads this file to log progress, so a missing entry means w
   `pw trace`; `fw/bench_b153a/` — the firmware's own modules without the pins, for the one rev A board (FW-120).
   Each is its own Cargo project like `fw/portwright/`.
 - `spec/*.kdl` — the product facts (limits, pins, speeds), the one place where such a number is written. After a
-  change run `glossator facts check` and `glossator facts fmt`; `glossator facts set ID FIELD VALUE` edits one field;
+  change run `glossator facts check` and `glossator facts fmt`; `glossator facts set ID FIELD VALUE` edits one field.
+  A page of the book never types such a number: `[[fact:ID.FIELD]]`, or `/// facts | ID` for a group or table.
 - `docs/` — the book (Zensical with the `vhrd-zensical` kit), published to vhrdtech.github.io/portwright;
   `design/` — design notes, not part of the book. `developer-notes.md` — CLI implementation notes.
 
@@ -86,7 +87,7 @@ just fmt
 just install             # portwright, pw and completions onto PATH; works anywhere, uses a release-management tool's stack if present
 just hooks-install       # once after cloning: prek pre-commit / pre-push hooks
 just serve-docs          # the book with live reload
-just build-docs          # the book, strict; just book-check is its frame check, also in just test
+just build-docs          # the book, strict; just book-check checks its frame and spec/, also in just test (glossator)
 just book-outputs        # write docs/generated/ again: transcripts and outputs from book_output* tests on the mock
 just board-pull          # the B153 snapshot docs/figures/b153.board.toml again, from ../hw; --check: is it current
 just fw-panics           # every place that can panic in the release images, held to fw/portwright/panics.toml
