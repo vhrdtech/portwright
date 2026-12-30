@@ -130,24 +130,31 @@ fn report(
     for (key, listed, there) in &difference.stale {
         println!("stale: {key}: {there} in the images, {listed} in the list");
     }
-    for group in &difference.stale_groups {
-        println!("stale: {group} covers nothing");
+    for group in &difference.groups {
+        println!("{group}");
     }
+    let grown = difference.groups.iter().filter(|g| g.is_refused()).count();
     for entry in &list.without_reason {
         println!("no reason: {entry}");
     }
     let all: usize = places.0.values().map(|positions| positions.len()).sum();
     println!(
-        "{all} places can panic: {} functions with new ones, {} stale entries",
+        "{all} places can panic: {} functions with new ones, {grown} groups grown, {} stale entries",
         difference.new.len(),
-        difference.stale.len() + difference.stale_groups.len(),
+        difference.stale.len(),
     );
     if args.write {
         println!("written: {}", args.list.display());
         return true;
     }
-    let is_complete = difference.new.is_empty() && list.without_reason.is_empty();
-    if !is_complete {
+    let is_complete = difference.new.is_empty() && grown == 0 && list.without_reason.is_empty();
+    if grown > 0 {
+        println!(
+            "Compare `just fw-panics --all` before and after to see the new places of a group. If its reason holds for them \
+             too, `just fw-panics --write` sets its number"
+        );
+    }
+    if !difference.new.is_empty() || !list.without_reason.is_empty() {
         println!(
             "Rewrite a new place so that it can't panic, or take it in: `just fw-panics --write`, then its reason in {}",
             args.list.display()

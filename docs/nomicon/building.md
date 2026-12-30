@@ -142,9 +142,14 @@ An entry names a function, the kind of the check, and how many of them the funct
 code that moves does not change it. An entry whose place has gone is reported as stale. This does not fail, and
 `--write` removes it.
 
-A group accepts every place of one library or of one kind, such as all borrows of a `RefCell`. This keeps the list
-short, but it also accepts new places without a word. Look at the places of a library yourself when you update it: the
-recipe `just fw-panics --all` prints every place.
+A group accepts the places of one library or of one kind, such as all borrows of a `RefCell`. This keeps the list short.
+Its key `places` holds how many there are. When a library has more places than that, the recipe fails and prints both
+numbers, for example `grown: the group of the crate heapless: 5 in the images, 4 in the list`. The count does not say
+which place is new: run `just fw-panics --all`, which prints every place, before and after your change, and compare. If
+the reason of the group still holds, `just fw-panics --write` sets the new number.
+
+Two groups have `may_grow = true`: the borrows of a `RefCell`, and `async` functions polled after their end. Ordinary new
+code of the firmware adds to them, so the recipe prints the change and does not fail.
 
 Some reasons hold only for a time, such as a known bug in a library that waits for a fix. Two optional keys bring such a
 reason up again:
@@ -164,7 +169,7 @@ To see what will lapse by a certain day, run `just fw-panics --today 2027-03-31`
 The list has limits that you should know:
 
 - A place that replaces another of the same kind in the same function is not seen, because the count stays the same.
-- A stale entry leaves room for a new place until `--write` lowers its number.
+- A stale entry, or a group with fewer places than its number, leaves room for a new place until `--write` lowers it.
 - A new call of a library function that can panic adds no place. The place is in the library function, and the list has
   it already.
 - A new version of the compiler can prove more or less than the one before, so an update of it changes the list.

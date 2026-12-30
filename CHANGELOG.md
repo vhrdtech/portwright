@@ -10,6 +10,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 - Tested: three crashes on a rev A board restart in 0.19 to 0.34 s, 7.87 to 8.23 s before; outputs not tested (FW-129, FW-130).
 - `just fw-panics`, also in CI: fails on a new place where the firmware can panic, held to `fw/portwright/panics.toml` (FW-133).
+- `just fw-panics` also fails when a library has more places that can panic than its group's `places` says (FW-133).
 - `just fw-panics` also fails when an entry's `expires` day has come or its library has another `version` (FW-133).
 - Known limit: raw network frames from a program on the computer can restart the dongle, smoltcp issue 1266 (API-21).
 - Tested: crash checks on the host and the mock, both firmwares built; not run on a rev B board (CORE-41).

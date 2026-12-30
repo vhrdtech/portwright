@@ -1,7 +1,8 @@
 //! The list of the places that are accepted, `panics.toml`, and what an image has against it.
 //!
 //! An entry names a function, a kind and how many places of that kind are written in the function, so it stays right
-//! when code moves. A group accepts all places of a crate, of a kind, or both, also those to come.
+//! when code moves. A group accepts all places of a crate, of a kind, or both, up to its number. A place counts for the
+//! first group that covers it.
 //!
 //! Both may lapse, so that a decision comes up again: on the day of `expires`, a group also with another `version` of
 //! its crate. The check then fails with the reason. The places are not told as new ones, as they would hide the reason.
@@ -37,13 +38,18 @@ struct File {
     accept: Vec<Accept>,
 }
 
-/// Places that one reason covers, whatever their number.
+/// Places that one reason covers.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Group {
     #[serde(rename = "crate")]
     of_crate: Option<String>,
     kind: Option<Kind>,
+    /// How many places it covers.
+    places: usize,
+    /// More places than `places` are told, but accepted.
+    #[serde(default)]
+    may_grow: bool,
     /// The version of the crate that the reason was written for.
     version: Option<String>,
     /// The day from which the group accepts nothing.
@@ -216,13 +222,47 @@ pub struct New<'a> {
     pub places: &'a BTreeMap<Position, Vec<Frame>>,
 }
 
+/// A group with another number of places than the list has, or with none.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Changed<'a> {
+    pub group: &'a Group,
+    /// Where the group stands in the list, from 0.
+    index: usize,
+    pub there: usize,
+}
+
+impl Changed<'_> {
+    /// More places than the list accepts.
+    pub fn is_refused(&self) -> bool {
+        self.there > self.group.places && !self.group.may_grow
+    }
+}
+
+impl fmt::Display for Changed<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.there == 0 {
+            return write!(f, "stale: {} covers nothing", self.group);
+        }
+        let what = match self.is_refused() {
+            true => "grown",
+            false => "changed",
+        };
+        write!(
+            f,
+            "{what}: {}: {} in the images, {} in the list",
+            self.group, self.there, self.group.places
+        )
+    }
+}
+
 /// What differs between an image and the list.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Difference<'a> {
     pub new: Vec<New<'a>>,
     /// Entries with more places than there are, with the number there is.
     pub stale: Vec<(&'a Key, usize, usize)>,
-    pub stale_groups: Vec<&'a Group>,
+    /// Groups whose number is not the one in the images, or that cover nothing.
+    pub groups: Vec<Changed<'a>>,
 }
 
 impl List {
@@ -301,9 +341,15 @@ impl List {
     /// [lapsed](Self::lapsed) still covers its places here.
     pub fn compare<'a>(&'a self, found: &'a Places) -> Difference<'a> {
         let mut difference = Difference::default();
+        let mut covered = vec![0; self.groups.len()];
         for (key, places) in &found.0 {
+            let group = self.groups.iter().position(|g| g.covers(key));
+            if let Some(count) = group.and_then(|index| covered.get_mut(index)) {
+                *count += places.len();
+                continue;
+            }
             let listed = self.accepted.get(key).copied().unwrap_or_default();
-            if places.len() > listed && !self.groups.iter().any(|g| g.covers(key)) {
+            if places.len() > listed {
                 difference.new.push(New {
                     key,
                     listed,
@@ -317,23 +363,45 @@ impl List {
                 difference.stale.push((key, listed, there));
             }
         }
-        difference.stale_groups = self
-            .groups
-            .iter()
-            .filter(|g| !found.0.keys().any(|key| g.covers(key)))
-            .collect();
+        for (index, (group, there)) in self.groups.iter().zip(covered).enumerate() {
+            if there != group.places || there == 0 {
+                difference.groups.push(Changed {
+                    group,
+                    index,
+                    there,
+                });
+            }
+        }
         difference
     }
 }
 
-/// `text`, a list, with the numbers of `difference`: stale entries lowered or taken out, new places of a listed
-/// function added to its entry, and functions that are not listed at the end, for a reason to be filled in.
+/// `text`, a list, with the numbers of `difference`: those of the groups, stale entries lowered or taken out, new places
+/// of a listed function added to its entry, and functions that are not listed at the end, for a reason to be filled in.
 pub fn updated(text: &str, difference: &Difference<'_>) -> String {
     let mut counts: BTreeMap<&Key, usize> = BTreeMap::new();
     counts.extend(difference.stale.iter().map(|&(key, _, there)| (key, there)));
     counts.extend(difference.new.iter().map(|new| (new.key, new.places.len())));
+    let groups: BTreeMap<usize, usize> = difference
+        .groups
+        .iter()
+        .map(|changed| (changed.index, changed.there))
+        .collect();
     let mut out = String::new();
+    // the groups seen so far, and whether this line is in the last one
+    let (mut seen, mut in_group) = (0, false);
     for line in text.lines() {
+        if line.starts_with("[[") {
+            in_group = line.trim_end() == "[[group]]";
+            seen += usize::from(in_group);
+        }
+        let number = (in_group && line.starts_with("places = "))
+            .then(|| groups.get(&(seen - 1)))
+            .flatten();
+        if let Some(there) = number {
+            out += &format!("places = {there}\n");
+            continue;
+        }
         let listed = line
             .trim()
             .strip_prefix('"')
@@ -363,10 +431,13 @@ mod tests {
     const LIST: &str = r#"
 [[group]]
 kind = "resumed"
+places = 1
+may_grow = true
 reason = "the executor drops a finished task"
 
 [[group]]
 crate = "smoltcp"
+places = 3
 reason = "a library of others"
 
 [[accept]]
@@ -448,7 +519,60 @@ places = [
                 ("app::i2c::transfer bounds".to_owned(), 2, 1),
             ]
         );
-        assert_eq!(difference.stale_groups.len(), 2);
+        let groups: Vec<_> = difference.groups.iter().map(Changed::to_string).collect();
+        assert_eq!(
+            groups,
+            [
+                "stale: the group of the kind resumed covers nothing",
+                "stale: the group of the crate smoltcp covers nothing",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_group_that_grows_is_refused_unless_it_may() {
+        let list = List::parse(LIST).unwrap();
+        let mut places = AS_LISTED;
+        places[2].2 = &[1, 2];
+        places[3].2 = &[1, 2, 3, 4];
+        let found = found(&places);
+        let difference = list.compare(&found);
+        assert!(difference.new.is_empty() && difference.stale.is_empty());
+        let groups: Vec<_> = difference
+            .groups
+            .iter()
+            .map(|changed| (changed.is_refused(), changed.to_string()))
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                (
+                    false,
+                    "changed: the group of the kind resumed: 2 in the images, 1 in the list"
+                        .to_owned()
+                ),
+                (
+                    true,
+                    "grown: the group of the crate smoltcp: 4 in the images, 3 in the list"
+                        .to_owned()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_place_counts_for_the_first_group_that_covers_it() {
+        let list = List::parse(LIST).unwrap();
+        let mut places = AS_LISTED.to_vec();
+        places.push(("smoltcp::poll", Kind::Resumed, &[7]));
+        let found = found(&places);
+        let difference = list.compare(&found);
+        let groups: Vec<_> = difference
+            .groups
+            .iter()
+            .map(|c| (c.index, c.there))
+            .collect();
+        assert_eq!(groups, [(0, 2)]);
     }
 
     #[test]
@@ -470,6 +594,7 @@ places = [
     const LAPSING: &str = r#"
 [[group]]
 crate = "edge_http"
+places = 1
 version = "0.8.0"
 expires = "2027-06-30"
 reason = "read its changelog"
@@ -535,10 +660,11 @@ places = ["<tcp::Seq>::sub panic", "tcp::poll slice 2"]
     #[test]
     fn a_list_with_a_mistake_is_refused() {
         for text in [
-            "[[group]]\nkind = \"slice\"\nversion = \"1.0.0\"\nreason = \"all\"",
-            "[[group]]\ncrate = \"tcp\"\nexpires = \"2027-02-30\"\nreason = \"all\"",
+            "[[group]]\nkind = \"slice\"\nplaces = 1\nversion = \"1.0.0\"\nreason = \"all\"",
+            "[[group]]\ncrate = \"tcp\"\nplaces = 1\nexpires = \"2027-02-30\"\nreason = \"all\"",
             "[[accept]]\nversion = \"1.0.0\"\nreason = \"\"\nplaces = []",
-            "[[group]]\nreason = \"all\"",
+            "[[group]]\nplaces = 1\nreason = \"all\"",
+            "[[group]]\nkind = \"slice\"\nreason = \"all\"",
             "[[accept]]\nreason = \"\"\nplaces = [\"app::run\"]",
             "[[accept]]\nreason = \"\"\nplaces = [\"app::run bounds 0\"]",
             "[[accept]]\nreason = \"\"\nplaces = [\"app::run bounds\", \"app::run bounds 2\"]",

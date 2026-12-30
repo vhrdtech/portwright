@@ -1,8 +1,9 @@
 # The places of the firmware that can panic, each with the reason why it does not or may: `just fw-panics` holds the
 # release images of `standard` and `lab` to it (FW-133). docs/nomicon/building.md explains it.
 #
-# A `[[group]]` covers all places of a crate or a kind, also new ones. An entry of `[[accept]]` is a function, the kind
-# of its places, and their number when there are several.
+# A `[[group]]` covers all places of a crate or a kind, `places` of them. With more, the check fails; a group with
+# `may_grow` only prints the change, as ordinary new code of the firmware adds to it. An entry of `[[accept]]` is a
+# function, the kind of its places, and their number when there are several.
 #
 # Both may have `expires`, the day from which they accept nothing. A group of a crate may have `version`: with another one
 # in Cargo.lock it accepts nothing either. The libraries that parse what comes over the network have it: look at their
@@ -10,83 +11,104 @@
 
 [[group]]
 kind = "resumed"
+places = 330
+may_grow = true
 reason = "an `async` function polled after its end: every executor task and `select` drops a future that is done"
 
 [[group]]
 kind = "refcell"
+places = 152
+may_grow = true
 reason = "a `RefCell` borrowed twice: each lies in a critical section or belongs to one task, and no borrow is held over an `await`"
 
 [[group]]
 crate = "smoltcp"
+places = 187
 version = "0.13.1"
 reason = "the network stack, not ours: its places come after `check_len`, or follow the window and buffer rules; 9.5 million hostile segments found no more than the two panics of issue 1266, which have an entry of their own (`SeqNumber`). With another version, look at that entry first"
 
 [[group]]
 crate = "edge_http"
+places = 3
 version = "0.8.0"
 reason = "the HTTP head, not ours: base64 of a SHA-1 is always 28 bytes of ASCII"
 
 [[group]]
 crate = "edge_ws"
+places = 15
 version = "0.8.0"
 reason = "WebSocket frames, not ours: opcode and lengths are checked in the lines before"
 
 [[group]]
 crate = "httparse"
+places = 2
 version = "1.10.1"
 reason = "the HTTP parser, not ours: an index found by `rposition` in the same slice"
 
 [[group]]
 crate = "sha1_smol"
+places = 12
 reason = "the hash of the WebSocket handshake, not ours: arithmetic on the block size"
 
 [[group]]
 crate = "heapless"
+places = 5
 reason = "collections, not ours: lengths the library keeps itself"
 
 [[group]]
 crate = "futures_util"
+places = 6
 reason = "not ours: own rules, checked in the lines before"
 
 [[group]]
 crate = "atomic_waker"
+places = 1
 reason = "not ours: own rules of its state"
 
 [[group]]
 crate = "once_cell"
+places = 2
 reason = "not ours: a cell filled twice at start-up, on every boot or on none"
 
 [[group]]
 crate = "static_cell"
+places = 5
 reason = "not ours: a second take at start-up fails on every boot or on none"
 
 [[group]]
 crate = "stm32_metapac"
+places = 18
 reason = "the registers: pin and channel numbers are constants or come from a pin type"
 
 [[group]]
 crate = "embassy_executor"
+places = 4
 reason = "not ours: tasks are spawned once at start-up"
 
 [[group]]
 crate = "embassy_futures"
+places = 2
 reason = "not ours: a `select` that was polled after its end"
 
 [[group]]
 crate = "embassy_net"
+places = 5
 version = "0.9.1"
 reason = "not ours: a constant medium, and the length rules of its own sockets"
 
 [[group]]
 crate = "embassy_stm32"
+places = 116
 reason = "the chip's drivers, not ours: clock tree, DMA channels and buffers are fixed at start-up; the lengths of I2C and the baud rate are checked before the call. A DMA bus error is a wrong address, a bug of the firmware: a restart is right"
 
 [[group]]
 crate = "embassy_sync"
+places = 10
 reason = "not ours: own rules of the queues"
 
 [[group]]
 crate = "embassy_time"
+places = 2
 reason = "not ours: needs about 2^63 us; every time a host gives has a limit of minutes"
 
 [[accept]]
