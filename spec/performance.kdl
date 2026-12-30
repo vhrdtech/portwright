@@ -1,0 +1,129 @@
+// How fast each interface runs. Measured on rev A, firmware 0.20, release build, Linux host; tbd is measured at rev B
+// validation. A rate is given only where no byte is lost for 60 s with the CPU at most 80 % busy.
+facts version=1 product="Portwright" rev="B"
+
+table perf-link label="Control link throughput" status=measured {
+    column size label="Message size"
+    column to-mcu label="Host → MCU" type=value
+    column to-host label="MCU → host" type=value
+    column round-trips label="Round trips" type=value
+    row b64 size="64 B" to-mcu="365 kB/s" to-host="518 kB/s" round-trips="2100 /s" {
+        source report="portwright FEATURES.md" at=FW-38
+    }
+    row kb1 size="1 KB" to-mcu="631 kB/s" to-host="491 kB/s" round-trips="311 /s" {
+        source report="portwright FEATURES.md" at=FW-38
+    }
+}
+
+group perf-link-other label="Control link, other figures" {
+    fact latency label="Single request, latency" value=tbd unit="ms" status=target
+}
+
+table perf-device-usb label="Device USB (through the hub)" status=target {
+    column path label="Bulk transfer, rest of the hub idle"
+    column to-device label="Host → device" type=value unit="MB/s"
+    column to-host label="Device → host" type=value unit="MB/s"
+    row plug path="Plug D+/D−" to-device=tbd to-host=tbd
+    row sbu path="Plug SBU" to-device=tbd to-host=tbd
+    row header path="Header J701" to-device=tbd to-host=tbd
+}
+
+table perf-uart-sustained label="UART receive, sustained" status=measured {
+    column data label="Receive, sustained"
+    column baud-max label="Max baud" type=value unit="MBd"
+    column rate label="Rate" type=value unit="kB/s"
+    column ratio label="Ratio" type=value
+    row raw data="Any data, raw (no compression)" baud-max="2 MBd" rate="200 kB/s" ratio="1" status=calculated
+    row terminal data="Terminal UI (`top`), LZ4" baud-max=tbd rate=tbd ratio="4.3" {
+        source report="portwright FEATURES.md" at=FW-42
+    }
+    row shell data="Shell output (`ls -laR`), LZ4" baud-max=tbd rate=tbd ratio="3.9" {
+        source report="portwright FEATURES.md" at=FW-42
+    }
+    row boot-log data="Boot log, LZ4" baud-max=tbd rate=tbd ratio="2.8" {
+        source report="portwright FEATURES.md" at=FW-42
+    }
+    row random data="Random or already compressed" baud-max=tbd rate=tbd ratio="1" status=calculated
+}
+
+table perf-uart-bursts label="UART receive, bursts" status=target {
+    column baud label="Receive, bursts"
+    column size-max label="Max size" type=value unit="KiB"
+    column gap-min label="Min gap" type=value unit="ms"
+    row mbd5p8 baud="At 5.8 MBd, any data" size-max=tbd gap-min=tbd
+    row mbd8 baud="At 8 MBd, any data" size-max=tbd gap-min=tbd
+}
+
+group perf-uart label="UART, other figures" {
+    fact transmit label="Transmit, sustained" value="120 kB/s" status=measured {
+        note "host-limited"
+        source report="portwright FEATURES.md" at=API-56
+    }
+    fact loopback label="Loopback TX → RX" value="114 kB/s" status=measured {
+        note "at 5.8 MBd"
+        source report="portwright FEATURES.md" at=API-14
+    }
+    fact auto-flip label="SBU UART, TX/RX auto-flip" text=tbd
+}
+
+group perf-swd label="SWD probe" {
+    fact clock-bit-banged label="SWD clock, bit-banged" value="0.1..3 MHz" status=measured {
+        note "2.78 MHz measured at 3 MHz"
+        source report="portwright FEATURES.md" at=FW-20
+    }
+    fact clock-spi label="SWD clock, SPI-driven (experimental)" value="<= 4 MHz" status=calculated {
+        note "64 MHz / 2ⁿ"
+    }
+    fact memory-read label="Memory read" value="54 kB/s" status=estimate unsettled=#true {
+        // The measurement is not on record: FEATURES.md CORE-22 only repeats the datasheet.
+        note "at 3 MHz"
+    }
+    fact flash label="Flash programming" value=tbd unit="kB/s" status=target
+    fact rtt label="RTT read" value=tbd unit="kB/s" status=target
+}
+
+group perf-bus label="I2C, SPI, GPIO" status=target {
+    fact i2c-reads label="I2C register reads" value=tbd unit="/s" {
+        note "one request each"
+    }
+    fact i2c-sustained label="I2C transfer, sustained" value=tbd unit="kB/s" {
+        note "at 400 kHz and 1 MHz"
+    }
+    fact spi-sustained label="SPI transfer, sustained" value=tbd unit="kB/s"
+    fact gpio-writes label="GPIO writes from the host" value=tbd unit="/s"
+    fact gpio-edges label="GPIO edges streamed, none lost" value=tbd unit="/s"
+}
+
+group perf-meter label="ADC and power meter" {
+    fact samples label="Power meter samples streamed, none lost" value="1608 /s" status=measured {
+        note "every ADC sequence; about 1400 /s on rev B, calculated"
+        source report="portwright FEATURES.md" at=API-12
+    }
+    fact readings label="Power meter readings, averaged" value="100 /s" status=calculated {
+        note "`pw power watch` at 10 ms"
+    }
+    fact analog label="Header analog inputs, streamed" value=tbd unit="/s" status=target
+    fact over-current-cut label="VBUS cut on over-current (firmware)" value="8 ms" status=measured {
+        note "Auto mode"
+        source report="portwright FEATURES.md" at=API-11
+    }
+}
+
+group perf-pd-fdcan label="USB PD and FDCAN" status=target {
+    fact pd label="PD messages sent and received" value=tbd unit="/s"
+    fact fdcan-receive label="FDCAN frames received, none lost" value=tbd unit="/s"
+    fact fdcan-send label="FDCAN frames sent" value=tbd unit="/s"
+}
+
+table perf-combined label="Combined use" {
+    column scenario label="Scenario"
+    column rates label="Each interface gets"
+    column cpu label="CPU load"
+    row uart-meter scenario="UART receive at 2 MBd + power meter samples" rates=tbd cpu=tbd
+    row lz4-meter scenario="UART receive, LZ4 + power meter samples" rates=tbd cpu=tbd
+    row flash-uart scenario="SWD flashing + UART log from the device" rates=tbd cpu=tbd
+    row debug scenario="SWD + RTT + power meter samples (debug session)" rates=tbd cpu=tbd
+    row two-uarts scenario="Header UART + SBU UART, both receiving" rates=tbd cpu=tbd
+    row usb-uart scenario="Device USB at full rate + UART + power meter" rates=tbd cpu=tbd
+    row all scenario="All interfaces at once (stress)" rates=tbd cpu=tbd
+}

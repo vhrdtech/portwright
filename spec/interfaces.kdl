@@ -56,7 +56,7 @@ group header label="Header IO, J701 H0-H3" status=target {
     fact relay-current label="Relay contact current" max="550 mA" {
         note "photo-MOS, 5 Ω max"
     }
-    fact relay-voltage label="Relay contact voltage" text="{abs.relay.max}" {
+    fact relay-voltage label="Relay contact voltage" text="up to {abs.relay.max}" {
         note "isolated from the board"
     }
 }
@@ -65,7 +65,7 @@ group uart label="UART" status=target {
     fact ports label="Ports" value="2" {
         note "plug SBU (USART3); J701 H1 TX, H2 RX (USART5)"
     }
-    fact baud-sbu label="Baud rate, SBU" min="4 Bd" max="8 MBd" status=simulated {
+    fact baud-sbu label="Baud rate, SBU" value="4 Bd..8 MBd" status=simulated {
         note "both ways at any VIO; 64 MHz / k above 4 MBd: 5.818 MBd for 6 MBd asked; set rate is reported"
     }
     fact baud-header label="Baud rate, J701" max="4 MBd" status=simulated {

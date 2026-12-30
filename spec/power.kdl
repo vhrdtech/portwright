@@ -9,7 +9,7 @@ group vbus label="VBUS switch" status=target {
         note "hardware limit, latch-off"
         source part=AOZ1375DI-02
     }
-    fact current-to-device label="Current, computer to device" text="{operating.vbus-current.max}" {
+    fact current-to-device label="Current, computer to device" text="up to {operating.vbus-current.max}" {
         note "not limited by the load switch; comparator cut and firmware guard"
     }
     fact on-resistance label="On resistance" typ="23 mΩ" status=calculated {

@@ -67,6 +67,8 @@ Our internal tooling reads this file to log progress, so a missing entry means w
 - `fw/boot_page/` — the boot page, built by `just boot-page`; `fw/console_target/` — NUCLEO-G0B1RE bench target for
   `pw trace`; `fw/bench_b153a/` — the firmware's own modules without the pins, for the one rev A board (FW-120).
   Each is its own Cargo project like `fw/portwright/`.
+- `spec/*.kdl` — the product facts (limits, pins, speeds), the one place where such a number is written. After a
+  change run `glossator facts check` and `glossator facts fmt`; `glossator facts set ID FIELD VALUE` edits one field;
 - `docs/` — the book (Zensical with the `vhrd-zensical` kit), published to vhrdtech.github.io/portwright;
   `design/` — design notes, not part of the book. `developer-notes.md` — CLI implementation notes.
 
