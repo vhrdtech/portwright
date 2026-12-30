@@ -36,10 +36,10 @@ section](#the-header-uart) shows the header UART.
 ## Setting the signal level
 
 Both UARTs run at [[VIO]], the signal level that Portwright sets for the SBU pins and the header pins H1 to H3. VIO is
-off when Portwright starts, unless the setting `vio_at_boot` gives a level, and you set it from 1.2 V to 3.3 V. While it
-is off, a command that uses the SBU pins fails with
-[[exit code]] 4, and its message names `pw vio set`. Set it to the I/O voltage of
-the device. A microcontroller that runs its pins from 1.8 V, for example, needs VIO at 1.8 V and no level adapter.
+off when Portwright starts, unless the setting `vio_at_boot` gives a level, and you set it from
+[[fact:operating.vio.min]] to [[fact:operating.vio.max]]. While it is off, a command that uses the SBU pins fails with
+[[exit code]] 4, and its message names `pw vio set`. Set it to the I/O voltage of the device. A microcontroller that
+runs its pins from 1.8 V, for example, needs VIO at 1.8 V and no level adapter.
 
 The command `pw vio status` shows the level and the range that the board takes, and `pw vio set` changes the level.
 The command returns once VIO is at the new level, and `pw vio set 0` switches it off.
@@ -51,7 +51,7 @@ The command `pw sbu status` then shows the new level of the SBU pins:
 
 The command `pw vio set` also takes millivolts, as in `pw vio set 1800mV`. A level outside the range fails with [[exit
 code]] 4 and leaves VIO as it was. The I2C buses and the GPIO pins on the same lines run at the same level, so one
-setting covers all of them. The header pin H0 always works at 3.3 V.
+setting covers all of them. The header pin H0 always works at [[fact:header.level-h0.typ]].
 
 When you do not know the device's I/O voltage, the command `pw vio detect` measures it and sets VIO to it. The device
 must be powered and hold one of the SBU pins high, as the TX of an idle UART or a pull-up resistor on an I2C bus does.
@@ -141,10 +141,11 @@ command shows by how much:
 --8<-- "docs/generated/basic/serial_console/configure.txt"
 ```
 
-Most UARTs accept up to about 2 % of difference, so the 6 MBd line above may not work with every device. The UART on
-the [[plug]] takes 4 Bd to 8 MBd, and the header UART up to 4 MBd. The level converters on the SBU pins pass 8 MBd in
-both directions in a circuit simulation at 1.2 V, 1.8 V, and 3.3 V. This has not been measured on a board. The framing
-takes 7 or 8 data bits, no, even, or odd parity, and 1 or 2 stop bits.
+Most UARTs accept up to about 2 % of difference, so the 6 MBd line above may not work with every device. The UART on the
+[[plug]] takes [[fact:uart.baud-sbu.value]], and the header UART up to [[fact:uart.baud-header.max]]. The level
+converters on the SBU pins pass the highest rate in both directions in a circuit simulation at 1.2 V, 1.8 V, and 3.3 V.
+This has not been measured on a board. The framing takes [[fact:uart.data-bits.min]] or
+[[fact:uart.data-bits.max]] data bits, no, even, or odd parity, and 1 or 2 stop bits.
 
 When you omit `--baud` and `--framing`, the plug UART uses a saved default, which survives a reset. You set it with
 `pw settings set`. Its `--back-feed-guard off` option saves `--allow-back-feed` as the default, and `on` restores
@@ -214,8 +215,8 @@ reach Portwright.
 ## Using both UARTs at once
 
 The plug UART and the header UART work the same way, and you can use both at the same time. Portwright keeps received
-bytes in a buffer until your computer fetches them. The two UARTs share this buffer. One open UART can fill all 8 KiB of
-it, and two open UARTs get 4 KiB each.
+bytes in a buffer until your computer fetches them. The two UARTs share this buffer. One open UART can fill all
+[[fact:uart.receive-buffer.typ]] of it, and two open UARTs get 4 KiB each.
 
 The buffer covers short pauses of the computer. At 921600 Bd, one open UART bridges a pause of about 80 ms, and two
 bridge about 39 ms each. When the pause is longer, Portwright drops the bytes that find no room, counts them, and reports how

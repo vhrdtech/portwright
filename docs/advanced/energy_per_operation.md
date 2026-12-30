@@ -107,9 +107,10 @@ deviation means the operation does not take the same path every time, or that th
 
 ## How exact the result is
 
-The meter measures the current in steps of 3.2 mA, before it averages many samples into one reading. Its offset, the
-reading at no current, is about 20 mA after calibration: an estimate in the rev B datasheet until boards are
-measured. An offset adds the same error to every reading, so it adds energy in proportion to the time.
+The meter measures the current in steps of [[fact:meter.current-resolution.typ]], before it averages many samples into
+one reading. Its offset, the reading at no current, is about [[fact:meter.current-offset.typ]] after calibration: an
+estimate in the rev B datasheet until boards are measured. An offset adds the same error to every reading, so it adds
+energy in proportion to the time.
 
 Subtracting the idle energy also subtracts most of that error, because the idle measurement has the same offset. The
 result is more exact than either total on its own. For an absolute number, first read the current with the power of the

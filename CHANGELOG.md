@@ -9,6 +9,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Added
 
 - `spec/*.kdl`: every electrical limit, pin, and speed of rev B as checked facts, for the datasheet, the book, and the website.
+- Book: limits, pins, and speeds come from `spec/*.kdl`; the pinout page now names the hardware cut toward the device.
 - Tested: three crashes on a rev A board restart in 0.19 to 0.34 s, 7.87 to 8.23 s before; outputs not tested (FW-129, FW-130).
 - `just fw-panics`, also in CI: fails on a new place where the firmware can panic, held to `fw/portwright/panics.toml` (FW-133).
 - Firmware: `usbpd` reads and writes PD frames without index checks, 24 fewer places that can panic; not run on a board (API-30).

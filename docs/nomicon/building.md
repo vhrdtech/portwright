@@ -221,11 +221,21 @@ The book is in `docs/`, written in Markdown and built with Zensical. Its outputs
 by hand. Tests run the commands against the simulated [[dongle]] and write the outputs to `docs/generated/`, and the
 pages include those files.
 
+The product's numbers are never typed on a page either. They are in the fact files `spec/*.kdl`, which the datasheet is
+made from too. A page names a number by its id, for example `[[fact:operating.vio.max]]`, or shows a whole table with a
+`/// facts` block. The build reads the numbers with [glossator](https://github.com/romixlab/glossator), so install
+version 0.2.0 of it first:
+
+```sh
+cargo install --locked --git https://github.com/romixlab/glossator --tag v0.2.0 glossator_cli
+```
+
 | Recipe | What it does |
 |---|---|
 | `just serve-docs` | Serves the book on your computer and rebuilds a page when you save it. |
 | `just book-outputs` | Runs the tests that write `docs/generated/` again, after a change to a command or a page. |
-| `just book-check` | Checks the pages: levels, figures, and code blocks. |
+| `just book-facts` | Writes the numbers of `spec/*.kdl` to `target/vz/facts.json` again, after a change to a fact while the book is served. |
+| `just book-check` | Checks the fact files and the pages: levels, figures, and code blocks. |
 | `just build-docs` | Builds the whole book as the website has it, and checks every link. |
 
 To add an output to a page, add a test named `book_output_...` to `portwright_bench/tests/it/`, run

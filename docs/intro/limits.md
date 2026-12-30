@@ -37,9 +37,9 @@ connected, turn off the plug's VBUS and VBUS_SW, and open the relay.
 
 ## Voltage limits
 
-A plain USB port supplies 5 V. A PD charger can raise VBUS to 9 V, 15 V, or 20 V after it
-negotiates with a device. Portwright runs from 4.5 V to 20 V on the [[receptacle]], so it works on either kind of
-supply. A 5 V device on the [[plug]], however, must not see 20 V.
+A plain USB port supplies 5 V. A PD charger can raise VBUS to 9 V, 15 V, or 20 V after it negotiates with a device.
+Portwright runs from [[fact:operating.computer-vbus.min]] to [[fact:operating.computer-vbus.max]] on the [[receptacle]],
+so it works on either kind of supply. A 5 V device on the [[plug]], however, must not see 20 V.
 
 For this reason, `pw power on` only turns the plug's VBUS on while the computer's VBUS stays at or below 5.5 V. When
 the computer's VBUS rises above that limit, the [[power guard]] cuts the device's power. You raise the limit on purpose
@@ -51,28 +51,29 @@ $ pw power on --allow-voltage 20V
 
 The option `--allow-voltage` takes at most 21 V. Above that, only the board's own protection acts. A suppressor diode on
 each VBUS line absorbs short spikes from plugging in. The VBUS switch opens by itself when VBUS rises above 24 V. Do not
-apply more than 22 V to either connector.
+apply more than [[fact:abs.vbus.max]] to either connector.
 
 ## Current limits
 
-Portwright is a 3 A device: its VBUS path carries up to 3 A in either direction. The meter measures from −6.6 A to
-+6.6 A, positive when the current flows toward the device. The two directions are protected differently:
+Portwright is a [[fact:operating.vbus-current.max]] device: its VBUS path carries no more than that in either direction.
+The meter measures from [[fact:meter.current-range.min]] to +[[fact:meter.current-range.max]], positive when the current
+flows toward the device. The two directions are protected differently:
 
 | Direction | Protection |
 |---|---|
-| Computer to device | The power guard, and in hardware a cut above 5 A. The switch itself only opens on a short circuit. |
-| Device to computer | The power guard, and in hardware the switch, which limits the current to about 6.2 A by itself and turns off. |
+| Computer to device | The power guard, and in hardware a cut above [[fact:vbus.comparator-threshold.typ]] by default, within about [[fact:vbus.comparator-cut.typ]]. The switch itself only opens on a short circuit. |
+| Device to computer | The power guard, and in hardware the switch, which limits the current to about [[fact:vbus.current-to-computer.typ]] by itself and turns off. |
 
-The [[power guard]] takes a trip current of up to 3.3 A, the rating of 3 A with a margin. It refuses a higher one with
-[[exit code]] 4 and leaves VBUS as it was:
+The [[power guard]] takes a trip current of up to 3.3 A, the rating of [[fact:operating.vbus-current.max]] with a
+margin. It refuses a higher one with [[exit code]] 4 and leaves VBUS as it was:
 
 ```console
 --8<-- "docs/generated/intro/limits/rating.txt"
 ```
 
-The [[power guard]] checks the voltage and the current about every 15 ms. This is fast enough for a device that draws
-too much or a charger that changes its voltage, but it is not a fuse. A short circuit on the device's side reaches
-the switch's own short-circuit protection first.
+The [[power guard]] checks the voltage and the current about every [[fact:vbus.guard-reaction.typ]]. This is fast enough
+for a device that draws too much or a charger that changes its voltage, but it is not a fuse. A short circuit on the
+device's side reaches the switch's own short-circuit protection first.
 
 <figure class="vz-figure" id="fig:vbus-protection" markdown="0">
 --8<-- "docs/figures/vbus_path.svg"
@@ -125,9 +126,9 @@ handles it in three ways:
 - **Portwright itself** runs from whichever side has VBUS. A device on the [[plug]] that can supply 5 V, such as a
   phone or a power bank, starts Portwright and keeps it running without a computer on the [[receptacle]]. The next
   section describes this case.
-- **With the switch on**, a device that drives VBUS can feed current into the computer. The meter shows this current
-  as negative. An Auto mode limits it to your trip current. In every mode, the switch itself limits it to about 6.2 A
-  and then turns off.
+- **With the switch on**, a device that drives VBUS can feed current into the computer. The meter shows this current as
+  negative. An Auto mode limits it to your trip current. In every mode, the switch itself limits it to about
+  [[fact:vbus.current-to-computer.typ]] and then turns off.
 - **With the switch off**, nothing flows from the device to the computer on VBUS. Portwright refuses to turn the
   switch on while the device's VBUS is more than 1 V above the computer's, and `pw power on` names both voltages.
   [The power path](../nomicon/power_path.md) explains this check and its limits.
@@ -174,10 +175,10 @@ The header connects to your bench with bare wires, so its pins have limits of th
 
 | Pin | Limit |
 |---|---|
-| H0 to H3 | ±20 V from outside without a time limit, powered or not. H1 to H3 work at the [[VIO]] level that you set, from 1.2 V to 3.3 V; H0 works at 3.3 V only. |
-| 3.3 V out | Up to 300 mA. Never connect a supply to this pin: it is the board's own 3.3 V rail. |
-| VBUS_SW | The computer's own VBUS, up to 20 V after a PD negotiation. Turning it on prints the present voltage, and more than 5.5 V needs `--allow-voltage`. |
-| RL1, RL2 | An isolated contact for up to 60 V and 550 mA. |
+| H0 to H3 | [[fact:operating.header-io.min]] to [[fact:operating.header-io.max]] from outside without a time limit, powered or not. H1 to H3 work at the [[VIO]] level that you set, from [[fact:operating.vio.min]] to [[fact:operating.vio.max]]; H0 works at [[fact:header.level-h0.typ]] only. |
+| 3.3 V out | Up to [[fact:operating.header-3v3-load.max]]. Never connect a supply to this pin: it is the board's own 3.3 V rail. |
+| VBUS_SW | The computer's own VBUS, up to [[fact:operating.computer-vbus.max]] after a PD negotiation. Turning it on prints the present voltage, and more than 5.5 V needs `--allow-voltage`. |
+| RL1, RL2 | An isolated contact for up to [[fact:abs.relay.max]] and [[fact:header.relay-current.max]]. |
 
 The [pinout](../reference/pinout.md) lists the other electrical limits, and the
 [datasheet](../assets/portwright_datasheet.pdf) has the full tables.

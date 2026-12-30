@@ -22,13 +22,14 @@ device, to the header, and to the plug's SBU pins.</figcaption>
 
 | Port | Connects to | Speed |
 |---|---|---|
-| 1 | Portwright's microcontroller, the device that `pw` talks to | 12 Mbit/s |
-| 2 | D+ and D− of the [[plug]], through the [data switch](usb_data.md) | 480 Mbit/s |
-| 3 | Pins 7 (D+) and 8 (D−) of the header J701 | 480 Mbit/s |
-| 4 | The plug's SBU1 and SBU2 pins, when they are switched to USB | 480 Mbit/s |
+| 1 | Portwright's microcontroller, the device that `pw` talks to | [[fact:usb.speed-mcu.typ]] |
+| 2 | D+ and D− of the [[plug]], through the [data switch](usb_data.md) | [[fact:usb.speed-external.typ]] |
+| 3 | Pins 7 (D+) and 8 (D−) of the header J701 | [[fact:usb.speed-external.typ]] |
+| 4 | The plug's SBU1 and SBU2 pins, when they are switched to USB | [[fact:usb.speed-external.typ]] |
 
-Port 1 runs at Full Speed, 12 Mbit/s, which is plenty for control, the meter, and a serial console. The hub carries
-that traffic to the computer at 480 Mbit/s, so it takes little of the bandwidth that your device shares with it.
+Port 1 runs at Full Speed, [[fact:usb.speed-mcu.typ]], which is plenty for control, the meter, and a serial console. The
+hub carries that traffic to the computer at [[fact:usb.speed-external.typ]], so it takes little of the bandwidth that
+your device shares with it.
 
 Port 3 lets you connect a second USB device with bare wires, for example a board with no USB connector of its own.
 Use the ground pins 6 and 9 of the header next to it. The [pinout](../reference/pinout.md) lists every header pin.

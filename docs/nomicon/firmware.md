@@ -80,7 +80,7 @@ Each module of `fw/portwright/src/` owns one part of the board and runs one task
 
 | Task | Module | What it does |
 |---|---|---|
-| `adc_task` | `adc.rs` | Runs the ADC, makes the meter's readings and totals, and calls the [[power guard]] about every 15 ms. |
+| `adc_task` | `adc.rs` | Runs the ADC, makes the meter's readings and totals, and calls the [[power guard]] about every [[fact:vbus.guard-reaction.typ]]. |
 | `power_task` | `power.rs` | Runs timed power cycles and sends their answers. |
 | `vio_task` | `vio.rs` | Switches [[VIO]], and the path of the SBU pins with it. |
 | `server_task` | `ww/mod.rs` | Answers requests, sends observed properties and streams, and moves the log into its store. |

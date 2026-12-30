@@ -60,15 +60,15 @@ The table says what you connect to each group of pins:
 
 | Pins | Signals | What you connect |
 |---|---|---|
-| 1 to 4 | H0 to H3 | Serial, I2C, SPI, CAN, or an analog input, on lines that withstand ±20 V |
-| 5 | 3.3 V out | A small sensor or level shifter, up to 300 mA |
+| 1 to 4 | H0 to H3 | Serial, I2C, SPI, CAN, or an analog input, on lines that withstand [[fact:operating.header-io.min]] to [[fact:operating.header-io.max]] |
+| 5 | 3.3 V out | A small sensor or level shifter, up to [[fact:operating.header-3v3-load.max]] |
 | 6, 9 | GND | The ground of your setup |
 | 7, 8 | USB D+, D− | A USB device without a USB-C port, on hub port 3 |
 | 10 | VBUS_SW | A load that runs from the computer's VBUS, through a switch |
 | 11, 12 | RL1, RL2 | The reset button or boot pin of a board, through an isolated relay contact |
 
 VBUS_SW carries the computer's own VBUS. It is 5 V from a plain port, but a charger that negotiates a higher voltage
-can raise it to 20 V. The [limits page](limits.md) says what each pin can take. The
+can raise it to [[fact:operating.computer-vbus.max]]. The [limits page](limits.md) says what each pin can take. The
 [pinout](../reference/pinout.md) gives the microcontroller pin and every function of each line.
 
 ## Controls and lights at the plug end

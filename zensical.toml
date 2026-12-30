@@ -296,6 +296,9 @@ pymdownx.tilde = {}
 "vhrd_zensical.glossary" = {}
 # `[[fig:NAME]]`: a labelled figure's number, linked to it; its caption starts with the number
 "vhrd_zensical.numbers" = {}
+# `[[fact:operating.vio.max]]` and `/// facts | abs`: a number or a whole table of spec/*.kdl, read from
+# target/vz/facts.json (`just book-facts`); an unknown id or a missing file fails the build
+"vhrd_zensical.facts" = {}
 # VBUS, SBU and every abbreviation of docs/abbreviations.toml: its long form on hover, through `abbr` above
 "vhrd_zensical.abbreviations" = {}
 # A read badge above "On this page" and review marks beside each block, from target/vz/review.json

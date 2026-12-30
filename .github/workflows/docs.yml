@@ -27,6 +27,12 @@ jobs:
       - name: Install just
         run: uv tool install rust-just
 
+      # `just build-docs` exports the product facts of spec/*.kdl with it
+      - name: Install glossator
+        env:
+          RUSTUP_AUTO_INSTALL: "1"
+        run: cargo install --locked --git https://github.com/romixlab/glossator --tag v0.2.0 glossator_cli
+
       # The kit comes from git, so uv builds its Rust part here; rustup installs the toolchain its
       # rust-toolchain.toml names.
       - name: Build documentation

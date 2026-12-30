@@ -82,5 +82,5 @@ chapter = "../reference/installation/"
 
 [[term]]
 name = "VIO"
-short = "The signal level of the SBU pins and the header pins H1 to H3, set from 1.2 V to 3.3 V with `pw vio set`."
+short = "The signal level of the SBU pins and the header pins H1 to H3, set from [[fact:operating.vio.min]] to [[fact:operating.vio.max]] with `pw vio set`."
 chapter = "../reference/pinout/"

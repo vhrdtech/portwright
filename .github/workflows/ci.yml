@@ -71,6 +71,8 @@ jobs:
           tool: just@1.59.0
       # the Python packages' tests and the book's checks run through uv
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      # `just book-check` checks the product facts of spec/*.kdl with it
+      - run: cargo install --locked --git https://github.com/romixlab/glossator --tag v0.2.0 glossator_cli
       - run: just test
 
   # `lint` checks the firmware's code; only a link shows that a build fits its flash and RAM

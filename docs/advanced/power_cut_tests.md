@@ -25,7 +25,8 @@ time is an option such as `--off 50ms` or `--off 2s`. A short off time tests a s
 capacitor of the device discharge.
 
 Portwright times the off period with a hardware timer, not the computer. The off time is therefore the same on every
-run, even when the computer is busy or the USB bus is slow. The off time is 500 ms by default and 60 s at most.
+run, even when the computer is busy or the USB bus is slow. The off time is 500 ms by default and
+[[fact:vbus.power-cycle-off.max]] at most.
 
 ## Cutting the power at a set moment
 

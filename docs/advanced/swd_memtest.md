@@ -89,10 +89,10 @@ The pattern of the errors tells their cause apart:
 - The same bit at the same address on every run means a fault that stays, such as a faulty RAM cell.
 - Errors in almost every word mean a broken line.
 
-Use a clock with some margin below the first one that fails, for example 1500 kHz in this case. Give it to your
-debugger in kHz: `probe-rs run --speed 1500`. Portwright's clock reaches about 3 MHz at most. The test prints the clock
-in use, so a higher request shows up as the lower one. On a real board, the result depends on the cable, the board, and the supply voltage of the [[target]].
-Run the test again when one of them changes.
+Use a clock with some margin below the first one that fails, for example 1500 kHz in this case. Give it to your debugger
+in kHz: `probe-rs run --speed 1500`. Portwright's clock reaches about [[fact:swd.clock.max]] at most. The test prints
+the clock in use, so a higher request shows up as the lower one. On a real board, the result depends on the cable, the
+board, and the supply voltage of the [[target]]. Run the test again when one of them changes.
 
 ## Leaving the test data in RAM
 

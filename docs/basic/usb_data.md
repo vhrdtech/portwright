@@ -103,7 +103,7 @@ A script can run the cycle in a loop and stop at the first time the device does 
 ## Only USB 2.0 passes
 
 Portwright connects only the USB 2.0 lines of the [[plug]]. The SuperSpeed lines of USB 3 end at test pads on the
-board. A USB 3 device therefore runs at USB 2.0 speed through Portwright, at most 480 Mbit/s.
+board. A USB 3 device therefore runs at USB 2.0 speed through Portwright, at most [[fact:usb.speed-external.typ]].
 
 ## A second USB link on the SBU pins
 

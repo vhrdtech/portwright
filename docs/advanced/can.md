@@ -38,8 +38,8 @@ chip that turns these signals into the two wires of a real bus, CANH and CANL.
 
 | Port | Receives on | Sends on | Level | `--port` | Name in frames |
 |---|---|---|---|---|---|
-| Plug | SBU1 | SBU2 | [[VIO]], 1.2 V to 3.3 V | `plug`, the default | `can0` |
-| Header | H3, pin 4 | H0, pin 1 | 3.3 V | `header` | `can1` |
+| Plug | SBU1 | SBU2 | [[VIO]], [[fact:operating.vio.min]] to [[fact:operating.vio.max]] | `plug`, the default | `can0` |
+| Header | H3, pin 4 | H0, pin 1 | [[fact:fdcan.level.typ]] | `header` | `can1` |
 
 !!! danger "Never connect these pins to CANH and CANL"
 
@@ -52,7 +52,7 @@ frame arrives, turn the plug over.
 
 The port on the plug needs [[VIO]] and a powered device. Portwright refuses to drive the SBU pins of a device without
 power, because a [[back-feeding|back-feed]] through the pins can damage it. The port on the header needs VIO of at least
-3.0 V: H0 always sends at 3.3 V, so H3 has to receive at about the same level.
+3.0 V: H0 always sends at [[fact:fdcan.level.typ]], so H3 has to receive at about the same level.
 
 ## Sending and receiving frames
 
