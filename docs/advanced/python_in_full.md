@@ -55,14 +55,14 @@ of 5.5 V, and `pw.power.on(trip=1.0)` adds a trip current of 1 A, as `pw power o
 `trip_delay=0.05`, the current is not judged in the first 50 ms after each switch-on. A call to
 `pw.power.cycle(off=1.0)` turns VBUS off for 1 s and back on, and `pw.power.off()` turns it off.
 
-Each of these calls returns a `VbusStatus`. Its `state` is `"off"`, `"on"`, `"fault"`, `"tripped"`, or `"time_up"`. After a trip,
-its `trip_reason` says which limit the [[power guard]] saw exceeded: `"over_voltage"`, `"over_current"`,
+Each of these calls returns a `VbusStatus`. Its `state` is `"off"`, `"on"`, `"fault"`, `"tripped"`, or `"time_up"`.
+After a trip, its `trip_reason` says which limit the [[power guard]] saw exceeded: `"over_voltage"`, `"over_current"`,
 `"over_power"`, or `"above_rating"` for a VBUS above 22 V. The reason `"hardware_over_current"` means that the hardware
-cut a current above 5 A. The reason `"reverse_power"` means that the device had VBUS above
-the computer's. The calls `on()` and `cycle()` return about 0.1 s after the switch-on or the trip delay, when the power
-guard has judged the device's current. After a cut because of the current, `peak` is the current that they measured, in A.
-A trip is a state, not an exception, so a script checks `status.tripped` or reads `pw.power.state`
-again later.
+cut a current above its threshold, [[fact:vbus.comparator-threshold.typ]] by default. The reason `"reverse_power"` means
+that the device had VBUS above the computer's. The calls `on()` and `cycle()` return about 0.1 s after the switch-on or
+the trip delay, when the power guard has judged the device's current. After a cut because of the current, `peak` is the
+current that they measured, in A. A trip is a state, not an exception, so a script checks `status.tripped` or reads
+`pw.power.state` again later.
 
 <figure class="vz-figure" id="fig:vbus-states" markdown="0">
 --8<-- "docs/figures/vbus_states.svg"

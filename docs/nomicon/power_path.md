@@ -93,13 +93,14 @@ U601 protects the device without any help from the firmware. It watches for four
 - **Current limit, toward the computer only.** U601 limits the current only when power flows from its `VINT` pin to its
   `VBUS` pin. On Portwright, that is from the device back to the computer. R605 (47 kΩ) and R608 (4.7 kΩ) on the `ILIM`
   pin set this limit. The datasheet's formula, 160 / R in kΩ, holds for a 10 mΩ shunt, and the 5 mΩ shunt doubles it to
-  about 6.2 A.
+  about [[fact:vbus.current-to-computer.typ]].
 
-So in the usual direction, from the computer to the device, the switch has no current limit of its own. A device
-that draws too much meets the [[power guard]] in the firmware, the hardware cut described below, and the short-circuit
-protection. The datasheet of
-U601 rates the switch for 5 A, but Portwright is a 3 A device: the power guard refuses a trip current above 3.3 A,
-the 3 A rating with a margin. The limit of about 6.2 A acts in hardware, toward the computer only. It is not a rating.
+So in the usual direction, from the computer to the device, the switch has no current limit of its own. A device that
+draws too much meets the [[power guard]] in the firmware, the hardware cut described below, and the short-circuit
+protection. The datasheet of U601 rates the switch for [[fact:abs.vbus-current.max]], but Portwright is a
+[[fact:operating.vbus-current.max]] device: the power guard refuses a trip current above 3.3 A, the
+[[fact:operating.vbus-current.max]] rating with a margin. The limit of about [[fact:vbus.current-to-computer.typ]] acts
+in hardware, toward the computer only. It is not a rating.
 
 After a fault, U601 latches off. The suffix -02 of the part number selects this behaviour; the -01 version would
 turn on again by itself after 64 ms. The switch then pulls its fault output `FLT` low.
@@ -108,9 +109,10 @@ The firmware reads `FLT` at each measurement, and two low readings in a row coun
 the soft start does not. The command `pw power status` then shows the [[plug]]'s VBUS as `fault`. Setting a mode again
 re-arms the switch.
 
-The 24 V limit sits above what the switch can stand for long: U601 runs from 3.4 V to 23 V and survives 28 V at
-most. The suppressor diodes cover the gap for short spikes. They start to conduct at 22.2 V at the least and hold a
-spike of 6.2 A at 32.4 V. This is why the [limits page](../intro/limits.md) asks you not to apply more than 22 V.
+The 24 V limit sits above what the switch can stand for long: U601 runs from 3.4 V to 23 V and survives 28 V at most.
+The suppressor diodes cover the gap for short spikes. They start to conduct at 22.2 V at the least and hold a spike of
+6.2 A at 32.4 V. This is why the [limits page](../intro/limits.md) asks you not to apply more than
+[[fact:abs.vbus.max]].
 
 ## Four layers of protection
 
@@ -118,24 +120,26 @@ The parts above and the firmware protect the device in layers, from slow to fast
 
 | Layer | Reacts in | Protects against |
 |---|---|---|
-| [[power guard]] in the firmware | About 15 ms | The limits you set: voltage, current in either direction, and power. |
-| Hardware cut | About 16 µs | A current toward the device above 5 A. |
+| [[power guard]] in the firmware | About [[fact:vbus.guard-reaction.typ]] | The limits you set: voltage, current in either direction, and power. |
+| Hardware cut | About [[fact:vbus.comparator-cut.typ]] | A current toward the device above [[fact:vbus.comparator-threshold.typ]], the default threshold. |
 | U601 | Microseconds to 1 ms | Overvoltage above 24 V, a short circuit, and overheating. |
 | D401, D501 | Nanoseconds | Spikes from plugging in a cable. |
 
-The [[power guard]] is the only layer that knows your limits. It runs on
-each new measurement, about every 15 ms, and it checks the highest voltage and the largest current of all samples
-since the last measurement. So it sees a short rise between two measurements too. It still cannot stop a short
-circuit: by the time it acts, U601 has already opened.
+The [[power guard]] is the only layer that knows your limits. It runs on each new measurement, about every
+[[fact:vbus.guard-reaction.typ]], and it checks the highest voltage and the largest current of all samples since the
+last measurement. So it sees a short rise between two measurements too. It still cannot stop a short circuit: by the
+time it acts, U601 has already opened.
 
 The hardware cut sits between the two. A comparator in the microcontroller watches the output of the current amplifier
-and compares it with a threshold. When the current toward the device stays above 5 A for about 16 µs, a timer pulls
-`PWR_EN` low, with no software in the path. The wait lets the short surge pass that a device's capacitors draw when you
-plug it in. The cut works in every mode, also in the On mode, which has no current limit. The plug then stays off until
-you set a mode again, and `pw power status` shows `tripped (over-current, cut in hardware)`.
+and compares it with a threshold. When the current toward the device stays above [[fact:vbus.comparator-threshold.typ]]
+for about [[fact:vbus.comparator-cut.typ]], a timer pulls `PWR_EN` low, with no software in the path. The wait lets the
+short surge pass that a device's capacitors draw when you plug it in. The cut works in every mode, also in the On mode,
+which has no current limit. The plug then stays off until you set a mode again, and `pw power status` shows
+`tripped (over-current, cut in hardware)`.
 
-The command `pw settings set plug_vbus_cut_current 4A` moves the threshold, from 3.6 A to 6 A. It is not a rating:
-Portwright stays a 3 A device.
+The command `pw settings set plug_vbus_cut_current 4A` moves the threshold, from [[fact:vbus.comparator-threshold.min]]
+to [[fact:vbus.comparator-threshold.max]]. It is not a rating: Portwright stays a [[fact:operating.vbus-current.max]]
+device.
 
 ## How the meter measures current
 
@@ -152,7 +156,7 @@ toward the device pulls the output below the reference.</figcaption>
 
 For example, a phone that charges at 1.4 A makes 7 mV across the shunt. U602 turns this into 350 mV, so `PB0` sits at
 1.30 V. The firmware works backward: 1 mV at `PB0` is 4 mA. The output can swing 1.65 V each way, which gives the
-meter's range of −6.6 A to +6.6 A.
+meter's range of [[fact:meter.current-range.min]] to +[[fact:meter.current-range.max]].
 
 The firmware measures the reference as the ADC's own supply divided by two, not as a fixed 1.65 V. U602's reference
 comes from the same 3.3 V supply through two equal resistors, R603 and R604. When the supply drifts, the reference
@@ -167,7 +171,7 @@ result on pin `PA3`:
 |---|---|
 | 5 V | 0.70 V |
 | 20 V | 2.79 V |
-| 23.7 V | 3.3 V, the ADC's full scale |
+| [[fact:meter.voltage-range.max]] | 3.3 V, the ADC's full scale |
 
 The firmware corrects the ADC's scale with the microcontroller's internal reference voltage, which the chip maker
 measures in the factory.
@@ -215,7 +219,7 @@ the device, and the hardware cut run from the first moment.
 
 One rule applies in every mode. When the computer's or the plug's VBUS stays above 22 V for 3 ms, the guard turns off
 the VBUS of the plug and of the header, because the switch on the board is made for no more than 23 V. With the
-batches, that takes 3 ms to 18 ms from the rise.
+batches, that takes [[fact:vbus.over-voltage-cut.min]] to [[fact:vbus.over-voltage-cut.max]] from the rise.
 
 A second rule protects the computer. U601 blocks current from the device only while it is off, so the guard keeps it
 off while the plug's VBUS is more than 1 V above the computer's. The difference counts when it lasts for 3 ms. The
@@ -287,7 +291,7 @@ Each line of the file is one point, in the order in which you added them. Delete
 it again.
 
 The file contains the board's identifier, so its constants cannot go into another board. The aim is an error of about
-±20 mA. Nobody has measured it on a board yet.
+±[[fact:meter.current-offset.typ]]. Nobody has measured it on a board yet.
 
 A board keeps its calibration in its own flash. An update of the firmware and a reset of the settings leave it alone.
 The command refuses a board that has one already, also when the firmware cannot use the stored one. To calibrate again,

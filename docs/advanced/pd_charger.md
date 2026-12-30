@@ -48,8 +48,8 @@ that the charger announces with Rp, its pull-up resistor on CC. They give 5 V on
 ## Offers above 20 V
 
 A charger can offer 28 V, 36 V, or 48 V too. These offers belong to EPR, and a charger sends them only after both sides
-enter a special mode. Portwright does not enter it, because its power path ends at 20 V. When the charger says that it has
-such offers, the command prints a note.
+enter a special mode. Portwright does not enter it, because its power path ends at [[fact:vbus.voltage.max]]. When the
+charger says that it has such offers, the command prints a note.
 
 ## Keeping two supplies apart
 

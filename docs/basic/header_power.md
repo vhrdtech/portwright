@@ -34,7 +34,7 @@ VBUS_SW differs from the [[plug]]'s VBUS in what Portwright measures and checks:
 
 | | Plug VBUS | VBUS_SW |
 |---|---|---|
-| Voltage | The computer's VBUS: 5 V, or up to 20 V after a PD negotiation | The same |
+| Voltage | The computer's VBUS: 5 V, or up to [[fact:operating.computer-vbus.max]] after a PD negotiation | The same |
 | Current measured | Yes, by the meter | No |
 | What the [[power guard]] checks | Voltage, and current and power in Auto mode | Voltage, and a change of it by more than 2 V |
 
@@ -75,8 +75,8 @@ The relay is open at power-up. Its contact has these limits:
 
 | Limit | Value |
 |---|---|
-| Voltage | Up to 60 V |
-| Current | Up to 550 mA |
+| Voltage | Up to [[fact:abs.relay.max]] |
+| Current | Up to [[fact:header.relay-current.max]] |
 | Resistance when closed | Up to 5 Ω |
 
 These limits suit buttons, boot straps, and power keys. A load that needs a low resistance, such as a motor or a

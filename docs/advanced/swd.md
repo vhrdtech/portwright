@@ -51,11 +51,11 @@ probe may not have:
 - No reset line on the plug, so a connection under reset is not possible there. For firmware that turns its SWD pins off
   early, cut the power with `pw power cycle` and connect right after the start, or use [the header](#swd-on-the-header),
   which has a reset line.
-- A clock from 10 kHz to about 3 MHz, because Portwright drives SWD from its own processor, bit by bit. Portwright
-  lowers a faster request to what it can do, and `pw swd orientation` shows the clock in use.
-  [Testing the debug link](swd_memtest.md) finds the fastest clock that works on your cable and board.
-- Signal levels from 1.2 V to 3.3 V only, as [setting the signal level](../basic/serial_console.md#setting-the-signal-level)
-  shows.
+- A clock from 10 kHz to about [[fact:swd.clock.max]], because Portwright drives SWD from its own processor, bit by bit.
+  Portwright lowers a faster request to what it can do, and `pw swd orientation` shows the clock in use. [Testing the
+  debug link](swd_memtest.md) finds the fastest clock that works on your cable and board.
+- Signal levels from [[fact:operating.vio.min]] to [[fact:operating.vio.max]] only, as [setting the signal
+  level](../basic/serial_console.md#setting-the-signal-level) shows.
 
 ## The plug orientation
 
@@ -199,8 +199,9 @@ The header differs from the plug in four ways:
 - **Console**: the SBU pins stay free. A console on the plug UART therefore runs next to the debugger. The header UART
   and the header I2C bus use H1 and H2 too, so they answer that SWD has the pins until the session ends.
 - **Orientation and CC**: the header pins cannot be turned over, and Portwright leaves the CC lines alone.
-- **Clock**: H1 and H2 carry the 3 MHz of the plug at 3.3 V and at 1.8 V. Near 2.5 V and at 1.2 V, Portwright lowers the
-  clock to about 2.5 MHz. These limits are calculated from a simulation of the header pins, not measured.
+- **Clock**: H1 and H2 carry the [[fact:swd.clock.max]] of the plug at 3.3 V and at 1.8 V. Near 2.5 V and at 1.2 V,
+  Portwright lowers the clock to about 2.5 MHz. These limits are calculated from a simulation of the header pins, not
+  measured.
 
 [[VIO]] is the signal level here as well. Set it to within 5 % of the board's I/O voltage, because `pw vio detect`
 measures only the SBU pins. Below 3.0 V, Portwright switches on its pull-up resistors at H1 to H3 for the session.

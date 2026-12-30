@@ -37,7 +37,7 @@ Portwright has two I2C buses:
 Both run at the [[VIO]] level, which is off when Portwright starts unless you saved a level. Set VIO to the
 I/O voltage of the device as
 [setting the signal level](serial_console.md#setting-the-signal-level) shows. The buses run at 100 kHz by default;
-`--speed` takes 10 kHz to 400 kHz, given in hertz, for example `--speed 400000`.
+`--speed` takes [[fact:i2c.clock-sbu.min]] to [[fact:i2c.clock-sbu.max]], given in hertz, for example `--speed 400000`.
 
 ## Finding the devices on a bus
 
@@ -96,8 +96,8 @@ bit. Shift it right by one bit to get the 7-bit address that `pw` takes.
 ## Switching on the pull-ups
 
 A board with I2C chips usually has its own pull-ups. A bare chip on a breakout board has none, and without pull-ups the
-bus does not work. For the bus on the [[plug]], Portwright can add pull-ups of 2.2 kΩ to [[VIO]]. The command
-`pw sbu pullups on` switches them on, and `pw sbu pullups off` switches them off again:
+bus does not work. For the bus on the [[plug]], Portwright can add pull-ups of [[fact:sbu.pull-ups-device.typ]] to
+[[VIO]]. The command `pw sbu pullups on` switches them on, and `pw sbu pullups off` switches them off again:
 
 ```console
 --8<-- "docs/generated/basic/i2c/pullups.txt"

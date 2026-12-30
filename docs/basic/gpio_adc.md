@@ -60,11 +60,13 @@ device's power before you drive a pin high.
 
 ## The header pins
 
-The header has four pins for your own signals, H0 to H3, where [[fig:gpio-header]] shows them. The command `pw gpio` reads and drives them by those names, the same way as the plug's `sbu1` and `sbu2`. Each pin
-withstands ±20 V from outside, powered or not.
+The header has four pins for your own signals, H0 to H3, where [[fig:gpio-header]] shows them. The command `pw gpio`
+reads and drives them by those names, the same way as the plug's `sbu1` and `sbu2`. Each pin withstands
+[[fact:operating.header-io.min]] to [[fact:operating.header-io.max]] from outside, powered or not.
 
-H1 to H3 work at the [[VIO]] level, the same as the plug's SBU pins, and H0 always works at 3.3 V. As on the
-[[plug]], power the board on the header first, or a pin that drives high feeds it.
+H1 to H3 work at the [[VIO]] level, the same as the plug's SBU pins, and H0 always works at
+[[fact:header.level-h0.typ]]. As on the [[plug]], power the board on the header first, or a pin that drives high feeds
+it.
 
 H1 and H2 belong to the header UART from power-up, so `pw gpio status` shows them as `used by uart`. Writing one of
 them or setting its mode stops the UART and hands both pins to `pw gpio`. When both are `off` again, the UART has them
@@ -161,8 +163,8 @@ without gaps. The command `pw adc` is for a single reading in a script.
 ## Measuring the SBU pins and H0
 
 The SBU pins and H0 tell you about the device under test without a probe. An SBU pin shows whether a UART line idles
-high, which means that the device runs and that its I/O has power. H0 measures any voltage up to 3.3 V on a wire from
-the device, for example one of its supply rails.
+high, which means that the device runs and that its I/O has power. H0 measures any voltage up to
+[[fact:analog.range-h0.max]] on a wire from the device, for example one of its supply rails.
 
 Below, a development board is on the plug. Its UART sends on SBU2, and a wire goes from its 1.2 V core supply to H0.
 The SBU pins need [[VIO]], so `pw vio set` comes first. Before

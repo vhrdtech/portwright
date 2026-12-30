@@ -24,8 +24,9 @@ of them is exceeded, and it reports which one:
 Above 22 V on either side of the switch, the guard cuts VBUS in every mode and reports `VBUS above 22 V, too much for
 the board`.
 
-The hardware also cuts VBUS in every mode when the device draws more than 5 A, within about 16 µs, and it reports
-`over-current, cut in hardware`. [The power path](../nomicon/power_path.md) explains it.
+The hardware also cuts VBUS in every mode when the device draws more than [[fact:vbus.comparator-threshold.typ]], the
+default threshold, within about [[fact:vbus.comparator-cut.typ]], and it reports `over-current, cut in hardware`. [The
+power path](../nomicon/power_path.md) explains it.
 
 The command `pw power on --trip 1A` gives a power limit of 5.5 W, so the power limit never trips before the voltage or
 the current limit. The current limit applies to both directions, so a device that [[back-feeds]] the computer trips it
@@ -73,18 +74,19 @@ current or the power. With 50 ms, the same board starts at 0.3 A:
 
 The delay goes from 0 s to 1 s, and it is 0 s without the option. It has these rules:
 
-- **Everything else acts at once.** An over-voltage, a device with VBUS above the computer's, the hardware cut at 5 A, and
-  the protection of the switch itself do not wait.
+- **Everything else acts at once.** An over-voltage, a device with VBUS above the computer's, the hardware cut at
+  [[fact:vbus.comparator-threshold.typ]], and the protection of the switch itself do not wait.
 - **Every switch-on starts it again.** This includes the end of `pw power cycle` and `pw power pulse`. A new limit that you
   set while VBUS is on does not start it.
 - **The totals keep the peak.** The command `pw power totals` shows the inrush, also when it did not trip.
-- **The guard judges whole measurements.** It gets one about every 15 ms, with the peak current of that time. The first one
-  that it judges is the first that began after the delay. A current that is still too high therefore cuts VBUS about 15 ms
-  to 30 ms after the delay. A delay below 15 ms lasts until the end of the measurement that it ends in. It then covers the
-  first 15 ms or so, whatever its exact value.
+- **The guard judges whole measurements.** It gets one about every [[fact:vbus.guard-reaction.typ]], with the peak
+  current of that time. The first one that it judges is the first that began after the delay. A current that is still
+  too high therefore cuts VBUS one or two measurements after the delay. A delay shorter than one measurement lasts until
+  the end of the measurement that it ends in. It then covers the first [[fact:vbus.guard-reaction.typ]] or so, whatever its exact
+  value.
 
-Choose the delay a little longer than the inrush. During the delay, a device with a fault can draw up to 5 A. For most
-devices, 50 ms is enough.
+Choose the delay a little longer than the inrush. During the delay, a device with a fault can draw up to
+[[fact:vbus.comparator-threshold.typ]]. For most devices, 50 ms is enough.
 
 ## When the computer's VBUS rises
 
@@ -118,7 +120,7 @@ The power limit follows: 12 V times 1 A gives 12 W. When the supply then rises t
 ```
 
 The option `--allow-voltage` takes at most 21 V. Above that, only the board's own protection acts, as the page on
-[limits and safety](../intro/limits.md) describes. Do not apply more than 22 V to either connector.
+[limits and safety](../intro/limits.md) describes. Do not apply more than [[fact:abs.vbus.max]] to either connector.
 
 ## Limits on the header
 

@@ -105,9 +105,10 @@ current, as after `pw power on`:
 
 After the cycle, VBUS returns to the mode it had before, with the same limits. Two options change the cycle:
 
-- `--off` sets the off time, from 0 s to 60 s; without it, the power stays off for 500 ms. An off time of 1 s or more
-  counts down on the terminal while you wait. An off time below about 28 ms takes 28 ms, because the [[power guard]]
-  measures VBUS with the switch off before it turns the power on again.
+- `--off` sets the off time, from [[fact:vbus.power-cycle-off.min]] to [[fact:vbus.power-cycle-off.max]]; without it,
+  the power stays off for 500 ms. An off time of 1 s or more counts down on the terminal while you wait. An off time
+  below about 28 ms takes 28 ms, because the [[power guard]] measures VBUS with the switch off before it turns the power
+  on again.
 - `--release-sbu` turns the [[plug]]'s SBU pins to high impedance before VBUS goes off.
 
 The second option is for a device that keeps running without VBUS. The SBU pins can carry a serial console or a

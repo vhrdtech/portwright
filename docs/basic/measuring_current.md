@@ -11,9 +11,9 @@ current over time, and add up the charge and energy that a device takes.
 
 ## What the meter measures
 
-The meter sits in VBUS between the VBUS switch and the [[plug]]. It measures the current through a 5 mΩ resistor,
-from −6.6 A to +6.6 A. The current is positive when it flows toward the device and negative when the device feeds the
-computer.
+The meter sits in VBUS between the VBUS switch and the [[plug]]. It measures the current through a 5 mΩ resistor, from
+[[fact:meter.current-range.min]] to +[[fact:meter.current-range.max]]. The current is positive when it flows toward the
+device and negative when the device feeds the computer.
 
 <figure class="vz-figure" id="fig:meter-path" markdown="0">
 --8<-- "docs/figures/power_path.svg"
