@@ -1,0 +1,47 @@
+// The VBUS path and its meter.
+facts version=1 product="Portwright" rev="B"
+
+group vbus label="VBUS switch" status=target {
+    fact voltage label="Voltage" max="20 V" {
+        note "load switch opens at 24 V, firmware above 22 V"
+    }
+    fact current-to-computer label="Current, device to computer" min="5.45 A" typ="6.2 A" max="6.9 A" status=part-limit {
+        note "hardware limit, latch-off"
+        source part=AOZ1375DI-02
+    }
+    fact current-to-device label="Current, computer to device" text="{operating.vbus-current.max}" {
+        note "not limited by the load switch; comparator cut and firmware guard"
+    }
+    fact on-resistance label="On resistance" typ="23 mΩ" status=calculated {
+        note "18 mΩ switch + 5 mΩ shunt"
+    }
+    fact comparator-threshold label="Comparator threshold" min="3.6 A" typ="5 A" max="6 A" {
+        note "computer to device; a setting; the accuracy is {vbus.comparator-accuracy.value}"
+    }
+    fact comparator-accuracy label="Comparator threshold, accuracy" value=tbd unit="%"
+    fact comparator-cut label="Comparator cut" typ="16 µs" status=calculated {
+        note "from the filter setting, not measured"
+    }
+    fact over-voltage-cut label="Over-voltage cut (firmware)" min="3 ms" max="18 ms" status=calculated {
+        note "above 22 V on either port; not measured"
+    }
+    fact guard-reaction label="Guard reaction (firmware)" typ="15 ms" {
+        note "one ADC update"
+    }
+    fact power-cycle-off label="Power cycle off time" min="0 s" max="60 s"
+}
+
+group meter label="Power meter" status=target {
+    fact current-range label="Current range" min="-6.6 A" max="6.6 A" {
+        note "positive towards the device"
+    }
+    fact current-resolution label="Current resolution" typ="3.2 mA" {
+        note "12-bit ADC before oversampling"
+    }
+    fact current-offset label="Current offset after calibration" typ="20 mA" status=estimate unsettled=#true
+    fact voltage-range label="Voltage range, both VBUS" min="0 V" max="23.6 V" {
+        note "divider ÷7.17"
+    }
+    fact voltage-resolution label="Voltage resolution" typ="5.8 mV"
+    fact voltage-accuracy label="Voltage accuracy" typ=tbd unit="%"
+}

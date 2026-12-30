@@ -1,0 +1,102 @@
+// Every connector pin: what it does, and what it looks like with the power off.
+facts version=1 product="Portwright" rev="B"
+
+table j701 label="J701 pins" {
+    column pin label="Pin" type=integer
+    column signal label="Signal"
+    column kind one-of="io power gnd usb relay"
+    column function label="Function" optional=#true
+    row h0 pin=1 signal="H0" kind=io function="PB1, 3.3 V only: ADC, FDCAN2 TX"
+    row h1 pin=2 signal="H1" kind=io function="PB3, VIO level: USART5 TX, I2C3 SCL, SPI1 SCK"
+    row h2 pin=3 signal="H2" kind=io function="PB4, VIO level: USART5 RX, I2C3 SDA, SPI1 MISO"
+    row h3 pin=4 signal="H3" kind=io function="PB5, VIO level: SPI1 MOSI, USART5 RTS / DE, FDCAN2 RX"
+    row v3v3 pin=5 signal="3.3 V out" kind=power function="board 3.3 V"
+    row gnd1 pin=6 signal="GND" kind=gnd
+    row usb-dp pin=7 signal="USB D+" kind=usb function="hub port 3"
+    row usb-dm pin=8 signal="USB D−" kind=usb function="hub port 3"
+    row gnd2 pin=9 signal="GND" kind=gnd
+    row vbus-sw pin=10 signal="VBUS_SW" kind=power function="computer's VBUS, switched: 5 V, or up to 20 V after PD"
+    row rl1 pin=11 signal="RL1" kind=relay function="isolated photo-MOS contact"
+    row rl2 pin=12 signal="RL2" kind=relay
+}
+
+table j702 label="J702 pins" {
+    column pins label="Pin"
+    column signal label="Signal"
+    column function label="Function" optional=#true
+    row pd-io pins="1" signal="PD_IO" function="PA1: ADC, USART4 RX, TIM2; ESD-protected"
+    row inhibit pins="2" signal="INHIBIT" function="high: load switch off"
+    row gnd pins="3, 4" signal="GND"
+    row vbus pins="5, 6" signal="VBUS" function="between load switch and shunt, not metered"
+}
+
+table j501 label="Plug J501 pins" {
+    column pin label="Pin"
+    column use label="Use"
+    row vbus pin="VBUS" use="switched, metered, both directions"
+    row usb pin="D+/D− (A6/A7)" use="hub port 2 through the data switch"
+    row cc pin="CC (A5)" use="UCPD2: PD, Rp or Rd"
+    row vconn pin="VCONN (B5)" use="ADC, {pd.debug-pull-up.typ} Rp, 4.7 kΩ Rd, Ra on JP201"
+    row usb-esd pin="D+/D− ESD" use="in the CC/SBU over-voltage protector"
+    row sbu pin="SBU1, SBU2 (A8, B8)" use="UART, I2C, SWD, GPIO, ADC or FDCAN; or hub port 4"
+    row superspeed pin="SuperSpeed pins, B6, B7" use="test pads only"
+}
+
+table j401 label="Receptacle J401 pins" {
+    column pin label="Pin"
+    column use label="Use"
+    row vbus pin="VBUS" use="powers Portwright and the device"
+    row usb pin="D+/D−" use="hub upstream, USB 2.0 Hi-Speed; ESD in the over-voltage protector"
+    row cc pin="CC1, CC2" use="UCPD1: PD, sink or source"
+    row sbu pin="SBU1, SBU2" use="Portwright's own SWD: one Portwright can flash another"
+}
+
+table sbu-modes label="SBU modes by cable orientation" {
+    column mode label="Mode"
+    column one-way label="Cable one way"
+    column flipped label="Flipped"
+    row uart mode="UART" one-way="SBU1 TX, SBU2 RX" flipped="SBU2 TX, SBU1 RX"
+    row i2c mode="I2C" one-way="SBU1 SCL, SBU2 SDA" flipped="SBU1 SDA, SBU2 SCL"
+    row swd mode="SWD host" one-way="SBU1 SWCLK, SBU2 SWDIO" flipped="SBU1 SWDIO, SBU2 SWCLK"
+    row gpio mode="GPIO, ADC" one-way="both lines" flipped="both lines"
+    row usb mode="USB (hub port 4)" one-way="SBU1 D+, SBU2 D−" flipped="— (planned)"
+    row fdcan mode="FDCAN (to a transceiver)" one-way="SBU1 RX, SBU2 TX" flipped="— (no FDCAN pins for it)"
+}
+
+table reset label="State at reset or unpowered" {
+    column part label="Part"
+    column state label="State"
+    row vbus part="Plug VBUS" state="off"
+    row vbus-sw part="Header VBUS_SW" state="off"
+    row relay part="Relay" state="open"
+    row hub part="Hub" state="runs on its own: the computer still sees the hub and the device"
+    row usb-data part="Device USB data" state="connected to the hub"
+    row sbu part="SBU" state="to the MCU side; push-pull translators receive only; the open-drain translator is switched in, but passes nothing while VIO is held at 0 V; pull-ups off"
+    row b5 part="Plug B5" state="no pull-up; Ra off"
+    row header-io part="J701 H0-H3" state="MCU pins as inputs; with Portwright unpowered, the protection blocks both directions"
+}
+
+// The values come from the schematic; the high-impedance pins are to be measured on rev B.
+table unpowered label="Pins of an unpowered Portwright, to GND" status=calculated {
+    column pin label="Pin"
+    column to-gnd label="To GND" type=value unit="kΩ" optional=#true
+    column why label="Why"
+    row plug-sbu pin="Plug SBU1, SBU2" to-gnd=tbd why="over-voltage protector switch open"
+    row receptacle-sbu pin="Receptacle SBU1, SBU2" to-gnd=tbd why="over-voltage protector switch open"
+    row h1-h3 pin="J701 H1-H3" to-gnd=tbd why="back-to-back transistors off, both directions"
+    row h0 pin="J701 H0" to-gnd=tbd why="towards a negative voltage: 1.2 kΩ and two diodes"
+    row receptacle-vbus pin="Receptacle VBUS" to-gnd="11 kΩ" why="VBUS meter divider 11.6 kΩ, hub detect divider 200 kΩ; VBUS powers Portwright up"
+    row receptacle-cc pin="Receptacle CC1, CC2" to-gnd="5.1 kΩ" why="each; dead-battery pull-down of the over-voltage protector"
+    row receptacle-usb pin="Receptacle D+, D−" to-gnd=tbd why="ESD diodes, unpowered hub"
+    row plug-vbus pin="Plug VBUS" to-gnd="11.6 kΩ" why="VBUS meter divider; the load switch stays off"
+    row plug-cc pin="Plug A5 (CC)" to-gnd="5.1 kΩ" why="dead-battery pull-down of the over-voltage protector"
+    row plug-b5 pin="Plug B5" to-gnd=tbd why="over-voltage protector switch open"
+    row plug-usb pin="Plug D+, D−" to-gnd=tbd why="ESD diodes, unpowered data switch"
+    row header-3v3 pin="J701 pin 5, 3.3 V out" why="the board's 3.3 V rail: never feed it from outside"
+    row header-usb pin="J701 pins 7, 8, USB" to-gnd=tbd why="ESD diodes, unpowered hub"
+    row header-vbus-sw pin="J701 pin 10, VBUS_SW" to-gnd=tbd why="header switch off"
+    row relay pin="J701 pins 11, 12, relay" to-gnd=">= 1 MΩ" why="photo-MOS contact open"
+    row pd-io pin="J702 pin 1, PD_IO" to-gnd="1 kΩ" why="and a diode: into an MCU pin, whose clamp diode leads to the unpowered 3.3 V rail"
+    row inhibit pin="J702 pin 2, INHIBIT" to-gnd="11 kΩ" why="1 kΩ series, 10 kΩ pull-down"
+    row extension-vbus pin="J702 pins 5, 6, VBUS" to-gnd="11.6 kΩ" why="plug VBUS through the 5 mΩ shunt"
+}

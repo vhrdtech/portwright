@@ -1,0 +1,71 @@
+// What the board survives and where it is meant to work. Rev B, as sent to production: nothing here is measured yet.
+facts version=1 product="Portwright" rev="B"
+
+group abs label="Absolute maximum ratings" status=target {
+    fact vbus label="VBUS, either port" min="-0.3 V" max="22 V" {
+        note "steady; the 20 V TVS conducts from 22.2 V; switch part limit 28 V"
+        source part=AOZ1375DI-02
+    }
+    fact vbus-current label="VBUS current through the switch" max="5 A" {
+        note "hardware limit {vbus.current-to-computer.min} to {vbus.current-to-computer.max} device to computer; above {operating.vbus-current.max} not verified"
+        source part=AOZ1375DI-02
+    }
+    fact cc-sbu label="CC, SBU, either connector" min="-0.3 V" max="24 V" {
+        note "TPD6S300A connector side"
+        source part=TPD6S300A
+    }
+    fact usb-data label="D+/D−, either connector" min="-0.3 V" max="6 V" {
+        note "TPD6S300A ESD pins"
+        source part=TPD6S300A
+    }
+    fact header-io label="J701 H0-H3" min="-22 V" max="22 V" {
+        note "steady, powered or not; scaled from the simulated {operating.header-io.min} to {operating.header-io.max}; 24 V TVS"
+    }
+    fact relay label="J701 pins 11, 12, relay" max="60 V" {
+        note "photo-MOS contact"
+    }
+    fact extension label="J702 pins 1, 2" max=tbd unit="V" {
+        note "24 V ESD diodes, series resistors"
+    }
+    fact storage label="Storage temperature" min="-40 °C" max="85 °C" unsettled=#true
+    fact esd-cc-usb label="ESD, CC and D+/D−, either connector" value="±8 kV" status=part-limit {
+        note "IEC 61000-4-2 contact, TPD6S300A"
+        source part=TPD6S300A
+    }
+    fact esd-sbu label="ESD, SBU, either connector" value="±6 kV" status=part-limit {
+        note "IEC 61000-4-2 contact, TPD6S300A"
+        source part=TPD6S300A
+    }
+    fact esd-header label="ESD, J701 and J702" value=tbd unit="kV" {
+        note "TVS on every line"
+    }
+}
+
+group operating label="Recommended operating conditions" status=target {
+    fact computer-vbus label="Computer VBUS" min="4.5 V" typ="5.0 V" max="20 V" {
+        note "above 5.5 V only on request"
+    }
+    fact vbus-current label="VBUS current through the switch" max="3 A" {
+        note "either direction; about 0.21 W in the switch and shunt at 3 A"
+    }
+    fact supply-current label="Supply current, Portwright itself" typ=tbd unit="mA" {
+        note "about 200 mA at 3.3 V estimated"
+    }
+    fact vio label="VIO, SBU and header H1-H3 level" min="1.2 V" max="3.3 V" {
+        note "set by the DAC"
+    }
+    fact header-io label="Voltage on J701 H0-H3" min="-20 V" max="20 V" status=simulated {
+        note "no time limit; above VIO a line reads high, below 0 V it draws about 10 mA"
+    }
+    fact cc-sbu label="Voltage on CC, SBU" min="0 V" max="20 V" {
+        note "above 5.5 V (CC) or 4.3 V (SBU) the protector opens"
+    }
+    fact vio-load label="VIO load" min="-20 mA" max="30 mA"
+    fact header-3v3-load label="Load on J701 pin 5, 3.3 V out" max="300 mA" {
+        note "LDO 500 mA, shared with the board"
+    }
+    fact header-vbus-load label="Load on J701 pin 10, VBUS_SW" max=tbd unit="A" {
+        note "switch FET 3 A"
+    }
+    fact ambient label="Operating temperature" min="0 °C" max="50 °C" unsettled=#true
+}
