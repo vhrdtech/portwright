@@ -1,0 +1,198 @@
+// The electrical limits of each interface. A level that is VIO is written once, as operating.vio.
+facts version=1 product="Portwright" rev="B"
+
+group sbu label="SBU" status=target {
+    fact level label="Level, VIO" text="{operating.vio.min} to {operating.vio.max}" {
+        note "set by the DAC"
+    }
+    fact pull-ups-device label="Pull-ups, device side" typ="2.2 kΩ" {
+        note "to VIO, switched"
+    }
+    fact pull-ups-mcu label="Pull-ups, MCU side" typ="3.3 kΩ" {
+        note "to 3.3 V, switched"
+    }
+    fact input-levels label="Input high, low" typ=tbd unit="V" {
+        note "translators"
+    }
+    fact short-to-vbus label="Short to VBUS" max="20 V" {
+        note "over-voltage protector opens"
+    }
+    fact usb label="USB over SBU" text="{usb.speed-external.typ}" {
+        note "hub port 4"
+    }
+}
+
+group swd label="SWD probe" status=target {
+    fact protocol label="Protocol" text="CMSIS-DAP v2 (bulk), 512-byte packets"
+    fact clock label="SWD clock" max="3 MHz" unsettled=#true {
+        note "on rev A; bit-banged, up to 4 MHz SPI-driven (experimental); rev B not measured"
+    }
+    fact level label="Target level" text="{operating.vio.min} to {operating.vio.max}" {
+        note "VIO"
+    }
+}
+
+group header label="Header IO, J701 H0-H3" status=target {
+    fact level label="Level, H1-H3" text="{operating.vio.min} to {operating.vio.max}" {
+        note "VIO, within 5 % of the target's level"
+    }
+    fact level-h0 label="Level, H0" typ="3.3 V" {
+        note "3.3 V only"
+    }
+    fact fault-voltage label="Fault voltage, any line" text="{operating.header-io.min} to {operating.header-io.max}" {
+        note "no time limit, also hot plug; {abs.header-io.min} to {abs.header-io.max} absolute; simulated"
+    }
+    fact fault-current label="Fault current, H1-H3" min="9 mA" typ="10 mA" max="11.5 mA" status=simulated {
+        at "T_amb in 0..55 °C"
+        note "limiter"
+    }
+    fact capacitance label="Capacitance, H1-H3" typ="13 pF" status=simulated {
+        note "line idle high"
+    }
+    fact capacitance-h0 label="Capacitance, H0" typ="27 pF" status=simulated
+    fact pull-ups label="Pull-ups, H1-H3" typ="1.8 kΩ" {
+        note "MCU side, switched; none on the target side"
+    }
+    fact relay-current label="Relay contact current" max="550 mA" {
+        note "photo-MOS, 5 Ω max"
+    }
+    fact relay-voltage label="Relay contact voltage" text="up to {abs.relay.max}" {
+        note "isolated from the board"
+    }
+}
+
+group uart label="UART" status=target {
+    fact ports label="Ports" value="2" {
+        note "plug SBU (USART3); J701 H1 TX, H2 RX (USART5)"
+    }
+    fact baud-sbu label="Baud rate, SBU" value="4 Bd..8 MBd" status=simulated {
+        note "both ways at any VIO; 64 MHz / k above 4 MBd: 5.818 MBd for 6 MBd asked; set rate is reported"
+    }
+    fact baud-header label="Baud rate, J701" max="4 MBd" status=simulated {
+        note "at 3.3 V: 8 MBd transmit, 4 MBd receive; 4 MBd at 1.8 V"
+    }
+    fact data-bits label="Data bits" min="7" max="8" {
+        note "parity none, even, odd; 1 or 2 stop bits"
+    }
+    fact flow-control label="Flow control" text="J701: RTS on H3 (USART5), or DE for an RS-485 transceiver, both planned; no CTS. SBU: none"
+    fact swap label="TX / RX swap" text="SBU: found by itself, or set by the cable orientation setting"
+    fact receive-buffer label="Receive buffer" typ="8 KiB" {
+        note "DMA ring, plus 32 chunks of 512 B"
+    }
+    fact serial-port label="USB serial port (CDC-ACM)" text="the SBU UART, for terminal programs; planned"
+}
+
+group i2c label="I2C" status=target {
+    fact ports label="Ports" value="2" {
+        note "plug SBU (I2C2, or I2C1 flipped); J701 H1 SCL, H2 SDA (I2C3)"
+    }
+    fact clock-sbu label="Clock, SBU" min="10 kHz" max="400 kHz" {
+        note "firmware limit; controller only; target mode and 1 MHz are not decided"
+    }
+    fact clock-header label="Clock, J701" min="10 kHz" max="400 kHz" {
+        note "firmware limit; the lines pass 1 MHz at 3.3 V with 2.2 kΩ or more, simulated"
+    }
+    fact level label="Level" text="{operating.vio.min} to {operating.vio.max}" {
+        note "VIO"
+    }
+    fact pull-ups-sbu label="Pull-ups, SBU" text="{sbu.pull-ups-device.typ}" {
+        note "to VIO, switched"
+    }
+    fact pull-ups-header label="Pull-ups, J701" text="the target's own; none on the header side"
+    fact addresses label="Addresses" text="7 bit; 10 bit planned"
+    fact bus-capacitance label="Bus capacitance" max=tbd unit="pF"
+}
+
+group spi label="SPI" status=target {
+    fact ports label="Port" value="1" {
+        note "J701: H1 SCK, H2 MISO, H3 MOSI (SPI1); chip select on H0, 3.3 V only"
+    }
+    fact clock-master label="Clock, master" max="20 MHz" status=simulated {
+        note "at 3.3 V; 10 MHz at 1.8 V"
+    }
+    fact clock-slave label="Clock, slave" max=tbd unit="MHz"
+    fact modes label="Modes" text="0-3, MSB or LSB first"
+    fact word-size label="Word size" min="4 bit" max="16 bit"
+}
+
+group analog label="Analog inputs" status=target {
+    fact channels label="Channels" value="3" {
+        note "J701 H0; plug SBU1, SBU2 (MCU side of the translator)"
+    }
+    fact range-h0 label="Input range, H0" min="0 V" max="3.0 V" {
+        note "sample time at least 39.5 cycles"
+    }
+    fact range-sbu label="Input range, SBU" text="0 V to VIO"
+    fact resolution label="Resolution" typ="12 bit" {
+        note "about 0.8 mV per step before oversampling"
+    }
+    fact effective-resolution label="Effective resolution" typ=tbd unit="bit"
+    fact sample-rate label="Sample rate, all channels together" max=tbd unit="kSa/s" {
+        note "MCU ADC: 2.5 MSa/s, shared with the power meter"
+    }
+    fact accuracy label="Accuracy after calibration" typ=tbd unit="mV"
+}
+
+group gpio label="GPIO, PWM and timers" status=target {
+    fact lines label="GPIO" value="6" {
+        note "J701 H0-H3, plug SBU1, SBU2"
+    }
+    // A share of VIO is a formula: text until napier can compute it.
+    fact input-high label="Input high" text="V_IH at least 0.7 × V_IO" {
+        note "not checked yet through the protection and translators"
+    }
+    fact input-low label="Input low" text="V_IL at most 0.3 × V_IO"
+    fact toggle-rate label="Toggle rate from the host" max=tbd unit="/s" {
+        note "one request per change"
+    }
+    fact edge-timestamps label="Edge timestamps, inputs" typ=tbd unit="µs" {
+        note "resolution"
+    }
+    fact pwm-resolution label="PWM resolution" max="16 bit" {
+        note "64 MHz timer clock"
+    }
+    fact pwm-frequency label="PWM frequency" min=tbd max=tbd unit="Hz"
+}
+
+group pd label="USB Power Delivery" status=target {
+    fact controllers label="Controllers" value="2" {
+        note "UCPD1 on the computer port, UCPD2 on the plug"
+    }
+    fact power-roles label="Power roles" text="source or sink on each port"
+    fact messages label="Messages" text="PD 3.0 incl. VDM; firmware stack planned for v1.0"
+    fact debug-pull-up label="Debug-accessory pull-up, B5" typ="12 kΩ" {
+        note "switched; A5 from UCPD2"
+    }
+    fact debug-pull-down label="Debug-accessory pull-down, B5" typ="4.8 kΩ" {
+        note "switched; 4.7 kΩ + 100 Ω"
+    }
+    fact ra label="Ra, B5" typ="1 kΩ" {
+        note "with JP201 closed"
+    }
+}
+
+group usb label="USB" status=target {
+    fact speed-external label="Speed, external ports" typ="480 Mbit/s" {
+        note "USB 2.0 Hi-Speed: device D+/D−, header, SBU"
+    }
+    fact speed-mcu label="Speed, the MCU" typ="12 Mbit/s" {
+        note "USB Full Speed, hub port 1"
+    }
+    fact connectors label="Connectors" text="USB-C receptacle (computer), USB-C plug (device)"
+}
+
+group fdcan label="FDCAN" status=target {
+    fact ports label="Ports" value="2" {
+        note "plug SBU (FDCAN1, one orientation); J701 H0 TX, H3 RX (FDCAN2)"
+    }
+    fact bit-rate-arbitration label="Bit rate, arbitration" max="1 Mbit/s" {
+        note "CAN FD"
+    }
+    fact bit-rate-data label="Bit rate, data phase" max=tbd unit="Mbit/s" {
+        note "MCU FDCAN: up to 8 Mbit/s"
+    }
+    fact level label="Level, J701" typ="3.3 V" {
+        note "H0 is 3.3 V only"
+    }
+    fact transceiver label="Transceiver" text="none on board: logic-level TX / RX to an external transceiver"
+}
