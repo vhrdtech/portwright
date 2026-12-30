@@ -277,8 +277,8 @@ overflow-checks = false
 
 [patch.crates-io]
 # usbpd fork (FW-59): SOP in the driver trait, VDM hook, observer; a rev on its next, `cargo update -p usbpd` moves it
-usbpd = { git = "https://github.com/romixlab/usbpd", rev = "9e2d03085b1b2bea0135ff2424d9bbc27130fe99" }
-usbpd-traits = { git = "https://github.com/romixlab/usbpd", rev = "9e2d03085b1b2bea0135ff2424d9bbc27130fe99" }
+usbpd = { git = "https://github.com/romixlab/usbpd", rev = "4f3c2d97aa70fc11f843c23c6b171b864817f92d" }
+usbpd-traits = { git = "https://github.com/romixlab/usbpd", rev = "4f3c2d97aa70fc11f843c23c6b171b864817f92d" }
 embassy-stm32 = { git = "https://github.com/romixlab/embassy" }
 embassy-hal-internal = { git = "https://github.com/romixlab/embassy" }
 embassy-embedded-hal = { git = "https://github.com/romixlab/embassy" }

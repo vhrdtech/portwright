@@ -1973,9 +1973,8 @@ dependencies = [
 [[package]]
 name = "usbpd"
 version = "101.0.0"
-source = "git+https://github.com/romixlab/usbpd?rev=9e2d03085b1b2bea0135ff2424d9bbc27130fe99#9e2d03085b1b2bea0135ff2424d9bbc27130fe99"
+source = "git+https://github.com/romixlab/usbpd?rev=4f3c2d97aa70fc11f843c23c6b171b864817f92d#4f3c2d97aa70fc11f843c23c6b171b864817f92d"
 dependencies = [
- "byteorder",
  "defmt 1.2.0",
  "embassy-futures",
  "heapless",
@@ -1988,7 +1987,7 @@ dependencies = [
 [[package]]
 name = "usbpd-traits"
 version = "101.0.0"
-source = "git+https://github.com/romixlab/usbpd?rev=9e2d03085b1b2bea0135ff2424d9bbc27130fe99#9e2d03085b1b2bea0135ff2424d9bbc27130fe99"
+source = "git+https://github.com/romixlab/usbpd?rev=4f3c2d97aa70fc11f843c23c6b171b864817f92d#4f3c2d97aa70fc11f843c23c6b171b864817f92d"
 dependencies = [
  "defmt 1.2.0",
 ]

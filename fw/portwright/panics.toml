@@ -119,14 +119,12 @@ places = [
 ]
 
 [[accept]]
-reason = "the slice has the length of the number: usbpd checks the length of a frame before it reads (API-30), and writes into arrays of its own"
+reason = "the slice has the length of the number: the network stack takes slices of a fixed length after it has checked the length of a packet"
 places = [
     "<byteorder::BigEndian as byteorder::ByteOrder>::read_u16 slice",
     "<byteorder::BigEndian as byteorder::ByteOrder>::read_u32 slice",
     "<byteorder::BigEndian as byteorder::ByteOrder>::write_u16 slice 2",
     "<byteorder::BigEndian as byteorder::ByteOrder>::write_u32 slice 2",
-    "<byteorder::LittleEndian as byteorder::ByteOrder>::write_u16 slice 2",
-    "<byteorder::LittleEndian as byteorder::ByteOrder>::write_u32 slice 2",
 ]
 
 [[accept]]
@@ -235,35 +233,19 @@ places = [
 ]
 
 [[accept]]
-reason = "the length and the header of a received frame are checked first (API-30); 37 million frames found nothing after that"
-places = [
-    "<usbpd::protocol_layer::ProtocolLayer>::receive_message_inner slice 4",
-    "<usbpd::protocol_layer::ProtocolLayer>::receive_simple slice",
-    "<usbpd::protocol_layer::ProtocolLayer>::wait_for_chunk_request slice 2",
-    "<usbpd::protocol_layer::message::header::SpecificationRevision as core::convert::TryFrom>::try_from slice",
-]
-
-[[accept]]
 reason = "messages the source sends itself: lists with a fixed maximum, constants"
 places = [
-    "<usbpd::counters::Counter>::set division",
-    "<usbpd::protocol_layer::ProtocolLayer>::chunk_to_bytes slice 3",
-    "<usbpd::protocol_layer::ProtocolLayer>::header_template slice",
-    "<usbpd::protocol_layer::message::data::Data>::to_bytes panic 2",
-    "<usbpd::protocol_layer::message::data::sink_capabilities::SinkCapabilities>::to_bytes slice 2",
-    "<usbpd::protocol_layer::message::data::source_capabilities::SourceCapabilities>::to_bytes slice 2",
+    "<usbpd::protocol_layer::message::data::Data>::write panic 2",
     "<usbpd::protocol_layer::message::data::source_capabilities::SourceCapabilities>::vsafe_5v unwrap",
-    "<usbpd::protocol_layer::message::data::vendor_defined::VendorDefined>::to_bytes slice",
-    "<usbpd::protocol_layer::message::extended::Extended>::to_bytes panic",
+    "<usbpd::protocol_layer::message::extended::Extended>::write panic",
+    "usbpd::protocol_layer::message::write::put defmt",
 ]
 
 [[accept]]
 reason = "the source's own order of calls: a GoodCRC is never sent from here, only an extended message is cut into chunks"
 places = [
     "<usbpd::protocol_layer::ProtocolLayer>::receive_message_type defmt",
-    "<usbpd::protocol_layer::ProtocolLayer>::transmit slice",
     "<usbpd::protocol_layer::ProtocolLayer>::transmit defmt",
-    "<usbpd::protocol_layer::ProtocolLayer>::transmit_chunked slice 2",
     "<usbpd::protocol_layer::ProtocolLayer>::transmit_chunked defmt",
     "<usbpd::source::policy_engine::Source>::update_state defmt",
 ]

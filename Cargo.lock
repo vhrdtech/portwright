@@ -3538,9 +3538,8 @@ dependencies = [
 [[package]]
 name = "usbpd"
 version = "101.0.0"
-source = "git+https://github.com/romixlab/usbpd?rev=9e2d03085b1b2bea0135ff2424d9bbc27130fe99#9e2d03085b1b2bea0135ff2424d9bbc27130fe99"
+source = "git+https://github.com/romixlab/usbpd?rev=4f3c2d97aa70fc11f843c23c6b171b864817f92d#4f3c2d97aa70fc11f843c23c6b171b864817f92d"
 dependencies = [
- "byteorder",
  "embassy-futures",
  "heapless",
  "proc-bitfield",
@@ -3552,7 +3551,7 @@ dependencies = [
 [[package]]
 name = "usbpd-traits"
 version = "101.0.0"
-source = "git+https://github.com/romixlab/usbpd?rev=9e2d03085b1b2bea0135ff2424d9bbc27130fe99#9e2d03085b1b2bea0135ff2424d9bbc27130fe99"
+source = "git+https://github.com/romixlab/usbpd?rev=4f3c2d97aa70fc11f843c23c6b171b864817f92d#4f3c2d97aa70fc11f843c23c6b171b864817f92d"
 
 [[package]]
 name = "utf8-zero"
