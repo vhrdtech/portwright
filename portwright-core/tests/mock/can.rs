@@ -7,6 +7,7 @@ use portwright_core::can::{
 };
 
 use portwright_core::FirmwareVariant;
+use portwright_core::client::observe::{CanObserve, CanUpdate, Observer};
 
 use super::*;
 
@@ -251,6 +252,12 @@ async fn the_standard_firmware_names_the_switch_to_lab() {
     let dongle = mock.open().await.unwrap();
     let variant = dongle.device().firmware_variant().await.unwrap();
     assert_eq!(variant, Some(FirmwareVariant::Standard));
+    let changes = CanObserve::default().status(on_change(Duration::ZERO));
+    let e = dongle.can(Side::Plug).observe(changes).await.err().unwrap();
+    assert!(
+        e.to_string().contains("the standard firmware has no CAN"),
+        "{e}"
+    );
     let e = dongle.can(Side::Plug).status().await.unwrap_err();
     let text = e.to_string();
     assert!(
@@ -258,4 +265,157 @@ async fn the_standard_firmware_names_the_switch_to_lab() {
         "{text}"
     );
     assert_eq!(text.lines().count(), 1, "{text}");
+}
+
+/// Longer than the pause between two updates of a port's state.
+const PAUSE: Duration = Duration::from_millis(150);
+
+/// An observer of `side`, past its first value.
+async fn observed(mock: &MockDevice, dongle: &Dongle, side: Side) -> Observer<CanUpdate> {
+    let changes = CanObserve::default().status(on_change(Duration::ZERO));
+    let mut seen = dongle.can(side).observe(changes).await.unwrap();
+    assert_eq!(next_state(mock, &mut seen).await, ErrorState::Stopped);
+    seen
+}
+
+/// The state in the next update: one that is here, or the clock moves on until one comes.
+async fn next_state(mock: &MockDevice, seen: &mut Observer<CanUpdate>) -> ErrorState {
+    mock.play(PAUSE).await;
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(5), seen.recv_event()).await;
+        if let ObserveEvent::Update(update) = event.expect("an update").unwrap() {
+            return update.value.status.unwrap().state;
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_observer_sees_the_error_states() {
+    let (mock, dongle) = ready("can/observe-errors", Side::Header).await;
+    let can = dongle.can(Side::Header);
+    let mut seen = observed(&mock, &dongle, Side::Header).await;
+    let manual = Setup {
+        recovery: None,
+        ..Setup::classic(500_000)
+    };
+    can.configure(manual.to_config()).await.unwrap();
+    assert_eq!(next_state(&mock, &mut seen).await, ErrorState::Active);
+    // frames that go through are no change
+    assert!(send(&dongle, Side::Header, &["123#01", "124#02"]).await);
+    assert!(!mock.play(PAUSE).await, "nothing changed");
+    // nobody acknowledges
+    mock.with(|s| s.can[1].node.connected = false).await;
+    assert!(!send(&dongle, Side::Header, &["123#01"]).await);
+    assert_eq!(next_state(&mock, &mut seen).await, ErrorState::Passive);
+    can.tx_abort().await.unwrap();
+    mock.with(|s| s.can[1].go_bus_off(0)).await;
+    assert_eq!(next_state(&mock, &mut seen).await, ErrorState::BusOff);
+    can.recover().await.unwrap();
+    assert_eq!(next_state(&mock, &mut seen).await, ErrorState::Active);
+}
+
+/// A bus-off that ends by itself reaches an observer without any request.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_observer_sees_the_recovery() {
+    let (mock, dongle) = ready("can/observe-recovery", Side::Header).await;
+    let mut seen = observed(&mock, &dongle, Side::Header).await;
+    let slow = Setup {
+        recovery: Some(Duration::from_millis(500)),
+        ..Setup::classic(500_000)
+    };
+    let can = dongle.can(Side::Header);
+    can.configure(slow.to_config()).await.unwrap();
+    assert_eq!(next_state(&mock, &mut seen).await, ErrorState::Active);
+    // off the bus since the clock's zero: the updates before took 300 ms of it
+    mock.with(|s| s.can[1].go_bus_off(0)).await;
+
+    assert_eq!(next_state(&mock, &mut seen).await, ErrorState::BusOff);
+    assert_eq!(next_state(&mock, &mut seen).await, ErrorState::Active);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_observer_sees_the_configuration() {
+    let (mock, dongle) = ready("can/observe-config", Side::Plug).await;
+    let can = dongle.can(Side::Plug);
+    let mut seen = observed(&mock, &dongle, Side::Plug).await;
+    let classic = Setup::classic(500_000).to_config();
+    can.configure(classic.clone()).await.unwrap();
+    assert_eq!(next_state(&mock, &mut seen).await, ErrorState::Active);
+    // the same again is no change
+    can.configure(classic).await.unwrap();
+    assert!(!mock.play(PAUSE).await, "nothing changed");
+    // another bit rate, another mode: the state is the same, the port is not
+    can.configure(Setup::classic(250_000).to_config())
+        .await
+        .unwrap();
+    assert_eq!(next_state(&mock, &mut seen).await, ErrorState::Active);
+    can.set_mode(Mode::ListenOnly).await.unwrap();
+    assert_eq!(next_state(&mock, &mut seen).await, ErrorState::Active);
+    can.disable().await.unwrap();
+    assert_eq!(next_state(&mock, &mut seen).await, ErrorState::Stopped);
+}
+
+/// A read of a silenced port gives the reason; its observers get an update when it starts and when it ends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_observer_sees_that_the_port_is_silenced() {
+    let (mock, dongle) = ready("can/observe-silenced", Side::Plug).await;
+    let can = dongle.can(Side::Plug);
+    let mut seen = observed(&mock, &dongle, Side::Plug).await;
+    can.configure(Setup::classic(500_000).to_config())
+        .await
+        .unwrap();
+    assert_eq!(next_state(&mock, &mut seen).await, ErrorState::Active);
+    dongle
+        .plug()
+        .set_vbus_mode(VbusMode::ForceOff)
+        .await
+        .unwrap();
+    assert_eq!(next_state(&mock, &mut seen).await, ErrorState::Active);
+    let state = can.state().await.unwrap();
+    assert_eq!(state.config.mode, Mode::ListenOnly);
+    assert_eq!(
+        device_kind(state.silenced.unwrap()),
+        DeviceErrorKind::NoPower
+    );
+    let on = VbusMode::ForceOn {
+        max_voltage: mv(5_500),
+    };
+    dongle.plug().set_vbus_mode(on).await.unwrap();
+    assert_eq!(next_state(&mock, &mut seen).await, ErrorState::Active);
+    assert!(can.state().await.unwrap().silenced.is_none());
+}
+
+/// The state goes back and forth every 10 ms for a second: ten updates or so, and the last one has the last state.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_flapping_state_is_limited() {
+    const FLAPS: u32 = 100;
+    let (mock, dongle) = ready("can/observe-flapping", Side::Header).await;
+    let can = dongle.can(Side::Header);
+    let manual = Setup {
+        recovery: None,
+        ..Setup::classic(500_000)
+    };
+    let mut seen = observed(&mock, &dongle, Side::Header).await;
+    can.configure(manual.to_config()).await.unwrap();
+    assert_eq!(next_state(&mock, &mut seen).await, ErrorState::Active);
+    let mut updates = 0;
+    for flap in 0..FLAPS {
+        if flap % 2 == 0 {
+            mock.with(|s| s.can[1].go_bus_off(0)).await;
+        } else {
+            can.recover().await.unwrap();
+        }
+        updates += u32::from(mock.play(Duration::from_millis(10)).await);
+    }
+    assert!((2..=11).contains(&updates), "{updates} updates");
+    mock.with(|s| s.can[1].go_bus_off(0)).await;
+    updates += u32::from(mock.play(PAUSE).await);
+    let mut last = None;
+    for _ in 0..updates {
+        let ObserveEvent::Update(update) = seen.recv_event().await.unwrap() else {
+            panic!("only updates");
+        };
+        last = update.value.status;
+    }
+    assert_eq!(last.unwrap().state, ErrorState::BusOff);
 }

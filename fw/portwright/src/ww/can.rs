@@ -3,7 +3,8 @@
 //! `src/can.rs`.
 //!
 //! Left out (`omit` in `mod.rs`): bus errors, bus load, timing detection, memory layout, dedicated buffers,
-//! transceiver, termination and test pins.
+//! transceiver, termination and test pins. `status` is observed: an interrupt or a task sets a flag, and
+//! `can_tell` marks a change for every client, at most ten a second.
 
 use super::clients::{Servers, open_answer, owner_or_usb};
 use super::{Context, ServerState};
@@ -11,6 +12,7 @@ use crate::can::driver::{self, Command, Reply};
 use crate::can::port;
 use cnt::cnt;
 use portwright_api::Cause;
+use portwright_board::can::observed::Teller;
 use portwright_board::can::queue::{DATA_MAX, FrameMeta, Outcome, Popped};
 use portwright_board::can::{self as rules, ConfigError, HwConfig, HwState, Port, TxReject};
 use portwright_board::clients::Owner;
@@ -18,8 +20,8 @@ use portwright_board::per_port;
 use portwright_board::per_port::PerPort;
 use wire_weaver::prelude::*;
 use ww_can_bus::{
-    CanConfig, CanError, CanId, Capabilities, FdFrameFlags, FilterConfig, Frame, FrameKind, Mode,
-    ProtocolStatus, RxFrame, Second, Status, TxEvent, TxMarker,
+    CanConfig, CanError, CanId, Capabilities, ErrorState, FdFrameFlags, FilterConfig, Frame,
+    FrameKind, Mode, ProtocolStatus, RxFrame, Second, Status, TxEvent, TxMarker,
 };
 use ww_client_server::{ResourceIndex, StreamSideband};
 use ww_stream::sink::SinkCredit;
@@ -32,7 +34,19 @@ const RX_PER_TURN: usize = 64;
 
 type Error<'a> = wire_weaver::Error<'a, CanError, Cause>;
 
-/// The server's side of the ports' streams.
+/// What an observer of `can[].status` hears a change of: the error state, the configuration, the mode in effect, and why
+/// the port is silenced. The counters move with every frame and don't count.
+type Told = (
+    ErrorState,
+    HwConfig,
+    Mode,
+    Option<CommonError<'static, Cause>>,
+);
+
+/// A port after boot.
+const AT_BOOT: Told = (ErrorState::Stopped, HwConfig::OFF, Mode::Off, None);
+
+/// The server's side of the ports' streams, and what observers of their state know.
 pub(super) struct CanStreams {
     pub(super) rx: PerPort<Counted>,
     pub(super) tx: PerPort<SinkCredit>,
@@ -40,6 +54,10 @@ pub(super) struct CanStreams {
     pub(super) rx_owner: PerPort<Owner<Client>>,
     pub(super) tx_owner: PerPort<Owner<Client>>,
     pub(super) events_owner: PerPort<Owner<Client>>,
+    tellers: PerPort<Teller<Told>>,
+    /// Observers are being answered: a silenced port gives its value to them, where a read gets the reason. An error
+    /// would send them nothing.
+    pub(super) is_for_observers: bool,
 }
 
 impl CanStreams {
@@ -51,6 +69,8 @@ impl CanStreams {
             rx_owner: per_port!(Owner::new()),
             tx_owner: per_port!(Owner::new()),
             events_owner: per_port!(Owner::new()),
+            tellers: per_port!(Teller::new(AT_BOOT)),
+            is_for_observers: false,
         }
     }
 
@@ -65,6 +85,11 @@ impl CanStreams {
         for (owner, tx) in self.tx_owner.iter_mut().zip(&self.tx) {
             owner.settle(client, tx.is_open());
         }
+    }
+
+    /// When a change of a port's state goes out that came too soon after the last one.
+    pub(super) fn tell_at(&self) -> Option<u64> {
+        self.tellers.iter().filter_map(Teller::due_us).min()
     }
 
     /// The link of `client` is down.
@@ -164,8 +189,8 @@ impl ServerState {
         };
         // the counters are in `protocol_status` too
         match port::silenced(port) {
-            Some(why) => GetError(why),
-            None => Value(status(port).0),
+            Some(why) if !self.can.is_for_observers => GetError(why),
+            _ => Value(status(port).0),
         }
     }
 
@@ -419,7 +444,30 @@ impl ServerState {
             self.can_credit(servers, port).await;
             self.can_receive(servers, port).await;
             self.can_outcomes(servers, port).await;
+            self.can_tell(port);
         }
+    }
+
+    /// Marks `can[port].status` for the observers of every client when it changed, not more often than [`Teller`] lets
+    /// it.
+    fn can_tell(&mut self, port: Port) {
+        let now_us = embassy_time::Instant::now().as_micros();
+        let teller = &mut self.can.tellers[port];
+        if !crate::can::take_change(port) && teller.due_us().is_none_or(|at| now_us < at) {
+            return;
+        }
+        let (hw, mode) = crate::can::state(port);
+        let errors = driver::error_state(port).unwrap_or_default();
+        let state = rules::status(mode, errors, None, None).state;
+        if !teller.look(now_us, (state, hw, mode, port::silenced(port))) {
+            return;
+        }
+        let active = self.active;
+        for &client in Client::ALL {
+            self.select_client(client);
+            self.mark_changed_can_status([ResourceIndex::new(UNib32(port.index()))]);
+        }
+        self.select_client(active);
     }
 
     async fn can_credit(&mut self, servers: &mut Servers, port: Port) {

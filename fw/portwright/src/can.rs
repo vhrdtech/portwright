@@ -22,7 +22,7 @@ use embassy_stm32::rcc;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::Instant;
-use portable_atomic::{AtomicU32, Ordering};
+use portable_atomic::{AtomicBool, AtomicU32, Ordering};
 use portwright_board::can::filter::HwFilters;
 use portwright_board::can::queue::{DATA_MAX, FrameMeta, FrameQueue, MARKED_MIN, Outcome, Popped};
 use portwright_board::can::{ConfigError, HwConfig, Port};
@@ -66,6 +66,20 @@ static TX_FREED: PerPort<AtomicU32> = per_port!(AtomicU32::new(0));
 static STATE: PerPort<Mutex<CriticalSectionRawMutex, Cell<(HwConfig, Mode)>>> =
     per_port!(Mutex::new(Cell::new((HwConfig::OFF, Mode::Off))));
 
+/// The server is to look whether the observers of `status` hear of something new.
+static CHANGED: PerPort<AtomicBool> = per_port!(AtomicBool::new(false));
+
+/// The state of `port` may have changed.
+fn note_change(port: Port) {
+    CHANGED[port].store(true, Ordering::Release);
+    crate::ww::OBSERVE.wake();
+}
+
+/// Whether the state of `port` may have changed since the last call.
+pub fn take_change(port: Port) -> bool {
+    CHANGED[port].swap(false, Ordering::Acquire)
+}
+
 /// The configuration asked for, and the mode in effect.
 pub fn state(port: Port) -> (HwConfig, Mode) {
     STATE[port].lock(Cell::get)
@@ -73,6 +87,7 @@ pub fn state(port: Port) -> (HwConfig, Mode) {
 
 fn set_state(port: Port, hw: HwConfig, mode: Mode) {
     STATE[port].lock(|s| s.set((hw, mode)));
+    note_change(port);
 }
 
 /// The oldest received frame, or the count of frames lost there.

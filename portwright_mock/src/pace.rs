@@ -189,10 +189,13 @@ impl MockServer {
         self.send_due_log(out).await;
         self.send_due_pd(out).await;
         self.send_pin_events(out).await;
+        self.mark_can();
         if self.observe.is_active() {
+            self.can.is_for_observers = true;
             _ = self
                 .poll_properties(out, (), self.clock_us, observe_buf, observe_scratch)
                 .await;
+            self.can.is_for_observers = false;
         }
     }
 
@@ -211,6 +214,7 @@ impl MockServer {
         let observed = self.observe.is_active()
             && (scene
                 || self.state.off_after.end_us().is_some()
+                || self.can_changes_in_time()
                 || self.observe.samplers().root_meter.is_sampling()
                 || self.observe.next_wake(self.clock_us).is_some());
         let log = (self.plug_rx.is_attached() || self.plug_monitor.is_attached())

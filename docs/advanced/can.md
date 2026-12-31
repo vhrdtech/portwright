@@ -111,6 +111,10 @@ After a bus-off, the port returns to the bus by itself 100 ms later. The option 
 `--recovery manual` leaves the port off the bus until `pw can recover`. The most frequent causes of errors are different
 bit rates, swapped lines, and a missing ground wire.
 
+A Rust program doesn't have to ask for the state again and again. The method `observe` of a port sends it when the
+state, the configuration, or the mode changes, up to ten times a second. When the port has to stop driving its line,
+for example because the device lost its power, an update comes as well, and the method `state` then gives the reason.
+
 ## Which bit rates work
 
 Two nodes never have exactly the same clock. Each node corrects its timing at the edges of the signal, and the bit

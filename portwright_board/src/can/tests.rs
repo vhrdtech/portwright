@@ -445,3 +445,23 @@ fn error_states() {
     assert_eq!(protocol_error(7), None);
     assert_eq!(activity(3), Activity::Transmitting);
 }
+
+#[test]
+fn the_counters_give_the_error_state() {
+    let state = |tec, rec, rec_passive| {
+        let hw = HwState::of_counters(false, tec, rec, rec_passive);
+        status(Mode::Normal, hw, None, None).state
+    };
+    assert_eq!(state(95, 95, false), ErrorState::Active);
+    assert_eq!(state(96, 0, false), ErrorState::Warning);
+    assert_eq!(state(0, 96, false), ErrorState::Warning);
+    assert_eq!(state(128, 0, false), ErrorState::Passive);
+    // the receive counter stops at 127, and one bit says that it passed it
+    assert_eq!(state(0, 127, false), ErrorState::Warning);
+    assert_eq!(state(0, 127, true), ErrorState::Passive);
+    let off = HwState::of_counters(true, 0, 0, false);
+    assert_eq!(
+        status(Mode::Normal, off, None, None).state,
+        ErrorState::BusOff
+    );
+}

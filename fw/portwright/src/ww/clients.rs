@@ -325,10 +325,14 @@ impl ServerState {
     /// When an observed property is due next, for any client.
     pub(super) fn observe_wake(&mut self) -> Option<u64> {
         let now_us = embassy_time::Instant::now().as_micros();
-        self.observe
+        let observed = self
+            .observe
             .iter_mut()
             .filter_map(|o| o.next_wake(now_us))
-            .min()
+            .min();
+        #[cfg(feature = "can")]
+        let observed = observed.into_iter().chain(self.can.tell_at()).min();
+        observed
     }
 }
 

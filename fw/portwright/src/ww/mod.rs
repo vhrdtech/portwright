@@ -275,7 +275,7 @@ mod server_impl {
     // or without the observe cells of `meter.reading`'s samples (feature `meter-samples`, API-39), rows of samples per
     // batch: ~20 ms of its sequences; no cells: no batcher, outbox or encoder, `Samples` refused (SRV-56)
     macro_rules! server {
-        ($introspect:tt, $($cells:tt)*) => {
+        ($introspect:tt, [$($can:tt),*], $($cells:tt)*) => {
             wire_weaver::ww_codegen!(
                 portwright_api :: PortwrightApi for super::ServerState,
                 server = true, no_alloc = true, use_async = true,
@@ -296,7 +296,29 @@ mod server_impl {
                     // a host polls `device.counters.read`, which is enough over USB
                     "device.counters.watch",
                     "i2c.slave",
-                    // no transceiver, termination or dedicated buffers on this board, and no use for the rest yet
+                    $($can),*
+                ],
+                // its channel units pull the SIExpr serializer and the channel table; the cost is in Cargo.toml
+                omit_if(not(feature = "adc-api")) = ["adc"],
+                // `can[].status` is the only observed property in an array: both ports
+                observe_elements = 2,
+                introspect = $introspect,
+                // the bundle is kept as LZ4 blocks made at build time, no decoder on the device (WireWeaver INT-16);
+                // clients tell the formats apart and decompress, the API hashes stay those of the plain bundle
+                introspect_compression = "lz4",
+                $($cells)*
+            );
+        };
+    }
+    // the items of `can` to leave out, with the feature `can` or without it: by `omit`, as WireWeaver observes nothing in
+    // a trait that an `omit_if` names, in either build
+    #[cfg(feature = "can")]
+    macro_rules! server_with_can {
+        ($introspect:tt, $($cells:tt)*) => {
+            server!(
+                $introspect,
+                // no transceiver, termination or dedicated buffers on this board, and no use for the rest yet
+                [
                     "can.bus_errors",
                     "can.bus_load",
                     "can.detect_timing",
@@ -309,21 +331,20 @@ mod server_impl {
                     "can.termination",
                     "can.test_pins"
                 ],
-                // its channel units pull the SIExpr serializer and the channel table; the cost is in Cargo.toml
-                omit_if(not(feature = "adc-api")) = ["adc"],
-                omit_if(not(feature = "can")) = ["can"],
-                introspect = $introspect,
-                // the bundle is kept as LZ4 blocks made at build time, no decoder on the device (WireWeaver INT-16);
-                // clients tell the formats apart and decompress, the API hashes stay those of the plain bundle
-                introspect_compression = "lz4",
                 $($cells)*
             );
+        };
+    }
+    #[cfg(not(feature = "can"))]
+    macro_rules! server_with_can {
+        ($introspect:tt, $($cells:tt)*) => {
+            server!($introspect, ["can"], $($cells)*);
         };
     }
     #[cfg(feature = "meter-samples")]
     macro_rules! server_with_cells {
         ($introspect:tt) => {
-            server!(
+            server_with_can!(
                 $introspect,
                 observe_cells = "root_meter",
                 observe_batch = 32,
@@ -334,7 +355,7 @@ mod server_impl {
     #[cfg(not(feature = "meter-samples"))]
     macro_rules! server_with_cells {
         ($introspect:tt) => {
-            server!($introspect, observe_samples = false,);
+            server_with_can!($introspect, observe_samples = false,);
         };
     }
     #[cfg(feature = "api-docs")]
@@ -729,6 +750,10 @@ async fn server_task(servers: &'static mut Servers, state: &'static mut ServerSt
                 continue;
             }
             state.select_client(client);
+            #[cfg(feature = "can")]
+            {
+                state.can.is_for_observers = true;
+            }
             let mut out = servers.out(client);
             let now_us = Instant::now().as_micros();
             if state
@@ -748,6 +773,10 @@ async fn server_task(servers: &'static mut Servers, state: &'static mut ServerSt
                     .is_err()
             {
                 cnt!(observe_send_errors: u32);
+            }
+            #[cfg(feature = "can")]
+            {
+                state.can.is_for_observers = false;
             }
             if state
                 .poll_streams(&mut out, now_us / 1000, &mut stream_buf, STREAM_BUDGET)

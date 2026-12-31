@@ -586,11 +586,17 @@ places = [
 ]
 
 [[accept]]
+reason = "generated: the number of an observed level comes from a loop over all levels, the last ones are the tables of can[]"
+places = [
+    "<portwright::ww::server_impl::ObserveState>::level bounds",
+]
+
+[[accept]]
 reason = "the module keeps length and index inside its array itself"
 places = [
     "<portwright_board::can::queue::FrameQueue>::read slice 2",
     "<portwright_board::can::queue::FrameQueue>::read panic",
-    "<portwright_board::can::queue::FrameQueue>::write slice 4",
+    "<portwright_board::can::queue::FrameQueue>::write slice 2",
     "<portwright_board::can::queue::FrameQueue>::write panic",
     "<portwright_board::net::Text>::push slice",
     "<portwright_board::net::dhcp::Message>::set slice",

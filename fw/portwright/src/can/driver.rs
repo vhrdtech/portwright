@@ -8,10 +8,11 @@
 use canzone::config::{FdCanConfig, FrameTransmissionConfig, GlobalFilter, NonMatchingFilter};
 use canzone::pac::message_ram::{Esi, FrameFormat};
 use canzone::{
-    BusMonitoringMode, ConfigMode, DataBitTiming, ExtendedFilter, ExtendedId, ExternalLoopbackMode,
-    FdCan, FdCanInstance, FdCanInstances, FilterAction, FilterMatch, Id, InternalLoopbackMode,
-    InterruptLine, Interrupts, NominalBitTiming, NormalOperationMode, RestrictedOperationMode,
-    RxFifo, StandardFilter, StandardId, StatusReader, TransceiverDelayCompensation, TxFrameHeader,
+    BusMonitoringMode, ConfigMode, DataBitTiming, ErrorCounters, ExtendedFilter, ExtendedId,
+    ExternalLoopbackMode, FdCan, FdCanInstance, FdCanInstances, FilterAction, FilterMatch, Id,
+    InternalLoopbackMode, InterruptLine, Interrupts, NominalBitTiming, NormalOperationMode,
+    RestrictedOperationMode, RxFifo, StandardFilter, StandardId, StatusReader,
+    TransceiverDelayCompensation, TxFrameHeader,
 };
 use cnt::cnt;
 use defmt::{info, unwrap, warn};
@@ -35,19 +36,24 @@ use portwright_board::per_port;
 use portwright_board::per_port::PerPort;
 use ww_can_bus::{Mode, ProtocolError, TxOutcome};
 
-use super::{COUNT, RX, TX, free, set_state, with_filters};
+use super::{COUNT, RX, TX, free, note_change, set_state, with_filters};
 
 /// How long the frames in the controller may take to go out before a new configuration drops them.
 const TX_DRAIN: Duration = Duration::from_millis(20);
 /// How often a bus-off with a delayed recovery is looked for.
 const BUS_OFF_POLL: Duration = Duration::from_millis(10);
-/// What wakes the task on the bus: a received frame, a lost one, room for the next one to send.
+/// The error state changed, either way.
+const STATE_EVENTS: Interrupts = Interrupts::WARNING_STATUS
+    .union(Interrupts::ERROR_PASSIVE)
+    .union(Interrupts::BUS_OFF);
+/// What wakes the task on the bus: a received frame, a lost one, room for the next one to send, another error state.
 const EVENTS: Interrupts = Interrupts::RX_FIFO0_NEW_MESSAGE
     .union(Interrupts::RX_FIFO1_NEW_MESSAGE)
     .union(Interrupts::RX_FIFO0_MESSAGE_LOST)
     .union(Interrupts::RX_FIFO1_MESSAGE_LOST)
     .union(Interrupts::TX_COMPLETED)
-    .union(Interrupts::TX_CANCELLATION_FINISHED);
+    .union(Interrupts::TX_CANCELLATION_FINISHED)
+    .union(STATE_EVENTS);
 
 /// What a driver is asked.
 pub enum Command {
@@ -421,7 +427,12 @@ async fn run(port: Port, can: &mut Running, hw: &HwConfig, outbox: &mut Outbox) 
                 replies.signal(Reply::Aborted(queued + in_controller));
             }
             Either4::First(command) => return command,
-            Either4::Second(flags) => count_overruns(port, flags),
+            Either4::Second(flags) => {
+                count_overruns(port, flags);
+                if flags.intersects(STATE_EVENTS) {
+                    note_change(port);
+                }
+            }
             Either4::Third(()) => {}
             Either4::Fourth(()) => {
                 if let Recovery::AfterMs(ms) = hw.recovery {
@@ -779,12 +790,31 @@ pub struct Snapshot {
     pub tdc_value: u8,
 }
 
+/// Reads the error counters of `port`'s controller. That clears its error log, which is kept for `protocol_status`.
+fn error_counters(port: Port, reader: &StatusReader) -> ErrorCounters {
+    let counters = reader.error_counters();
+    ERROR_LOG[port].fetch_add(u32::from(counters.error_logging), Ordering::Relaxed);
+    counters
+}
+
+/// The error state of `port`'s controller, `None` when it did not start. Unlike [`status`] it leaves the last errors
+/// for the next reader.
+pub fn error_state(port: Port) -> Option<HwState> {
+    let reader = STATUS[port].try_get()?;
+    let e = error_counters(port, reader);
+    Some(HwState::of_counters(
+        reader.is_bus_off(),
+        e.transmit,
+        e.receive,
+        e.receive_error_passive,
+    ))
+}
+
 /// Reads the status of `port`'s controller, `None` when it did not start.
 pub fn status(port: Port) -> Option<Snapshot> {
     let reader = STATUS[port].try_get()?;
     let p = reader.protocol_status();
-    let e = reader.error_counters();
-    ERROR_LOG[port].fetch_add(u32::from(e.error_logging), Ordering::Relaxed);
+    let e = error_counters(port, reader);
     Some(Snapshot {
         state: HwState {
             bus_off: p.bus_off,

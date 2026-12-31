@@ -78,12 +78,12 @@ fn trip_delay_taken(item: &str, kept: &VbusMode) -> Result<()> {
     })
 }
 
-/// Subscribes to an observed level, see [crate::client::observe].
 /// Bytes per second asked for `meter.reading` samples: ~1.4 k samples/s of about 4 bytes each, with room for a busy
 /// DUT whose current changes every sample. The firmware grants up to 20 kB/s per level.
 pub const METER_SAMPLES_BUDGET: u32 = 16_000;
 
-async fn subscribe<U: wire_weaver_client::observe::LevelUpdate>(
+/// Subscribes to an observed level, see [crate::client::observe].
+pub(crate) async fn subscribe<U: wire_weaver_client::observe::LevelUpdate>(
     c: &PortwrightClient,
     item: &str,
     p: PreparedObserve<U, U>,

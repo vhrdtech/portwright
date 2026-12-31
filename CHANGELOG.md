@@ -54,6 +54,9 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Tested: trip delay on the host and the mock, firmware built dev and release; not run on a rev B board (FW-114).
 - Bench image `fw/bench_b153a` runs the release's shared code on a rev A board; both images tested on B153A (FW-120).
 - Firmware feature `can`: CAN and CAN FD on the plug and the header, in the lab firmware (FW-36).
+- API: `can[].status` is observed: error state, configuration, mode and silencing, at most 10 updates a second, in w4.7 (API-31).
+- `portwright-core`: `Can::observe` hears of a port's state, on the mock too (API-31).
+- Tested: observed CAN state on the host and the mock, both firmwares built; not run on a rev B board (API-31).
 - Bit rates that leave too little room for the clocks of two nodes are refused (FW-36).
 - Without a USB host for 10 s, or 2 K of drift, a CAN port stops sending and only listens (FW-36).
 - The CAN clock trim averages 16 readings instead of 4, for the noise measured on B153A (FW-36).

@@ -400,7 +400,8 @@ impl MockServer {
         }
     }
 
-    /// Marks every observed property changed, after [super::MockDevice::with] changed the state from outside.
+    /// Marks every observed property but `can[].status` ([Self::mark_can]) changed, after [super::MockDevice::with]
+    /// changed the state from outside.
     pub fn mark_all_changed(&mut self) {
         self.state.follow_sbu();
         self.mark_changed_meter_reading();
@@ -3309,6 +3310,7 @@ pub mod api_impl {
             "can.termination",
             "can.test_pins",
         ],
+        observe_elements = 2,
         introspect = "with_docs",
         // as the firmware (FW-78): the bundle is kept as LZ4 blocks, the client decompresses (WireWeaver INT-16)
         introspect_compression = "lz4",

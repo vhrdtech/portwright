@@ -977,8 +977,9 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
     then no bus should rely on it.
   - Then: the loop delay with a transceiver on the header at 2 Mbit/s of data (TDC value in `FDCAN_PSR`); B129A on the
     plug at 500 kbit/s and 500 kbit/s / 2 Mbit/s; B135 with a transceiver on the header, 1 Mbit/s classic and 1 / 2 Mbit/s
-    FD at full load (counters of lost frames); bus-off by a short of the two lines and the recovery; a device without
-    power on the plug (nothing driven). Lab `can-on-the-plug`.
+    FD at full load (counters of lost frames); bus-off by a short of the two lines and the recovery, both seen by an
+    observer of `can[].status`; no more than ten updates a second on a bus with errors, and no lost frames from it; a
+    device without power on the plug (nothing driven). Lab `can-on-the-plug`.
 - ✅ **FW-133 A list of the places that can panic** (`fw/portwright/panics.toml`, `portwright_panics`): `just fw-panics`
   fails when a release image of `standard` or `lab` can panic in a place that the list lacks, and prints its line and
   inline chain; the job `firmware` of the CI runs it. A call that several checks share is followed back to them. 1471
@@ -1115,7 +1116,8 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   With the old one the images carried all definitions of the API, 5.2 KiB.
   With cnt 0.5.6: `standard` 462.45 KiB, `lab` 444.66 KiB, the same RAM. A counter out of bounds is ignored in place of a
   panic, and a missing `cnt.x` is a link error.
-  On WireWeaver 0.30.0 and ww_stdlib 0.32.0, API snapshot 0.13.3 saved again.
+  On WireWeaver 0.30.0 and ww_stdlib 0.32.0, API snapshot 0.13.3 saved again. With the observed CAN state (API-31):
+  `standard` 450.66 and 110.94 KiB (450.54 and 110.94 before), `lab` 434.07 and 122.12 KiB (430.71 and 121.71 before).
 - 🧪 **FW-124 `clock.now` has 32 bits, and the host counts its turns**: decided on 24 Dec 2026, 32-bit times are enough.
   `to_second` (`fw/portwright/src/ww/clock.rs`) and every event time are `U32` us, which start over every 71.6 min. The
   host follows them during a connection (`portwright-core/src/device_time.rs`), so its times never jump back in `pw gpio
@@ -1842,6 +1844,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   modes, filters, frames as a counted stream with timestamps, sends with the outcome of each (`tx_events`), error state
   and counters, recovery. Causes name CAN as the holder of its pins. API 0.13.3, wire w4.7. Host side in
   `portwright-core/src/can.rs`; the mock has a second node (`portwright_mock/src/can.rs`). Checks on a board: FW-36.
+  `status` is observed (`Can::observe`): an update comes when the error state, the configuration, the mode in effect or
+  the reason of a silenced port changes, at once and then at most every 100 ms with the newest state
+  (`portwright_board::can::observed`). Counters alone are no change. An update of a silenced port has the state it
+  listens in, and a read says why. The controller's interrupts for warning, passive and bus-off only set a flag. Tested
+  on the host and the mock.
 - 💡 **API-32 Receptacle as a source**: Rp and a PD source on UCPD1 towards the computer, so a power bank on the plug
   can charge the computer, with a PD data-role swap so the computer stays the USB host (else it loses `pw`). Rev A
   refuses Rp on UCPD1 (hw_b153a.md §14): rev B question. Lab `laptop-from-power-bank`.

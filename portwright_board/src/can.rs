@@ -5,6 +5,7 @@
 //! instead of panicking: every value comes from the host.
 
 pub mod filter;
+pub mod observed;
 pub mod queue;
 pub mod tolerance;
 pub mod trim;
@@ -628,6 +629,22 @@ pub struct HwState {
     pub warning: bool,
     pub tec: u8,
     pub rec: u8,
+}
+
+impl HwState {
+    /// The state from bus-off and the counters alone (ISO 11898-1, 12.1.4): `rec_passive` is `ECR.RP`, the receive
+    /// counter past its 7 bits.
+    pub const fn of_counters(bus_off: bool, tec: u8, rec: u8, rec_passive: bool) -> Self {
+        const WARNING: u8 = 96;
+        const PASSIVE: u8 = 128;
+        Self {
+            bus_off,
+            passive: tec >= PASSIVE || rec_passive,
+            warning: tec >= WARNING || rec >= WARNING || rec_passive,
+            tec,
+            rec,
+        }
+    }
 }
 
 /// [`Status`] of a port in `mode`, with the last errors collected since the last read.

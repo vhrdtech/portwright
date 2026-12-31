@@ -26,8 +26,8 @@ use ww_si::{Baud, Overflow, Prefix, Rounding, Second};
 
 use crate::client::PortwrightClient;
 use crate::client::generated::portwright_api_portwright_api as generated;
-use crate::client::observe::Stream;
-use crate::levels::{Side, call, call_plain, read};
+use crate::client::observe::{CanObserve, CanUpdate, Observer, Stream};
+use crate::levels::{Side, call, call_plain, read, subscribe};
 use crate::{Error, Result};
 
 /// Data rate from which the delay compensation is on, bit/s: the loop delay of a transceiver (up to about 250 ns) is
@@ -455,6 +455,15 @@ impl<'a> Can<'a> {
     /// drive its line only listens now: the target lost its power, or the clock its USB reference.
     pub async fn status(&self) -> Result<Status> {
         read("Can::status", self.raw().read_status()).await
+    }
+
+    /// Hears of [Can::status] when the error state, the configuration or the mode in effect changes, at most ten times a
+    /// second; the counters alone are no change. A port that may not drive its line any more says so with an update of
+    /// the state it listens in: [Can::state] tells why.
+    pub async fn observe(&self, cfg: CanObserve) -> Result<Observer<CanUpdate>> {
+        // a firmware without CAN says so here, by its name
+        self.config().await?;
+        subscribe(self.c, "Can", self.raw().observe(cfg)).await
     }
 
     /// The controller's raw protocol state.

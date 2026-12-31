@@ -83,7 +83,7 @@ fn set_silenced(port: Port, why: Option<Error>) {
         is_new
     });
     if is_new {
-        ww::OBSERVE.wake();
+        super::note_change(port);
     }
 }
 
@@ -250,7 +250,6 @@ impl Session {
             self.quiet();
         }
         self.run(mode).await?;
-        ww::OBSERVE.wake();
         refused
     }
 

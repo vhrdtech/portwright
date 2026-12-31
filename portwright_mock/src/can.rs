@@ -6,14 +6,15 @@ use std::collections::VecDeque;
 use portwright_api::{Cause, SbuFunction, VbusState};
 pub use portwright_board::can::Port;
 use portwright_board::can::filter::{HwAction, HwFilter, HwFilters, HwMatch};
+use portwright_board::can::observed::Teller;
 use portwright_board::can::{
     self as rules, ConfigError, HwConfig, HwState, Permit, Recovery, Silenced, TxPlan,
 };
 use portwright_board::pins::{Denied, Holder};
 use wire_weaver::prelude::*;
 use ww_can_bus::{
-    CanConfig, CanError, CanId, Capabilities, FilterConfig, Frame, FrameKind, Mode, ProtocolError,
-    ProtocolStatus, RxFrame, Status, TxEvent, TxFrame, TxMarker, TxOutcome,
+    CanConfig, CanError, CanId, Capabilities, ErrorState, FilterConfig, Frame, FrameKind, Mode,
+    ProtocolError, ProtocolStatus, RxFrame, Status, TxEvent, TxFrame, TxMarker, TxOutcome,
 };
 use ww_client_server::{ResourceIndex, StreamSideband};
 use ww_si::Second;
@@ -36,6 +37,10 @@ const TEC_PASSIVE: u8 = 128;
 
 type Error = wire_weaver::Error<'static, CanError, Cause>;
 type Refusal = CommonError<'static, Cause>;
+
+/// What an observer of `can[].status` hears a change of, as in the firmware: the error state, the configuration, the mode
+/// in effect, and why the port is silenced.
+type Told = (ErrorState, HwConfig, Mode, Option<Refusal>);
 
 /// A frame on the mock's bus.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -216,6 +221,11 @@ impl CanPort {
                 at_us: now_us,
             });
         }
+    }
+
+    /// Bus-off that ends by itself.
+    fn recovers(&self) -> bool {
+        self.errors.bus_off && matches!(self.hw.recovery, Recovery::AfterMs(_))
     }
 
     /// Bus-off ends by itself when the configuration says so.
@@ -483,11 +493,14 @@ fn port(index_chain: [ResourceIndex; 1]) -> Port {
     }
 }
 
-/// The streams of `can[]`.
+/// The streams of `can[]`, and what observers of the ports' state know.
 pub(crate) struct CanStreams {
     rx: [Counted; 2],
     tx: [SinkCredit; 2],
     events: [Counted; 2],
+    tellers: [Teller<Told>; 2],
+    /// Observers are being answered: a silenced port gives its value to them, where a read gets the reason.
+    pub(crate) is_for_observers: bool,
 }
 
 impl CanStreams {
@@ -496,6 +509,9 @@ impl CanStreams {
             rx: [Counted::new(), Counted::new()],
             tx: [SinkCredit::new(TX_CREDIT), SinkCredit::new(TX_CREDIT)],
             events: [Counted::new(), Counted::new()],
+            tellers: [const { Teller::new((ErrorState::Stopped, HwConfig::OFF, Mode::Off, None)) };
+                2],
+            is_for_observers: false,
         }
     }
 
@@ -586,8 +602,8 @@ impl MockServer {
         }
         let port = port(index_chain);
         match self.state.can_silenced(port) {
-            Err(why) => GetError(why),
-            Ok(()) => Value(self.state.can_status(port, self.clock_us)),
+            Err(why) if !self.can.is_for_observers => GetError(why),
+            _ => Value(self.state.can_status(port, self.clock_us)),
         }
     }
 
@@ -778,6 +794,30 @@ impl MockServer {
         }
         self.state.can[port(index_chain) as usize].filters = filled;
         Ready(Ok(()))
+    }
+
+    /// Marks `can[].status` of a port when it changed, not more often than [`Teller`] lets it.
+    pub(crate) fn mark_can(&mut self) {
+        for port in Port::ALL {
+            let i = port as usize;
+            let state = self.state.can_status(port, self.clock_us).state;
+            let hw = self.state.can[i].hw;
+            let told = (
+                state,
+                hw,
+                self.state.can_mode(port),
+                self.state.can_silenced(port).err(),
+            );
+            if self.can.tellers[i].look(self.clock_us, told) {
+                self.mark_changed_can_status([ResourceIndex::new(UNib32(port.index()))]);
+            }
+        }
+    }
+
+    /// The state of a port changes without a request: a bus-off ends, or a change waits to be told.
+    pub(crate) fn can_changes_in_time(&self) -> bool {
+        self.can.tellers.iter().any(|t| t.due_us().is_some())
+            || self.state.can.iter().any(CanPort::recovers)
     }
 
     /// Puts waiting frames on the bus, and sends the host what the ports received and the credit of what they sent.
