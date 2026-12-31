@@ -256,9 +256,9 @@ overflow-checks = false
 # crate are two types: E0308 in ww/leds.rs and ww/clock.rs otherwise) without a patch. Local development against the
 # sibling checkouts: these blocks in an uncommitted .cargo/config.toml (cargo update -p ww_api afterwards).
 # [patch."https://github.com/vhrdtech/wire_weaver"]
-# wire_weaver = { path = "../../../wire_weaver/wire_weaver" }
-# ww_api = { path = "../../../wire_weaver/ww_api" }
-# ww_timebase = { path = "../../../wire_weaver/ww_timebase" }
+# wire_weaver = { path = "../../../wire_weaver/crates/protocol/wire_weaver" }
+# ww_api = { path = "../../../wire_weaver/crates/model/ww_api" }
+# ww_timebase = { path = "../../../wire_weaver/crates/protocol/ww_timebase" }
 # [patch."https://github.com/vhrdtech/ww_base"]
 # ww_date_time = { path = "../../../ww_base/ww_date_time" }
 # ww_si = { path = "../../../ww_base/ww_si" }

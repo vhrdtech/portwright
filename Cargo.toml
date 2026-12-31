@@ -68,15 +68,15 @@ incremental = true
 # put such blocks in an uncommitted .cargo/config.toml of the worktree (cargo update -p wire_weaver afterwards).
 # stm32_dfu_host is the package behind the `ww_stm32_dfu` alias in portwright-core.
 # [patch."https://github.com/vhrdtech/wire_weaver"]
-# wire_weaver = { path = "../wire_weaver/wire_weaver" }
-# wire_weaver_client = { path = "../wire_weaver/wire_weaver_client" }
-# wire_weaver_evolution = { path = "../wire_weaver/wire_weaver_evolution" }
-# stm32_dfu_host = { path = "../wire_weaver/stm32_dfu_host" }
-# ww_api = { path = "../wire_weaver/ww_api" }
-# ww_client_server = { path = "../wire_weaver/ww_client_server" }
-# ww_device = { path = "../wire_weaver/ww_device" }
-# ww_stream = { path = "../wire_weaver/ww_stream" }
-# ww_timebase = { path = "../wire_weaver/ww_timebase" }
+# wire_weaver = { path = "../wire_weaver/crates/protocol/wire_weaver" }
+# wire_weaver_client = { path = "../wire_weaver/crates/host/wire_weaver_client" }
+# wire_weaver_evolution = { path = "../wire_weaver/crates/model/wire_weaver_evolution" }
+# stm32_dfu_host = { path = "../wire_weaver/crates/tools/stm32_dfu_host" }
+# ww_api = { path = "../wire_weaver/crates/model/ww_api" }
+# ww_client_server = { path = "../wire_weaver/crates/protocol/ww_client_server" }
+# ww_device = { path = "../wire_weaver/crates/device/ww_device" }
+# ww_stream = { path = "../wire_weaver/crates/protocol/ww_stream" }
+# ww_timebase = { path = "../wire_weaver/crates/protocol/ww_timebase" }
 # [patch."https://github.com/vhrdtech/ww_base"]
 # ww_date_time = { path = "../ww_base/ww_date_time" }
 # ww_si = { path = "../ww_base/ww_si" }
