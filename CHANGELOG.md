@@ -113,7 +113,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 - Tested: refused connects on the mock, both firmwares and the bench image built; not run on a board (FW-125).
 - API 0.13.3, wire w4.7: `plug.pd.caps` and `trip_delay` (API-24, FW-114).
 - API 0.13.2: the same API with the unit names of exact_units 0.2, wire w4.6 as before (API-81).
-- Libraries: exact_units 0.3.1, ww_base, ww_stdlib 0.29.0, wire_weaver 0.27.0, canzone 0.6.0, cnt 0.5.6, vhrd_cli 0.3.3, embedded_bedrock 0.14.0 (API-81, FW-125).
+- Libraries: exact_units 0.3.1, ww_base, ww_stdlib 0.32.0, wire_weaver 0.30.0, canzone 0.6.0, cnt 0.5.6, vhrd_cli 0.3.3, embedded_bedrock 0.14.0 (API-81, FW-125).
 - Tested: these libraries with the host tests, both firmwares and the bench image linted; not run on a board (FW-125).
 - Firmware: 11.9 KiB less flash in standard, 13.1 KiB in lab: answers that never change are encoded at build time (FW-136).
 - Tested: these answers have the same bytes as before, on the host; not run on a board (FW-136).

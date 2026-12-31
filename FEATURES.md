@@ -1115,6 +1115,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   With the old one the images carried all definitions of the API, 5.2 KiB.
   With cnt 0.5.6: `standard` 462.45 KiB, `lab` 444.66 KiB, the same RAM. A counter out of bounds is ignored in place of a
   panic, and a missing `cnt.x` is a link error.
+  On WireWeaver 0.30.0 and ww_stdlib 0.32.0, API snapshot 0.13.3 saved again.
 - 🧪 **FW-124 `clock.now` has 32 bits, and the host counts its turns**: decided on 24 Dec 2026, 32-bit times are enough.
   `to_second` (`fw/portwright/src/ww/clock.rs`) and every event time are `U32` us, which start over every 71.6 min. The
   host follows them during a connection (`portwright-core/src/device_time.rs`), so its times never jump back in `pw gpio
