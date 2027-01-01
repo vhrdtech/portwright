@@ -596,7 +596,7 @@ reason = "the module keeps length and index inside its array itself"
 places = [
     "<portwright_board::can::queue::FrameQueue>::read slice 2",
     "<portwright_board::can::queue::FrameQueue>::read panic",
-    "<portwright_board::can::queue::FrameQueue>::write slice 2",
+    "<portwright_board::can::queue::FrameQueue>::write slice 4",
     "<portwright_board::can::queue::FrameQueue>::write panic",
     "<portwright_board::net::Text>::push slice",
     "<portwright_board::net::dhcp::Message>::set slice",
