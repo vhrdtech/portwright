@@ -9,7 +9,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 ### Fixed
 
 - `pw power on` and `pw power status` work again with a firmware older than API 0.13 (CLI-87).
-- Firmware: a dip of the dongle's own supply no longer trips the over-voltage guard; not run on a board (FW-137).
+- Firmware: a dip of the dongle's own supply no longer trips the over-voltage guard (FW-137).
+- Tested: 20 switch-ons of 110 µF on a rev A board without a false trip, 6 of 10 before; not run on rev B (FW-137).
 
 ## [0.41.0] - 2027-01-01
 

@@ -1022,10 +1022,11 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   Unchanged, with the same fault: the current and power limits' current (reads up to 1.5 times too high at 2.2 V, and the
   amplifier's reference lags a dip) and the samples of `meter.reading`. Cost: 676 B of flash in standard and 692 B in lab,
   16 B of RAM, no new place that can panic; about 8,500 instructions per update as before, 10,700 instead of 9,700 at worst
-  (QEMU, opt-level z). Not run on a board. Check on rev B: a B129A on the plug at 4.75 V, 10 switch-ons each with
+  (QEMU, opt-level z). Tested on B153A on 1 Jan 2027 with a port of it (92809510): B129A at 4.77 V, no trip in 20 switch-ons at
+  5.5 V and 7 V, where 0.38.1 tripped in 6 of 10 and 3 of 10. Its log shows the supply at 1.98 to 2.26 V, and the USB hub
+  drops out each time. Check on rev B: a B129A on the plug at 4.75 V, 10 switch-ons each with
   `--allow-voltage` 5.5 V and 7 V and no over-voltage trip, with +3V3 and VBUS on a scope; a supply stepped from 5 V to 6 V
-  trips a 5.5 V limit within 20 ms, also during such a switch-on; the checks of FW-98 and FW-112. Check on rev A: the
-  same switch-ons with a build of the rev A branch, which needs this change first.
+  trips a 5.5 V limit within 20 ms, also during such a switch-on; the checks of FW-98 and FW-112.
 - 🧪 **FW-135 Types that make a wrong index or length impossible**: what the plug and the header each have one of is a
   `PerPort<T>` (`portwright_board/src/per_port.rs`), taken by the `Port` and never by a number; a handler makes the
   `Port` once from the index of the request, and answers an error for another index. Used by CAN, the UARTs and I2C.
