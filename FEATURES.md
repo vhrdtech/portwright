@@ -171,6 +171,13 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
 - 🧪 **FW-126 Rev A on link w2.0**: the code of 0.38.0 on wire_weaver 0.20.0 and ww_stdlib 0.22.0, so that current hosts
   connect to a rev A board. Same functions, pins, flash layout and settings; API 0.12.3, wire w4.3. On a branch of its
   own, without `pw`. On B153A check: `ww list`, the settings after the update, both UARTs, `adc` and SWD.
+- 🧪 **FW-137 VBUS guard at the supply of each reading**: a dip of the dongle's own 3.3 V made a constant 4.75 V read as
+  over 5.5 V or 7 V and tripped the guard (B153A, 0.38.1, 1 Jan 2027). Every ADC sequence is now judged with the VREFINT
+  before and after it, the lower supply counts (`portwright_board::vbus_guard`, from `next`). On this branch only the
+  voltage limit uses it; the 22 V cut and the reverse-power guard are not in it. A dip under 3.0 V is logged with its
+  lowest supply. After an `adc` read of the SBU pins the sequence is longer (0.90 ms, else 0.62 ms), and a dip of about
+  1 ms can still trip until the next reset. Not run on a board. Check on B153A with a B129A on the plug at 4.75 V: 10 switch-ons each with
+  `--allow-voltage` 5.5 V and 7 V, no over-voltage trip.
 - ✅ **FW-99 ADC on the pins in the default build**: `adc-api` is a default feature again, and `adc` reads the plug's
   SBU lines on both revisions (`sbu1` / `sbu2`: PA1 / PA0 on rev A, PB10 / PB11 behind the LSF0102 on rev B) and the
   plug's VBUS on rev B (`vbus_plug`, PA5). A read switches the ADC task to a larger set: H0 and plug VBUS, then SBU1,

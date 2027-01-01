@@ -50,6 +50,83 @@ impl Sample {
     }
 }
 
+/// VBUS on either side above this is too much for the board, whatever the mode allows, mV: U601 operates up to 23 V
+/// and its own over-voltage protection acts at 24 V (notes_b153b.md N19).
+pub const RATING_MV: i32 = 22_000;
+
+/// How long VBUS stays above [`RATING_MV`], or the plug's above the receptacle's, before the switches go off, us: a
+/// slow or misbehaving source does, the ringing of a hot plug does not (microseconds, for the TVS).
+///
+/// It also covers a switch-on, which could show the receptacle's dip beside a plug that is still charged: U601 is
+/// through it after 1.6 ms of delay and 0.4 ms of rise (AOZ1375DI Rev. 2.1 p. 4, 20 V and 68 uF with 1 nF at its
+/// soft-start pin), its current limiter after 1 ms (tOCP, p. 4). The base sequence is 714 us, so five in a row are
+/// needed.
+pub const VBUS_HOLD_US: u32 = 3_000;
+
+/// The ADC code, in 1/16 of a 12 bit step, a divider gives for `input_mv` at its top: a compare per sequence is
+/// cheaper than a conversion.
+pub const fn divider_code_x16(input_mv: u32, vdda_mv: u32, top_ohm: u32, bottom_ohm: u32) -> u32 {
+    // input_mv x bottom_ohm stays far below 32 bits for the VBUS dividers (26 V, 2 kOhm)
+    let pin_mv = input_mv * bottom_ohm / (top_ohm + bottom_ohm);
+    let vdda_mv = if vdda_mv == 0 { 1 } else { vdda_mv };
+    pin_mv * 4095 * 16 / vdda_mv
+}
+
+/// Divider in front of PA3 (receptacle VBUS) and of PA5 (plug VBUS), x7.17: up to 23.67 V at a supply of 3.3 V.
+pub const VBUS_TOP_OHM: u32 = 10_000;
+/// See [`VBUS_TOP_OHM`].
+pub const VBUS_BOTTOM_OHM: u32 = 1_620;
+
+/// The nominal VBUS in mV of a reading behind that divider, in 1/16 of a 12 bit code, at the supply `vdda_mv` (up to
+/// 5 V). Scaled back from the 1/16 mV pin voltage to keep resolution.
+pub const fn divider_input_mv(code_x16: u32, vdda_mv: u32) -> u16 {
+    let pin_x16 = vdda_mv * code_x16 / 4095;
+    let div = 16 * VBUS_BOTTOM_OHM;
+    ((pin_x16 * (VBUS_TOP_OHM + VBUS_BOTTOM_OHM) + div / 2) / div) as u16
+}
+
+/// On which side of a limit one ADC sequence saw VBUS.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side<T> {
+    Below,
+    /// Above it only with one of the two supply voltages the reading can have been made at (`crate::vbus_guard`).
+    Unclear,
+    /// Above it, with what was sampled.
+    Above(T),
+}
+
+/// Counts how long VBUS has been where it must not be (above [`RATING_MV`], or the plug's above the
+/// receptacle's), over the sequences of one ADC update and on into the next.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HoldWatch {
+    run_us: u32,
+}
+
+impl HoldWatch {
+    pub const fn new() -> Self {
+        HoldWatch { run_us: 0 }
+    }
+
+    /// The next sequence, which takes `sequence_us`. Returns what it sampled when VBUS is above the limit and the run
+    /// has lasted [`VBUS_HOLD_US`]. An unclear sequence counts into the run, so a moving supply does not start the
+    /// time of a real over-voltage over, but it never ends the run with a cut by itself.
+    pub fn see<T>(&mut self, side: Side<T>, sequence_us: u32) -> Option<T> {
+        self.run_us = match side {
+            Side::Below => 0,
+            Side::Unclear | Side::Above(_) => self.run_us.saturating_add(sequence_us),
+        };
+        match side {
+            Side::Above(sampled) if self.run_us >= VBUS_HOLD_US => Some(sampled),
+            _ => None,
+        }
+    }
+}
+
+/// Largest margin plug VBUS may be above the receptacle's, mV.
+pub const REVERSE_MARGIN_MAX_MV: i32 = 5_000;
+/// See [`REVERSE_MARGIN_MAX_MV`].
+pub const REVERSE_MARGIN_DEFAULT_MV: i32 = 1_000;
+
 /// The limits of a guarded mode, in mV / mA / mW.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
@@ -993,5 +1070,53 @@ mod tests {
             Ok(60_000)
         );
         assert_eq!(data.path(), DataPath::Connected);
+    }
+
+    /// Feeds the sequences of one update, above the limit or below. Returns the number of the newest one that cuts.
+    fn held(w: &mut HoldWatch, above: &[bool], us: u32) -> Option<usize> {
+        let sides = above.iter().enumerate().map(|(i, above)| match above {
+            true => Side::Above(i),
+            false => Side::Below,
+        });
+        sides.filter_map(|side| w.see(side, us)).last()
+    }
+
+    #[test]
+    fn hold_watch_needs_a_run() {
+        let mut w = HoldWatch::new();
+        let mut update = |above: &[bool], us| held(&mut w, above, us);
+        // 4 sequences of 714 us are 2.9 ms, the 5th passes 3 ms
+        assert_eq!(update(&[true; 4], 714), None, "2.9 ms");
+        assert_eq!(
+            update(&[true, false], 714),
+            Some(0),
+            "on from the last update"
+        );
+        assert_eq!(update(&[true; 4], 714), None, "the gap started it over");
+        assert_eq!(
+            update(&[false, true, true, false], 714),
+            None,
+            "a short run"
+        );
+        // a longer sequence needs fewer of them, and the newest one of the run counts
+        assert_eq!(
+            update(&[true, true, true, true, false], 1082),
+            Some(3),
+            "the last one above"
+        );
+    }
+
+    #[test]
+    fn hold_watch_counts_an_unclear_sequence_but_does_not_cut_on_it() {
+        let mut w = HoldWatch::new();
+        for _ in 0..10 {
+            assert_eq!(w.see(Side::<()>::Unclear, 714), None, "never by itself");
+        }
+        assert_eq!(w.see(Side::Above(()), 714), Some(()), "the run went on");
+        assert_eq!(w.see(Side::<()>::Below, 714), None);
+        for _ in 0..4 {
+            assert_eq!(w.see(Side::Above(()), 714), None, "2.9 ms at most");
+        }
+        assert_eq!(w.see(Side::Above(()), 714), Some(()));
     }
 }

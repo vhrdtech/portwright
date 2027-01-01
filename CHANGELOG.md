@@ -8,6 +8,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 Rev A maintenance branch: firmware 0.38.1 only, no release.
 
+### Added
+
+- The device log names the lowest 3.3 V supply of a dip below 3.0 V (FW-137).
+
 ### Changed
 
 - Firmware for rev A speaks link w2.0 (wire_weaver 0.20.0, ww_stdlib 0.22.0): hosts of 0.38.0 no longer connect (FW-126).
@@ -16,6 +20,10 @@ Rev A maintenance branch: firmware 0.38.1 only, no release.
 - Settings keep their format and flash pages: a page written by 0.38.0 loads with every value (FW-126).
 - `pw`, the mock, Python and the bench are left out of the workspace on this branch (FW-126).
 - Tested: firmware builds and lints, board logic tests, settings pages of both versions; not run on a board (FW-126).
+
+### Fixed
+
+- Firmware: a dip of the dongle's own supply no longer trips the over-voltage guard; not run on a board (FW-137).
 
 ## [0.38.0] - 2026-12-14
 

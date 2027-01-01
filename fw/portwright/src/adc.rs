@@ -38,6 +38,8 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, block_for};
 use portwright_board::Revision;
+use portwright_board::power::{REVERSE_MARGIN_DEFAULT_MV, divider_input_mv};
+use portwright_board::vbus_guard::{Round, VbusGuard};
 use static_cell::StaticCell;
 
 use crate::board::AdcBoardInputs;
@@ -81,9 +83,8 @@ const VDDA_MAX_MV: u32 = 5000;
 /// I = (V - VDDA / 2) / (gain * shunt), here 1 mV = 4 mA, saturated range about +-6.6A or +-7.2 A if considering 3.6V.
 const SHUNT_MOHM: i32 = 5;
 const CURRENT_AMP_GAIN: i32 = 50;
-/// Voltage divider in front of PA3 and of rev B's PA5, Vin = Vpin * (top + bottom) / bottom (x7.17, up to ~25.8 V at 3.6 V).
-const PA3_R_TOP_OHM: u32 = 10_000;
-const PA3_R_BOT_OHM: u32 = 1_620;
+/// A supply below this is logged, mV.
+const SUPPLY_DIP_MV: u32 = 3_000;
 /// Default averaging window of the meter reading (API-12 `meter.window`).
 pub const DEFAULT_WINDOW_US: u32 = 10_000;
 #[cfg(feature = "debug-adc")]
@@ -105,7 +106,7 @@ pub struct Readings {
     pub vdda_mv: u16,
     /// Die temperature in 0.01 °C.
     pub temp_cdeg: i16,
-    /// Measured on PA3 at the input of its divider ([`PA3_R_TOP_OHM`], [`PA3_R_BOT_OHM`]).
+    /// Measured on PA3 at the input of its divider ([`divider_input_mv`]).
     pub input_voltage_mv: u16,
     /// PA7
     pub button_switch_mv: u16,
@@ -113,7 +114,8 @@ pub struct Readings {
     /// DUT is charged (computer to DUT), negative when the DUT feeds the computer.
     pub input_current_ma: i16,
     /// Highest [`Readings::input_voltage_mv`] of all sequences in the half buffer, for the VBUS guard
-    /// (`src/power.rs`): a short rise between two updates isn't missed.
+    /// (`src/power.rs`): a short rise between two updates isn't missed. Each sequence is converted with the supply at its
+    /// own time (`portwright_board::vbus_guard`), not with [`Readings::vdda_mv`].
     pub peak_input_voltage_mv: u16,
     /// [`Readings::input_current_ma`] of the biggest magnitude in the half buffer, either sign.
     pub peak_input_current_ma: i16,
@@ -504,6 +506,8 @@ async fn run(
     let mut samples = [0u16; HALF_LEN_MAX];
     let samples = &mut samples[..half_len];
     let sequence_us = sequence_us(order);
+    let mut guard = VbusGuard::new(vrefint_cal as u16);
+    let mut supply_low_mv = SUPPLY_DIP_MV;
     let mut last_update: Option<Instant> = None;
     #[cfg(feature = "debug-adc")]
     let mut next_log = embassy_time::Instant::now();
@@ -519,6 +523,7 @@ async fn run(
             cnt::cnt!(adc_overruns: u32, warn);
             warn!("ADC: DMA ring buffer overrun");
             ring.clear();
+            guard.lost_rounds();
             continue;
         }
 
@@ -536,17 +541,13 @@ async fn run(
             (sum + n / 2) / n
         };
 
-        let vref_x16 = avg_x16(unwrap!(pos(Input::Vrefint))).max(1);
+        let vrefint = unwrap!(pos(Input::Vrefint));
+        let vref_x16 = avg_x16(vrefint).max(1);
         let vdda_mv =
             ((VREF_CALIB_MV * vrefint_cal * 16 + vref_x16 / 2) / vref_x16).min(VDDA_MAX_MV);
         let to_mv = |p: usize| ((vdda_mv * avg_x16(p) + FULL_SCALE * 8) / (FULL_SCALE * 16)) as u16;
         let mv = |input: Input| pos(input).map(to_mv);
-        // Scaled back through the divider from the 1/16 mV pin voltage to keep resolution
-        let input_mv = |code_x16: u32| {
-            let pin_x16 = vdda_mv * code_x16 / FULL_SCALE;
-            let div = 16 * PA3_R_BOT_OHM;
-            ((pin_x16 * (PA3_R_TOP_OHM + PA3_R_BOT_OHM) + div / 2) / div) as u16
-        };
+        let input_mv = |code_x16: u32| divider_input_mv(code_x16, vdda_mv);
         let pa3 = unwrap!(pos(Input::Pa3));
         let pb0 = unwrap!(pos(Input::Pb0));
         let input_voltage_mv = input_mv(avg_x16(pa3));
@@ -563,16 +564,33 @@ async fn run(
         };
         let input_current_ma = current_ma(avg_x16(pb0));
 
-        // Worst case of all sequences in the half buffer, for the guard: highest PA3 code, PB0 code furthest from
-        // the VDDA / 2 reference (codes only here, one conversion each at the end)
-        let mut pa3_max = 0u16;
-        let (mut pb0_min, mut pb0_max) = (u16::MAX, 0u16);
+        // Worst case of all sequences in the half buffer, for the current guard: PB0 code furthest from the VDDA / 2
+        // reference (codes only here, one conversion each at the end)
+        let (mut pb0_min, mut pb0_max, mut vref_max) = (u16::MAX, 0u16, 1u16);
         for seq in samples.chunks_exact(order.len()) {
-            pa3_max = pa3_max.max(seq[pa3]);
             pb0_min = pb0_min.min(seq[pb0]);
             pb0_max = pb0_max.max(seq[pb0]);
+            vref_max = vref_max.max(seq[vrefint]);
         }
-        let peak_input_voltage_mv = input_mv(pa3_max as u32);
+        // VBUS of each sequence at the supply of its moment. Rev A does not sense the plug's: 0. Only the receptacle's
+        // peak is used, the 22 V cut and the reverse-power guard are not part of this firmware.
+        let plug = pos(Input::VbusPlug);
+        let rounds = samples.chunks_exact(order.len()).map(|seq| Round {
+            receptacle_x16: seq[pa3] as u32,
+            plug_x16: plug.map_or(0, |p| seq[p] as u32),
+            vref_x16: seq[vrefint] as u32,
+        });
+        let worst = guard.update(rounds, REVERSE_MARGIN_DEFAULT_MV as u32, sequence_us);
+        if worst.vref_implausible {
+            cnt::cnt!(adc_vrefint_implausible: u32, warn);
+        }
+        let peak_input_voltage_mv = guard.nominal_mv(worst.receptacle);
+        // how deep a dip of the supply is: logged while it falls, by 50 mV or more from one update to the next
+        let low_mv = (VREF_CALIB_MV * vrefint_cal * 16 / vref_max as u32).min(SUPPLY_DIP_MV);
+        if low_mv + 50 <= supply_low_mv {
+            info!("ADC: supply dip to {} mV", low_mv);
+        }
+        supply_low_mv = low_mv;
         let (i_low, i_high) = (current_ma(pb0_min as u32), current_ma(pb0_max as u32));
         let peak_input_current_ma = if i_low.unsigned_abs() >= i_high.unsigned_abs() {
             i_low
