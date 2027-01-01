@@ -6,6 +6,10 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- `pw power on` and `pw power status` work again with a firmware older than API 0.13 (CLI-87).
+
 ## [0.41.0] - 2027-01-01
 
 ### Added
