@@ -1277,7 +1277,7 @@ dependencies = [
 
 [[package]]
 name = "portwright_answers"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "portwright_board",
  "wire_weaver",
@@ -1313,7 +1313,7 @@ dependencies = [
 
 [[package]]
 name = "portwright_board"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "defmt 1.2.0",
  "heapless",
@@ -1331,11 +1331,11 @@ dependencies = [
 
 [[package]]
 name = "portwright_boot"
-version = "0.40.0"
+version = "0.41.0"
 
 [[package]]
 name = "portwright_dap"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "heapless",
 ]

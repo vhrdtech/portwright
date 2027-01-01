@@ -2131,7 +2131,7 @@ dependencies = [
 
 [[package]]
 name = "portwright-cli"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "anstream",
  "anyhow",
@@ -2155,7 +2155,7 @@ dependencies = [
 
 [[package]]
 name = "portwright-core"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2213,7 +2213,7 @@ dependencies = [
 
 [[package]]
 name = "portwright-py"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "portwright-core",
  "pyo3",
@@ -2225,7 +2225,7 @@ dependencies = [
 
 [[package]]
 name = "portwright_answers"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "portwright_board",
  "wire_weaver",
@@ -2262,7 +2262,7 @@ dependencies = [
 
 [[package]]
 name = "portwright_api_host"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "portwright_api",
  "portwright_board",
@@ -2283,7 +2283,7 @@ dependencies = [
 
 [[package]]
 name = "portwright_bench"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "anyhow",
  "book_outputs",
@@ -2309,7 +2309,7 @@ dependencies = [
 
 [[package]]
 name = "portwright_board"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "defmt",
  "embassy-futures",
@@ -2331,18 +2331,18 @@ dependencies = [
 
 [[package]]
 name = "portwright_boot"
-version = "0.40.0"
+version = "0.41.0"
 
 [[package]]
 name = "portwright_dap"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "heapless",
 ]
 
 [[package]]
 name = "portwright_mock"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "portwright_api",
  "portwright_api_host",
@@ -2377,7 +2377,7 @@ dependencies = [
 
 [[package]]
 name = "portwright_panics"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "addr2line",
  "clap",
@@ -2391,7 +2391,7 @@ dependencies = [
 
 [[package]]
 name = "portwright_stamp"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "portwright_boot",
 ]
@@ -4555,7 +4555,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "anyhow",
  "clap",

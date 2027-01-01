@@ -6,6 +6,8 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ## [Unreleased]
 
+## [0.41.0] - 2027-01-01
+
 ### Added
 
 - `spec/*.kdl`: every electrical limit, pin, and speed of rev B as checked facts, for the datasheet, the book, and the website.
