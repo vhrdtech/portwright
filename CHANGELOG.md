@@ -134,6 +134,7 @@ IDs refer to [FEATURES.md](FEATURES.md).
 
 ### Fixed
 
+- `pw power on` and `pw power status` work again with a firmware older than API 0.13 (CLI-87).
 - Firmware: a CAN frame with a wrong length inside is rejected and counted, never sent with other bytes; not run on a board (FW-135).
 - Firmware: a panic after an earlier crash reports its own call chain, not that of the earlier crash (FW-132).
 - PD on the plug: a damaged frame from the device no longer restarts the dongle (usbpd 101.0.0); not run on a board (API-30).

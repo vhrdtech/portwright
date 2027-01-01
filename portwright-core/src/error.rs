@@ -224,7 +224,8 @@ impl Error {
     /// with is [Error::Device].
     pub(crate) fn client(item: &str, e: wire_weaver_client::Error) -> Self {
         use wire_weaver_client::Error as E;
-        if e.is_unimplemented() {
+        // `OlderProtocol`: an item newer than the firmware's API, which the client refuses without asking
+        if e.is_unimplemented() || matches!(e, E::OlderProtocol { .. }) {
             return Error::Unimplemented { item: item.into() };
         }
         if let Some(common) = e.common() {
@@ -237,9 +238,7 @@ impl Error {
             E::DeviceNotFound { .. } | E::AmbiguousDeviceChoice(_) => {
                 Error::NoDevice(e.to_string())
             }
-            E::OlderProtocol { .. } | E::IncompatibleResource { .. } => {
-                Error::Incompatible(e.to_string())
-            }
+            E::IncompatibleResource { .. } => Error::Incompatible(e.to_string()),
             e => match Mismatch::from_client(e) {
                 Ok(mismatch) => Error::Mismatch(mismatch),
                 Err(e) => Error::Link(format!("{item}: {e}")),
@@ -316,6 +315,8 @@ impl Error {
 
 #[cfg(test)]
 mod tests {
+    use wire_weaver::ww_version::{FullVersion, Version, WireVersion};
+
     use super::*;
 
     /// The link is closed, as after an unplug: the same error, with what the device did in its text.
@@ -329,6 +330,21 @@ mod tests {
             text.contains("uart rx: The device sent more than 4"),
             "{text}"
         );
+    }
+
+    /// `pw power on` and `pw power status` leave such an item out and go on.
+    #[test]
+    fn an_item_newer_than_the_firmware_is_unimplemented() {
+        let older = wire_weaver_client::Error::OlderProtocol {
+            device: Box::new(
+                FullVersion::new("portwright_api", Version::new(0, 12, 3)).make_owned(),
+            ),
+            crate_id: "portwright_api".to_owned(),
+            device_wire: WireVersion::new(4, 3),
+            required: WireVersion::new(4, 7),
+        };
+        let e = Error::client("plug.vbus_off_after", older);
+        assert!(e.is_unimplemented(), "{e:?}");
     }
 
     /// As a `pw` from before `Cause::UartAcm` reads that cause.
