@@ -32,6 +32,7 @@
 //! - [`shortcut`]: what a press of the button does on the device itself.
 //! - [`soft_i2c`]: the bit-banged I2C master of that bus.
 //! - [`ucpd`]: CC roles of UCPD1 / UCPD2 the `debug` level may set on this board.
+//! - [`vbus_guard`]: what the guard takes from the VBUS readings of an ADC update, each at the supply of its moment.
 //! - [`vio`]: VIO, the level of the SBU lines and H1..H3: what a board takes, the check of a host's level.
 #![no_std]
 
@@ -66,6 +67,7 @@ pub mod shortcut;
 pub mod soft_i2c;
 pub mod trip_delay;
 pub mod ucpd;
+pub mod vbus_guard;
 pub mod vio;
 
 pub use portwright_boot as boot;

@@ -40,10 +40,8 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::{Duration, Instant, block_for};
 use portwright_board::calibration::Calibration;
 use portwright_board::die_temperature;
-use portwright_board::power::{
-    HoldWatch, PlugAbove, RATING_MV, REVERSE_MARGIN_DEFAULT_MV, divider_code_x16,
-    plug_above_receptacle,
-};
+use portwright_board::power::{PlugAbove, REVERSE_MARGIN_DEFAULT_MV, divider_input_mv};
+use portwright_board::vbus_guard::{Reading, Round, VbusGuard};
 use portwright_board::vio::target::Lines;
 use static_cell::StaticCell;
 
@@ -87,9 +85,6 @@ const VDDA_MAX_MV: u32 = 5000;
 /// I = (V - VDDA / 2) / (gain * shunt), here 1 mV = 4 mA, saturated range about +-6.6A or +-7.2 A if considering 3.6V.
 const SHUNT_MOHM: i32 = 5;
 const CURRENT_AMP_GAIN: i32 = 50;
-/// Voltage divider in front of PA3 and of PA5, Vin = Vpin * (top + bottom) / bottom (x7.17, up to ~25.8 V at 3.6 V).
-const PA3_R_TOP_OHM: u32 = 10_000;
-const PA3_R_BOT_OHM: u32 = 1_620;
 /// Default averaging window of the meter reading (API-12 `meter.window`).
 pub const DEFAULT_WINDOW_US: u32 = 10_000;
 #[cfg(feature = "debug-adc")]
@@ -111,7 +106,7 @@ pub struct Readings {
     pub vdda_mv: u16,
     /// Die temperature in 0.01 °C.
     pub temp_cdeg: i16,
-    /// Measured on PA3 at the input of its divider ([`PA3_R_TOP_OHM`], [`PA3_R_BOT_OHM`]).
+    /// Measured on PA3 at the input of its divider ([`divider_input_mv`]).
     pub input_voltage_mv: u16,
     /// PA7
     pub button_switch_mv: u16,
@@ -119,13 +114,14 @@ pub struct Readings {
     /// DUT is charged (computer to DUT), negative when the DUT feeds the computer.
     pub input_current_ma: i16,
     /// Highest [`Readings::input_voltage_mv`] of all sequences in the half buffer, for the VBUS guard
-    /// (`src/power.rs`): a short rise between two updates isn't missed.
+    /// (`src/power.rs`): a short rise between two updates isn't missed. Each sequence is converted with the supply at its
+    /// own time (`portwright_board::vbus_guard`), not with [`Readings::vdda_mv`].
     pub peak_input_voltage_mv: u16,
     /// [`Readings::input_current_ma`] of the biggest magnitude in the half buffer, either sign.
     pub peak_input_current_ma: i16,
     /// Plug VBUS behind U601 (FW-99), measured on PA5.
     pub vbus_plug_mv: u16,
-    /// Highest [`Readings::vbus_plug_mv`] of all sequences in the half buffer.
+    /// Highest [`Readings::vbus_plug_mv`] of all sequences in the half buffer, converted as the receptacle's.
     pub peak_vbus_plug_mv: u16,
     /// The receptacle's or the plug's VBUS stayed above `portwright_board::power::RATING_MV` (FW-98).
     pub above_rating: bool,
@@ -651,8 +647,7 @@ async fn run(
 
     let mut samples = [0u16; HALF_LEN_MAX];
     let samples = &mut samples[..half_len];
-    let mut rating = HoldWatch::new();
-    let mut reverse = HoldWatch::new();
+    let mut guard = VbusGuard::new(vrefint.calibrated_value());
     #[cfg(feature = "debug-adc")]
     let mut next_log = embassy_time::Instant::now();
     loop {
@@ -664,6 +659,7 @@ async fn run(
             // a halt of the core looks like this, and the next update is a half buffer away
             crate::power::check_halt();
             ring.clear();
+            guard.lost_rounds();
             continue;
         }
 
@@ -684,15 +680,9 @@ async fn run(
         let code_mv =
             |code_x16: u32| ((vdda_mv * code_x16 + FULL_SCALE * 8) / (FULL_SCALE * 16)) as u16;
         let mv = |place: usize| code_mv(avg_x16(place));
-        // Scaled back through the divider from the 1/16 mV pin voltage to keep resolution
-        let nominal_mv = |code_x16: u32| {
-            let pin_x16 = vdda_mv * code_x16 / FULL_SCALE;
-            let div = 16 * PA3_R_BOT_OHM;
-            ((pin_x16 * (PA3_R_TOP_OHM + PA3_R_BOT_OHM) + div / 2) / div) as u16
-        };
         let calibration = calibration().unwrap_or(Calibration::NOMINAL);
-        let input_mv = |code_x16: u32| calibration.vbus_in_mv(nominal_mv(code_x16));
-        let plug_mv = |code_x16: u32| calibration.vbus_plug_mv(nominal_mv(code_x16));
+        let input_mv = |code_x16: u32| calibration.vbus_in_mv(divider_input_mv(code_x16, vdda_mv));
+        let plug_mv = |code_x16: u32| calibration.vbus_plug_mv(divider_input_mv(code_x16, vdda_mv));
         let input_voltage_mv = input_mv(avg_x16(seq.pa3));
         // Offset from the VDDA / 2 reference in codes (ratiometric, so exact whatever VDDA is), then
         // mA = mV * 1000 / (gain * shunt_mOhm), from the 1/16 mV voltage to keep resolution
@@ -708,10 +698,8 @@ async fn run(
         };
         let input_current_ma = current_ma(avg_x16(seq.pb0), input_voltage_mv);
 
-        // Worst case of all sequences in the half buffer, for the guard: highest PA3 and PA5 code, PB0 code furthest from
-        // the VDDA / 2 reference (codes only here, one conversion each at the end)
-        let pa3_max = seq.column(samples, seq.pa3).fold(0, u32::max);
-        let pa5_max = seq.column(samples, seq.vbus_plug).fold(0, u32::max);
+        // Worst case of all sequences in the half buffer, for the current guard: PB0 code furthest from the VDDA / 2
+        // reference (codes only here, one conversion each at the end)
         let pb0_min = seq.column(samples, seq.pb0).fold(u32::MAX, u32::min);
         let pb0_max = seq.column(samples, seq.pb0).fold(0, u32::max);
         let peak_mv = |place: usize| seq.column(samples, place).max().map(code_mv);
@@ -720,33 +708,30 @@ async fn run(
             .and_then(peak_mv)
             .zip(seq.sbu2.and_then(peak_mv))
             .map(|(sbu1_mv, sbu2_mv)| Lines { sbu1_mv, sbu2_mv });
-        // nominal codes: no calibration moves this cut or the reverse-power guard
-        let vbus_code = |mv| divider_code_x16(mv, vdda_mv, PA3_R_TOP_OHM, PA3_R_BOT_OHM);
-        let rating_code = vbus_code(RATING_MV as u32);
-        // both VBUS of each round: the receptacle's, the plug's
-        let both = || {
-            let plug = seq.column(samples, seq.vbus_plug);
-            seq.column(samples, seq.pa3).zip(plug)
-        };
-        let above_rating = rating
-            .update(
-                both().map(|(pa3, pa5)| (pa3.max(pa5) > rating_code).then_some(())),
-                seq.us.get(),
-            )
-            .is_some();
-        let margin_code = vbus_code(REVERSE_MARGIN_MV.load(Ordering::Relaxed));
-        let plug_above = reverse
-            .update(
-                both().map(|(pa3, pa5)| {
-                    plug_above_receptacle(pa5, pa3, margin_code).then_some((pa3, pa5))
-                }),
-                seq.us.get(),
-            )
-            .map(|(pa3, pa5)| PlugAbove {
-                plug_mv: i32::from(plug_mv(pa5)),
-                vbus_mv: i32::from(input_mv(pa3)),
+        // both VBUS of each sequence at the supply of its moment; the limits in it are nominal: no calibration moves the
+        // 22 V cut or the reverse-power guard
+        let vrefs = seq.column(samples, seq.vrefint);
+        let rounds = seq
+            .column(samples, seq.pa3)
+            .zip(seq.column(samples, seq.vbus_plug))
+            .zip(vrefs)
+            .map(|((receptacle_x16, plug_x16), vref_x16)| Round {
+                receptacle_x16,
+                plug_x16,
+                vref_x16,
             });
-        let peak_input_voltage_mv = input_mv(pa3_max);
+        let margin_mv = REVERSE_MARGIN_MV.load(Ordering::Relaxed);
+        let worst = guard.update(rounds, margin_mv, seq.us.get());
+        if worst.vref_implausible {
+            cnt::cnt!(adc_vrefint_implausible: u32, warn);
+        }
+        let guard_in_mv = |r: Reading| calibration.vbus_in_mv(guard.nominal_mv(r));
+        let guard_plug_mv = |r: Reading| calibration.vbus_plug_mv(guard.nominal_mv(r));
+        let plug_above = worst.plug_above.map(|above| PlugAbove {
+            plug_mv: i32::from(guard_plug_mv(above.plug)),
+            vbus_mv: i32::from(guard_in_mv(above.receptacle)),
+        });
+        let peak_input_voltage_mv = guard_in_mv(worst.receptacle);
         let (i_low, i_high) = (
             current_ma(pb0_min, input_voltage_mv),
             current_ma(pb0_max, input_voltage_mv),
@@ -783,8 +768,8 @@ async fn run(
             peak_input_voltage_mv,
             peak_input_current_ma,
             vbus_plug_mv: plug_mv(avg_x16(seq.vbus_plug)),
-            peak_vbus_plug_mv: plug_mv(pa5_max),
-            above_rating,
+            peak_vbus_plug_mv: guard_plug_mv(worst.plug),
+            above_rating: worst.above_rating,
             plug_above,
             h0_mv: seq.h0.map(mv),
             sbu1_mv: seq.sbu1.map(mv),

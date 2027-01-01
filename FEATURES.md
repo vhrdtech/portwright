@@ -1010,6 +1010,22 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   `ww_stream` `observe.rs` and `exact_units` `ratio.rs`. Not run on a board.
   To check on rev B: `pw adc` and `pw power status` read as before, the guard trips, an SWD target answers at 10 kHz and
   at the highest clock, the header UART runs at 300 baud and 1 Mbaud, and CAN passes frames in both directions.
+- 🧪 **FW-137 VBUS guard at the supply of each reading**: switching on a device of about 110 µF made the dongle's own
+  3.3 V dip, and a constant 4.75 V read as over 5.5 V or 7 V (B153A, 0.38.1, 1 Jan 2027: 5 of 6 and 3 of 7 switch-ons
+  tripped, none of 9 with 20 V). The highest single code of an update was converted with VREFINT averaged over the meter
+  window. Now every sequence is judged with the VREFINT before and after it, and the lower supply of the two counts
+  (`portwright_board::vbus_guard`, which has the reasons; fed by `src/adc.rs`). This holds for the voltage limit, the 22 V
+  cut (FW-98) and the reverse-power guard (FW-112). With a steady supply a rise trips in the same sequence as before; while the
+  supply moves, a VBUS just above the limit waits for the first steady sequence, and 9 V trips a 5.5 V limit at once. A VBUS
+  code at full scale counts as above 22 V. An implausible VREFINT is left out, and with none left the supply is taken as
+  3.6 V (counter `adc_vrefint_implausible`). A dip under 0.7 ms between two VREFINT readings still trips.
+  Unchanged, with the same fault: the current and power limits' current (reads up to 1.5 times too high at 2.2 V, and the
+  amplifier's reference lags a dip) and the samples of `meter.reading`. Cost: 676 B of flash in standard and 692 B in lab,
+  16 B of RAM, no new place that can panic; about 8,500 instructions per update as before, 10,700 instead of 9,700 at worst
+  (QEMU, opt-level z). Not run on a board. Check on rev B: a B129A on the plug at 4.75 V, 10 switch-ons each with
+  `--allow-voltage` 5.5 V and 7 V and no over-voltage trip, with +3V3 and VBUS on a scope; a supply stepped from 5 V to 6 V
+  trips a 5.5 V limit within 20 ms, also during such a switch-on; the checks of FW-98 and FW-112. Check on rev A: the
+  same switch-ons with a build of the rev A branch, which needs this change first.
 - 🧪 **FW-135 Types that make a wrong index or length impossible**: what the plug and the header each have one of is a
   `PerPort<T>` (`portwright_board/src/per_port.rs`), taken by the `Port` and never by a number; a handler makes the
   `Port` once from the index of the request, and answers an error for another index. Used by CAN, the UARTs and I2C.
@@ -1454,7 +1470,7 @@ Last full review: 3 Oct 2026 (commit `c702f0d`, 0.1.0). Built from the code, the
   voltage and |current| of the update; a guarded mode is refused above `max_voltage`; trips and the AOZ1375 fault
   (FLTB PC14, two updates low) latch until the next mode write, which re-arms. Logic in `portwright_board::power` (host tests),
   pins and tasks in `fw/portwright/src/power.rs`, handlers in `src/ww/plug.rs` / `header.rs`; docs
-  `docs/basic/switching_power.md`. Needs WireWeaver SRV-20 (deferred answers on nested levels). Tested 15 Oct 2026 on B153A +
+  `docs/basic/switching_power.md`; the supply each reading is judged with is FW-137. Needs WireWeaver SRV-20 (deferred answers on nested levels). Tested 15 Oct 2026 on B153A +
   B129A (~10 mA load) at 5.2 V: on / off, refused at a lower `max_voltage`, OverCurrent and OverPower trips 8 ms
   after switching on (B129A's inrush peak 42-55 mA), header cut on a later rise above a lowered `max_voltage`,
   cycles of 100 / 250 / 300 / 500 / 2000 ms answered after the off time (host 103..2000 ms, firmware timer to the
